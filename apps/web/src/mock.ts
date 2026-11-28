@@ -223,10 +223,12 @@ test('本機頁面', async ({ page }) => {
       }
       return activity.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
     },
-    async getRun(runId) {
+    async getRun(runId, signal, workspaceId) {
+      signal?.throwIfAborted();
       const run = runs.get(runId);
       if (!run) throw new Error('找不到示範執行紀錄。');
-      if (run.testId) getTest(run.testId);
+      const test = run.testId ? getTest(run.testId) : undefined;
+      if (workspaceId !== undefined && (run.workspaceId ?? test?.workspaceId) !== workspaceId) throw new Error('找不到示範執行紀錄。');
       return progress(run);
     },
     async createTest(workspaceId, input) {

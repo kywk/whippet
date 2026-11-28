@@ -2,12 +2,33 @@ import { useId, useState } from 'react';
 import { AiDialog, AiOneTimeToken } from './AiManagerUI';
 import type { AiSupervisor } from './aiSupervisorTypes';
 import type { NewTeamNode, NewTeamWorker, TeamNode, TeamWorker } from './aiTeamTypes';
-import type { WorkspaceDetail } from './types';
+import { isActiveRun } from './types';
+import type { Run, WorkspaceDetail } from './types';
 
 export type TeamEnrollment = { action: 'createNode' | 'createWorker'; requestId: string; workspaceId: string };
 export type TeamAccessRequest = { action: 'issueNode'; node: TeamNode; requestId: string }
   | { action: 'issueWorker'; worker: TeamWorker; requestId: string };
 export type TeamReceipt = { kind: 'node' | 'worker'; title: string; id: string; token?: string; url?: string };
+export type TeamWorkerAction = { action: 'accepting'; worker: TeamWorker; accepting: boolean }
+  | { action: 'cancel'; worker: TeamWorker; run: Run; attemptId: string; requestId: string }
+  | { action: 'stop'; worker: TeamWorker; requestId: string };
+
+export function canSetAccepting(worker: TeamWorker) {
+  return worker.allowedActions.includes('set_accepting') && (worker.accepting ||
+    (worker.connection === 'online' && (worker.origin.kind === 'external' || worker.process?.state === 'ready')));
+}
+
+export function canStopWorker(worker: TeamWorker) {
+  return worker.allowedActions.includes('stop') && worker.origin.kind === 'managed' && !!worker.process &&
+    !worker.process.reclaimed && worker.process.state !== 'stopping';
+}
+
+export function canCancelAttempt(worker: TeamWorker, run: Run) {
+  const attempt = run.team?.attempt;
+  return worker.allowedActions.includes('cancel') && attempt?.workerId === worker.id && attempt.workspaceId === worker.workspaceId &&
+    attempt.assignmentVersion <= worker.assignmentVersion &&
+    isActiveRun(run) && run.status !== 'queued' && run.status !== 'cancelling' && run.team?.cancellation?.state !== 'requested';
+}
 
 export function TeamEnrollmentDialog({ enrollment, workspaces, busy, saving, retryOnly, error, onError, onClose, onCreateNode, onCreateWorker }: {
   enrollment: TeamEnrollment; workspaces: WorkspaceDetail[]; busy: boolean; saving: boolean; retryOnly: boolean; error?: string;
@@ -109,12 +130,13 @@ export function TeamAssignmentDialog({ worker, supervisors, busy, saving, stale,
 }) {
   const id = useId();
   const [selected, setSelected] = useState('');
-  const eligible = supervisors.filter((supervisor) => supervisor.enabled && supervisor.workspaceIds.includes(worker.workspaceId))
+  const reassign = worker.supervisorId !== null;
+  const eligible = supervisors.filter((supervisor) => supervisor.id !== worker.supervisorId && supervisor.enabled && supervisor.workspaceIds.includes(worker.workspaceId))
     .map((supervisor) => ({ ...supervisor, seats: managementSeats(supervisor, worker.workspaceId) }));
   const available = eligible.some(({ seats }) => seats !== null && seats > 0);
   const target = eligible.find((supervisor) => supervisor.id === selected);
-  return <AiDialog title="指派 Worker" text={`為 ${worker.name} 選擇同一 Workspace 的主管。`}
-    busy={saving} error={stale ? 'Worker 指派狀態已變更，請關閉後重新確認。' : error} onClose={onClose}>
+  return <AiDialog title={reassign ? '改派 Worker' : '指派 Worker'} text={`為 ${worker.name} 選擇同一 Workspace 的主管。${reassign ? '進行中的任務繼續使用原主管的指派。' : ''}`}
+    busy={saving} error={error ?? (stale ? 'Worker 指派狀態已變更，請關閉後重新確認。' : undefined)} onClose={onClose}>
     <form className="ai-dialog-form" method="post" onSubmit={(event) => {
       event.preventDefault();
       if (busy || stale || !target?.seats) return;
@@ -133,9 +155,39 @@ export function TeamAssignmentDialog({ worker, supervisors, busy, saving, stale,
       {!available ? <p className="muted">{eligible.length ? '目前沒有可指派的主管名額。' : '此 Workspace 尚無已啟用的主管。'}</p> : null}
       <div className="action-row ai-actions">
         <button type="button" data-dialog-cancel className="button secondary" disabled={saving} onClick={onClose}>返回</button>
-        <button type="submit" className="button primary" disabled={busy || stale || !available}>{saving ? '送出中…' : '確認指派'}</button>
+        <button type="submit" className="button primary" disabled={busy || stale || !available}>{saving ? '送出中…' : reassign ? '確認改派' : '確認指派'}</button>
       </div>
     </form>
+  </AiDialog>;
+}
+
+export function TeamWorkerActionDialog({ request, busy, saving, stale, retryOnly, error, onConfirm, onClose }: {
+  request: TeamWorkerAction; busy: boolean; saving: boolean; stale: boolean; retryOnly: boolean; error?: string;
+  onConfirm: () => void; onClose: () => void;
+}) {
+  const { worker } = request;
+  const title = request.action === 'cancel' ? '取消指定任務' : request.action === 'stop' ? '停止受管程序' : request.accepting ? '恢復接單' : '停用接單';
+  const message = request.action === 'cancel' ? '將向這筆執行嘗試要求取消。若執行端離線，會保留取消要求並等待確認。'
+    : request.action === 'stop' ? '將停用接單並要求節點停止指定程序。節點確認回收後才會釋放名額。'
+      : request.accepting ? '恢復後，Worker 就緒且有可用名額時可接收新工作。'
+        : '提交後即停用新派工與接單。進行中的任務可繼續執行。';
+  const confirmLabel = request.action === 'cancel' ? '確認取消任務' : request.action === 'stop' ? '確認停止程序' : `確認${title}`;
+  return <AiDialog title={title} text={`${worker.name}。${message}`} busy={saving}
+    error={error ?? (stale ? '操作目標的指派或執行狀態已更新，請關閉後重新確認。' : undefined)} onClose={onClose}>
+    {request.action === 'cancel' ? <dl className="ai-meta">
+      <div><dt>Run ID</dt><dd className="identifier">{request.run.id}</dd></div>
+      <div><dt>Attempt ID</dt><dd className="identifier">{request.attemptId}</dd></div>
+    </dl> : null}
+    {request.action === 'stop' && worker.origin.kind === 'managed' ? <dl className="ai-meta">
+      <div><dt>執行節點</dt><dd>{worker.origin.nodeId}</dd></div>
+      <div><dt>啟動識別</dt><dd className="identifier">{worker.origin.launchId}</dd></div>
+    </dl> : null}
+    <div className="action-row ai-actions">
+      <button type="button" data-dialog-cancel className="button secondary" disabled={saving} onClick={onClose}>返回</button>
+      <button type="button" className={request.action === 'accepting' ? 'button primary' : 'button danger-button'} disabled={busy || stale} onClick={onConfirm}>
+        {saving ? '送出中…' : retryOnly ? '以相同請求確認結果' : confirmLabel}
+      </button>
+    </div>
   </AiDialog>;
 }
 
