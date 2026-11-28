@@ -592,14 +592,37 @@ class Acceptance:
         check(any(row["role"] == "assistant" and row.get("runId") == run_id and row["content"] == marker
                   for row in messages), f"Run {run_id} did not deliver the expected assistant marker {marker}")
 
+    def verified_foreign_account(self):
+        name = "WLA4 跨 Workspace 帳號"
+        workspace = self.create_from_web(name)
+        orders, auth = self.origins["orders"], self.origins["auth"]
+        account = {"accountId": None, "name": "跨區會員", "role": "會員", "purpose": "驗證 Workspace 隔離",
+                   "sites": [binding(orders, login_origin=auth)]}
+        config = configuration(name, [("訂單站", orders, "authenticated")], [account])
+        config["dependencies"] = [{"name": "共用登入", "origin": auth, "purpose": "login"}]
+        proposal = self.propose(workspace, config, "為另一個 Workspace 設定同一訂單站的測試帳號。", web=True)
+        account_id = proposal["content"]["testAccounts"][0]["accountId"]
+        self.save_credentials(proposal, account_id, self.credentials[1])
+        proposal = self.act(proposal, "confirm-scope")
+        self.verify(proposal, account_id, "orders", {"succeeded"})
+        confirmed = self.act(proposal, "confirm")["workspace"]
+        check(confirmed["id"] == workspace and self.account(confirmed, orders, account_id)["state"] == "verified",
+              "the foreign account must be verified for the same target in its own Workspace")
+        return workspace, account_id
+
     def managed_entrypoints(self, workspace, empty, purposes, engines):
+        if not engines:
+            return
+        self.stage = "A5 prepare verified foreign account"
+        foreign_workspace, foreign_account = self.verified_foreign_account()
+        check(foreign_workspace not in (workspace, empty), "the foreign account needs a distinct Workspace")
         payload = {"target": self.origins["orders"], "wrongTarget": self.origins["support"],
-                   "ownerPurpose": purposes[0], "otherPurpose": purposes[1]}
+                   "ownerPurpose": purposes[0], "otherPurpose": purposes[1], "foreignAccountId": foreign_account}
         for engine in engines:
             self.stage = f"A5 {engine}"
             self.runtime(workspace, engine)
             route, run_id = self.author(workspace, f"WLA4 {engine} 會員工具", payload)
-            self.expect_author_marker(route, run_id, f"WLA4 {engine}：錯站拒絕，已讀到受保護商品頁。")
+            self.expect_author_marker(route, run_id, f"WLA4 {engine}：錯站與跨 Workspace 帳號皆遭拒，已讀到受保護商品頁。")
 
             self.runtime(empty, engine)
             route, missing_run = self.author(empty, f"WLA4 {engine} 缺少帳號", {"missing": True})
@@ -609,7 +632,9 @@ class Acceptance:
             check(set(attempts) == {run_id, missing_run} and all(row["engine"] == engine for row in attempts.values()),
                   f"Manager dispatch must pin {engine} for both author Runs")
             self.checks["A5"][engine] = {"runId": run_id, "attemptId": attempts[run_id]["attemptId"],
-                                         "missingAccountRunId": missing_run}
+                                         "allowed": True, "wrongSite": DENIED, "foreignAccount": DENIED,
+                                         "foreignWorkspaceId": foreign_workspace, "foreignAccountId": foreign_account,
+                                         "missingAccounts": True, "missingAccountRunId": missing_run}
 
     def mcp_client(self, workspace):
         issued = self.api("POST", f"/api/workspaces/{workspace}/agent-tokens", 201, {"name": "WLA4 acceptance"})

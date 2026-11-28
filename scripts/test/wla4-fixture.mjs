@@ -17,14 +17,14 @@ const fixtureModel = /^wla4-(builtin|vercel|pi)$/;
 const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const teamProbe = new RegExp(`WHIPPET_PROBE:${uuid}`);
 const acceptedTeamKeys = new Set(['Bearer team4-fixture-key-a', 'Bearer team4-fixture-key-rotated']);
-const attemptIdPattern = new RegExp(`^${uuid}$`);
+const uuidPattern = new RegExp(`^${uuid}$`);
 const credentialPath = new RegExp(`^/api/manager/runs/${uuid}/attempts/(${uuid})/credentials/resolve$`);
 const traceDir = 'wla4-model-trace';
 const traceName = 'wla4-model-trace.jsonl';
 const toolErrors = new Set(['tool_unavailable', 'tool_failed', 'scope_confirmation_required', 'dependency_usage_not_allowed',
   'credential_unavailable', 'credentials_unavailable']);
 const credentialStatuses = new Set([200, 400, 401, 403, 404, 409, 500, 503]);
-const traceSteps = new Set(['trace', 'request', 'setup', 'scope', 'account_context', 'wrong_site', 'login', 'products', 'credential_resolve']);
+const traceSteps = new Set(['trace', 'request', 'setup', 'scope', 'account_context', 'wrong_site', 'foreign_account', 'login', 'products', 'credential_resolve']);
 const traceStatuses = new Set(['linked', 'link_failed', 'received', 'transport_rejected', 'body_rejected',
   'secret_marker_blocked', 'fixture_rejected', 'completed',
   'checking', 'ready', 'missing_account', 'requested', 'submitted', 'protected_page', 'page_without_marker',
@@ -150,13 +150,18 @@ export function modelOutput(body, record = () => {}) {
   const denied = result('wla_denied', 'wrong_site');
   if (!denied) return requestTool('wrong_site', 'browser_login_account', 'wla_denied', { accountId: owner.accountId, targetOrigin: input.wrongTarget });
   assert.equal(denied.error, 'tool_unavailable');
+  assert.match(input.foreignAccountId, uuidPattern);
+  assert.ok(accounts.every(account => account.accountId !== input.foreignAccountId), 'foreign account must stay out of this Workspace snapshot');
+  const foreign = result('wla_foreign', 'foreign_account');
+  if (!foreign) return requestTool('foreign_account', 'browser_login_account', 'wla_foreign', { accountId: input.foreignAccountId, targetOrigin: input.target });
+  assert.equal(foreign.error, 'tool_unavailable');
   const submitted = result('wla_login', 'login');
   if (!submitted) return requestTool('login', 'browser_login_account', 'wla_login', { accountId: owner.accountId, targetOrigin: input.target });
   assert.equal(submitted.submitted, true);
   const visited = result('wla_products', 'products');
   if (!visited) return requestTool('products', 'browser_navigate', 'wla_products', { url: `${input.target}/products` });
   assert.ok(visited.snapshot.includes(protectedPage));
-  return message({ message: `WLA4 ${engine}：錯站拒絕，已讀到受保護商品頁。` });
+  return message({ message: `WLA4 ${engine}：錯站與跨 Workspace 帳號皆遭拒，已讀到受保護商品頁。` });
 }
 
 function installProvider() {
@@ -311,7 +316,7 @@ function resultProxy() {
           if (frame.type === 'dispatch' && frame.payload?.kind === 'author') {
             const engine = frame.payload.author?.runtime?.engine;
             if (['builtin', 'vercel', 'pi'].includes(engine)) {
-              if (typeof frame.attemptId === 'string' && attemptIdPattern.test(frame.attemptId)) void linkAttemptTrace(root, frame.attemptId);
+              if (typeof frame.attemptId === 'string' && uuidPattern.test(frame.attemptId)) void linkAttemptTrace(root, frame.attemptId);
               appendFileSync(file('author-dispatches.jsonl'), JSON.stringify({
                 runId: frame.runId, attemptId: frame.attemptId, engine,
               }) + '\n', { mode: 0o600 });
