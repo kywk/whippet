@@ -442,10 +442,10 @@ func (p *Postgres) listTeamAudit(ctx context.Context, actor platformActor, works
 	if err = lockSiteAISuperAdmin(ctx, tx, actor); err != nil {
 		return siteAIPage[teamAuditItem]{}, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT id::text,actor_kind,actor_id,action,target_type,target_id,workspace_id,outcome,code,request_id,created_at,
+	rows, err := tx.QueryContext(ctx, `SELECT a.id::text,actor_kind,actor_id,action,target_type,target_id,workspace_id,outcome,code,request_id,created_at,
  team_supervisor_id,team_worker_id,team_run_id,team_attempt_id,team_assignment_version
- FROM site_management_audit WHERE target_type IN ('supervisor','worker','node','routing') AND id>$1
- AND (NULLIF($2,'') IS NULL OR workspace_id=NULLIF($2,'')::uuid) ORDER BY id LIMIT $3`, after, workspace, limit+1)
+ FROM site_management_audit a WHERE target_type IN ('supervisor','worker','node','routing') AND a.id>$1
+ AND (NULLIF($2,'') IS NULL OR workspace_id=NULLIF($2,'')::uuid) ORDER BY a.id LIMIT $3`, after, workspace, limit+1)
 	if err != nil {
 		return siteAIPage[teamAuditItem]{}, err
 	}
