@@ -1,13 +1,14 @@
 ---
 name: whippet-manager
-description: 以 Whippet 主管身分連接 MCP、報到、維持心跳及驗證模型就緒。使用於新增 AI 主管、查詢自身配置缺項，或在金鑰輪替後重新驗證時。
+description: 以 Whippet v16 專用主管憑證連接 MCP，報到、維持心跳、查詢配置缺項及驗證代管或 Codex 自帶模型。使用於 AI 主管上線、重連或模型設定異動後重新驗證。
 ---
 
 # Whippet AI 主管
 
-初次使用時讀取[安裝與連線](references/setup.md)。選擇本次操作的 Workspace 與專用主管憑證，確認同一 MCP 連線提供主管報到、心跳、查詢設定及模型驗證工具。若無主管工具，回報連線或權限狀態。
+初次使用時讀取[安裝與連線](references/setup.md)。從 `whippet-manager` MCP 連線呼叫 `team_status {}` 核對主管與 Workspace。身分與 Workspace 由專用憑證決定，工具參數依 MCP schema 填寫。管理員在後台核發憑證、授予權限並維護模型配置。
 
-1. 依 MCP 提供的工具 schema 報到。只宣告本次客戶端實際支援的任務、引擎、操作及容量。純 Codex MCP 連線的可啟動 Worker 數為零。保留 Server 回覆的主管身分、註冊資訊、期限與配置版本。
-2. 依回覆的節奏更新心跳，使用目前註冊及當下可用容量。查詢 Server 回傳的模型來源、缺項及就緒狀態。待配置時把缺項交給有權限的管理員處理，繼續心跳。代管模型由後台配置，Key 由 Whippet 的受信任管道解析。
-3. 自帶模型時，使用已配置的本機模型處理 Server 提供的有效合成挑戰。模型輸入限挑戰與完成它的指示，執行一次並依 schema 回報觀測結果。憑證留在本機模型端。代管模式依 Server 回傳的狀態確認受管探測結果。以 Server 確認該主管與目前配置版本已就緒為完成條件。
-4. 模型或 Key 有異動時，先查新配置與挑戰再驗證。若回覆遺失，先查目前狀態，依 schema 沿用原識別重送同一份有效回報。斷線後以同一主管身分重連、重新取得註冊及設定，依目前期限與配置版本處理後續工作。
+1. 呼叫 `team_register`，傳 `version:1`、新的 UUID `requestId` 和 `capabilities`。依客戶端實際能力填 `operations`、`runKinds`、`engines`、`skillIds`、`maxWorkers`、`maxLaunches`、`modelModes`。純上線驗證可填空的操作、任務及技能清單，管理及啟動容量填 `0`。Codex 自帶模型宣告 `engines:["codex"]` 與 `modelModes:["self_managed"]`。代管模式宣告實際可使用的代管引擎與 `modelModes:["managed"]`。保留 `registrationId`、`expiresAt` 與請求收據。
+2. 立即呼叫 `team_heartbeat`，帶 `registrationId`、`sequence:1`、`freeLaunches` 與 `freeDispatches`。上線驗證的兩項可用容量填 `0`。工作階段有效期間，每 30 秒回報實際容量並遞增 `sequence`。回覆遺失時以同序號和同內容重送，依回覆的 `expiresAt` 判斷有效期。首筆有效心跳後確認 `workspace.connection=online`。
+3. 以 `team_status` 查看 `model.missingFields`、`model.configVersion`、`workspace.readiness` 與 `workspace.reasons`。待配置時繼續心跳，請 Super Admin 在後台補配置。代管 Key 由後台保存。配置齊備後用目前 `registrationId`、`configVersion` 和新的 UUID `requestId` 呼叫 `team_probe_start`。
+4. 代管模式回 `challenge:null`。由 Whippet 節點執行探測與回收，透過 `team_status` 讀最新結果。自帶模型依[自管探測](references/setup.md#自管探測)完成挑戰，再呼叫 `team_probe_report`。兩種模式都以目前登錄及配置的 `workspace.readiness=ready` 確認完成。
+5. 啟動探測的回覆不明時沿用同一 `requestId` 和參數。失敗或逾時後先查 `team_status`，修正缺項並用新 `requestId` 啟動新探測。憑證失效時請 Super Admin 為同一主管與 Workspace 換發 Token。重連或收到 `stale_registration` 時，以新 `requestId` 重新報到，再從序號 1 發心跳並核對工作狀態。模型配置改版或登錄更換後，依當前版本重做探測。

@@ -68,8 +68,24 @@ type provisionResult struct {
 type provisionRecord struct {
 	OperationID     string            `json:"operationId"`
 	Request         *provisionRequest `json:"request,omitempty"`
+	Supervisor      bool              `json:"-"`
+	ConfigVersion   int64             `json:"configVersion,omitempty"`
 	CancelRequested bool              `json:"cancelRequested,omitempty"`
 	Result          *provisionResult  `json:"result,omitempty"`
+}
+
+func (r provisionRecord) storageID() string {
+	if r.Supervisor {
+		return "supervisor-" + r.OperationID
+	}
+	return r.OperationID
+}
+
+func (r provisionRecord) validConfigVersion() bool {
+	if r.Supervisor && r.Request != nil {
+		return validTeamVersion(r.ConfigVersion) && validTeamVersion(r.Request.SecretVersion)
+	}
+	return r.ConfigVersion == 0
 }
 
 func (r provisionRecord) holdsSlot() bool {
@@ -78,50 +94,64 @@ func (r provisionRecord) holdsSlot() bool {
 }
 
 type provisionRuntime interface {
-	Probe(context.Context, provisionRequest, string) probeOutcome
+	Probe(context.Context, provisionRecord, string, func(context.Context) (string, error)) probeOutcome
 	RemoveProbe(context.Context, string) error
 }
 
 var errProvision = errors.New("invalid agent provision")
 
-func provisionJournal(workDir string) string { return filepath.Join(workDir, "journal", "provisions") }
+func provisionJournal(workDir string, supervisor bool) string {
+	if supervisor {
+		return filepath.Join(workDir, "journal", "supervisor-probes")
+	}
+	return filepath.Join(workDir, "journal", "provisions")
+}
 
 func loadProvisions(workDir string) (map[string]provisionRecord, error) {
-	dir := provisionJournal(workDir)
+	records := make(map[string]provisionRecord)
+	for _, supervisor := range []bool{false, true} {
+		if err := loadProvisionJournal(provisionJournal(workDir, supervisor), supervisor, records); err != nil {
+			return nil, err
+		}
+	}
+	return records, nil
+}
+
+func loadProvisionJournal(dir string, supervisor bool, records map[string]provisionRecord) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
-		return nil, err
+		return err
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	records := make(map[string]provisionRecord)
 	for _, entry := range entries {
 		if filepath.Ext(entry.Name()) != ".json" {
 			continue
 		}
 		info, err := entry.Info()
 		if err != nil || !info.Mode().IsRegular() || info.Size() > 16<<10 {
-			return nil, errProvision
+			return errProvision
 		}
 		raw, err := os.ReadFile(filepath.Join(dir, entry.Name()))
-		var r provisionRecord
-		if err != nil || json.Unmarshal(raw, &r) != nil || !uuidPattern.MatchString(r.OperationID) || entry.Name() != r.OperationID+".json" ||
+		r := provisionRecord{Supervisor: supervisor}
+		if err != nil || json.Unmarshal(raw, &r) != nil || !uuidPattern.MatchString(r.OperationID) || entry.Name() != r.OperationID+".json" || !r.validConfigVersion() ||
 			r.Request == nil && !r.CancelRequested || r.Request != nil && r.Request.OperationID != r.OperationID ||
 			r.Result != nil && (r.Result.OperationID != r.OperationID || !r.Result.valid()) {
-			return nil, errProvision
+			return errProvision
 		}
-		records[r.OperationID] = r
+		records[r.storageID()] = r
 	}
-	return records, nil
+	return nil
 }
 
 func (m *Manager) saveProvisionLocked(r provisionRecord) error {
-	if err := atomicJSON(filepath.Join(provisionJournal(m.cfg.WorkDir), r.OperationID+".json"), r); err != nil {
+	id := r.storageID()
+	if err := atomicJSON(filepath.Join(provisionJournal(m.cfg.WorkDir, r.Supervisor), r.OperationID+".json"), r); err != nil {
 		return err
 	}
-	m.provisions[r.OperationID] = r
-	m.provisionSlots.update(r.OperationID, r.holdsSlot())
+	m.provisions[id] = r
+	m.provisionSlots.update(id, r.holdsSlot())
 	return nil
 }
 
@@ -130,15 +160,26 @@ func (m *Manager) acceptProvision(ctx, connectionCtx context.Context, env Envelo
 	if m.admin == nil || m.validateSessionEnvelope(env) != nil || len(env.Payload) > 16<<10 || json.Unmarshal(env.Payload, &request) != nil || m.currentKeySession() == nil {
 		return errProvision
 	}
+	r := provisionRecord{OperationID: request.OperationID, Request: &request}
+	return m.acceptProbe(ctx, connectionCtx, r, true, func(ctx context.Context) (string, error) {
+		return m.resolveModelKey(ctx, modelKeyRequest{modelCredential: request.credential(), Purpose: "probe", OperationID: request.OperationID}, request.WorkspaceID)
+	})
+}
+
+func (m *Manager) acceptProbe(ctx, connectionCtx context.Context, r provisionRecord, allowStart bool, resolve func(context.Context) (string, error)) error {
+	id, request := r.storageID(), r.Request
 	m.mu.Lock()
-	if existing, exists := m.provisions[request.OperationID]; exists {
+	if existing, exists := m.provisions[id]; exists {
 		m.mu.Unlock()
-		if existing.Request != nil && *existing.Request != request {
+		if existing.Request != nil && (*existing.Request != *request || existing.ConfigVersion != r.ConfigVersion) {
 			return errProvision
 		}
-		return m.reportProvision(existing.Result)
+		return m.reportProvision(existing)
 	}
-	r := provisionRecord{OperationID: request.OperationID, Request: &request}
+	if !allowStart {
+		m.mu.Unlock()
+		return errProvision
+	}
 	if !request.DeadlineAt.After(time.Now()) {
 		r.Result = &provisionResult{OperationID: r.OperationID, probeOutcome: timedOutProbe(), Reclaimed: true}
 	} else if m.freeSlotsLocked() == 0 || !slices.Contains(m.admin.Engines, request.Runtime.Engine) {
@@ -150,14 +191,14 @@ func (m *Manager) acceptProvision(ctx, connectionCtx context.Context, env Envelo
 	}
 	if r.Result != nil {
 		m.mu.Unlock()
-		return m.reportProvision(r.Result)
+		return m.reportProvision(r)
 	}
 	deadline := time.Now().Add(30 * time.Second)
 	if request.DeadlineAt.Before(deadline) {
 		deadline = request.DeadlineAt
 	}
 	probeCtx, cancel := context.WithDeadline(connectionCtx, deadline)
-	m.provisionControls[r.OperationID] = cancel
+	m.provisionControls[id] = cancel
 	m.wg.Add(1)
 	m.mu.Unlock()
 	m.requestHeartbeat()
@@ -166,7 +207,7 @@ func (m *Manager) acceptProvision(ctx, connectionCtx context.Context, env Envelo
 		defer cancel()
 		outcome := failedProbe("probe_failed")
 		if probeCtx.Err() == nil {
-			outcome = m.provisionRuntime.Probe(probeCtx, request, m.provisionDir(r.OperationID))
+			outcome = m.provisionRuntime.Probe(probeCtx, r, m.provisionDir(id), resolve)
 		}
 		switch probeCtx.Err() {
 		case context.DeadlineExceeded:
@@ -174,7 +215,7 @@ func (m *Manager) acceptProvision(ctx, connectionCtx context.Context, env Envelo
 		case context.Canceled:
 			outcome = probeOutcome{Status: "cancelled"}
 		}
-		m.finishProvision(ctx, r.OperationID, outcome)
+		m.finishProvision(ctx, id, outcome)
 	}()
 	return nil
 }
@@ -186,24 +227,32 @@ func (m *Manager) cancelProvision(ctx context.Context, env Envelope) error {
 	if m.validateSessionEnvelope(env) != nil || !exactAdminFields(env.Payload, "operationId") || json.Unmarshal(env.Payload, &request) != nil || !uuidPattern.MatchString(request.OperationID) || m.currentKeySession() == nil {
 		return errProvision
 	}
+	return m.cancelProbe(ctx, provisionRecord{OperationID: request.OperationID})
+}
+
+func (m *Manager) cancelProbe(ctx context.Context, target provisionRecord) error {
+	id := target.storageID()
 	m.mu.Lock()
-	r, exists := m.provisions[request.OperationID]
+	r, exists := m.provisions[id]
+	if !exists {
+		r = target
+	}
 	if r.Result != nil || r.CancelRequested {
 		m.mu.Unlock()
-		return m.reportProvision(r.Result)
+		return m.reportProvision(r)
 	}
-	r.OperationID, r.CancelRequested = request.OperationID, true
+	r.CancelRequested = true
 	if err := m.saveProvisionLocked(r); err != nil {
 		m.mu.Unlock()
 		return errProvision
 	}
-	if cancel := m.provisionControls[r.OperationID]; cancel != nil {
+	if cancel := m.provisionControls[id]; cancel != nil {
 		cancel()
 	}
 	m.mu.Unlock()
 	if !exists {
 		// Reconcile an unknown delivery before acknowledging reclaimed=true.
-		m.recoverProvision(ctx, r.OperationID)
+		m.recoverProvision(ctx, id)
 	}
 	return nil
 }
@@ -224,12 +273,12 @@ func (m *Manager) finishProvision(ctx context.Context, id string, outcome probeO
 	if !outcome.valid() {
 		outcome = failedProbe("probe_failed")
 	}
-	pending := provisionResult{OperationID: id, probeOutcome: outcome}
+	pending := provisionResult{OperationID: r.OperationID, probeOutcome: outcome}
 	r.Result = &pending
 	err := m.saveProvisionLocked(r)
 	m.mu.Unlock()
 	if err == nil {
-		_ = m.reportProvision(&pending)
+		_ = m.reportProvision(r)
 	}
 	// Removal uses the service lifetime, even if the probe or WSS session ended.
 	for {
@@ -255,7 +304,7 @@ func (m *Manager) finishProvision(ctx context.Context, id string, outcome probeO
 		err = m.saveProvisionLocked(r)
 		m.mu.Unlock()
 		if err == nil {
-			_ = m.reportProvision(&final)
+			_ = m.reportProvision(r)
 			return
 		}
 		if !pause(ctx, 3*time.Second) {
@@ -264,13 +313,19 @@ func (m *Manager) finishProvision(ctx context.Context, id string, outcome probeO
 	}
 }
 
-func (m *Manager) reportProvision(result *provisionResult) error {
-	if result == nil {
+func (m *Manager) reportProvision(r provisionRecord) error {
+	if r.Result == nil {
 		m.requestHeartbeat()
 		return nil
 	}
-	err := m.send(message(m.cfg.ManagerID, "agent.provision_result", "", "", result))
-	if err == nil && result.Reclaimed {
+	kind := "agent.provision_result"
+	var payload any = r.Result
+	if r.Supervisor {
+		kind = "team.supervisor_probe_result"
+		payload = supervisorProbeResult{ProbeID: r.OperationID, probeOutcome: r.Result.probeOutcome, Reclaimed: r.Result.Reclaimed}
+	}
+	err := m.send(message(m.cfg.ManagerID, kind, "", "", payload))
+	if err == nil && r.Result.Reclaimed {
 		m.requestHeartbeat()
 	}
 	return err
@@ -298,12 +353,12 @@ func (m *Manager) recoverProvision(ctx context.Context, id string) {
 	}()
 }
 
-func (m *Manager) replayProvisionResults() error {
+func (m *Manager) replayProvisionResults(supervisor bool) error {
 	m.mu.Lock()
-	results := make([]*provisionResult, 0, len(m.provisions))
+	results := make([]provisionRecord, 0, len(m.provisions))
 	for _, r := range m.provisions {
-		if r.Result != nil && r.Result.Reclaimed {
-			results = append(results, r.Result)
+		if r.Supervisor == supervisor && r.Result != nil && (supervisor || r.Result.Reclaimed) {
+			results = append(results, r)
 		}
 	}
 	m.mu.Unlock()

@@ -46,8 +46,7 @@ type modelKeyRequest struct {
 }
 
 func (m *Manager) resolveModelKey(ctx context.Context, q modelKeyRequest, workspaceID string) (string, error) {
-	session := m.currentKeySession()
-	if session == nil || !strings.HasPrefix(m.cfg.ServerURL, "https://") || !q.modelCredential.valid() || !uuidPattern.MatchString(workspaceID) {
+	if !q.modelCredential.valid() || !uuidPattern.MatchString(workspaceID) {
 		return "", errModelKey
 	}
 	keys := []string{"agentId", "secretVersion", "purpose", "workspaceId", "apiKey"}
@@ -65,30 +64,8 @@ func (m *Manager) resolveModelKey(ctx context.Context, q modelKeyRequest, worksp
 	default:
 		return "", errModelKey
 	}
-	ctx, cancel := context.WithTimeout(ctx, modelKeyTimeout)
-	defer cancel()
-	stop := context.AfterFunc(session.ctx, cancel)
-	defer stop()
-	body, _ := json.Marshal(q)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, m.cfg.ServerURL+"/api/manager/agent-keys/resolve", bytes.NewReader(body))
-	if err != nil {
-		return "", errModelKey
-	}
-	req.Header.Set("Authorization", "Bearer "+m.cfg.Token)
-	req.Header.Set("X-Whippet-Manager-Session", session.nonce)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Cache-Control", "no-store")
-	client := *m.http
-	client.CheckRedirect = func(*http.Request, []*http.Request) error { return errModelKey }
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", errModelKey
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || !hasNoStore(resp.Header.Get("Cache-Control")) {
-		return "", errModelKey
-	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, modelKeyFrameLimit+1))
+	session := m.currentKeySession()
+	raw, err := m.fetchModelKey(ctx, session, "/api/manager/agent-keys/resolve", q)
 	var reply struct {
 		AgentID       string `json:"agentId"`
 		SecretVersion int64  `json:"secretVersion"`
@@ -99,13 +76,50 @@ func (m *Manager) resolveModelKey(ctx context.Context, q modelKeyRequest, worksp
 		WorkspaceID   string `json:"workspaceId"`
 		APIKey        string `json:"apiKey"`
 	}
-	if err != nil || len(raw) > modelKeyFrameLimit || !exactAdminFields(raw, keys...) || json.Unmarshal(raw, &reply) != nil ||
+	if err != nil || !exactAdminFields(raw, keys...) || json.Unmarshal(raw, &reply) != nil ||
 		q.AgentID != reply.AgentID || q.SecretVersion != reply.SecretVersion || q.Purpose != reply.Purpose || q.RunID != reply.RunID ||
 		q.AttemptID != reply.AttemptID || q.OperationID != reply.OperationID || workspaceID != reply.WorkspaceID || !validModelKey(reply.APIKey) ||
 		ctx.Err() != nil || m.currentKeySession() != session {
 		return "", errModelKey
 	}
 	return reply.APIKey, nil
+}
+
+func (m *Manager) fetchModelKey(ctx context.Context, session *modelKeySession, path string, request any) (json.RawMessage, error) {
+	if session == nil || m.currentKeySession() != session || ctx.Err() != nil || !strings.HasPrefix(m.cfg.ServerURL, "https://") {
+		return nil, errModelKey
+	}
+	ctx, cancel := context.WithTimeout(ctx, modelKeyTimeout)
+	defer cancel()
+	stop := context.AfterFunc(session.ctx, cancel)
+	defer stop()
+	body, err := json.Marshal(request)
+	if err != nil {
+		return nil, errModelKey
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, m.cfg.ServerURL+path, bytes.NewReader(body))
+	if err != nil {
+		return nil, errModelKey
+	}
+	req.Header.Set("Authorization", "Bearer "+m.cfg.Token)
+	req.Header.Set("X-Whippet-Manager-Session", session.nonce)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Cache-Control", "no-store")
+	client := *m.http
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return errModelKey }
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, errModelKey
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !hasNoStore(resp.Header.Get("Cache-Control")) {
+		return nil, errModelKey
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, modelKeyFrameLimit+1))
+	if err != nil || len(raw) > modelKeyFrameLimit || ctx.Err() != nil || m.currentKeySession() != session {
+		return nil, errModelKey
+	}
+	return raw, nil
 }
 
 func validModelKey(key string) bool {
@@ -123,13 +137,12 @@ func validModelKey(key string) bool {
 type modelKeyResolver func(context.Context, modelKeyRequest, string) (string, error)
 
 type modelKeyChannel struct {
-	ctx         context.Context
-	request     modelKeyRequest
-	workspaceID string
-	input       io.Writer
-	resolve     modelKeyResolver
-	remember    func(string) error
-	used        bool // Called only by the attached container's stdout reader.
+	ctx        context.Context
+	credential modelCredential
+	input      io.Writer
+	resolve    func(context.Context) (string, error)
+	remember   func(string) error
+	used       bool // Called only by the attached container's stdout reader.
 }
 
 func (c *modelKeyChannel) handle(line string) bool {
@@ -145,14 +158,14 @@ func (c *modelKeyChannel) handle(line string) bool {
 	}
 	if c.resolve == nil || c.used || c.ctx.Err() != nil || len(raw)+1 > modelKeyFrameLimit ||
 		!exactAdminFields(raw, "kind", "requestId", "agentId", "secretVersion") || !uuidPattern.MatchString(frame.RequestID) ||
-		frame.AgentID != c.request.AgentID || frame.SecretVersion != c.request.SecretVersion {
+		frame.AgentID != c.credential.AgentID || frame.SecretVersion != c.credential.SecretVersion {
 		return true
 	}
 	c.used = true
 	go func() {
 		ctx, cancel := context.WithTimeout(c.ctx, modelKeyTimeout)
 		defer cancel()
-		key, err := c.resolve(ctx, c.request, c.workspaceID)
+		key, err := c.resolve(ctx)
 		if ctx.Err() != nil {
 			return
 		}

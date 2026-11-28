@@ -141,10 +141,11 @@ func (d dockerCLI) attach(ctx context.Context, r record, emit func(string, strin
 	}}
 	history := &historyChannel{ctx: runCtx, cfg: d.cfg, r: r, input: input, client: client}
 	tools := &toolChannel{ctx: runCtx, cfg: d.cfg, r: r, input: input, client: client}
-	key := &modelKeyChannel{ctx: runCtx, input: input, workspaceID: r.WorkspaceID}
-	if r.ModelCredential != nil && d.rememberModelKey != nil {
-		key.request = modelKeyRequest{modelCredential: *r.ModelCredential, Purpose: "run", RunID: r.RunID, AttemptID: r.AttemptID}
-		key.resolve = d.resolveModelKey
+	key := &modelKeyChannel{ctx: runCtx, input: input}
+	if r.ModelCredential != nil && d.resolveModelKey != nil && d.rememberModelKey != nil {
+		key.credential = *r.ModelCredential
+		request := modelKeyRequest{modelCredential: *r.ModelCredential, Purpose: "run", RunID: r.RunID, AttemptID: r.AttemptID}
+		key.resolve = func(ctx context.Context) (string, error) { return d.resolveModelKey(ctx, request, r.WorkspaceID) }
 		key.remember = func(value string) error { return d.rememberModelKey(r, value) }
 	}
 	cmd.Stdout = &lineWriter{emit: touchActivity, toolFrames: r.Author != nil && len(r.Author.Skills) > 0, intercept: func(line string) bool {
