@@ -27,6 +27,12 @@ body { margin: 0; min-width: 320px; }
 .admin-policy-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 28px; }
 .admin-policy-side { min-width: 0; margin: 0; border: 0; border-block-start: 1px solid var(--line); padding: 6px 0 0; }
 .admin-policy-side legend { padding-inline-end: 8px; color: var(--ink); font-weight: 700; }
+.admin-pool-lookup { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; max-width: 540px; }
+.admin-pool-lookup .ag-field { flex: 1 1 220px; }
+.admin-pool-lookup .button { min-height: 42px; }
+.admin-pool-stats { display: flex; flex-wrap: wrap; gap: 8px 28px; padding-block: 10px; border-block: 1px solid var(--line); }
+.admin-pool-stats dt { color: var(--muted); font-size: .82rem; }
+.admin-pool-stats dd { font-weight: 700; font-variant-numeric: tabular-nums; }
 .admin-row-link { font-weight: 650; }
 .admin-row-selected { background: var(--subtle); }
 .admin-task-list .ag-table { min-width: 34rem; }

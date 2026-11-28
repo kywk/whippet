@@ -68,6 +68,13 @@ export interface GatewayNode {
 }
 export type NodeSettings = Pick<GatewayNode, 'name' | 'kind' | 'mode' | 'pool_id' | 'capacity' | 'project_ids'>;
 
+export interface ResourcePool {
+  pool_id: string;
+  capacity: number | null;
+  occupied_slots: number;
+  available_slots: number | null;
+}
+
 export interface GatewayTask {
   task_id: string;
   project_id: string;
@@ -181,6 +188,9 @@ export function createAdminClient(onUnauthorized: () => void) {
     nodes: async (signal: AbortSignal) => (await request<{ nodes: GatewayNode[] }>('/nodes', { signal })).nodes,
     createNode: (body: NodeSettings & { id: string }) => request<{ node: GatewayNode; token: string }>('/nodes', json('POST', body)),
     updateNode: (id: string, body: NodeSettings & { enabled: boolean }) => request<GatewayNode>(`/nodes/${pathPart(id)}`, json('PUT', body)),
+    resourcePool: (id: string, signal: AbortSignal) => request<ResourcePool>(`/resource-pools/${pathPart(id)}`, { signal }),
+    saveResourcePool: (id: string, capacity: ResourcePool['capacity']) =>
+      request<ResourcePool>(`/resource-pools/${pathPart(id)}`, json('PUT', { capacity })),
     tasks: async (project: string, signal: AbortSignal) => {
       const filter = project ? `?project_id=${pathPart(project)}` : '';
       return (await request<{ tasks: GatewayTask[] }>(`/tasks${filter}`, { signal })).tasks;
