@@ -100,7 +100,7 @@ WebRTC 作主要方向，預留 TURN；受限環境可用 WSS 畫面轉送備援
 
 Manager 使用部署 token；模型金鑰僅在後端執行環境；測試腳本不得取得主機管理 socket。報告以受控附件端點或隔離頁面呈現，避免執行內容混入管理介面。
 產品採開源方向，Apache-2.0 為候選，實際 LICENSE 於初始化依選用依賴決定。本輪不複製外部專案程式碼。
-平台授權以全站角色及 Workspace 成員資格為核心。未來可在 session 前接身分提供者。多 Manager、S3 儲存與新 transport 沿各自既有邊界擴充。
+平台授權以全站角色及 Workspace 成員資格為核心。未來可在 session 前接身分提供者。S3 儲存與新 transport 沿各自既有邊界擴充。AI 主管與執行節點使用獨立身分；Server 持久化成員隸屬與指派版本，派工時原子保留共享節點容量。目標行為見[團隊管理規格](../requirements/agent-team/spec.md)。
 
 
 ## M7–M9：對話工作區擴充（2026-11-12）

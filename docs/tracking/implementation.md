@@ -2,6 +2,18 @@
 
 需求與技術邊界見 [MVP 規格](../requirements/mvp.md) 與 [架構設計](../architecture/design.md)。
 
+## AI 主管與 Worker 團隊管理
+
+[需求與驗收 A1–A6](../requirements/agent-team/spec.md) · [分工任務](delegation.md#ai-主管與-worker-團隊管理)。以 ADM 資源調配、個別 Key 與 MCP 接單為基線。開工時登記實際承接者。
+
+| 任務 | 狀態 | 依賴 | 交付與完成條件 |
+| --- | --- | --- | --- |
+| TEAM-0 固定契約 | 待辦 | v14、v15 與現行工具 registry | 固定主管／節點／Worker 身分、配置欄位、報到與容量、指派版本、取消與對帳、錯誤及舊版預設。提供 WSS、HTTP、MCP 成功與拒絕範例。 |
+| TEAM-1 主管上線 | 待辦 | TEAM-0 | 後台並列兩位主管，各自配置與探測；以新主管 Skill 從 Codex MCP 報到，走完 A1。 |
+| TEAM-2 團隊派工 | 待辦 | TEAM-1 | 建立與分配 Worker，共用容量原子保留，主管 MCP 可派工；驗 A2 及單主管資料升級 A6。 |
+| TEAM-3 交接與復原 | 待辦 | TEAM-2 | 從後台改派、從主管入口停用與恢復、指定取消。以延遲命令、離線與重送驗 A3、A4。 |
+| TEAM-4 整合驗收 | 待辦 | TEAM-3 | 正式 Web、Server、隔離 PostgreSQL、WSS／Docker、Codex MCP 跑 A1–A6。逐入口記錄放行與拒絕、模型來源、稽核及未驗範圍。 |
+
 ## 整合驗收與部署證據
 
 [需求與驗收 A1–A5](../requirements/acceptance-reliability/spec.md) · [分工任務](delegation.md#整合驗收與部署證據)

@@ -2,6 +2,8 @@
 
 Super Admin 在同一個入口管理全站 Workspace、成員與 AI 執行資源；Site Manager 負責前兩項。本文定義目標行為。[v13](../../../contracts/mvp-v13.md) 是現行相容基準，開發與驗收身分沿用既有 session。正式環境的個人登入與身分佈建另行規劃。
 
+多位 AI 主管、主管 MCP 與 Worker 的派工授權見[團隊管理規格](../agent-team/spec.md)。
+
 ## 角色與操作
 
 | 操作 | Super Admin | Site Manager | Workspace Admin | Workspace User |

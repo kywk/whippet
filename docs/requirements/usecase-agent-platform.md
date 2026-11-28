@@ -2,6 +2,8 @@
 
 2026-11-13 使用者已同意方向；本文件定義目標行為，不表示已實作。進度只在 [實作計畫](../tracking/implementation.md) 維護；技術設計見 [架構設計](../architecture/design.md) 的「M10–M12」章節。既有 [AI 對話工作區規格](ai-workspace.md) 的範圍、機密、人工發佈與 Workspace 隔離規則全部沿用。
 
+多位 AI 主管、主管 MCP 與 Worker 的派工授權見[團隊管理規格](agent-team/spec.md)。
+
 ## 目標
 
 - QA 以對話描述一個測試任務；AI 拆成多個階段，優先複用 Workspace 既有模組，必要時新建或修改，最後組成一個 Use Case，經真實驗證後由人工發佈。
