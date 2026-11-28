@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useId, useState } from 'react';
 import { Button, DataTable, EmptyState, Field, PageHeader, StatusBadge } from '@agent-gateway/ui';
 import type { BadgeTone } from '@agent-gateway/ui';
 import type { AdminClient, GatewayNode, NodeSettings } from './api';
@@ -11,8 +11,10 @@ const health: Record<GatewayNode['status'], { label: string; tone: BadgeTone }> 
   offline: { label: '離線', tone: 'neutral' },
 };
 
+const seatRefreshMs = 5000;
+
 export function NodesPage({ client }: { client: AdminClient }) {
-  const resource = useAdminRead(client.nodes, 5000);
+  const resource = useAdminRead(client.nodes, seatRefreshMs);
   const [editing, setEditing] = useState<GatewayNode | 'new'>();
   const [issued, setIssued] = useState<{ node: GatewayNode; token: string }>();
   const [message, setMessage] = useState('');
@@ -34,10 +36,11 @@ export function NodesPage({ client }: { client: AdminClient }) {
           resource.reload();
         }} />
     </Panel> : null}
+    <ResourcePoolPanel client={client} poolIds={[...new Set(resource.data?.map(node => node.pool_id))].sort()} onSaved={resource.reload} />
     <ReadFeedback resource={resource} label="執行節點" />
     {resource.data ? <Panel title="節點清單" flush actions={<Button compact disabled={resource.loading} onClick={resource.reload}>重新整理</Button>}>
       {resource.data.length ? <DataTable caption="執行節點清單">
-        <thead><tr><th scope="col">節點</th><th scope="col">資源池／Project</th><th scope="col">狀態</th><th scope="col">可用席位</th>
+        <thead><tr><th scope="col">節點</th><th scope="col">資源池／Project</th><th scope="col">狀態</th><th scope="col">有效席位／節點上限</th>
           <th scope="col">最後心跳</th><th scope="col">操作</th></tr></thead>
         <tbody>{resource.data.map(node => {
           const state = node.enabled ? health[node.status] : { label: '已停用', tone: 'neutral' as const };
@@ -58,6 +61,63 @@ export function NodesPage({ client }: { client: AdminClient }) {
         })}</tbody>
       </DataTable> : <EmptyState title="尚無執行節點" text="登錄節點後，將憑證部署到執行環境完成報到。" heading="h3" />}
     </Panel> : null}
+  </>;
+}
+
+function ResourcePoolPanel({ client, poolIds, onSaved }: {
+  client: AdminClient; poolIds: string[]; onSaved: () => void;
+}) {
+  const listId = useId();
+  const [lookup, setLookup] = useState<{ id: string }>();
+  return <Panel title="實體資源池">
+    <div className="ag-stack">
+      <search>
+        <form className="admin-pool-lookup" aria-label="查詢資源池" method="get" onSubmit={event => {
+          event.preventDefault();
+          setLookup({ id: field(new FormData(event.currentTarget), 'pool_id') });
+        }}>
+          <TextField label="資源池 ID" name="pool_id" required {...identifier} list={listId}
+            hint="可選擇現有節點的資源池，或輸入新資源池的 ID。" />
+          <datalist id={listId}>{poolIds.map(id => <option key={id} value={id} />)}</datalist>
+          <Button type="submit">查詢資源池</Button>
+        </form>
+      </search>
+      {lookup ? <ResourcePoolEditor key={lookup.id} client={client} lookup={lookup} onSaved={onSaved} /> : null}
+    </div>
+  </Panel>;
+}
+
+function ResourcePoolEditor({ client, lookup, onSaved }: {
+  client: AdminClient; lookup: { id: string }; onSaved: () => void;
+}) {
+  const resource = useAdminRead(useCallback(signal => client.resourcePool(lookup.id, signal), [client, lookup]), seatRefreshMs);
+  const [success, setSuccess] = useState('');
+  const pool = resource.data;
+  return <>
+    <ReadFeedback resource={resource} label="資源池" />
+    {pool ? <>
+      <div className="ag-actions">
+        <code>{pool.pool_id}</code>
+        {pool.capacity === 0 ? <StatusBadge tone="active">暫停新派工</StatusBadge> : null}
+      </div>
+      <dl className="admin-pool-stats">
+        <div><dt>池總容量</dt><dd>{pool.capacity ?? '未設上限'}</dd></div>
+        <div><dt>已用席位</dt><dd>{pool.occupied_slots}</dd></div>
+        <div><dt>池內可用席位</dt><dd>{pool.available_slots ?? '依節點及 Project 限制'}</dd></div>
+      </dl>
+      <AdminForm title="設定池總容量" submit="儲存容量" success={success} onSave={async data => {
+        setSuccess('');
+        const value = field(data, 'capacity');
+        const saved = await client.saveResourcePool(pool.pool_id, value === '' ? null : Number(value));
+        resource.replace(saved);
+        resource.reload();
+        onSaved();
+        setSuccess(saved.capacity === null ? '已取消池容量上限。' : `已儲存池總容量 ${saved.capacity}。`);
+      }}>
+        <TextField label="池總容量" name="capacity" type="number" min={0} max={2_147_483_647} step={1}
+          defaultValue={pool.capacity ?? ''} hint="同池節點共用席位。留空可取消上限。輸入 0 會暫停新派工，已保留的席位仍計入使用量。" />
+      </AdminForm>
+    </> : null}
   </>;
 }
 

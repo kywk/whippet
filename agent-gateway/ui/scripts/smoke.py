@@ -17,12 +17,12 @@ def run(browser, url, admin_token, screenshots):
     context.set_default_timeout(9000)
     page = context.new_page()
     runtime = browser.new_context().request
-    bad_browser_requests = []
+    browser_requests = []
     errors = []
 
     def check_browser_request(request):
-        if "/v1/" in request.url and ("/v1/admin/" not in request.url or request.header_value("authorization")):
-            bad_browser_requests.append(request.method)
+        if "/v1/" in request.url:
+            browser_requests.append(request)
 
     page.on("request", check_browser_request)
     page.on("pageerror", lambda error: errors.append(error))
@@ -135,6 +135,7 @@ def run(browser, url, admin_token, screenshots):
     node.get_by_label("節點 ID").fill(node_id)
     node.get_by_label("名稱").fill(node_id)
     node.get_by_label("資源池 ID").fill(project_id)
+    node.get_by_label("席位總數").fill("2")
     node.get_by_label("授權 Project ID").fill(project_id)
     registered = issue_token(node.get_by_role("button", name="登錄並核發憑證"), "/admin/nodes")
     node_token = registered["token"]
@@ -152,8 +153,70 @@ def run(browser, url, admin_token, screenshots):
     call("POST", f"/nodes/{node_id}/register", node_token, {
         "capabilities": ["summarize"], "ready_model_ids": [],
     })
+
+    link("執行節點").click()
+    pool_path = f"/admin/resource-pools/{project_id}"
+    pool_panel = page.get_by_role("region", name="實體資源池")
+    node_row = page.get_by_role("row").filter(has_text=node_id)
+
+    def lookup_pool():
+        lookup = form("查詢資源池")
+        lookup.get_by_label("資源池 ID").fill(project_id)
+        with page.expect_response(lambda response: response.url.endswith(pool_path) and response.request.method == "GET") as result:
+            lookup.get_by_role("button", name="查詢資源池").click()
+        assert result.value.status == 200
+        return result.value.json()
+
+    def save_pool(capacity):
+        editor = form("設定池總容量")
+        editor.get_by_role("spinbutton", name="池總容量").fill("" if capacity is None else str(capacity))
+        with page.expect_response(lambda response: response.url.endswith(pool_path) and response.request.method == "PUT") as result:
+            editor.get_by_role("button", name="儲存容量").click()
+        assert result.value.status == 200
+        assert result.value.request.post_data_json == {"capacity": capacity}
+        return result.value.json()
+
+    def expect_pool_stats(capacity, occupied, available):
+        for label, value in {"池總容量": capacity, "已用席位": occupied, "池內可用席位": available}.items():
+            item = pool_panel.locator("dl > div").filter(has_text=label)
+            expect(item.locator("dd")).to_have_text(value, timeout=8000)
+
+    default_pool = {"pool_id": project_id, "capacity": None, "occupied_slots": 0, "available_slots": None}
+    pool = lookup_pool()
+    assert pool == default_pool
+    expect_pool_stats("未設上限", "0", "依節點及 Project 限制")
+    expect(node_row.get_by_role("cell", name="2／2")).to_be_visible()
+
+    pool = save_pool(0)
+    assert pool == {**default_pool, "capacity": 0, "available_slots": 0}
+    expect_pool_stats("0", "0", "0")
+    expect(pool_panel.get_by_text("暫停新派工", exact=True)).to_be_visible()
+    expect(node_row.get_by_role("cell", name="0／2")).to_be_visible()
+    call("POST", f"/nodes/{node_id}/claim", node_token, {"request_id": f"{project_id}-paused"}, status=204)
+    waiting = call("GET", f"/tasks/{browser_task['task_id']}", current["token"]).json()
+    assert (waiting["status"], waiting["reason_code"]) == ("queued", "capacity_exhausted")
+
+    pool = save_pool(2)
+    assert pool == {**default_pool, "capacity": 2, "available_slots": 2}
+    expect_pool_stats("2", "0", "2")
+    expect(pool_panel.get_by_text("暫停新派工", exact=True)).to_have_count(0)
     assignment = call("POST", f"/nodes/{node_id}/claim", node_token, {"request_id": f"{project_id}-claim"}).json()["assignment"]
     assert assignment["task_id"] == browser_task["task_id"]
+    expect_pool_stats("2", "1", "1")
+    expect(node_row.get_by_role("cell", name="1／2")).to_be_visible()
+    if screenshots:
+        pool_panel.screenshot(path=screenshots / "gateway-resource-pool.png")
+
+    unlimited_with_lease = {**default_pool, "occupied_slots": 1}
+    pool = save_pool(None)
+    assert pool == unlimited_with_lease
+    expect_pool_stats("未設上限", "1", "依節點及 Project 限制")
+    pool = lookup_pool()
+    assert pool == unlimited_with_lease
+
+    link("Agent 任務").click()
+    page.get_by_label("篩選 Project").select_option(project_id)
+    link("summarize").click()
     expect(progress).to_contain_text("執行中")
     expect(progress).to_contain_text(assignment["attempt_id"])
     call("POST", f"/nodes/{node_id}/attempts/{assignment['attempt_id']}/finish", node_token, {
@@ -175,7 +238,8 @@ def run(browser, url, admin_token, screenshots):
     page.get_by_label("篩選 Project").select_option(project_id)
     expect(page.get_by_role("table", name="Gateway 稽核事件")).to_contain_text("project.create")
     assert page.evaluate("localStorage.length === 0 && sessionStorage.length === 0")
-    assert not bad_browser_requests, "Browser used an unauthorized consumer transport"
+    assert all("/v1/admin/" in request.url and not request.header_value("authorization")
+               for request in browser_requests), "Browser used an unauthorized consumer transport"
     assert not errors, "Browser raised a JavaScript error"
     button("登出").click()
     expect(page.get_by_role("heading", name="登入 Agent Gateway")).to_be_visible()
