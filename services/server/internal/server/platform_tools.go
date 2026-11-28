@@ -90,6 +90,13 @@ func (p *Postgres) harnessPlatform(ctx context.Context, run, attempt string, req
 	if !validAuthority || currentAttempt.String != attempt || (token == nil && released) || (status != "running" && status != "dispatched") {
 		return nil, ErrHistoryUnavailable
 	}
+	var dispatch *gatewayDispatch
+	if token == nil {
+		dispatch, err = p.gatewayCallback(ctx, tx, run, attempt, manager)
+		if err != nil {
+			return nil, err
+		}
+	}
 	// Plan-owned Module runs cannot outlive or escape their exact Stage binding.
 	if input.Platform.PlanID != nil {
 		plan, e := scanPlan(tx.QueryRowContext(ctx, `SELECT `+planColumns+` FROM plans WHERE id=$1`, *input.Platform.PlanID))
@@ -145,6 +152,9 @@ func (p *Postgres) harnessPlatform(ctx context.Context, run, attempt string, req
 		if priorHash != hash || (token == nil && !authorized()) {
 			return nil, ErrHistoryUnavailable
 		}
+		if err := p.authorizeGatewayTool(ctx, tx, dispatch, request.CallID, request.Name, scriptHash(string(canonical)), true); err != nil {
+			return nil, err
+		}
 		return result, tx.Commit()
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
@@ -156,6 +166,9 @@ func (p *Postgres) harnessPlatform(ctx context.Context, run, attempt string, req
 	}
 	if calls >= input.Budget.MaxToolCalls {
 		return nil, ErrHistoryUnavailable
+	}
+	if err := p.authorizeGatewayTool(ctx, tx, dispatch, request.CallID, request.Name, scriptHash(string(canonical)), false); err != nil {
+		return nil, err
 	}
 	var output any
 	switch request.Name {

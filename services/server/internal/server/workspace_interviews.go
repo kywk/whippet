@@ -151,9 +151,16 @@ func (p *Postgres) CreateWorkspaceAuthor(ctx context.Context, id, content string
 	if err = snapshotAuthor(&input); err != nil {
 		return AuthorSubmission{}, err
 	}
-	selected, err := p.bindSiteAIAuthor(ctx, tx, id, &input, Run{})
+	admission, err := p.gatewayAuthorAdmission(ctx, tx, id, w.AuthorEngine, "")
 	if err != nil {
 		return AuthorSubmission{}, err
+	}
+	var selected *siteAIRunBinding
+	if admission == nil {
+		selected, err = p.bindSiteAIAuthor(ctx, tx, id, &input, Run{})
+		if err != nil {
+			return AuthorSubmission{}, err
+		}
 	}
 	engine := w.AuthorEngine
 	if selected != nil {
@@ -169,7 +176,12 @@ func (p *Postgres) CreateWorkspaceAuthor(ctx context.Context, id, content string
 	if err = saveSiteAIRunBinding(ctx, tx, id, runID, selected); err != nil {
 		return AuthorSubmission{}, err
 	}
-	if err = setQueuedTeamAuthorRoute(ctx, tx, runID, selected); err != nil {
+	if admission != nil {
+		err = p.saveGatewayAuthor(ctx, tx, admission, runID, id, input)
+	} else {
+		err = setQueuedTeamAuthorRoute(ctx, tx, runID, selected)
+	}
+	if err != nil {
 		return AuthorSubmission{}, err
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO messages(id,conversation_id,role,content,run_id) VALUES($1,$2,'user',$3,$4)`, NewID(), c.ID, content, runID); err != nil {

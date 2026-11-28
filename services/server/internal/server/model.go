@@ -60,6 +60,7 @@ type Run struct {
 	Team                  *runTeam `json:"team,omitempty"`
 	AgentID               *string  `json:"agentId,omitempty"`
 	chainBudget           *authorChainBudget
+	gatewayActor          string
 	AuthorEngine          string         `json:"authorEngine"`
 	AuthorPartial         *AuthorPartial `json:"authorPartial,omitempty"`
 	ScriptOrigin          string         `json:"scriptOrigin"`
@@ -233,6 +234,7 @@ func Terminal(status string) bool {
 }
 
 type Assignment struct {
+	Gateway           bool
 	Team              *TeamAssignment
 	LoginVerification *LoginVerification
 	modelCredential   *siteAIModelCredential

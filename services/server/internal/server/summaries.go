@@ -99,9 +99,16 @@ func (p *Postgres) enqueueAuthorSnapshot(ctx context.Context, tx *sql.Tx, d draf
 	if len(bindings) > 0 {
 		binding = bindings[0]
 	}
-	selected, err := p.bindSiteAIAuthor(ctx, tx, workspace, &input, binding)
+	admission, err := p.gatewayAuthorAdmission(ctx, tx, workspace, binding.AuthorEngine, binding.gatewayActor)
 	if err != nil {
 		return Run{}, err
+	}
+	var selected *siteAIRunBinding
+	if admission == nil {
+		selected, err = p.bindSiteAIAuthor(ctx, tx, workspace, &input, binding)
+		if err != nil {
+			return Run{}, err
+		}
 	}
 	if selected != nil {
 		binding.AuthorEngine = selected.engine()
@@ -124,7 +131,12 @@ func (p *Postgres) enqueueAuthorSnapshot(ctx context.Context, tx *sql.Tx, d draf
 	if err = saveSiteAIRunBinding(ctx, tx, workspace, id, selected); err != nil {
 		return Run{}, err
 	}
-	if err = setQueuedTeamAuthorRoute(ctx, tx, id, selected); err != nil {
+	if admission != nil {
+		err = p.saveGatewayAuthor(ctx, tx, admission, id, workspace, input)
+	} else {
+		err = setQueuedTeamAuthorRoute(ctx, tx, id, selected)
+	}
+	if err != nil {
 		return Run{}, err
 	}
 	return scanRun(tx.QueryRowContext(ctx, `SELECT `+runColumns+` FROM runs r WHERE r.id=$1`, id))

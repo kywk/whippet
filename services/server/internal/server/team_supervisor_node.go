@@ -22,10 +22,11 @@ func ParseTeamManagerSupport(ctx context.Context, raw, envelope json.RawMessage,
 		return nil, nil
 	}
 	var payload struct {
-		Capacity     int             `json:"capacity"`
-		AuthorIntent bool            `json:"authorIntent"`
-		Admin        json.RawMessage `json:"admin"`
-		Team         json.RawMessage `json:"team"`
+		Capacity      int             `json:"capacity"`
+		AuthorIntent  bool            `json:"authorIntent"`
+		GatewayAuthor bool            `json:"agentGateway"`
+		Admin         json.RawMessage `json:"admin"`
+		Team          json.RawMessage `json:"team"`
 	}
 	var hello struct {
 		Version    int      `json:"version"`

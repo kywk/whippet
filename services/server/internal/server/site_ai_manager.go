@@ -74,6 +74,7 @@ func parseSiteAIManagerHeartbeat(raw json.RawMessage, capacity int) (siteAIManag
 }
 
 type siteAIConnectionView struct {
+	GatewayAuthor     bool
 	ManagerID         string
 	Epoch             string
 	Nonce             string

@@ -24,6 +24,7 @@ type Postgres struct {
 	CredentialTLS         bool
 	WorkspaceLoginEnabled bool
 	nodeConnections       sync.Map
+	gateway               *gatewayIntegration
 }
 
 // Migrate serializes startup migrations and records each file in the same transaction.
@@ -308,7 +309,8 @@ func (p *Postgres) Cancel(ctx context.Context, id string) (Run, error) {
 	defer tx.Rollback()
 	var workspace, kind string
 	var teamMode *string
-	if err := tx.QueryRowContext(ctx, `SELECT workspace_id,kind,team_mode FROM runs WHERE id=$1`, id).Scan(&workspace, &kind, &teamMode); err != nil {
+	var gateway bool
+	if err := tx.QueryRowContext(ctx, `SELECT workspace_id,kind,team_mode,EXISTS(SELECT FROM gateway_author_dispatches WHERE run_id=runs.id) FROM runs WHERE id=$1`, id).Scan(&workspace, &kind, &teamMode, &gateway); err != nil {
 		return Run{}, dbError(err)
 	}
 	if err := authorizeWorkspace(ctx, workspace); err != nil {
@@ -332,9 +334,9 @@ func (p *Postgres) Cancel(ctx context.Context, id string) (Run, error) {
 		return Run{}, err
 	}
 	changed, err := tx.ExecContext(ctx, `UPDATE runs SET
-		status=CASE WHEN status='queued' OR author_engine='external' THEN 'cancelled' ELSE 'cancelling' END,
-		finished_at=CASE WHEN status='queued' OR author_engine='external' THEN now() ELSE finished_at END
-        WHERE id=$1 AND status IN ('queued','dispatched','running','collecting')`, id)
+		status=CASE WHEN NOT $2 AND (status='queued' OR author_engine='external') THEN 'cancelled' ELSE 'cancelling' END,
+		finished_at=CASE WHEN NOT $2 AND (status='queued' OR author_engine='external') THEN now() ELSE finished_at END
+        WHERE id=$1 AND status IN ('queued','dispatched','running','collecting')`, id, gateway)
 	if err != nil {
 		return Run{}, err
 	}
@@ -372,7 +374,7 @@ func (p *Postgres) Assignments(ctx context.Context, managerID string) ([]Assignm
 	if err := p.rejectUnsafeWork(ctx); err != nil {
 		return nil, err
 	}
-	rows, err := p.DB.QueryContext(ctx, `SELECT r.id,r.status,r.attempt_id,r.script_snapshot,r.timeout_ms,r.acknowledged_at IS NOT NULL,r.kind,COALESCE(r.author_payload::text,''),r.workspace_settings,r.workspace_id,r.test_id,r.workspace_context,r.script_origin,r.authorization_revision,r.scope_proposal_id,r.files_snapshot,r.bundle_hash,r.bundle_metadata,w.archive_status,b.agent_id,b.secret_version,
+	rows, err := p.DB.QueryContext(ctx, `SELECT r.id,r.status,r.attempt_id,r.script_snapshot,r.timeout_ms,r.acknowledged_at IS NOT NULL,r.kind,COALESCE(r.author_payload::text,''),r.workspace_settings,r.workspace_id,r.test_id,r.workspace_context,r.script_origin,r.authorization_revision,r.scope_proposal_id,r.files_snapshot,r.bundle_hash,r.bundle_metadata,w.archive_status,b.agent_id,b.secret_version,EXISTS(SELECT FROM gateway_author_dispatches WHERE run_id=r.id),
  CASE WHEN td.id IS NOT NULL THEN jsonb_build_object('supervisorId',td.supervisor_id,'workerId',td.worker_id,'workspaceId',td.workspace_id,'assignmentVersion',td.assignment_version) END
         FROM runs r JOIN workspaces w ON w.id=r.workspace_id LEFT JOIN site_ai_run_bindings b ON b.run_id=r.id
         LEFT JOIN team_dispatches td ON td.run_id=r.id AND td.attempt_id=r.attempt_id
@@ -388,7 +390,7 @@ func (p *Postgres) Assignments(ctx context.Context, managerID string) ([]Assignm
 		var settings, context, files, metadata, team []byte
 		var bundleHash *string
 		var secretVersion *int
-		if err := rows.Scan(&a.ID, &a.Status, &a.AttemptID, &a.Script, &a.TimeoutMS, &a.Acked, &a.Kind, &authorPayload, &settings, &a.WorkspaceID, &a.TestID, &context, &a.ScriptOrigin, &a.authorizationRevision, &a.scopeProposalID, &files, &bundleHash, &metadata, &a.archiveStatus, &a.AgentID, &secretVersion, &team); err != nil {
+		if err := rows.Scan(&a.ID, &a.Status, &a.AttemptID, &a.Script, &a.TimeoutMS, &a.Acked, &a.Kind, &authorPayload, &settings, &a.WorkspaceID, &a.TestID, &context, &a.ScriptOrigin, &a.authorizationRevision, &a.scopeProposalID, &files, &bundleHash, &metadata, &a.archiveStatus, &a.AgentID, &secretVersion, &a.Gateway, &team); err != nil {
 			return nil, err
 		}
 		if team != nil {
@@ -459,7 +461,8 @@ func (p *Postgres) Claim(ctx context.Context, managerID string, capacity int) (*
 	var workspaces pq.StringArray
 	if err := tx.QueryRowContext(ctx, `SELECT ARRAY(
  SELECT w.id::text FROM workspaces w WHERE w.archive_status='active'
- AND EXISTS (SELECT FROM runs r WHERE r.workspace_id=w.id AND r.status='queued' AND r.author_engine='builtin' AND r.team_mode IS NULL)
+ AND EXISTS (SELECT FROM runs r WHERE r.workspace_id=w.id AND r.status='queued' AND r.author_engine='builtin' AND r.team_mode IS NULL
+ AND NOT EXISTS(SELECT FROM gateway_author_dispatches g WHERE g.run_id=r.id))
  ORDER BY w.id FOR SHARE OF w SKIP LOCKED
 )`).Scan(&workspaces); err != nil {
 		return nil, err
@@ -509,6 +512,7 @@ func (p *Postgres) claimManagedRun(ctx context.Context, tx *sql.Tx, managerID st
 	err := tx.QueryRowContext(ctx, `SELECT r.id,r.script_snapshot,r.timeout_ms,r.kind,COALESCE(r.author_payload::text,''),r.workspace_settings,r.workspace_id,r.test_id,r.workspace_context,r.script_origin,r.authorization_revision,r.scope_proposal_id,r.files_snapshot,r.bundle_hash,r.bundle_metadata,b.agent_id,b.secret_version
         FROM runs r LEFT JOIN site_ai_run_bindings b ON b.run_id=r.id LEFT JOIN site_ai_agents ag ON ag.id=b.agent_id
         WHERE r.status='queued' AND r.author_engine='builtin' AND r.workspace_id=ANY($1::uuid[])
+        AND NOT EXISTS(SELECT FROM gateway_author_dispatches g WHERE g.run_id=r.id)
         AND (CASE WHEN $8::uuid IS NULL THEN r.team_mode IS NULL ELSE r.id=$8 AND r.team_mode='managed' END)
         AND (r.kind<>'workspace_login_verification' OR $7)
         AND (b.run_id IS NULL OR ($2 AND ag.status='ready' AND ag.key_configured AND ag.key_version=b.secret_version
@@ -649,6 +653,9 @@ func (p *Postgres) Complete(ctx context.Context, managerID, runID, attemptID str
 	if !result.Valid() {
 		return ErrInvalid
 	}
+	if handled, err := p.stageGatewayWorkerResult(ctx, managerID, runID, attemptID, result); handled || err != nil {
+		return err
+	}
 	var kind, workspaceID string
 	var testID *string
 	if err := p.DB.QueryRowContext(ctx, `SELECT kind,test_id,workspace_id FROM runs WHERE id=$1 AND manager_id=$2 AND attempt_id=$3`,
@@ -743,6 +750,7 @@ func (p *Postgres) ReleaseSlots(ctx context.Context, managerID string, active []
 	// Only terminal runs absent from the authoritative active list can free a slot.
 	query := `UPDATE runs SET slot_released=true WHERE manager_id=$1 AND NOT slot_released
         AND status IN ('succeeded','failed','cancelled','timed_out','interrupted')
+		AND NOT EXISTS(SELECT FROM gateway_author_dispatches g WHERE g.run_id=runs.id AND g.settled_at IS NULL)
         AND NOT EXISTS(SELECT FROM team_dispatches d WHERE d.attempt_id=runs.attempt_id AND d.reason='outcome_unknown')`
 	args := []any{managerID}
 	for _, a := range active {

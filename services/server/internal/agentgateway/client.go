@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -21,10 +22,14 @@ type Client struct {
 	http *http.Client
 }
 
+var identifier = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$`)
+
+func ValidID(id string) bool { return identifier.MatchString(id) }
+
 // New accepts the Gateway origin or a reverse-proxy prefix, without /v1.
 func New(base, projectKey string) (*Client, error) {
 	u, err := url.Parse(base)
-	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.TrimSpace(projectKey) == "" {
+	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.TrimSpace(projectKey) == "" {
 		return nil, errors.New("invalid agent gateway configuration")
 	}
 	if u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || net.ParseIP(u.Hostname()).IsLoopback())) {
@@ -47,13 +52,22 @@ type Submission struct {
 }
 
 type Task struct {
-	ID          string `json:"task_id"`
-	ProjectID   string `json:"project_id"`
-	WorkspaceID string `json:"workspace_id"`
-	UserID      string `json:"user_id"`
-	Status      string `json:"status"`
-	Reason      string `json:"reason_code"`
-	ResultRef   string `json:"result_ref"`
+	ID          string   `json:"task_id"`
+	ProjectID   string   `json:"project_id"`
+	WorkspaceID string   `json:"workspace_id"`
+	UserID      string   `json:"user_id"`
+	Status      string   `json:"status"`
+	Reason      string   `json:"reason_code"`
+	ResultRef   string   `json:"result_ref"`
+	Capability  string   `json:"capability"`
+	Attempt     *Attempt `json:"attempt"`
+}
+
+type Attempt struct {
+	ID        string    `json:"attempt_id"`
+	NodeID    string    `json:"node_id"`
+	Version   int64     `json:"lease_version"`
+	ExpiresAt time.Time `json:"expires_at"`
 }
 
 type APIError struct {
@@ -66,29 +80,36 @@ func (e *APIError) Error() string {
 }
 
 func (c *Client) call(ctx context.Context, user, method, path string, input any, result any) error {
-	if user == "" {
+	if !ValidID(user) {
 		return errors.New("missing agent gateway user")
 	}
+	_, err := c.request(ctx, user, method, path, input, result)
+	return err
+}
+
+func (c *Client) request(ctx context.Context, user, method, path string, input any, result any) (int, error) {
 	var body io.Reader
 	if input != nil {
 		data, err := json.Marshal(input)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		body = bytes.NewReader(data)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, c.base+path, body)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.key)
-	req.Header.Set("X-Gateway-User-ID", user)
+	if user != "" {
+		req.Header.Set("X-Gateway-User-ID", user)
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	res, err := c.http.Do(req)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer res.Body.Close()
 	reader := io.LimitReader(res.Body, 1<<20)
@@ -99,9 +120,12 @@ func (c *Client) call(ctx context.Context, user, method, path string, input any,
 			} `json:"error"`
 		}
 		_ = json.NewDecoder(reader).Decode(&envelope)
-		return &APIError{Status: res.StatusCode, Code: envelope.Error.Code}
+		return res.StatusCode, &APIError{Status: res.StatusCode, Code: envelope.Error.Code}
 	}
-	return json.NewDecoder(reader).Decode(result)
+	if res.StatusCode == http.StatusNoContent {
+		return res.StatusCode, nil
+	}
+	return res.StatusCode, json.NewDecoder(reader).Decode(result)
 }
 
 func (c *Client) Submit(ctx context.Context, user string, input Submission) (string, error) {

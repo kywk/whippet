@@ -163,6 +163,9 @@ func (p *Postgres) openBrowserLease(ctx context.Context, token AgentToken, reque
 	if err != nil {
 		return BrowserLease{}, false, dbError(err)
 	}
+	if err := p.saveGatewayBrowser(ctx, tx, lease); err != nil {
+		return BrowserLease{}, false, err
+	}
 	if authorRunID != nil {
 		if _, err := tx.ExecContext(ctx, `UPDATE external_author_claims SET browser_session_id=$2 WHERE run_id=$1`, *authorRunID, lease.SessionID); err != nil {
 			return BrowserLease{}, false, err
@@ -317,7 +320,8 @@ func (p *Postgres) MarkBrowserCloseSent(ctx context.Context, sessionID string) e
 
 func (p *Postgres) BrowserReady(ctx context.Context, managerID, epoch, sessionID, leaseID string) error {
 	_, err := p.DB.ExecContext(ctx, `UPDATE agent_browser_leases SET state='ready' WHERE session_id=$1 AND lease_id=$2
-		AND manager_id=$3 AND manager_epoch=$4 AND state='opening' AND NOT reclaimed AND deadline_at>now()`, sessionID, leaseID, managerID, epoch)
+		AND manager_id=$3 AND manager_epoch=$4 AND state='opening' AND NOT reclaimed AND deadline_at>now()
+		AND NOT EXISTS(SELECT FROM gateway_browser_reservations WHERE session_id=$1 AND (lease_id IS NULL OR expires_at<=now() OR settled_at IS NOT NULL))`, sessionID, leaseID, managerID, epoch)
 	return err
 }
 
@@ -381,6 +385,9 @@ func (p *Postgres) ReserveBrowserCall(ctx context.Context, token AgentToken, lea
 		return false, ErrConflict
 	}
 	if !locked.DeadlineAt.After(time.Now()) {
+		return false, errBrowserScopeInvalid
+	}
+	if ready, err := gatewayBrowserReady(ctx, tx, locked.SessionID); err != nil || !ready {
 		return false, errBrowserScopeInvalid
 	}
 	snapshot, err := browserLeaseScope(ctx, tx, w, locked)

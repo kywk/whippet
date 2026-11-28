@@ -187,6 +187,9 @@ func (a *API) callMCPBrowserActionOwned(ctx context.Context, p *Postgres, tool T
 	if err != nil || lease.State != "ready" || lease.Reclaimed {
 		return mcpToolDenial(tool.Name)
 	}
+	if err = p.gatewayBrowserAction(ctx, lease); err != nil {
+		return mcpToolDenial(tool.Name)
+	}
 	existed, err := p.ReserveBrowserCall(ctx, token, lease, callID, tool.Name, canonical, authorRunID)
 	if err != nil {
 		if errors.Is(err, errBrowserScopeInvalid) {
