@@ -66,7 +66,7 @@ def run(args, evidence):
         return adm.docker("exec", database, "psql", "-X", "-At", "-v", "ON_ERROR_STOP=1", "-U", "postgres",
                           "-c", query, check=True).stdout.strip()
 
-    with ExitStack() as stack, sync_playwright() as pw:
+    with sync_playwright() as pw, ExitStack() as stack:
         sentinels = [admin_key.encode(), node_token.encode()]
         stack.callback(adm.scan_managed_evidence, args.out, sentinels, embedded_reports=True)
         cert, key, ca = adm.create_team_tls(args.out)
@@ -148,7 +148,8 @@ def run(args, evidence):
         start_server(args.build_dir, "after")
         adm.dispose_service(old_web)
         start_web(args.build_dir, "after")
-        page.reload(wait_until="networkidle")
+        page.context.close()
+        page = web.login(browser, base, admin_key, "dev-admin")
 
         after_schema = sql("SELECT count(*) FROM schema_migrations")
         assert int(after_schema) > int(before_schema)

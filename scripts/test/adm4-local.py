@@ -274,9 +274,8 @@ def run(args):
         if args.wla:
             stack.callback(scan_managed_evidence, root, (b"wla4-secret-", b"wla4-provider-key"), embedded_reports=True)
         if args.team:
-            stack.callback(scan_managed_evidence, root,
-                           (b"team4-fixture-key-", b"wla4-provider-key", admin_key.encode(), manager_key.encode()),
-                           embedded_reports=True)
+            team_sentinels = [b"team4-fixture-key-", b"wla4-provider-key", admin_key.encode(), manager_key.encode()]
+            stack.callback(scan_managed_evidence, root, team_sentinels, embedded_reports=True)
         network = f"whippet-adm4-net-{token}"
         db_network = []
         if args.server_in_docker:
@@ -317,6 +316,8 @@ def run(args):
             configure(server_env, manager_env, docker, worker, final=args.wla == "final")
         if args.live_ai or args.live_a3 or args.wla or args.team:
             intent_key = secrets.token_urlsafe(32)
+            if args.team:
+                team_sentinels.append(intent_key.encode())
             intent_url = start_intent_fixture(stack, f"whippet-adm4-intent-{token}", network, worker,
                                               cert, tls_key, env, intent_key, wla=bool(args.wla or args.team))
             # The site-admin Agent proposal uses the Server-side provider.
@@ -368,6 +369,11 @@ def run(args):
             stack.callback(remove_leftover_workers, manager)
             manager_env["WORKER_IMAGE"] = worker
             manager_bin = str(args.manager.resolve())
+            if args.team:
+                # The driver supplies the identity, credential and work dir for each new node.
+                node_env = {key: manager_env[key] for key in manager_env.keys() - env.keys()
+                            if key not in {"MANAGER_TOKEN", "MANAGER_ID", "WORK_DIR"}}
+                driver_env.update(TEAM4_MANAGER_BIN=manager_bin, TEAM4_NODE_ENV=json.dumps(node_env))
             manager_process = start(stack, [manager_bin], manager_env, REPO, root / "manager.log")
             if args.live_a3:
                 driver_env.update(ADM4_MANAGER_PID=str(manager_process.pid), ADM4_MANAGER_BIN=manager_bin,
