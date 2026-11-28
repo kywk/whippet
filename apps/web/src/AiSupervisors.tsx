@@ -2,7 +2,7 @@ import { useCallback, useId, useRef, useState } from 'react';
 import { AI_AGENT_MODEL_PATTERN, ApiError, isProtectedCredentialTransport } from './api';
 import { AiDialog, AiHeading, AiKeyInput, collectAiPages, engineLabels, outcomeUncertain, providerLabels, useAiMutation, useAiRefresh, validAiKey } from './AiManagerUI';
 import type { AiWorkspaceDirectory } from './AiManagerUI';
-import { SupervisorCredentialDialog, SupervisorCredentialReceipt, SupervisorEnrollmentDialog } from './AiSupervisorEnrollment';
+import { SupervisorCredentialDialog, SupervisorCredentialReceipt, SupervisorEnrollmentDialog, supervisorOperationLabels } from './AiSupervisorEnrollment';
 import type { SupervisorCredentialRequest, SupervisorEnrollment, SupervisorReceipt } from './AiSupervisorEnrollment';
 import { canIssueSupervisorAccess, canProbeSupervisor } from './aiSupervisorTypes';
 import type { AiSupervisor, AiSupervisorApi, AiSupervisorChange, AiSupervisorModelSettings, AiSupervisorWorkspace } from './aiSupervisorTypes';
@@ -141,9 +141,9 @@ export function AiSupervisors({ api, apiBase, workspaces, onAccessChanged }: {
         if (!signal.aborted) setWorkspaceId('');
         return `已建立 ${created.name}。`;
       }, () => setCreateUncertain(true))}
-      onSaveWorkspaces={(supervisor, workspaceIds) => perform(async (signal) => {
-        await api.setWorkspaces(supervisor, workspaceIds, signal);
-        return `已更新 ${supervisor.name} 的 Workspace 配置。`;
+      onSavePolicy={(supervisor, settings) => perform(async (signal) => {
+        await api.setPolicy(supervisor, settings, signal);
+        return `已更新 ${supervisor.name} 的 Workspace 配置與配額。`;
       })} />
       : dialog?.action === 'access' ? <SupervisorCredentialDialog request={dialog}
         workspaceName={workspaceNames.get(dialog.workspace.workspaceId) ?? dialog.workspace.workspaceId}
@@ -182,6 +182,8 @@ function SupervisorCard({ supervisor, workspaceId, workspaceNames, busy, protect
     <header className="ai-heading"><h3>{name}</h3><span className={`chip ${enabled ? 'ok' : 'neutral'}`}>{enabled ? '已啟用' : '已停用'}</span></header>
     <dl className="ai-meta">
       <div><dt>主管 ID</dt><dd className="identifier">{id}</dd></div>
+      <div><dt>管理／啟動上限</dt><dd>{supervisor.limits.workers}／{supervisor.limits.launches}</dd></div>
+      <div><dt>後台操作授權</dt><dd>{supervisor.operations.map((operation) => supervisorOperationLabels[operation]).join('、') || '尚未授權'}</dd></div>
       <div><dt>模型來源與引擎</dt><dd>{modeLabels[model.mode]} · {model.engine ? supervisorEngineLabels[model.engine] : '待配置'}</dd></div>
       <div><dt>模型供應商</dt><dd>{model.provider ? providerLabels[model.provider] : '待配置'}</dd></div>
       <div><dt>模型</dt><dd>{model.model ?? '待配置'}</dd></div>
@@ -220,6 +222,15 @@ function SupervisorCard({ supervisor, workspaceId, workspaceNames, busy, protect
           <div><dt>最近活動</dt><dd>{workspace.lastActivityAt ? formatDate(workspace.lastActivityAt) : '尚無紀錄'}</dd></div>
           <div><dt>最近驗證</dt><dd>{workspace.verifiedAt ? formatDate(workspace.verifiedAt) : '尚未驗證'}</dd></div>
           <div><dt>主管憑證</dt><dd>{workspace.tokenId ? '已核發' : '尚未核發'}</dd></div>
+          <div><dt>已指派／尚未回收的自啟 Worker</dt><dd>{workspace.capacity.assignedWorkers}／{workspace.capacity.retainedLaunches}</dd></div>
+          <div><dt>執行中任務</dt><dd>{workspace.capacity.running}</dd></div>
+          <div><dt>可啟動 Worker</dt><dd>{workspace.capacity.launchable ?? '未知'}</dd></div>
+          <div><dt>可派工任務</dt><dd>{workspace.capacity.dispatchable ?? '未知'}</dd></div>
+          <div><dt>目前可用操作</dt><dd>{workspace.allowedOperations.map((operation) => supervisorOperationLabels[operation]).join('、') || '無'}</dd></div>
+          {workspace.capabilities ? <>
+            <div><dt>報到引擎</dt><dd>{workspace.capabilities.engines.map((engine) => supervisorEngineLabels[engine]).join('、') || '尚未宣告'}</dd></div>
+            <div><dt>報到管理／啟動上限</dt><dd>{workspace.capabilities.maxWorkers}／{workspace.capabilities.maxLaunches}</dd></div>
+          </> : null}
         </dl>
         {workspace.reasons.map((reason) => <p key={reason}>{SUPERVISOR_REASON_LABELS[reason]}</p>)}
         {model.mode === 'self_managed' && workspace.readiness === 'verifying' ? <p>等待主管端透過 MCP 完成驗證。</p> : null}

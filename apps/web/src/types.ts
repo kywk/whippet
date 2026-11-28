@@ -1,5 +1,6 @@
 import type { AiAdminApi } from './aiAdminTypes';
 import type { AiSupervisorApi } from './aiSupervisorTypes';
+import type { AiTeamApi } from './aiTeamTypes';
 
 export const SITE_ROLES = ['none', 'site_admin', 'superadmin'] as const;
 export const WORKSPACE_MEMBER_ROLES = ['none', 'qa', 'workspace_admin'] as const;
@@ -609,6 +610,7 @@ export const SUPERVISOR_ENGINES = ['builtin', 'vercel', 'pi', 'codex'] as const;
 export const SUPERVISOR_CONNECTIONS = ['waiting_connection', 'reconciling', 'online', 'offline'] as const;
 export const SUPERVISOR_READINESS = ['needs_configuration', 'needs_probe', 'verifying', 'ready', 'failed'] as const;
 export const SUPERVISOR_OPERATIONS = ['launch', 'dispatch', 'set_accepting', 'cancel', 'stop'] as const;
+export const TEAM_RUN_KINDS = ['author', 'run', 'validation'] as const;
 export const SUPERVISOR_MODEL_FIELDS = ['engine', 'provider', 'model', 'profileId', 'apiKey'] as const;
 export const SUPERVISOR_REASON_LABELS = {
   waiting_connection: '等待主管報到。', heartbeat_timeout: '主管心跳已逾時。', reconciling: '主管正在同步連線狀態。',
@@ -656,6 +658,7 @@ export interface WhippetApi {
   adminWorkspaces?: ManagedWorkspaceApi;
   aiAdmin?: AiAdminApi;
   aiSupervisors?: AiSupervisorApi;
+  aiTeam?: AiTeamApi;
   listTests(workspaceId: string, signal?: AbortSignal): Promise<Test[]>;
   listArchivedTests(workspaceId: string, signal?: AbortSignal): Promise<Test[]>;
   archiveTest(testId: string, signal?: AbortSignal): Promise<void>;
