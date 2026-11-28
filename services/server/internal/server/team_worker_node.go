@@ -28,7 +28,8 @@ func lockTeamCommand(ctx context.Context, tx *sql.Tx, principal teamSupervisorPr
 	if err != nil {
 		return s, reg, err
 	}
-	if operation != "" && (reg.sequence == 0 || !slices.Contains(s.Operations, operation) || !slices.Contains(reg.capabilities.Operations, operation)) {
+	needsHeartbeat := operation == "launch" || operation == "dispatch"
+	if operation != "" && (needsHeartbeat && reg.sequence == 0 || !slices.Contains(s.Operations, operation) || !slices.Contains(reg.capabilities.Operations, operation)) {
 		return s, reg, errForbidden
 	}
 	return s, reg, nil
@@ -105,7 +106,8 @@ func (p *Postgres) launchTeamWorker(ctx context.Context, principal teamSuperviso
 			err = rec.save(ctx, tx, digest, id)
 		}
 		if err == nil {
-			err = auditTeamSupervisor(ctx, tx, principal, "team_launch", "accepted", &request.RequestID, nil)
+			started := teamWorker{ID: id, WorkspaceID: principal.WorkspaceID, SupervisorID: &s.ID, AssignmentVersion: 1}
+			err = (teamWorkerActor{supervisor: &principal}).audit("launch", started, &request.RequestID).record(ctx, tx, "accepted", nil)
 		}
 		if err != nil {
 			return teamWorker{}, err
@@ -118,6 +120,7 @@ func (p *Postgres) launchTeamWorker(ctx context.Context, principal teamSuperviso
 	if stringValue(w.SupervisorID) != s.ID || w.WorkspaceID != principal.WorkspaceID {
 		return teamWorker{}, ErrNotFound
 	}
+	w.controlOperations = teamEffectiveOperations(s.Operations, r.capabilities.Operations)
 	w, err = p.teamWorkerView(ctx, tx, w, false)
 	if err != nil {
 		return teamWorker{}, err
@@ -228,10 +231,25 @@ func (p *Postgres) finishTeamWorkerLaunch(ctx context.Context, session *Session,
 	} else if w.Process.State == "failed" || w.Process.State == "stopped" {
 		state, reason = w.Process.State, w.Process.Reason
 	}
+	if state == "stopped" && *r.Reclaimed {
+		reason = nil
+	}
 	_, err = tx.ExecContext(ctx, `UPDATE team_workers SET process_state=$2,process_reason=$3,process_reclaimed=$4,
  last_activity_at=clock_timestamp() WHERE id=$1`, w.ID, state, reason, *r.Reclaimed)
 	if err != nil {
 		return err
+	}
+	if *r.Reclaimed {
+		entry := managementAudit{actorKind: "node", actorID: session.managerID, action: "team.worker_state", target: "worker", targetID: w.ID,
+			workspace: &w.WorkspaceID, team: teamAuditRefs{supervisor: w.SupervisorID, worker: &w.ID, version: &w.AssignmentVersion}}
+		if err = tx.QueryRowContext(ctx, `SELECT stop_request_id,CASE WHEN stop_request_id IS NULL THEN supervisor_id ELSE stop_supervisor_id END,
+ COALESCE(stop_assignment_version,assignment_version) FROM team_workers WHERE id=$1`, w.ID).
+			Scan(&entry.requestID, &entry.team.supervisor, &entry.team.version); err != nil {
+			return err
+		}
+		if err = entry.record(ctx, tx, "succeeded", reason); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }
@@ -241,7 +259,7 @@ func (p *Postgres) sendTeamWorkers(ctx context.Context, s *Session, live map[str
 		return nil
 	}
 	rows, err := p.DB.QueryContext(ctx, `SELECT id FROM team_workers WHERE node_id=$1 AND NOT process_reclaimed
- AND (process_state IN ('starting','stopping') OR process_state='failed' AND process_reason='launch_timed_out') ORDER BY id`, s.managerID)
+ AND (process_state IN ('starting','stopping','stopped') OR process_state='failed' AND process_reason='launch_timed_out') ORDER BY id`, s.managerID)
 	if err != nil {
 		return err
 	}
@@ -260,7 +278,7 @@ func (p *Postgres) sendTeamWorkers(ctx context.Context, s *Session, live map[str
 		kind := "team.worker_stop"
 		payload := map[string]any{"workerId": w.ID, "launchId": w.Origin.LaunchID}
 		if w.Process.State == "starting" {
-			if !s.siteAI.TeamReconciled || !time.Now().Before(*w.launchDeadline) {
+			if (!s.siteAI.TeamReconciled && !w.launchSent) || !time.Now().Before(*w.launchDeadline) {
 				continue
 			}
 			kind = "team.worker_start"

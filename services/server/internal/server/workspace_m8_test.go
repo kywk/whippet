@@ -206,7 +206,7 @@ func TestM8WorkspaceDispatchAndExecutionGate(t *testing.T) {
 	a := Assignment{Run: Run{ID: NewID(), WorkspaceID: w.ID, Kind: "author", WorkspaceContext: workspaceContext(w), WorkspaceSettings: &w.WorkspaceSettings}, AttemptID: NewID(), Author: &AuthorInput{SkillID: "workspace-author", SkillVersion: "1", AllowedTools: []string{}, Messages: []ChatMessage{{Role: "user", Content: "訪談"}}}}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	peer := &recordPeer{}
-	if err := NewEngine(nil, log).send(&Session{peer: peer, sent: map[string]time.Time{}}, a, "dispatch"); err != nil {
+	if err := NewEngine(nil, log).send(context.Background(), &Session{peer: peer, sent: map[string]time.Time{}}, a, "dispatch"); err != nil {
 		t.Fatal(err)
 	}
 	var wire map[string]json.RawMessage

@@ -37,6 +37,11 @@ func (a *API) newTeamWorkerMCPHandler(p *Postgres, team, author *ToolRegistry) h
 			if method == "tools/call" {
 				params, ok := request.GetParams().(*mcp.CallToolParamsRaw)
 				if !ok || !slices.Contains(names, params.Name) {
+					if token, err := a.recheckAgent(ctx, p); err == nil && token.TeamWorkerID != "" && ok {
+						if _, known := team.tool(params.Name); known {
+							a.recordTeamWorkerDenial(ctx, p, token, params.Name, "tool_unavailable", teamAuditRequest{})
+						}
+					}
 					return mcpErrorCode("tool_unavailable"), nil
 				}
 			}
@@ -66,21 +71,33 @@ func (a *API) callWorkerTeamTool(ctx context.Context, p *Postgres, tool ToolDefi
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(tool.Limits.TimeoutMS)*time.Millisecond)
 	defer cancel()
 	var reply teamWorkerRegistrationReply
+	details := teamAuditDetails(args)
+	var attempt *teamClaimKey
 	if tool.Name == "team_worker_register" {
 		var reg teamWorkerRegisterRequest
 		if decodeSiteAIJSON(args, &reg) != nil {
 			return mcpErrorCode("invalid_request")
 		}
 		reply, err = p.registerTeamWorker(ctx, token, reg)
+		attempt = reg.Attempt
 	} else {
 		var heartbeat teamWorkerHeartbeatRequest
 		if decodeSiteAIJSON(args, &heartbeat) != nil {
 			return mcpErrorCode("invalid_request")
 		}
 		reply, err = p.heartbeatTeamWorker(ctx, token, heartbeat)
+		attempt = heartbeat.Attempt
 	}
 	if err != nil {
-		return mcpErrorCode(teamErrorCode(err))
+		code := teamErrorCode(err)
+		if attempt != nil {
+			details.RunID, details.AttemptID = attempt.RunID, attempt.AttemptID
+		}
+		a.recordTeamWorkerDenial(ctx, p, token, tool.Name, code, details)
+		return mcpErrorCode(code)
+	}
+	if a.engine != nil {
+		a.engine.Wake()
 	}
 	return mcpBrowserResult(reply, tool.Limits.MaxOutputBytes)
 }

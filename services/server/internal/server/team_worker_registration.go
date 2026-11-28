@@ -67,27 +67,52 @@ func lockTeamWorkerToken(ctx context.Context, tx *sql.Tx, token AgentToken) (tea
 	return w, paused, dbError(err)
 }
 
-func reconcileTeamWorkerClaim(ctx context.Context, tx *sql.Tx, token AgentToken, attempt *teamClaimKey) (*teamWorkerDirective, bool, error) {
+func (p *Postgres) reconcileTeamWorkerClaim(ctx context.Context, tx *sql.Tx, token AgentToken, attempt *teamClaimKey, stopped bool, delivered *string) (*teamWorkerDirective, bool, error) {
 	if attempt == nil {
-		var present bool
-		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM external_author_claims c JOIN team_dispatches d ON d.attempt_id=c.attempt_id
- WHERE d.worker_id=$1 AND c.state='active' AND c.expires_at>clock_timestamp() AND c.deadline_at>clock_timestamp())`, token.TeamWorkerID).Scan(&present)
-		return nil, !present, err
+		var key teamClaimKey
+		var status string
+		err := tx.QueryRowContext(ctx, `SELECT c.run_id,c.attempt_id,c.lease_id,r.status FROM external_author_claims c
+ JOIN team_dispatches d ON d.attempt_id=c.attempt_id JOIN runs r ON r.id=c.run_id AND r.attempt_id=c.attempt_id
+ WHERE d.worker_id=$1 AND c.token_id=$2 AND c.workspace_id=$3 AND c.state='active'
+ AND c.expires_at>clock_timestamp() AND c.deadline_at>clock_timestamp()`, token.TeamWorkerID, token.ID, token.WorkspaceID).
+			Scan(&key.RunID, &key.AttemptID, &key.LeaseID, &status)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, true, nil
+		}
+		if err != nil || status != "cancelling" {
+			return nil, false, err
+		}
+		return &teamWorkerDirective{key, "cancel"}, false, nil
 	}
-	var state string
-	var live bool
-	err := tx.QueryRowContext(ctx, `SELECT c.state,c.expires_at>clock_timestamp() AND c.deadline_at>clock_timestamp() AND r.status='running'
- FROM external_author_claims c JOIN runs r ON r.id=c.run_id JOIN team_dispatches d ON d.attempt_id=c.attempt_id
- WHERE c.run_id=$1 AND c.attempt_id=$2 AND c.lease_id=$3 AND c.workspace_id=$4 AND c.token_id=$5 AND d.worker_id=$6`,
-		attempt.RunID, attempt.AttemptID, attempt.LeaseID, token.WorkspaceID, token.ID, token.TeamWorkerID).Scan(&state, &live)
+	c, err := p.lockExternalClaim(ctx, tx, token, attempt.RunID, attempt.AttemptID, attempt.LeaseID)
 	if err != nil {
+		return nil, false, err
+	}
+	var status string
+	if err = tx.QueryRowContext(ctx, `SELECT status FROM runs WHERE id=$1 AND attempt_id=$2 FOR UPDATE`, c.RunID, c.AttemptID).Scan(&status); err != nil {
 		return nil, false, dbError(err)
 	}
-	action := "discard"
-	if state == "active" && live {
-		action = "continue"
+	live := c.State == "active" && time.Now().Before(c.ExpiresAt) && time.Now().Before(c.DeadlineAt)
+	if stopped {
+		if stringValue(delivered) != attempt.AttemptID {
+			return nil, false, errTeamStaleAttempt
+		}
+		if status == "cancelled" && c.State == "cancelled" {
+			return nil, true, nil
+		}
+		if !live || status != "cancelling" {
+			return nil, false, errTeamStaleAttempt
+		}
+		err = finishTeamExternalAttempt(ctx, tx, c, true, "cancelled", "worker", token.TeamWorkerID, "team_worker_heartbeat")
+		return nil, err == nil, err
 	}
-	return &teamWorkerDirective{*attempt, action}, action == "continue", nil
+	if live && status == "cancelling" {
+		return &teamWorkerDirective{*attempt, "cancel"}, false, nil
+	}
+	if live && status == "running" {
+		return &teamWorkerDirective{*attempt, "continue"}, true, nil
+	}
+	return &teamWorkerDirective{*attempt, "discard"}, false, nil
 }
 
 func (p *Postgres) registerTeamWorker(ctx context.Context, token AgentToken, req teamWorkerRegisterRequest) (teamWorkerRegistrationReply, error) {
@@ -102,8 +127,12 @@ func (p *Postgres) registerTeamWorker(ctx context.Context, token AgentToken, req
 		return teamWorkerRegistrationReply{}, err
 	}
 	defer tx.Rollback()
-	if err = requireActiveWorkspace(ctx, tx, token.WorkspaceID); err != nil {
+	status, err := lockWorkspaceWorkStatus(ctx, tx, token.WorkspaceID)
+	if err != nil {
 		return teamWorkerRegistrationReply{}, err
+	}
+	if status == workspaceArchived {
+		return teamWorkerRegistrationReply{}, errWorkspaceArchived
 	}
 	w, _, err := lockTeamWorkerToken(ctx, tx, token)
 	if err != nil {
@@ -129,27 +158,35 @@ func (p *Postgres) registerTeamWorker(ctx context.Context, token AgentToken, req
 		_, err = tx.ExecContext(ctx, `INSERT INTO team_worker_registrations(worker_id,token_id,registration_id,capabilities,expires_at)
  VALUES($1,$2,$3,$4,$5) ON CONFLICT(worker_id) DO UPDATE SET token_id=EXCLUDED.token_id,
  registration_id=EXCLUDED.registration_id,capabilities=EXCLUDED.capabilities,expires_at=EXCLUDED.expires_at,
- sequence=0,reconciled=false,heartbeat_fingerprint=NULL,heartbeat_receipt=NULL`, w.ID, token.ID, id, jsonText(caps), expires)
+ sequence=0,reconciled=false,heartbeat_fingerprint=NULL,heartbeat_receipt=NULL,cancel_attempt_id=NULL`, w.ID, token.ID, id, jsonText(caps), expires)
 		if err == nil {
 			_, err = tx.ExecContext(ctx, `UPDATE team_workers SET last_activity_at=clock_timestamp() WHERE id=$1`, w.ID)
 		}
 		if err == nil {
 			err = receipt.save(ctx, tx, digest, id)
 		}
+		if err == nil {
+			err = teamWorkerAudit(w, "team_worker_register", &req.RequestID).record(ctx, tx, "succeeded", nil)
+		}
 		if err != nil {
 			return teamWorkerRegistrationReply{}, err
 		}
 	}
-	directive, _, err := reconcileTeamWorkerClaim(ctx, tx, token, req.Attempt)
+	directive, _, err := p.reconcileTeamWorkerClaim(ctx, tx, token, req.Attempt, false, nil)
 	if err != nil {
 		return teamWorkerRegistrationReply{}, err
+	}
+	if directive != nil && directive.Action == "cancel" {
+		if _, err = tx.ExecContext(ctx, `UPDATE team_worker_registrations SET cancel_attempt_id=$2 WHERE worker_id=$1`, w.ID, directive.AttemptID); err != nil {
+			return teamWorkerRegistrationReply{}, err
+		}
 	}
 	return teamWorkerRegistrationReply{w.ID, id, w.AssignmentVersion, expires, 30000, directive}, tx.Commit()
 }
 
 func (p *Postgres) heartbeatTeamWorker(ctx context.Context, token AgentToken, req teamWorkerHeartbeatRequest) (teamWorkerRegistrationReply, error) {
 	req.RegistrationID = strings.ToLower(req.RegistrationID)
-	if !ValidID(req.RegistrationID) || !validTeamVersion(req.Sequence) || !req.Attempt.normalize() || req.Stopped {
+	if !ValidID(req.RegistrationID) || !validTeamVersion(req.Sequence) || !req.Attempt.normalize() || (req.Stopped && req.Attempt == nil) {
 		return teamWorkerRegistrationReply{}, ErrInvalid
 	}
 	tx, err := p.DB.BeginTx(ctx, nil)
@@ -188,15 +225,27 @@ func (p *Postgres) heartbeatTeamWorker(ctx context.Context, token AgentToken, re
 		}
 		return saved, tx.Commit()
 	}
-	directive, reconciled, err := reconcileTeamWorkerClaim(ctx, tx, token, req.Attempt)
+	directive, reconciled, err := p.reconcileTeamWorkerClaim(ctx, tx, token, req.Attempt, req.Stopped, reg.cancelAttempt)
 	if err != nil {
 		return teamWorkerRegistrationReply{}, err
 	}
 	out := teamWorkerRegistrationReply{w.ID, reg.id, w.AssignmentVersion, time.Now().UTC().Add(siteAIMCPRegistrationLifetime), 30000, directive}
+	if directive != nil && directive.Action == "cancel" {
+		reg.cancelAttempt = &directive.AttemptID
+	} else if req.Stopped {
+		reg.cancelAttempt = nil
+	}
 	_, err = tx.ExecContext(ctx, `UPDATE team_worker_registrations SET sequence=$2,expires_at=$3,reconciled=$4,
- heartbeat_fingerprint=$5,heartbeat_receipt=$6 WHERE worker_id=$1`, w.ID, req.Sequence, out.ExpiresAt, reconciled, digest, jsonText(out))
+ heartbeat_fingerprint=$5,heartbeat_receipt=$6,cancel_attempt_id=$7 WHERE worker_id=$1`, w.ID, req.Sequence, out.ExpiresAt, reconciled, digest, jsonText(out), reg.cancelAttempt)
 	if err == nil {
 		_, err = tx.ExecContext(ctx, `UPDATE team_workers SET last_activity_at=clock_timestamp() WHERE id=$1`, w.ID)
+	}
+	if err == nil && !req.Stopped {
+		entry := teamWorkerAudit(w, "team_worker_heartbeat", nil)
+		if req.Attempt != nil {
+			entry.team.run, entry.team.attempt = &req.Attempt.RunID, &req.Attempt.AttemptID
+		}
+		err = entry.record(ctx, tx, "succeeded", nil)
 	}
 	if err != nil {
 		return teamWorkerRegistrationReply{}, err
@@ -259,8 +308,17 @@ func (p *Postgres) claimTeamExternalAuthor(ctx context.Context, token AgentToken
 	err = tx.QueryRowContext(ctx, `SELECT d.id,d.run_id,d.assignment_version,d.registration_id,d.supervisor_config_version,
  r.author_payload,r.author_payload->>'skillId' FROM team_dispatches d JOIN runs r ON r.id=d.run_id
  WHERE d.worker_id=$1 AND d.workspace_id=$2 AND d.supervisor_id=$3 AND d.state='offered'
- AND d.offer_expires_at>clock_timestamp() AND r.status='queued' AND r.team_mode='external' FOR UPDATE OF r,d`,
+ AND d.offer_expires_at>clock_timestamp() AND r.status='queued' AND r.team_mode='external' FOR UPDATE OF r`,
 		w.ID, w.WorkspaceID, *w.SupervisorID).Scan(&dispatch, &run, &version, &supervisorRegistration, &configVersion, &raw, &skill)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, tx.Commit()
+	}
+	if err != nil {
+		return nil, err
+	}
+	var currentOffer string
+	err = tx.QueryRowContext(ctx, `SELECT id FROM team_dispatches WHERE id=$1 AND state='offered'
+ AND offer_expires_at>clock_timestamp() FOR UPDATE`, dispatch).Scan(&currentOffer)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, tx.Commit()
 	}
@@ -307,6 +365,11 @@ func (p *Postgres) claimTeamExternalAuthor(ctx context.Context, token AgentToken
 	err = affected(tx.ExecContext(ctx, `UPDATE team_dispatches SET state='active',attempt_id=$2,lease_id=$3,offer_expires_at=NULL
  WHERE id=$1 AND state='offered'`, dispatch, task.AttemptID, task.LeaseID))
 	if err != nil {
+		return nil, err
+	}
+	entry := teamWorkerAudit(w, "task_claim", &requestID)
+	entry.team.run, entry.team.attempt = &task.RunID, &task.AttemptID
+	if err = entry.record(ctx, tx, "succeeded", nil); err != nil {
 		return nil, err
 	}
 	return task, tx.Commit()

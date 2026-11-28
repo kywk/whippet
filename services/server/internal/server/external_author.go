@@ -47,6 +47,7 @@ type ExternalSubmitResult struct {
 type externalClaim struct {
 	RunID, AttemptID, LeaseID, TokenID, WorkspaceID, State string
 	ExpiresAt, DeadlineAt                                  time.Time
+	TeamWorkerID                                           *string
 	ContextRevision                                        int64
 	AllowedTools                                           []string
 	BrowserSessionID                                       *string
@@ -55,12 +56,13 @@ type externalClaim struct {
 	Result                                                 []byte
 }
 
-const externalClaimColumns = `run_id,attempt_id,lease_id,token_id,workspace_id,state,expires_at,deadline_at,context_revision,allowed_tools,browser_session_id,submit_id,submit_hash,result`
+const externalClaimColumns = `run_id,attempt_id,lease_id,token_id,workspace_id,state,expires_at,deadline_at,context_revision,allowed_tools,browser_session_id,submit_id,submit_hash,result,
+ (SELECT worker_id FROM team_dispatches d WHERE d.attempt_id=external_author_claims.attempt_id AND d.mode='external')`
 
 func scanExternalClaim(row scanner) (externalClaim, error) {
 	var c externalClaim
 	var tools, result []byte
-	err := row.Scan(&c.RunID, &c.AttemptID, &c.LeaseID, &c.TokenID, &c.WorkspaceID, &c.State, &c.ExpiresAt, &c.DeadlineAt, &c.ContextRevision, &tools, &c.BrowserSessionID, &c.SubmitID, &c.SubmitHash, &result)
+	err := row.Scan(&c.RunID, &c.AttemptID, &c.LeaseID, &c.TokenID, &c.WorkspaceID, &c.State, &c.ExpiresAt, &c.DeadlineAt, &c.ContextRevision, &tools, &c.BrowserSessionID, &c.SubmitID, &c.SubmitHash, &result, &c.TeamWorkerID)
 	if err != nil {
 		return c, dbError(err)
 	}
@@ -343,16 +345,31 @@ func (p *Postgres) lockExternalClaim(ctx context.Context, tx *sql.Tx, token Agen
 	if err != nil {
 		return c, err
 	}
+	if stringValue(c.TeamWorkerID) != token.TeamWorkerID {
+		return c, ErrNotFound
+	}
 	return c, nil
 }
 
 func (p *Postgres) externalLive(ctx context.Context, tx *sql.Tx, c externalClaim) error {
 	if c.State != "active" || !time.Now().Before(c.ExpiresAt) || !time.Now().Before(c.DeadlineAt) {
+		if c.TeamWorkerID != nil {
+			return errTeamStaleAttempt
+		}
 		return ErrConflict
 	}
 	var raw []byte
-	if err := tx.QueryRowContext(ctx, `SELECT author_payload FROM runs WHERE id=$1 AND workspace_id=$2`, c.RunID, c.WorkspaceID).Scan(&raw); err != nil {
+	var current string
+	if err := tx.QueryRowContext(ctx, `SELECT author_payload,status FROM runs WHERE id=$1 AND workspace_id=$2`, c.RunID, c.WorkspaceID).Scan(&raw, &current); err != nil {
 		return dbError(err)
+	}
+	if c.TeamWorkerID != nil {
+		if current == "cancelling" {
+			return errTeamCancelRequested
+		}
+		if current != "running" {
+			return errTeamStaleAttempt
+		}
 	}
 	var input AuthorInput
 	if json.Unmarshal(raw, &input) != nil {
@@ -490,6 +507,7 @@ func (p *Postgres) SubmitExternalAuthor(ctx context.Context, token AgentToken, r
 		return ExternalSubmitResult{}, err
 	}
 	var result ExternalSubmitResult
+	var submittedClaim externalClaim
 	lock := func(tx *sql.Tx) (string, error) {
 		c, e := p.lockExternalClaim(ctx, tx, token, runID, attemptID, leaseID)
 		if e != nil {
@@ -497,6 +515,12 @@ func (p *Postgres) SubmitExternalAuthor(ctx context.Context, token AgentToken, r
 		}
 		if c.State == "submitted" {
 			if c.SubmitID == nil || *c.SubmitID != submitID || len(c.SubmitHash) != len(hash) || !equalBytes(c.SubmitHash, hash[:]) {
+				if c.TeamWorkerID != nil {
+					if stringValue(c.SubmitID) == submitID {
+						return "", errSiteAIIdempotency
+					}
+					return "", errTeamStaleAttempt
+				}
 				return "", ErrConflict
 			}
 			if json.Unmarshal(c.Result, &result) != nil {
@@ -514,6 +538,7 @@ func (p *Postgres) SubmitExternalAuthor(ctx context.Context, token AgentToken, r
 				return "", ErrConflict
 			}
 		}
+		submittedClaim = c
 		return "running", nil
 	}
 	finish := func(tx *sql.Tx) error {
@@ -530,7 +555,16 @@ func (p *Postgres) SubmitExternalAuthor(ctx context.Context, token AgentToken, r
 		}
 		result.ValidationRunID = validation
 		_, e = tx.ExecContext(ctx, `UPDATE external_author_claims SET state='submitted',submit_id=$2,submit_hash=$3,result=$4 WHERE run_id=$1 AND state='active'`, runID, submitID, hash[:], jsonText(result))
-		return e
+		if e != nil || submittedClaim.TeamWorkerID == nil {
+			return e
+		}
+		dispatch, e := lookupTeamExternalAttempt(ctx, tx, submittedClaim)
+		if e != nil {
+			return e
+		}
+		entry := managementAudit{actorKind: "worker", actorID: dispatch.WorkerID, action: "task_submit", target: "worker", targetID: dispatch.WorkerID,
+			workspace: &dispatch.WorkspaceID, requestID: &submitID, team: dispatch.auditRefs()}
+		return entry.record(ctx, tx, "succeeded", nil)
 	}
 	if testID == "" {
 		err = p.completeWorkspaceAuthorWith(ctx, token.WorkspaceID, runID, attemptID, Result{Status: "succeeded"}, lock, raw, finish)

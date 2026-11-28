@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -132,7 +133,7 @@ func (e *Engine) attachNode(ctx context.Context, principal nodePrincipal, manage
 		return nil, err
 	}
 	if previous = e.sessions[managerID]; previous != nil {
-		_ = previous.peer.Close()
+		closeNodeSession(previous, errTeamNodeStale)
 	}
 	conn, err := newSiteAIConnection(managerID, caps, secure)
 	if err != nil {
@@ -202,9 +203,16 @@ func (e *Engine) disconnectNode(id, token string) {
 			p.nodeConnections.Delete(id)
 		}
 		e.intents.clear(s)
-		_ = s.peer.Close()
+		closeNodeSession(s, errTeamNodeForbidden)
 	}
 	e.mu.Unlock()
+}
+
+func closeNodeSession(s *Session, reason error) {
+	if policy, ok := s.peer.(interface{ ClosePolicy(string) }); ok && len(s.siteAI.TeamOperations) != 0 {
+		policy.ClosePolicy(TeamManagerCloseReason(reason))
+	}
+	_ = s.peer.Close()
 }
 
 // orderedNodeSessions requires e.mu.
@@ -367,6 +375,16 @@ func (e *Engine) Handle(ctx context.Context, s *Session, m Envelope) error {
 				}
 				s.siteAI.TeamWorkers = workers
 				teamReconciled = teamReconciled && complete
+				clean, err := p.nodeCleanupReconciled(ctx, s)
+				if err != nil {
+					return err
+				}
+				teamReconciled = teamReconciled && clean
+				for key, assignment := range index {
+					if assignment.Status == "cancelling" || (assignment.Acked && !seen[key] && !Terminal(assignment.Status)) {
+						teamReconciled = false
+					}
+				}
 				reportedOccupancy += probeCount + len(workers)
 			}
 			reportedLeases := make(map[string]bool, len(payload.Sessions))
@@ -476,6 +494,19 @@ func (e *Engine) Handle(ctx context.Context, s *Session, m Envelope) error {
 		if err == nil {
 			endedRun = m.RunID
 		}
+	case "team.attempt_reconciled":
+		p, ok := e.store.(*Postgres)
+		if !ok || s.siteAI.Legacy || !s.ready || !slices.Contains(s.siteAI.TeamOperations, "launch") {
+			return errTeamNodeForbidden
+		}
+		var report teamAttemptReconciliation
+		if decodeSiteAIJSON(m.Payload, &report) != nil || !teamFrameHasFields(m.Payload, "state", "reclaimed") {
+			return ErrInvalid
+		}
+		err = p.reconcileManagedTeamAttempt(ctx, s.managerID, m.RunID, m.AttemptID, report)
+		if err == nil {
+			endedRun = m.RunID
+		}
 	default:
 		return fmt.Errorf("%w: unsupported manager message type", ErrInvalid)
 	}
@@ -537,7 +568,7 @@ func (e *Engine) tickNode(ctx context.Context, s *Session) error {
 	for _, a := range assignments {
 		if a.Status == "cancelling" {
 			liveCommands["cancel:"+a.AttemptID] = true
-			if !a.Acked {
+			if a.Team == nil && !a.Acked {
 				liveCommands["dispatch:"+a.AttemptID] = true
 			}
 		} else if a.Status == "dispatched" && !a.Acked {
@@ -568,35 +599,41 @@ func (e *Engine) tickNode(ctx context.Context, s *Session) error {
 			if policy, ok := e.store.(interface{ CanDispatch(Assignment) bool }); ok {
 				replayAllowed = policy.CanDispatch(a)
 			}
-			if !a.Acked && replayAllowed {
-				if err := e.send(s, a, "dispatch"); err != nil {
+			if a.Team == nil && !a.Acked && replayAllowed {
+				if err := e.send(ctx, s, a, "dispatch"); err != nil {
 					return err
 				}
 			}
-			if err := e.send(s, a, "cancel"); err != nil {
+			if err := e.send(ctx, s, a, "cancel"); err != nil {
 				return err
 			}
 		case a.Status == "dispatched" && !a.Acked:
-			if err := e.send(s, a, "dispatch"); err != nil {
+			if err := e.send(ctx, s, a, "dispatch"); err != nil {
 				return err
 			}
 		}
+	}
+	if len(s.siteAI.TeamOperations) != 0 && !s.siteAI.TeamReconciled {
+		return nil
 	}
 	for i := 0; i < s.capacity; i++ {
 		a, err := e.store.Claim(ctx, s.managerID, s.capacity)
 		if err != nil || a == nil {
 			return err
 		}
-		if err := e.send(s, *a, "dispatch"); err != nil {
+		if err := e.send(ctx, s, *a, "dispatch"); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (e *Engine) send(s *Session, a Assignment, kind string) error {
+func (e *Engine) send(ctx context.Context, s *Session, a Assignment, kind string) error {
 	key := kind + ":" + a.AttemptID
 	if time.Since(s.sent[key]) < 5*time.Second {
+		return nil
+	}
+	if a.Team != nil && (s.siteAI.Legacy || !slices.Contains(s.siteAI.TeamOperations, "launch")) {
 		return nil
 	}
 	var payload any = struct{}{}
@@ -629,7 +666,18 @@ func (e *Engine) send(s *Session, a Assignment, kind string) error {
 			Team              *TeamAssignment        `json:"team,omitempty"`
 		}{effectiveScriptOrigin(a.ScriptOrigin), a.WorkspaceID, a.TestID, a.WorkspaceContext, taskKind, a.Script, a.Files, a.ModuleABI, a.Retest, a.TimeoutMS, a.Author, a.WorkspaceSettings, a.modelCredential, a.LoginVerification, a.Team}
 	}
-	if err := s.peer.Send(NewEnvelope(kind, s.managerID, a.ID, a.AttemptID, payload)); err != nil {
+	frame := NewEnvelope(kind, s.managerID, a.ID, a.AttemptID, payload)
+	var err error
+	if p, ok := e.store.(*Postgres); ok && a.Team != nil && kind == "dispatch" {
+		var sent bool
+		sent, err = p.sendCurrentTeamDispatch(ctx, s, a, frame)
+		if err == nil && !sent {
+			return nil
+		}
+	} else {
+		err = s.peer.Send(frame)
+	}
+	if err != nil {
 		// The committed attempt is preserved, including when the write outcome is unknown.
 		s.ready = false
 		if p, ok := e.store.(*Postgres); ok {

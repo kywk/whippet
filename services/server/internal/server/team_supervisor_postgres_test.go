@@ -323,7 +323,7 @@ func TestTEAM1SupervisorOnboardingPostgres(t *testing.T) {
 		names = append(names, tool.Name)
 	}
 	slices.Sort(names)
-	if !slices.Equal(names, []string{"team_dispatch", "team_heartbeat", "team_launch", "team_list_tasks", "team_list_workers", "team_probe_report", "team_probe_start", "team_register", "team_status"}) {
+	if !slices.Equal(names, []string{"team_cancel", "team_dispatch", "team_heartbeat", "team_launch", "team_list_tasks", "team_list_workers", "team_probe_report", "team_probe_start", "team_register", "team_set_accepting", "team_status", "team_stop"}) {
 		t.Fatalf("supervisor tools/list returned %v", names)
 	}
 	empty := map[string]any{}

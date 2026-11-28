@@ -105,7 +105,9 @@ func siteAIManagerOccupancy(ctx context.Context, q queryDB, id string) (int, err
  (SELECT count(*) FROM agent_browser_leases WHERE manager_id=$1 AND NOT reclaimed) +
  (SELECT count(*) FROM site_ai_provisions WHERE manager_id=$1 AND NOT reclaimed) +
  (SELECT count(*) FROM team_supervisor_probes WHERE node_id=$1 AND NOT reclaimed) +
- (SELECT count(*) FROM team_workers WHERE node_id=$1 AND NOT process_reclaimed)`, id).Scan(&occupied)
+ (SELECT count(*) FROM team_workers w WHERE w.node_id=$1 AND (NOT w.process_reclaimed OR EXISTS(
+  SELECT FROM team_dispatches d JOIN runs r ON r.id=d.run_id AND r.attempt_id=d.attempt_id
+  WHERE d.worker_id=w.id AND d.state='active' AND NOT r.slot_released)))`, id).Scan(&occupied)
 	return occupied, err
 }
 

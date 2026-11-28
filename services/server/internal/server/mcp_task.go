@@ -40,6 +40,9 @@ func (a *API) callMCPTask(ctx context.Context, p *Postgres, tool ToolDefinition,
 		}
 		result, err := p.HeartbeatExternalAuthor(ctx, token, args.RunID, args.AttemptID, args.LeaseID)
 		if err != nil {
+			if token.TeamWorkerID != "" && isTeamAttemptError(err) {
+				return mcpErrorCode(teamErrorCode(err))
+			}
 			return mcpToolError()
 		}
 		return mcpBrowserResult(result, tool.Limits.MaxOutputBytes)
@@ -68,14 +71,23 @@ func (a *API) callMCPTask(ctx context.Context, p *Postgres, tool ToolDefinition,
 			return mcpToolError()
 		}
 		if _, err := p.validateExternalAuthorSubmission(ctx, token, args.RunID, args.Output); err != nil {
+			if token.TeamWorkerID != "" && isTeamAttemptError(err) {
+				return mcpErrorCode(teamErrorCode(err))
+			}
 			return mcpToolError()
 		}
 		// A task-owned anonymous browser is closed before the formal validation can run.
 		sessionID, err := p.ExternalBrowser(ctx, token, args.RunID, args.AttemptID, args.LeaseID)
 		if err != nil {
+			if token.TeamWorkerID != "" && (errors.Is(err, errTeamCancelRequested) || errors.Is(err, ErrNotFound)) {
+				return mcpErrorCode(teamErrorCode(err))
+			}
 			// A committed identical retry must remain readable after the claim turned terminal.
 			result, e := p.SubmitExternalAuthor(ctx, token, args.RunID, args.AttemptID, args.LeaseID, args.SubmitID, args.Output)
 			if e != nil {
+				if token.TeamWorkerID != "" && (isTeamAttemptError(e) || errors.Is(e, errSiteAIIdempotency)) {
+					return mcpErrorCode(teamErrorCode(e))
+				}
 				return mcpToolError()
 			}
 			return mcpBrowserResult(result, tool.Limits.MaxOutputBytes)
@@ -98,6 +110,9 @@ func (a *API) callMCPTask(ctx context.Context, p *Postgres, tool ToolDefinition,
 		}
 		result, err := p.SubmitExternalAuthor(ctx, token, args.RunID, args.AttemptID, args.LeaseID, args.SubmitID, args.Output)
 		if err != nil {
+			if token.TeamWorkerID != "" && (isTeamAttemptError(err) || errors.Is(err, errSiteAIIdempotency)) {
+				return mcpErrorCode(teamErrorCode(err))
+			}
 			return mcpToolError()
 		}
 		if a.engine != nil {
@@ -127,6 +142,9 @@ func (a *API) callExternalTool(ctx context.Context, p *Postgres, token AgentToke
 	}
 	c, prior, replay, err := p.ReserveExternalToolCall(ctx, token, runID, attemptID, leaseID, callID, name, canonical, registry)
 	if err != nil {
+		if token.TeamWorkerID != "" && isTeamAttemptError(err) {
+			return mcpErrorCode(teamErrorCode(err))
+		}
 		return mcpToolDenial(name)
 	}
 	if replay {

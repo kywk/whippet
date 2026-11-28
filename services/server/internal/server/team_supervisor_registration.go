@@ -338,11 +338,7 @@ func scanTeamSupervisorWorkspace(row scanner, s teamSupervisor, connection func(
 	default:
 		item.Connection = "online"
 		item.Capacity.ReportedFreeLaunches, item.Capacity.ReportedFreeDispatches = reportedLaunches, reportedDispatches
-		for _, op := range s.Operations {
-			if slices.Contains(item.Capabilities.Operations, op) {
-				item.AllowedOperations = append(item.AllowedOperations, op)
-			}
-		}
+		item.AllowedOperations = teamEffectiveOperations(s.Operations, item.Capabilities.Operations)
 	}
 	if probeID != nil {
 		item.Probe = &teamSupervisorProbe{ID: *probeID, ConfigVersion: s.Model.ConfigVersion,
@@ -389,4 +385,14 @@ func teamUTCTime(t *time.Time) *time.Time {
 	}
 	utc := t.UTC()
 	return &utc
+}
+
+func teamEffectiveOperations(policy, advertised []string) []string {
+	operations := []string{}
+	for _, operation := range policy {
+		if slices.Contains(advertised, operation) {
+			operations = append(operations, operation)
+		}
+	}
+	return operations
 }

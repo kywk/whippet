@@ -272,8 +272,12 @@ func cancelWorkspaceWork(ctx context.Context, tx *sql.Tx, id string, cancelActiv
 		return err
 	}
 	if cancelActive {
+		if err := requestWorkspaceTeamCancellations(ctx, tx, id, nil); err != nil {
+			return err
+		}
 		// External tools, heartbeats and submissions lock the claim before the Run.
-		if _, err := tx.ExecContext(ctx, `UPDATE external_author_claims SET state='cancelled' WHERE workspace_id=$1 AND state='active'`, id); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE external_author_claims c SET state='cancelled' FROM runs r
+ WHERE c.workspace_id=$1 AND c.state='active' AND r.id=c.run_id AND r.team_mode IS NULL`, id); err != nil {
 			return err
 		}
 	}
@@ -281,7 +285,7 @@ func cancelWorkspaceWork(ctx context.Context, tx *sql.Tx, id string, cancelActiv
  status=CASE WHEN status='queued' OR author_engine='external' THEN 'cancelled' ELSE 'cancelling' END,
  finished_at=CASE WHEN status='queued' OR author_engine='external' THEN now() ELSE finished_at END,
  error='workspace_archiving'
- WHERE workspace_id=$1 AND (status='queued' OR ($2 AND `+workspaceBusyRun+`))`, id, cancelActive); err != nil {
+ WHERE workspace_id=$1 AND (status='queued' OR ($2 AND team_mode IS NULL AND `+workspaceBusyRun+`))`, id, cancelActive); err != nil {
 		return err
 	}
 	if cancelActive {

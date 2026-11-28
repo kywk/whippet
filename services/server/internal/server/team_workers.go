@@ -57,6 +57,7 @@ type teamWorker struct {
 	engine            *string
 	launchDeadline    *time.Time
 	launchSent        bool
+	controlOperations []string
 }
 
 func readTeamWorker(ctx context.Context, q queryDB, id string, lock bool) (teamWorker, error) {
@@ -82,40 +83,38 @@ func readTeamWorker(ctx context.Context, q queryDB, id string, lock bool) (teamW
 }
 
 type teamWorkerRegistration struct {
-	id, tokenID  string
-	capabilities teamWorkerCapabilities
-	expiresAt    time.Time
-	sequence     int
-	reconciled   bool
-	fingerprint  []byte
-	receipt      []byte
+	id, tokenID   string
+	capabilities  teamWorkerCapabilities
+	expiresAt     time.Time
+	sequence      int
+	reconciled    bool
+	fingerprint   []byte
+	receipt       []byte
+	cancelAttempt *string
 }
 
 func readTeamWorkerRegistration(ctx context.Context, q queryDB, id string) (teamWorkerRegistration, error) {
 	var r teamWorkerRegistration
 	var raw []byte
-	err := q.QueryRowContext(ctx, `SELECT registration_id,token_id,capabilities,expires_at,sequence,reconciled,heartbeat_fingerprint,heartbeat_receipt
- FROM team_worker_registrations WHERE worker_id=$1`, id).Scan(&r.id, &r.tokenID, &raw, &r.expiresAt, &r.sequence, &r.reconciled, &r.fingerprint, &r.receipt)
+	err := q.QueryRowContext(ctx, `SELECT registration_id,token_id,capabilities,expires_at,sequence,reconciled,heartbeat_fingerprint,heartbeat_receipt,cancel_attempt_id
+ FROM team_worker_registrations WHERE worker_id=$1`, id).Scan(&r.id, &r.tokenID, &raw, &r.expiresAt, &r.sequence, &r.reconciled, &r.fingerprint, &r.receipt, &r.cancelAttempt)
 	if err == nil {
 		err = json.Unmarshal(raw, &r.capabilities)
 	}
 	return r, dbError(err)
 }
 
-func teamWorkerBusy(ctx context.Context, q queryDB, worker string) (bool, error) {
-	var busy bool
-	err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM team_dispatches WHERE worker_id=$1
- AND (state='active' OR state='offered' AND offer_expires_at>clock_timestamp()))`, worker).Scan(&busy)
-	return busy, err
+func teamWorkerActivity(ctx context.Context, q queryDB, worker string) (busy, cancellable bool, err error) {
+	err = q.QueryRowContext(ctx, `SELECT count(*)>0,COALESCE(bool_or(d.state='active' AND r.status IN ('dispatched','running','collecting','cancelling')),false)
+ FROM team_dispatches d JOIN runs r ON r.id=d.run_id WHERE d.worker_id=$1
+ AND (d.state='active' OR d.state='offered' AND d.offer_expires_at>clock_timestamp())`, worker).Scan(&busy, &cancellable)
+	return busy, cancellable, err
 }
 
 func (p *Postgres) teamWorkerView(ctx context.Context, q queryDB, w teamWorker, admin bool) (teamWorker, error) {
 	w.Connection, w.Reasons, w.AllowedActions = siteAIWaiting, []string{}, []string{}
 	total, zero := 1, 0
 	w.Capacity.Total = &total
-	if admin {
-		w.AllowedActions = append(w.AllowedActions, "assign")
-	}
 	if w.SupervisorID == nil {
 		w.Reasons = append(w.Reasons, "not_assigned")
 	}
@@ -192,7 +191,7 @@ func (p *Postgres) teamWorkerView(ctx context.Context, q queryDB, w teamWorker, 
 	if !w.Accepting {
 		w.Reasons = append(w.Reasons, "claim_paused")
 	}
-	busy, err := teamWorkerBusy(ctx, q, w.ID)
+	busy, cancellable, err := teamWorkerActivity(ctx, q, w.ID)
 	if err != nil {
 		return w, err
 	}
@@ -204,7 +203,41 @@ func (p *Postgres) teamWorkerView(ctx context.Context, q queryDB, w teamWorker, 
 	} else if w.Connection == "online" {
 		w.Capacity.Available = &total
 	}
+	if admin || len(w.controlOperations) != 0 {
+		var state workspaceArchiveStatus
+		if err = q.QueryRowContext(ctx, `SELECT archive_status FROM workspaces WHERE id=$1`, w.WorkspaceID).Scan(&state); err != nil {
+			return w, dbError(err)
+		}
+		if state == workspaceActive {
+			w.AllowedActions = p.teamWorkerActions(w, admin, busy, cancellable)
+		}
+	}
 	return w, nil
+}
+
+func (p *Postgres) teamWorkerActions(w teamWorker, admin, busy, cancellable bool) []string {
+	ops := []string{}
+	if w.Process != nil && w.Process.Reclaimed {
+		return ops
+	}
+	allowed := func(op string) bool { return admin || slices.Contains(w.controlOperations, op) }
+	if admin {
+		ops = append(ops, "assign")
+	}
+	if allowed("set_accepting") && (w.Accepting || w.Connection == "online") &&
+		(w.Process == nil && w.AccessTokenID != nil || w.Process != nil && w.Process.State != "stopping") {
+		ops = append(ops, "set_accepting")
+	}
+	if cancellable && allowed("cancel") {
+		ops = append(ops, "cancel")
+	}
+	if w.Process != nil && !busy && w.Process.State == "ready" && allowed("stop") {
+		node := p.nodeConnection(*w.Origin.NodeID)
+		if node.online(time.Now()) && slices.Contains(node.TeamOperations, "stop") {
+			ops = append(ops, "stop")
+		}
+	}
+	return ops
 }
 
 func revokeTeamWorkerToken(ctx context.Context, tx *sql.Tx, p *Postgres, w teamWorker) error {
@@ -364,12 +397,16 @@ func (p *Postgres) assignTeamWorker(ctx context.Context, actor platformActor, id
 	if err = lockTeamSupervisorIDs(ctx, tx, w.SupervisorID, supervisor); err != nil {
 		return teamWorker{}, err
 	}
+	observedVersion := w.AssignmentVersion
 	w, err = readTeamWorker(ctx, tx, id, true)
 	if err != nil {
 		return teamWorker{}, err
 	}
-	if w.AssignmentVersion != expected {
+	if w.AssignmentVersion != expected || w.AssignmentVersion != observedVersion {
 		return teamWorker{}, errTeamAssignment
+	}
+	if w.Process != nil && w.Process.Reclaimed {
+		return teamWorker{}, errSiteAIAction
 	}
 	if stringValue(w.SupervisorID) != stringValue(supervisor) {
 		if supervisor != nil {
@@ -398,10 +435,12 @@ func (p *Postgres) assignTeamWorker(ctx context.Context, actor platformActor, id
 		if err = withdrawTeamOffers(ctx, tx, `worker_id=$1`, w.ID); err != nil {
 			return teamWorker{}, err
 		}
-		if err = recordSiteAIAction(ctx, tx, actor, "assign", "worker", w.ID, &w.WorkspaceID, nil); err != nil {
-			return teamWorker{}, err
-		}
 		w.SupervisorID, w.AssignmentVersion = supervisor, w.AssignmentVersion+1
+	}
+	entry := platformAudit(actor, "assign", "worker", w.ID, &w.WorkspaceID)
+	entry.team = teamAuditRefs{supervisor: supervisor, worker: &w.ID, version: &w.AssignmentVersion}
+	if err = entry.record(ctx, tx, "succeeded", nil); err != nil {
+		return teamWorker{}, err
 	}
 	item, err := p.teamWorkerView(ctx, tx, w, true)
 	if err != nil {

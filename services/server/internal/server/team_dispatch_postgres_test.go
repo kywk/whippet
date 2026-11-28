@@ -28,16 +28,22 @@ func (f teamWireFixture) dispatchNode(t *testing.T, admin *http.Cookie, id strin
 	teamDecode(t, f.call(t, "POST", "/api/admin/ai/team/nodes", map[string]any{
 		"nodeId": id, "workspaceIds": []string{teamFixtureWorkspace}, "requestId": server.NewID(),
 	}, admin, nil, 201).body, &opened)
+	n := f.connectTeamDispatchNode(t, id, opened.Access.Token)
+	n.heartbeat(t, 1, nil)
+	return n
+}
+
+func (f teamWireFixture) connectTeamDispatchNode(t *testing.T, id, token string) teamDispatchTestNode {
+	t.Helper()
 	dialer := websocket.Dialer{TLSClientConfig: f.web.Client().Transport.(*http.Transport).TLSClientConfig}
 	conn, _, err := dialer.DialContext(f.ctx, "wss"+strings.TrimPrefix(f.web.URL, "https")+"/api/manager/connect",
-		http.Header{"Authorization": []string{"Bearer " + opened.Access.Token}})
+		http.Header{"Authorization": []string{"Bearer " + token}})
 	teamMust(t, err)
 	t.Cleanup(func() { conn.Close() })
-	n := teamDispatchTestNode{id, opened.Access.Token, conn}
+	n := teamDispatchTestNode{id, token, conn}
 	n.send(t, "hello", "", "", map[string]any{"capacity": 1, "admin": map[string]any{
 		"version": 1, "engines": []string{"builtin", "vercel", "pi"}, "skills": []string{"test-author"}, "workerRevision": strings.Repeat("a", 64)},
 		"team": map[string]any{"version": 1, "operations": []string{"supervisor_probe", "launch", "stop"}}})
-	n.heartbeat(t, 1, nil)
 	return n
 }
 
@@ -59,22 +65,37 @@ func (n teamDispatchTestNode) receive(t *testing.T, kind string) server.Envelope
 
 func (n teamDispatchTestNode) heartbeat(t *testing.T, free int, workers []map[string]string) {
 	t.Helper()
-	if workers == nil {
-		workers = []map[string]string{}
-	}
-	n.send(t, "heartbeat", "", "", map[string]any{"active": []any{}, "sessions": []any{},
-		"admin": map[string]any{"freeSlots": free, "activeProvisionIds": []string{}},
-		"team":  map[string]any{"workers": workers, "activeProbeIds": []string{}}})
-	var ack struct{ Team struct{ Reconciled bool } }
-	teamDecode(t, n.receive(t, "heartbeat_ack").Payload, &ack)
-	if !ack.Team.Reconciled {
+	if n.inventory(t, free, workers, nil).Team.Reconciled != true {
 		t.Fatal("initial/current node inventory did not reconcile")
 	}
 }
 
+type teamDispatchTestAck struct {
+	Team struct {
+		ConnectionID string
+		Reconciled   bool
+	}
+}
+
+func (n teamDispatchTestNode) inventory(t *testing.T, free int, workers []map[string]string, active []server.ActiveAttempt) teamDispatchTestAck {
+	t.Helper()
+	if workers == nil {
+		workers = []map[string]string{}
+	}
+	if active == nil {
+		active = []server.ActiveAttempt{}
+	}
+	n.send(t, "heartbeat", "", "", map[string]any{"active": active, "sessions": []any{},
+		"admin": map[string]any{"freeSlots": free, "activeProvisionIds": []string{}},
+		"team":  map[string]any{"workers": workers, "activeProbeIds": []string{}}})
+	var ack teamDispatchTestAck
+	teamDecode(t, n.receive(t, "heartbeat_ack").Payload, &ack)
+	return ack
+}
+
 type teamDispatchTestSupervisor struct{ id, token, registration string }
 
-func (f teamWireFixture) dispatchSupervisor(t *testing.T, admin *http.Cookie, name string, managed bool) teamDispatchTestSupervisor {
+func (f teamWireFixture) dispatchSupervisor(t *testing.T, admin *http.Cookie, name string, managed bool, controls ...string) teamDispatchTestSupervisor {
 	t.Helper()
 	var supervisor struct{ ID string }
 	mode, engine, profile := "self_managed", "codex", any(nil)
@@ -82,6 +103,8 @@ func (f teamWireFixture) dispatchSupervisor(t *testing.T, admin *http.Cookie, na
 		mode, engine, profile = "managed", "builtin", "team-fixture"
 	}
 	body := teamDispatchPolicy(name, 2)
+	operations := append([]string{"launch", "dispatch"}, controls...)
+	body["operations"] = operations
 	body["modelMode"], body["requestId"] = mode, server.NewID()
 	teamDecode(t, f.call(t, "POST", teamRoster, body, admin, nil, 201).body, &supervisor)
 	path := teamRoster + "/" + supervisor.ID
@@ -91,7 +114,7 @@ func (f teamWireFixture) dispatchSupervisor(t *testing.T, admin *http.Cookie, na
 	teamDecode(t, f.call(t, "POST", path+"/access/"+teamFixtureWorkspace, map[string]any{"requestId": server.NewID(), "expectedTokenId": nil}, admin, nil, 201).body, &access)
 	var registration struct{ RegistrationID string }
 	f.tool(t, access.Access.Token, "team_register", map[string]any{"version": 1, "requestId": server.NewID(), "capabilities": map[string]any{
-		"operations": []string{"launch", "dispatch"}, "runKinds": []string{"author", "run"}, "engines": []string{"builtin", "codex"},
+		"operations": operations, "runKinds": []string{"author", "run"}, "engines": []string{"builtin", "codex"},
 		"skillIds": []string{"test-author"}, "maxWorkers": 4, "maxLaunches": 2, "modelModes": []string{mode},
 	}}, "", &registration)
 	f.tool(t, access.Access.Token, "team_heartbeat", map[string]any{"registrationId": registration.RegistrationID,
@@ -195,13 +218,7 @@ func TestTEAM2DispatchPostgres(t *testing.T) {
 	n.heartbeat(t, 0, nil)
 
 	const testID = "10000000-0000-4000-8000-000000000001"
-	seed := server.NewID()
-	_, err := f.store.DB.ExecContext(f.ctx, `INSERT INTO test_versions(id,test_id,version,script,script_hash,timeout_ms,workspace_settings,workspace_context,script_origin)
- SELECT $1,test_id,2,script,script_hash,timeout_ms,workspace_settings,workspace_context,'manual'
- FROM test_versions WHERE test_id=$2 AND version=1`, seed, testID)
-	teamMust(t, err)
-	_, err = f.store.DB.ExecContext(f.ctx, `UPDATE tests SET published_version_id=$1 WHERE id=$2`, seed, testID)
-	teamMust(t, err)
+	f.seedTeamManualVersion(t, testID)
 	routing := "/api/admin/ai/team/workspaces/" + teamFixtureWorkspace + "/routing"
 	f.call(t, "PUT", routing, map[string]any{"revision": 1, "runKinds": []string{"run", "author"}}, admin, nil, 200)
 	testPath := "/api/tests/" + testID
@@ -231,6 +248,17 @@ func TestTEAM2DispatchPostgres(t *testing.T) {
 	teamMust(t, f.engine.Tick(f.ctx))
 
 	verifyTeamExternalOffer(t, f, admin, a, b, testPath)
+}
+
+func (f teamWireFixture) seedTeamManualVersion(t *testing.T, testID string) {
+	t.Helper()
+	seed := server.NewID()
+	_, err := f.store.DB.ExecContext(f.ctx, `INSERT INTO test_versions(id,test_id,version,script,script_hash,timeout_ms,workspace_settings,workspace_context,script_origin)
+ SELECT $1,test_id,2,script,script_hash,timeout_ms,workspace_settings,workspace_context,'manual'
+ FROM test_versions WHERE test_id=$2 AND version=1`, seed, testID)
+	teamMust(t, err)
+	_, err = f.store.DB.ExecContext(f.ctx, `UPDATE tests SET published_version_id=$1 WHERE id=$2`, seed, testID)
+	teamMust(t, err)
 }
 
 func verifyTeamExternalOffer(t *testing.T, f teamWireFixture, admin *http.Cookie, a, b teamDispatchTestSupervisor, testPath string) {
