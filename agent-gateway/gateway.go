@@ -139,7 +139,7 @@ func (g *Gateway) Close() error {
 }
 
 func (g *Gateway) transaction(ctx context.Context) (*sql.Tx, time.Time, error) {
-	tx, err := g.db.BeginTx(ctx, nil)
+	tx, err := g.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return nil, time.Time{}, err
 	}

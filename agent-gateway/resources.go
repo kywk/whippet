@@ -3,10 +3,19 @@ package gateway
 import (
 	"bytes"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"math"
 	"slices"
 	"time"
 )
+
+type resourcePool struct {
+	PoolID         string `json:"pool_id"`
+	Capacity       *int   `json:"capacity"`
+	OccupiedSlots  int    `json:"occupied_slots"`
+	AvailableSlots *int   `json:"available_slots"`
+}
 
 type ResourceLease struct {
 	ID           string    `json:"lease_id"`
@@ -20,10 +29,59 @@ type ResourceLease struct {
 }
 
 func (g *Gateway) resourceRoutes() {
+	g.route("GET /v1/admin/resource-pools/{pool_id}", RolePlatformAdmin, "", getPool)
+	g.route("PUT /v1/admin/resource-pools/{pool_id}", RolePlatformAdmin, "pool.put", putPool)
 	g.route("POST /v1/resources/leases", RoleProject, "resource.reserve", reserveResource)
 	g.route("GET /v1/resources/leases/{id}", RoleProject, "", getResource)
 	g.route("POST /v1/resources/leases/{id}/renew", RoleProject, "resource.renew", renewResource)
 	g.route("POST /v1/resources/leases/{id}/release", RoleProject, "resource.release", releaseResource)
+}
+
+func getPool(op *operation) (reply, error) {
+	id := op.request.PathValue("pool_id")
+	if !validID(id) {
+		return reply{}, invalid("Invalid resource pool id")
+	}
+	p := resourcePool{PoolID: id}
+	if err := op.row(`SELECT p.capacity,COALESCE(o.occupied_slots,0)
+		FROM (VALUES ($1::text)) AS requested(pool_id)
+		LEFT JOIN gateway_resource_pools p USING (pool_id)
+		LEFT JOIN gateway_pool_occupancy o USING (pool_id)`, id).
+		Scan(&p.Capacity, &p.OccupiedSlots); err != nil {
+		return reply{}, err
+	}
+	if p.Capacity != nil {
+		available := max(0, *p.Capacity-p.OccupiedSlots)
+		p.AvailableSlots = &available
+	}
+	return respond(200, p), nil
+}
+
+func putPool(op *operation) (reply, error) {
+	id := op.request.PathValue("pool_id")
+	if !validID(id) {
+		return reply{}, invalid("Invalid resource pool id")
+	}
+	var body struct {
+		Capacity json.RawMessage `json:"capacity"`
+	}
+	if err := decode(op.request, &body, false); err != nil {
+		return reply{}, err
+	}
+	var capacity *int
+	if err := json.Unmarshal(body.Capacity, &capacity); err != nil ||
+		(capacity != nil && (*capacity < 0 || *capacity > math.MaxInt32)) {
+		return reply{}, invalid("capacity must be a non-negative integer or null")
+	}
+	if capacity == nil {
+		if _, err := op.exec("DELETE FROM gateway_resource_pools WHERE pool_id=$1", id); err != nil {
+			return reply{}, err
+		}
+	} else if _, err := op.exec(`INSERT INTO gateway_resource_pools (pool_id,capacity) VALUES ($1,$2)
+		ON CONFLICT (pool_id) DO UPDATE SET capacity=excluded.capacity`, id, *capacity); err != nil {
+		return reply{}, err
+	}
+	return getPool(op)
 }
 
 const resourceSelect = `SELECT id,project_id,workspace_id,user_id,node_id,lease_version,status,expires_at
@@ -93,9 +151,9 @@ func reserveResource(op *operation) (reply, error) {
 		ID: id, ProjectID: p.ID, WorkspaceID: body.WorkspaceID, UserID: op.actor.UserID, NodeID: node.ID,
 		LeaseVersion: 1, Status: "active", ExpiresAt: op.now.Add(op.gateway.leaseTTL),
 	}
-	_, err = op.exec(`INSERT INTO gateway_resource_leases (id,project_id,workspace_id,user_id,key_id,node_id,status,
-		expires_at,idempotency_key,request_hash) VALUES ($1,$2,$3,$4,$5,$6,'active',$7,$8,$9)`,
-		lease.ID, lease.ProjectID, lease.WorkspaceID, lease.UserID, nilID(op.actor.keyID), lease.NodeID,
+	_, err = op.exec(`INSERT INTO gateway_resource_leases (id,project_id,workspace_id,user_id,key_id,node_id,pool_id,
+		status,expires_at,idempotency_key,request_hash) VALUES ($1,$2,$3,$4,$5,$6,$7,'active',$8,$9,$10)`,
+		lease.ID, lease.ProjectID, lease.WorkspaceID, lease.UserID, nilID(op.actor.keyID), lease.NodeID, node.PoolID,
 		lease.ExpiresAt, body.IdempotencyKey, hash)
 	return respond(201, lease), err
 }

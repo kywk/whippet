@@ -330,7 +330,7 @@ func (op *operation) taskView(t taskState, p Project) (Task, error) {
 			}
 			continue
 		}
-		if node.occupied >= node.Capacity {
+		if node.AvailableSlots == 0 {
 			t.ReasonCode = "capacity_exhausted"
 			continue
 		}

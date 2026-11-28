@@ -33,6 +33,8 @@ Task 建立冪等範圍為 Project，續行為 Task。以相同使用者、Works
 
 Agent 包含 `node_id`, `name`, `kind` (`manager` 或 `worker`), `mode` (`managed` 或 `self_managed`), `pool_id`, `capabilities` (string[]), `ready_model_ids` (string[]), `status` (`online`, `busy`, `draining`, `offline`), `available_slots`, `last_heartbeat_at`（未報到時為 null）。一般查詢只回授權池內的節點，能力與模型就緒依 Project 政策投影。
 
+節點的 `available_slots` 同時受節點、實體資源池（如果設有上限）和 Project 席位限制。原本可接單的節點在池滿時顯示 `busy` 及零個可用席位。同池節點呈現的是共同餘額下各自可用的席位。排隊任務有符合資格的節點且受實體席位阻擋時回 `capacity_exhausted`。
+
 ```http
 POST /v1/tasks
 Authorization: Bearer gw_project_example
@@ -107,6 +109,8 @@ ToolGrant 包含 `grant_id`, `project_id`, `workspace_id`, `user_id`, `task_id`,
 | GET `/nodes` | | 200 `{"nodes":[Node]}` |
 | POST `/nodes` | `id`, `name`, `kind`, `mode`, `pool_id`, `capacity` (正整數), `project_ids` | 201 `{"node":Node,"token":"…"}` |
 | PUT `/nodes/{node_id}` | `name`, `kind`, `mode`, `pool_id`, `capacity`, `project_ids`, optional `enabled` | 200 Node |
+| GET `/resource-pools/{pool_id}` | 平台管理專用 | 200 ResourcePool |
+| PUT `/resource-pools/{pool_id}` | `{"capacity":1}`，平台管理專用 | 200 ResourcePool |
 | GET `/tasks?project_id=…` | Project 篩選可省略 | 200 `{"tasks":[Task]}`，結果參照由原使用者查詢 |
 | GET `/audit?project_id=…&after_id=…&limit=…` | 游標為前頁最後一筆的數字 ID，limit 預設 50、上限 200 | 200 `{"events":[AuditEvent]}` |
 
@@ -125,3 +129,11 @@ Project 為 `{id,name,background,policy_version,limits,policy,model_requests_use
 ```
 
 Workspace 為 `{id,project_id,name,enabled}`，不同 Project 可使用同一 ID。Key 為 `{id,project_id,name,role,workspace_ids,created_at,revoked_at}`，revoked_at 可為 null。輪替發新 key，舊 key 於撤銷前可並行使用。模型 Model 為 `{id,project_id,name,endpoint,model,enabled,credential_configured,version}`。Node 包含 Agent 欄位，加上 `capacity`, `project_ids`, `enabled`。AuditEvent 為 `{id,at,action,outcome,project_id?,workspace_id?,user_id?,task_id?,attempt_id?,node_id?,tool_id?,policy_version?}`，省略無關欄位。稽核僅保存範圍識別碼與結果碼。
+
+### 實體資源池上限
+
+ResourcePool 為 `{pool_id,capacity,occupied_slots,available_slots}`。未設定上限的池回 `capacity:null` 和 `available_slots:null`，節點與 Project 各自的限制照常生效。PUT 接受非負整數，零代表暫停新保留，`{"capacity":null}` 恢復預設。容量調降可使 `occupied_slots` 高於上限，此時 `available_slots` 為零，既有保留繼續對帳。
+
+共用一組實體資源的節點各自使用獨立的 node token，並配置相同的 `pool_id`。Gateway 在同一交易檢查與保留節點、Project、資源池席位。不同 Project 的任務與外部租約各占池內一席。開始取消、租約逾時或調整節點歸屬時，席位仍計入保留當時的池，直到原執行端確認回收。資料庫升級時，既有保留以當時的節點池歸屬納入計算。
+
+同一資料庫上的 Gateway 實例一起升級至遷移 `002` 後，再設定共用上限。節點持續使用原有 v1 登錄、接單及回收介面。
