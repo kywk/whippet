@@ -87,7 +87,7 @@ func (m *Manager) configureAdmin(ctx context.Context) {
 	}
 	// A moved tag cannot change the image behind the advertised revision.
 	docker.cfg.WorkerImage = "sha256:" + m.admin.WorkerRevision
-	m.docker, m.provisionRuntime = docker, docker
+	m.docker, m.provisionRuntime, m.workerRuntime = docker, docker, docker
 	if runtime, ok := m.sessionsRuntime.(*dockerSessionRuntime); ok {
 		runtime.cfg.WorkerImage = docker.cfg.WorkerImage
 	}
