@@ -37,6 +37,7 @@ def main():
             'WHIPPET_BIND_HOST': '127.0.0.1', 'PORT': '19587',
             'ARTIFACT_DIR': str(root / 'artifacts'),
             'WHIPPET_SKILLS_PATH': str(root / 'skills'),
+            'WHIPPET_TEAM_TOOL_REGISTRY_PATH': str(root / 'team-registry.json'),
         })
     else:
         env.update({

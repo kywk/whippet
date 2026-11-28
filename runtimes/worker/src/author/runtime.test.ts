@@ -125,6 +125,26 @@ for (const engine of ["builtin", "vercel", "pi"] as const) test(`ADM v14 ${engin
   assert.ok(!JSON.stringify(authored).includes(key));
 });
 
+test("a model probe pins configuration and guards the original key during rotation", async () => {
+  const id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const runtime = signed({ engine: "pi", profileId: "probe-rotation" });
+  const key = "original-probe-fixture-key";
+  const config = managedModelConfig(runtime, key);
+  let calls = 0;
+  const outcome = runModelProbe(config, id, { fetcher: async (url, init) => {
+    calls++;
+    assert.equal(url, `${runtime.baseURL}/responses`);
+    assert.equal(new Headers(init?.headers).get("authorization"), `Bearer ${key}`);
+    assert.equal(JSON.parse(String(init?.body)).model, runtime.model);
+    return Response.json({ ...envelope([text(`WHIPPET_PROBE:${id}`)]), metadata: { leaked: key } });
+  } });
+  config.baseURL = "https://rotated.example/v1";
+  config.model = "rotated-model";
+  config.apiKey = "rotated-probe-fixture-key";
+  assert.equal(await outcome, "probe_failed");
+  assert.equal(calls, 1);
+});
+
 test("ADM v14 cannot use a different agent or secret version from stdin", async () => {
   const credential = { agentId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", secretVersion: 2 };
   for (const override of [{ secretVersion: 1 }, { agentId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" }]) {

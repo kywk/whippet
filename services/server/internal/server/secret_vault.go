@@ -79,3 +79,28 @@ func (v *SecretVault) open(workspace, role, ref string, version int, nonce, seal
 	}
 	return values, nil
 }
+
+func (v *SecretVault) sealModelKey(aad []byte, key string) (nonce, ciphertext []byte, err error) {
+	if v == nil {
+		return nil, nil, ErrSecretsUnavailable
+	}
+	nonce = make([]byte, v.aead.NonceSize())
+	if _, err = rand.Read(nonce); err != nil {
+		return nil, nil, ErrSecretsUnavailable
+	}
+	plaintext := []byte(key)
+	defer clear(plaintext)
+	return nonce, v.aead.Seal(nil, nonce, plaintext, aad), nil
+}
+
+func (v *SecretVault) openModelKey(aad, nonce, ciphertext []byte) (string, error) {
+	if v == nil || len(nonce) != v.aead.NonceSize() {
+		return "", ErrSecretsUnavailable
+	}
+	key, err := v.aead.Open(nil, nonce, ciphertext, aad)
+	if err != nil {
+		return "", ErrSecretsUnavailable
+	}
+	defer clear(key)
+	return string(key), nil
+}

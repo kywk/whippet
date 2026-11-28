@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -22,9 +23,24 @@ type Envelope struct {
 	RunID           string          `json:"runId,omitempty"`
 	AttemptID       string          `json:"attemptId,omitempty"`
 	Payload         json.RawMessage `json:"payload"`
+	teamOnly        bool
+}
+
+func (e *Envelope) UnmarshalJSON(raw []byte) error {
+	type wire Envelope
+	if err := json.Unmarshal(raw, (*wire)(e)); err != nil {
+		return err
+	}
+	if e.Type == supervisorProbeFrame || e.Type == supervisorCancelFrame || e.Type == teamWorkerStartFrame || e.Type == teamWorkerStopFrame {
+		if !utf8.Valid(raw) || !exactAdminFields(raw, "protocolVersion", "messageId", "type", "managerId", "payload") {
+			return errProvision
+		}
+	}
+	return nil
 }
 
 type Dispatch struct {
+	Team              *teamAssignment  `json:"team,omitempty"`
 	LoginVerification json.RawMessage  `json:"loginVerification,omitempty"`
 	Retest            json.RawMessage  `json:"retest,omitempty"`
 	Files             []RunFile        `json:"files,omitempty"`
@@ -71,6 +87,13 @@ func (d *Dispatch) UnmarshalJSON(data []byte) error {
 		}
 	} else if len(d.LoginVerification) > 0 {
 		return errWorkspaceSnapshot
+	}
+	if raw, exists := keys["team"]; exists {
+		if _, unique := uniqueBudgetFields(data); !unique || !exactAdminFields(raw, "supervisorId", "workerId", "workspaceId", "assignmentVersion") ||
+			d.Team == nil || !d.Team.validWorkspace(d.WorkspaceID) {
+			return errTeamWorker
+		}
+		d.Team.SupervisorID, d.Team.WorkerID, d.Team.WorkspaceID = strings.ToLower(d.Team.SupervisorID), strings.ToLower(d.Team.WorkerID), strings.ToLower(d.Team.WorkspaceID)
 	}
 	if _, exists := keys["modelCredential"]; exists || d.ModelCredential != nil {
 		if _, unique := uniqueBudgetFields(data); !unique || !exists || d.ModelCredential == nil {
@@ -302,5 +325,5 @@ func message(managerID, kind, runID, attemptID string, payload any) Envelope {
 	if err != nil {
 		panic(err) // Payloads are internal structs/maps containing JSON primitives.
 	}
-	return Envelope{1, newID(), kind, managerID, runID, attemptID, data}
+	return Envelope{ProtocolVersion: 1, MessageID: newID(), Type: kind, ManagerID: managerID, RunID: runID, AttemptID: attemptID, Payload: data}
 }

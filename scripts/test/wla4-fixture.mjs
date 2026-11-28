@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
-const secretMarker = /wla4-(?:secret-|provider-key)/;
+const secretMarker = /wla4-(?:secret-|provider-key)|team4-fixture-key-/;
 const modelURL = 'https://wla-provider.invalid/v1/responses';
 const protectedPage = 'Authenticated synthetic customer';
 const prefix = 'WLA4 ';
@@ -15,14 +15,16 @@ const scopeAnswer = /^本次 (http:\/\/[0-9.]+:[0-9]+) (只測訪客|只測登�
 const scopeByLabel = { '只測訪客': 'guest', '只測登入後': 'authenticated', '訪客與登入後都測': 'both' };
 const fixtureModel = /^wla4-(builtin|vercel|pi)$/;
 const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
-const attemptIdPattern = new RegExp(`^${uuid}$`);
+const teamProbe = new RegExp(`WHIPPET_PROBE:${uuid}`);
+const acceptedTeamKeys = new Set(['Bearer team4-fixture-key-a', 'Bearer team4-fixture-key-rotated']);
+const uuidPattern = new RegExp(`^${uuid}$`);
 const credentialPath = new RegExp(`^/api/manager/runs/${uuid}/attempts/(${uuid})/credentials/resolve$`);
 const traceDir = 'wla4-model-trace';
 const traceName = 'wla4-model-trace.jsonl';
 const toolErrors = new Set(['tool_unavailable', 'tool_failed', 'scope_confirmation_required', 'dependency_usage_not_allowed',
   'credential_unavailable', 'credentials_unavailable']);
 const credentialStatuses = new Set([200, 400, 401, 403, 404, 409, 500, 503]);
-const traceSteps = new Set(['trace', 'request', 'setup', 'scope', 'account_context', 'wrong_site', 'login', 'products', 'credential_resolve']);
+const traceSteps = new Set(['trace', 'request', 'setup', 'scope', 'account_context', 'wrong_site', 'foreign_account', 'login', 'products', 'credential_resolve']);
 const traceStatuses = new Set(['linked', 'link_failed', 'received', 'transport_rejected', 'body_rejected',
   'secret_marker_blocked', 'fixture_rejected', 'completed',
   'checking', 'ready', 'missing_account', 'requested', 'submitted', 'protected_page', 'page_without_marker',
@@ -71,8 +73,12 @@ function textOf(item) {
 }
 
 function message(value) {
+  return textMessage(JSON.stringify(value));
+}
+
+function textMessage(text) {
   return { type: 'message', id: 'msg_fixture', role: 'assistant', status: 'completed',
-    content: [{ type: 'output_text', text: JSON.stringify(value), annotations: [] }] };
+    content: [{ type: 'output_text', text, annotations: [] }] };
 }
 
 function call(name, id, args) {
@@ -144,13 +150,18 @@ export function modelOutput(body, record = () => {}) {
   const denied = result('wla_denied', 'wrong_site');
   if (!denied) return requestTool('wrong_site', 'browser_login_account', 'wla_denied', { accountId: owner.accountId, targetOrigin: input.wrongTarget });
   assert.equal(denied.error, 'tool_unavailable');
+  assert.match(input.foreignAccountId, uuidPattern);
+  assert.ok(accounts.every(account => account.accountId !== input.foreignAccountId), 'foreign account must stay out of this Workspace snapshot');
+  const foreign = result('wla_foreign', 'foreign_account');
+  if (!foreign) return requestTool('foreign_account', 'browser_login_account', 'wla_foreign', { accountId: input.foreignAccountId, targetOrigin: input.target });
+  assert.equal(foreign.error, 'tool_unavailable');
   const submitted = result('wla_login', 'login');
   if (!submitted) return requestTool('login', 'browser_login_account', 'wla_login', { accountId: owner.accountId, targetOrigin: input.target });
   assert.equal(submitted.submitted, true);
   const visited = result('wla_products', 'products');
   if (!visited) return requestTool('products', 'browser_navigate', 'wla_products', { url: `${input.target}/products` });
   assert.ok(visited.snapshot.includes(protectedPage));
-  return message({ message: `WLA4 ${engine}：錯站拒絕，已讀到受保護商品頁。` });
+  return message({ message: `WLA4 ${engine}：錯站與跨 Workspace 帳號皆遭拒，已讀到受保護商品頁。` });
 }
 
 function installProvider() {
@@ -159,10 +170,13 @@ function installProvider() {
   globalThis.fetch = async (url, options) => {
     const requestNumber = ++requests;
     const record = (step, status) => trace(tracePath, step, status, requestNumber);
-    if (String(url) !== modelURL || new Headers(options?.headers).get('authorization') !== 'Bearer wla4-provider-key') {
+    const auth = new Headers(options?.headers).get('authorization');
+    const teamRequest = auth?.startsWith('Bearer team4-fixture-key-');
+    if (String(url) !== modelURL || (!teamRequest && auth !== 'Bearer wla4-provider-key')) {
       record('request', 'transport_rejected');
       throw new Error('unexpected fixture provider request');
     }
+    if (teamRequest && !acceptedTeamKeys.has(auth)) return new Response(null, { status: 401 });
     if (typeof options.body !== 'string') {
       record('request', 'body_rejected');
       throw new Error('secret or invalid body in fixture model input');
@@ -177,8 +191,17 @@ function installProvider() {
         for (let tries = 0; tries < 50 && !existsSync(tracePath); tries++) await delay(20);
       }
       record('request', 'received');
+      let output;
+      if (teamRequest) {
+        const challenge = JSON.stringify(input.input).match(teamProbe)?.[0];
+        assert.ok(challenge && fixtureModel.test(input.model) && input.max_output_tokens === 128 && input.tools?.length === 0,
+          'isolated team model probe');
+        output = textMessage(challenge);
+      } else {
+        output = modelOutput(input, record);
+      }
       const response = { id: 'resp_fixture', object: 'response', created_at: 1, status: 'completed', model: input.model,
-        output: [modelOutput(input, record)], usage: { input_tokens: 20, output_tokens: 10, total_tokens: 30,
+        output: [output], usage: { input_tokens: 20, output_tokens: 10, total_tokens: 30,
           input_tokens_details: { cached_tokens: 0 }, output_tokens_details: { reasoning_tokens: 0 } } };
       assert.equal(input.stream ?? false, false, 'fixture uses the Responses JSON entrypoint');
       record('request', 'completed');
@@ -207,7 +230,7 @@ function intentFixture() {
       assert.ok(body.instructions.startsWith('Classify the latest Whippet request.'));
       assert.deepEqual(body.tools, []);
       const latest = JSON.parse(body.input).latestRequest;
-      const allowed = latest.startsWith(prefix) || scopeAnswer.test(latest);
+      const allowed = latest.startsWith(prefix) || latest.startsWith('TEAM4 ') || scopeAnswer.test(latest);
       response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
         status: 'completed', output_text: allowed ? 'allow' : 'refuse',
       }));
@@ -293,7 +316,7 @@ function resultProxy() {
           if (frame.type === 'dispatch' && frame.payload?.kind === 'author') {
             const engine = frame.payload.author?.runtime?.engine;
             if (['builtin', 'vercel', 'pi'].includes(engine)) {
-              if (typeof frame.attemptId === 'string' && attemptIdPattern.test(frame.attemptId)) void linkAttemptTrace(root, frame.attemptId);
+              if (typeof frame.attemptId === 'string' && uuidPattern.test(frame.attemptId)) void linkAttemptTrace(root, frame.attemptId);
               appendFileSync(file('author-dispatches.jsonl'), JSON.stringify({
                 runId: frame.runId, attemptId: frame.attemptId, engine,
               }) + '\n', { mode: 0o600 });

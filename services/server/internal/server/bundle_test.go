@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -37,7 +38,7 @@ func TestM10BundleHashAndDispatch(t *testing.T) {
 	peer := &recordPeer{}
 	session := &Session{managerID: "m10", peer: peer, sent: map[string]time.Time{}}
 	a := Assignment{Run: Run{ID: NewID(), Kind: "validation", ScriptOrigin: "ai"}, AttemptID: NewID(), Script: b.entry(), Files: b.Files, TimeoutMS: 20000}
-	if err := engine.send(session, a, "dispatch"); err != nil {
+	if err := engine.send(context.Background(), session, a, "dispatch"); err != nil {
 		t.Fatal(err)
 	}
 	var wire struct {
@@ -54,7 +55,7 @@ func TestM10BundleHashAndDispatch(t *testing.T) {
 	modulePeer := &recordPeer{}
 	moduleSession := &Session{managerID: "m10", peer: modulePeer, sent: map[string]time.Time{}}
 	a.ModuleABI = &ModuleABI{Slug: "setup", ExportName: "prepare"}
-	if err := engine.send(moduleSession, a, "dispatch"); err != nil {
+	if err := engine.send(context.Background(), moduleSession, a, "dispatch"); err != nil {
 		t.Fatal(err)
 	}
 	var moduleWire struct {

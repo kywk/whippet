@@ -1,4 +1,5 @@
 import { ApiError } from './api';
+import { createMockAiSupervisors } from './aiSupervisorMock';
 import { DEFAULT_DEV_USER, DEV_IDENTITIES } from './access';
 import { DEFAULT_WORKSPACE_MANAGEMENT, isActiveRun } from './types';
 import type { DevUser, Draft, Run, SiteRole, Test, Version, WhippetApi, WorkspaceDetail, WorkspaceMemberRole, WorkspaceRunActivity } from './types';
@@ -17,7 +18,7 @@ export function createMockApi(): WhippetApi {
     return {
       id: identity.id, name: identity.name, role,
       permissions: { createWorkspace: role !== 'none', manageUsers: role !== 'none', manageSuperAdmins: role === 'superadmin',
-        manageSiteWorkspaces: false, manageSiteRoles: role === 'superadmin', manageAIResources: false },
+        manageSiteWorkspaces: false, manageSiteRoles: role === 'superadmin', manageAIResources: role === 'superadmin' },
     };
   }
 
@@ -128,6 +129,7 @@ test('本機頁面', async ({ page }) => {
   }
 
   return {
+    aiSupervisors: createMockAiSupervisors(workspace.id, () => user(currentUserId).permissions.manageAIResources),
     async login(userId) {
       const next = user(userId);
       currentUserId = next.id;
@@ -221,10 +223,12 @@ test('本機頁面', async ({ page }) => {
       }
       return activity.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
     },
-    async getRun(runId) {
+    async getRun(runId, signal, workspaceId) {
+      signal?.throwIfAborted();
       const run = runs.get(runId);
       if (!run) throw new Error('找不到示範執行紀錄。');
-      if (run.testId) getTest(run.testId);
+      const test = run.testId ? getTest(run.testId) : undefined;
+      if (workspaceId !== undefined && (run.workspaceId ?? test?.workspaceId) !== workspaceId) throw new Error('找不到示範執行紀錄。');
       return progress(run);
     },
     async createTest(workspaceId, input) {

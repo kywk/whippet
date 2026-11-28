@@ -60,6 +60,10 @@ npx skills add kywk/whippet --skill whippet-worker
 
 由管理員提供完整 MCP URL 與目標 Workspace 的 Agent Token，依 [MCP 接入設定](skills/whippet-worker/references/setup.md) 設定客戶端。Workspace 的「AI 撰寫引擎」設為「外部 Agent」後，可請已安裝 Skill 的 Agent 接一筆新任務。Whippet 負責候選驗證與發佈權限。
 
+## 管理 AI 主管與團隊
+
+Super Admin 可在「全站管理 → AI Manager」設定多位主管與模型、登錄執行節點、指派 Worker，並管理接單與取消。主管用專用 MCP 憑證及 `whippet-manager` Skill 上線與派工。[團隊設定、升級與驗收指南](docs/guides/agent-team.md)
+
 ## 設定與證據
 
 新版 Workspace 設定以對話提出網站範圍、背景與登入角色，經使用者確認後套用；登入帳密由專用欄位保存，模型不取得值，模型金鑰仍由部署環境注入。設定變更會建立新的草稿 revision 並要求重新驗證，已發佈版本與已排入任務保留原快照。非空預設 URL 作為 Playwright baseURL；author 僅取得固定資料，不因設定自動導覽。

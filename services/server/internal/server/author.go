@@ -140,6 +140,11 @@ func (p *Postgres) completeAuthorWith(ctx context.Context, testID, runID, attemp
 	if err != nil {
 		return err
 	}
+	if handled, err := finishManagedTeamCancellation(ctx, tx, runID, attemptID, status, incoming); err != nil {
+		return err
+	} else if handled {
+		return tx.Commit()
+	}
 	var reported sql.NullString
 	var baseRevision int
 	var rawInput, rawSettings, rawContext []byte

@@ -144,11 +144,10 @@ export function AiKeyInput({ inputRef, disabled, label = '模型 API Key' }: {
 
 export function validAiKey(value: string): boolean { return value.length > 0 && value.length <= 4096 && !/[^!-~]/.test(value); }
 
-export function TokenReceipt({ token, apiBase, onClear }: { token?: string; apiBase: string; onClear?: () => void }) {
+export function AiOneTimeToken({ token, onClear, reissueHint }: { token?: string; onClear?: () => void; reissueHint: string }) {
   const [note, setNote] = useState('');
   const field = useRef<HTMLInputElement>(null);
   const id = useId();
-  const mcpUrl = resolveMcpEndpoint(apiBase, window.location.href);
 
   useEffect(() => {
     if (!token || !onClear) return;
@@ -173,18 +172,25 @@ export function TokenReceipt({ token, apiBase, onClear }: { token?: string; apiB
     }
   }
 
-  return <section className="ai-panel ai-token-receipt">
-    <h3>MCP 接入</h3>
-    {mcpUrl ? <p>將 <code>WHIPPET_MCP_URL</code> 設為 <code className="identifier">{mcpUrl}</code>。</p> : <p>請向部署管理員取得完整 MCP URL。</p>}
-    <p>在支援 v14 登錄的接單端設定 <code>WHIPPET_AGENT_TOKEN</code>，並另行設定該 Agent 的模型 API Key。</p>
+  return <>
     {token ? <>
-      <p>Token 明文只在這次核發時顯示。複製或清除後可從資源頁換發。</p>
+      <p>Token 明文只在這次核發時顯示。{reissueHint}</p>
       <div className="settings-field"><label htmlFor={id}>一次性接入 Token</label><input ref={field} id={id} className="text-input identifier" autoComplete="off" spellCheck={false} readOnly value={token} /></div>
       <div className="action-row ai-actions">
         <button type="button" className="button primary" onClick={() => { void copy(); }}>複製 Token</button>
         <button type="button" className="button secondary" onClick={() => { onClear?.(); setNote('已清除 Token 明文。'); }}>清除明文</button>
       </div>
-    </> : note ? null : <p>此回應沒有 Token 明文。若需要新的憑證，請到執行資源換發。</p>}
+    </> : note ? null : <p>此回應沒有 Token 明文。{reissueHint}</p>}
     <p className="access-note" role="status">{note}</p>
+  </>;
+}
+
+export function TokenReceipt({ token, apiBase, onClear }: { token?: string; apiBase: string; onClear?: () => void }) {
+  const mcpUrl = resolveMcpEndpoint(apiBase, window.location.href);
+  return <section className="ai-panel ai-token-receipt">
+    <h3>MCP 接入</h3>
+    {mcpUrl ? <p>將 <code>WHIPPET_MCP_URL</code> 設為 <code className="identifier">{mcpUrl}</code>。</p> : <p>請向部署管理員取得完整 MCP URL。</p>}
+    <p>在支援 v14 登錄的接單端設定 <code>WHIPPET_AGENT_TOKEN</code>，並另行設定該 Agent 的模型 API Key。</p>
+    <AiOneTimeToken token={token} onClear={onClear} reissueHint="若需要新的憑證，請到執行資源換發。" />
   </section>;
 }

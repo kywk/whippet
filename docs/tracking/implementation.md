@@ -2,6 +2,45 @@
 
 需求與技術邊界見 [MVP 規格](../requirements/mvp.md) 與 [架構設計](../architecture/design.md)。
 
+## AI 主管與 Worker 團隊管理
+
+[需求與驗收 A1–A6](../requirements/agent-team/spec.md) · [分工任務](delegation.md#ai-主管與-worker-團隊管理)。以 ADM 資源調配、個別 Key 與 MCP 接單為基線。開工時登記實際承接者。
+
+| 任務 | 狀態 | 依賴 | 交付與完成條件 |
+| --- | --- | --- | --- |
+| TEAM-0 固定契約 | 完成（Herdr t11b、整合） | v14、v15 與現行工具 registry | `3f4b597` 合併於 `cbfa515`。[v16 契約](../../contracts/mvp-v16.md) 的 77 筆 HTTP、WSS、MCP 正反例、14 個團隊工具、既有作者 registry 雜湊及 Server／Manager 定向相容測試通過。 |
+| TEAM-1 主管上線 | 完成（Server t11c、Runtime t11d、Web t11f、整合） | TEAM-0 | `e16d7fc` 的正式 Web、隔離 PostgreSQL、TLS/WSS、Docker Worker 與 Codex MCP 通過 A1 報到和模型驗證。A 缺 Key 回 `model_not_ready`，補 Key 與輪替後探測成功。B 的 Codex 就緒證據維持有效。 |
+| TEAM-2 團隊派工 | 完成（Server t11c、Runtime t11d、Web t11f、整合） | TEAM-1 | `c09ea14` 合併派工。凍結 `8ae8bb7` 驗過 A2、A1 缺 Key 派工拒絕、單主管升級 A6，以及既有 WLA A1–A6。 |
+| TEAM-3 交接與復原 | 完成（Server t11c、Runtime t11d、Web t11f、整合） | TEAM-2 | `97016ad` 合併三端，`db1c43d` 的正式 Web、Codex MCP、TLS/WSS、Docker 與 PostgreSQL 通過 A3、A4 和既有 WLA A1–A6。 |
+| TEAM-4 整合驗收 | 完成（整合、Herdr t11b） | TEAM-3 | 同一份凍結建置 `60862cd` 通過 A1–A6 與既有 WLA 完整回歸。A5 的稽核數字排序與游標由 `515f7df` 修正。[操作與重跑方式](../guides/agent-team.md) |
+
+2026-11-28 TEAM-1 整合。A 採合成供應商，B 以安裝後的主管 Skill 和實際 GPT-6.2-Sol 完成挑戰（probe `f50e970d-6721-4c5d-8325-0b4fea21a439`）。同一建置通過既有 WLA 完整回歸，涵蓋內建、Vercel、Pi、MCP 互動及接單。兩次流程合計掃描 120 項，合成機密命中 0。[團隊驗收入口](../../scripts/test/team4_cases.py)
+
+2026-11-28 TEAM-2 整合。正式 Web 排入撰稿，缺 Key 的主管派工回 `model_not_ready`，零啟動配額的主管成功派給外部 Worker，原 attempt `99142f7d-aafd-4ad2-9207-ce6db8c70b63` 結案。真瀏覽器租約與受管 Worker 共用單席，模擬 Docker 容器建立後啟動失敗，確認容器回收後席位可再用。兩隊競爭僅一隊取得席位，同一請求重送只得到原 Worker。升級 `b3cf23e` → `8ae8bb7` 保留原 WSS、Run attempt `77b9b36e-3fbd-40b9-b7a7-a81a6aea0e65`、歷史報告雜湊及舊 Token 權限，並可核發第二節點。團隊與 WLA 報告各掃描 20、108 項，合成機密命中 0。
+
+2026-11-28 TEAM-3 整合。A3 從正式 Web 改派，在途 Codex attempt `c97dea47-f9b8-4678-a124-4e0178867b97` 續跑，重複提交只結算一次，歷史保留原主管。舊主管回 `not_found`，改派回原主管後用舊版回 `stale_assignment`。A4 外部 attempt `8baa44e4-1fee-478e-ab5d-e83ea76efd6d` 離線取消待確認，重連確認後回收瀏覽器並完成下一筆。受管 attempt `fdc4319f-feeb-40f2-8312-e99c1eaaee18` 取消後回收子程序，停止父程序後歸還節點席位。047 修正外部撰稿 Workspace 的正式 Run 路由，舊 Manager 仍依共享實體名額派工，WLA 取消後的替換驗證與延遲結果回歸通過。團隊、實際測試 Token 與 WLA 掃描均為 0 命中。
+
+2026-11-28 TEAM-4。正式 Web 與 Server 連接隔離 PostgreSQL、TLS/WSS Manager、真 Docker Worker 與 Codex MCP。Codex 主管用已安裝的 Skill 和 GPT-6.2-Sol 完成實際挑戰，代管模型與三種撰稿引擎使用合成供應商。
+
+| 驗收 | 同一建置的結果與識別 |
+| --- | --- |
+| A1 雙主管 | 兩位主管同 Workspace 連線。A 缺 Key 可報到，派工回 `model_not_ready`，補正及輪替後通過探測。B 的就緒證據維持有效，Codex probe `82d49dc7-a3e2-4ce1-91d1-54bfa5a46f59`。 |
+| A2 名額與啟動 | 真瀏覽器租約共用節點單席。Docker 建立後啟動失敗，確認回收後席位可用。兩隊最後一席僅建立一位 Worker，重送沿用 `caea8552-26db-4634-9a0f-1b50e649f6e5`。B 的啟動配額為零，仍可派給外部 Worker 並以 attempt `fae6ac1c-a830-466f-998b-1c4cc2d915f2` 完成。 |
+| A3 交接 | Web 顯示交接中，執行歷史保留原主管。原 attempt `a694fe5c-2a75-46db-9a99-de48cdc61aa8` 的相同提交重送只結算一次。原主管及過期指派版號分別遭 `not_found` 與 `stale_assignment` 拒絕。 |
+| A4 排空與復原 | 停用 Worker 拒絕新 claim，既有工作完成。離線取消 `58b76a4d-df45-4274-bc52-eff31ea71174` 顯示待確認，重連後終態為已取消且回收瀏覽器，下一筆 `c5fe3896-de72-428c-9a7b-8c1f585c8d18` 完成。受管 attempt `c2dfda88-b12d-44d9-99a8-a6fe1d08e0fc` 的子程序與後續停止的父程序均確認移除，節點可再使用該席。 |
+| A5 入口隔離 | Worker Token 呼叫主管工具回 `tool_unavailable`，跨 Workspace Worker 回 `not_found`，撤銷後回 401。Site Manager 修改模型設定與 Workspace Admin 查主管名冊均回 403。跨頁稽核依數值升冪，關聯 ID 分別為改派 `90`、原主管拒絕 `83`、取消 `107`、Worker 角色拒絕 `117`、撤權 `124`。 |
+| A6 升級 | 同一 PostgreSQL 從 `b3cf23e` 的 42 份遷移升到 47 份。舊 Manager 與 Worker 以原 attempt `7231926d-4ce8-4895-b73f-1798727fe1a8` 完成，舊報告 SHA-256 為 `1805e16118f5d11651b598cdbf6e9896bba428587ad8e81711be9e09322977d3`，舊瀏覽器租約可回收。舊 MCP 在途租約依 v11 結為中斷，晚到提交遭拒。原 Token 仍可接單與提交（attempt `ab486a0f-935e-4cd2-aa4f-1133998297d2`），主管工具回 `tool_unavailable`，升級後可核發第二節點。 |
+
+| A5 Harness 正常入口 | 授權與跨 Workspace 結果 |
+| --- | --- |
+| 內建 | 授權登入並讀取受保護頁面，跨 Workspace 帳號回 `tool_unavailable`。Attempt `96a31b01-f893-4a75-a35e-86b9a0cb60fe`。 |
+| Vercel | 授權登入並讀取受保護頁面，跨 Workspace 帳號回 `tool_unavailable`。Attempt `a0e033bf-4b2b-4974-9078-46cdd8b45c90`。 |
+| Pi | 授權登入並讀取受保護頁面，跨 Workspace 帳號回 `tool_unavailable`。Attempt `331ab3bf-a6e0-460d-8305-89c62975c454`。 |
+| MCP 互動 | 瀏覽器開啟、授權登入與回收成功，跨 Workspace 帳號回 `tool_unavailable`。Session `9572d92c-e86d-44dc-8635-1257814915e9`。 |
+| MCP 接單 | 領取、授權登入、提交與正式驗證成功，跨 Workspace 帳號回 `tool_unavailable`。驗證 Run `26efed4f-1723-43eb-91ff-a25f0df59cfa`。 |
+
+同一建置的 WLA A1–A6 完整通過。團隊輸出、核發憑證、WLA 與升級四份掃描分別檢查 25、24、112、19 項，命中均為 0。既有作者 registry 的內容雜湊一致。
+
 ## 整合驗收與部署證據
 
 [需求與驗收 A1–A5](../requirements/acceptance-reliability/spec.md) · [分工任務](delegation.md#整合驗收與部署證據)

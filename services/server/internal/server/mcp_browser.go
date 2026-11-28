@@ -68,7 +68,7 @@ func (a *API) callMCPBrowser(ctx context.Context, p *Postgres, tool ToolDefiniti
 		if err := workspace.Management.State.workError(); err != nil {
 			return mcpWorkspaceWorkError(err)
 		}
-		managerID, epoch, ready := a.engine.BrowserEndpoint()
+		managerID, epoch, ready := a.engine.workspaceBrowserEndpoint(ctx, token.WorkspaceID)
 		if !ready {
 			return mcpToolError()
 		}

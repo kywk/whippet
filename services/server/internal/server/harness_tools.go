@@ -87,7 +87,8 @@ func (a *API) harnessTool(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
-	manager, epoch, ready := a.engine.credentialManager()
+	node := nodeFromContext(r.Context())
+	manager, epoch, ready := a.engine.credentialManager(node.ID)
 	if !ready {
 		a.fail(w, ErrHistoryUnavailable)
 		return
@@ -110,13 +111,16 @@ func (a *API) harnessTool(w http.ResponseWriter, r *http.Request) {
 			a.fail(w, ErrHistoryUnavailable)
 			return
 		}
-		page, err = platform.HarnessPlatform(ctx, manager, run, attempt, request, registry, func() bool { m, e, ready := a.engine.credentialManager(); return ready && m == manager && e == epoch })
+		page, err = platform.HarnessPlatform(ctx, manager, run, attempt, request, registry, func() bool {
+			m, e, ready := a.engine.credentialManager(node.ID)
+			return ready && m == manager && e == epoch
+		})
 	}
 	if err != nil {
 		a.fail(w, err)
 		return
 	}
-	current, currentEpoch, ready := a.engine.credentialManager()
+	current, currentEpoch, ready := a.engine.credentialManager(node.ID)
 	if !ready || current != manager || currentEpoch != epoch {
 		a.fail(w, ErrHistoryUnavailable)
 		return

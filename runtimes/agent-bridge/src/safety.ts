@@ -1,11 +1,13 @@
 import { containsModelKey } from '../../worker/dist/author/model-key.js';
 import { parseUniqueJSON } from '../../worker/dist/strict-json.js';
 
-export type AgentControlCode = 'claim_paused' | 'agent_not_ready' | 'conflict' | 'workspace_archiving' | 'workspace_archived';
+const agentControlCodes = ['claim_paused', 'agent_not_ready', 'conflict', 'workspace_archiving', 'workspace_archived',
+  'worker_unavailable', 'stale_registration', 'stale_heartbeat', 'stale_attempt', 'cancel_requested'] as const;
+export type AgentControlCode = typeof agentControlCodes[number];
 export type BridgeCode = 'invalid_input' | 'invalid_response' | 'secret_file_unavailable' | 'state_unavailable' | 'state_busy' | 'state_mismatch' | 'interrupted_task' | 'mcp_unavailable' | 'mcp_unauthorized' | 'rate_limited' | 'tool_unavailable' | 'busy' | 'unknown_result' | 'lease_lost' | 'unsupported_skill' | 'sensitive_data' | 'incomplete_task' | 'worker_failed' | AgentControlCode;
 
 export function agentControlCode(value: unknown): AgentControlCode | undefined {
-  if (value === 'claim_paused' || value === 'agent_not_ready' || value === 'conflict' || value === 'workspace_archiving' || value === 'workspace_archived') return value;
+  return agentControlCodes.find(code => code === value);
 }
 export class BridgeError extends Error {
   constructor(readonly code: BridgeCode) { super(code); }

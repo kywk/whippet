@@ -108,7 +108,11 @@ func (a *API) registerSiteAIRoutes(mux *http.ServeMux) {
 				return
 			}
 			if actor.user.Role != superAdmin {
-				a.failSiteAI(w, r, actor, errForbidden)
+				if strings.HasPrefix(r.URL.Path, "/api/admin/ai/team/") {
+					a.failTeamAdmin(w, r, actor, errForbidden)
+				} else {
+					a.failSiteAI(w, r, actor, errForbidden)
+				}
 				return
 			}
 			p, ok := a.store.(*Postgres)
@@ -132,7 +136,10 @@ func (a *API) registerSiteAIRoutes(mux *http.ServeMux) {
 	handle("DELETE /api/admin/ai/agents/{agentId}/model-key", a.siteAIChangeKey)
 	handle("GET /api/admin/ai/workspaces/{id}/agent-routing", a.siteAIRouting)
 	handle("PATCH /api/admin/ai/workspaces/{id}/agent-routing", a.siteAIRouting)
+	a.registerTeamSupervisorRoutes(handle)
+	a.registerTeamDispatchRoutes(handle)
 	mux.Handle("POST /api/manager/agent-keys/resolve", boundedRequest(a.ManagerAuth(http.HandlerFunc(a.siteAIResolveKey))))
+	mux.Handle("POST /api/manager/supervisor-keys/resolve", boundedRequest(a.ManagerAuth(http.HandlerFunc(a.teamResolveSupervisorKey))))
 }
 
 func (a *API) failSiteAI(w http.ResponseWriter, r *http.Request, actor platformActor, err error) {
@@ -193,7 +200,7 @@ func (a *API) siteAIResources(w http.ResponseWriter, r *http.Request, p *Postgre
 		a.fail(w, err)
 		return
 	}
-	items, err := p.siteAIResources(r.Context(), after, limit, p.siteAIConnection())
+	items, err := p.siteAIResources(r.Context(), after, limit)
 	if err != nil {
 		a.fail(w, err)
 		return
@@ -206,7 +213,8 @@ func (a *API) siteAIResource(w http.ResponseWriter, r *http.Request, p *Postgres
 		a.fail(w, ErrInvalid)
 		return
 	}
-	item, err := readSiteAIResource(r.Context(), p.DB, r.PathValue("resourceId"), p.siteAIConnection())
+	_, node, _ := siteAIResourceID(r.PathValue("resourceId"))
+	item, err := readSiteAIResource(r.Context(), p.DB, r.PathValue("resourceId"), p.nodeConnection(node))
 	if err != nil {
 		a.fail(w, err)
 		return
@@ -237,7 +245,7 @@ func (a *API) siteAIResourceAction(w http.ResponseWriter, r *http.Request, p *Po
 		return
 	}
 	a.wakeSiteAI(r)
-	item, err := readSiteAIResource(r.Context(), p.DB, resource, p.siteAIConnection())
+	item, err := readSiteAIResource(r.Context(), p.DB, resource, p.nodeConnection(id))
 	if err != nil {
 		a.fail(w, err)
 		return
@@ -354,7 +362,7 @@ func (a *API) siteAIAgents(w http.ResponseWriter, r *http.Request, p *Postgres, 
 		a.fail(w, ErrInvalid)
 		return
 	}
-	result, err := p.listSiteAIAgents(r.Context(), workspace, after, limit, p.siteAIConnection())
+	result, err := p.listSiteAIAgents(r.Context(), workspace, after, limit)
 	if err != nil {
 		a.fail(w, err)
 		return
@@ -401,7 +409,7 @@ func (a *API) siteAIAgent(w http.ResponseWriter, r *http.Request, p *Postgres, _
 		a.fail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, presentSiteAIAgent(row, p.siteAIConnection(), time.Now()))
+	writeJSON(w, http.StatusOK, p.presentSiteAIAgent(row, time.Now()))
 }
 
 func (a *API) siteAIRetryAgent(w http.ResponseWriter, r *http.Request, p *Postgres, actor platformActor) {
@@ -444,7 +452,7 @@ func (a *API) siteAIChangeKey(w http.ResponseWriter, r *http.Request, p *Postgre
 		a.failSiteAI(w, r, actor, ErrInvalid)
 		return
 	}
-	item, err := p.changeSiteAIKey(r.Context(), actor, id, *body.Version, body.Key, p.siteAIConnection())
+	item, err := p.changeSiteAIKey(r.Context(), actor, id, *body.Version, body.Key)
 	if err != nil {
 		a.failSiteAI(w, r, actor, err)
 		return
@@ -482,7 +490,7 @@ func (a *API) siteAIRouting(w http.ResponseWriter, r *http.Request, p *Postgres,
 	if body.AgentID != nil {
 		*body.AgentID = strings.ToLower(*body.AgentID)
 	}
-	item, err := p.setSiteAIRouting(r.Context(), actor, id, body.SkillID, body.AgentID, body.Revision, p.siteAIConnection())
+	item, err := p.setSiteAIRouting(r.Context(), actor, id, body.SkillID, body.AgentID, body.Revision)
 	if err != nil {
 		a.failSiteAI(w, r, actor, err)
 		return
@@ -508,7 +516,7 @@ func (a *API) siteAIResolveKey(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, ErrInvalid)
 		return
 	}
-	conn := p.siteAIConnection()
+	conn := p.connectionForRequest(r.Context())
 	nonces := r.Header.Values("X-Whippet-Manager-Session")
 	if len(nonces) != 1 || conn.Nonce == "" || subtle.ConstantTimeCompare([]byte(nonces[0]), []byte(conn.Nonce)) != 1 {
 		a.fail(w, ErrCredentialUnavailable)
@@ -519,7 +527,7 @@ func (a *API) siteAIResolveKey(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
-	if current := p.siteAIConnection(); current.Nonce != conn.Nonce || !current.online(time.Now()) {
+	if current := p.nodeConnection(conn.ManagerID); current.Nonce != conn.Nonce || !current.online(time.Now()) {
 		a.fail(w, ErrCredentialUnavailable)
 		return
 	}

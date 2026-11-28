@@ -36,7 +36,13 @@ type Manager struct {
 	provisionSlots             slotIndex
 	provisionControls          map[string]context.CancelFunc
 	provisionRuntime           provisionRuntime
-	controls                   map[string]context.CancelFunc // execution only; collection uses service context
+	workers                    map[string]teamWorkerRecord
+	workerSlots                slotIndex
+	workerLaunches             map[string]string
+	workerAttempts             map[string]string
+	workerOperations           map[string]context.CancelFunc
+	workerRuntime              teamWorkerRuntime
+	controls                   map[string]context.CancelFunc // stops execution and any team artifact uploads
 	sessions                   map[string]sessionRecord
 	sessionSlots               slotIndex
 	sessionControls            map[string]context.CancelFunc
@@ -48,6 +54,7 @@ type Manager struct {
 	connMu                     sync.Mutex // serializes writes and connection replacement
 	conn                       *websocket.Conn
 	keySession                 *modelKeySession // guarded by connMu
+	team                       teamConnection   // guarded by connMu
 	admin                      *adminCapabilities
 	events                     chan Envelope
 	heartbeatWake              chan struct{} // coalesces reclamation reports between periodic heartbeats
@@ -61,6 +68,9 @@ type Manager struct {
 func New(cfg Config) (*Manager, error) {
 	if cfg.MaxWorkers < 1 || cfg.MaxWorkers > 64 {
 		return nil, errors.New("MAX_WORKERS must be between 1 and 64")
+	}
+	if cfg.TeamNode && (!strings.HasPrefix(cfg.ServerURL, "https://") || !teamNodeID.MatchString(cfg.ManagerID)) {
+		return nil, errors.New("WHIPPET_TEAM_NODE requires HTTPS and a valid node ID")
 	}
 	tlsConfig, err := serverTLSConfig(cfg)
 	if err != nil {
@@ -85,16 +95,40 @@ func New(cfg Config) (*Manager, error) {
 		lock.Close()
 		return nil, err
 	}
+	workers, err := loadTeamWorkers(cfg.WorkDir)
+	if err != nil {
+		lock.Close()
+		return nil, err
+	}
 	m := &Manager{
 		cfg: cfg, intent: loadIntentProvider(), http: newHTTPClientWithTLS(tlsConfig), tlsConfig: tlsConfig, lock: lock,
 		records: records, controls: make(map[string]context.CancelFunc),
 		provisions: provisions, provisionControls: make(map[string]context.CancelFunc),
-		sessions: sessions, sessionControls: make(map[string]context.CancelFunc),
+		workers: workers, workerSlots: make(slotIndex), workerLaunches: make(map[string]string), workerAttempts: make(map[string]string),
+		workerOperations: make(map[string]context.CancelFunc),
+		sessions:         sessions, sessionControls: make(map[string]context.CancelFunc),
 		sessionWorking: make(map[string]*sessionWorkingState), sessionIdleTimeout: 10 * time.Minute,
 		events: make(chan Envelope, 64), heartbeatWake: make(chan struct{}, 1), secrets: make(map[string][]string),
 	}
+	for id, r := range workers {
+		if m.workerLaunches[r.LaunchID] != "" {
+			lock.Close()
+			return nil, errTeamWorker
+		}
+		m.workerLaunches[r.LaunchID] = id
+		m.workerSlots.update(id, !r.Reclaimed)
+	}
 	m.attemptSlots = make(slotIndex)
 	for id, r := range records {
+		if r.Team != nil && r.Phase != "complete" {
+			worker, exists := workers[r.Team.WorkerID]
+			if !exists || worker.LaunchID != r.Team.LaunchID || (worker.State != "ready" && worker.State != "stopping") ||
+				worker.WorkspaceID != r.Team.WorkspaceID || m.workerAttempts[r.Team.WorkerID] != "" {
+				lock.Close()
+				return nil, errTeamWorker
+			}
+			m.workerAttempts[r.Team.WorkerID] = id
+		}
 		m.attemptSlots.update(id, r.holdsSlot())
 	}
 	m.sessionSlots = make(slotIndex)
@@ -110,7 +144,7 @@ func New(cfg Config) (*Manager, error) {
 	}
 	docker := dockerCLI{cfg: cfg, client: m.http, remember: m.rememberCredentials, resolveModelKey: m.resolveModelKey,
 		rememberModelKey: func(r record, key string) error { return m.rememberAttemptSecrets(r, key) }}
-	m.docker, m.provisionRuntime = docker, docker
+	m.docker, m.provisionRuntime, m.workerRuntime = docker, docker, docker
 	sessionRuntime := newDockerSessionRuntime(cfg)
 	sessionRuntime.client = m.http
 	sessionRuntime.credential = m.handleSessionCredential
@@ -134,9 +168,13 @@ func (m *Manager) recoverAttempts(ctx context.Context) {
 
 func (m *Manager) Run(ctx context.Context) error {
 	m.configureAdmin(ctx)
+	if m.cfg.TeamNode && m.admin == nil {
+		return errors.New("WHIPPET_TEAM_NODE requires a local Worker image with v14 capabilities")
+	}
 	m.recoverAttempts(ctx)
 	m.recoverSessions(ctx)
 	m.recoverProvisions(ctx)
+	m.recoverTeamWorkerLaunches(ctx)
 	eventsDone := make(chan struct{})
 	go func() {
 		defer close(eventsDone)
@@ -168,12 +206,15 @@ func (m *Manager) Run(ctx context.Context) error {
 }
 
 func (m *Manager) session(ctx context.Context) error {
+	if err := m.checkReadyTeamWorkers(ctx); err != nil {
+		return err
+	}
 	if m.admin != nil {
 		m.mu.Lock()
-		awaitingRecovery := len(m.provisionSlots) > m.cfg.MaxWorkers
+		awaitingRecovery := len(m.provisionSlots) > m.cfg.MaxWorkers || m.cfg.TeamNode && len(m.workerSlots) > m.cfg.MaxWorkers
 		m.mu.Unlock()
 		if awaitingRecovery {
-			return errors.New("waiting for provision recovery after capacity reduction")
+			return errors.New("waiting for resource recovery after capacity reduction")
 		}
 	}
 	connectionAttempt := m.transport.connection("DIAL_START")
@@ -215,7 +256,7 @@ func (m *Manager) session(ctx context.Context) error {
 	// v1 has no result receipt ACK. Stable terminal message IDs allow safe replay.
 	m.transport.connection("REPLAY_START", connectionAttempt)
 	for _, r := range m.snapshot() {
-		if r.Phase == "complete" {
+		if r.Phase == "complete" && r.Team == nil {
 			if err := m.sendResultWithReplay(r, true); err != nil {
 				return err
 			}
@@ -265,12 +306,30 @@ func (m *Manager) session(ctx context.Context) error {
 		switch env.Type {
 		case "heartbeat_ack":
 			first := m.currentKeySession() == nil
+			priorTeam, _ := m.teamKeySession()
 			if err := m.acceptAdminAck(connectionCtx, conn, env.Payload); err != nil {
 				return err
 			}
 			if first && m.currentKeySession() != nil {
-				if err := m.replayProvisionResults(); err != nil {
+				if err := m.replayProvisionResults(false); err != nil {
 					return err
+				}
+			}
+			if team, _ := m.teamKeySession(); priorTeam == nil && team != nil {
+				if err := m.replayProvisionResults(true); err != nil {
+					return err
+				}
+				if m.cfg.TeamNode {
+					if err := m.replayTeamWorkers(); err != nil {
+						return err
+					}
+					for _, r := range m.snapshot() {
+						if r.Phase == "complete" && r.Team != nil {
+							if err := m.sendResultWithReplay(r, true); err != nil {
+								return err
+							}
+						}
+					}
 				}
 			}
 		case "agent.intent":
@@ -282,6 +341,22 @@ func (m *Manager) session(ctx context.Context) error {
 		case "agent.provision_cancel":
 			if err := m.cancelProvision(ctx, env); err != nil {
 				slog.Warn("agent provision cancellation rejected")
+			}
+		case supervisorProbeFrame:
+			if err := m.acceptSupervisorProbe(ctx, connectionCtx, env); err != nil {
+				slog.Warn("supervisor probe rejected")
+			}
+		case supervisorCancelFrame:
+			if err := m.cancelSupervisorProbe(ctx, env); err != nil {
+				slog.Warn("supervisor probe cancellation rejected")
+			}
+		case teamWorkerStartFrame:
+			if err := m.acceptTeamWorkerStart(ctx, env); err != nil {
+				slog.Warn("team Worker start rejected")
+			}
+		case teamWorkerStopFrame:
+			if err := m.acceptTeamWorkerStop(ctx, env); err != nil {
+				slog.Warn("team Worker stop rejected")
 			}
 		case "dispatch":
 			if err := m.accept(ctx, env); err != nil {
@@ -331,6 +406,7 @@ func (m *Manager) setConn(conn *websocket.Conn) {
 	}
 	if m.conn != conn {
 		m.keySession = nil
+		m.team = teamConnection{}
 	}
 	m.conn = conn
 }
@@ -341,8 +417,12 @@ func (m *Manager) send(env Envelope) error {
 	if m.conn == nil {
 		return errors.New("Manager is offline")
 	}
-	if env.Type == "agent.provision_result" && (m.keySession == nil || m.keySession.ctx.Err() != nil) {
+	team := env.teamOnly || env.Type == teamWorkerStateFrame || env.Type == supervisorResultFrame
+	if (env.Type == "agent.provision_result" || team) && (m.keySession == nil || m.keySession.ctx.Err() != nil) {
 		return errors.New("Manager admin session unavailable")
+	}
+	if team && (m.team.id == "" || env.Type != supervisorResultFrame && !m.cfg.TeamNode) {
+		return errors.New("Manager team session unavailable")
 	}
 	err := writeManagerEnvelope(m.conn, env)
 	if err != nil {
@@ -366,11 +446,19 @@ func (m *Manager) requestHeartbeat() {
 }
 
 func (m *Manager) hello() Envelope {
+	var team *teamNodeCapabilities
+	if m.supportsSupervisorProbes() {
+		team = &teamNodeCapabilities{Version: teamProtocolVersion, Operations: []string{"supervisor_probe"}}
+		if m.cfg.TeamNode {
+			team.Operations = append(team.Operations, "launch", "stop")
+		}
+	}
 	return message(m.cfg.ManagerID, "hello", "", "", struct {
-		Capacity     int                `json:"capacity"`
-		Admin        *adminCapabilities `json:"admin,omitempty"`
-		AuthorIntent bool               `json:"authorIntent,omitempty"`
-	}{m.cfg.MaxWorkers, m.admin, m.intent != nil})
+		Capacity     int                   `json:"capacity"`
+		Admin        *adminCapabilities    `json:"admin,omitempty"`
+		AuthorIntent bool                  `json:"authorIntent,omitempty"`
+		Team         *teamNodeCapabilities `json:"team,omitempty"`
+	}{m.cfg.MaxWorkers, m.admin, m.intent != nil, team})
 }
 
 func (m *Manager) heartbeatMessage() Envelope {
@@ -388,14 +476,27 @@ func (m *Manager) heartbeatMessage() Envelope {
 	payload := map[string]any{"active": active, "sessions": sessions}
 	if m.admin != nil {
 		ids := make([]string, 0, len(m.provisionSlots))
+		probes := make([]string, 0, len(m.provisionSlots))
 		for id := range m.provisionSlots {
-			ids = append(ids, id)
+			r := m.provisions[id]
+			if r.Supervisor {
+				probes = append(probes, r.OperationID)
+			} else {
+				ids = append(ids, r.OperationID)
+			}
 		}
 		slices.Sort(ids)
 		payload["admin"] = struct {
 			FreeSlots          int      `json:"freeSlots"`
 			ActiveProvisionIDs []string `json:"activeProvisionIds"`
-		}{max(0, m.cfg.MaxWorkers-m.occupiedSlotsLocked()), ids}
+		}{m.freeSlotsLocked(), ids}
+		if m.supportsSupervisorProbes() {
+			slices.Sort(probes)
+			payload["team"] = struct {
+				Workers        []teamWorkerInventory `json:"workers"`
+				ActiveProbeIDs []string              `json:"activeProbeIds"`
+			}{m.teamWorkersLocked(), probes}
+		}
 	}
 	m.mu.Unlock()
 	return message(m.cfg.ManagerID, "heartbeat", "", "", payload)
@@ -422,13 +523,30 @@ func (m *Manager) accept(ctx context.Context, env Envelope) error {
 	if dispatch.ModelCredential != nil && !m.supportsManagedDispatch(dispatch) {
 		return errModelKey
 	}
+	teamReconciled := false
+	if dispatch.Team != nil {
+		session, reconciled := m.teamKeySession()
+		if !m.cfg.TeamNode || session == nil || dispatch.Kind == workspaceLoginVerificationKind {
+			return errTeamWorker
+		}
+		teamReconciled = reconciled
+	}
 	m.mu.Lock()
 	if existing, found := m.records[env.AttemptID]; found {
 		m.mu.Unlock()
-		if existing.RunID != env.RunID || !sameModelCredential(existing.ModelCredential, dispatch.ModelCredential) {
+		if existing.RunID != env.RunID {
 			return errors.New("attemptId belongs to a different dispatch")
 		}
-		if err := m.send(message(m.cfg.ManagerID, "ack", env.RunID, env.AttemptID, struct{}{})); err != nil {
+		if dispatch.Team != nil && existing.Kind == "" && existing.CancelRequested {
+			if existing.Phase == "complete" {
+				return m.sendResult(existing)
+			}
+			return errTeamWorker
+		}
+		if !sameModelCredential(existing.ModelCredential, dispatch.ModelCredential) || !sameTeamAssignment(existing.Team, dispatch.Team) {
+			return errors.New("attemptId belongs to a different dispatch")
+		}
+		if err := m.ackAttempt(existing); err != nil {
 			return err
 		}
 		if existing.Phase == "complete" {
@@ -436,12 +554,21 @@ func (m *Manager) accept(ctx context.Context, env Envelope) error {
 		}
 		return nil
 	}
-	if m.occupiedSlotsLocked() >= m.cfg.MaxWorkers {
+	var team *teamAttemptBinding
+	if dispatch.Team != nil {
+		if teamReconciled {
+			team = m.bindTeamAttemptLocked(dispatch)
+		}
+		if team == nil {
+			m.mu.Unlock()
+			return errTeamWorker
+		}
+	} else if m.freeSlotsLocked() == 0 {
 		m.mu.Unlock()
 		return errors.New("Worker slot is occupied; MAX_WORKERS reached, including cleanup")
 	}
 	r := record{RunID: env.RunID, AttemptID: env.AttemptID, Phase: "accepted", TimeoutMS: dispatch.TimeoutMS, ResultMessageID: newID(), Kind: dispatch.Kind, Author: dispatch.Author, ScriptOrigin: normalizedScriptOrigin(dispatch.ScriptOrigin),
-		WorkspaceID: dispatch.WorkspaceID, TestID: dispatch.TestID, WorkspaceContext: dispatch.WorkspaceContext, ModelCredential: dispatch.ModelCredential, LoginVerification: dispatch.LoginVerification}
+		WorkspaceID: dispatch.WorkspaceID, TestID: dispatch.TestID, WorkspaceContext: dispatch.WorkspaceContext, ModelCredential: dispatch.ModelCredential, LoginVerification: dispatch.LoginVerification, Team: team}
 	// Recovery tracks this attempt by its pins; only its Worker needs inline content.
 	if r.Author != nil && r.Author.SkillFiles != nil {
 		journalAuthor := *r.Author
@@ -454,9 +581,18 @@ func (m *Manager) accept(ctx context.Context, env Envelope) error {
 		return fmt.Errorf("persist dispatch before ACK: %w", err)
 	}
 	// A lost ACK must not prevent execution or cause a second execution on retry.
-	ackErr := m.send(message(m.cfg.ManagerID, "ack", r.RunID, r.AttemptID, struct{}{}))
+	ackErr := m.ackAttempt(r)
+	if ackErr == nil && m.currentKeySession() != nil {
+		m.requestHeartbeat()
+	}
 	m.startAttempt(ctx, r, &dispatch)
 	return ackErr
+}
+
+func (m *Manager) ackAttempt(r record) error {
+	env := message(m.cfg.ManagerID, "ack", r.RunID, r.AttemptID, struct{}{})
+	env.teamOnly = r.Team != nil
+	return m.send(env)
 }
 
 func (m *Manager) startAttempt(ctx context.Context, r record, dispatch *Dispatch) {
@@ -522,8 +658,20 @@ func (m *Manager) runAttempt(ctx, executionCtx context.Context, r record, dispat
 	}
 	m.mu.Lock()
 	r.CredentialsUsed = r.CredentialsUsed || m.records[r.AttemptID].CredentialsUsed
+	r.CancelRequested = r.CancelRequested || m.records[r.AttemptID].CancelRequested
 	values := append([]string{}, m.secrets[r.AttemptID]...)
 	m.mu.Unlock()
+	lostTeamResult := r.Result == nil && (dispatch == nil || ctx.Err() != nil)
+	if r.Team != nil && (lostTeamResult || r.CancelRequested) {
+		r.Artifacts = nil
+		if r.CancelRequested {
+			setCancelledAttempt(&r)
+		} else {
+			r.OutcomeUnknown = true
+		}
+		m.finishAttempt(ctx, r)
+		return
+	}
 	if r.CredentialsUsed && !r.CredentialsSanitized && r.Kind != workspaceLoginVerificationKind {
 		if err := sanitizeCredentialOutputs(m.taskDir(r), values, r.Author); err != nil {
 			r.Result = &Result{Status: "failed", Error: "Credential evidence could not be safely retained"}
@@ -560,12 +708,17 @@ func (m *Manager) runAttempt(ctx, executionCtx context.Context, r record, dispat
 	m.mu.Lock()
 	delete(m.secrets, r.AttemptID)
 	m.mu.Unlock()
+	uploadCtx := ctx
+	if r.Team != nil {
+		uploadCtx = executionCtx
+	}
+uploads:
 	for _, name := range r.Artifacts {
 		for {
 			if diagnostic != nil && name == "author.json" {
 				diagnostic.Manager.UploadAttempted = true
 			}
-			if err := m.upload(ctx, r, name); err == nil {
+			if err := m.upload(uploadCtx, r, name); err == nil {
 				if diagnostic != nil && name == "author.json" {
 					diagnostic.Manager.UploadAccepted = true
 					diagnostic.Manager.Disposition = "ACCEPTED"
@@ -592,11 +745,18 @@ func (m *Manager) runAttempt(ctx, executionCtx context.Context, r record, dispat
 				}
 				slog.Warn("artifact upload pending; will retry without rerunning", "attemptId", r.AttemptID, "artifact", name, "error", err)
 			}
-			if !pause(ctx, 3*time.Second) {
+			if !pause(uploadCtx, 3*time.Second) {
+				if ctx.Err() == nil {
+					break uploads // A team cancellation also ends this attempt's uploads.
+				}
 				return
 			}
 		}
 	}
+	m.finishAttempt(ctx, r)
+}
+
+func (m *Manager) finishAttempt(ctx context.Context, r record) {
 	r.Phase = "complete"
 	if !m.storeUntil(ctx, r) {
 		return
@@ -605,6 +765,7 @@ func (m *Manager) runAttempt(ctx, executionCtx context.Context, r record, dispat
 	// same lock used to make the terminal state immutable.
 	m.mu.Lock()
 	r = m.records[r.AttemptID]
+	delete(m.secrets, r.AttemptID)
 	m.mu.Unlock()
 	if err := m.sendResult(r); err != nil {
 		slog.Info("terminal result retained for reconnect", "attemptId", r.AttemptID)
@@ -658,6 +819,7 @@ func (m *Manager) emit(r record, kind, text string) {
 		}
 	}
 	event := message(m.cfg.ManagerID, "event", r.RunID, r.AttemptID, map[string]string{"eventId": newID(), "kind": kind, "message": clip(text, 8192)})
+	event.teamOnly = r.Team != nil
 	if kind == "started" {
 		// A queued started event must never arrive after the terminal result.
 		_ = m.send(event)
@@ -675,7 +837,14 @@ func (m *Manager) sendResult(r record) error {
 
 func (m *Manager) sendResultWithReplay(r record, replay bool) error {
 	env := message(m.cfg.ManagerID, "result", r.RunID, r.AttemptID, r.Result)
+	if r.OutcomeUnknown {
+		env = message(m.cfg.ManagerID, "team.attempt_reconciled", r.RunID, r.AttemptID, struct {
+			State     string `json:"state"`
+			Reclaimed bool   `json:"reclaimed"`
+		}{"outcome_unknown", r.Reclaimed})
+	}
 	env.MessageID = r.ResultMessageID
+	env.teamOnly = r.Team != nil
 	m.transport.result("ATTEMPTED", replay)
 	err := m.send(env)
 	if err != nil {
@@ -705,12 +874,8 @@ func (m *Manager) store(r record) error {
 		r.CancelRequested = r.CancelRequested || existing.CancelRequested
 		r.CredentialsUsed = r.CredentialsUsed || existing.CredentialsUsed
 	}
-	if r.CancelRequested && r.Result != nil {
-		result := Result{Status: "cancelled", Error: "Server requested cancellation of this attempt"}
-		if r.Kind == workspaceLoginVerificationKind || r.Kind == "" {
-			result.Error = ""
-		}
-		r.Result = &result
+	if r.CancelRequested && (r.Result != nil || r.OutcomeUnknown) {
+		setCancelledAttempt(&r)
 	}
 	return m.saveRecordLocked(r)
 }

@@ -15,6 +15,7 @@ import socket
 import ssl
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import time
 from urllib.request import HTTPSHandler, ProxyHandler, build_opener
 from uuid import uuid4
@@ -90,6 +91,27 @@ def create_tls(root):
     return cert, key
 
 
+def create_team_tls(root):
+    cert, key, ca = root / "server.crt", root / "server.key", root / "team4-ca.crt"
+    with TemporaryDirectory(dir=root, prefix="tls-") as temporary:
+        signer = Path(temporary)
+        extensions = signer / "tls.ext"
+        extensions.write_text("basicConstraints=critical,CA:FALSE\nextendedKeyUsage=serverAuth\n"
+                              "authorityKeyIdentifier=keyid,issuer\nkeyUsage=critical,digitalSignature,keyEncipherment\n"
+                              "subjectAltName=IP:127.0.0.1,DNS:localhost,DNS:adm-intent\n", encoding="ascii")
+        commands = [
+            ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=Whippet Team Test CA",
+             "-addext", "keyUsage=critical,keyCertSign,cRLSign", "-keyout", "ca.key", "-out", str(ca)],
+            ["req", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=localhost", "-keyout", str(key), "-out", "leaf.csr"],
+            ["x509", "-req", "-in", "leaf.csr", "-CA", str(ca), "-CAkey", "ca.key", "-CAserial", "ca.srl",
+             "-CAcreateserial", "-days", "2", "-sha256", "-extfile", str(extensions), "-out", str(cert)],
+        ]
+        for command in commands:
+            subprocess.run(["openssl", *command], cwd=signer, capture_output=True, check=True)
+    key.chmod(0o600)
+    return cert, key, ca
+
+
 def start_intent_fixture(stack, name, network, image, cert, tls_key, env, secret, *, wla=False):
     script = REPO / "scripts/test" / ("wla4-fixture.mjs" if wla else "adm4-intent-fixture.mjs")
     arguments = ["--intent"] if wla else []
@@ -111,7 +133,7 @@ def start_intent_fixture(stack, name, network, image, cert, tls_key, env, secret
     return f"https://{address}/v1"
 
 
-def container_server(stack, args, name, network, env, values, root):
+def container_server(stack, args, name, network, env, values, root, *, team=False, log_name="server.log"):
     configured = {**values, "DATABASE_URL": "postgres://postgres@adm-db:5432/postgres?sslmode=disable",
                   "ARTIFACT_DIR": "/adm-run/artifacts", "WHIPPET_BIND_HOST": "0.0.0.0",
                   "WHIPPET_TOOL_REGISTRY_PATH": "/adm-registry.json", "WHIPPET_SKILLS_PATH": "/adm-skills",
@@ -123,10 +145,16 @@ def container_server(stack, args, name, network, env, values, root):
                "--mount", f"type=bind,src={root},dst=/adm-run",
                "--mount", f"type=bind,src={REPO / 'contracts/tools/registry.json'},dst=/adm-registry.json,readonly",
                "--mount", f"type=bind,src={REPO / 'runtimes/worker/skills'},dst=/adm-skills,readonly"]
+    if team:
+        configured["SSL_CERT_FILE"] = "/adm-run/team4-ca.crt"
+    team_registry = REPO / "contracts/tools/team-registry.json"
+    if team_registry.is_file():
+        configured["WHIPPET_TEAM_TOOL_REGISTRY_PATH"] = "/team-registry.json"
+        command.extend(("--mount", f"type=bind,src={team_registry},dst=/team-registry.json,readonly"))
     for key in configured.keys() - env.keys():
         command.extend(("--env", key))
     process = start(stack, [*command, "--entrypoint", "/adm-server", args.postgres_image],
-                    configured, REPO, root / "server.log")
+                    configured, REPO, root / log_name)
     stack.callback(docker, "stop", name)
     return process
 
@@ -200,10 +228,10 @@ def remove_leftover_workers(manager):
         docker("rm", "-f", *listing.stdout.split(), check=True)
 
 
-def scan_managed_evidence(root, sentinels=FIXTURE_KEYS, *, embedded_reports=False):
+def scan_managed_evidence(root, sentinels=FIXTURE_KEYS, *, embedded_reports=False, report_name="keys-scan.json"):
     scanned, hits = [], []
     for path in sorted(root.rglob("*")):
-        if not path.is_file() or path.is_symlink() or path.name in {"server.key", "keys-scan.json"}:
+        if not path.is_file() or path.is_symlink() or path.name in {"server.key", "keys-scan.json", report_name}:
             continue
         name = str(path.relative_to(root))
         scanned.append(name)
@@ -220,13 +248,13 @@ def scan_managed_evidence(root, sentinels=FIXTURE_KEYS, *, embedded_reports=Fals
                     payload = archive.read(member)
                     if any(key in payload for key in sentinels):
                         hits.append(f"{name}/{member.filename}")
-    (root / "keys-scan.json").write_text(json.dumps({"scanned": scanned, "hits": hits}, indent=2) + "\n")
+    (root / report_name).write_text(json.dumps({"scanned": scanned, "hits": hits}, indent=2) + "\n")
     if hits:
-        raise AssertionError(f"Synthetic Key exposure in {len(hits)} persisted files. See keys-scan.json.")
+        raise AssertionError(f"Synthetic Key exposure in {len(hits)} persisted files. See {report_name}.")
 
 
 def run(args):
-    if args.wla:
+    if args.wla or args.team:
         sys.dont_write_bytecode = True
         from wla4_acceptance import configure, prepare
 
@@ -245,6 +273,9 @@ def run(args):
     with ExitStack() as stack:
         if args.wla:
             stack.callback(scan_managed_evidence, root, (b"wla4-secret-", b"wla4-provider-key"), embedded_reports=True)
+        if args.team:
+            team_sentinels = [b"team4-fixture-key-", b"wla4-provider-key", admin_key.encode(), manager_key.encode()]
+            stack.callback(scan_managed_evidence, root, team_sentinels, embedded_reports=True)
         network = f"whippet-adm4-net-{token}"
         db_network = []
         if args.server_in_docker:
@@ -264,7 +295,7 @@ def run(args):
                       "WHIPPET_SECRET_MASTER_KEY": base64.b64encode(secrets.token_bytes(32)).decode(),
                       "WHIPPET_TOOL_REGISTRY_PATH": registry,
                       "WHIPPET_SKILLS_PATH": str(REPO / "runtimes/worker/skills")}
-        cert = None
+        cert = ca = None
         web_env = {**env, "WHIPPET_API_PROXY_TARGET": api_url}
         worker = (docker("image", "inspect", args.worker_image, "--format", "{{.Id}}", check=True).stdout.strip()
                   if args.worker_image else None)
@@ -272,22 +303,28 @@ def run(args):
                        "MAX_WORKERS": "2", "WORK_DIR": str(root / "manager-work"),
                        "WHIPPET_TOOL_REGISTRY_PATH": registry}
         if args.tls:
-            cert, tls_key = create_tls(root)
+            if args.team:
+                cert, tls_key, ca = create_team_tls(root)
+            else:
+                cert, tls_key = create_tls(root)
+                ca = cert
             stack.callback(tls_key.unlink, missing_ok=True)
             server_env.update(TLS_CERT_FILE=str(cert), TLS_KEY_FILE=str(tls_key))
-            web_env["NODE_EXTRA_CA_CERTS"] = str(cert)
-            manager_env["SERVER_CA_FILE"] = str(cert)
-        if args.wla:
+            web_env["NODE_EXTRA_CA_CERTS"] = str(ca)
+            manager_env["SERVER_CA_FILE"] = str(ca)
+        if args.wla or args.team:
             configure(server_env, manager_env, docker, worker, final=args.wla == "final")
-        if args.live_ai or args.live_a3 or args.wla:
+        if args.live_ai or args.live_a3 or args.wla or args.team:
             intent_key = secrets.token_urlsafe(32)
+            if args.team:
+                team_sentinels.append(intent_key.encode())
             intent_url = start_intent_fixture(stack, f"whippet-adm4-intent-{token}", network, worker,
-                                              cert, tls_key, env, intent_key, wla=bool(args.wla))
+                                              cert, tls_key, env, intent_key, wla=bool(args.wla or args.team))
             # The site-admin Agent proposal uses the Server-side provider.
             server_env.update(WHIPPET_AUTHOR_INTENT_BASE_URL="https://adm-intent:8443/v1",
                               WHIPPET_AUTHOR_INTENT_MODEL="adm-intent-fixture",
                               WHIPPET_AUTHOR_INTENT_API_KEY=intent_key)
-            manager_env.update(WHIPPET_AUTHOR_INTENT_CA_FILE=str(cert), WHIPPET_AUTHOR_INTENT_BASE_URL=intent_url,
+            manager_env.update(WHIPPET_AUTHOR_INTENT_CA_FILE=str(ca), WHIPPET_AUTHOR_INTENT_BASE_URL=intent_url,
                               WHIPPET_AUTHOR_INTENT_MODEL="adm-intent-fixture",
                               WHIPPET_AUTHOR_INTENT_API_KEY=intent_key)
         if args.fixture_profiles:
@@ -298,15 +335,16 @@ def run(args):
                 for engine in ("builtin", "vercel", "pi")
             ])
         if args.server_in_docker:
-            server = container_server(stack, args, f"whippet-adm4-server-{token}", network, env, server_env, root)
+            server = container_server(stack, args, f"whippet-adm4-server-{token}", network, env, server_env, root,
+                                      team=bool(args.team))
         else:
             server = start(stack, [str(args.server.resolve())], server_env, REPO, root / "server.log")
-        wait_http(api_url + "/readyz", server, "Server", cert)
+        wait_http(api_url + "/readyz", server, "Server", ca)
         web = start(stack, ["node", "node_modules/vite/bin/vite.js", "preview",
                             "--host", "127.0.0.1", "--port", str(web_port), "--strictPort"],
                     web_env, args.web_root, root / "web.log")
         wait_http(web_url, web, "Web")
-        driver_env = {**env, "ADM_SMOKE_ADMIN_KEY": admin_key}
+        driver_env = {**env, "ADM_SMOKE_ADMIN_KEY": admin_key, "PYTHONDONTWRITEBYTECODE": "1"}
         if args.manager:
             if args.wla:
                 services = (docker, start, wait_http, await_ready)
@@ -318,6 +356,12 @@ def run(args):
                 origin = start_browser_fixture(stack, f"whippet-adm4-target-{token}", worker)
                 seed_a2(database, origin)
                 driver_env["ADM4_BROWSER_ORIGIN"] = origin
+            if args.team:
+                origin = start_browser_fixture(stack, f"whippet-team4-target-{token}", worker)
+                seed_a2(database, origin)
+                manager_env["MAX_WORKERS"] = "1"
+                driver_env.update(TEAM4_API_URL=api_url, TEAM4_CA_FILE=str(ca), TEAM4_DATABASE=database,
+                                  TEAM4_MANAGER_ID=manager, TEAM4_BROWSER_ORIGIN=origin, TEAM4_WORKER_IMAGE=worker)
             if args.managed_case == "boundary":
                 broker_url = start_broker_observer(stack, root, env, api_url, cert)
                 manager_env["SERVER_URL"] = broker_url
@@ -325,13 +369,20 @@ def run(args):
             stack.callback(remove_leftover_workers, manager)
             manager_env["WORKER_IMAGE"] = worker
             manager_bin = str(args.manager.resolve())
+            if args.team:
+                # The driver supplies the identity, credential and work dir for each new node.
+                node_env = {key: manager_env[key] for key in manager_env.keys() - env.keys()
+                            if key not in {"MANAGER_TOKEN", "MANAGER_ID", "WORK_DIR"}}
+                node_env["WHIPPET_TEAM_NODE"] = "true"
+                driver_env.update(TEAM4_MANAGER_BIN=manager_bin, TEAM4_NODE_ENV=json.dumps(node_env))
             manager_process = start(stack, [manager_bin], manager_env, REPO, root / "manager.log")
             if args.live_a3:
                 driver_env.update(ADM4_MANAGER_PID=str(manager_process.pid), ADM4_MANAGER_BIN=manager_bin,
                                   ADM4_MANAGER_ENV=json.dumps(manager_env))
             (root / "runtime.json").write_text(json.dumps({"managerId": manager, "workerImage": args.worker_image,
                                                            "workerDigest": worker, "tls": args.tls}) + "\n")
-        driver = args.driver or REPO / "scripts/test" / ("wla4_acceptance.py" if args.wla else "adm1-ui-smoke.py")
+        driver = args.driver or REPO / "scripts/test" / ("team4_cases.py" if args.team else
+                                                        "wla4_acceptance.py" if args.wla else "adm1-ui-smoke.py")
         test_args = [sys.executable, str(driver.resolve()), "--base-url", web_url,
                      "--evidence-dir", str(root)]
         if args.browser_executable:
@@ -346,8 +397,10 @@ def run(args):
             test_args += ["--wave", args.wla]
             if args.wla_focus:
                 test_args += ["--focus", args.wla_focus]
+        if args.team:
+            test_args += ["--wave", args.team]
         try:
-            subprocess.run(test_args, env=driver_env, check=True, timeout=900 if args.wla == "final" else 420)
+            subprocess.run(test_args, env=driver_env, check=True, timeout=900 if args.team or args.wla == "final" else 420)
         finally:
             if args.live_a2 or args.live_a3 or args.live_ai:
                 queries = {
@@ -392,6 +445,7 @@ def main():
     stages.add_argument("--live-ai", action="store_true", help="use the synthetic Worker for proposals, probes and authors")
     stages.add_argument("--live-a3", action="store_true", help="exercise real Manager and MCP resource concurrency")
     stages.add_argument("--wla", choices=("w1", "final"), help="run Workspace login acceptance against isolated services")
+    stages.add_argument("--team", choices=("w1", "w2", "w3", "final"), help="run team acceptance against isolated services")
     parser.add_argument("--wla-focus", choices=("a2", "a3", "a4", "a5", "a6", "builtin", "vercel", "pi", "mcp-interactive", "mcp-claim", "login-live"),
                         help="run one final acceptance case and its prerequisites")
     parser.add_argument("--manager", type=Path)
@@ -414,6 +468,8 @@ def main():
         parser.error("--wla requires --manager, --worker-image, --server-in-docker and --tls, using its own profiles and driver")
     if args.wla_focus and args.wla != "final":
         parser.error("--wla-focus requires --wla final")
+    if args.team and (not (args.manager and args.worker_image and args.server_in_docker and args.tls) or args.fixture_profiles):
+        parser.error("--team requires --manager, --worker-image, --server-in-docker and --tls, using its own profiles")
     if args.managed_case != "full" and not args.live_ai:
         parser.error("--managed-case requires --live-ai")
     if bool(args.manager) != bool(args.worker_image):

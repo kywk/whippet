@@ -2,6 +2,17 @@
 
 依任務編號查詢負責角色與寫入範圍。各任務進度與驗收結果統一記錄於 [實作計畫](implementation.md)。
 
+## AI 主管與 Worker 團隊管理
+
+依[功能規格](../requirements/agent-team/spec.md)派工。TEAM-0 固定範例後，三個模組可在同一切片並行；每波由整合者從正式入口驗收後串入下一波。[依賴與進度](implementation.md#ai-主管與-worker-團隊管理)
+
+| Owner 與寫入範圍 | 任務與交接成果 | 最小驗證 |
+| --- | --- | --- |
+| 總指揮／整合：contracts、docs、scripts/test | TEAM-0 固定 wire、工具 registry、遷移對照與正反例，供三端引用；TEAM-4 組裝部署並回填證據。 | 解析契約範例，從管理後台及 Codex 重現 A1–A6。 |
+| Server：services/server 含 migrations | TEAM-1 多身分註冊與逐主管機密；TEAM-2 遷移單例限制、原子名額及 MCP 授權；TEAM-3 版本查核、去重、取消對帳與稽核。交付後台與執行端共用的狀態及原因。 | 隔離資料庫重演升級、最後一席競爭、舊主管延遲操作與晚到提交。 |
+| Runtime：services/manager、runtimes/worker、runtimes/agent-bridge、skills/whippet-manager | TEAM-1 能力心跳、模型探測與可安裝主管 Skill；TEAM-2 啟動回收及外部接單；TEAM-3 重連、取消、受管與外部程序控制。 | 以 WSS 節點與 Codex MCP 分別驗證啟動或接管能力，回報內建、Vercel、Pi 的實測結果。 |
+| Web：apps/web | TEAM-1 主管名冊、模型缺項及重試；TEAM-2 成員來源、容量與分配；TEAM-3 改派、排空、取消待確認及原因。 | 以 Super Admin 走完雙主管流程，核對權限不足、離線與過期操作的畫面。 |
+
 ## 整合驗收與部署證據
 
 依[規格](../requirements/acceptance-reliability/spec.md)派工，狀態與實際承接者登記於[實作計畫](implementation.md#整合驗收與部署證據)。

@@ -214,19 +214,15 @@ func (p *Postgres) ExpireExternalClaims(ctx context.Context) error {
 		return err
 	}
 	defer tx.Rollback()
-	rows, err := tx.QueryContext(ctx, `SELECT run_id,browser_session_id FROM external_author_claims
+	rows, err := tx.QueryContext(ctx, `SELECT `+externalClaimColumns+` FROM external_author_claims
  WHERE state='active' AND (expires_at<=now() OR deadline_at<=now()) ORDER BY workspace_id,run_id FOR UPDATE SKIP LOCKED`)
 	if err != nil {
 		return err
 	}
-	type expired struct {
-		run     string
-		browser *string
-	}
-	list := []expired{}
+	list := []externalClaim{}
 	for rows.Next() {
-		var v expired
-		if err = rows.Scan(&v.run, &v.browser); err != nil {
+		v, err := scanExternalClaim(rows)
+		if err != nil {
 			rows.Close()
 			return err
 		}
@@ -238,16 +234,22 @@ func (p *Postgres) ExpireExternalClaims(ctx context.Context) error {
 		return err
 	}
 	for _, v := range list {
-		if _, err = tx.ExecContext(ctx, `UPDATE external_author_claims SET state='timed_out' WHERE run_id=$1 AND state='active'`, v.run); err != nil {
+		if v.TeamWorkerID != nil {
+			if err = finishTeamExternalAttempt(ctx, tx, v, false, "timed_out", "system", "server", "lease_expired"); err != nil {
+				return err
+			}
+			continue
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE external_author_claims SET state='timed_out' WHERE run_id=$1 AND state='active'`, v.RunID); err != nil {
 			return err
 		}
 		if _, err = tx.ExecContext(ctx, `UPDATE runs SET status=CASE WHEN status='cancelling' THEN 'cancelled' ELSE 'timed_out' END,
  error=CASE WHEN status='cancelling' THEN error ELSE $2 END,finished_at=now()
- WHERE id=$1 AND status IN ('running','cancelling')`, v.run, "AI authoring timed out. The saved draft is unchanged; you can retry."); err != nil {
+ WHERE id=$1 AND status IN ('running','cancelling')`, v.RunID, "AI authoring timed out. The saved draft is unchanged; you can retry."); err != nil {
 			return err
 		}
-		if v.browser != nil {
-			if _, err = tx.ExecContext(ctx, `UPDATE agent_browser_leases SET state='closing' WHERE session_id=$1 AND NOT reclaimed`, *v.browser); err != nil {
+		if v.BrowserSessionID != nil {
+			if _, err = tx.ExecContext(ctx, `UPDATE agent_browser_leases SET state='closing' WHERE session_id=$1 AND NOT reclaimed`, *v.BrowserSessionID); err != nil {
 				return err
 			}
 		}
@@ -261,19 +263,39 @@ func (p *Postgres) RecoverExternalClaims(ctx context.Context) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, `UPDATE runs SET status='interrupted',error='external author lease interrupted',finished_at=now() WHERE id IN (SELECT run_id FROM external_author_claims WHERE state='active') AND status='running'`); err != nil {
+	// A team lease survives Server restart and is reconciled by its original
+	// Worker or the regular lease expiry transaction.
+	const legacyClaims = ` FROM external_author_claims c JOIN runs r ON r.id=c.run_id WHERE c.state='active' AND r.team_mode IS NULL`
+	if _, err = tx.ExecContext(ctx, `UPDATE runs SET status='interrupted',error='external author lease interrupted',finished_at=now()
+ WHERE id IN (SELECT c.run_id`+legacyClaims+`) AND status='running'`); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE agent_browser_leases SET state='closing' WHERE session_id IN (SELECT browser_session_id FROM external_author_claims WHERE state='active') AND NOT reclaimed`); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE agent_browser_leases SET state='closing'
+ WHERE session_id IN (SELECT c.browser_session_id`+legacyClaims+`) AND NOT reclaimed`); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE external_author_claims SET state='cancelled' WHERE state='active'`); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE external_author_claims SET state='cancelled' WHERE run_id IN (SELECT c.run_id`+legacyClaims+`)`); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
 func (p *Postgres) RevokeExternalClaims(ctx context.Context, tx *sql.Tx, tokenID string) error {
+	var worker *string
+	if err := tx.QueryRowContext(ctx, `SELECT team_worker_id FROM agent_tokens WHERE id=$1`, tokenID).Scan(&worker); err != nil {
+		return dbError(err)
+	}
+	if worker != nil {
+		claim, err := scanExternalClaim(tx.QueryRowContext(ctx, `SELECT `+externalClaimColumns+` FROM external_author_claims
+ WHERE token_id=$1 AND state='active' FOR UPDATE`, tokenID))
+		if errors.Is(err, ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return finishTeamExternalAttempt(ctx, tx, claim, false, "revoked", "system", "server", "revoke_access")
+	}
 	_, err := tx.ExecContext(ctx, `WITH revoked AS (
  UPDATE external_author_claims SET state='revoked' WHERE token_id=$1 AND state='active' RETURNING run_id
  ) UPDATE runs SET status='cancelled',error='external author token revoked',finished_at=now()

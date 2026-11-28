@@ -86,6 +86,10 @@ Run、瀏覽器租約與配置探測共用 `MAX_WORKERS`。`heartbeat.admin` 回
 
 代管作者與探測從當前 WSS 世代取得解析憑證所需的 nonce。Manager 透過 HTTPS 解析已固定的 Agent 與 Key 版本，再透過該容器的 stdin 傳遞 Key。部署用模型設定仍適用於舊作者任務。詳細欄位見 [v14 契約](../../contracts/mvp-v14.md#adm-3-agent-建立與選用)。
 
+v16 團隊節點使用全站後台核發的節點 Bearer 作為 `MANAGER_TOKEN`，以核發時的節點 ID 作為 `MANAGER_ID`，並設定 `WHIPPET_TEAM_NODE=true`。以 HTTPS 連線並使用支援 v14 能力標籤的本機 Worker 映像。啟動後的 Worker 持有一席。正式派工以相同映像啟動隔離的測試容器，沿用既有腳本、附件與結果流程。團隊父容器的 Docker 標籤 `whippet.team.worker.role` 為 `parent`，任務容器為 `attempt`。只有 `supervisor_probe` 能力的節點可沿用原本的設定。[v16 契約](../../contracts/mvp-v16.md#共用實體名額與-wss)
+
+專用節點宣告 `launch` 與 `stop`。WSS 重連後，先盤點在途 attempt 與 Worker 程序，再依原識別重播終態或回收紀錄。取消指定 attempt 會移除其子容器。停止 Worker 程序時，等子容器與父容器都已回收，再釋放該 Worker 的名額。
+
 下列測試以隔離映像中的合成 provider 驗證實際 Docker 探測、Key 輪替及三種引擎的作者入口。
 
 ```sh

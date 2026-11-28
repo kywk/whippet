@@ -23,7 +23,7 @@
 | 報告 | 結果摘要、時間、錯誤與日誌；正常完成提供 Playwright HTML report；失敗保留可取得的 trace／截圖 |
 | 監看 | 執行期間唯讀畫面；WebRTC 主路徑、可替換備援；監看中斷不停止測試 |
 | Agent | OpenAI-compatible 模型服務；工具可探索網站、讀寫草稿、執行驗證 |
-| Manager | 單一啟用 Manager、多個一次性 Worker；共用最大併發設定 |
+| Manager | 支援[多位 AI 主管與團隊](agent-team/spec.md)，執行節點依共享容量派工 |
 | 通訊 | Manager 主動連 Server WebSocket；支援重連與任務狀態對帳 |
 | 部署 | Linux Docker Server；Linux／Mac Docker 執行節點；MVP Chromium |
 
@@ -50,7 +50,7 @@
 
 ## MVP 不實作
 
-真實帳號註冊與登入、全站 Agent Manager、多 Manager 排程、Polling／HTTP Push adapter、SSO／MFA、人工遠端操控、多人即時協作、排程／CI 觸發、跨瀏覽器矩陣、自動修復後發佈、完整配額與稽核系統。
+真實帳號註冊與登入、Polling／HTTP Push adapter、SSO／MFA、人工遠端操控、多人即時協作、排程／CI 觸發、跨瀏覽器矩陣、自動修復後發佈、完整配額與稽核系統。
 
 保留資料欄位或介面即可，不建立完整外掛框架。被測網站的 SSO 與平台登入是不同功能。
 

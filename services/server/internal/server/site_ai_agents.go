@@ -130,7 +130,11 @@ func presentSiteAIAgent(row siteAIAgentRow, conn siteAIConnectionView, now time.
 	return item
 }
 
-func (p *Postgres) listSiteAIAgents(ctx context.Context, workspace, after string, limit int, conn siteAIConnectionView) (siteAIPage[siteAIAgent], error) {
+func (p *Postgres) presentSiteAIAgent(row siteAIAgentRow, now time.Time) siteAIAgent {
+	return presentSiteAIAgent(row, p.nodeConnection(stringValue(row.VerifiedManagerID)), now)
+}
+
+func (p *Postgres) listSiteAIAgents(ctx context.Context, workspace, after string, limit int) (siteAIPage[siteAIAgent], error) {
 	rows, err := p.DB.QueryContext(ctx, `SELECT `+siteAIAgentColumns+siteAIAgentFrom+`
  WHERE (NULLIF($1,'') IS NULL OR a.workspace_id=NULLIF($1,'')::uuid)
  AND a.id>(COALESCE(NULLIF($2,''),'00000000-0000-0000-0000-000000000000'))::uuid ORDER BY a.id LIMIT $3`, workspace, after, limit+1)
@@ -145,7 +149,7 @@ func (p *Postgres) listSiteAIAgents(ctx context.Context, workspace, after string
 		if err != nil {
 			return siteAIPage[siteAIAgent]{}, err
 		}
-		items = append(items, presentSiteAIAgent(item, conn, now))
+		items = append(items, p.presentSiteAIAgent(item, now))
 	}
 	return paginateSiteAI(items, limit, func(item siteAIAgent) string { return item.ID }), rows.Err()
 }
@@ -234,7 +238,7 @@ func (p *Postgres) createSiteAIAgent(ctx context.Context, actor platformActor, r
 	}
 	if prior != "" {
 		item, err := readSiteAIAgent(ctx, tx, prior, false)
-		return siteAIAgentCreation{Agent: presentSiteAIAgent(item, conn, time.Now())}, false, err
+		return siteAIAgentCreation{Agent: p.presentSiteAIAgent(item, time.Now())}, false, err
 	}
 	if err = activeSiteAIWorkspace(ctx, tx, request.WorkspaceID); err != nil {
 		return siteAIAgentCreation{}, false, err
@@ -292,7 +296,7 @@ func (p *Postgres) createSiteAIAgent(ctx context.Context, actor platformActor, r
 	if err = tx.Commit(); err != nil {
 		return siteAIAgentCreation{}, false, err
 	}
-	return siteAIAgentCreation{Agent: presentSiteAIAgent(item, conn, time.Now()), Token: token}, true, nil
+	return siteAIAgentCreation{Agent: p.presentSiteAIAgent(item, time.Now()), Token: token}, true, nil
 }
 
 func insertSiteAIToken(ctx context.Context, q siteAIExecer, workspace, name string) (id, secret string, err error) {
@@ -361,7 +365,7 @@ func (p *Postgres) retrySiteAIAgent(ctx context.Context, actor platformActor, id
 	if err = recordSiteAIAction(ctx, tx, actor, "retry_agent", "agent", id, &item.WorkspaceID, nil); err != nil {
 		return siteAIAgent{}, err
 	}
-	return commitSiteAIAgent(ctx, tx, id, conn)
+	return p.commitSiteAIAgent(ctx, tx, id)
 }
 
 func lockSiteAIAgentWorkspace(ctx context.Context, tx *sql.Tx, id string, requireActive bool) (siteAIAgentRow, error) {
@@ -381,12 +385,12 @@ func lockSiteAIAgentWorkspace(ctx context.Context, tx *sql.Tx, id string, requir
 	return readSiteAIAgent(ctx, tx, id, true)
 }
 
-func commitSiteAIAgent(ctx context.Context, tx *sql.Tx, id string, conn siteAIConnectionView) (siteAIAgent, error) {
+func (p *Postgres) commitSiteAIAgent(ctx context.Context, tx *sql.Tx, id string) (siteAIAgent, error) {
 	updated, err := readSiteAIAgent(ctx, tx, id, false)
 	if err != nil {
 		return siteAIAgent{}, err
 	}
-	return presentSiteAIAgent(updated, conn, time.Now()), tx.Commit()
+	return p.presentSiteAIAgent(updated, time.Now()), tx.Commit()
 }
 
 func siteAIRequestKey(master []byte) [sha256.Size]byte {
@@ -476,7 +480,7 @@ func readSiteAIRouting(ctx context.Context, q queryDB, workspace string) (siteAI
 	return result, dbError(err)
 }
 
-func (p *Postgres) setSiteAIRouting(ctx context.Context, actor platformActor, workspace, skill string, agent *string, revision int, conn siteAIConnectionView) (siteAIRouting, error) {
+func (p *Postgres) setSiteAIRouting(ctx context.Context, actor platformActor, workspace, skill string, agent *string, revision int) (siteAIRouting, error) {
 	tx, err := p.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return siteAIRouting{}, err
@@ -503,7 +507,7 @@ func (p *Postgres) setSiteAIRouting(ctx context.Context, actor platformActor, wo
 		if item.WorkspaceID != workspace {
 			return siteAIRouting{}, ErrNotFound
 		}
-		presented := presentSiteAIAgent(item, conn, time.Now())
+		presented := p.presentSiteAIAgent(item, time.Now())
 		if presented.Status != siteAIReady {
 			return siteAIRouting{}, errSiteAINotReady
 		}

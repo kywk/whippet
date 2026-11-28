@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
 	"fmt"
 	"time"
@@ -12,33 +11,8 @@ func siteAIKeyAAD(workspace, agent string, version int) []byte {
 	return []byte(fmt.Sprintf("whippet-agent-key-v1:%s:%s:%d", workspace, agent, version))
 }
 
-func (v *SecretVault) sealSiteAIKey(workspace, agent string, version int, key string) (nonce, ciphertext []byte, err error) {
-	if v == nil {
-		return nil, nil, ErrSecretsUnavailable
-	}
-	nonce = make([]byte, v.aead.NonceSize())
-	if _, err = rand.Read(nonce); err != nil {
-		return nil, nil, ErrSecretsUnavailable
-	}
-	plaintext := []byte(key)
-	defer clear(plaintext)
-	return nonce, v.aead.Seal(nil, nonce, plaintext, siteAIKeyAAD(workspace, agent, version)), nil
-}
-
-func (v *SecretVault) openSiteAIKey(workspace, agent string, version int, nonce, ciphertext []byte) (string, error) {
-	if v == nil || len(nonce) != v.aead.NonceSize() {
-		return "", ErrSecretsUnavailable
-	}
-	key, err := v.aead.Open(nil, nonce, ciphertext, siteAIKeyAAD(workspace, agent, version))
-	if err != nil {
-		return "", ErrSecretsUnavailable
-	}
-	defer clear(key)
-	return string(key), nil
-}
-
 func (p *Postgres) storeSiteAIKey(ctx context.Context, tx *sql.Tx, workspace, agent string, version int, key string) error {
-	nonce, ciphertext, err := p.Secrets.sealSiteAIKey(workspace, agent, version, key)
+	nonce, ciphertext, err := p.Secrets.sealModelKey(siteAIKeyAAD(workspace, agent, version), key)
 	if err != nil {
 		return err
 	}
@@ -47,7 +21,7 @@ func (p *Postgres) storeSiteAIKey(ctx context.Context, tx *sql.Tx, workspace, ag
 	return err
 }
 
-func (p *Postgres) changeSiteAIKey(ctx context.Context, actor platformActor, id string, expected int, key *string, conn siteAIConnectionView) (siteAIAgent, error) {
+func (p *Postgres) changeSiteAIKey(ctx context.Context, actor platformActor, id string, expected int, key *string) (siteAIAgent, error) {
 	if expected < 0 || key != nil && !validSiteAIKey(*key) {
 		return siteAIAgent{}, ErrInvalid
 	}
@@ -70,7 +44,7 @@ func (p *Postgres) changeSiteAIKey(ctx context.Context, actor platformActor, id 
 		return siteAIAgent{}, errSiteAIStale
 	}
 	if key == nil && !item.ModelKey.Configured {
-		return presentSiteAIAgent(item, conn, time.Now()), tx.Commit()
+		return p.presentSiteAIAgent(item, time.Now()), tx.Commit()
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE site_ai_agent_keys SET revoked_at=now()
  WHERE agent_id=$1 AND workspace_id=$2 AND version=$3 AND revoked_at IS NULL`, id, item.WorkspaceID, expected); err != nil {
@@ -99,7 +73,7 @@ func (p *Postgres) changeSiteAIKey(ctx context.Context, actor platformActor, id 
 	if err = recordSiteAIAction(ctx, tx, actor, action, "agent", id, &item.WorkspaceID, nil); err != nil {
 		return siteAIAgent{}, err
 	}
-	return commitSiteAIAgent(ctx, tx, id, conn)
+	return p.commitSiteAIAgent(ctx, tx, id)
 }
 
 type siteAIModelCredential struct {
@@ -190,7 +164,7 @@ func (p *Postgres) resolveSiteAIKey(ctx context.Context, conn siteAIConnectionVi
 	if err != nil {
 		return siteAIKeyResolution{}, err
 	}
-	key, err := p.Secrets.openSiteAIKey(workspace, req.AgentID, req.SecretVersion, nonce, ciphertext)
+	key, err := p.Secrets.openModelKey(siteAIKeyAAD(workspace, req.AgentID, req.SecretVersion), nonce, ciphertext)
 	if err != nil {
 		return siteAIKeyResolution{}, err
 	}
