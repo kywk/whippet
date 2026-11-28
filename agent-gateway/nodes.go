@@ -31,7 +31,6 @@ type Node struct {
 	ProjectIDs []string `json:"project_ids"`
 	Enabled    bool     `json:"enabled"`
 	draining   bool
-	occupied   int
 }
 
 type assignment struct {
@@ -97,19 +96,27 @@ func (g *Gateway) nodeRoutes() {
 const nodeSelect = `SELECT n.id,n.name,n.kind,n.mode,n.pool_id,n.capabilities,n.ready_model_ids,n.heartbeat_at,
 	n.capacity,n.project_ids,n.enabled,n.draining,
 	(SELECT count(*) FROM gateway_attempts WHERE node_id=n.id AND reclaimed_at IS NULL) +
-	(SELECT count(*) FROM gateway_resource_leases WHERE node_id=n.id AND status IN ('active','cancelling'))
-	FROM gateway_nodes n`
+	(SELECT count(*) FROM gateway_resource_leases WHERE node_id=n.id AND status IN ('active','cancelling')),
+	p.capacity, COALESCE(o.occupied_slots,0)
+	FROM gateway_nodes n
+	LEFT JOIN gateway_resource_pools p ON p.pool_id=n.pool_id
+	LEFT JOIN gateway_pool_occupancy o ON o.pool_id=p.pool_id`
 
 func (op *operation) scanNode(row scanner) (Node, error) {
 	var n Node
+	var nodeOccupied, poolOccupied int
+	var poolCapacity *int
 	err := row.Scan(&n.ID, &n.Name, &n.Kind, &n.Mode, &n.PoolID, pq.Array(&n.Capabilities),
 		pq.Array(&n.ReadyModelIDs), &n.LastHeartbeatAt, &n.Capacity, pq.Array(&n.ProjectIDs),
-		&n.Enabled, &n.draining, &n.occupied)
+		&n.Enabled, &n.draining, &nodeOccupied, &poolCapacity, &poolOccupied)
 	if err != nil {
 		return n, missing(err)
 	}
 	asUTC(n.LastHeartbeatAt)
-	n.AvailableSlots = max(0, n.Capacity-n.occupied)
+	n.AvailableSlots = max(0, n.Capacity-nodeOccupied)
+	if poolCapacity != nil {
+		n.AvailableSlots = min(n.AvailableSlots, max(0, *poolCapacity-poolOccupied))
+	}
 	switch {
 	case !n.Enabled || n.LastHeartbeatAt == nil || !n.LastHeartbeatAt.After(op.now.Add(-op.gateway.leaseTTL)):
 		n.Status, n.AvailableSlots = "offline", 0
@@ -458,7 +465,7 @@ func claimTask(op *operation) (reply, error) {
 			if !node.canRunModel(t.ModelID, modelVersion) {
 				continue
 			}
-			return op.assign(t, node.ID, body.RequestID, modelVersion)
+			return op.assign(t, node, body.RequestID, modelVersion)
 		}
 	}
 	op.event.Action = ""
@@ -469,7 +476,7 @@ func claimed(t taskState) reply {
 	return respond(200, map[string]assignment{"assignment": t.assignment()})
 }
 
-func (op *operation) assign(t taskState, nodeID, claimID string, modelVersion int64) (reply, error) {
+func (op *operation) assign(t taskState, node Node, claimID string, modelVersion int64) (reply, error) {
 	id, err := randomID("attempt-")
 	if err != nil {
 		return reply{}, err
@@ -479,8 +486,10 @@ func (op *operation) assign(t taskState, nodeID, claimID string, modelVersion in
 		version = t.Attempt.LeaseVersion + 1
 	}
 	expiry := op.now.Add(op.gateway.leaseTTL)
-	if _, err := op.exec(`INSERT INTO gateway_attempts (id,task_id,node_id,claim_id,lease_version,expires_at,model_version,model_reserved)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, id, t.ID, nodeID, claimID, version, expiry, modelVersion, t.ModelRequests); err != nil {
+	if _, err := op.exec(`INSERT INTO gateway_attempts
+		(id,task_id,node_id,pool_id,claim_id,lease_version,expires_at,model_version,model_reserved)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, id, t.ID, node.ID, node.PoolID, claimID, version,
+		expiry, modelVersion, t.ModelRequests); err != nil {
 		return reply{}, err
 	}
 	if _, err := op.exec(`UPDATE gateway_projects SET model_reserved=model_reserved+$2 WHERE id=$1`,
@@ -492,7 +501,7 @@ func (op *operation) assign(t taskState, nodeID, claimID string, modelVersion in
 		return reply{}, err
 	}
 	t.Status, t.ReasonCode, t.UpdatedAt = "running", "", op.now
-	t.Attempt = &AttemptLease{ID: id, NodeID: nodeID, LeaseVersion: version, ExpiresAt: expiry}
+	t.Attempt = &AttemptLease{ID: id, NodeID: node.ID, LeaseVersion: version, ExpiresAt: expiry}
 	op.setTaskScope(t)
 	return claimed(t), nil
 }

@@ -518,3 +518,127 @@ func TestPostgresSchedulingAndReclamation(t *testing.T) {
 		t.Fatalf("expired attempt reservation was not settled: %+v", project)
 	}
 }
+
+func TestPostgresSharedPoolAcrossNodes(t *testing.T) {
+	f := postgresFixture(t)
+	other := f
+	other.base = other.start()
+	type participant struct {
+		gateway                     fixture
+		project, node, capability   string
+		projectKey, nodeKey, taskID string
+	}
+	parties := []participant{
+		{gateway: f, project: "alpha", node: "domain", capability: "domain-work"},
+		{gateway: other, project: "beta", node: "generic", capability: "generic-work"},
+	}
+	for i := range parties {
+		p := &parties[i]
+		policy := basicPolicy("qa")
+		policy.Capabilities = []string{p.capability}
+		f.project(p.project, policy, policy)
+		p.projectKey = f.key(p.project, RoleProject, "qa").Token
+		p.nodeKey = f.node(p.node, "managed", p.project)
+		f.want(200, "POST", "/nodes/"+p.node+"/register", p.nodeKey, "", map[string][]string{
+			"capabilities": {p.capability},
+		})
+		task := taskInput("shared-pool-task")
+		task.Capability = p.capability
+		p.taskID = f.submit(p.projectKey, task)
+	}
+	alpha, beta := parties[0], parties[1]
+	poolPath := "/admin/resource-pools/shared"
+	projectAdmin := f.key("alpha", RoleProjectAdmin).Token
+	checkFault(t, f.want(403, "PUT", poolPath, projectAdmin, "", map[string]int{"capacity": 1}), "forbidden")
+
+	reserve := func(p participant, key string, status int) wireResponse {
+		t.Helper()
+		return p.gateway.want(status, "POST", "/resources/leases", p.projectKey, "alice", map[string]string{
+			"workspace_id": "qa", "node_id": p.node, "idempotency_key": key,
+		})
+	}
+	checkBlocked := func(p participant) {
+		t.Helper()
+		if task := p.gateway.task(p.projectKey, p.taskID); task.Status != "queued" || task.ReasonCode != "capacity_exhausted" {
+			t.Fatalf("pool did not block the other Project task: %+v", task)
+		}
+		agents := unpack[map[string][]Agent](t,
+			p.gateway.want(200, "GET", "/agents?workspace_id=qa", p.projectKey, "alice", nil))["agents"]
+		if len(agents) != 1 || agents[0].ID != p.node || agents[0].Status != "busy" || agents[0].AvailableSlots != 0 {
+			t.Fatalf("pool availability or Project agent visibility is incorrect: %+v", agents)
+		}
+	}
+	updateNode := func(p participant, pool string, enabled bool) {
+		t.Helper()
+		f.want(200, "PUT", "/admin/nodes/"+p.node, testAdmin, "", map[string]any{
+			"name": p.node, "kind": "worker", "mode": "managed", "pool_id": pool,
+			"capacity": 1, "project_ids": []string{p.project}, "enabled": enabled,
+		})
+	}
+
+	lease := unpack[ResourceLease](t, reserve(alpha, "before-cap", 201))
+	unlimited := unpack[resourcePool](t, f.want(200, "GET", poolPath, testAdmin, "", nil))
+	if unlimited.Capacity != nil || unlimited.AvailableSlots != nil || unlimited.OccupiedSlots != 1 ||
+		beta.gateway.task(beta.projectKey, beta.taskID).ReasonCode != "" {
+		t.Fatalf("unconfigured pool changed existing scheduling: %+v", unlimited)
+	}
+	capped := unpack[resourcePool](t, f.want(200, "PUT", poolPath, testAdmin, "", map[string]int{"capacity": 1}))
+	if capped.Capacity == nil || *capped.Capacity != 1 || capped.AvailableSlots == nil ||
+		*capped.AvailableSlots != 0 || capped.OccupiedSlots != 1 {
+		t.Fatalf("pool did not count the existing external lease: %+v", capped)
+	}
+	checkBlocked(beta)
+	updateNode(alpha, "shared", false)
+	resourcePath := "/resources/leases/" + lease.ID
+	if got := unpack[ResourceLease](t, f.want(200, "GET", resourcePath, alpha.projectKey, "alice", nil)); got.Status != "cancelling" {
+		t.Fatalf("expected external lease to await reclamation: %+v", got)
+	}
+	beta.gateway.claim(204, beta.node, beta.nodeKey, "unreclaimed-external")
+	f.want(200, "POST", resourcePath+"/release", alpha.projectKey, "alice",
+		map[string]any{"lease_version": lease.LeaseVersion, "reclaimed": true})
+	updateNode(alpha, "shared", true)
+
+	var claims [2]wireResponse
+	var errs [2]error
+	var concurrent sync.WaitGroup
+	for i, p := range parties {
+		concurrent.Add(1)
+		go func() {
+			defer concurrent.Done()
+			claims[i], errs[i] = p.gateway.exchange("POST", "/nodes/"+p.node+"/claim", p.nodeKey, "",
+				map[string]string{"request_id": "race-for-shared-pool"})
+		}()
+	}
+	concurrent.Wait()
+	winner := -1
+	var assigned assignment
+	for i, response := range claims {
+		if errs[i] != nil {
+			t.Fatal(errs[i])
+		}
+		if response.code == 200 && winner == -1 {
+			winner = i
+			assigned = unpack[map[string]assignment](t, response)["assignment"]
+		} else if response.code != 204 {
+			t.Fatalf("claim violated the shared last seat: %d %s", response.code, response.body)
+		}
+	}
+	if winner == -1 || assigned.TaskID != parties[winner].taskID || assigned.Capability != parties[winner].capability {
+		t.Fatalf("expected exactly one correctly scoped assignment: %+v", assigned)
+	}
+	win, waiting := parties[winner], parties[1-winner]
+	checkBlocked(waiting)
+	checkFault(t, reserve(waiting, "pool-held-by-task", 409), "capacity_exhausted")
+	win.gateway.want(200, "POST", "/tasks/"+win.taskID+"/cancel", win.projectKey, "alice", nil)
+	updateNode(win, "other-pool", true)
+	checkBlocked(waiting)
+	waiting.gateway.claim(204, waiting.node, waiting.nodeKey, "unreclaimed-task")
+	win.gateway.finish(200, win.node, win.nodeKey, assigned, "cancelled", "")
+	if next := waiting.gateway.claim(200, waiting.node, waiting.nodeKey, "reclaimed-task"); next.TaskID != waiting.taskID {
+		t.Fatalf("reclamation did not return the original pool seat: %+v", next)
+	}
+	cleared := unpack[resourcePool](t, f.want(200, "PUT", poolPath, testAdmin, "", map[string]any{"capacity": nil}))
+	if cleared.Capacity != nil || cleared.AvailableSlots != nil || cleared.OccupiedSlots != 1 {
+		t.Fatalf("clearing the cap changed the live reservation: %+v", cleared)
+	}
+}
