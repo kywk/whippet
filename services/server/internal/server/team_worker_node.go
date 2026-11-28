@@ -128,14 +128,20 @@ func (p *Postgres) launchTeamWorker(ctx context.Context, principal teamSuperviso
 	return w, tx.Commit()
 }
 
+func (c siteAIConnectionView) supportsTeamWorkers() bool {
+	return !c.Legacy && slices.Contains(c.TeamOperations, "launch")
+}
+
 func (c siteAIConnectionView) acceptsTeamLaunch(engine string) bool {
-	return !c.Legacy && c.TeamReconciled && c.FreeSlots != nil && c.online(time.Now()) && c.supports(engine) &&
-		slices.Contains(c.TeamOperations, "launch")
+	return c.supportsTeamWorkers() && c.TeamReconciled && c.FreeSlots != nil && c.online(time.Now()) && c.supports(engine)
 }
 
 func (p *Postgres) checkTeamWorkerInventory(ctx context.Context, s *Session, items []teamWorkerInventory) (map[string]teamWorkerInventory, bool, error) {
-	if len(items) > 0 && (s.siteAI.Legacy || !slices.Contains(s.siteAI.TeamOperations, "launch")) {
-		return nil, false, errTeamNodeForbidden
+	if !s.siteAI.supportsTeamWorkers() {
+		if len(items) > 0 {
+			return nil, false, errTeamNodeForbidden
+		}
+		return nil, true, nil
 	}
 	inventory := make(map[string]teamWorkerInventory, len(items))
 	seenLaunch := make(map[string]bool, len(items))
@@ -199,7 +205,7 @@ func (r teamWorkerStateReport) valid() bool {
 }
 
 func (p *Postgres) finishTeamWorkerLaunch(ctx context.Context, session *Session, r teamWorkerStateReport) error {
-	if session.siteAI.Legacy || !slices.Contains(session.siteAI.TeamOperations, "launch") {
+	if !session.siteAI.supportsTeamWorkers() {
 		return errTeamNodeForbidden
 	}
 	if !r.valid() {
@@ -255,7 +261,7 @@ func (p *Postgres) finishTeamWorkerLaunch(ctx context.Context, session *Session,
 }
 
 func (p *Postgres) sendTeamWorkers(ctx context.Context, s *Session, live map[string]bool) error {
-	if s.siteAI.Legacy || !slices.Contains(s.siteAI.TeamOperations, "launch") {
+	if !s.siteAI.supportsTeamWorkers() {
 		return nil
 	}
 	rows, err := p.DB.QueryContext(ctx, `SELECT id FROM team_workers WHERE node_id=$1 AND NOT process_reclaimed

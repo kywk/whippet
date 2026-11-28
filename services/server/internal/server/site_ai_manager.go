@@ -167,7 +167,7 @@ func (v siteAIConnectionView) available(capacity, occupied int) int {
 }
 
 func siteAIProbeManager(ctx context.Context, q queryDB, connection siteAIConnectionView, workspace, engine string, lock bool) (id, reason string, err error) {
-	if !connection.online(time.Now()) || !connection.supports(engine) || (len(connection.TeamOperations) != 0 && !connection.TeamReconciled) {
+	if !connection.online(time.Now()) || !connection.supports(engine) {
 		return "", "manager_unavailable", nil
 	}
 	manager, err := readSiteAIManager(ctx, q, connection.ManagerID, lock)

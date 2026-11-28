@@ -37,15 +37,25 @@ func TestWLAWorkspaceLoginPostgres(t *testing.T) {
 	engine := NewEngine(p, log)
 	defer engine.Close()
 	peer := &browserTestPeer{messages: make(chan Envelope, 20)}
-	session, err := engine.Attach(ctx, "m7-test", 1, peer)
+	caps := &SiteAIManagerCapabilities{Version: 1, Engines: []string{"builtin"}, Skills: []string{"test-author"}, WorkerRevision: strings.Repeat("a", 64)}
+	session, err := engine.attachNode(ctx, nodePrincipal{Legacy: true}, "m7-test", 2, peer, caps, true, false, []string{"supervisor_probe"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer engine.Detach(session)
-	if err := engine.Handle(ctx, session, NewEnvelope("heartbeat", "m7-test", "", "", map[string]any{"active": []ActiveAttempt{}})); err != nil {
-		t.Fatal(err)
+	heartbeat := func() {
+		t.Helper()
+		payload := map[string]any{
+			"active": []ActiveAttempt{},
+			"admin":  map[string]any{"freeSlots": 2, "activeProvisionIds": []string{}},
+			"team":   map[string]any{"workers": []teamWorkerInventory{}, "activeProbeIds": []string{}},
+		}
+		if err := engine.Handle(ctx, session, NewEnvelope("heartbeat", "m7-test", "", "", payload)); err != nil {
+			t.Fatal(err)
+		}
+		nextBrowserMessage(t, peer, "heartbeat_ack")
 	}
-	nextBrowserMessage(t, peer, "heartbeat_ack")
+	heartbeat()
 	h := m7DBHarness{t, p, ctx, files}
 	handler := NewAPI(p, files, engine, "fixture-manager", log).WithAdminAccess(fixtureAdminKey, fixtureOrigin).Handler(nil)
 	call := func(method, path string, value any, want int) []byte {
@@ -197,17 +207,41 @@ func TestWLAWorkspaceLoginPostgres(t *testing.T) {
 	}
 	wire, binding = dispatch(queue(first, support, NewID()))
 	resolve(wire, binding, support, 200)
+	if err := engine.Handle(ctx, session, NewEnvelope("ack", "m7-test", wire.RunID, wire.AttemptID, struct{}{})); err != nil {
+		t.Fatal(err)
+	}
 	call("POST", "/api/runs/"+wire.RunID+"/cancel", nil, 200)
+	// The Node has no active process for the old attempt, but its success frame
+	// is still in flight. Keep the old slot reserved and use the spare slot.
+	heartbeat()
+	replacement := queue(second, orders, NewID())
+	if err := engine.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if cancelled := nextBrowserMessage(t, peer, "cancel"); cancelled.RunID != wire.RunID || cancelled.AttemptID != wire.AttemptID {
+		t.Fatal("legacy cancellation changed the original attempt")
+	}
+	var replacementState Run
+	read(call("GET", "/api/runs/"+replacement.ID, nil, 200), &replacementState)
+	if replacementState.Status != "dispatched" || replacementState.Team != nil {
+		t.Fatalf("replacement login Run should use the spare legacy seat, got %s", replacementState.Status)
+	}
+	if occupied, err := siteAIManagerOccupancy(ctx, p.DB, "m7-test"); err != nil || occupied != 2 {
+		t.Fatalf("both legacy attempts must retain their seats, occupied=%d: %v", occupied, err)
+	}
+	replacedWire, replacedBinding := dispatch(replacement)
 	finish(wire, verified(support))
+	var cancelled Run
+	read(call("GET", "/api/runs/"+wire.RunID, nil, 200), &cancelled)
 	read(call("GET", proposalPath, nil, 200), &pending)
-	if pending.SiteReadiness[1].Ready || stringValue(pending.SiteReadiness[1].Accounts[0].Reason) != "cancelled" {
+	if cancelled.Status != "cancelled" || pending.SiteReadiness[1].Ready || stringValue(pending.SiteReadiness[1].Accounts[0].Reason) != "cancelled" {
 		t.Fatal("late success after cancellation became evidence")
 	}
-	for _, item := range []struct{ account, target string }{{first, support}, {second, orders}} {
-		wire, binding = dispatch(queue(item.account, item.target, NewID()))
-		resolve(wire, binding, item.target, 200)
-		finish(wire, verified(item.target))
-	}
+	resolve(replacedWire, replacedBinding, orders, 200)
+	finish(replacedWire, verified(orders))
+	wire, binding = dispatch(queue(first, support, NewID()))
+	resolve(wire, binding, support, 200)
+	finish(wire, verified(support))
 	call("POST", proposalPath+"/confirm", selection, 200)
 	w, err = p.Workspace(ctx, w.ID)
 	if err != nil || !w.SiteReadiness[0].Ready || !w.SiteReadiness[1].Ready || len(w.accountBindings) != 3 {

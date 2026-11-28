@@ -31,7 +31,7 @@ func (e *Engine) workspaceBrowserEndpoint(ctx context.Context, workspace string)
 	var fallback siteAIConnectionView
 	for _, conn := range p.activeNodeConnections() {
 		manager, err := readSiteAIManager(ctx, p.DB, conn.ManagerID, false)
-		if err != nil || !manager.allows(workspace) || !conn.online(time.Now()) || (len(conn.TeamOperations) != 0 && !conn.TeamReconciled) {
+		if err != nil || !manager.allows(workspace) || !conn.online(time.Now()) {
 			continue
 		}
 		if fallback.ManagerID == "" {

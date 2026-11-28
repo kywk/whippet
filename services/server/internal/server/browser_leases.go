@@ -147,9 +147,6 @@ func (p *Postgres) openBrowserLease(ctx context.Context, token AgentToken, reque
 		return BrowserLease{}, false, err
 	}
 	conn := p.nodeConnection(managerID)
-	if len(conn.TeamOperations) != 0 && !conn.TeamReconciled {
-		return BrowserLease{}, false, ErrConflict
-	}
 	if conn.available(manager.Capacity, occupied) == 0 {
 		return BrowserLease{}, false, ErrConflict
 	}
