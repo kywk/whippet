@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -375,14 +374,17 @@ func (e *Engine) Handle(ctx context.Context, s *Session, m Envelope) error {
 				}
 				s.siteAI.TeamWorkers = workers
 				teamReconciled = teamReconciled && complete
-				clean, err := p.nodeCleanupReconciled(ctx, s)
-				if err != nil {
-					return err
-				}
-				teamReconciled = teamReconciled && clean
-				for key, assignment := range index {
-					if assignment.Status == "cancelling" || (assignment.Acked && !seen[key] && !Terminal(assignment.Status)) {
-						teamReconciled = false
+				if s.siteAI.supportsTeamWorkers() {
+					clean, err := p.teamAttemptCleanupReconciled(ctx, s.managerID)
+					if err != nil {
+						return err
+					}
+					teamReconciled = teamReconciled && clean
+					for key, assignment := range index {
+						if assignment.Team != nil && (assignment.Status == "cancelling" ||
+							(assignment.Acked && !seen[key] && !Terminal(assignment.Status))) {
+							teamReconciled = false
+						}
 					}
 				}
 				reportedOccupancy += probeCount + len(workers)
@@ -496,7 +498,7 @@ func (e *Engine) Handle(ctx context.Context, s *Session, m Envelope) error {
 		}
 	case "team.attempt_reconciled":
 		p, ok := e.store.(*Postgres)
-		if !ok || s.siteAI.Legacy || !s.ready || !slices.Contains(s.siteAI.TeamOperations, "launch") {
+		if !ok || !s.ready || !s.siteAI.supportsTeamWorkers() {
 			return errTeamNodeForbidden
 		}
 		var report teamAttemptReconciliation
@@ -613,9 +615,7 @@ func (e *Engine) tickNode(ctx context.Context, s *Session) error {
 			}
 		}
 	}
-	if len(s.siteAI.TeamOperations) != 0 && !s.siteAI.TeamReconciled {
-		return nil
-	}
+	// Claim accounts for outstanding legacy and Team reservations in the shared pool.
 	for i := 0; i < s.capacity; i++ {
 		a, err := e.store.Claim(ctx, s.managerID, s.capacity)
 		if err != nil || a == nil {
@@ -633,7 +633,7 @@ func (e *Engine) send(ctx context.Context, s *Session, a Assignment, kind string
 	if time.Since(s.sent[key]) < 5*time.Second {
 		return nil
 	}
-	if a.Team != nil && (s.siteAI.Legacy || !slices.Contains(s.siteAI.TeamOperations, "launch")) {
+	if a.Team != nil && !s.siteAI.supportsTeamWorkers() {
 		return nil
 	}
 	var payload any = struct{}{}

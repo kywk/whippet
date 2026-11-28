@@ -3,6 +3,8 @@
 package server
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -10,6 +12,33 @@ import (
 
 	"github.com/whippet/whippet/services/server/migrations"
 )
+
+func applyTeamMigrationsBefore(t *testing.T, ctx context.Context, tx *sql.Tx, before string) {
+	t.Helper()
+	if _, err := tx.ExecContext(ctx, `CREATE TABLE schema_migrations(name text PRIMARY KEY,applied_at timestamptz NOT NULL DEFAULT now())`); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := migrations.Files.ReadDir(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range entries {
+		name := file.Name()
+		if !strings.HasSuffix(name, ".sql") || name >= before {
+			continue
+		}
+		sql, err := migrations.Files.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = tx.ExecContext(ctx, string(sql)); err != nil {
+			t.Fatalf("migration %s: %v", name, err)
+		}
+		if _, err = tx.ExecContext(ctx, `INSERT INTO schema_migrations(name) VALUES($1)`, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
 
 func TestTEAM2LegacyNodeMigrationPostgres(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
@@ -22,22 +51,7 @@ func TestTEAM2LegacyNodeMigrationPostgres(t *testing.T) {
 	tx, err := p.DB.BeginTx(ctx, nil)
 	must(err)
 	defer tx.Rollback()
-	_, err = tx.ExecContext(ctx, `CREATE TABLE schema_migrations(name text PRIMARY KEY,applied_at timestamptz NOT NULL DEFAULT now())`)
-	must(err)
-	entries, err := migrations.Files.ReadDir(".")
-	must(err)
-	for _, file := range entries {
-		name := file.Name()
-		if !strings.HasSuffix(name, ".sql") || name >= "045" {
-			continue
-		}
-		sql, err := migrations.Files.ReadFile(name)
-		must(err)
-		_, err = tx.ExecContext(ctx, string(sql))
-		must(err)
-		_, err = tx.ExecContext(ctx, `INSERT INTO schema_migrations(name) VALUES($1)`, name)
-		must(err)
-	}
+	applyTeamMigrationsBefore(t, ctx, tx, "045")
 	const oldID = "legacy/node"
 	_, err = tx.ExecContext(ctx, `INSERT INTO managers(id,capacity) VALUES($1,1)`, oldID)
 	must(err)
@@ -95,6 +109,107 @@ func TestTEAM2LegacyNodeMigrationPostgres(t *testing.T) {
 	must(err)
 	if node.ID != oldID || node.TokenID != reissued.TokenID {
 		t.Fatal("dedicated credential changed the stable legacy node ID")
+	}
+}
+
+func TestTeamRoutingUpgradePostgres(t *testing.T) {
+	p, ctx := workspaceTestDB(t)
+	tx, err := p.DB.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	applyTeamMigrationsBefore(t, ctx, tx, "047")
+
+	// Routing policy may have changed since admission. Repair the frozen mode
+	// without using the workspace's current author engine or selected kinds.
+	if _, err := tx.ExecContext(ctx, `UPDATE workspaces SET author_engine='external',team_run_kinds=ARRAY['run'] WHERE id=$1`, admWorkspaceID); err != nil {
+		t.Fatal(err)
+	}
+	const secondTestID = "10000000-0000-4000-8000-000000000002"
+	if _, err := tx.ExecContext(ctx, `INSERT INTO draft_revisions(test_id,revision,script,script_hash,timeout_ms,workspace_settings,workspace_context,script_origin)
+ SELECT t.id,1,v.script,encode(sha256(convert_to(v.script,'UTF8')),'hex'),v.timeout_ms,v.workspace_settings,v.workspace_context,'manual'
+ FROM tests t JOIN test_versions v ON v.id=t.published_version_id WHERE t.id IN ($1,$2)`, admTestID, secondTestID); err != nil {
+		t.Fatal(err)
+	}
+	type entry struct {
+		kind, engine, status, oldMode, wantMode string
+		id, snapshot                            string
+	}
+	cases := []entry{
+		{kind: "run", engine: "builtin", status: "queued", oldMode: "external", wantMode: "managed"},
+		{kind: "validation", engine: "builtin", status: "queued", oldMode: "external", wantMode: "managed"},
+		{kind: "author", engine: "builtin", status: "queued", oldMode: "external", wantMode: "managed"},
+		{kind: "author", engine: "external", status: "queued", oldMode: "managed", wantMode: "external"},
+		{kind: "run", engine: "builtin", status: "queued"},
+		{kind: "run", engine: "builtin", status: "failed", oldMode: "external", wantMode: "external"},
+	}
+	for i := range cases {
+		c := &cases[i]
+		c.id = NewID()
+		testID := admTestID
+		if c.kind == "author" && c.engine == "external" {
+			testID = secondTestID
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO runs(id,test_id,workspace_id,version_id,draft_revision,script_snapshot,script_hash,script_origin,
+ timeout_ms,workspace_settings,workspace_context,status,kind,author_payload,author_engine,team_mode)
+ SELECT $1,t.id,t.workspace_id,CASE WHEN $3='run' THEN v.id END,CASE WHEN $3<>'run' THEN 1 END,v.script,d.script_hash,'manual',
+ v.timeout_ms,v.workspace_settings,v.workspace_context,$4,$3,CASE WHEN $3='author' THEN '{"skillId":"test-author"}'::jsonb END,$5,NULLIF($6,'')
+ FROM tests t JOIN test_versions v ON v.id=t.published_version_id JOIN draft_revisions d ON d.test_id=t.id AND d.revision=1
+ WHERE t.id=$2`, c.id, testID, c.kind, c.status, c.engine, c.oldMode); err != nil {
+			t.Fatalf("seed %s %s %s: %v", c.status, c.kind, c.engine, err)
+		}
+		if err := tx.QueryRowContext(ctx, `SELECT to_jsonb(r)-'team_mode' FROM runs r WHERE id=$1`, c.id).Scan(&c.snapshot); err != nil {
+			t.Fatal(err)
+		}
+	}
+	supervisor, worker, offer := NewID(), NewID(), NewID()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO team_supervisors(id,name,model_source) VALUES($1,'Route fixture','self_managed')`, supervisor); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO team_workers(id,workspace_id,name,supervisor_id) VALUES($1,$2,'Route worker',$3)`, worker, admWorkspaceID, supervisor); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO team_dispatches(id,run_id,workspace_id,supervisor_id,worker_id,assignment_version,
+ registration_id,heartbeat_sequence,supervisor_config_version,mode,state,offer_expires_at)
+ VALUES($1,$2,$3,$4,$5,1,$6,1,1,'external','offered',now()+interval '90 seconds')`,
+		offer, cases[2].id, admWorkspaceID, supervisor, worker, NewID()); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cases {
+		var mode, snapshot string
+		if err := p.DB.QueryRowContext(ctx, `SELECT COALESCE(team_mode,''),to_jsonb(r)-'team_mode' FROM runs r WHERE id=$1`, c.id).Scan(&mode, &snapshot); err != nil {
+			t.Fatal(err)
+		}
+		if mode != c.wantMode || snapshot != c.snapshot {
+			t.Fatalf("%s %s %s route = %q, want %q, snapshot preserved = %t", c.status, c.kind, c.engine, mode, c.wantMode, snapshot == c.snapshot)
+		}
+	}
+	var state string
+	var expired bool
+	if err := p.DB.QueryRowContext(ctx, `SELECT state,offer_expires_at IS NULL FROM team_dispatches WHERE id=$1`, offer).Scan(&state, &expired); err != nil {
+		t.Fatal(err)
+	}
+	if state != "withdrawn" || !expired {
+		t.Fatalf("offer on repaired route should retain its withdrawn receipt, got %s", state)
+	}
+	if _, err := p.DB.ExecContext(ctx, `UPDATE workspaces SET team_run_kinds=ARRAY['run','validation','author'] WHERE id=$1`, admWorkspaceID); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cases[:4] {
+		var mode string
+		if err := p.DB.QueryRowContext(ctx, `SELECT whippet_team_route($1,$2,$3)`, admWorkspaceID, c.kind, c.engine).Scan(&mode); err != nil {
+			t.Fatal(err)
+		}
+		if mode != c.wantMode {
+			t.Fatalf("new %s %s route = %q, want %q", c.kind, c.engine, mode, c.wantMode)
+		}
 	}
 }
 

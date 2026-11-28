@@ -114,11 +114,9 @@ func (p *Postgres) sendCurrentTeamDispatch(ctx context.Context, s *Session, a As
 	return true, tx.Commit()
 }
 
-func (p *Postgres) nodeCleanupReconciled(ctx context.Context, s *Session) (bool, error) {
+func (p *Postgres) teamAttemptCleanupReconciled(ctx context.Context, node string) (bool, error) {
 	var done bool
-	err := p.DB.QueryRowContext(ctx, `SELECT NOT EXISTS(SELECT FROM site_ai_provisions WHERE manager_id=$1 AND NOT reclaimed AND manager_epoch<>$2)
- AND NOT EXISTS(SELECT FROM agent_browser_leases WHERE manager_id=$1 AND NOT reclaimed AND manager_epoch<>$2)
- AND NOT EXISTS(SELECT FROM runs r JOIN team_dispatches d ON d.attempt_id=r.attempt_id
-  WHERE r.manager_id=$1 AND NOT r.slot_released AND d.reason='outcome_unknown')`, s.managerID, s.liveEpoch).Scan(&done)
+	err := p.DB.QueryRowContext(ctx, `SELECT NOT EXISTS(SELECT FROM runs r JOIN team_dispatches d ON d.attempt_id=r.attempt_id
+  WHERE d.node_id=$1 AND NOT r.slot_released AND d.reason='outcome_unknown')`, node).Scan(&done)
 	return done, err
 }

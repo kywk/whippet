@@ -351,13 +351,24 @@ func TestTEAM3ManagedCancellationPostgres(t *testing.T) {
 	if !first.Team.Reconciled {
 		t.Fatal("new managed Worker did not reconcile")
 	}
-	const testID = "10000000-0000-4000-8000-000000000001"
+	const testID = "10000000-0000-4000-8000-000000000002"
 	f.seedTeamManualVersion(t, testID)
+	workspacePath := "/api/workspaces/" + teamFixtureWorkspace
+	var workspace server.Workspace
+	teamDecode(t, f.call(t, "GET", workspacePath, nil, admin, nil, 200).body, &workspace)
+	f.call(t, "PATCH", workspacePath+"/author-engine", map[string]any{"revision": workspace.Revision, "authorEngine": "external"}, admin, nil, 200)
 	f.call(t, "PUT", "/api/admin/ai/team/workspaces/"+teamFixtureWorkspace+"/routing", map[string]any{
-		"revision": 1, "runKinds": []string{"run"},
+		"revision": 1, "runKinds": []string{"author", "run"},
 	}, admin, nil, 200)
 	var run server.Run
 	teamDecode(t, f.call(t, "POST", "/api/tests/"+testID+"/runs", map[string]any{}, admin, nil, 202).body, &run)
+	var queued server.Run
+	teamDecode(t, f.call(t, "GET", "/api/runs/"+run.ID, nil, admin, nil, 200).body, &queued)
+	for _, observed := range []server.Run{run, queued} {
+		if observed.Status != "queued" || observed.Kind != "run" || observed.AuthorEngine != "builtin" || observed.Team == nil || observed.Team.Mode != "managed" {
+			t.Fatalf("published Run should stay queued for managed dispatch in an external-author Workspace: %+v", observed.Team)
+		}
+	}
 	var dispatched struct {
 		Team *struct{ Attempt struct{ AttemptID string } }
 	}
