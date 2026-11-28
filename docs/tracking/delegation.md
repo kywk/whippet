@@ -2,6 +2,21 @@
 
 依任務編號查詢負責角色與寫入範圍。各任務進度與驗收結果統一記錄於 [實作計畫](implementation.md)。
 
+## Agent Gateway 拆分
+
+依[規格](../requirements/agent-gateway/spec.md)與[實作依賴](implementation.md#agent-gateway-拆分)派工。GW-0 先固定契約範例。之後核心與宿主可分別使用模擬節點、固定回應開發；以真實服務完成驗收。每波最多三位實作者，整合者單獨維護共同契約與進度。
+
+| 負責角色 | 任務與寫入範圍 | 交接與最小驗證 |
+| --- | --- | --- |
+| 總指揮／整合 | GW-0、GW-6；跨專案契約、整合腳本、部署指南、追蹤文件 | 提供版本化範例、資料映射與雙產品環境。收齊每個正常入口的放行／拒絕證據及自治離線安裝結果。 |
+| Gateway 核心 | GW-1、GW-2；新專案的核心、API、資料庫、排程及身分轉接介面 | 交付管理與任務 API、遷移、冪等及配額交易；以真實資料庫驗跨界拒絕與最後一席競爭。 |
+| Gateway Runtime | GW-1、GW-2；新專案的節點程序、模型傳輸、工具執行及自治範例宿主 | 提供能力註冊、重連、取消與回收證據。用自訂工具完成 A2，與核心共同驗 A3。 |
+| Whippet 整合 | GW-3；Whippet 後端、Manager、測試 Worker 與 MCP 接線 | 交付路由切換、歷史映射、候選稿與領域租約回寫。逐入口驗 A4 並演練回切。 |
+| Recruitment 整合 | GW-4；Recruitment 後端 assistant 整合與領域資料讀取介面 | 提供可重跑的合成資料案例，交接可見欄位、使用者授權與拒絕結果。 |
+| Web | GW-5；UI 套件、樣板、Gateway 管理前台與 Whippet apps/web | 交付套件版本、宿主注入範例與兩個實際頁面；驗 A6 及瀏覽器端不持有 Project key。 |
+
+建議第一波由核心、Runtime、Web 開工。第二波由 Whippet、Recruitment 並行接入，核心或 Runtime 依整合問題補位。共同介面變更由總指揮先更新範例，再由各 owner 更新自己的檔案。
+
 ## AI 主管與 Worker 團隊管理
 
 依[功能規格](../requirements/agent-team/spec.md)派工。TEAM-0 固定範例後，三個模組可在同一切片並行；每波由整合者從正式入口驗收後串入下一波。[依賴與進度](implementation.md#ai-主管與-worker-團隊管理)
