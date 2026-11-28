@@ -699,7 +699,7 @@ def cancel_offline_worker(page, base, api_url, ca_file, nodes, directory, eviden
         assert final["team"]["cancellation"]["state"] == "resolved" and final["team"]["cancellation"]["requestId"] == cancel["requestId"]
         assert browser_leases() == []
         codex.call("task_heartbeat", lease, error="stale_attempt")
-        expect(row.get_by_text("已取消", exact=True)).to_be_visible()
+        expect(row.locator(".status-badge")).to_have_text("已取消")
         conversation = ui.api(page, base, "GET", route + "/conversation", 200)
         assert not any(reply.get("content") == late["output"]["message"] for reply in conversation["messages"])
 
