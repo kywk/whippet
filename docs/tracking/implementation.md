@@ -8,11 +8,11 @@
 
 | 任務 | 狀態 | 依賴 | 交付與完成條件 |
 | --- | --- | --- | --- |
-| TEAM-0 固定契約 | 待辦 | v14、v15 與現行工具 registry | 固定主管／節點／Worker 身分、配置欄位、報到與容量、指派版本、取消與對帳、錯誤及舊版預設。提供 WSS、HTTP、MCP 成功與拒絕範例。 |
-| TEAM-1 主管上線 | 待辦 | TEAM-0 | 後台並列兩位主管，各自配置與探測；以新主管 Skill 從 Codex MCP 報到，走完 A1。 |
+| TEAM-0 固定契約 | 完成（Herdr t11b、整合） | v14、v15 與現行工具 registry | `3f4b597` 合併於 `cbfa515`。[v16 契約](../../contracts/mvp-v16.md) 的 77 筆 HTTP、WSS、MCP 正反例、14 個團隊工具、既有作者 registry 雜湊及 Server／Manager 定向相容測試通過。 |
+| TEAM-1 主管上線 | 進行中（Server t11c、Runtime t11d、Web t11f） | TEAM-0 | 後台並列兩位主管，各自配置與探測；以新主管 Skill 從 Codex MCP 報到，走完 A1。 |
 | TEAM-2 團隊派工 | 待辦 | TEAM-1 | 建立與分配 Worker，共用容量原子保留，主管 MCP 可派工；驗 A2 及單主管資料升級 A6。 |
 | TEAM-3 交接與復原 | 待辦 | TEAM-2 | 從後台改派、從主管入口停用與恢復、指定取消。以延遲命令、離線與重送驗 A3、A4。 |
-| TEAM-4 整合驗收 | 待辦 | TEAM-3 | 正式 Web、Server、隔離 PostgreSQL、WSS／Docker、Codex MCP 跑 A1–A6。逐入口記錄放行與拒絕、模型來源、稽核及未驗範圍。 |
+| TEAM-4 整合驗收 | 進行中（整合、Herdr t11b，準備驗收） | TEAM-3 | 正式 Web、Server、隔離 PostgreSQL、WSS／Docker、Codex MCP 跑 A1–A6。逐入口記錄放行與拒絕、模型來源、稽核及未驗範圍。 |
 
 ## 整合驗收與部署證據
 

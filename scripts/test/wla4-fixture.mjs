@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
-const secretMarker = /wla4-(?:secret-|provider-key)/;
+const secretMarker = /wla4-(?:secret-|provider-key)|team4-fixture-key-/;
 const modelURL = 'https://wla-provider.invalid/v1/responses';
 const protectedPage = 'Authenticated synthetic customer';
 const prefix = 'WLA4 ';
@@ -15,6 +15,8 @@ const scopeAnswer = /^本次 (http:\/\/[0-9.]+:[0-9]+) (只測訪客|只測登�
 const scopeByLabel = { '只測訪客': 'guest', '只測登入後': 'authenticated', '訪客與登入後都測': 'both' };
 const fixtureModel = /^wla4-(builtin|vercel|pi)$/;
 const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const teamProbe = new RegExp(`WHIPPET_PROBE:${uuid}`);
+const acceptedTeamKeys = new Set(['Bearer team4-fixture-key-a', 'Bearer team4-fixture-key-rotated']);
 const attemptIdPattern = new RegExp(`^${uuid}$`);
 const credentialPath = new RegExp(`^/api/manager/runs/${uuid}/attempts/(${uuid})/credentials/resolve$`);
 const traceDir = 'wla4-model-trace';
@@ -71,8 +73,12 @@ function textOf(item) {
 }
 
 function message(value) {
+  return textMessage(JSON.stringify(value));
+}
+
+function textMessage(text) {
   return { type: 'message', id: 'msg_fixture', role: 'assistant', status: 'completed',
-    content: [{ type: 'output_text', text: JSON.stringify(value), annotations: [] }] };
+    content: [{ type: 'output_text', text, annotations: [] }] };
 }
 
 function call(name, id, args) {
@@ -159,10 +165,13 @@ function installProvider() {
   globalThis.fetch = async (url, options) => {
     const requestNumber = ++requests;
     const record = (step, status) => trace(tracePath, step, status, requestNumber);
-    if (String(url) !== modelURL || new Headers(options?.headers).get('authorization') !== 'Bearer wla4-provider-key') {
+    const auth = new Headers(options?.headers).get('authorization');
+    const teamRequest = auth?.startsWith('Bearer team4-fixture-key-');
+    if (String(url) !== modelURL || (!teamRequest && auth !== 'Bearer wla4-provider-key')) {
       record('request', 'transport_rejected');
       throw new Error('unexpected fixture provider request');
     }
+    if (teamRequest && !acceptedTeamKeys.has(auth)) return new Response(null, { status: 401 });
     if (typeof options.body !== 'string') {
       record('request', 'body_rejected');
       throw new Error('secret or invalid body in fixture model input');
@@ -177,8 +186,17 @@ function installProvider() {
         for (let tries = 0; tries < 50 && !existsSync(tracePath); tries++) await delay(20);
       }
       record('request', 'received');
+      let output;
+      if (teamRequest) {
+        const challenge = JSON.stringify(input.input).match(teamProbe)?.[0];
+        assert.ok(challenge && fixtureModel.test(input.model) && input.max_output_tokens === 128 && input.tools?.length === 0,
+          'isolated team model probe');
+        output = textMessage(challenge);
+      } else {
+        output = modelOutput(input, record);
+      }
       const response = { id: 'resp_fixture', object: 'response', created_at: 1, status: 'completed', model: input.model,
-        output: [modelOutput(input, record)], usage: { input_tokens: 20, output_tokens: 10, total_tokens: 30,
+        output: [output], usage: { input_tokens: 20, output_tokens: 10, total_tokens: 30,
           input_tokens_details: { cached_tokens: 0 }, output_tokens_details: { reasoning_tokens: 0 } } };
       assert.equal(input.stream ?? false, false, 'fixture uses the Responses JSON entrypoint');
       record('request', 'completed');
@@ -207,7 +225,7 @@ function intentFixture() {
       assert.ok(body.instructions.startsWith('Classify the latest Whippet request.'));
       assert.deepEqual(body.tools, []);
       const latest = JSON.parse(body.input).latestRequest;
-      const allowed = latest.startsWith(prefix) || scopeAnswer.test(latest);
+      const allowed = latest.startsWith(prefix) || latest.startsWith('TEAM4 ') || scopeAnswer.test(latest);
       response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
         status: 'completed', output_text: allowed ? 'allow' : 'refuse',
       }));
