@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
+import { Button, EmptyState } from '@agent-gateway/ui';
 import type { useActivity } from './activity';
 import { Loading, Notice, ReportLink, RunStatusBadge } from './components';
 import { BookIcon, CheckIcon, ChevronRightIcon, GearIcon, HomeIcon, PlayIcon, PlusIcon, RefreshIcon, ReportIcon } from './icons';
@@ -84,8 +85,8 @@ export function WorkspaceOverview({ workspace, titleRef, tests, testsLoading, te
           <p>{workspace.settings?.purpose.trim() || '尚未設定驗測目的。'}</p>
         </div>
         {onCreate || onSettings ? <div className="workspace-masthead-actions">
-          {onCreate ? <button type="button" className={`button ${setupNeeded && onSettings ? 'secondary' : 'primary'}`} disabled={creating} onClick={onCreate}><PlusIcon />{creating ? '正在建立…' : '建立測試案例'}</button> : null}
-          {onSettings ? <button type="button" className={`button ${setupNeeded ? 'primary' : 'secondary'}`} onClick={onSettings}><GearIcon />管理 Workspace</button> : null}
+          {onCreate ? <Button variant={setupNeeded && onSettings ? 'secondary' : 'primary'} disabled={creating} onClick={onCreate}><PlusIcon />{creating ? '正在建立…' : '建立測試案例'}</Button> : null}
+          {onSettings ? <Button variant={setupNeeded ? 'primary' : 'secondary'} onClick={onSettings}><GearIcon />管理 Workspace</Button> : null}
         </div> : null}
       </header>
 
@@ -102,11 +103,12 @@ export function WorkspaceOverview({ workspace, titleRef, tests, testsLoading, te
         <section className="workspace-home-panel" aria-labelledby="workspace-recent-title">
           <header className="workspace-home-panel-head">
             <div><h2 id="workspace-recent-title">近期正式執行</h2><p>每頁 {runsPerPage} 筆，最新在前</p></div>
-            <button type="button" className="button secondary compact" disabled={testsLoading || Boolean(testsError) || refreshingRuns || !tests.length} onClick={refreshRuns}><RefreshIcon />{refreshingRuns ? '更新中…' : '更新執行紀錄'}</button>
+            <Button compact disabled={testsLoading || Boolean(testsError) || refreshingRuns || !tests.length} onClick={refreshRuns}><RefreshIcon />{refreshingRuns ? '更新中…' : '更新執行紀錄'}</Button>
           </header>
           {historyFailed ? <p className="workspace-history-note" role="status">部分執行紀錄更新失敗，請重新整理以補齊統計。</p> : null}
           {!recent.length && runsPending ? <div className="workspace-home-empty"><Loading text="正在載入執行紀錄…" /></div> : null}
-          {!recent.length && runsReady ? <div className="workspace-home-empty"><PlayIcon /><p>尚無正式執行紀錄</p><span>執行已發佈的測試後，結果會出現在這裡。</span></div> : null}
+          {!recent.length && runsReady ? <EmptyState className="workspace-home-empty" icon={<PlayIcon />} heading="h3"
+            title="尚無正式執行紀錄" text="執行已發佈的測試後，結果會出現在這裡。" /> : null}
           {pageCount > 1 ? <nav className="workspace-run-pages" aria-label="近期正式執行分頁">
             <p role="status">第 {number.format(currentPage)}／{number.format(pageCount)} 頁 · 共 {number.format(recent.length)} 筆</p>
             <div>

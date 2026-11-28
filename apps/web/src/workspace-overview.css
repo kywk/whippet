@@ -65,10 +65,10 @@
 .workspace-home-panel-head h2, .workspace-overview-context .workspace-capability > h2 { font-size: 1.12rem; }
 .workspace-home-panel-head p { margin-top: 3px; color: var(--muted); font-size: .8rem; }
 .workspace-history-note { padding: 12px 20px; color: var(--run); background: var(--run-bg); }
-.workspace-home-empty { min-height: 185px; display: grid; place-content: center; justify-items: center; gap: 4px; padding: 20px; text-align: center; }
+.workspace-home-empty { min-height: 185px; display: grid; place-content: center; justify-items: center; gap: 4px; padding: 20px; text-align: center; margin: 0; max-width: none; }
 .workspace-home-empty > .icon { width: 36px; height: 36px; margin-block-end: 5px; padding: 9px; border-radius: var(--radius); background: var(--subtle); color: var(--blue); }
-.workspace-home-empty > p { font-weight: 650; }
-.workspace-home-empty > span { font-size: .84rem; color: var(--muted); }
+.workspace-home-empty > h3 { font-size: .875rem; font-weight: 650; }
+.workspace-home-empty > p { font-size: .84rem; color: var(--muted); }
 .workspace-home-empty .loading-state { width: min(65cqw, 240px); }
 .workspace-run-pages { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; padding: 8px 20px; border-bottom: 1px solid var(--line); }
 .workspace-run-pages p { color: var(--muted); font-size: .82rem; font-variant-numeric: tabular-nums; }

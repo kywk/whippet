@@ -1,3 +1,4 @@
+import '@agent-gateway/ui/styles.css';
 import { lazy, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createHttpApi } from './api';

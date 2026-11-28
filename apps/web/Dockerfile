@@ -1,6 +1,7 @@
 FROM node:22.16.0-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
+COPY vendor/ ./vendor/
 RUN npm ci --no-audit --no-fund
 COPY . .
 ARG VITE_API_BASE_URL=/api
