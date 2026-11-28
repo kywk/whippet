@@ -99,12 +99,12 @@ func (p *Postgres) enqueueAuthorSnapshot(ctx context.Context, tx *sql.Tx, d draf
 	if len(bindings) > 0 {
 		binding = bindings[0]
 	}
-	admission, err := p.gatewayAuthorAdmission(ctx, tx, workspace, binding.AuthorEngine, binding.gatewayActor)
+	admission, err := p.gatewayAuthorAdmission(ctx, tx, workspace, binding.AuthorEngine, binding.gatewayActor, input.SkillID)
 	if err != nil {
 		return Run{}, err
 	}
 	var selected *siteAIRunBinding
-	if admission == nil {
+	if admission == nil || admission.engine == "external" {
 		selected, err = p.bindSiteAIAuthor(ctx, tx, workspace, &input, binding)
 		if err != nil {
 			return Run{}, err
@@ -114,6 +114,9 @@ func (p *Postgres) enqueueAuthorSnapshot(ctx context.Context, tx *sql.Tx, d draf
 		binding.AuthorEngine = selected.engine()
 	} else if err = snapshotRuntime(ctx, tx, workspace, &input); err != nil {
 		return Run{}, err
+	}
+	if admission != nil {
+		binding.AuthorEngine = admission.engine
 	}
 	payload, err := json.Marshal(input)
 	if err != nil {

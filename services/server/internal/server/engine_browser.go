@@ -45,6 +45,25 @@ func (e *Engine) workspaceBrowserEndpoint(ctx context.Context, workspace string)
 	return fallback.ManagerID, fallback.Epoch, fallback.ManagerID != ""
 }
 
+func (e *Engine) externalBrowserEndpoint(ctx context.Context, p *Postgres, claim externalClaim) (string, string, bool) {
+	var routed bool
+	if err := p.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM gateway_author_dispatches WHERE run_id=$1)`, claim.RunID).Scan(&routed); err != nil {
+		return "", "", false
+	}
+	if !routed {
+		return e.workspaceBrowserEndpoint(ctx, claim.WorkspaceID)
+	}
+	if p.gateway == nil {
+		return "", "", false
+	}
+	manager, err := readSiteAIManager(ctx, p.DB, p.gateway.config.ManagerID, false)
+	if err != nil || !manager.allows(claim.WorkspaceID) {
+		return "", "", false
+	}
+	conn := p.nodeConnection(manager.ID)
+	return manager.ID, conn.Epoch, conn.GatewayAuthor && conn.online(time.Now())
+}
+
 func (e *Engine) SendBrowserOpen(ctx context.Context, lease BrowserLease) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()

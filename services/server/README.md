@@ -301,9 +301,11 @@ M6 單一資料層測試為 `TestPostgresEvidenceArtifacts`，同樣只接受明
 
 Gateway 以 Workspace 為單位啟用。多個產品共用實體席位時，使用已套用
 v1 資源池遷移的 Gateway。為 Whippet 建立 Project，以 Whippet 原有 UUID
-建立對應的 Gateway Workspace，授權 `whippet.author`、所需的 Skill 工具、
+建立對應的 Gateway Workspace，授權 `whippet.author`、`whippet.author.external`、所需的 Skill 工具、
 資源池、模型與請求額度。為 Whippet Manager 建立專用的 managed node，
 容量比照 `MAX_WORKERS`。同一池中的其他產品各自使用 node 憑證。
+外部 MCP 撰稿使用獨立的 `self_managed` node，配置到同一實體資源池，
+以配合指定接單的 Gateway v1 遷移 `003`。
 [Gateway HTTP v1](../../agent-gateway/contracts/http-v1.md)
 
 在 Whippet Server 設定以下環境變數。Project key 和 Gateway node token
@@ -318,6 +320,8 @@ v1 資源池遷移的 Gateway。為 Whippet 建立 Project，以 Whippet 原有 
 | `WHIPPET_AGENT_GATEWAY_NODE_TOKEN` | 專用 Gateway node token |
 | `WHIPPET_AGENT_GATEWAY_MANAGER_ID` | 執行容器的 Whippet Manager ID |
 | `WHIPPET_AGENT_GATEWAY_MODEL_IDS` | 已配置的 Gateway 模型 ID，以逗號分隔 |
+| `WHIPPET_AGENT_GATEWAY_EXTERNAL_NODE_ID` | 外部 MCP 撰稿的 Gateway node ID |
+| `WHIPPET_AGENT_GATEWAY_EXTERNAL_NODE_TOKEN` | 外部 MCP node 的獨立 Gateway token |
 
 對應的 Manager 設 `WHIPPET_AGENT_GATEWAY_AUTHOR=true`，使用新版 Worker 映像，
 透過 HTTPS 連線到 Whippet Server。Server 與 runner 的 Compose 已傳入上述設定。
@@ -331,16 +335,19 @@ Whippet Super Admin 以 `GET` 或 `PUT /api/admin/workspaces/{id}/agent-gateway`
 
 | JSON body | 效果 |
 | --- | --- |
-| `{"mode":"gateway","modelId":"author-model"}` | 新的受管撰稿 Run 使用 Gateway。Workspace runtime profile 仍選擇 builtin、Vercel 或 Pi。 |
-| `{"mode":"draining"}` | 暫停接受新的受管撰稿及共用瀏覽器租約。在途 Run 可完成或透過 Whippet 取消。 |
+| `{"mode":"gateway","modelId":"author-model"}` | 新的受管與外部撰稿 Run 使用 Gateway。Workspace runtime profile 仍選擇 builtin、Vercel 或 Pi。 |
+| `{"mode":"draining"}` | 暫停接受新的撰稿及共用瀏覽器租約。在途 Run 可完成或透過 Whippet 取消。 |
 | `{"mode":"legacy"}` | 待 `pendingTasks` 及 `pendingBrowserLeases` 皆為零後，恢復本機派工。 |
 
 Run ID、草稿、驗證報告與人工發佈沿用 Whippet 原入口。MCP 互動及接單使用
-Workspace Agent Token。對應 Manager 上的 MCP 瀏覽器在 Gateway 保留、
-由 Manager 確認回收後釋還席位。模型供應商須支援非串流 Chat Completions，
+Workspace Agent Token。外部作者自管模型，透過 Gateway 保留席位；當
+`task_claim` 或 `author_start` 回傳 `task: null`，以原 `requestId` 重試。
+任務綁定的瀏覽器沿用該外部 attempt 的池席，獨立瀏覽器在 Gateway 保留另一席。
+Manager 確認回收後，Whippet 才回報釋還。受管模型須支援非串流 Chat Completions，
 請求受 Gateway v1 的 1 MiB 上限約束。較大的內容可利用原有脈絡壓縮與分段工具。
 
 以目前版本的 Server、Manager、Worker 和支援資源池的 Gateway 執行
 [A4 smoke](../../scripts/test/gateway-whippet-smoke.py)。共用同一台主機上的既有
 Gateway 時，傳入 `--gateway-origin`、`--gateway-admin-token-file` 和 `--pool-id`。
 `--before-author-ready-file` 與 `--start-author-file` 可協調首次受管撰稿送出時間。
+`--external-only` 可單獨驗證外部接單、互動、回收及回切。

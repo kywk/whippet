@@ -23,6 +23,7 @@ import uuid
 REPO = Path(__file__).resolve().parents[2]
 MODEL = "synthetic"
 AUTHOR_CAPABILITY = "whippet.author"
+EXTERNAL_CAPABILITY = "whippet.author.external"
 TERMINAL = {"succeeded", "failed", "cancelled", "timed_out", "interrupted"}
 SCRIPT = """import { test, expect } from '@playwright/test'
 test('GW-3 synthetic heading', async ({ page }) => {
@@ -162,6 +163,7 @@ def run(args, root):
     run_tag = uuid.uuid4().hex[:12]
     db_name = "whippet-gw3-smoke-" + run_tag
     node_id = args.node_id or "whippet-node-" + run_tag
+    external_node_id = "whippet-mcp-node-" + run_tag
     project_id = "whippet-" + run_tag
     pool_id = args.pool_id or "gw3-" + run_tag
     with ExitStack() as stack:
@@ -207,12 +209,14 @@ def run(args, root):
         if not args.gateway_origin:
             gateway("PUT", f"/admin/resource-pools/{pool_id}", {"capacity": 1})
         base_policy = {
-            "workspace_ids": [], "capabilities": [AUTHOR_CAPABILITY], "tools": [],
+            "workspace_ids": [], "capabilities": [AUTHOR_CAPABILITY, EXTERNAL_CAPABILITY], "tools": [],
             "resource_pools": [pool_id], "model_ids": [MODEL], "max_concurrency": 1, "model_request_budget": 200,
         }
         gateway("POST", "/admin/projects", {"id": project_id, "name": "Whippet A4", "policy": base_policy, "limits": base_policy}, (201,))
         node = gateway("POST", "/admin/nodes", {"id": node_id, "name": "Whippet Manager", "kind": "manager", "mode": "managed",
                       "pool_id": pool_id, "capacity": 1, "project_ids": [project_id]}, (201,))
+        external_node = gateway("POST", "/admin/nodes", {"id": external_node_id, "name": "Whippet MCP", "kind": "worker", "mode": "self_managed",
+                                "pool_id": pool_id, "capacity": 1, "project_ids": [project_id]}, (201,))
         gateway("PUT", f"/admin/projects/{project_id}/models/{MODEL}", {
             "name": "GW-3 synthetic", "endpoint": f"http://127.0.0.1:{site_port}/v1/chat/completions",
             "model": MODEL, "enabled": True, "credential": model_key,
@@ -232,6 +236,7 @@ def run(args, root):
             "WHIPPET_AGENT_GATEWAY_NODE_ID": node_id,
             "WHIPPET_AGENT_GATEWAY_NODE_TOKEN": node["token"], "WHIPPET_AGENT_GATEWAY_MANAGER_ID": node_id,
             "WHIPPET_AGENT_GATEWAY_MODEL_IDS": MODEL,
+            "WHIPPET_AGENT_GATEWAY_EXTERNAL_NODE_ID": external_node_id, "WHIPPET_AGENT_GATEWAY_EXTERNAL_NODE_TOKEN": external_node["token"],
         }
         bootstrap = service(stack, root, "bootstrap", args.server_binary, {
             name: value for name, value in server_values.items() if not name.startswith("WHIPPET_AGENT_GATEWAY_")
@@ -256,8 +261,14 @@ def run(args, root):
             "name": "Whippet server", "workspace_ids": [workspace],
         }, (201,))["token"]
         stop(bootstrap)
-        service(stack, root, "whippet", args.server_binary, {**server_values, "WHIPPET_AGENT_GATEWAY_PROJECT_KEY": project_key})
+        server_values["WHIPPET_AGENT_GATEWAY_PROJECT_KEY"] = project_key
+        server_process = service(stack, root, "whippet", args.server_binary, server_values)
         until("Whippet with Gateway", api_ready, 30)
+        def restart_whippet():
+            nonlocal server_process
+            stop(server_process)
+            server_process = service(stack, root, "whippet-restart", args.server_binary, server_values)
+            until("Whippet restart", api_ready, 30)
         service(stack, root, "manager", args.manager_binary, {
             "SERVER_URL": api_origin, "SERVER_CA_FILE": str(cert), "MANAGER_TOKEN": manager_token,
             "MANAGER_ID": node_id, "WORKER_IMAGE": args.worker_image, "WORK_DIR": str(root / "work"),
@@ -269,18 +280,24 @@ def run(args, root):
         })
         def node_ready():
             agents = gateway("GET", f"/agents?workspace_id={workspace}", user="dev-admin", consumer=project_key)["agents"]
-            return next((item for item in agents if item["node_id"] == node_id and item["status"] in ("online", "busy")), None)
+            ready_ids = {item["node_id"] for item in agents if item["status"] in ("online", "busy")}
+            return True if {node_id, external_node_id} <= ready_ids else None
         until("Whippet Manager connected to Gateway", node_ready, 45)
 
         check = Acceptance(api, gateway, api_origin, tls, workspace, other, project_id, project_key, model_calls, pool_id)
-        legacy = check.new_test("GW3 legacy report")
-        initial = api("PUT", f"/tests/{legacy['test']}/draft", {
-            "editingSessionId": legacy["session"], "revision": legacy["revision"], "script": SCRIPT,
-        })
-        old_validation = check.validate(legacy, initial)
-        old_report = check.report_digest(old_validation)
+        old_validation = None
+        if not args.external_only:
+            legacy = check.new_test("GW3 legacy report")
+            initial = api("PUT", f"/tests/{legacy['test']}/draft", {
+                "editingSessionId": legacy["session"], "revision": legacy["revision"], "script": SCRIPT,
+            })
+            old_validation = check.validate(legacy, initial)
+            old_report = check.report_digest(old_validation)
         route = f"/admin/workspaces/{workspace}/agent-gateway"
+        old_claim = check.start_legacy_claim() if args.external_only else None
         api("PUT", route, {"mode": "gateway", "modelId": MODEL})
+        if old_claim:
+            check.finish_legacy_claim(*old_claim)
         print(json.dumps({"phase": "ready", "projectId": project_id, "workspaceId": workspace, "nodeId": node_id, "poolId": pool_id,
                           "legacyValidationRunId": old_validation}), flush=True)
         if args.before_author_ready_file:
@@ -288,12 +305,18 @@ def run(args, root):
             args.before_author_ready_file.write_text(json.dumps(ready))
         if args.start_author_file:
             until("parent author start signal", lambda: True if args.start_author_file.is_file() else None, 300)
-        for engine in ("builtin", "vercel", "pi"):
-            check.managed(engine)
+        if not args.external_only:
+            for engine in ("builtin", "vercel", "pi"):
+                check.managed(engine)
+        check.mcp_queue(route, restart_whippet if args.external_only else None, not args.gateway_origin)
         check.mcp(site_port)
-        check.drain(route, held)
-        assert check.report_digest(old_validation) == old_report, "legacy validation report changed during cutover"
-        print(json.dumps({"phase": "complete", "oldReportPreserved": True, "legacyValidationRunId": old_validation}), flush=True)
+        if args.external_only:
+            check.drain_external(route)
+            print(json.dumps({"phase": "complete", "externalOnly": True}), flush=True)
+        else:
+            check.drain(route, held)
+            assert check.report_digest(old_validation) == old_report, "legacy validation report changed during cutover"
+            print(json.dumps({"phase": "complete", "oldReportPreserved": True, "legacyValidationRunId": old_validation}), flush=True)
 
 
 def configure_workspace(db_name, workspace, site_port):
@@ -420,6 +443,74 @@ class Acceptance:
         current = self.api("GET", self.work_path)
         self.api("PATCH", self.work_path + "/author-engine", {"revision": current["revision"], "authorEngine": value})
 
+    def claim_mcp(self, token, request_id):
+        return until("MCP claim assignment", lambda: self.mcp_call(token, "task_claim", {"requestId": request_id})[0].get("task"), 25)
+
+    def start_legacy_claim(self):
+        self.external_engine("external")
+        token = self.api("POST", self.work_path + "/agent-tokens", {"name": "GW3 pre-cutover lease"}, (201,))["token"]
+        item = self.new_test("GW3 pre-cutover author")
+        run_id = self.author(item,"請驗證合成標題。")
+        task = self.claim_mcp(token,str(uuid.uuid4()))
+        assert run_id == task["runId"]
+        return token, {key: task[key] for key in ("runId", "attemptId", "leaseId")}
+
+    def finish_legacy_claim(self, token, bound):
+        self.mcp_call(token,"task_heartbeat",bound)
+        self.mcp_call(token,"task_submit",{**bound,"submitId":str(uuid.uuid4()),
+                      "output":{"message":"已完成舊租約。","requestValidation":False}})
+        self.done(bound["runId"])
+        assert not self.gateway("GET",f"/admin/tasks?project_id={self.project_id}")["tasks"]
+        self.external_engine("builtin")
+        print(json.dumps({"entry":"mcp-legacy-drained","runId":bound["runId"]}),flush=True)
+
+    def mcp_queue(self, route, restart, test_pool_limits):
+        self.external_engine("external")
+        team = f"/admin/ai/team/workspaces/{self.workspace}/routing"
+        revision = self.api("GET", team)["revision"]
+        self.api("PUT", team, {"revision": revision, "runKinds": ["author"]})
+        token = self.api("POST", self.work_path + "/agent-tokens", {"name": "GW3 external queue"}, (201,))["token"]
+        request_id = str(uuid.uuid4())
+        item = self.new_test("GW3 external without browser")
+        pool = f"/admin/resource-pools/{self.pool_id}"
+        if test_pool_limits:
+            self.gateway("PUT", pool, {"capacity": 0})
+        try:
+            run_id = self.author(item, "請撰寫合成頁面的 Playwright 標題測試。")
+            run = self.api("GET", f"/runs/{run_id}")
+            assert run["authorEngine"] == "external" and run.get("team") is None, run
+            if test_pool_limits:
+                queued, _ = self.mcp_call(token, "task_claim", {"requestId": request_id})
+                assert queued.get("task") is None and self.api("GET", f"/runs/{run_id}")["status"] == "queued"
+                tasks = self.gateway("GET", f"/admin/tasks?project_id={self.project_id}")["tasks"]
+                assert any(t["capability"] == EXTERNAL_CAPABILITY and t["status"] == "queued" for t in tasks), tasks
+        finally:
+            if test_pool_limits:
+                self.gateway("PUT", pool, {"capacity": 1})
+        task = self.claim_mcp(token, request_id)
+        assert task["runId"] == run_id
+        bound = {key: task[key] for key in ("runId", "attemptId", "leaseId")}
+        assert self.gateway("GET", pool)["occupied_slots"] == 1
+        if restart:
+            restart()
+            replay = self.claim_mcp(token, request_id)
+            assert all(replay[key] == value for key, value in bound.items())
+        self.mcp_call(token, "task_heartbeat", bound)
+        tool = {**bound, "callId": str(uuid.uuid4()), "name": "read_draft", "arguments": {}}
+        received, _ = self.mcp_call(token, "task_tool_call", tool)
+        assert self.mcp_call(token, "task_tool_call", tool)[0] == received
+        assert self.mcp_call(token, "task_tool_call", {**tool, "name": "publish"}, allow_error=True)[1]
+        submit = {**bound, "submitId": str(uuid.uuid4()), "output": {"message": "提供候選。", "script": SCRIPT, "requestValidation": True}}
+        self.mcp_call(token, "task_submit", submit)
+        self.mcp_call(token, "task_submit", submit)
+        self.done(run_id)
+        task, events = self.gateway_task(run_id)
+        assert task["capability"] == EXTERNAL_CAPABILITY and any(event.get("tool_id") == "read_draft" for event in events)
+        self.validate(item, self.draft(item))
+        self.external_engine("builtin")
+        print(json.dumps({"entry": "mcp-no-browser", "runId": run_id, "gatewayTaskId": task["task_id"], "poolZeroDenied": test_pool_limits,
+                          "restartReplayed": bool(restart), "teamRouteBypassDenied": True}), flush=True)
+
     def mcp(self, site_port):
         call = self.mcp_call
         request_id = lambda: str(uuid.uuid4())
@@ -442,10 +533,10 @@ class Acceptance:
 
         interactive, _ = call(token, "draft_create", {"requestId": request_id(), "kind": "module", "slug": "gw3-module",
                                                     "name": "MCP module", "description": "MCP hosted synthetic module"})
-        started, _ = call(token, "author_start", {"requestId": request_id(), "testId": interactive["testId"],
-                                                "editingSessionId": interactive["editingSessionId"], "revision": interactive["revision"],
-                                                "contextRevision": interactive["contextRevision"], "instruction": "請撰寫合成 Module 測試。"})
-        task = started["task"]
+        start = {"requestId": request_id(), "testId": interactive["testId"],
+                 "editingSessionId": interactive["editingSessionId"], "revision": interactive["revision"],
+                 "contextRevision": interactive["contextRevision"], "instruction": "請撰寫合成 Module 測試。"}
+        task = until("interactive author assignment", lambda: call(token,"author_start",start)[0].get("task"),25)
         bound = {k: task[k] for k in ("runId", "attemptId", "leaseId")}
         assert call(other, "task_heartbeat", bound, allow_error=True)[1]
         call(token, "task_tool_call", {**bound, "callId": request_id(), "name": "read_module_draft", "arguments": {}})
@@ -469,8 +560,7 @@ class Acceptance:
         run_id = self.author(item, "請撰寫 Playwright 測試，驗證合成頁面的標題。")
         denied, failed = call(other, "task_claim", {"requestId": request_id()}, allow_error=True)
         assert failed or denied.get("task") is None
-        claimed, _ = call(token, "task_claim", {"requestId": request_id()})
-        task = claimed["task"]
+        task = self.claim_mcp(token,request_id())
         assert task["runId"] == run_id
         bound = {k: task[k] for k in ("runId", "attemptId", "leaseId")}
         assert call(other, "task_heartbeat", bound, allow_error=True)[1]
@@ -500,6 +590,25 @@ class Acceptance:
         self.external_engine("builtin")
         print(json.dumps({"entry": "mcp-claim", "runId": run_id, "attemptId": task["attemptId"],
                           "validationRunId": validation, "crossTokenDenied": True, "browserReclaimed": True}), flush=True)
+
+    def drain_external(self, route):
+        self.external_engine("external")
+        token = self.api("POST", self.work_path + "/agent-tokens", {"name": "GW3 external drain"}, (201,))["token"]
+        item = self.new_test("GW3 external cancellation")
+        run_id = self.author(item, "請撰寫合成標題測試。")
+        task = self.claim_mcp(token,str(uuid.uuid4()))
+        assert task["runId"] == run_id
+        self.api("PUT", route, {"mode": "draining"})
+        self.api("PUT", route, {"mode": "legacy"}, (409,))
+        blocked = self.new_test("GW3 external rejected while draining")
+        assert self.author(blocked, "請驗證標題。", expected=(409,))["error"]["code"] == "agent_gateway_draining"
+        self.api("POST", f"/runs/{run_id}/cancel", {}, (200, 202))
+        self.done(run_id,"cancelled")
+        bound = {key: task[key] for key in ("runId", "attemptId", "leaseId")}
+        assert self.mcp_call(token,"task_heartbeat",bound,allow_error=True)[1]
+        assert self.gateway("GET", f"/admin/resource-pools/{self.pool_id}")["occupied_slots"] == 0
+        self.api("PUT",route,{"mode":"legacy"})
+        print(json.dumps({"entry":"mcp-rollback","cancelledRunId":run_id,"pending":0}),flush=True)
 
     def drain(self, route, held):
         item = self.new_test("GW3 cancellation")
@@ -537,6 +646,7 @@ def main():
     parser.add_argument("--work-root", type=Path)
     parser.add_argument("--before-author-ready-file", type=Path)
     parser.add_argument("--start-author-file", type=Path)
+    parser.add_argument("--external-only",action="store_true")
     args = parser.parse_args()
     if bool(args.gateway_origin) != bool(args.gateway_admin_token_file) or not (args.gateway_origin or args.gateway_binary):
         parser.error("supply --gateway-binary, or --gateway-origin and --gateway-admin-token-file")

@@ -63,10 +63,17 @@ func (n *Node) Heartbeat(ctx context.Context, leases []Lease, draining bool) (He
 }
 
 func (n *Node) Claim(ctx context.Context, requestID string) (*Assignment, error) {
+	return n.ClaimTask(ctx, requestID, "")
+}
+
+func (n *Node) ClaimTask(ctx context.Context, requestID, taskID string) (*Assignment, error) {
 	var out struct {
 		Assignment *Assignment `json:"assignment"`
 	}
-	_, err := n.client.request(ctx, "", http.MethodPost, n.prefix+"/claim", map[string]string{"request_id": requestID}, &out)
+	_, err := n.client.request(ctx, "", http.MethodPost, n.prefix+"/claim", struct {
+		RequestID string `json:"request_id"`
+		TaskID    string `json:"task_id,omitempty"`
+	}{requestID, taskID}, &out)
 	return out.Assignment, err
 }
 

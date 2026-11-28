@@ -14,7 +14,10 @@ import (
 	"github.com/whippet/whippet/services/server/internal/agentgateway"
 )
 
-const gatewayAuthorCapability = "whippet.author"
+const (
+	gatewayAuthorCapability   = "whippet.author"
+	gatewayExternalCapability = "whippet.author.external"
+)
 
 var (
 	errGatewayUnavailable = errors.New("agent gateway unavailable")
@@ -22,19 +25,21 @@ var (
 )
 
 type AgentGatewayConfig struct {
-	URL, ProjectID, ProjectKey   string
-	NodeID, NodeToken, ManagerID string
-	ModelIDs                     []string
+	URL, ProjectID, ProjectKey        string
+	NodeID, NodeToken, ManagerID      string
+	ExternalNodeID, ExternalNodeToken string
+	ModelIDs                          []string
 }
 
 type gatewayIntegration struct {
-	project *agentgateway.Client
-	node    *agentgateway.Node
-	config  AgentGatewayConfig
+	project  *agentgateway.Client
+	node     *agentgateway.Node
+	external *agentgateway.Node
+	config   AgentGatewayConfig
 }
 
 func (p *Postgres) ConfigureAgentGateway(c AgentGatewayConfig) error {
-	if c.URL == "" && c.ProjectID == "" && c.ProjectKey == "" && c.NodeID == "" && c.NodeToken == "" && c.ManagerID == "" && len(c.ModelIDs) == 0 {
+	if c.URL == "" && c.ProjectID == "" && c.ProjectKey == "" && c.NodeID == "" && c.NodeToken == "" && c.ManagerID == "" && c.ExternalNodeID == "" && c.ExternalNodeToken == "" && len(c.ModelIDs) == 0 {
 		return nil
 	}
 	if !agentgateway.ValidID(c.ProjectID) || c.ManagerID == "" || len(c.ManagerID) > 128 ||
@@ -54,7 +59,17 @@ func (p *Postgres) ConfigureAgentGateway(c AgentGatewayConfig) error {
 	if err != nil {
 		return err
 	}
-	p.gateway = &gatewayIntegration{project: project, node: node, config: c}
+	var external *agentgateway.Node
+	if c.ExternalNodeID != "" || c.ExternalNodeToken != "" {
+		if c.ExternalNodeID == c.NodeID || c.ExternalNodeToken == c.NodeToken || c.ExternalNodeToken == c.ProjectKey {
+			return errGatewayUnavailable
+		}
+		external, err = agentgateway.NewNode(c.URL, c.ExternalNodeID, c.ExternalNodeToken)
+		if err != nil {
+			return err
+		}
+	}
+	p.gateway = &gatewayIntegration{project: project, node: node, external: external, config: c}
 	return nil
 }
 
@@ -169,10 +184,13 @@ func (p *Postgres) changeGatewayRoute(ctx context.Context, actor platformActor, 
 }
 
 type gatewayAdmission struct {
-	model, actor string
+	model, actor, engine string
+	token                string
 }
 
-func (p *Postgres) gatewayAuthorAdmission(ctx context.Context, tx *sql.Tx, workspace, engine, actorID string) (*gatewayAdmission, error) {
+type gatewayTokenActorKey struct{}
+
+func (p *Postgres) gatewayAuthorAdmission(ctx context.Context, tx *sql.Tx, workspace, engine, actorID, skill string) (*gatewayAdmission, error) {
 	var mode, effectiveEngine string
 	var model *string
 	err := tx.QueryRowContext(ctx, `SELECT gateway_mode,gateway_model_id,author_engine FROM workspaces WHERE id=$1 FOR SHARE`, workspace).
@@ -182,11 +200,17 @@ func (p *Postgres) gatewayAuthorAdmission(ctx context.Context, tx *sql.Tx, works
 	}
 	if engine != "" {
 		effectiveEngine = engine
-	}
-	// External authoring has its own Whippet token and lease. If it opens a
-	// browser on the shared node, Whippet reserves Gateway capacity separately.
-	if effectiveEngine == "external" {
-		return nil, nil
+	} else {
+		selected, err := siteAIAgentForSkill(ctx, tx, workspace, skill)
+		if err != nil {
+			return nil, err
+		}
+		if selected != nil {
+			effectiveEngine = "builtin"
+			if selected.Mode == siteAISelfManaged {
+				effectiveEngine = "external"
+			}
+		}
 	}
 	if mode == "draining" {
 		return nil, errGatewayDraining
@@ -194,20 +218,29 @@ func (p *Postgres) gatewayAuthorAdmission(ctx context.Context, tx *sql.Tx, works
 	if p.gateway == nil || model == nil || !slices.Contains(p.gateway.config.ModelIDs, *model) {
 		return nil, errGatewayUnavailable
 	}
+	if effectiveEngine == "external" && p.gateway.external == nil {
+		return nil, errGatewayUnavailable
+	}
+	if token, _ := ctx.Value(gatewayTokenActorKey{}).(AgentToken); token.ID != "" {
+		if token.WorkspaceID != workspace || token.TeamWorkerID != "" || effectiveEngine != "external" {
+			return nil, ErrNotFound
+		}
+		return &gatewayAdmission{engine: effectiveEngine, token: token.ID}, nil
+	}
 	if id := actorFromContext(ctx).user.ID; id != "" {
 		actorID = id
 	}
 	if !agentgateway.ValidID(actorID) {
 		return nil, errForbidden
 	}
-	return &gatewayAdmission{model: *model, actor: actorID}, nil
+	return &gatewayAdmission{model: *model, actor: actorID, engine: effectiveEngine}, nil
 }
 
 func (p *Postgres) saveGatewayAuthor(ctx context.Context, tx *sql.Tx, admission *gatewayAdmission, runID, workspace string, input AuthorInput) error {
 	if admission == nil {
 		return nil
 	}
-	if input.Budget == nil || !validAuthorRuntime(input.Runtime) {
+	if input.Budget == nil || admission.engine == "builtin" && !validAuthorRuntime(input.Runtime) {
 		return ErrSkillUnavailable
 	}
 	request := agentgateway.Submission{
@@ -215,8 +248,12 @@ func (p *Postgres) saveGatewayAuthor(ctx context.Context, tx *sql.Tx, admission 
 		Input: []byte(jsonText(gatewayAuthorInput{RunID: runID})), IdempotencyKey: runID,
 		Tools: input.AllowedTools, ModelID: admission.model, ModelRequests: input.Budget.MaxModelRequests,
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO gateway_author_dispatches(run_id,workspace_id,project_id,actor_id,submission)
-		VALUES($1,$2,$3,$4,$5)`, runID, workspace, p.gateway.config.ProjectID, admission.actor, jsonText(request))
+	if admission.engine == "external" {
+		request.Capability, request.ModelID, request.ModelRequests = gatewayExternalCapability, "", 0
+		request.Tools = externalTools(input)
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO gateway_author_dispatches(run_id,workspace_id,project_id,actor_id,actor_token_id,submission)
+		VALUES($1,$2,$3,NULLIF($4,''),NULLIF($5,'')::uuid,$6)`, runID, workspace, p.gateway.config.ProjectID, admission.actor, admission.token, jsonText(request))
 	return err
 }
 
@@ -229,9 +266,16 @@ func (p *Postgres) RunAgentGateway(ctx context.Context, engine *Engine, log *slo
 		return
 	}
 	go p.runGatewayBrowsers(ctx, engine, log)
+	if p.gateway.external != nil {
+		go p.runGatewayController(ctx, engine, log, true)
+	}
+	p.runGatewayController(ctx, engine, log, false)
+}
+
+func (p *Postgres) runGatewayController(ctx context.Context, engine *Engine, log *slog.Logger, external bool) {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
-	control := gatewayController{store: p, engine: engine}
+	control := gatewayController{store: p, engine: engine, external: external}
 	for ctx.Err() == nil {
 		if err := control.step(ctx); err != nil && ctx.Err() == nil {
 			log.Warn("Agent Gateway reconciliation pending", "error", err)

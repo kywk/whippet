@@ -85,6 +85,9 @@ func (a *API) callMCPTask(ctx context.Context, p *Postgres, tool ToolDefinition,
 			// A committed identical retry must remain readable after the claim turned terminal.
 			result, e := p.SubmitExternalAuthor(ctx, token, args.RunID, args.AttemptID, args.LeaseID, args.SubmitID, args.Output)
 			if e != nil {
+				if errors.Is(e, errGatewayExternalPending) {
+					return mcpBrowserError("busy")
+				}
 				if token.TeamWorkerID != "" && (isTeamAttemptError(e) || errors.Is(e, errSiteAIIdempotency)) {
 					return mcpErrorCode(teamErrorCode(e))
 				}
@@ -110,6 +113,9 @@ func (a *API) callMCPTask(ctx context.Context, p *Postgres, tool ToolDefinition,
 		}
 		result, err := p.SubmitExternalAuthor(ctx, token, args.RunID, args.AttemptID, args.LeaseID, args.SubmitID, args.Output)
 		if err != nil {
+			if errors.Is(err, errGatewayExternalPending) {
+				return mcpBrowserError("busy")
+			}
 			if token.TeamWorkerID != "" && (isTeamAttemptError(err) || errors.Is(err, errSiteAIIdempotency)) {
 				return mcpErrorCode(teamErrorCode(err))
 			}
@@ -250,7 +256,7 @@ func (a *API) executeExternalTool(ctx context.Context, p *Postgres, token AgentT
 			if code := workspaceErrorCode(status.workError()); code != "" {
 				return externalToolReceipt{Error: code}
 			}
-			manager, epoch, ready := a.engine.workspaceBrowserEndpoint(ctx, c.WorkspaceID)
+			manager, epoch, ready := a.engine.externalBrowserEndpoint(ctx, p, c)
 			if !ready {
 				return externalToolReceipt{Error: "busy", Retryable: true}
 			}
