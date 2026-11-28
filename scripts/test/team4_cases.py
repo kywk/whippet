@@ -195,6 +195,7 @@ def wave_one(page, base, api_url, ca_file, node, directory, evidence, secrets, s
     unconfigured = a.status()["model"]
     assert unconfigured["missingFields"] == ["apiKey"] and unconfigured["key"] == {"configured": False, "version": 0}
     row_a = supervisor_row(page, a_name)
+    page.get_by_role("button", name="重新載入", exact=True).click()
     expect(row_a.get_by_text("已連線", exact=True)).to_be_visible()
     expect(row_a.get_by_text("尚缺 模型金鑰。", exact=True)).to_be_visible()
     a.call("team_probe_start", {"registrationId": a.registration, "configVersion": unconfigured["configVersion"],

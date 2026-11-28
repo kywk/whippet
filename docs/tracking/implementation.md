@@ -9,10 +9,12 @@
 | 任務 | 狀態 | 依賴 | 交付與完成條件 |
 | --- | --- | --- | --- |
 | TEAM-0 固定契約 | 完成（Herdr t11b、整合） | v14、v15 與現行工具 registry | `3f4b597` 合併於 `cbfa515`。[v16 契約](../../contracts/mvp-v16.md) 的 77 筆 HTTP、WSS、MCP 正反例、14 個團隊工具、既有作者 registry 雜湊及 Server／Manager 定向相容測試通過。 |
-| TEAM-1 主管上線 | 進行中（Server t11c、Runtime t11d、Web t11f） | TEAM-0 | 後台並列兩位主管，各自配置與探測；以新主管 Skill 從 Codex MCP 報到，走完 A1。 |
-| TEAM-2 團隊派工 | 待辦 | TEAM-1 | 建立與分配 Worker，共用容量原子保留，主管 MCP 可派工；驗 A2 及單主管資料升級 A6。 |
+| TEAM-1 主管上線 | 完成（Server t11c、Runtime t11d、Web t11f、整合） | TEAM-0 | `e16d7fc` 的正式 Web、隔離 PostgreSQL、TLS/WSS、Docker Worker 與 Codex MCP 通過 A1 報到和模型驗證。A 缺 Key 回 `model_not_ready`，補 Key 與輪替後探測成功。B 的 Codex 就緒證據維持有效。 |
+| TEAM-2 團隊派工 | 進行中（Server t11c、Runtime t11d、Web t11f、整合） | TEAM-1 | 建立與分配 Worker，共用容量原子保留，主管 MCP 可派工。實測 A1 的缺 Key 派工拒絕、A2 及單主管資料升級 A6。 |
 | TEAM-3 交接與復原 | 待辦 | TEAM-2 | 從後台改派、從主管入口停用與恢復、指定取消。以延遲命令、離線與重送驗 A3、A4。 |
 | TEAM-4 整合驗收 | 進行中（整合、Herdr t11b，準備驗收） | TEAM-3 | 正式 Web、Server、隔離 PostgreSQL、WSS／Docker、Codex MCP 跑 A1–A6。逐入口記錄放行與拒絕、模型來源、稽核及未驗範圍。 |
+
+2026-11-28 TEAM-1 整合。A 採合成供應商，B 以安裝後的主管 Skill 和實際 GPT-6.2-Sol 完成挑戰（probe `f50e970d-6721-4c5d-8325-0b4fea21a439`）。同一建置通過既有 WLA 完整回歸，涵蓋內建、Vercel、Pi、MCP 互動及接單。兩次流程合計掃描 120 項，合成機密命中 0。[團隊驗收入口](../../scripts/test/team4_cases.py)
 
 ## 整合驗收與部署證據
 
