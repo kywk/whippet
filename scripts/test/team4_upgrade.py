@@ -154,22 +154,31 @@ def run(args, evidence):
         after_schema = sql("SELECT count(*) FROM schema_migrations")
         assert int(after_schema) > int(before_schema)
         assert sql(f"SELECT count(*) FROM managers WHERE id='{node}'") == "1"
-        wait_run(inflight, "succeeded")
+        assert "team" not in wait_run(inflight, "succeeded")
         assert sql(attempt_sql) == f"{attempt} {node}" and manager.poll() is None
         assert report(first) == original_report
         report(inflight)
         current_mcp = web.MCP(page.request, base, agent["token"])
+        tools = {tool["name"] for tool in current_mcp.rpc("tools/list", {})["result"]["tools"]}
+        assert "task_claim" in tools and not any(name.startswith("team_") for name in tools)
         current_mcp.call("browser_session_close", ids)
         web.wait_for(lambda: current_mcp.call("browser_session_status", ids), lambda item: item["reclaimed"], "old lease reclaim")
         current_mcp.call("team_status", {}, "tool_unavailable")
         new_run = enqueue(1)
         wait_run(new_run, "succeeded")
         assert "team" not in api("GET", f"/api/runs/{new_run}", 200)
+        extra_node = f"whippet-team4-new-{suffix}"
+        nodes_path = "/api/admin/ai/team/nodes"
+        added = api("POST", nodes_path, 201, {"requestId": str(uuid4()), "nodeId": extra_node,
+                                             "workspaceIds": [adm.WORKSPACE]})
+        sentinels.append(added["access"]["token"].encode())
+        assert added["node"]["id"] == extra_node
+        assert {item["id"] for item in api("GET", nodes_path, 200)["items"]} == {node, extra_node}
         evidence.update(legacyCommit=baseline["source"]["baseCommit"], upgradeCommit=upgraded["source"]["baseCommit"],
                         beforeMigrations=int(before_schema), afterMigrations=int(after_schema), managerId=node,
                         workerImage=worker, inFlightRun=inflight, sameAttempt=attempt, historicalRun=first,
                         historicalReportSHA256=original_report, legacyLease=ids, newLegacyRun=new_run,
-                        legacyTokenSupervisorTool="tool_unavailable")
+                        legacyTokenSupervisorTool="tool_unavailable", additionalNode=extra_node)
 
 
 def main():
