@@ -58,6 +58,18 @@ func (p *Postgres) ReserveExternalToolCall(ctx context.Context, token AgentToken
 	if _, err = validateToolArguments(tool, args); err != nil {
 		return c, empty, false, err
 	}
+	var rawInput []byte
+	if err = tx.QueryRowContext(ctx, `SELECT author_payload FROM runs WHERE id=$1`, runID).Scan(&rawInput); err != nil {
+		return c, empty, false, err
+	}
+	var input AuthorInput
+	if json.Unmarshal(rawInput, &input) != nil || input.Budget == nil {
+		return c, empty, false, ErrInvalid
+	}
+	dispatch, err := p.externalGatewayAuthority(ctx, tx, c, input.Budget)
+	if err != nil {
+		return c, empty, false, err
+	}
 	if name == browserLoginAccountTool {
 		account, target, err := decodeAccountToolArguments(args)
 		if err != nil || !p.readyForWorkspaceLogin() {
@@ -99,6 +111,9 @@ func (p *Postgres) ReserveExternalToolCall(ctx context.Context, token AgentToken
 		if !equalBytes(priorHash, digest[:]) {
 			return c, empty, false, ErrConflict
 		}
+		if err = p.authorizeGatewayTool(ctx, tx, dispatch, callID, name, scriptHash(string(args)), true); err != nil {
+			return c, empty, false, err
+		}
 		if state == "sent" {
 			return c, externalToolReceipt{Error: "busy"}, true, tx.Commit()
 		}
@@ -119,20 +134,15 @@ func (p *Postgres) ReserveExternalToolCall(ctx context.Context, token AgentToken
 	if !errors.Is(err, sql.ErrNoRows) {
 		return c, empty, false, err
 	}
-	var rawInput []byte
-	if err = tx.QueryRowContext(ctx, `SELECT author_payload FROM runs WHERE id=$1`, runID).Scan(&rawInput); err != nil {
-		return c, empty, false, err
-	}
-	var input AuthorInput
-	if json.Unmarshal(rawInput, &input) != nil || input.Budget == nil {
-		return c, empty, false, ErrInvalid
-	}
 	var used int
 	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM external_author_tool_calls WHERE run_id=$1`, runID).Scan(&used); err != nil {
 		return c, empty, false, err
 	}
 	if used >= input.Budget.MaxToolCalls {
 		return c, empty, false, ErrConflict
+	}
+	if err = p.authorizeGatewayTool(ctx, tx, dispatch, callID, name, scriptHash(string(args)), false); err != nil {
+		return c, empty, false, err
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO external_author_tool_calls(run_id,call_id,request_hash,state) VALUES($1,$2,$3,'sent')`, runID, callID, digest[:]); err != nil {
 		return c, empty, false, err
@@ -215,7 +225,9 @@ func (p *Postgres) ExpireExternalClaims(ctx context.Context) error {
 	}
 	defer tx.Rollback()
 	rows, err := tx.QueryContext(ctx, `SELECT `+externalClaimColumns+` FROM external_author_claims
- WHERE state='active' AND (expires_at<=now() OR deadline_at<=now()) ORDER BY workspace_id,run_id FOR UPDATE SKIP LOCKED`)
+ WHERE state='active' AND (expires_at<=now() OR deadline_at<=now())
+ AND NOT EXISTS(SELECT FROM gateway_external_candidates g WHERE g.run_id=external_author_claims.run_id)
+ ORDER BY workspace_id,run_id FOR UPDATE SKIP LOCKED`)
 	if err != nil {
 		return err
 	}
@@ -243,8 +255,9 @@ func (p *Postgres) ExpireExternalClaims(ctx context.Context) error {
 		if _, err = tx.ExecContext(ctx, `UPDATE external_author_claims SET state='timed_out' WHERE run_id=$1 AND state='active'`, v.RunID); err != nil {
 			return err
 		}
-		if _, err = tx.ExecContext(ctx, `UPDATE runs SET status=CASE WHEN status='cancelling' THEN 'cancelled' ELSE 'timed_out' END,
- error=CASE WHEN status='cancelling' THEN error ELSE $2 END,finished_at=now()
+		if _, err = tx.ExecContext(ctx, `UPDATE runs SET status=CASE WHEN EXISTS(SELECT FROM gateway_author_dispatches g WHERE g.run_id=runs.id) THEN 'cancelling'
+ WHEN status='cancelling' THEN 'cancelled' ELSE 'timed_out' END,
+ error=CASE WHEN status='cancelling' THEN error ELSE $2 END,finished_at=CASE WHEN slot_released THEN now() ELSE finished_at END
  WHERE id=$1 AND status IN ('running','cancelling')`, v.RunID, "AI authoring timed out. The saved draft is unchanged; you can retry."); err != nil {
 			return err
 		}
@@ -265,7 +278,12 @@ func (p *Postgres) RecoverExternalClaims(ctx context.Context) error {
 	defer tx.Rollback()
 	// A team lease survives Server restart and is reconciled by its original
 	// Worker or the regular lease expiry transaction.
-	const legacyClaims = ` FROM external_author_claims c JOIN runs r ON r.id=c.run_id WHERE c.state='active' AND r.team_mode IS NULL`
+	const legacyClaims = ` FROM external_author_claims c JOIN runs r ON r.id=c.run_id WHERE c.state='active' AND r.team_mode IS NULL
+	AND NOT EXISTS(SELECT FROM gateway_author_dispatches g WHERE g.run_id=r.id)`
+	if _, err = tx.ExecContext(ctx, `UPDATE external_author_tool_calls t SET state='unknown' WHERE t.state='sent'
+		AND EXISTS (SELECT FROM gateway_author_dispatches g WHERE g.run_id=t.run_id AND g.settled_at IS NULL)`); err != nil {
+		return err
+	}
 	if _, err = tx.ExecContext(ctx, `UPDATE runs SET status='interrupted',error='external author lease interrupted',finished_at=now()
  WHERE id IN (SELECT c.run_id`+legacyClaims+`) AND status='running'`); err != nil {
 		return err
@@ -298,7 +316,8 @@ func (p *Postgres) RevokeExternalClaims(ctx context.Context, tx *sql.Tx, tokenID
 	}
 	_, err := tx.ExecContext(ctx, `WITH revoked AS (
  UPDATE external_author_claims SET state='revoked' WHERE token_id=$1 AND state='active' RETURNING run_id
- ) UPDATE runs SET status='cancelled',error='external author token revoked',finished_at=now()
+) UPDATE runs SET status=CASE WHEN EXISTS(SELECT FROM gateway_author_dispatches g WHERE g.run_id=runs.id) THEN 'cancelling' ELSE 'cancelled' END,
+ error='external author token revoked',finished_at=CASE WHEN slot_released THEN now() ELSE finished_at END
  WHERE id IN (SELECT run_id FROM revoked) AND status IN ('running','cancelling')`, tokenID)
 	return err
 }

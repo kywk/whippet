@@ -308,7 +308,8 @@ func (p *Postgres) claimTeamExternalAuthor(ctx context.Context, token AgentToken
 	err = tx.QueryRowContext(ctx, `SELECT d.id,d.run_id,d.assignment_version,d.registration_id,d.supervisor_config_version,
  r.author_payload,r.author_payload->>'skillId' FROM team_dispatches d JOIN runs r ON r.id=d.run_id
  WHERE d.worker_id=$1 AND d.workspace_id=$2 AND d.supervisor_id=$3 AND d.state='offered'
- AND d.offer_expires_at>clock_timestamp() AND r.status='queued' AND r.team_mode='external' FOR UPDATE OF r`,
+ AND d.offer_expires_at>clock_timestamp() AND r.status='queued' AND r.team_mode='external'
+ AND NOT EXISTS(SELECT FROM gateway_author_dispatches g WHERE g.run_id=r.id) FOR UPDATE OF r`,
 		w.ID, w.WorkspaceID, *w.SupervisorID).Scan(&dispatch, &run, &version, &supervisorRegistration, &configVersion, &raw, &skill)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, tx.Commit()

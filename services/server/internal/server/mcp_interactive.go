@@ -157,7 +157,7 @@ func (p *Postgres) InteractiveAuthorStart(ctx context.Context, token AgentToken,
 		if e != nil {
 			return nil, e
 		}
-		return result, tx.Commit()
+		return p.finishInteractiveAuthorStart(ctx, tx, token, args.RequestID, result)
 	}
 	if err := requireInteractiveTestOwner(ctx, tx, token.WorkspaceID, args.TestID); err != nil {
 		return nil, err
@@ -176,7 +176,7 @@ func (p *Postgres) InteractiveAuthorStart(ctx context.Context, token AgentToken,
 		if e != nil {
 			return nil, e
 		}
-		return result, tx.Commit()
+		return p.finishInteractiveAuthorStart(ctx, tx, token, args.RequestID, result)
 	}
 	if err = requireInteractiveWorkspace(ctx, tx, token.WorkspaceID); err != nil {
 		return nil, err
@@ -186,6 +186,12 @@ func (p *Postgres) InteractiveAuthorStart(ctx context.Context, token AgentToken,
 		return nil, err
 	}
 	if active {
+		return nil, ErrConflict
+	}
+	if pending, err := externalGatewayClaimPending(ctx, tx, token.ID); err != nil || pending {
+		if err != nil {
+			return nil, err
+		}
 		return nil, ErrConflict
 	}
 	if session.WorkspaceID != token.WorkspaceID || d.ScriptOrigin != "ai" || args.Revision != d.Revision || args.ContextRevision != session.ContextRevision {
@@ -198,19 +204,30 @@ func (p *Postgres) InteractiveAuthorStart(ctx context.Context, token AgentToken,
 	if kind != "module" && kind != "usecase" {
 		return nil, ErrConflict
 	}
-	submission, err := p.createAuthorInTxForEngine(ctx, tx, d, session, args.Instruction, "external")
+	authorCtx := context.WithValue(ctx, gatewayTokenActorKey{}, token)
+	submission, err := p.createAuthorInTxForEngine(authorCtx, tx, d, session, args.Instruction, "external")
 	if err != nil {
 		return nil, err
 	}
 	var raw []byte
-	if err = tx.QueryRowContext(ctx, `SELECT author_payload FROM runs WHERE id=$1 AND workspace_id=$2 AND author_engine='external'`, submission.Run.ID, token.WorkspaceID).Scan(&raw); err != nil {
+	var gateway bool
+	if err = tx.QueryRowContext(ctx, `SELECT author_payload,EXISTS(SELECT FROM gateway_author_dispatches WHERE run_id=runs.id)
+	FROM runs WHERE id=$1 AND workspace_id=$2 AND author_engine='external'`, submission.Run.ID, token.WorkspaceID).Scan(&raw, &gateway); err != nil {
 		return nil, err
 	}
-	task, err := p.claimExternalRunInTx(ctx, tx, token, args.RequestID, submission.Run.ID, raw)
-	if err != nil {
-		return nil, err
+	var result any
+	if gateway {
+		if err = p.reserveExternalGateway(ctx, tx, submission.Run.ID, token.ID, args.RequestID); err != nil {
+			return nil, err
+		}
+		result = pendingInteractiveAuthor{submission.Run.ID}
+	} else {
+		task, err := p.claimExternalRunInTx(ctx, tx, token, args.RequestID, submission.Run.ID, raw)
+		if err != nil {
+			return nil, err
+		}
+		result = map[string]any{"task": task}
 	}
-	result := map[string]any{"task": task}
 	var authorizationRevision int64
 	if err = tx.QueryRowContext(ctx, `SELECT authorization_revision FROM workspaces WHERE id=$1`, token.WorkspaceID).Scan(&authorizationRevision); err != nil {
 		return nil, err
@@ -218,7 +235,23 @@ func (p *Postgres) InteractiveAuthorStart(ctx context.Context, token AgentToken,
 	if err = saveInteractiveOperation(ctx, tx, token, op, map[string]any{"runId": submission.Run.ID, "authorizationRevision": authorizationRevision}); err != nil {
 		return nil, err
 	}
-	return result, tx.Commit()
+	return p.finishInteractiveAuthorStart(ctx, tx, token, args.RequestID, result)
+}
+
+type pendingInteractiveAuthor struct{ run string }
+
+func (p *Postgres) finishInteractiveAuthorStart(ctx context.Context, tx *sql.Tx, token AgentToken, request string, result any) (any, error) {
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	if pending, ok := result.(pendingInteractiveAuthor); ok {
+		task, err := p.claimExternalGateway(ctx, token, request, pending.run)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"task": task}, nil
+	}
+	return result, nil
 }
 
 func (p *Postgres) replayInteractiveAuthorStart(ctx context.Context, tx *sql.Tx, token AgentToken, prior json.RawMessage) (any, error) {
@@ -240,8 +273,27 @@ func (p *Postgres) replayInteractiveAuthorStart(ctx context.Context, tx *sql.Tx,
 		return nil, ErrConflict
 	}
 	c, err := scanExternalClaim(tx.QueryRowContext(ctx, `SELECT `+externalClaimColumns+` FROM external_author_claims WHERE run_id=$1 AND token_id=$2 AND workspace_id=$3`, saved.RunID, token.ID, token.WorkspaceID))
+	if errors.Is(err, ErrNotFound) {
+		var exists bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM gateway_external_requests x JOIN gateway_author_dispatches g ON g.run_id=x.run_id
+		 WHERE x.run_id=$1 AND x.token_id=$2 AND g.settled_at IS NULL)`, saved.RunID, token.ID).Scan(&exists); err != nil {
+			return nil, err
+		}
+		if exists {
+			return pendingInteractiveAuthor{saved.RunID}, nil
+		}
+	}
 	if err != nil {
 		return nil, err
+	}
+	if c.State == "active" {
+		d, err := p.externalGatewayAuthority(ctx, tx, c, nil)
+		if err != nil {
+			return nil, err
+		}
+		if err = p.renewExternalGateway(ctx, d); err != nil {
+			return nil, err
+		}
 	}
 	task, err := p.externalTask(ctx, tx, c)
 	if err != nil {

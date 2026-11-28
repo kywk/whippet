@@ -89,12 +89,16 @@ func (p *Postgres) authorizeGatewayTool(ctx context.Context, tx *sql.Tx, d *gate
 	defer cancel()
 	args := json.RawMessage(jsonText(map[string]string{"whippet_arguments_sha256": digest}))
 	g := p.gateway
+	node := g.node
+	if d.engine == "external" {
+		node = g.external
+	}
 	owns := func(grant agentgateway.ToolGrant) bool {
 		return agentgateway.ValidID(grant.ID) && grant.ProjectID == d.project && grant.WorkspaceID == d.workspace &&
 			grant.UserID == d.actor && grant.TaskID == *d.task && grant.AttemptID == *d.attempt &&
 			grant.ToolID == name && grant.ExpiresAt.After(time.Now())
 	}
-	grant, err := g.node.Grant(ctx, d.lease(), id, name, args)
+	grant, err := node.Grant(ctx, d.lease(), id, name, args)
 	if err != nil || !owns(grant) {
 		return ErrHistoryUnavailable
 	}

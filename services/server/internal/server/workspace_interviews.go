@@ -151,12 +151,12 @@ func (p *Postgres) CreateWorkspaceAuthor(ctx context.Context, id, content string
 	if err = snapshotAuthor(&input); err != nil {
 		return AuthorSubmission{}, err
 	}
-	admission, err := p.gatewayAuthorAdmission(ctx, tx, id, w.AuthorEngine, "")
+	admission, err := p.gatewayAuthorAdmission(ctx, tx, id, "", "", input.SkillID)
 	if err != nil {
 		return AuthorSubmission{}, err
 	}
 	var selected *siteAIRunBinding
-	if admission == nil {
+	if admission == nil || admission.engine == "external" {
 		selected, err = p.bindSiteAIAuthor(ctx, tx, id, &input, Run{})
 		if err != nil {
 			return AuthorSubmission{}, err
@@ -167,6 +167,9 @@ func (p *Postgres) CreateWorkspaceAuthor(ctx context.Context, id, content string
 		engine = selected.engine()
 	} else if err = snapshotRuntime(ctx, tx, id, &input); err != nil {
 		return AuthorSubmission{}, err
+	}
+	if admission != nil {
+		engine = admission.engine
 	}
 	runID := NewID()
 	if _, err = tx.ExecContext(ctx, `INSERT INTO runs(id,workspace_id,test_id,kind,script_snapshot,script_hash,timeout_ms,author_payload,workspace_settings,workspace_context,script_origin,authorization_revision,scope_proposal_id,author_engine,author_intent_checked)

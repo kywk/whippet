@@ -135,6 +135,7 @@ func run(log *slog.Logger) error {
 		URL: os.Getenv("WHIPPET_AGENT_GATEWAY_URL"), ProjectID: os.Getenv("WHIPPET_AGENT_GATEWAY_PROJECT_ID"),
 		ProjectKey: os.Getenv("WHIPPET_AGENT_GATEWAY_PROJECT_KEY"), NodeID: os.Getenv("WHIPPET_AGENT_GATEWAY_NODE_ID"),
 		NodeToken: os.Getenv("WHIPPET_AGENT_GATEWAY_NODE_TOKEN"), ManagerID: os.Getenv("WHIPPET_AGENT_GATEWAY_MANAGER_ID"), ModelIDs: gatewayModels,
+		ExternalNodeID: os.Getenv("WHIPPET_AGENT_GATEWAY_EXTERNAL_NODE_ID"), ExternalNodeToken: os.Getenv("WHIPPET_AGENT_GATEWAY_EXTERNAL_NODE_TOKEN"),
 	}); err != nil {
 		return err
 	}

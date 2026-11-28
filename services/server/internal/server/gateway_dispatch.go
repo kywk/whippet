@@ -12,6 +12,8 @@ import (
 
 type gatewayDispatch struct {
 	run, workspace, project, actor string
+	engine                         string
+	actorToken                     *string
 	test, manager, hostAttempt     *string
 	task, attempt, node            *string
 	version                        *int64
@@ -23,20 +25,27 @@ type gatewayDispatch struct {
 	budget                         *AuthorBudget
 }
 
-const gatewayDispatchSelect = `SELECT g.run_id,g.workspace_id,g.project_id,g.actor_id,r.test_id,r.manager_id,r.attempt_id,
+const gatewayDispatchSelect = `SELECT g.run_id,g.workspace_id,g.project_id,COALESCE(g.actor_id,'whippet-mcp:'||g.actor_token_id::text),r.author_engine,g.actor_token_id,r.test_id,r.manager_id,r.attempt_id,
 	g.task_id,g.gateway_attempt_id,g.node_id,g.lease_version,r.status,g.submit_started,g.remote_cancelling,g.worker_result,g.submission
 	FROM gateway_author_dispatches g JOIN runs r ON r.id=g.run_id AND r.workspace_id=g.workspace_id`
 
 func scanGatewayDispatch(row scanner) (gatewayDispatch, error) {
 	var d gatewayDispatch
-	err := row.Scan(&d.run, &d.workspace, &d.project, &d.actor, &d.test, &d.manager, &d.hostAttempt,
+	err := row.Scan(&d.run, &d.workspace, &d.project, &d.actor, &d.engine, &d.actorToken, &d.test, &d.manager, &d.hostAttempt,
 		&d.task, &d.attempt, &d.node, &d.version, &d.status, &d.started, &d.remoteCancelling, &d.result, &d.submission)
 	return d, dbError(err)
 }
 
 func (d gatewayDispatch) owns(task agentgateway.Task) bool {
 	return task.ID == stringValue(d.task) && task.ProjectID == d.project && task.WorkspaceID == d.workspace &&
-		task.UserID == d.actor && task.Capability == gatewayAuthorCapability
+		task.UserID == d.actor && task.Capability == d.capability()
+}
+
+func (d gatewayDispatch) capability() string {
+	if d.engine == "external" {
+		return gatewayExternalCapability
+	}
+	return gatewayAuthorCapability
 }
 
 func (d gatewayDispatch) lease() agentgateway.Lease {
@@ -48,6 +57,12 @@ func (d gatewayDispatch) resultRef() string {
 }
 
 func gatewayActorAllowed(ctx context.Context, q queryDB, d gatewayDispatch) (bool, error) {
+	if d.actorToken != nil {
+		var allowed bool
+		err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM agent_tokens t JOIN workspaces w ON w.id=t.workspace_id
+			WHERE t.id=$1 AND w.id=$2 AND t.revoked_at IS NULL AND t.team_worker_id IS NULL AND w.archive_status='active')`, *d.actorToken, d.workspace).Scan(&allowed)
+		return allowed, err
+	}
 	var site siteRole
 	var member memberRole
 	var workspace workspaceArchiveStatus
@@ -68,6 +83,15 @@ type gatewayController struct {
 	heartbeatDue time.Time
 	draining     bool
 	claimID      string
+	external     bool
+}
+
+func (c *gatewayController) node() (*agentgateway.Node, string) {
+	g := c.store.gateway
+	if c.external {
+		return g.external, g.config.ExternalNodeID
+	}
+	return g.node, g.config.NodeID
 }
 
 func gatewayAPICode(err error, code string) bool {
@@ -84,6 +108,10 @@ func (c *gatewayController) step(ctx context.Context) error {
 	integration := p.gateway
 	conn := p.nodeConnection(integration.config.ManagerID)
 	draining := !conn.GatewayAuthor || !conn.online(time.Now())
+	engine := "builtin"
+	if c.external {
+		draining, engine = false, "external"
+	}
 	var controlErr error
 	if c.heartbeatDue.IsZero() || time.Now().After(c.heartbeatDue) || c.draining != draining || c.claimID != "" {
 		controlErr = c.heartbeat(ctx, draining)
@@ -91,13 +119,14 @@ func (c *gatewayController) step(ctx context.Context) error {
 	// Process different runs independently. One invalid or unavailable task
 	// must not prevent cleanup of unrelated work or renewal of active leases.
 	rows, err := p.DB.QueryContext(ctx, `SELECT g.run_id FROM gateway_author_dispatches g JOIN runs r ON r.id=g.run_id
-		WHERE g.settled_at IS NULL AND (g.task_id IS NULL OR g.worker_result IS NOT NULL
+		WHERE g.settled_at IS NULL AND r.author_engine=$1 AND (g.task_id IS NULL OR g.worker_result IS NOT NULL
 		  OR r.status IN ('cancelling','cancelled','failed','timed_out','interrupted')
-		  OR NOT EXISTS(SELECT FROM workspaces w JOIN platform_users u ON u.id=g.actor_id
+		  OR NOT EXISTS(SELECT FROM workspaces w LEFT JOIN platform_users u ON u.id=g.actor_id
 		    LEFT JOIN workspace_memberships m ON m.workspace_id=w.id AND m.user_id=u.id
+		    LEFT JOIN agent_tokens t ON t.id=g.actor_token_id AND t.workspace_id=w.id AND t.revoked_at IS NULL
 		    WHERE w.id=g.workspace_id AND w.archive_status='active'
-		    AND (u.site_role IN ('superadmin','site_admin') OR m.role='workspace_admin' OR (r.test_id IS NOT NULL AND m.role='qa'))))
-		ORDER BY g.checked_at,g.run_id LIMIT 8`)
+		    AND (t.id IS NOT NULL OR u.site_role IN ('superadmin','site_admin') OR m.role='workspace_admin' OR (r.test_id IS NOT NULL AND m.role='qa'))))
+		ORDER BY g.checked_at,g.run_id LIMIT 8`, engine)
 	if err != nil {
 		return errors.Join(controlErr, err)
 	}
@@ -123,7 +152,7 @@ func (c *gatewayController) step(ctx context.Context) error {
 			break
 		}
 	}
-	if draining || c.heartbeatDue.IsZero() || time.Now().After(c.heartbeatDue) || c.claimID != "" {
+	if c.external || draining || c.heartbeatDue.IsZero() || time.Now().After(c.heartbeatDue) || c.claimID != "" {
 		return controlErr
 	}
 	manager, err := readSiteAIManager(ctx, p.DB, integration.config.ManagerID, false)
@@ -151,17 +180,25 @@ func (c *gatewayController) step(ctx context.Context) error {
 func (c *gatewayController) heartbeat(ctx context.Context, draining bool) error {
 	p := c.store
 	g := p.gateway
+	node, nodeID := c.node()
 	callCtx, cancel := gatewayCallContext(ctx)
 	defer cancel()
 	var heartbeat agentgateway.Heartbeat
 	var err error
 	if c.heartbeatDue.IsZero() {
-		heartbeat, err = g.node.Register(callCtx, []string{gatewayAuthorCapability}, g.config.ModelIDs, draining)
+		capability, models := gatewayAuthorCapability, g.config.ModelIDs
+		if c.external {
+			capability, models = gatewayExternalCapability, []string{}
+		}
+		heartbeat, err = node.Register(callCtx, []string{capability}, models, draining)
 	} else {
 		leases := []agentgateway.Lease{}
 		if !draining {
-			rows, err := p.DB.QueryContext(callCtx, `SELECT gateway_attempt_id,lease_version FROM gateway_author_dispatches
-				WHERE settled_at IS NULL AND node_id=$1`, g.config.NodeID)
+			rows, err := p.DB.QueryContext(callCtx, `SELECT g.gateway_attempt_id,g.lease_version FROM gateway_author_dispatches g
+				WHERE g.settled_at IS NULL AND g.node_id=$1 AND (NOT $2 OR EXISTS(
+				 SELECT FROM external_author_claims a JOIN agent_tokens t ON t.id=a.token_id
+				 WHERE a.run_id=g.run_id AND a.state='active' AND t.revoked_at IS NULL
+				 AND (a.expires_at>now() OR g.worker_result IS NOT NULL)))`, nodeID, c.external)
 			if err != nil {
 				return err
 			}
@@ -179,7 +216,7 @@ func (c *gatewayController) heartbeat(ctx context.Context, draining bool) error 
 				return err
 			}
 		}
-		heartbeat, err = g.node.Heartbeat(callCtx, leases, draining)
+		heartbeat, err = node.Heartbeat(callCtx, leases, draining)
 	}
 	if err != nil {
 		// Re-register if the service lost its node session. Retry an uncertain
@@ -200,6 +237,7 @@ func (c *gatewayController) heartbeat(ctx context.Context, draining bool) error 
 func (c *gatewayController) bind(ctx context.Context, assignment agentgateway.Assignment) error {
 	p := c.store
 	g := p.gateway
+	node, nodeID := c.node()
 	if !agentgateway.ValidID(assignment.AttemptID) || assignment.Version <= 0 || !agentgateway.ValidID(assignment.TaskID) {
 		return ErrInvalid
 	}
@@ -213,22 +251,25 @@ func (c *gatewayController) bind(ctx context.Context, assignment agentgateway.As
 		if assignment.CancelRequested {
 			status = "cancelled"
 		}
-		_, err := g.node.Finish(callCtx, assignment.Lease, status, "")
+		_, err := node.Finish(callCtx, assignment.Lease, status, "")
 		return err
 	}
 	if err != nil {
 		return err
 	}
-	if d.project != g.config.ProjectID || d.attempt != nil &&
-		(*d.attempt != assignment.AttemptID || *d.version != assignment.Version || stringValue(d.node) != g.config.NodeID) {
+	if d.project != g.config.ProjectID || (d.engine == "external") != c.external || d.attempt != nil &&
+		(*d.attempt != assignment.AttemptID || *d.version != assignment.Version || stringValue(d.node) != nodeID) {
 		return ErrNotFound
 	}
 	if !assignment.CancelRequested {
 		var input gatewayAuthorInput
 		if assignment.ProjectID != d.project || assignment.WorkspaceID != d.workspace || assignment.UserID != d.actor ||
-			assignment.Capability != gatewayAuthorCapability || json.Unmarshal(assignment.Input, &input) != nil || input.RunID != d.run {
+			assignment.Capability != d.capability() || json.Unmarshal(assignment.Input, &input) != nil || input.RunID != d.run {
 			return ErrNotFound
 		}
+	}
+	if c.external {
+		return p.bindExternalGatewayAssignment(ctx, d, assignment)
 	}
 	tx, err := p.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -352,6 +393,9 @@ func (c *gatewayController) reconcile(ctx context.Context, runID string) error {
 		}
 		_, err = p.DB.ExecContext(ctx, `UPDATE gateway_author_dispatches SET task_id=$2 WHERE run_id=$1 AND task_id IS NULL`, d.run, taskID)
 		return err
+	}
+	if d.engine == "external" {
+		return p.reconcileExternalGateway(ctx, d, stopping)
 	}
 	if stopping {
 		if err = cancelGatewayRun(ctx, p.DB, d.run); err != nil {

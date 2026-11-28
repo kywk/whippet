@@ -77,7 +77,8 @@ func (p *Postgres) dispatchTeamRun(ctx context.Context, principal teamSupervisor
 	var runKind, status string
 	var teamMode, skill, engine *string
 	err = tx.QueryRowContext(ctx, `SELECT kind,status,team_mode,author_payload->>'skillId',author_payload->'runtime'->>'engine'
- FROM runs WHERE id=$1 AND workspace_id=$2 FOR UPDATE`, request.RunID, w.WorkspaceID).Scan(&runKind, &status, &teamMode, &skill, &engine)
+	 FROM runs WHERE id=$1 AND workspace_id=$2 AND NOT EXISTS(SELECT FROM gateway_author_dispatches g WHERE g.run_id=runs.id)
+	 FOR UPDATE`, request.RunID, w.WorkspaceID).Scan(&runKind, &status, &teamMode, &skill, &engine)
 	if err != nil {
 		return teamRunReply{}, dbError(err)
 	}
@@ -245,6 +246,7 @@ func (p *Postgres) listTeamForSupervisor(ctx context.Context, principal teamSupe
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT r.id,r.kind,r.author_payload->>'skillId',r.team_mode,r.created_at
  FROM runs r WHERE r.workspace_id=$1 AND r.team_mode IS NOT NULL AND r.status='queued'
+ AND NOT EXISTS(SELECT FROM gateway_author_dispatches g WHERE g.run_id=r.id)
  AND ($2='' OR r.id>NULLIF($2,'')::uuid)
  AND NOT EXISTS(SELECT FROM team_dispatches d WHERE d.run_id=r.id AND d.state='offered' AND d.offer_expires_at>clock_timestamp())
  ORDER BY r.id LIMIT $3`, principal.WorkspaceID, after, limit+1)

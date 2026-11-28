@@ -38,6 +38,11 @@ func (b gatewayBrowser) owns(l agentgateway.ResourceLease) bool {
 }
 
 func (p *Postgres) saveGatewayBrowser(ctx context.Context, tx *sql.Tx, lease BrowserLease) error {
+	// A task-bound external browser uses the seat of its author attempt.
+	// Pre-cutover external attempts retain their original local reservation.
+	if lease.AuthorRunID != nil {
+		return nil
+	}
 	var mode string
 	if err := tx.QueryRowContext(ctx, `SELECT gateway_mode FROM workspaces WHERE id=$1`, lease.WorkspaceID).Scan(&mode); err != nil {
 		return err
