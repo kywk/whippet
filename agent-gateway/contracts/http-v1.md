@@ -54,14 +54,24 @@ Content-Type: application/json
 | --- | --- | --- |
 | `/register` | `capabilities` (string[]), `ready_model_ids` (string[]), optional `draining` (bool) | 200 NodeHeartbeat |
 | `/heartbeat` | optional `draining`, `ready_model_ids`, `leases` (array of `{attempt_id,lease_version}`) | 200 NodeHeartbeat |
-| `/claim` | `request_id` (穩定的冪等識別碼) | 200 `{"assignment":Assignment}` 或 204 |
+| `/claim` | `request_id` (穩定的冪等識別碼), optional `task_id` | 200 `{"assignment":Assignment}` 或 204 |
 | `/attempts/{attempt_id}/tool-grants` | `lease_version`, `call_id`, `tool_id`, `arguments` (JSON) | 200 ToolGrant |
 | `/attempts/{attempt_id}/model` | `lease_version`, `request_id`, `request` (OpenAI-compatible Chat Completions JSON；Gateway 決定 model 且只支援非串流) | 200 供應商的 JSON 回應 |
 | `/attempts/{attempt_id}/finish` | `lease_version`, `status` (`succeeded`, `failed`, `waiting_input`, `cancelled`), `reclaimed` (須為 true), optional `result_ref` | 200 Task |
 
 NodeHeartbeat 為 `{"agent":Agent,"assignments":[Assignment],"heartbeat_interval_seconds":10,"lease_ttl_seconds":30}`，間隔以伺服器實際回傳為準。Assignment 包含 `task_id`, `attempt_id`, `lease_version`, `expires_at`, `project_id`, `workspace_id`, `user_id`, `capability`, `input`, `background`, `tools`, `policy_version`, `cancel_requested`，及適用時的 `reason_code`, `resume_input`, `prior_result_ref`, `model_id`, `model_requests`。節點以 attempt ID 保存本地執行／回收狀態並對帳。`register` 與 `heartbeat` 會回傳未回收的 assignment。需續租時送回目前正在管理的 leases。取消、授權撤銷或逾時後，Heartbeat 的該筆 assignment 指示 `cancel_requested:true`，並僅帶回對帳所需的身分與租約欄位。節點應停止工作及釋放程序後，以原 attempt/version 回 `cancelled`、`reclaimed:true`。
 
-Claim 依入列順序選符合政策、能力、模型就緒、模型請求額度及實體／Project 席位的任務，不合格的較舊任務仍可排隊。資源池須同時符合提交快照與現行政策。無工作回 204，同 request_id 可再次輪詢。已成功取得的 request_id 在租約有效期間回同 assignment，租約結束後回 stale_lease。重連及心跳不改目前 lease_version。過期結果拒絕，該席位只能以原已指派節點及租約確認回收。相同 finish 重送可拿原回應。節點只在停止工作及回收資源後回報終態，取消中的租約只接受取消確認。
+省略 `task_id` 時，Gateway 依入列順序挑選符合 Workspace、政策、能力、模型就緒、模型請求額度及實體／Project 席位的任務。資源池須同時符合提交快照與現行政策。指定 `task_id` 時，候選限該任務，套用相同的授權、就緒與席位檢查。宿主後端驗證其呼叫者與 Workspace，依該身分可領的隊列選擇候選，再以自己的節點憑證接單。指定任務不可派、超出節點範圍或無法查到時都回 204。節點憑證由宿主後端保管，MCP token 由宿主驗證。
+
+```json
+{"request_id":"host-claim-1","task_id":"task-example"}
+```
+
+同一節點的 `request_id` 綁定首次有效請求所指定的 `task_id` 或省略模式。收到 204 後可用相同參數再次輪詢。換成其他 `task_id`、新增或移除 `task_id` 都回 409 `idempotency_conflict`。已成功接單的相同請求在租約有效期間回原 assignment，租約結束後回 409 `stale_lease`。
+
+遷移 `003` 將既有接單收據保留為省略 `task_id` 的模式。同一資料庫上的 Gateway 實例一起升級後即可使用指定接單。
+
+重連及心跳維持原 lease_version。過期結果拒絕，該席位只能以原已指派節點及租約確認回收。相同 finish 重送可拿原回應。節點只在停止工作及回收資源後回報終態，取消中的租約只接受取消確認。
 
 ToolGrant 包含 `grant_id`, `project_id`, `workspace_id`, `user_id`, `task_id`, `attempt_id`, `tool_id`, `expires_at`。同一 attempt 及 call_id 配相同工具與參數時回原 grant，內容不同回 409。已撤權、已取消、租約過期或尚未授權的工具不簽發。節點依其部署設定選擇受信任的工具執行端，工作輸入不提供工具回呼網址。領域後端使用自己的 Project key 與受信任的使用者身分，送相同 arguments 至 consume，並核對回傳的工具及領域權限後執行。Grant 單次消費，重用回 409 `invalid_state`。Gateway 只保存參數摘要，領域後端負責其寫入冪等。
 
