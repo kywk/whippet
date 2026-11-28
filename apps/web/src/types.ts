@@ -1,4 +1,5 @@
 import type { AiAdminApi } from './aiAdminTypes';
+import type { AiSupervisorApi } from './aiSupervisorTypes';
 
 export const SITE_ROLES = ['none', 'site_admin', 'superadmin'] as const;
 export const WORKSPACE_MEMBER_ROLES = ['none', 'qa', 'workspace_admin'] as const;
@@ -604,6 +605,24 @@ export function canWatchRun(run: Run): boolean {
   return isActiveRun(run) && run.authorMode !== 'summary' && run.authorEngine !== 'external';
 }
 
+export const SUPERVISOR_ENGINES = ['builtin', 'vercel', 'pi', 'codex'] as const;
+export const SUPERVISOR_CONNECTIONS = ['waiting_connection', 'reconciling', 'online', 'offline'] as const;
+export const SUPERVISOR_READINESS = ['needs_configuration', 'needs_probe', 'verifying', 'ready', 'failed'] as const;
+export const SUPERVISOR_OPERATIONS = ['launch', 'dispatch', 'set_accepting', 'cancel', 'stop'] as const;
+export const SUPERVISOR_MODEL_FIELDS = ['engine', 'provider', 'model', 'profileId', 'apiKey'] as const;
+export const SUPERVISOR_REASON_LABELS = {
+  waiting_connection: '等待主管報到。', heartbeat_timeout: '主管心跳已逾時。', reconciling: '主管正在同步連線狀態。',
+  not_assigned: '尚未獲授權服務此 Workspace。', model_not_ready: '模型尚未就緒。', verification_required: '設定已變更，需要重新驗證。',
+  key_missing: '尚無有效的模型金鑰。', provider_auth_failed: '模型供應商拒絕憑證。', provider_unavailable: '目前無法連線至模型供應商。',
+  probe_failed: '模型回覆未通過驗證。', probe_timed_out: '模型驗證逾時。', worker_changed: 'Worker 版本已變更，需要重新驗證。',
+  worker_unavailable: 'Worker 目前無法使用。', node_unavailable: '指定的執行節點目前無法使用。',
+  claim_paused: '已暫停接單。', quota_exhausted: '已達主管配額。', no_capacity: '目前沒有可用名額。',
+  workspace_archiving: 'Workspace 正在封存。', workspace_archived: 'Workspace 已封存。',
+  launch_failed: 'Worker 啟動失敗。', launch_timed_out: 'Worker 啟動逾時。', cleanup_pending: '等待執行資源回收。',
+  cancel_requested: '已要求取消，等待確認。', outcome_unknown: '目前無法確認執行結果。',
+  token_revoked: '接入 Token 已撤銷。', action_unavailable: '目前未開放此操作。',
+};
+
 export interface WhippetApi {
   setAdminToken?: (token: string) => void;
   logout?: (signal?: AbortSignal) => Promise<void>;
@@ -636,6 +655,7 @@ export interface WhippetApi {
   listWorkspaces(signal?: AbortSignal): Promise<WorkspaceDetail[]>;
   adminWorkspaces?: ManagedWorkspaceApi;
   aiAdmin?: AiAdminApi;
+  aiSupervisors?: AiSupervisorApi;
   listTests(workspaceId: string, signal?: AbortSignal): Promise<Test[]>;
   listArchivedTests(workspaceId: string, signal?: AbortSignal): Promise<Test[]>;
   archiveTest(testId: string, signal?: AbortSignal): Promise<void>;
