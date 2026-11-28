@@ -25,7 +25,9 @@ Worker 內部包含 Agent runtime、Playwright 及瀏覽器；畫面傳輸與任
 | Conversation／Message | workspace_id、test_id、role、content、tool result；持久化 |
 | Run | id、kind、版本或 revision、設定快照、狀態、結果、manager_id、attempt_id、時間 |
 | Artifact | run_id、相對儲存鍵、種類、大小與上傳狀態 |
-| Manager | id、連線狀態、capacity、最後心跳；MVP 只允許一個啟用 |
+| 執行節點（Manager） | 穩定節點 ID、目前 WSS 世代、Workspace 範圍、實體容量與最後心跳 |
+| AI 主管 | 穩定主管 ID、Workspace 授權與登錄、操作與配額、獨立模型配置版本及探測結果 |
+| 團隊 Worker | 穩定 Worker ID、來源、唯一現任主管、指派版本、接單狀態與回收證據 |
 
 Server 以固定身分發送 session，持久保存使用者的全站角色與 Workspace 成員。HTTP 入口依操作及資料庫資源歸屬授權，前端使用相同規則輸出的權限欄位。角色異動套用於後續查詢與現有即時監看。詳細 API 見 [v13 契約](../../contracts/mvp-v13.md)。
 
@@ -60,6 +62,8 @@ Run 結果與本機 slot 是否已釋放是兩個狀態：即使 Run 已失敗�
 - 同一 Run 只接受目前 attempt 的結果；終態回報可安全重送，重複事件以 event_id 去重。
 - Manager 重啟掃描 journal 與標記容器，先對帳／清理，再接新任務。MVP 可中止殘存任務，不必實作程序接管。
 - Server 重啟後從 DB 恢復排隊任務；離線 Manager 的任務等待對帳，不猜測已停止。
+
+團隊派工保存派工時的 Workspace、Worker、主管、指派版本與 attempt。改派後，原 attempt 仍依原授權回報。停用接單立即阻止新工作，取消針對指定 attempt，並在收到節點或外部 Worker 確認或租約結案之前維持待確認。受管 Worker、舊 Run、瀏覽器租約與主管探測共用節點的實體名額。Server 在預留和回收時維持一致的容量帳目。[團隊狀態與對帳](../../contracts/mvp-v16.md#team-3-交接取消與對帳)
 
 ## Transport 介面
 
@@ -98,9 +102,9 @@ WebRTC 作主要方向，預留 TURN；受限環境可用 WSS 畫面轉送備援
 
 ## 最小部署防護與擴充
 
-Manager 使用部署 token；模型金鑰僅在後端執行環境；測試腳本不得取得主機管理 socket。報告以受控附件端點或隔離頁面呈現，避免執行內容混入管理介面。
+團隊節點使用各自的 Bearer，原共用部署 Bearer 沿遷移綁定舊節點。主管與外部 Worker 的 MCP 憑證各自綁定 Workspace 與角色。代管模型金鑰留在授權的後端執行環境。測試腳本不得取得主機管理 socket。報告以受控附件端點或隔離頁面呈現，避免執行內容混入管理介面。
 產品採開源方向，Apache-2.0 為候選，實際 LICENSE 於初始化依選用依賴決定。本輪不複製外部專案程式碼。
-平台授權以全站角色及 Workspace 成員資格為核心。未來可在 session 前接身分提供者。S3 儲存與新 transport 沿各自既有邊界擴充。AI 主管與執行節點使用獨立身分；Server 持久化成員隸屬與指派版本，派工時原子保留共享節點容量。目標行為見[團隊管理規格](../requirements/agent-team/spec.md)。
+平台授權以全站角色及 Workspace 成員資格為核心。未來可在 session 前接身分提供者。S3 儲存與新 transport 沿各自既有邊界擴充。[團隊管理規格](../requirements/agent-team/spec.md)
 
 
 ## M7–M9：對話工作區擴充（2026-11-12）

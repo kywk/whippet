@@ -1,6 +1,6 @@
 # AI 主管與 Worker 團隊管理
 
-Super Admin 在全站後台為同一 Workspace 安排多位 AI 主管。每位主管可啟動自己的 Worker，也可管理後台分配的外部 Worker。沿用[全站管理權限](../site-management/spec.md)、[共用 Harness](../usecase-agent-platform.md#agent-harness)與 [v14 契約](../../../contracts/mvp-v14.md)。本文定義目標行為。
+Super Admin 在全站後台為同一 Workspace 安排多位 AI 主管。每位主管可啟動自己的 Worker，也可管理後台分配的外部 Worker。團隊沿用既有全站管理權限與共用 Harness。[全站管理](../site-management/spec.md) · [共用 Harness](../usecase-agent-platform.md#agent-harness) · [v14 契約](../../../contracts/mvp-v14.md) · [v16 團隊契約](../../../contracts/mvp-v16.md)
 
 ## 團隊與權限
 
@@ -38,4 +38,4 @@ Super Admin 在全站後台為同一 Workspace 安排多位 AI 主管。每位�
 | A5 入口隔離 | 內建、Vercel、Pi、MCP 互動與接單各從正常入口驗證授權操作成功、跨 Workspace 或撤權拒絕。互動驗瀏覽器租約，接單驗 claim 至 submit。另驗 Worker Token 呼叫主管工具遭拒、Site Manager 無法改 AI 配置，掃描輸出無測試 Key。 |
 | A6 升級 | 以既有單 Manager、舊 Worker／Token、進行中 attempt 與報告升級。原路徑可完成及讀取歷史，舊客戶端缺少團隊欄位時沿用既有授權，不能因此使用新增主管操作。 |
 
-[實作計畫](../../tracking/implementation.md#ai-主管與-worker-團隊管理) · [分工任務](../../tracking/delegation.md#ai-主管與-worker-團隊管理)
+[操作與驗收指南](../../guides/agent-team.md) · [實作計畫](../../tracking/implementation.md#ai-主管與-worker-團隊管理) · [分工任務](../../tracking/delegation.md#ai-主管與-worker-團隊管理)
