@@ -2,9 +2,7 @@ package gateway
 
 import (
 	"bytes"
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"math"
 	"slices"
 	"time"
@@ -404,7 +402,8 @@ func (n Node) canRunModel(modelID string, modelVersion int64) bool {
 
 func claimTask(op *operation) (reply, error) {
 	var body struct {
-		RequestID string `json:"request_id"`
+		RequestID string          `json:"request_id"`
+		TaskID    json.RawMessage `json:"task_id"`
 	}
 	if err := decode(op.request, &body, false); err != nil {
 		return reply{}, err
@@ -412,14 +411,28 @@ func claimTask(op *operation) (reply, error) {
 	if !validID(body.RequestID) {
 		return reply{}, invalid("Invalid claim request_id")
 	}
-	node, err := op.node(op.actor.nodeID)
-	if err != nil {
+	var requestedTaskID string
+	if len(body.TaskID) != 0 {
+		if err := json.Unmarshal(body.TaskID, &requestedTaskID); err != nil || !validID(requestedTaskID) {
+			return reply{}, invalid("Invalid claim task_id")
+		}
+	}
+	nodeID := op.actor.nodeID
+	if _, err := op.exec(`INSERT INTO gateway_claim_requests (node_id,request_id,requested_task_id) VALUES ($1,$2,$3)
+		ON CONFLICT (node_id,request_id) DO NOTHING`, nodeID, body.RequestID, requestedTaskID); err != nil {
 		return reply{}, err
 	}
-	var taskID, attemptID string
-	err = op.row(`SELECT task_id,id FROM gateway_attempts WHERE node_id=$1 AND claim_id=$2`, node.ID, body.RequestID).
-		Scan(&taskID, &attemptID)
-	if err == nil {
+	var recordedTaskID, taskID, attemptID string
+	if err := op.row(`SELECT r.requested_task_id,COALESCE(a.task_id,''),COALESCE(a.id,'')
+		FROM gateway_claim_requests r LEFT JOIN gateway_attempts a ON a.node_id=r.node_id AND a.claim_id=r.request_id
+		WHERE r.node_id=$1 AND r.request_id=$2`, nodeID, body.RequestID).
+		Scan(&recordedTaskID, &taskID, &attemptID); err != nil {
+		return reply{}, err
+	}
+	if recordedTaskID != requestedTaskID {
+		return reply{}, errConflict
+	}
+	if attemptID != "" {
 		t, err := op.task(taskID)
 		if err != nil {
 			return reply{}, err
@@ -430,12 +443,14 @@ func claimTask(op *operation) (reply, error) {
 		}
 		return claimed(t), nil
 	}
-	if !errors.Is(err, sql.ErrNoRows) {
+	node, err := op.node(nodeID)
+	if err != nil {
 		return reply{}, err
 	}
 	if node.Status == "online" {
 		rows, err := op.rows(taskSelect+` WHERE t.status='queued' AND t.project_id=ANY($1)
-			AND t.capability=ANY($2) ORDER BY t.queue_order`, pq.Array(node.ProjectIDs), pq.Array(node.Capabilities))
+			AND t.capability=ANY($2) AND ($3='' OR t.id=$3) ORDER BY t.queue_order`,
+			pq.Array(node.ProjectIDs), pq.Array(node.Capabilities), requestedTaskID)
 		if err != nil {
 			return reply{}, err
 		}

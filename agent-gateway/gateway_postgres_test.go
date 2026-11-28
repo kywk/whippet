@@ -642,3 +642,73 @@ func TestPostgresSharedPoolAcrossNodes(t *testing.T) {
 		t.Fatalf("clearing the cap changed the live reservation: %+v", cleared)
 	}
 }
+
+func TestPostgresClaimByTask(t *testing.T) {
+	f := postgresFixture(t)
+	other := f
+	other.base = other.start()
+	alpha := basicPolicy("qa", "ops")
+	alpha.Capabilities = append(alpha.Capabilities, "other-capability")
+	beta := basicPolicy("qa")
+	f.project("alpha", alpha, alpha)
+	f.project("beta", beta, beta)
+	alphaKey := f.key("alpha", RoleProject, "qa", "ops").Token
+	betaKey := f.key("beta", RoleProject, "qa").Token
+	alphaNode := f.node("alpha-node", "managed", "alpha")
+	f.node("beta-node", "managed", "beta")
+
+	opsTask := taskInput("older-in-ops")
+	opsTask.WorkspaceID = "ops"
+	olderInOps := f.submit(alphaKey, opsTask)
+	olderInQA := f.submit(alphaKey, taskInput("older-in-qa"))
+	target := f.submit(alphaKey, taskInput("host-selected"))
+	foreign := f.submit(betaKey, taskInput("other-project"))
+	ineligibleTask := taskInput("ineligible")
+	ineligibleTask.Capability = "other-capability"
+	ineligible := f.submit(alphaKey, ineligibleTask)
+
+	const claimPath = "/nodes/alpha-node/claim"
+	targeted := func(instance fixture, code int, requestID, taskID string) wireResponse {
+		t.Helper()
+		return instance.want(code, "POST", claimPath, alphaNode, "", map[string]string{
+			"request_id": requestID, "task_id": taskID,
+		})
+	}
+	f.want(404, "POST", "/nodes/beta-node/claim", alphaNode, "", map[string]string{
+		"request_id": "wrong-node", "task_id": foreign,
+	})
+	targeted(f, 204, "foreign-project", foreign)
+	targeted(f, 204, "wrong-capability", ineligible)
+	first := unpack[map[string]assignment](t, targeted(f, 200, "host-author-start", target))["assignment"]
+	if first.TaskID != target || first.ProjectID != "alpha" || first.WorkspaceID != "qa" {
+		t.Fatalf("unexpected host-selected assignment: %+v", first)
+	}
+	replay := unpack[map[string]assignment](t, targeted(other, 200, "host-author-start", target))["assignment"]
+	if replay.AttemptID != first.AttemptID || replay.LeaseVersion != first.LeaseVersion {
+		t.Fatalf("replay allocated a second attempt: %+v", replay)
+	}
+	checkFault(t, targeted(other, 409, "host-author-start", olderInQA), "idempotency_conflict")
+	checkFault(t, other.want(409, "POST", claimPath, alphaNode, "", map[string]string{
+		"request_id": "host-author-start",
+	}), "idempotency_conflict")
+
+	targeted(f, 204, "poll-in-qa", olderInQA)
+	checkFault(t, targeted(other, 409, "poll-in-qa", olderInOps), "idempotency_conflict")
+	f.claim(204, "alpha-node", alphaNode, "legacy-poll")
+	checkFault(t, targeted(other, 409, "legacy-poll", olderInOps), "idempotency_conflict")
+	f.finish(200, "alpha-node", alphaNode, first, "succeeded", "ref:first")
+
+	oldest := other.claim(200, "alpha-node", alphaNode, "legacy-poll")
+	if oldest.TaskID != olderInOps || oldest.WorkspaceID != "ops" {
+		t.Fatalf("unfiltered claim changed the original queue order: %+v", oldest)
+	}
+	checkFault(t, targeted(f, 409, "legacy-poll", olderInOps), "idempotency_conflict")
+	f.finish(200, "alpha-node", alphaNode, oldest, "succeeded", "ref:oldest")
+
+	next := unpack[map[string]assignment](t, targeted(other, 200, "poll-in-qa", olderInQA))["assignment"]
+	if next.TaskID != olderInQA {
+		t.Fatalf("polling with the original selector did not acquire its task: %+v", next)
+	}
+	checkFault(t, targeted(f, 409, "host-author-start", target), "stale_lease")
+	f.finish(200, "alpha-node", alphaNode, next, "succeeded", "ref:next")
+}
