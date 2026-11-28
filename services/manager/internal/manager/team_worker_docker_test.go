@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,12 +24,13 @@ func TestTeamWorkerDockerLaunchAndDispatchThroughWSS(t *testing.T) {
 	if image == "" {
 		t.Skip("set WHIPPET_TEAM_TEST_WORKER_IMAGE to a local Worker image")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	nodeID := "team-docker-" + newID()
 	workspace, supervisor := newID(), newID()
 	broken := teamWorkerLaunch{teamWorkerIdentity{newID(), newID()}, workspace, supervisor, "builtin", time.Time{}}
 	ready := teamWorkerLaunch{teamWorkerIdentity{newID(), newID()}, workspace, supervisor, "builtin", time.Time{}}
+	neverStarted := teamWorkerLaunch{teamWorkerIdentity{newID(), newID()}, workspace, supervisor, "builtin", time.Now().Add(time.Minute).UTC()}
 	nameLookup := dockerCLI{cfg: Config{ManagerID: nodeID}}
 	shim := t.TempDir()
 	marker := filepath.Join(shim, "injected")
@@ -53,7 +55,7 @@ exec %s "$@"
 	defer func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 15*time.Second)
 		defer stop()
-		for _, worker := range []teamWorkerLaunch{broken, ready} {
+		for _, worker := range []teamWorkerLaunch{broken, ready, neverStarted} {
 			if err := nameLookup.RemoveTeamWorker(cleanup, worker); err != nil {
 				t.Error(err)
 			}
@@ -97,24 +99,36 @@ exec %s "$@"
 	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0600); err != nil {
 		t.Fatal(err)
 	}
-	m, err := New(Config{ServerURL: server.URL, ServerCAFile: ca, Token: "dedicated-test-node", ManagerID: nodeID, WorkerImage: image, WorkDir: dir, MaxWorkers: 1, TeamNode: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer m.Close()
-	done := make(chan error, 1)
-	go func() { done <- m.Run(ctx) }()
-	defer func() {
-		cancel()
-		if err := <-done; err != nil {
-			t.Error(err)
+	config := Config{ServerURL: server.URL, ServerCAFile: ca, Token: "dedicated-test-node", ManagerID: nodeID, WorkerImage: image, WorkDir: dir, MaxWorkers: 1, TeamNode: true}
+	startNode := func() (*Manager, func()) {
+		t.Helper()
+		m, err := New(config)
+		if err != nil {
+			t.Fatal(err)
 		}
-	}()
+		nodeCtx, stopNode := context.WithCancel(ctx)
+		done := make(chan error, 1)
+		go func() { done <- m.Run(nodeCtx) }()
+		return m, sync.OnceFunc(func() {
+			stopNode()
+			if err := <-done; err != nil {
+				t.Error(err)
+			}
+			if err := m.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	m, stop := startNode()
+	defer stop()
 	var peer *websocket.Conn
-	select {
-	case peer = <-peers:
-	case <-ctx.Done():
-		t.Fatal("Node did not connect")
+	connect := func() {
+		t.Helper()
+		select {
+		case peer = <-peers:
+		case <-ctx.Done():
+			t.Fatal("Node did not connect")
+		}
 	}
 	read := func(kind string, accept func(Envelope) bool) Envelope {
 		t.Helper()
@@ -132,10 +146,15 @@ exec %s "$@"
 			}
 		}
 	}
-	var hello struct{ Team teamNodeCapabilities }
-	if json.Unmarshal(read("hello", nil).Payload, &hello) != nil || !slices.Equal(hello.Team.Operations, []string{"supervisor_probe", "launch"}) {
-		t.Fatal("missing launch capability")
+	receiveHello := func() {
+		t.Helper()
+		var hello struct{ Team teamNodeCapabilities }
+		if json.Unmarshal(read("hello", nil).Payload, &hello) != nil || !slices.Equal(hello.Team.Operations, []string{"supervisor_probe", "launch", "stop"}) {
+			t.Fatal("missing dedicated Node capabilities")
+		}
 	}
+	connect()
+	receiveHello()
 	read("heartbeat", nil)
 	send := func(env Envelope) {
 		t.Helper()
@@ -143,13 +162,19 @@ exec %s "$@"
 			t.Fatal(err)
 		}
 	}
-	send(message(nodeID, "heartbeat_ack", "", "", map[string]any{
-		"admin": map[string]string{"connectionNonce": strings.Repeat("a", 32)},
-		"team":  map[string]any{"version": 1, "connectionId": newID(), "reconciled": true},
-	}))
+	ack := func(connectionID string, nonce string, reconciled bool) {
+		send(message(nodeID, "heartbeat_ack", "", "", map[string]any{
+			"admin": map[string]string{"connectionNonce": strings.Repeat(nonce, 32)},
+			"team":  map[string]any{"version": 1, "connectionId": connectionID, "reconciled": reconciled},
+		}))
+	}
+	ack(newID(), "a", true)
 	assertWorkerState := func(worker teamWorkerLaunch, state, code string, reclaimed bool) {
 		t.Helper()
-		env := read(teamWorkerStateFrame, nil)
+		env := read(teamWorkerStateFrame, func(env Envelope) bool {
+			var id teamWorkerIdentity
+			return json.Unmarshal(env.Payload, &id) == nil && id == worker.teamWorkerIdentity
+		})
 		var got struct {
 			teamWorkerIdentity
 			State     string
@@ -213,4 +238,114 @@ test('team reservation', () => { expect('managed').toBe('managed'); });`
 	if err != nil || current == nil || !current.running || current.id != worker.id {
 		t.Fatal("child reclamation or launch retry changed the parent Worker")
 	}
+
+	const sleepingScript = `import { test } from '@playwright/test';
+test('cancel from reconnected Node', async () => { await new Promise(resolve => setTimeout(resolve, 25000)); });`
+	cancelRun, cancelAttempt := newID(), newID()
+	longDispatch := message(nodeID, "dispatch", cancelRun, cancelAttempt, Dispatch{Kind: "run", Script: sleepingScript, TimeoutMS: 30000, ScriptOrigin: "manual",
+		Team: &teamAssignment{SupervisorID: supervisor, WorkerID: ready.WorkerID, WorkspaceID: workspace, AssignmentVersion: 2}})
+	send(longDispatch)
+	isCancelAttempt := func(env Envelope) bool { return env.RunID == cancelRun && env.AttemptID == cancelAttempt }
+	read("ack", isCancelAttempt)
+	read("event", func(env Envelope) bool {
+		var event struct{ Kind string }
+		return isCancelAttempt(env) && json.Unmarshal(env.Payload, &event) == nil && event.Kind == "started"
+	})
+	if err := peer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	connect()
+	receiveHello()
+	first := read("heartbeat", nil)
+	var reconnect struct {
+		Active []struct{ RunID, AttemptID string }
+		Team   struct{ Workers []teamWorkerInventory }
+	}
+	if json.Unmarshal(first.Payload, &reconnect) != nil || len(reconnect.Active) != 1 ||
+		reconnect.Active[0].RunID != cancelRun || reconnect.Active[0].AttemptID != cancelAttempt ||
+		!slices.Equal(reconnect.Team.Workers, []teamWorkerInventory{{ready.teamWorkerIdentity, "ready"}}) {
+		t.Fatalf("first reconnect heartbeat lost an active identity: %s", first.Payload)
+	}
+	connection := newID()
+	ack(connection, "b", false)
+	assertWorkerState(ready, "ready", "", false)
+	if replay := read("result", assertAttempt); replay.MessageID != result.MessageID {
+		t.Fatal("reconnect changed the first result receipt")
+	}
+	artifactCount := len(artifacts)
+	send(message(nodeID, "cancel", newID(), cancelAttempt, struct{}{}))
+	send(message(nodeID, "cancel", cancelRun, cancelAttempt, struct{}{}))
+	cancelled := read("result", isCancelAttempt)
+	if json.Unmarshal(cancelled.Payload, &outcome) != nil || outcome.Status != "cancelled" ||
+		!journalRecord(m, cancelAttempt).Reclaimed || len(artifacts) != artifactCount {
+		t.Fatalf("specified cancellation did not reclaim only that attempt: %s", cancelled.Payload)
+	}
+	send(message(nodeID, "cancel", cancelRun, cancelAttempt, struct{}{}))
+	if replay := read("result", isCancelAttempt); replay.MessageID != cancelled.MessageID {
+		t.Fatal("replayed cancellation changed its receipt")
+	}
+	if current, err := nameLookup.inspectTeamWorker(ctx, ready.teamWorkerIdentity, workspace); err != nil || current == nil || current.id != worker.id {
+		t.Fatal("cancelling an attempt removed its parent")
+	}
+
+	// Simulate the next process finding a journaled attempt with no result and
+	// a real Docker child still alive from before the restart.
+	stop()
+	lost := record{RunID: newID(), AttemptID: newID(), Kind: "run", Phase: "running",
+		TimeoutMS: 10000, ScriptOrigin: "manual", ResultMessageID: newID(),
+		Team: &teamAttemptBinding{teamAssignment{supervisor, ready.WorkerID, workspace, 3}, ready.LaunchID}}
+	childName := nameLookup.name(lost)
+	defer func() {
+		cleanup, stop := context.WithTimeout(context.Background(), 10*time.Second)
+		defer stop()
+		if err := nameLookup.Remove(cleanup, lost); err != nil {
+			t.Error(err)
+		}
+	}()
+	if out, err := dockerCommand(ctx, "run", "--detach", "--pull=never", "--name", childName, "--network", "none",
+		"--label", "whippet.manager.id="+nodeID, "--label", "whippet.team.worker.id="+ready.WorkerID, "--label", "whippet.team.launch.id="+ready.LaunchID,
+		"--label", "whippet.team.worker.role=attempt", image, "node", "-e", "setInterval(() => {}, 3600000)").CombinedOutput(); err != nil {
+		t.Fatalf("start Docker recovery fixture: %v %s", err, out)
+	}
+	if err := atomicJSON(m.journalPath(lost), lost); err != nil {
+		t.Fatal(err)
+	}
+	restarted, stopRestarted := startNode()
+	defer stopRestarted()
+	connect()
+	receiveHello()
+	read("heartbeat", nil)
+	connection = newID()
+	ack(connection, "c", false)
+	assertWorkerState(ready, "ready", "", false)
+	isLostAttempt := func(env Envelope) bool { return env.RunID == lost.RunID && env.AttemptID == lost.AttemptID }
+	reconciled := read("team.attempt_reconciled", isLostAttempt)
+	if reconciled.MessageID != lost.ResultMessageID || string(reconciled.Payload) != `{"state":"outcome_unknown","reclaimed":true}` ||
+		!journalRecord(restarted, lost.AttemptID).OutcomeUnknown {
+		t.Fatalf("reconciliation did not preserve the original lost attempt: %s", reconciled.Payload)
+	}
+	if out, err := dockerCommand(ctx, "container", "ls", "--all", "--quiet", "--filter", "name=^/"+childName+"$").Output(); err != nil || len(out) != 0 {
+		t.Fatalf("reconciliation preceded Docker child reclamation: %v %s", err, out)
+	}
+	send(message(nodeID, teamWorkerStopFrame, "", "", ready.teamWorkerIdentity))
+	assertWorkerState(ready, "stopped", "cleanup_pending", false)
+	assertWorkerState(ready, "stopped", "", true)
+	if current, err := nameLookup.inspectTeamWorker(ctx, ready.teamWorkerIdentity, workspace); err != nil || current != nil {
+		t.Fatal("stopped receipt preceded parent container reclamation")
+	}
+	read("heartbeat", func(env Envelope) bool {
+		var heartbeat struct {
+			Admin struct{ FreeSlots int }
+			Team  struct{ Workers []teamWorkerInventory }
+		}
+		return json.Unmarshal(env.Payload, &heartbeat) == nil && heartbeat.Admin.FreeSlots == 1 && len(heartbeat.Team.Workers) == 0
+	})
+	send(message(nodeID, teamWorkerStopFrame, "", "", ready.teamWorkerIdentity))
+	assertWorkerState(ready, "stopped", "", true)
+	send(message(nodeID, teamWorkerStopFrame, "", "", neverStarted.teamWorkerIdentity))
+	assertWorkerState(neverStarted, "stopped", "cleanup_pending", false)
+	assertWorkerState(neverStarted, "stopped", "", true)
+	ack(connection, "c", true)
+	send(message(nodeID, teamWorkerStartFrame, "", "", neverStarted))
+	assertWorkerState(neverStarted, "stopped", "", true)
 }

@@ -32,6 +32,7 @@ type record struct {
 	TestID               json.RawMessage     `json:"testId,omitempty"`
 	WorkspaceContext     json.RawMessage     `json:"workspaceContext,omitempty"`
 	Team                 *teamAttemptBinding `json:"team,omitempty"`
+	OutcomeUnknown       bool                `json:"outcomeUnknown,omitempty"`
 }
 
 func (r record) holdsSlot() bool { return r.Phase != "complete" && !r.Reclaimed }
@@ -172,6 +173,9 @@ func loadRecords(workDir string) (map[string]record, error) {
 			return nil, fmt.Errorf("invalid journal kind: %s", entry.Name())
 		}
 		resultValid := r.Result != nil && r.Result.valid()
+		if r.OutcomeUnknown {
+			resultValid = r.Team != nil && r.Result == nil && r.Phase == "complete" && r.Reclaimed && !r.CancelRequested && len(r.Artifacts) == 0
+		}
 		if r.Kind == workspaceLoginVerificationKind {
 			if !dispatchVerificationValid(Dispatch{WorkspaceID: r.WorkspaceID, TestID: r.TestID, WorkspaceContext: r.WorkspaceContext,
 				ScriptOrigin: r.ScriptOrigin, Author: r.Author, ModelCredential: r.ModelCredential, LoginVerification: r.LoginVerification}) || r.TimeoutMS < 1 || r.TimeoutMS > 3600000 {
@@ -196,7 +200,7 @@ func loadRecords(workDir string) (map[string]record, error) {
 		if r.Team != nil && (!r.Team.teamAssignment.validWorkspace(r.WorkspaceID) || !uuidPattern.MatchString(r.Team.LaunchID) || r.Kind == workspaceLoginVerificationKind) {
 			return nil, errTeamWorker
 		}
-		if !resultValid && (r.Result != nil || r.Phase == "complete" || r.Phase == "collecting") {
+		if !resultValid && (r.OutcomeUnknown || r.Result != nil || r.Phase == "complete" || r.Phase == "collecting") {
 			return nil, fmt.Errorf("invalid journal result: %s", entry.Name())
 		}
 		pngCount, evidenceCount := 0, 0

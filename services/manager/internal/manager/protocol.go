@@ -31,7 +31,7 @@ func (e *Envelope) UnmarshalJSON(raw []byte) error {
 	if err := json.Unmarshal(raw, (*wire)(e)); err != nil {
 		return err
 	}
-	if e.Type == supervisorProbeFrame || e.Type == supervisorCancelFrame || e.Type == teamWorkerStartFrame {
+	if e.Type == supervisorProbeFrame || e.Type == supervisorCancelFrame || e.Type == teamWorkerStartFrame || e.Type == teamWorkerStopFrame {
 		if !utf8.Valid(raw) || !exactAdminFields(raw, "protocolVersion", "messageId", "type", "managerId", "payload") {
 			return errProvision
 		}

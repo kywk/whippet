@@ -40,8 +40,9 @@ type Manager struct {
 	workerSlots                slotIndex
 	workerLaunches             map[string]string
 	workerAttempts             map[string]string
+	workerOperations           map[string]context.CancelFunc
 	workerRuntime              teamWorkerRuntime
-	controls                   map[string]context.CancelFunc // execution only; collection uses service context
+	controls                   map[string]context.CancelFunc // stops execution and any team artifact uploads
 	sessions                   map[string]sessionRecord
 	sessionSlots               slotIndex
 	sessionControls            map[string]context.CancelFunc
@@ -104,7 +105,8 @@ func New(cfg Config) (*Manager, error) {
 		records: records, controls: make(map[string]context.CancelFunc),
 		provisions: provisions, provisionControls: make(map[string]context.CancelFunc),
 		workers: workers, workerSlots: make(slotIndex), workerLaunches: make(map[string]string), workerAttempts: make(map[string]string),
-		sessions: sessions, sessionControls: make(map[string]context.CancelFunc),
+		workerOperations: make(map[string]context.CancelFunc),
+		sessions:         sessions, sessionControls: make(map[string]context.CancelFunc),
 		sessionWorking: make(map[string]*sessionWorkingState), sessionIdleTimeout: 10 * time.Minute,
 		events: make(chan Envelope, 64), heartbeatWake: make(chan struct{}, 1), secrets: make(map[string][]string),
 	}
@@ -120,7 +122,8 @@ func New(cfg Config) (*Manager, error) {
 	for id, r := range records {
 		if r.Team != nil && r.Phase != "complete" {
 			worker, exists := workers[r.Team.WorkerID]
-			if !exists || worker.LaunchID != r.Team.LaunchID || worker.State != "ready" || worker.WorkspaceID != r.Team.WorkspaceID || m.workerAttempts[r.Team.WorkerID] != "" {
+			if !exists || worker.LaunchID != r.Team.LaunchID || (worker.State != "ready" && worker.State != "stopping") ||
+				worker.WorkspaceID != r.Team.WorkspaceID || m.workerAttempts[r.Team.WorkerID] != "" {
 				lock.Close()
 				return nil, errTeamWorker
 			}
@@ -203,6 +206,9 @@ func (m *Manager) Run(ctx context.Context) error {
 }
 
 func (m *Manager) session(ctx context.Context) error {
+	if err := m.checkReadyTeamWorkers(ctx); err != nil {
+		return err
+	}
 	if m.admin != nil {
 		m.mu.Lock()
 		awaitingRecovery := len(m.provisionSlots) > m.cfg.MaxWorkers || m.cfg.TeamNode && len(m.workerSlots) > m.cfg.MaxWorkers
@@ -348,6 +354,10 @@ func (m *Manager) session(ctx context.Context) error {
 			if err := m.acceptTeamWorkerStart(ctx, env); err != nil {
 				slog.Warn("team Worker start rejected")
 			}
+		case teamWorkerStopFrame:
+			if err := m.acceptTeamWorkerStop(ctx, env); err != nil {
+				slog.Warn("team Worker stop rejected")
+			}
 		case "dispatch":
 			if err := m.accept(ctx, env); err != nil {
 				slog.Warn("dispatch not acknowledged", "runId", env.RunID, "error", err)
@@ -440,7 +450,7 @@ func (m *Manager) hello() Envelope {
 	if m.supportsSupervisorProbes() {
 		team = &teamNodeCapabilities{Version: teamProtocolVersion, Operations: []string{"supervisor_probe"}}
 		if m.cfg.TeamNode {
-			team.Operations = append(team.Operations, "launch")
+			team.Operations = append(team.Operations, "launch", "stop")
 		}
 	}
 	return message(m.cfg.ManagerID, "hello", "", "", struct {
@@ -524,7 +534,16 @@ func (m *Manager) accept(ctx context.Context, env Envelope) error {
 	m.mu.Lock()
 	if existing, found := m.records[env.AttemptID]; found {
 		m.mu.Unlock()
-		if existing.RunID != env.RunID || !sameModelCredential(existing.ModelCredential, dispatch.ModelCredential) || !sameTeamAssignment(existing.Team, dispatch.Team) {
+		if existing.RunID != env.RunID {
+			return errors.New("attemptId belongs to a different dispatch")
+		}
+		if dispatch.Team != nil && existing.Kind == "" && existing.CancelRequested {
+			if existing.Phase == "complete" {
+				return m.sendResult(existing)
+			}
+			return errTeamWorker
+		}
+		if !sameModelCredential(existing.ModelCredential, dispatch.ModelCredential) || !sameTeamAssignment(existing.Team, dispatch.Team) {
 			return errors.New("attemptId belongs to a different dispatch")
 		}
 		if err := m.ackAttempt(existing); err != nil {
@@ -639,8 +658,20 @@ func (m *Manager) runAttempt(ctx, executionCtx context.Context, r record, dispat
 	}
 	m.mu.Lock()
 	r.CredentialsUsed = r.CredentialsUsed || m.records[r.AttemptID].CredentialsUsed
+	r.CancelRequested = r.CancelRequested || m.records[r.AttemptID].CancelRequested
 	values := append([]string{}, m.secrets[r.AttemptID]...)
 	m.mu.Unlock()
+	lostTeamResult := r.Result == nil && (dispatch == nil || ctx.Err() != nil)
+	if r.Team != nil && (lostTeamResult || r.CancelRequested) {
+		r.Artifacts = nil
+		if r.CancelRequested {
+			setCancelledAttempt(&r)
+		} else {
+			r.OutcomeUnknown = true
+		}
+		m.finishAttempt(ctx, r)
+		return
+	}
 	if r.CredentialsUsed && !r.CredentialsSanitized && r.Kind != workspaceLoginVerificationKind {
 		if err := sanitizeCredentialOutputs(m.taskDir(r), values, r.Author); err != nil {
 			r.Result = &Result{Status: "failed", Error: "Credential evidence could not be safely retained"}
@@ -677,12 +708,17 @@ func (m *Manager) runAttempt(ctx, executionCtx context.Context, r record, dispat
 	m.mu.Lock()
 	delete(m.secrets, r.AttemptID)
 	m.mu.Unlock()
+	uploadCtx := ctx
+	if r.Team != nil {
+		uploadCtx = executionCtx
+	}
+uploads:
 	for _, name := range r.Artifacts {
 		for {
 			if diagnostic != nil && name == "author.json" {
 				diagnostic.Manager.UploadAttempted = true
 			}
-			if err := m.upload(ctx, r, name); err == nil {
+			if err := m.upload(uploadCtx, r, name); err == nil {
 				if diagnostic != nil && name == "author.json" {
 					diagnostic.Manager.UploadAccepted = true
 					diagnostic.Manager.Disposition = "ACCEPTED"
@@ -709,11 +745,18 @@ func (m *Manager) runAttempt(ctx, executionCtx context.Context, r record, dispat
 				}
 				slog.Warn("artifact upload pending; will retry without rerunning", "attemptId", r.AttemptID, "artifact", name, "error", err)
 			}
-			if !pause(ctx, 3*time.Second) {
+			if !pause(uploadCtx, 3*time.Second) {
+				if ctx.Err() == nil {
+					break uploads // A team cancellation also ends this attempt's uploads.
+				}
 				return
 			}
 		}
 	}
+	m.finishAttempt(ctx, r)
+}
+
+func (m *Manager) finishAttempt(ctx context.Context, r record) {
 	r.Phase = "complete"
 	if !m.storeUntil(ctx, r) {
 		return
@@ -722,6 +765,7 @@ func (m *Manager) runAttempt(ctx, executionCtx context.Context, r record, dispat
 	// same lock used to make the terminal state immutable.
 	m.mu.Lock()
 	r = m.records[r.AttemptID]
+	delete(m.secrets, r.AttemptID)
 	m.mu.Unlock()
 	if err := m.sendResult(r); err != nil {
 		slog.Info("terminal result retained for reconnect", "attemptId", r.AttemptID)
@@ -793,6 +837,12 @@ func (m *Manager) sendResult(r record) error {
 
 func (m *Manager) sendResultWithReplay(r record, replay bool) error {
 	env := message(m.cfg.ManagerID, "result", r.RunID, r.AttemptID, r.Result)
+	if r.OutcomeUnknown {
+		env = message(m.cfg.ManagerID, "team.attempt_reconciled", r.RunID, r.AttemptID, struct {
+			State     string `json:"state"`
+			Reclaimed bool   `json:"reclaimed"`
+		}{"outcome_unknown", r.Reclaimed})
+	}
 	env.MessageID = r.ResultMessageID
 	env.teamOnly = r.Team != nil
 	m.transport.result("ATTEMPTED", replay)
@@ -824,12 +874,8 @@ func (m *Manager) store(r record) error {
 		r.CancelRequested = r.CancelRequested || existing.CancelRequested
 		r.CredentialsUsed = r.CredentialsUsed || existing.CredentialsUsed
 	}
-	if r.CancelRequested && r.Result != nil {
-		result := Result{Status: "cancelled", Error: "Server requested cancellation of this attempt"}
-		if r.Kind == workspaceLoginVerificationKind || r.Kind == "" {
-			result.Error = ""
-		}
-		r.Result = &result
+	if r.CancelRequested && (r.Result != nil || r.OutcomeUnknown) {
+		setCancelledAttempt(&r)
 	}
 	return m.saveRecordLocked(r)
 }

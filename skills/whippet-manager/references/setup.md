@@ -8,7 +8,7 @@
 codex mcp add whippet-manager --url "$WHIPPET_MCP_URL" --bearer-token-env-var WHIPPET_SUPERVISOR_TOKEN
 ```
 
-若已設定同名連線，先用 `codex mcp get whippet-manager` 核對目標。從同一環境啟動 Codex，使用 `/mcp` 確認 `team_status`、`team_register`、`team_heartbeat`、`team_probe_start`、`team_probe_report`，再執行 `$whippet-manager` 報到。HTTP 401 時核對環境中的 Token 與有效性。若工具未列出或回 `tool_unavailable`，確認連線使用主管 Token 且 Server 已接上 v16。Worker Token 用於外部 Worker 報到與接單，節點 Bearer 用於 WSS 與 Manager HTTP。
+若已設定同名連線，先用 `codex mcp get whippet-manager` 核對目標。從同一環境啟動 Codex，使用 `/mcp` 確認 `team_status`、`team_register`、`team_heartbeat`、`team_probe_start`、`team_probe_report`，再執行 `$whippet-manager` 報到。團隊操作所需工具見[查詢、派工與回收](operations.md)。HTTP 401 時核對環境中的 Token 與有效性。若工具未列出或回 `tool_unavailable`，確認連線使用主管 Token 且 Server 已接上 v16。Worker Token 用於外部 Worker 報到與接單，節點 Bearer 用於 WSS 與 Manager HTTP。
 
 ## 自管探測
 
