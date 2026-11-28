@@ -1,0 +1,3069 @@
+{
+  "contractVersion": 16,
+  "registries": {
+    "author": {
+      "version": "17.0",
+      "sha256": "cdb9e0ff9c4e73e4bd294c64688f73eace985d32e3aaac5d76f8ec6cd095748d"
+    },
+    "team": {
+      "version": "1.0"
+    }
+  },
+  "endpoints": {
+    "publicBaseUrl": "https://whippet.example/qa",
+    "mcpPath": "/mcp",
+    "nodeConnectPath": "/api/manager/connect"
+  },
+  "actors": {
+    "superAdmin": {
+      "kind": "user",
+      "role": "superadmin"
+    },
+    "siteManager": {
+      "kind": "user",
+      "role": "site_admin"
+    },
+    "supervisorA": {
+      "kind": "supervisor",
+      "supervisorId": "12000000-0000-4000-8000-000000000001",
+      "workspaceId": "11000000-0000-4000-8000-000000000001",
+      "tokenId": "21000000-0000-4000-8000-000000000001"
+    },
+    "supervisorB": {
+      "kind": "supervisor",
+      "supervisorId": "12000000-0000-4000-8000-000000000002",
+      "workspaceId": "11000000-0000-4000-8000-000000000001",
+      "tokenId": "21000000-0000-4000-8000-000000000002"
+    },
+    "revokedSupervisor": {
+      "kind": "supervisor",
+      "supervisorId": "12000000-0000-4000-8000-000000000001",
+      "workspaceId": "11000000-0000-4000-8000-000000000001",
+      "revoked": true
+    },
+    "externalWorker": {
+      "kind": "worker",
+      "workerId": "15000000-0000-4000-8000-000000000002",
+      "workspaceId": "11000000-0000-4000-8000-000000000001",
+      "tokenId": "21000000-0000-4000-8000-000000000003"
+    },
+    "legacyAgent": {
+      "kind": "legacy_agent",
+      "workspaceId": "11000000-0000-4000-8000-000000000001",
+      "tokenId": "21000000-0000-4000-8000-000000000005"
+    },
+    "nodeA": {
+      "kind": "node",
+      "nodeId": "node-a",
+      "tokenId": "21000000-0000-4000-8000-000000000004"
+    },
+    "legacyManager": {
+      "kind": "legacy_manager",
+      "nodeId": "legacy-manager"
+    },
+    "server": {
+      "kind": "server"
+    }
+  },
+  "cases": [
+    {
+      "id": "create_supervisor_without_model",
+      "acceptance": "A1",
+      "transport": "http",
+      "actor": "superAdmin",
+      "outcome": "allow",
+      "precondition": "Workspace 已啟用。",
+      "request": {
+        "method": "POST",
+        "path": "/api/admin/ai/team/supervisors",
+        "body": {
+          "name": "主管 A",
+          "enabled": true,
+          "workspaceIds": [
+            "11000000-0000-4000-8000-000000000001"
+          ],
+          "operations": [
+            "launch",
+            "dispatch",
+            "set_accepting",
+            "cancel",
+            "stop"
+          ],
+          "limits": {
+            "workers": 4,
+            "launches": 2
+          },
+          "requestId": "22000000-0000-4000-8000-000000000001",
+          "modelMode": "managed"
+        }
+      },
+      "response": {
+        "status": 201,
+        "bodySubset": {
+          "id": "12000000-0000-4000-8000-000000000001",
+          "revision": 1,
+          "model": {
+            "configVersion": 1,
+            "key": {
+              "configured": false,
+              "version": 0
+            },
+            "missingFields": [
+              "engine",
+              "provider",
+              "model",
+              "profileId",
+              "apiKey"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "issue_workspace_supervisor_token",
+      "acceptance": "A1",
+      "transport": "http",
+      "actor": "superAdmin",
+      "outcome": "allow",
+      "precondition": "主管 A 已獲授權於此 Workspace。",
+      "request": {
+        "method": "POST",
+        "path": "/api/admin/ai/team/supervisors/12000000-0000-4000-8000-000000000001/access/11000000-0000-4000-8000-000000000001",
+        "body": {
+          "requestId": "22000000-0000-4000-8000-000000000002",
+          "expectedTokenId": null
+        }
+      },
+      "response": {
+        "status": 201,
+        "bodySubset": {
+          "access": {
+            "tokenId": "21000000-0000-4000-8000-000000000001",
+            "url": "https://whippet.example/qa/mcp"
+          }
+        }
+      },
+      "assert": {
+        "secretFieldsPresent": [
+          "access.token"
+        ]
+      }
+    },
+    {
+      "id": "configure_managed_supervisor",
+      "acceptance": "A1",
+      "transport": "http",
+      "actor": "superAdmin",
+      "outcome": "allow",
+      "precondition": "主管 A 的設定版本為 1，部署已定義 team-fixture profile。",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/ai/team/supervisors/12000000-0000-4000-8000-000000000001/model",
+        "body": {
+          "configVersion": 1,
+          "mode": "managed",
+          "engine": "builtin",
+          "provider": "openai-responses",
+          "model": "fixture-model",
+          "profileId": "team-fixture",
+          "probeNodeId": "node-a"
+        }
+      },
+      "response": {
+        "status": 200,
+        "bodySubset": {
+          "id": "12000000-0000-4000-8000-000000000001",
+          "model": {
+            "mode": "managed",
+            "engine": "builtin",
+            "provider": "openai-responses",
+            "model": "fixture-model",
+            "profileId": "team-fixture",
+            "probeNodeId": "node-a",
+            "configVersion": 2,
+            "key": {
+              "configured": false,
+              "version": 0
+            },
+            "missingFields": [
+              "apiKey"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "register_supervisor_without_key",
+      "acceptance": "A1",
+      "transport": "mcp",
+      "actor": "supervisorA",
+      "outcome": "allow",
+      "precondition": "A 的非機密設定已完成，尚未設定 Key。",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {
+          "name": "team_register",
+          "arguments": {
+            "version": 1,
+            "requestId": "22000000-0000-4000-8000-000000000003",
+            "capabilities": {
+              "operations": [
+                "launch",
+                "dispatch",
+                "set_accepting",
+                "cancel",
+                "stop"
+              ],
+              "runKinds": [
+                "author",
+                "run",
+                "validation"
+              ],
+              "engines": [
+                "builtin",
+                "codex"
+              ],
+              "skillIds": [
+                "test-author"
+              ],
+              "maxWorkers": 4,
+              "maxLaunches": 2,
+              "modelModes": [
+                "managed"
+              ]
+            }
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "result": {
+          "structuredContent": {
+            "registrationId": "13000000-0000-4000-8000-000000000001",
+            "heartbeatIntervalMs": 30000,
+            "expiresAt": "2026-11-28T08:01:30Z",
+            "context": {
+              "supervisorId": "12000000-0000-4000-8000-000000000001",
+              "name": "主管 A",
+              "limits": {
+                "workers": 4,
+                "launches": 2
+              },
+              "model": {
+                "mode": "managed",
+                "engine": "builtin",
+                "provider": "openai-responses",
+                "model": "fixture-model",
+                "profileId": "team-fixture",
+                "probeNodeId": "node-a",
+                "configVersion": 2,
+                "key": {
+                  "configured": false,
+                  "version": 0
+                },
+                "missingFields": [
+                  "apiKey"
+                ]
+              },
+              "workspace": {
+                "workspaceId": "11000000-0000-4000-8000-000000000001",
+                "tokenId": "21000000-0000-4000-8000-000000000001",
+                "registrationId": "13000000-0000-4000-8000-000000000001",
+                "connection": "reconciling",
+                "lastActivityAt": "2026-11-28T08:00:00Z",
+                "expiresAt": "2026-11-28T08:01:30Z",
+                "capabilities": {
+                  "operations": [
+                    "launch",
+                    "dispatch",
+                    "set_accepting",
+                    "cancel",
+                    "stop"
+                  ],
+                  "runKinds": [
+                    "author",
+                    "run",
+                    "validation"
+                  ],
+                  "engines": [
+                    "builtin",
+                    "codex"
+                  ],
+                  "skillIds": [
+                    "test-author"
+                  ],
+                  "maxWorkers": 4,
+                  "maxLaunches": 2,
+                  "modelModes": [
+                    "managed"
+                  ]
+                },
+                "allowedOperations": [],
+                "readiness": "needs_configuration",
+                "probe": null,
+                "verifiedAt": null,
+                "reasons": [
+                  "reconciling",
+                  "key_missing"
+                ],
+                "capacity": {
+                  "assignedWorkers": 0,
+                  "retainedLaunches": 0,
+                  "running": 0,
+                  "reportedFreeLaunches": null,
+                  "reportedFreeDispatches": null,
+                  "launchable": null,
+                  "dispatchable": null
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "read_own_supervisor_configuration",
+      "acceptance": "A1",
+      "transport": "mcp",
+      "actor": "supervisorA",
+      "outcome": "allow",
+      "precondition": "主管 A 可讀自己的模型缺項及憑證所屬 Workspace。",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "tools/call",
+        "params": {
+          "name": "team_status",
+          "arguments": {}
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "result": {
+          "structuredContent": {
+            "supervisorId": "12000000-0000-4000-8000-000000000001",
+            "name": "主管 A",
+            "limits": {
+              "workers": 4,
+              "launches": 2
+            },
+            "model": {
+              "mode": "managed",
+              "engine": "builtin",
+              "provider": "openai-responses",
+              "model": "fixture-model",
+              "profileId": "team-fixture",
+              "probeNodeId": "node-a",
+              "configVersion": 2,
+              "key": {
+                "configured": false,
+                "version": 0
+              },
+              "missingFields": [
+                "apiKey"
+              ]
+            },
+            "workspace": {
+              "workspaceId": "11000000-0000-4000-8000-000000000001",
+              "tokenId": "21000000-0000-4000-8000-000000000001",
+              "registrationId": "13000000-0000-4000-8000-000000000001",
+              "connection": "reconciling",
+              "lastActivityAt": "2026-11-28T08:00:00Z",
+              "expiresAt": "2026-11-28T08:01:30Z",
+              "capabilities": {
+                "operations": [
+                  "launch",
+                  "dispatch",
+                  "set_accepting",
+                  "cancel",
+                  "stop"
+                ],
+                "runKinds": [
+                  "author",
+                  "run",
+                  "validation"
+                ],
+                "engines": [
+                  "builtin",
+                  "codex"
+                ],
+                "skillIds": [
+                  "test-author"
+                ],
+                "maxWorkers": 4,
+                "maxLaunches": 2,
+                "modelModes": [
+                  "managed"
+                ]
+              },
+              "allowedOperations": [],
+              "readiness": "needs_configuration",
+              "probe": null,
+              "verifiedAt": null,
+              "reasons": [
+                "reconciling",
+                "key_missing"
+              ],
+              "capacity": {
+                "assignedWorkers": 0,
+                "retainedLaunches": 0,
+                "running": 0,
+                "reportedFreeLaunches": null,
+                "reportedFreeDispatches": null,
+                "launchable": null,
+                "dispatchable": null
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "heartbeat_while_waiting_for_key",
+      "acceptance": "A1",
+      "transport": "mcp",
+      "actor": "supervisorA",
+      "outcome": "allow",
+      "precondition": "A 已報到，首筆心跳送出。",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "method": "tools/call",
+        "params": {
+          "name": "team_heartbeat",
+          "arguments": {
+            "registrationId": "13000000-0000-4000-8000-000000000001",
+            "sequence": 1,
+            "freeLaunches": 2,
+            "freeDispatches": 1
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "resultSubset": {
+          "structuredContent": {
+            "expiresAt": "2026-11-28T08:01:30Z",
+            "workspace": {
+              "registrationId": "13000000-0000-4000-8000-000000000001",
+              "connection": "online",
+              "readiness": "needs_configuration",
+              "capacity": {
+                "reportedFreeLaunches": 2,
+                "reportedFreeDispatches": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "deny_author_dispatch_without_model",
+      "acceptance": "A1",
+      "transport": "mcp",
+      "actor": "supervisorA",
+      "outcome": "deny",
+      "precondition": "A 線上且管理此 Worker（版本 2），其 Workspace 與派工條件均成立，模型缺 Key。",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 4,
+        "method": "tools/call",
+        "params": {
+          "name": "team_dispatch",
+          "arguments": {
+            "registrationId": "13000000-0000-4000-8000-000000000001",
+            "requestId": "22000000-0000-4000-8000-000000000004",
+            "runId": "17000000-0000-4000-8000-000000000001",
+            "workerId": "15000000-0000-4000-8000-000000000002",
+            "expectedAssignmentVersion": 2
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 4,
+        "result": {
+          "isError": true,
+          "structuredContent": {
+            "error": "model_not_ready"
+          }
+        }
+      },
+      "assert": {
+        "newAttemptCount": 0
+      }
+    },
+    {
+      "id": "set_supervisor_key",
+      "acceptance": "A1",
+      "transport": "http",
+      "actor": "superAdmin",
+      "outcome": "allow",
+      "precondition": "A 模型設定版本為 2，Key 尚未寫入。",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/ai/team/supervisors/12000000-0000-4000-8000-000000000001/model-key",
+        "body": {
+          "expectedSecretVersion": 0,
+          "apiKey": "${SUPERVISOR_A_PROBE_API_KEY}"
+        }
+      },
+      "response": {
+        "status": 200,
+        "bodySubset": {
+          "id": "12000000-0000-4000-8000-000000000001",
+          "model": {
+            "configVersion": 3,
+            "key": {
+              "configured": true,
+              "version": 1
+            },
+            "missingFields": []
+          }
+        }
+      }
+    },
+    {
+      "id": "request_managed_probe",
+      "acceptance": "A1",
+      "transport": "http",
+      "actor": "superAdmin",
+      "outcome": "allow",
+      "precondition": "A 設定版本 3，當前登錄有效，節點有一個實體 slot 可用。",
+      "request": {
+        "method": "POST",
+        "path": "/api/admin/ai/team/supervisors/12000000-0000-4000-8000-000000000001/model/probes",
+        "body": {
+          "workspaceId": "11000000-0000-4000-8000-000000000001",
+          "configVersion": 3,
+          "requestId": "22000000-0000-4000-8000-000000000005"
+        }
+      },
+      "response": {
+        "status": 202,
+        "body": {
+          "id": "14000000-0000-4000-8000-000000000001",
+          "configVersion": 3,
+          "state": "pending",
+          "deadlineAt": "2026-11-28T08:00:30Z",
+          "reason": null
+        }
+      }
+    },
+    {
+      "id": "send_managed_probe",
+      "acceptance": "A1",
+      "transport": "wss",
+      "actor": "server",
+      "outcome": "allow",
+      "precondition": "Server 已提交探測與實體 slot，節點支援 supervisor_probe。",
+      "direction": "server-to-node",
+      "frame": {
+        "protocolVersion": 1,
+        "messageId": "90000000-0000-4000-8000-000000000001",
+        "type": "team.supervisor_probe",
+        "managerId": "node-a",
+        "payload": {
+          "probeId": "14000000-0000-4000-8000-000000000001",
+          "supervisorId": "12000000-0000-4000-8000-000000000001",
+          "configVersion": 3,
+          "secretVersion": 1,
+          "workspaceId": "11000000-0000-4000-8000-000000000001",
+          "runtime": {
+            "schemaVersion": 1,
+            "profileId": "team-fixture",
+            "engine": "builtin",
+            "provider": "openai-responses",
+            "baseURL": "https://provider.example/v1",
+            "model": "fixture-model",
+            "reasoningEffort": "low",
+            "contextWindowTokens": 131072,
+            "contextInputTokens": 32768,
+            "sha256": "4c06b19fabdb511eaae1bc66097a032e6122349fa14ec258430d20baab5ee428"
+          },
+          "deadlineAt": "2026-11-28T08:00:30Z"
+        }
+      }
+    },
+    {
+      "id": "resolve_supervisor_key",
+      "acceptance": "A1",
+      "transport": "http",
+      "actor": "nodeA",
+      "outcome": "allow",
+      "precondition": "目前 WSS 已盤點，探測有效且尚未過期。",
+      "request": {
+        "method": "POST",
+        "path": "/api/manager/supervisor-keys/resolve",
+        "headers": {
+          "X-Whippet-Manager-Session": "62626262626262626262626262626262"
+        },
+        "body": {
+          "probeId": "14000000-0000-4000-8000-000000000001",
+          "supervisorId": "12000000-0000-4000-8000-000000000001",
+          "configVersion": 3,
+          "secretVersion": 1
+        }
+      },
+      "response": {
+        "status": 200,
+        "bodySubset": {
+          "probeId": "14000000-0000-4000-8000-000000000001",
+          "supervisorId": "12000000-0000-4000-8000-000000000001",
+          "configVersion": 3,
+          "secretVersion": 1,
+          "workspaceId": "11000000-0000-4000-8000-000000000001"
+        }
+      },
+      "assert": {
+        "responseHeaders": {
+          "Cache-Control": "no-store"
+        },
+        "secretFieldsPresent": [
+          "apiKey"
+        ]
+      }
+    },
+    {
+      "id": "deny_stale_probe_key",
+      "acceptance": "A1",
+      "transport": "http",
+      "actor": "nodeA",
+      "outcome": "deny",
+      "precondition": "A 已更換 Key／設定版本，舊探測無法再解析。",
+      "request": {
+        "method": "POST",
+        "path": "/api/manager/supervisor-keys/resolve",
+        "headers": {
+          "X-Whippet-Manager-Session": "62626262626262626262626262626262"
+        },
+        "body": {
+          "probeId": "14000000-0000-4000-8000-000000000001",
+          "supervisorId": "12000000-0000-4000-8000-000000000001",
+          "configVersion": 3,
+          "secretVersion": 1
+        }
+      },
+      "response": {
+        "status": 409,
+        "bodySubset": {
+          "error": {
+            "code": "credential_unavailable"
+          }
+        }
+      }
+    },
+    {
+      "id": "managed_probe_reclaimed",
+      "acceptance": "A1",
+      "transport": "wss",
+      "actor": "nodeA",
+      "outcome": "allow",
+      "precondition": "節點以個別 Key 完成探測並已回收程序。",
+      "direction": "node-to-server",
+      "frame": {
+        "protocolVersion": 1,
+        "messageId": "90000000-0000-4000-8000-000000000002",
+        "type": "team.supervisor_probe_result",
+        "managerId": "node-a",
+        "payload": {
+          "probeId": "14000000-0000-4000-8000-000000000001",
+          "status": "succeeded",
+          "code": null,
+          "reclaimed": true
+        }
+      },
+      "assert": {
+        "readiness": "ready",
+        "releasedPhysicalSlots": 1
+      }
+    },
+    {
+      "id": "start_self_managed_probe",
+      "acceptance": "A1",
+      "transport": "mcp",
+      "actor": "supervisorB",
+      "outcome": "allow",
+      "precondition": "B 已以 Codex 登錄，設定為 self_managed、configVersion=2，心跳有效。",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 5,
+        "method": "tools/call",
+        "params": {
+          "name": "team_probe_start",
+          "arguments": {
+            "registrationId": "13000000-0000-4000-8000-000000000002",
+            "configVersion": 2,
+            "requestId": "22000000-0000-4000-8000-000000000006"
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 5,
+        "result": {
+          "structuredContent": {
+            "probe": {
+              "id": "14000000-0000-4000-8000-000000000002",
+              "configVersion": 2,
+              "state": "running",
+              "deadlineAt": "2026-11-28T08:00:30Z",
+              "reason": null
+            },
+            "challenge": {
+              "prompt": "WHIPPET_PROBE:14000000-0000-4000-8000-000000000002",
+              "expiresAt": "2026-11-28T08:00:30Z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "report_self_managed_probe",
+      "acceptance": "A1",
+      "transport": "mcp",
+      "actor": "supervisorB",
+      "outcome": "allow",
+      "precondition": "B 的模型在期限內輸出固定挑戰值。",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 6,
+        "method": "tools/call",
+        "params": {
+          "name": "team_probe_report",
+          "arguments": {
+            "registrationId": "13000000-0000-4000-8000-000000000002",
+            "configVersion": 2,
+            "probeId": "14000000-0000-4000-8000-000000000002",
+            "status": "passed"
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 6,
+        "resultSubset": {
+          "structuredContent": {
+            "workspace": {
+              "workspaceId": "11000000-0000-4000-8000-000000000001",
+              "registrationId": "13000000-0000-4000-8000-000000000002",
+              "readiness": "ready",
+              "verifiedAt": "2026-11-28T08:00:10Z",
+              "probe": {
+                "id": "14000000-0000-4000-8000-000000000002",
+                "state": "passed"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "deny_expired_probe",
+      "acceptance": "A1",
+      "transport": "mcp",
+      "actor": "supervisorB",
+      "outcome": "deny",
+      "precondition": "B 的舊探測已逾時，登錄仍有效。",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 7,
+        "method": "tools/call",
+        "params": {
+          "name": "team_probe_report",
+          "arguments": {
+            "registrationId": "13000000-0000-4000-8000-000000000002",
+            "configVersion": 2,
+            "probeId": "14000000-0000-4000-8000-000000000002",
+            "status": "passed"
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 7,
+        "result": {
+          "isError": true,
+          "structuredContent": {
+            "error": "probe_stale"
+          }
+        }
+      }
+    },
+    {
+      "id": "rotate_key_only_for_supervisor_a",
+      "acceptance": "A1",
+      "transport": "http",
+      "actor": "superAdmin",
+      "outcome": "allow",
+      "precondition": "A 與 B 的模型均就緒，A Key 目前版本 1。",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/ai/team/supervisors/12000000-0000-4000-8000-000000000001/model-key",
+        "body": {
+          "expectedSecretVersion": 1,
+          "apiKey": "${SUPERVISOR_A_ROTATED_API_KEY}"
+        }
+      },
+      "response": {
+        "status": 200,
+        "bodySubset": {
+          "id": "12000000-0000-4000-8000-000000000001",
+          "model": {
+            "configVersion": 4,
+            "key": {
+              "configured": true,
+              "version": 2
+            }
+          },
+          "workspaces": [
+            {
+              "workspaceId": "11000000-0000-4000-8000-000000000001",
+              "readiness": "needs_probe",
+              "verifiedAt": null
+            }
+          ]
+        }
+      },
+      "assert": {
+        "supervisorBReadiness": "ready"
+      }
+    },
+    {
+      "id": "show_two_supervisors",
+      "acceptance": "A1",
+      "transport": "http",
+      "actor": "superAdmin",
+      "outcome": "allow",
+      "precondition": "A 已輪替 Key，B 仍持有有效模型證據。",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/ai/team/supervisors?workspaceId=11000000-0000-4000-8000-000000000001"
+      },
+      "response": {
+        "status": 200,
+        "bodySubset": {
+          "items": [
+            {
+              "id": "12000000-0000-4000-8000-000000000001",
+              "name": "主管 A",
+              "model": {
+                "configVersion": 4,
+                "key": {
+                  "configured": true,
+                  "version": 2
+                }
+              },
+              "workspaces": [
+                {
+                  "workspaceId": "11000000-0000-4000-8000-000000000001",
+                  "readiness": "needs_probe"
+                }
+              ]
+            },
+            {
+              "id": "12000000-0000-4000-8000-000000000002",
+              "name": "主管 B",
+              "limits": {
+                "workers": 4,
+                "launches": 0
+              },
+              "model": {
+                "mode": "self_managed",
+                "key": null
+              },
+              "workspaces": [
+                {
+                  "workspaceId": "11000000-0000-4000-8000-000000000001",
+                  "readiness": "ready"
+                }
+              ]
+            }
+          ],
+          "nextAfter": null
+        }
+      }
+    },
+    {
+      "id": "deny_replaced_supervisor_heartbeat",
+      "acceptance": "A1",
+      "transport": "mcp",
+      "actor": "supervisorA",
+      "outcome": "deny",
+      "precondition": "同一 Workspace 已以新 registrationId 取代舊連線。",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 8,
+        "method": "tools/call",
+        "params": {
+          "name": "team_heartbeat",
+          "arguments": {
+            "registrationId": "13000000-0000-4000-8000-000000000004",
+            "sequence": 9,
+            "freeLaunches": 2,
+            "freeDispatches": 1
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 8,
+        "result": {
+          "isError": true,
+          "structuredContent": {
+            "error": "stale_registration"
+          }
+        }
+      }
+    },
+    {
+      "id": "deny_site_manager_model_edit",
+      "acceptance": "A5",
+      "transport": "http",
+      "actor": "siteManager",
+      "outcome": "deny",
+      "precondition": "Site Manager 已登入，但沒有 manageAIResources。",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/ai/team/supervisors/12000000-0000-4000-8000-000000000001/model",
+        "body": {
+          "configVersion": 4,
+          "mode": "managed",
+          "engine": "builtin",
+          "provider": "openai-responses",
+          "model": "fixture-model",
+          "profileId": "team-fixture",
+          "probeNodeId": "node-a"
+        }
+      },
+      "response": {
+        "status": 403,
+        "bodySubset": {
+          "error": {
+            "code": "forbidden"
+          }
+        }
+      }
+    },
+    {
+      "id": "deny_worker_using_supervisor_tool",
+      "acceptance": "A5",
+      "transport": "mcp",
+      "actor": "externalWorker",
+      "outcome": "deny",
+      "precondition": "Worker Token 有效，角色為 worker。",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 9,
+        "method": "tools/call",
+        "params": {
+          "name": "team_status",
+          "arguments": {}
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 9,
+        "result": {
+          "isError": true,
+          "structuredContent": {
+            "error": "tool_unavailable"
+          }
+        }
+      }
+    },
+    {
+      "id": "deny_forged_workspace",
+      "acceptance": "A5",
+      "transport": "mcp",
+      "actor": "supervisorA",
+      "outcome": "deny",
+      "precondition": "有效身份的 Workspace 由憑證決定。",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 10,
+        "method": "tools/call",
+        "params": {
+          "name": "team_status",
+          "arguments": {
+            "workspaceId": "11000000-0000-4000-8000-000000000002"
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 10,
+        "result": {
+          "isError": true,
+          "structuredContent": {
+            "error": "invalid_request"
+          }
+        }
+      }
+    },
+    {
+      "id": "deny_revoked_supervisor_token",
+      "acceptance": "A5",
+      "transport": "mcp",
+      "actor": "revokedSupervisor",
+      "outcome": "deny",
+      "precondition": "主管 Token 在後台已撤銷。",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 11,
+        "method": "tools/call",
+        "params": {
+          "name": "team_status",
+          "arguments": {}
+        }
+      },
+      "httpError": {
+        "status": 401,
+        "bodySubset": {
+          "error": {
+            "code": "unauthorized"
+          }
+        }
+      }
+    },
+    {
+      "id": "create_node",
+      "acceptance": "A2",
+      "transport": "http",
+      "actor": "superAdmin",
+      "outcome": "allow",
+      "precondition": "新節點 ID 尚未使用。",
+      "request": {
+        "method": "POST",
+        "path": "/api/admin/ai/team/nodes",
+        "body": {
+          "requestId": "22000000-0000-4000-8000-000000000007",
+          "nodeId": "node-a",
+          "workspaceIds": [
+            "11000000-0000-4000-8000-000000000001"
+          ]
+        }
+      },
+      "response": {
+        "status": 201,
+        "bodySubset": {
+          "node": {
+            "id": "node-a",
+            "accessTokenId": "21000000-0000-4000-8000-000000000004",
+            "connection": "waiting_connection",
+            "workspaceIds": [
+              "11000000-0000-4000-8000-000000000001"
+            ],
+            "capacity": {
+              "total": null,
+              "occupied": 0,
+              "available": null
+            }
+          },
+          "access": {
+            "tokenId": "21000000-0000-4000-8000-000000000004",
+            "url": "wss://whippet.example/qa/api/manager/connect"
+          }
+        }
+      },
+      "assert": {
+        "secretFieldsPresent": [
+          "access.token"
+        ]
+      }
+    },
+    {
+      "id": "team_node_hello",
+      "acceptance": "A2",
+      "transport": "wss",
+      "actor": "nodeA",
+      "outcome": "allow",
+      "precondition": "TLS 與專用節點 Bearer 有效，本機 Worker 映像已檢查。",
+      "direction": "node-to-server",
+      "frame": {
+        "protocolVersion": 1,
+        "messageId": "90000000-0000-4000-8000-000000000003",
+        "type": "hello",
+        "managerId": "node-a",
+        "payload": {
+          "capacity": 1,
+          "authorIntent": true,
+          "admin": {
+            "version": 1,
+            "engines": [
+              "builtin",
+              "vercel",
+              "pi"
+            ],
+            "skills": [
+              "test-author"
+            ],
+            "workerRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "team": {
+            "version": 1,
+            "operations": [
+              "supervisor_probe",
+              "launch",
+              "stop"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "team_node_initial_inventory",
+      "acceptance": "A2",
+      "transport": "wss",
+      "actor": "nodeA",
+      "outcome": "allow",
+      "precondition": "新節點已送 hello，尚無需要對帳的歷史程序。",
+      "direction": "node-to-server",
+      "frame": {
+        "protocolVersion": 1,
+        "messageId": "90000000-0000-4000-8000-000000000005",
+        "type": "heartbeat",
+        "managerId": "node-a",
+        "payload": {
+          "active": [],
+          "sessions": [],
+          "admin": {
+            "freeSlots": 1,
+            "activeProvisionIds": []
+          },
+          "team": {
+            "workers": [],
+            "activeProbeIds": []
+          }
+        }
+      },
+      "replyFrame": {
+        "protocolVersion": 1,
+        "messageId": "90000000-0000-4000-8000-000000000004",
+        "type": "heartbeat_ack",
+        "managerId": "node-a",
+        "payload": {
+          "admin": {
+            "connectionNonce": "62626262626262626262626262626262"
+          },
+          "team": {
+            "version": 1,
+            "connectionId": "20000000-0000-4000-8000-000000000001",
+            "reconciled": true
+          }
+        }
+      }
+    },
+    {
+      "id": "deny_node_id_impersonation",
+      "acceptance": "A5",
+      "transport": "wss",
+      "actor": "nodeA",
+      "outcome": "deny",
+      "precondition": "節點 A 的 Bearer 試圖宣告另一節點。",
+      "direction": "node-to-server",
+      "frame": {
+        "protocolVersion": 1,
+        "messageId": "90000000-0000-4000-8000-000000000006",
+        "type": "hello",
+        "managerId": "node-b",
+        "payload": {
+          "capacity": 1,
+          "authorIntent": true,
+          "admin": {
+            "version": 1,
+            "engines": [
+              "builtin",
+              "vercel",
+              "pi"
+            ],
+            "skills": [
+              "test-author"
+            ],
+            "workerRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "team": {
+            "version": 1,
+            "operations": [
+              "supervisor_probe",
+              "launch",
+              "stop"
+            ]
+          }
+        }
+      },
+      "close": {
+        "code": 1008,
+        "reason": "forbidden"
+      }
+    },
+    {
+      "id": "launch_managed_worker",
+      "acceptance": "A2",
+      "transport": "mcp",
+      "actor": "supervisorA",
+      "outcome": "allow",
+      "precondition": "登錄有效、A 與節點均授權，node-a 剩一個 slot。",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 12,
+        "method": "tools/call",
+        "params": {
+          "name": "team_launch",
+          "arguments": {
+            "registrationId": "13000000-0000-4000-8000-000000000001",
+            "requestId": "22000000-0000-4000-8000-000000000008",
+            "nodeId": "node-a",
+            "name": "付款執行 Worker",
+            "engine": "builtin"
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 12,
+        "result": {
+          "structuredContent": {
+            "worker": {
+              "id": "15000000-0000-4000-8000-000000000001",
+              "workspaceId": "11000000-0000-4000-8000-000000000001",
+              "name": "付款執行 Worker",
+              "supervisorId": "12000000-0000-4000-8000-000000000001",
+              "assignmentVersion": 1,
+              "accepting": true,
+              "accessTokenId": null,
+              "origin": {
+                "kind": "managed",
+                "nodeId": "node-a",
+                "launchId": "16000000-0000-4000-8000-000000000001",
+                "createdBySupervisorId": "12000000-0000-4000-8000-000000000001"
+              },
+              "process": {
+                "state": "starting",
+                "reason": null,
+                "reclaimed": false
+              },
+              "connection": "reconciling",
+              "lastActivityAt": null,
+              "capabilities": null,
+              "capacity": {
+                "total": 1,
+                "occupied": 0,
+                "available": null
+              },
+              "reasons": [
+                "reconciling"
+              ],
+              "allowedActions": [
+                "set_accepting"
+              ]
+            }
+          }
+        }
+      },
+      "assert": {
+        "workerCreates": 1,
+        "physicalSlotReservations": 1
+      }
+    },
+    {
+      "id": "replay_launch_does_not_reserve_again",
+      "acceptance": "A2",
+      "transport": "mcp",
+      "actor": "supervisorA",
+      "outcome": "allow",
+      "precondition": "同一建立收據已提交，回應遺失，程序仍啟動中。",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 13,
+        "method": "tools/call",
+        "params": {
+          "name": "team_launch",
+          "arguments": {
+            "registrationId": "13000000-0000-4000-8000-000000000001",
+            "requestId": "22000000-0000-4000-8000-000000000008",
+            "nodeId": "node-a",
+            "name": "付款執行 Worker",
+            "engine": "builtin"
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 13,
+        "result": {
+          "structuredContent": {
+            "worker": {
+              "id": "15000000-0000-4000-8000-000000000001",
+              "workspaceId": "11000000-0000-4000-8000-000000000001",
+              "name": "付款執行 Worker",
+              "supervisorId": "12000000-0000-4000-8000-000000000001",
+              "assignmentVersion": 1,
+              "accepting": true,
+              "accessTokenId": null,
+              "origin": {
+                "kind": "managed",
+                "nodeId": "node-a",
+                "launchId": "16000000-0000-4000-8000-000000000001",
+                "createdBySupervisorId": "12000000-0000-4000-8000-000000000001"
+              },
+              "process": {
+                "state": "starting",
+                "reason": null,
+                "reclaimed": false
+              },
+              "connection": "reconciling",
+              "lastActivityAt": null,
+              "capabilities": null,
+              "capacity": {
+                "total": 1,
+                "occupied": 0,
+                "available": null
+              },
+              "reasons": [
+                "reconciling"
+              ],
+              "allowedActions": [
+                "set_accepting"
+              ]
+            }
+          }
+        }
+      },
+      "assert": {
+        "workerCreates": 0,
+        "physicalSlotReservations": 0
+      }
+    },
+    {
+      "id": "deny_changed_launch_replay",
+      "acceptance": "A2",
+      "transport": "mcp",
+      "actor": "supervisorA",
+      "outcome": "deny",
+      "precondition": "原啟動收據已提交，重送相同 requestId 卻改名。",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 14,
+        "method": "tools/call",
+        "params": {
+          "name": "team_launch",
+          "arguments": {
+            "registrationId": "13000000-0000-4000-8000-000000000001",
+            "requestId": "22000000-0000-4000-8000-000000000008",
+            "nodeId": "node-a",
+            "name": "另一個名稱",
+            "engine": "builtin"
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 14,
+        "result": {
+          "isError": true,
+          "structuredContent": {
+            "error": "idempotency_conflict"
+          }
+        }
+      },
+      "assert": {
+        "workerCreates": 0,
+        "physicalSlotReservations": 0
+      }
+    },
+    {
+      "id": "deny_last_slot_race_loser",
+      "acceptance": "A2",
+      "transport": "mcp",
+      "actor": "supervisorB",
+      "outcome": "deny",
+      "precondition": "此案例 B 的管理及啟動配額有效，A 已在同節點交易取得最後一席。",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 15,
+        "method": "tools/call",
+        "params": {
+          "name": "team_launch",
+          "arguments": {
+            "registrationId": "13000000-0000-4000-8000-000000000002",
+            "requestId": "22000000-0000-4000-8000-000000000009",
+            "nodeId": "node-a",
+            "name": "第二位 Worker",
+            "engine": "builtin"
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 15,
+        "result": {
+          "isError": true,
+          "structuredContent": {
+            "error": "no_capacity"
+          }
+        }
+      },
+      "assert": {
+        "workerCreates": 0
+      }
+    },
+    {
+      "id": "deny_unreconciled_node",
+      "acceptance": "A2",
+      "transport": "mcp",
+      "actor": "supervisorA",
+      "outcome": "deny",
+      "precondition": "A 仍有配額，但節點最近回報已過期。",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 16,
+        "method": "tools/call",
+        "params": {
+          "name": "team_launch",
+          "arguments": {
+            "registrationId": "13000000-0000-4000-8000-000000000001",
+            "requestId": "22000000-0000-4000-8000-000000000010",
+            "nodeId": "node-a",
+            "name": "待重連 Worker",
+            "engine": "builtin"
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 16,
+        "result": {
+          "isError": true,
+          "structuredContent": {
+            "error": "node_unavailable"
+          }
+        }
+      }
+    },
+    {
+      "transport": "wss",
+      "actor": "nodeA",
+      "outcome": "allow",
+      "direction": "node-to-server",
+      "id": "node_heartbeat_waits_for_reclaim",
+      "acceptance": "A4",
+      "precondition": "同節點重連後未盤點到尚有預留的 launchId，正等候其回收證據。",
+      "frame": {
+        "protocolVersion": 1,
+        "messageId": "90000000-0000-4000-8000-000000000040",
+        "type": "heartbeat",
+        "managerId": "node-a",
+        "payload": {
+          "active": [],
+          "sessions": [],
+          "admin": {
+            "freeSlots": 1,
+            "activeProvisionIds": []
+          },
+          "team": {
+            "workers": [],
+            "activeProbeIds": []
+          }
+        }
+      },
+      "replyFrame": {
+        "protocolVersion": 1,
+        "messageId": "90000000-0000-4000-8000-000000000041",
+        "type": "heartbeat_ack",
+        "managerId": "node-a",
+        "payload": {
+          "admin": {
+            "connectionNonce": "62626262626262626262626262626262"
+          },
+          "team": {
+            "version": 1,
+            "connectionId": "20000000-0000-4000-8000-000000000002",
+            "reconciled": false
+          }
+        }
+      },
+      "assert": {
+        "releasedPhysicalSlots": 0
+      }
+    },
+    {
+      "id": "node_start_reserved_worker",
+      "acceptance": "A2",
+      "transport": "wss",
+      "actor": "server",
+      "outcome": "allow",
+      "precondition": "啟動請求已提交，Worker 與 launchId 已保留。",
+      "direction": "server-to-node",
+      "frame": {
+        "protocolVersion": 1,
+        "messageId": "90000000-0000-4000-8000-000000000007",
+        "type": "team.worker_start",
+        "managerId": "node-a",
+        "payload": {
+          "workerId": "15000000-0000-4000-8000-000000000001",
+          "launchId": "16000000-0000-4000-8000-000000000001",
+          "workspaceId": "11000000-0000-4000-8000-000000000001",
+          "createdBySupervisorId": "12000000-0000-4000-8000-000000000001",
+          "engine": "builtin",
+          "deadlineAt": "2026-11-28T08:01:00Z"
+        }
+      }
+    },
+    {
+      "id": "node_worker_ready",
+      "acceptance": "A2",
+      "transport": "wss",
+      "actor": "nodeA",
+      "outcome": "allow",
+      "precondition": "Worker 程序已通過啟動檢查。",
+      "direction": "node-to-server",
+      "frame": {
+        "protocolVersion": 1,
+        "messageId": "90000000-0000-4000-8000-000000000008",
+        "type": "team.worker_state",
+        "managerId": "node-a",
+        "payload": {
+          "workerId": "15000000-0000-4000-8000-000000000001",
+          "launchId": "16000000-0000-4000-8000-000000000001",
+          "state": "ready",
+          "code": null,
+          "reclaimed": false
+        }
+      },
+      "assert": {
+        "releasedPhysicalSlots": 0
+      }
+    },
+    {
+      "id": "list_current_worker_roster",
+      "acceptance": "A2",
+      "transport": "mcp",
+      "actor": "supervisorA",
+      "outcome": "allow",
+      "precondition": "受管 Worker 已就緒且有當前盤點。其他主管的 Worker 不在此名冊。",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 17,
+        "method": "tools/call",
+        "params": {
+          "name": "team_list_workers",
+          "arguments": {
+            "registrationId": "13000000-0000-4000-8000-000000000001",
+            "after": null
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 17,
+        "resultSubset": {
+          "structuredContent": {
+            "items": [
+              {
+                "id": "15000000-0000-4000-8000-000000000001",
+                "supervisorId": "12000000-0000-4000-8000-000000000001",
+                "assignmentVersion": 1,
+                "process": {
+                  "state": "ready",
+                  "reclaimed": false
+                },
+                "capacity": {
+                  "total": 1,
+                  "occupied": 0,
+                  "available": 1
+                }
+              }
+            ],
+            "nextAfter": null
+          }
+        }
+      }
+    },
+    {
+      "id": "launch_failure_keeps_slot",
+      "acceptance": "A2",
+      "transport": "wss",
+      "actor": "nodeA",
+      "outcome": "allow",
+      "precondition": "另一輪啟動失敗，程序的清理尚未確認。",
+      "direction": "node-to-server",
+      "frame": {
+        "protocolVersion": 1,
+        "messageId": "90000000-0000-4000-8000-000000000009",
+        "type": "team.worker_state",
+        "managerId": "node-a",
+        "payload": {
+          "workerId": "15000000-0000-4000-8000-000000000003",
+          "launchId": "16000000-0000-4000-8000-000000000002",
+          "state": "failed",
+          "code": "launch_failed",
+          "reclaimed": false
+        }
+      },
+      "assert": {
+        "releasedPhysicalSlots": 0
+      }
+    },
+    {
+      "id": "launch_cleanup_restores_slot",
+      "acceptance": "A2",
+      "transport": "wss",
+      "actor": "nodeA",
+      "outcome": "allow",
+      "precondition": "同一失敗啟動已完成回收。",
+      "direction": "node-to-server",
+      "frame": {
+        "protocolVersion": 1,
+        "messageId": "90000000-0000-4000-8000-000000000010",
+        "type": "team.worker_state",
+        "managerId": "node-a",
+        "payload": {
+          "workerId": "15000000-0000-4000-8000-000000000003",
+          "launchId": "16000000-0000-4000-8000-000000000002",
+          "state": "failed",
+          "code": "launch_failed",
+          "reclaimed": true
+        }
+      },
+      "assert": {
+        "releasedPhysicalSlots": 1
+      }
+    },
+    {
+      "id": "enroll_external_worker",
+      "acceptance": "A2",
+      "transport": "http",
+      "actor": "superAdmin",
+      "outcome": "allow",
+      "precondition": "外部 Codex 程序需要獨立 Worker 身分。",
+      "request": {
+        "method": "POST",
+        "path": "/api/admin/ai/team/workers",
+        "body": {
+          "requestId": "22000000-0000-4000-8000-000000000011",
+          "workspaceId": "11000000-0000-4000-8000-000000000001",
+          "name": "Codex Worker"
+        }
+      },
+      "response": {
+        "status": 201,
+        "bodySubset": {
+          "worker": {
+            "id": "15000000-0000-4000-8000-000000000002",
+            "workspaceId": "11000000-0000-4000-8000-000000000001",
+            "name": "Codex Worker",
+            "supervisorId": null,
+            "assignmentVersion": 1,
+            "accepting": true,
+            "accessTokenId": "21000000-0000-4000-8000-000000000003",
+            "origin": {
+              "kind": "external"
+            },
+            "process": null,
+            "connection": "waiting_connection",
+            "lastActivityAt": null,
+            "capabilities": null,
+            "capacity": {
+              "total": 1,
+              "occupied": 0,
+              "available": 0
+            },
+            "reasons": [
+              "not_assigned",
+              "waiting_connection"
+            ],
+            "allowedActions": [
+              "assign"
+            ]
+          },
+          "access": {
+            "tokenId": "21000000-0000-4000-8000-000000000003",
+            "url": "https://whippet.example/qa/mcp"
+          }
+        }
+      },
+      "assert": {
+        "secretFieldsPresent": [
+          "access.token"
+        ]
+      }
+    },
+    {
+      "id": "assign_external_worker",
+      "acceptance": "A2",
+      "transport": "http",
+      "actor": "superAdmin",
+      "outcome": "allow",
+      "precondition": "Worker 尚未指派，B 有管理配額。",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/ai/team/workers/15000000-0000-4000-8000-000000000002/assignment",
+        "body": {
+          "expectedAssignmentVersion": 1,
+          "supervisorId": "12000000-0000-4000-8000-000000000002"
+        }
+      },
+      "response": {
+        "status": 200,
+        "bodySubset": {
+          "id": "15000000-0000-4000-8000-000000000002",
+          "workspaceId": "11000000-0000-4000-8000-000000000001",
+          "supervisorId": "12000000-0000-4000-8000-000000000002",
+          "assignmentVersion": 2,
+          "origin": {
+            "kind": "external"
+          }
+        }
+      }
+    },
+    {
+      "id": "register_external_worker",
+      "acceptance": "A2",
+      "transport": "mcp",
+      "actor": "externalWorker",
+      "outcome": "allow",
+      "precondition": "外部 Worker 已獲指派，沒有在途任務。",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 18,
+        "method": "tools/call",
+        "params": {
+          "name": "team_worker_register",
+          "arguments": {
+            "version": 1,
+            "requestId": "22000000-0000-4000-8000-000000000012",
+            "capabilities": {
+              "engine": "codex",
+              "runKinds": [
+                "author"
+              ],
+              "skillIds": [
+                "test-author"
+              ]
+            },
+            "attempt": null
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 18,
+        "result": {
+          "structuredContent": {
+            "workerId": "15000000-0000-4000-8000-000000000002",
+            "registrationId": "13000000-0000-4000-8000-000000000003",
+            "assignmentVersion": 2,
+            "expiresAt": "2026-11-28T08:01:30Z",
+            "heartbeatIntervalMs": 30000,
+            "directive": null
+          }
+        }
+      }
+    },
+    {
+      "id": "external_worker_first_heartbeat",
+      "acceptance": "A2",
+      "transport": "mcp",
+      "actor": "externalWorker",
+      "outcome": "allow",
+      "precondition": "外部 Worker 剛報到且沒有需要對帳的 lease。",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 19,
+        "method": "tools/call",
+        "params": {
+          "name": "team_worker_heartbeat",
+          "arguments": {
+            "registrationId": "13000000-0000-4000-8000-000000000003",
+            "sequence": 1,
+            "attempt": null,
+            "stopped": false
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 19,
+        "result": {
+          "structuredContent": {
+            "workerId": "15000000-0000-4000-8000-000000000002",
+            "registrationId": "13000000-0000-4000-8000-000000000003",
+            "assignmentVersion": 2,
+            "expiresAt": "2026-11-28T08:01:30Z",
+            "heartbeatIntervalMs": 30000,
+            "directive": null
+          }
+        }
+      },
+      "assert": {
+        "connection": "online"
+      }
+    },
+    {
+      "id": "opt_in_team_routing",
+      "acceptance": "A2",
+      "transport": "http",
+      "actor": "superAdmin",
+      "outcome": "allow",
+      "precondition": "從預設空陣列啟用作者團隊路由，Workspace 的原 authorEngine 為 external。",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/ai/team/workspaces/11000000-0000-4000-8000-000000000001/routing",
+        "body": {
+          "revision": 1,
+          "runKinds": [
+            "author"
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "workspaceId": "11000000-0000-4000-8000-000000000001",
+          "revision": 2,
+          "runKinds": [
+            "author"
+          ]
+        }
+      }
+    },
+    {
+      "id": "list_team_queue",
+      "acceptance": "A2",
+      "transport": "mcp",
+      "actor": "supervisorB",
+      "outcome": "allow",
+      "precondition": "既有作者入口入列了沒有 offer 的同 Workspace Run。",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 20,
+        "method": "tools/call",
+        "params": {
+          "name": "team_list_tasks",
+          "arguments": {
+            "registrationId": "13000000-0000-4000-8000-000000000002",
+            "limit": 20,
+            "after": null
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 20,
+        "result": {
+          "structuredContent": {
+            "items": [
+              {
+                "runId": "17000000-0000-4000-8000-000000000001",
+                "kind": "author",
+                "skillId": "test-author",
+                "mode": "external",
+                "createdAt": "2026-11-28T08:00:00Z"
+              }
+            ],
+            "nextAfter": null
+          }
+        }
+      }
+    },
+    {
+      "id": "zero_launch_quota_can_dispatch_external",
+      "acceptance": "A2",
+      "transport": "mcp",
+      "actor": "supervisorB",
+      "outcome": "allow",
+      "precondition": "B 模型就緒、啟動上限為 0，已有版本 2 的外部 Worker，Worker 已送有效心跳。",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 21,
+        "method": "tools/call",
+        "params": {
+          "name": "team_dispatch",
+          "arguments": {
+            "registrationId": "13000000-0000-4000-8000-000000000002",
+            "requestId": "22000000-0000-4000-8000-000000000013",
+            "runId": "17000000-0000-4000-8000-000000000001",
+            "workerId": "15000000-0000-4000-8000-000000000002",
+            "expectedAssignmentVersion": 2
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 21,
+        "result": {
+          "structuredContent": {
+            "runId": "17000000-0000-4000-8000-000000000001",
+            "status": "queued",
+            "team": {
+              "mode": "external",
+              "dispatchId": "23000000-0000-4000-8000-000000000001",
+              "offerExpiresAt": "2026-11-28T08:01:30Z",
+              "attempt": null,
+              "reclaimed": null,
+              "cancellation": null,
+              "reason": null
+            }
+          }
+        }
+      },
+      "assert": {
+        "newAttemptCount": 0,
+        "physicalSlotReservations": 0
+      }
+    },
+    {
+      "id": "external_worker_claims_own_offer",
+      "acceptance": "A2",
+      "transport": "mcp",
+      "actor": "externalWorker",
+      "outcome": "allow",
+      "precondition": "前例的 offer 尚有效，未暫停且未改派。",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 22,
+        "method": "tools/call",
+        "params": {
+          "name": "task_claim",
+          "arguments": {
+            "requestId": "22000000-0000-4000-8000-000000000014"
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 22,
+        "resultSubset": {
+          "structuredContent": {
+            "task": {
+              "runId": "17000000-0000-4000-8000-000000000001",
+              "attemptId": "18000000-0000-4000-8000-000000000001",
+              "leaseId": "19000000-0000-4000-8000-000000000001",
+              "state": "active",
+              "contextBundle": {
+                "author": {
+                  "skillId": "test-author",
+                  "toolRegistryVersion": "17.0"
+                }
+              }
+            }
+          }
+        }
+      },
+      "assert": {
+        "newAttemptCount": 1
+      }
+    },
+    {
+      "id": "deny_cross_workspace_dispatch",
+      "acceptance": "A5",
+      "transport": "mcp",
+      "actor": "supervisorB",
+      "outcome": "deny",
+      "precondition": "Worker 仍屬 B，欲派工的 Run 來自另一 Workspace。",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 23,
+        "method": "tools/call",
+        "params": {
+          "name": "team_dispatch",
+          "arguments": {
+            "registrationId": "13000000-0000-4000-8000-000000000002",
+            "requestId": "22000000-0000-4000-8000-000000000015",
+            "runId": "17000000-0000-4000-8000-000000000005",
+            "workerId": "15000000-0000-4000-8000-000000000002",
+            "expectedAssignmentVersion": 2
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 23,
+        "result": {
+          "isError": true,
+          "structuredContent": {
+            "error": "not_found"
+          }
+        }
+      }
+    },
+    {
+      "id": "legacy_token_sees_only_legacy_queue",
+      "acceptance": "A6",
+      "transport": "mcp",
+      "actor": "legacyAgent",
+      "outcome": "allow",
+      "precondition": "待領 offer 固定到獨立 Worker，舊 Token 的佇列為空。",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 24,
+        "method": "tools/call",
+        "params": {
+          "name": "task_claim",
+          "arguments": {
+            "requestId": "22000000-0000-4000-8000-000000000016"
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 24,
+        "result": {
+          "structuredContent": {
+            "task": null
+          }
+        }
+      },
+      "assert": {
+        "newAttemptCount": 0
+      }
+    },
+    {
+      "id": "dispatch_managed_in_reserved_slot",
+      "acceptance": "A2",
+      "transport": "wss",
+      "actor": "server",
+      "outcome": "allow",
+      "precondition": "已提交團隊 attempt，Worker 在節點內有一個既存實體 slot。",
+      "direction": "server-to-node",
+      "frame": {
+        "protocolVersion": 1,
+        "messageId": "90000000-0000-4000-8000-000000000011",
+        "type": "dispatch",
+        "managerId": "node-a",
+        "runId": "17000000-0000-4000-8000-000000000003",
+        "attemptId": "18000000-0000-4000-8000-000000000003",
+        "payload": {
+          "kind": "run",
+          "script": "import {test, expect} from '@playwright/test'; test('fixture', () => expect(true).toBe(true));",
+          "scriptOrigin": "manual",
+          "workspaceId": "11000000-0000-4000-8000-000000000001",
+          "testId": "24000000-0000-4000-8000-000000000001",
+          "timeoutMs": 60000,
+          "team": {
+            "supervisorId": "12000000-0000-4000-8000-000000000001",
+            "workerId": "15000000-0000-4000-8000-000000000001",
+            "workspaceId": "11000000-0000-4000-8000-000000000001",
+            "assignmentVersion": 1
+          }
+        }
+      },
+      "assert": {
+        "physicalSlotReservations": 0
+      }
+    },
+    {
+      "id": "reassign_running_worker_a_to_b",
+      "acceptance": "A3",
+      "transport": "http",
+      "actor": "superAdmin",
+      "outcome": "allow",
+      "precondition": "版本 2 的外部 Worker 目前屬 A，並持有 A 指派的有效 lease。",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/ai/team/workers/15000000-0000-4000-8000-000000000002/assignment",
+        "body": {
+          "expectedAssignmentVersion": 2,
+          "supervisorId": "12000000-0000-4000-8000-000000000002"
+        }
+      },
+      "response": {
+        "status": 200,
+        "bodySubset": {
+          "id": "15000000-0000-4000-8000-000000000002",
+          "workspaceId": "11000000-0000-4000-8000-000000000001",
+          "supervisorId": "12000000-0000-4000-8000-000000000002",
+          "assignmentVersion": 3,
+          "accepting": true,
+          "capacity": {
+            "total": 1,
+            "occupied": 1,
+            "available": 0
+          }
+        }
+      },
+      "assert": {
+        "retainedAttempt": {
+          "supervisorId": "12000000-0000-4000-8000-000000000001",
+          "workerId": "15000000-0000-4000-8000-000000000002",
+          "workspaceId": "11000000-0000-4000-8000-000000000001",
+          "assignmentVersion": 2,
+          "attemptId": "18000000-0000-4000-8000-000000000001",
+          "nodeId": null,
+          "leaseId": "19000000-0000-4000-8000-000000000001"
+        }
+      }
+    },
+    {
+      "id": "deny_previous_supervisor_command",
+      "acceptance": "A3",
+      "transport": "mcp",
+      "actor": "supervisorA",
+      "outcome": "deny",
+      "precondition": "Worker 從 A 改派到 B，A 的延遲取消晚到。",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 25,
+        "method": "tools/call",
+        "params": {
+          "name": "team_cancel",
+          "arguments": {
+            "registrationId": "13000000-0000-4000-8000-000000000001",
+            "workerId": "15000000-0000-4000-8000-000000000002",
+            "expectedAssignmentVersion": 2,
+            "requestId": "22000000-0000-4000-8000-000000000017",
+            "runId": "17000000-0000-4000-8000-000000000001",
+            "attemptId": "18000000-0000-4000-8000-000000000001"
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 25,
+        "result": {
+          "isError": true,
+          "structuredContent": {
+            "error": "not_found"
+          }
+        }
+      }
+    },
+    {
+      "id": "deny_aba_assignment_version",
+      "acceptance": "A3",
+      "transport": "mcp",
+      "actor": "supervisorA",
+      "outcome": "deny",
+      "precondition": "Worker 從 A 改派到 B 又回到 A，目前版本為 4。",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 26,
+        "method": "tools/call",
+        "params": {
+          "name": "team_set_accepting",
+          "arguments": {
+            "registrationId": "13000000-0000-4000-8000-000000000001",
+            "workerId": "15000000-0000-4000-8000-000000000002",
+            "expectedAssignmentVersion": 2,
+            "accepting": false
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 26,
+        "result": {
+          "isError": true,
+          "structuredContent": {
+            "error": "stale_assignment"
+          }
+        }
+      }
+    },
+    {
+      "id": "pause_under_current_supervisor",
+      "acceptance": "A3",
+      "transport": "mcp",
+      "actor": "supervisorB",
+      "outcome": "allow",
+      "precondition": "Worker 目前屬 B、版本 3，仍有可繼續的有效 lease。",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 27,
+        "method": "tools/call",
+        "params": {
+          "name": "team_set_accepting",
+          "arguments": {
+            "registrationId": "13000000-0000-4000-8000-000000000002",
+            "workerId": "15000000-0000-4000-8000-000000000002",
+            "expectedAssignmentVersion": 3,
+            "accepting": false
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 27,
+        "resultSubset": {
+          "structuredContent": {
+            "worker": {
+              "id": "15000000-0000-4000-8000-000000000002",
+              "supervisorId": "12000000-0000-4000-8000-000000000002",
+              "assignmentVersion": 3,
+              "accepting": false,
+              "capacity": {
+                "total": 1,
+                "occupied": 1,
+                "available": 0
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "deny_new_claim_while_paused",
+      "acceptance": "A4",
+      "transport": "mcp",
+      "actor": "externalWorker",
+      "outcome": "deny",
+      "precondition": "停用已提交，這筆是新的 claim requestId。",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 28,
+        "method": "tools/call",
+        "params": {
+          "name": "task_claim",
+          "arguments": {
+            "requestId": "22000000-0000-4000-8000-000000000018"
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 28,
+        "result": {
+          "isError": true,
+          "structuredContent": {
+            "error": "claim_paused"
+          }
+        }
+      }
+    },
+    {
+      "id": "submit_original_attempt_after_reassignment",
+      "acceptance": "A3",
+      "transport": "mcp",
+      "actor": "externalWorker",
+      "outcome": "allow",
+      "precondition": "Worker 已改派且停接新單，舊 lease 仍在期限內，這次結果只有對話回覆。",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 29,
+        "method": "tools/call",
+        "params": {
+          "name": "task_submit",
+          "arguments": {
+            "runId": "17000000-0000-4000-8000-000000000001",
+            "attemptId": "18000000-0000-4000-8000-000000000001",
+            "leaseId": "19000000-0000-4000-8000-000000000001",
+            "submitId": "22000000-0000-4000-8000-000000000019",
+            "output": {
+              "message": "已核對本次任務。",
+              "requestValidation": false
+            }
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 29,
+        "result": {
+          "structuredContent": {
+            "state": "submitted",
+            "appliedRevision": null,
+            "validationRunId": null
+          }
+        }
+      },
+      "assert": {
+        "acceptedTerminalWrites": 1
+      }
+    },
+    {
+      "id": "repeat_original_submit_receipt",
+      "acceptance": "A3",
+      "transport": "mcp",
+      "actor": "externalWorker",
+      "outcome": "allow",
+      "precondition": "同一 submitId 及內容已提交成功。",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 30,
+        "method": "tools/call",
+        "params": {
+          "name": "task_submit",
+          "arguments": {
+            "runId": "17000000-0000-4000-8000-000000000001",
+            "attemptId": "18000000-0000-4000-8000-000000000001",
+            "leaseId": "19000000-0000-4000-8000-000000000001",
+            "submitId": "22000000-0000-4000-8000-000000000019",
+            "output": {
+              "message": "已核對本次任務。",
+              "requestValidation": false
+            }
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 30,
+        "result": {
+          "structuredContent": {
+            "state": "submitted",
+            "appliedRevision": null,
+            "validationRunId": null
+          }
+        }
+      },
+      "assert": {
+        "acceptedTerminalWrites": 0
+      }
+    },
+    {
+      "id": "resume_worker_after_drain",
+      "acceptance": "A4",
+      "transport": "mcp",
+      "actor": "supervisorB",
+      "outcome": "allow",
+      "precondition": "Worker 已排空，憑證、指派及報到仍有效。",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 31,
+        "method": "tools/call",
+        "params": {
+          "name": "team_set_accepting",
+          "arguments": {
+            "registrationId": "13000000-0000-4000-8000-000000000002",
+            "workerId": "15000000-0000-4000-8000-000000000002",
+            "expectedAssignmentVersion": 3,
+            "accepting": true
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 31,
+        "resultSubset": {
+          "structuredContent": {
+            "worker": {
+              "id": "15000000-0000-4000-8000-000000000002",
+              "assignmentVersion": 3,
+              "accepting": true,
+              "capacity": {
+                "total": 1,
+                "occupied": 0,
+                "available": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "deny_external_process_stop",
+      "acceptance": "A4",
+      "transport": "mcp",
+      "actor": "supervisorB",
+      "outcome": "deny",
+      "precondition": "B 可 stop 受管程序，但這個成員是外部 Worker。",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 32,
+        "method": "tools/call",
+        "params": {
+          "name": "team_stop",
+          "arguments": {
+            "registrationId": "13000000-0000-4000-8000-000000000002",
+            "workerId": "15000000-0000-4000-8000-000000000002",
+            "expectedAssignmentVersion": 3,
+            "requestId": "22000000-0000-4000-8000-000000000020"
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 32,
+        "result": {
+          "isError": true,
+          "structuredContent": {
+            "error": "action_unavailable"
+          }
+        }
+      }
+    },
+    {
+      "id": "cancel_offline_exact_attempt",
+      "acceptance": "A4",
+      "transport": "http",
+      "actor": "superAdmin",
+      "outcome": "allow",
+      "precondition": "Worker 離線但 lease 尚未到期。目前屬 B，取消原 A 派工的另一個 attempt。",
+      "request": {
+        "method": "POST",
+        "path": "/api/admin/ai/team/workers/15000000-0000-4000-8000-000000000002/actions/cancel",
+        "body": {
+          "expectedAssignmentVersion": 3,
+          "requestId": "22000000-0000-4000-8000-000000000022",
+          "runId": "17000000-0000-4000-8000-000000000002",
+          "attemptId": "18000000-0000-4000-8000-000000000002"
+        }
+      },
+      "response": {
+        "status": 202,
+        "body": {
+          "runId": "17000000-0000-4000-8000-000000000002",
+          "status": "cancelling",
+          "team": {
+            "mode": "external",
+            "dispatchId": "23000000-0000-4000-8000-000000000002",
+            "offerExpiresAt": null,
+            "attempt": {
+              "supervisorId": "12000000-0000-4000-8000-000000000001",
+              "workerId": "15000000-0000-4000-8000-000000000002",
+              "workspaceId": "11000000-0000-4000-8000-000000000001",
+              "assignmentVersion": 2,
+              "attemptId": "18000000-0000-4000-8000-000000000002",
+              "nodeId": null,
+              "leaseId": "19000000-0000-4000-8000-000000000002"
+            },
+            "reclaimed": false,
+            "cancellation": {
+              "requestId": "22000000-0000-4000-8000-000000000022",
+              "state": "requested",
+              "requestedAt": "2026-11-28T08:00:00Z",
+              "resolvedAt": null
+            },
+            "reason": "cancel_requested"
+          }
+        }
+      },
+      "assert": {
+        "acceptingUnchanged": true,
+        "releasedPhysicalSlots": 0
+      }
+    },
+    {
+      "id": "cancel_at_current_supervisor",
+      "acceptance": "A4",
+      "transport": "mcp",
+      "actor": "supervisorB",
+      "outcome": "allow",
+      "precondition": "獨立重演取消情境，B 發出精確取消，原 attempt 仍是 A 的快照。",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 33,
+        "method": "tools/call",
+        "params": {
+          "name": "team_cancel",
+          "arguments": {
+            "registrationId": "13000000-0000-4000-8000-000000000002",
+            "workerId": "15000000-0000-4000-8000-000000000002",
+            "expectedAssignmentVersion": 3,
+            "requestId": "22000000-0000-4000-8000-000000000022",
+            "runId": "17000000-0000-4000-8000-000000000002",
+            "attemptId": "18000000-0000-4000-8000-000000000002"
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 33,
+        "result": {
+          "structuredContent": {
+            "runId": "17000000-0000-4000-8000-000000000002",
+            "status": "cancelling",
+            "team": {
+              "mode": "external",
+              "dispatchId": "23000000-0000-4000-8000-000000000002",
+              "offerExpiresAt": null,
+              "attempt": {
+                "supervisorId": "12000000-0000-4000-8000-000000000001",
+                "workerId": "15000000-0000-4000-8000-000000000002",
+                "workspaceId": "11000000-0000-4000-8000-000000000001",
+                "assignmentVersion": 2,
+                "attemptId": "18000000-0000-4000-8000-000000000002",
+                "nodeId": null,
+                "leaseId": "19000000-0000-4000-8000-000000000002"
+              },
+              "reclaimed": false,
+              "cancellation": {
+                "requestId": "22000000-0000-4000-8000-000000000022",
+                "state": "requested",
+                "requestedAt": "2026-11-28T08:00:00Z",
+                "resolvedAt": null
+              },
+              "reason": "cancel_requested"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "reconnect_receives_cancel",
+      "acceptance": "A4",
+      "transport": "mcp",
+      "actor": "externalWorker",
+      "outcome": "allow",
+      "precondition": "前次連線已失效，原 attempt 有取消待確認。",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 34,
+        "method": "tools/call",
+        "params": {
+          "name": "team_worker_register",
+          "arguments": {
+            "version": 1,
+            "requestId": "22000000-0000-4000-8000-000000000023",
+            "capabilities": {
+              "engine": "codex",
+              "runKinds": [
+                "author"
+              ],
+              "skillIds": [
+                "test-author"
+              ]
+            },
+            "attempt": {
+              "runId": "17000000-0000-4000-8000-000000000002",
+              "attemptId": "18000000-0000-4000-8000-000000000002",
+              "leaseId": "19000000-0000-4000-8000-000000000002"
+            }
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 34,
+        "result": {
+          "structuredContent": {
+            "workerId": "15000000-0000-4000-8000-000000000002",
+            "registrationId": "13000000-0000-4000-8000-000000000005",
+            "assignmentVersion": 3,
+            "expiresAt": "2026-11-28T08:01:30Z",
+            "heartbeatIntervalMs": 30000,
+            "directive": {
+              "runId": "17000000-0000-4000-8000-000000000002",
+              "attemptId": "18000000-0000-4000-8000-000000000002",
+              "leaseId": "19000000-0000-4000-8000-000000000002",
+              "action": "cancel"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "deny_submit_after_cancel_requested",
+      "acceptance": "A4",
+      "transport": "mcp",
+      "actor": "externalWorker",
+      "outcome": "deny",
+      "precondition": "取消先提交，Worker 尚未確認已停止。",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 35,
+        "method": "tools/call",
+        "params": {
+          "name": "task_submit",
+          "arguments": {
+            "runId": "17000000-0000-4000-8000-000000000002",
+            "attemptId": "18000000-0000-4000-8000-000000000002",
+            "leaseId": "19000000-0000-4000-8000-000000000002",
+            "submitId": "22000000-0000-4000-8000-000000000024",
+            "output": {
+              "message": "晚到結果",
+              "requestValidation": false
+            }
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 35,
+        "result": {
+          "isError": true,
+          "structuredContent": {
+            "error": "cancel_requested"
+          }
+        }
+      }
+    },
+    {
+      "id": "reconnect_confirms_stopped_attempt",
+      "acceptance": "A4",
+      "transport": "mcp",
+      "actor": "externalWorker",
+      "outcome": "allow",
+      "precondition": "Worker 已收到取消，並已停止同一個原任務。",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 36,
+        "method": "tools/call",
+        "params": {
+          "name": "team_worker_heartbeat",
+          "arguments": {
+            "registrationId": "13000000-0000-4000-8000-000000000005",
+            "sequence": 1,
+            "attempt": {
+              "runId": "17000000-0000-4000-8000-000000000002",
+              "attemptId": "18000000-0000-4000-8000-000000000002",
+              "leaseId": "19000000-0000-4000-8000-000000000002"
+            },
+            "stopped": true
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 36,
+        "result": {
+          "structuredContent": {
+            "workerId": "15000000-0000-4000-8000-000000000002",
+            "registrationId": "13000000-0000-4000-8000-000000000005",
+            "assignmentVersion": 3,
+            "expiresAt": "2026-11-28T08:02:00Z",
+            "heartbeatIntervalMs": 30000,
+            "directive": null
+          }
+        }
+      }
+    },
+    {
+      "id": "show_cancelled_and_reclaimed",
+      "acceptance": "A4",
+      "transport": "http",
+      "actor": "superAdmin",
+      "outcome": "allow",
+      "precondition": "Worker 已確認停止，且節點已確認其瀏覽器租約回收。",
+      "request": {
+        "method": "GET",
+        "path": "/api/runs/17000000-0000-4000-8000-000000000002"
+      },
+      "response": {
+        "status": 200,
+        "bodySubset": {
+          "id": "17000000-0000-4000-8000-000000000002",
+          "status": "cancelled",
+          "team": {
+            "mode": "external",
+            "dispatchId": "23000000-0000-4000-8000-000000000002",
+            "offerExpiresAt": null,
+            "attempt": {
+              "supervisorId": "12000000-0000-4000-8000-000000000001",
+              "workerId": "15000000-0000-4000-8000-000000000002",
+              "workspaceId": "11000000-0000-4000-8000-000000000001",
+              "assignmentVersion": 2,
+              "attemptId": "18000000-0000-4000-8000-000000000002",
+              "nodeId": null,
+              "leaseId": "19000000-0000-4000-8000-000000000002"
+            },
+            "reclaimed": true,
+            "cancellation": {
+              "requestId": "22000000-0000-4000-8000-000000000022",
+              "state": "resolved",
+              "requestedAt": "2026-11-28T08:00:00Z",
+              "resolvedAt": "2026-11-28T08:00:30Z"
+            },
+            "reason": null
+          }
+        }
+      }
+    },
+    {
+      "id": "show_interrupted_without_stop_evidence",
+      "acceptance": "A4",
+      "transport": "http",
+      "actor": "superAdmin",
+      "outcome": "allow",
+      "precondition": "另一外部 lease 到期，已要求取消但 Worker 未提供終止證據。",
+      "request": {
+        "method": "GET",
+        "path": "/api/runs/17000000-0000-4000-8000-000000000006"
+      },
+      "response": {
+        "status": 200,
+        "bodySubset": {
+          "id": "17000000-0000-4000-8000-000000000006",
+          "status": "interrupted",
+          "team": {
+            "mode": "external",
+            "dispatchId": "23000000-0000-4000-8000-000000000003",
+            "offerExpiresAt": null,
+            "attempt": {
+              "supervisorId": "12000000-0000-4000-8000-000000000002",
+              "workerId": "15000000-0000-4000-8000-000000000002",
+              "workspaceId": "11000000-0000-4000-8000-000000000001",
+              "assignmentVersion": 3,
+              "attemptId": "18000000-0000-4000-8000-000000000005",
+              "nodeId": null,
+              "leaseId": "19000000-0000-4000-8000-000000000004"
+            },
+            "reclaimed": false,
+            "cancellation": {
+              "requestId": "22000000-0000-4000-8000-000000000025",
+              "state": "resolved",
+              "requestedAt": "2026-11-28T08:00:00Z",
+              "resolvedAt": "2026-11-28T08:00:30Z"
+            },
+            "reason": "outcome_unknown"
+          }
+        }
+      }
+    },
+    {
+      "id": "cancel_managed_attempt",
+      "acceptance": "A4",
+      "transport": "wss",
+      "actor": "server",
+      "outcome": "allow",
+      "precondition": "目前節點已對帳，團隊 attempt 已取消待確認。",
+      "direction": "server-to-node",
+      "frame": {
+        "protocolVersion": 1,
+        "messageId": "90000000-0000-4000-8000-000000000012",
+        "type": "cancel",
+        "managerId": "node-a",
+        "runId": "17000000-0000-4000-8000-000000000003",
+        "attemptId": "18000000-0000-4000-8000-000000000003",
+        "payload": {}
+      }
+    },
+    {
+      "id": "deny_old_socket_result",
+      "acceptance": "A4",
+      "transport": "wss",
+      "actor": "nodeA",
+      "outcome": "deny",
+      "precondition": "節點 A 已重連，舊 socket 延遲送達結果。",
+      "direction": "node-to-server",
+      "frame": {
+        "protocolVersion": 1,
+        "messageId": "90000000-0000-4000-8000-000000000013",
+        "type": "result",
+        "managerId": "node-a",
+        "runId": "17000000-0000-4000-8000-000000000003",
+        "attemptId": "18000000-0000-4000-8000-000000000003",
+        "payload": {
+          "status": "succeeded"
+        }
+      },
+      "close": {
+        "code": 1008,
+        "reason": "stale_connection"
+      },
+      "assert": {
+        "acceptedTerminalWrites": 0
+      }
+    },
+    {
+      "id": "managed_cancel_result",
+      "acceptance": "A4",
+      "transport": "wss",
+      "actor": "nodeA",
+      "outcome": "allow",
+      "precondition": "現行節點已建立取消終態且確認子程序結束。",
+      "direction": "node-to-server",
+      "frame": {
+        "protocolVersion": 1,
+        "messageId": "90000000-0000-4000-8000-000000000014",
+        "type": "result",
+        "managerId": "node-a",
+        "runId": "17000000-0000-4000-8000-000000000003",
+        "attemptId": "18000000-0000-4000-8000-000000000003",
+        "payload": {
+          "status": "cancelled"
+        }
+      },
+      "assert": {
+        "acceptedTerminalWrites": 1,
+        "releasedPhysicalSlots": 0
+      }
+    },
+    {
+      "id": "request_stop_for_owned_idle_process",
+      "acceptance": "A4",
+      "transport": "mcp",
+      "actor": "supervisorA",
+      "outcome": "allow",
+      "precondition": "A 仍有 stop 權限，受管 Worker 的原 attempt 已回收，程序尚占用節點 slot。",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 37,
+        "method": "tools/call",
+        "params": {
+          "name": "team_stop",
+          "arguments": {
+            "registrationId": "13000000-0000-4000-8000-000000000001",
+            "workerId": "15000000-0000-4000-8000-000000000001",
+            "expectedAssignmentVersion": 1,
+            "requestId": "22000000-0000-4000-8000-000000000028"
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 37,
+        "resultSubset": {
+          "structuredContent": {
+            "worker": {
+              "id": "15000000-0000-4000-8000-000000000001",
+              "accepting": false,
+              "process": {
+                "state": "stopping",
+                "reclaimed": false
+              }
+            }
+          }
+        }
+      },
+      "assert": {
+        "releasedPhysicalSlots": 0
+      }
+    },
+    {
+      "id": "stop_managed_idle_process",
+      "acceptance": "A4",
+      "transport": "wss",
+      "actor": "server",
+      "outcome": "allow",
+      "precondition": "仍有程序控制能力的當前主管已請求停止，該 Worker 無在途任務。",
+      "direction": "server-to-node",
+      "frame": {
+        "protocolVersion": 1,
+        "messageId": "90000000-0000-4000-8000-000000000015",
+        "type": "team.worker_stop",
+        "managerId": "node-a",
+        "payload": {
+          "workerId": "15000000-0000-4000-8000-000000000001",
+          "launchId": "16000000-0000-4000-8000-000000000001"
+        }
+      }
+    },
+    {
+      "id": "reclaim_managed_process",
+      "acceptance": "A4",
+      "transport": "wss",
+      "actor": "nodeA",
+      "outcome": "allow",
+      "precondition": "同 launchId 的進程與容器已回收。",
+      "direction": "node-to-server",
+      "frame": {
+        "protocolVersion": 1,
+        "messageId": "90000000-0000-4000-8000-000000000016",
+        "type": "team.worker_state",
+        "managerId": "node-a",
+        "payload": {
+          "workerId": "15000000-0000-4000-8000-000000000001",
+          "launchId": "16000000-0000-4000-8000-000000000001",
+          "state": "stopped",
+          "code": null,
+          "reclaimed": true
+        }
+      },
+      "assert": {
+        "releasedPhysicalSlots": 1
+      }
+    },
+    {
+      "id": "read_assignment_audit",
+      "acceptance": "A3",
+      "transport": "http",
+      "actor": "superAdmin",
+      "outcome": "allow",
+      "precondition": "改派已提交，尚未讀取更晚操作。",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/ai/team/audit?workspaceId=11000000-0000-4000-8000-000000000001&after=40"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "items": [
+            {
+              "id": "41",
+              "actorKind": "user",
+            "actorId": "dev-admin",
+              "at": "2026-11-28T08:00:00Z",
+              "action": "assign",
+              "targetType": "worker",
+              "targetId": "15000000-0000-4000-8000-000000000002",
+              "workspaceId": "11000000-0000-4000-8000-000000000001",
+              "outcome": "succeeded",
+              "code": null,
+              "requestId": null,
+              "supervisorId": "12000000-0000-4000-8000-000000000002",
+              "workerId": "15000000-0000-4000-8000-000000000002",
+              "runId": null,
+              "attemptId": null,
+              "assignmentVersion": 3
+            }
+          ],
+          "nextAfter": null
+        }
+      }
+    },
+    {
+      "id": "legacy_hello",
+      "acceptance": "A6",
+      "transport": "wss",
+      "actor": "legacyManager",
+      "outcome": "allow",
+      "precondition": "保留原 ID 且仍使用舊部署的專用於此 ID 的共用 Bearer。",
+      "direction": "node-to-server",
+      "frame": {
+        "protocolVersion": 1,
+        "messageId": "90000000-0000-4000-8000-000000000017",
+        "type": "hello",
+        "managerId": "legacy-manager",
+        "payload": {
+          "capacity": 1
+        }
+      }
+    },
+    {
+      "id": "legacy_heartbeat_and_ack",
+      "acceptance": "A6",
+      "transport": "wss",
+      "actor": "legacyManager",
+      "outcome": "allow",
+      "precondition": "舊 Manager 仍擁有升級前受管的 in-flight attempt。",
+      "direction": "node-to-server",
+      "frame": {
+        "protocolVersion": 1,
+        "messageId": "90000000-0000-4000-8000-000000000019",
+        "type": "heartbeat",
+        "managerId": "legacy-manager",
+        "payload": {
+          "active": [
+            {
+              "runId": "17000000-0000-4000-8000-000000000007",
+              "attemptId": "18000000-0000-4000-8000-000000000006"
+            }
+          ]
+        }
+      },
+      "replyFrame": {
+        "protocolVersion": 1,
+        "messageId": "90000000-0000-4000-8000-000000000018",
+        "type": "heartbeat_ack",
+        "managerId": "legacy-manager",
+        "payload": {}
+      }
+    },
+    {
+      "id": "legacy_claim_submission_after_upgrade",
+      "acceptance": "A6",
+      "transport": "mcp",
+      "actor": "legacyAgent",
+      "outcome": "allow",
+      "precondition": "升級前已建立的舊租約尚有效，固定作者 registry 仍是 17.0。",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 38,
+        "method": "tools/call",
+        "params": {
+          "name": "task_submit",
+          "arguments": {
+            "runId": "17000000-0000-4000-8000-000000000004",
+            "attemptId": "18000000-0000-4000-8000-000000000004",
+            "leaseId": "19000000-0000-4000-8000-000000000003",
+            "submitId": "22000000-0000-4000-8000-000000000026",
+            "output": {
+              "message": "升級前任務已完成。",
+              "requestValidation": false
+            }
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 38,
+        "result": {
+          "structuredContent": {
+            "state": "submitted",
+            "appliedRevision": null,
+            "validationRunId": null
+          }
+        }
+      }
+    },
+    {
+      "id": "deny_legacy_token_team_registration",
+      "acceptance": "A6",
+      "transport": "mcp",
+      "actor": "legacyAgent",
+      "outcome": "deny",
+      "precondition": "有效舊 Workspace Token，尚未核發主管身分。",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 39,
+        "method": "tools/call",
+        "params": {
+          "name": "team_register",
+          "arguments": {
+            "version": 1,
+            "requestId": "22000000-0000-4000-8000-000000000027",
+            "capabilities": {
+              "operations": [
+                "launch",
+                "dispatch",
+                "set_accepting",
+                "cancel",
+                "stop"
+              ],
+              "runKinds": [
+                "author",
+                "run",
+                "validation"
+              ],
+              "engines": [
+                "builtin",
+                "codex"
+              ],
+              "skillIds": [
+                "test-author"
+              ],
+              "maxWorkers": 4,
+              "maxLaunches": 2,
+              "modelModes": [
+                "managed"
+              ]
+            }
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 39,
+        "result": {
+          "isError": true,
+          "structuredContent": {
+            "error": "tool_unavailable"
+          }
+        }
+      }
+    },
+    {
+      "id": "legacy_run_history_keeps_report",
+      "acceptance": "A6",
+      "transport": "http",
+      "actor": "superAdmin",
+      "outcome": "allow",
+      "precondition": "舊正式執行已完成、報告已保存，無團隊欄位。",
+      "request": {
+        "method": "GET",
+        "path": "/api/runs/17000000-0000-4000-8000-000000000007"
+      },
+      "response": {
+        "status": 200,
+        "bodySubset": {
+          "id": "17000000-0000-4000-8000-000000000007",
+          "workspaceId": "11000000-0000-4000-8000-000000000001",
+          "status": "succeeded",
+          "reportUrl": "/api/runs/17000000-0000-4000-8000-000000000007/artifacts/report.html"
+        }
+      },
+      "assert": {
+        "absentFields": [
+          "team"
+        ]
+      }
+    }
+  ]
+}
