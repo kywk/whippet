@@ -11,12 +11,14 @@
 | TEAM-0 固定契約 | 完成（Herdr t11b、整合） | v14、v15 與現行工具 registry | `3f4b597` 合併於 `cbfa515`。[v16 契約](../../contracts/mvp-v16.md) 的 77 筆 HTTP、WSS、MCP 正反例、14 個團隊工具、既有作者 registry 雜湊及 Server／Manager 定向相容測試通過。 |
 | TEAM-1 主管上線 | 完成（Server t11c、Runtime t11d、Web t11f、整合） | TEAM-0 | `e16d7fc` 的正式 Web、隔離 PostgreSQL、TLS/WSS、Docker Worker 與 Codex MCP 通過 A1 報到和模型驗證。A 缺 Key 回 `model_not_ready`，補 Key 與輪替後探測成功。B 的 Codex 就緒證據維持有效。 |
 | TEAM-2 團隊派工 | 完成（Server t11c、Runtime t11d、Web t11f、整合） | TEAM-1 | `c09ea14` 合併派工。凍結 `8ae8bb7` 驗過 A2、A1 缺 Key 派工拒絕、單主管升級 A6，以及既有 WLA A1–A6。 |
-| TEAM-3 交接與復原 | 進行中（Server t11c、Runtime t11d、Web t11f、整合） | TEAM-2 | 從後台改派、從主管入口停用與恢復、指定取消。以延遲命令、離線與重送驗 A3、A4。 |
-| TEAM-4 整合驗收 | 進行中（整合、Herdr t11b，準備驗收） | TEAM-3 | 正式 Web、Server、隔離 PostgreSQL、WSS／Docker、Codex MCP 跑 A1–A6。逐入口記錄放行與拒絕、模型來源、稽核及未驗範圍。 |
+| TEAM-3 交接與復原 | 完成（Server t11c、Runtime t11d、Web t11f、整合） | TEAM-2 | `97016ad` 合併三端，`db1c43d` 的正式 Web、Codex MCP、TLS/WSS、Docker 與 PostgreSQL 通過 A3、A4 和既有 WLA A1–A6。 |
+| TEAM-4 整合驗收 | 進行中（整合、Herdr t11b） | TEAM-3 | 以同一份凍結建置完成 A1–A6。逐入口記錄放行與拒絕、模型來源、稽核及升級證據。 |
 
 2026-11-28 TEAM-1 整合。A 採合成供應商，B 以安裝後的主管 Skill 和實際 GPT-6.2-Sol 完成挑戰（probe `f50e970d-6721-4c5d-8325-0b4fea21a439`）。同一建置通過既有 WLA 完整回歸，涵蓋內建、Vercel、Pi、MCP 互動及接單。兩次流程合計掃描 120 項，合成機密命中 0。[團隊驗收入口](../../scripts/test/team4_cases.py)
 
 2026-11-28 TEAM-2 整合。正式 Web 排入撰稿，缺 Key 的主管派工回 `model_not_ready`，零啟動配額的主管成功派給外部 Worker，原 attempt `99142f7d-aafd-4ad2-9207-ce6db8c70b63` 結案。真瀏覽器租約與受管 Worker 共用單席，模擬 Docker 容器建立後啟動失敗，確認容器回收後席位可再用。兩隊競爭僅一隊取得席位，同一請求重送只得到原 Worker。升級 `b3cf23e` → `8ae8bb7` 保留原 WSS、Run attempt `77b9b36e-3fbd-40b9-b7a7-a81a6aea0e65`、歷史報告雜湊及舊 Token 權限，並可核發第二節點。團隊與 WLA 報告各掃描 20、108 項，合成機密命中 0。
+
+2026-11-28 TEAM-3 整合。A3 從正式 Web 改派，在途 Codex attempt `c97dea47-f9b8-4678-a124-4e0178867b97` 續跑，重複提交只結算一次，歷史保留原主管。舊主管回 `not_found`，改派回原主管後用舊版回 `stale_assignment`。A4 外部 attempt `8baa44e4-1fee-478e-ab5d-e83ea76efd6d` 離線取消待確認，重連確認後回收瀏覽器並完成下一筆。受管 attempt `fdc4319f-feeb-40f2-8312-e99c1eaaee18` 取消後回收子程序，停止父程序後歸還節點席位。047 修正外部撰稿 Workspace 的正式 Run 路由，舊 Manager 仍依共享實體名額派工，WLA 取消後的替換驗證與延遲結果回歸通過。團隊、實際測試 Token 與 WLA 掃描均為 0 命中。
 
 ## 整合驗收與部署證據
 
