@@ -536,18 +536,21 @@ def wave_two(page, base, api_url, old_node, evidence, secrets, stack, a, b):
     return result, winner, live
 
 
+def worker_list_item(page, worker):
+    return page.get_by_role("listitem").filter(has=page.get_by_role("heading", name=worker["name"], exact=True))
+
+
 def reassign_in_web(page, base, worker, supervisor):
     page.goto(base + "/?admin=ai")
     nav = page.get_by_role("navigation", name="AI Manager 導覽", exact=True)
-    nav.get_by_role("link", name=re.compile(r"^(?:AI )?(?:團隊(?: (?:Worker|成員))?|Worker(?: (?:名冊|管理))?)$")).click()
-    worker_name = page.get_by_text(worker["name"], exact=True)
-    row = page.get_by_role("row").filter(has=worker_name).or_(page.get_by_role("listitem").filter(has=worker_name))
+    nav.get_by_role("link", name="團隊資源", exact=True).click()
+    row = worker_list_item(page, worker)
     expect(row).to_have_count(1)
-    row.get_by_role("button", name=re.compile(r"^(?:指派|改派)(?:主管)?(?:（.*）)?$")).click()
-    dialog = page.get_by_role("dialog")
-    dialog.get_by_role("combobox").select_option(supervisor.id)
+    row.get_by_role("button", name=f"改派 Worker（{worker['name']}）", exact=True).click()
+    dialog = page.get_by_role("dialog", name="改派 Worker", exact=True)
+    dialog.get_by_role("combobox", name="直屬主管", exact=True).select_option(supervisor.id)
     with response_for(page, f"{TEAM}/workers/{worker['id']}/assignment", "PUT") as reply:
-        dialog.get_by_role("button", name=re.compile(r"^(?:確認(?:指派|改派)|儲存(?:指派|改派)?)$")).click()
+        dialog.get_by_role("button", name="確認改派", exact=True).click()
     current = ui.checked(reply.value, 200)
     assert current["id"] == worker["id"] and current["supervisorId"] == supervisor.id
     assert current["assignmentVersion"] == worker["assignmentVersion"] + 1 and current["workspaceId"] == WORKSPACE
@@ -592,6 +595,8 @@ def handover(page, base, api_url, ca_file, directory, secrets, a, b):
                            "attemptId": lease["attemptId"], "leaseId": lease["leaseId"]}
 
         current = reassign_in_web(page, base, worker, b)
+        page.get_by_label("依 Workspace 篩選", exact=True).select_option(WORKSPACE)
+        expect(worker_list_item(page, current).get_by_text("交接中", exact=True)).to_be_visible()
         set_accepting(a, worker, False, error="not_found")
         cancel_attempt(a, worker, lease, error="not_found")
         paused = set_accepting(b, current, False)
@@ -606,6 +611,7 @@ def handover(page, base, api_url, ca_file, directory, secrets, a, b):
         assert assert_submit(codex.call, submit) == receipt
         check_single_reply(page, base, route, run_id, message)
         expect(author.get_by_text(message, exact=True)).to_be_visible()
+        expect(author_run_row(author, run_id).get_by_text(f"原主管 {a.id}", exact=True)).to_be_visible()
         result = run_detail(page, base, run_id)
         assert result["status"] == "succeeded" and result["team"]["attempt"] == attempt
 
@@ -636,7 +642,10 @@ def open_task_browser(client, lease, origin, a, b):
 
 
 def author_run_row(page, run_id):
-    page.get_by_role("button", name="查看執行紀錄", exact=True).first.click()
+    expand = page.get_by_role("button", name="展開右側欄", exact=True)
+    if expand.is_visible():
+        expand.click()
+    page.get_by_role("tab", name=re.compile(r"^紀錄與畫面")).click()
     row = page.locator(f'tr[data-run-id="{run_id}"]')
     expect(row).to_be_visible()
     return row
@@ -750,6 +759,9 @@ def stop_managed_worker(page, base, supervisor, worker):
     path = f"{TEAM}/nodes/{worker['origin']['nodeId']}"
     wait_state(lambda: ui.api(page, base, "GET", path, 200), lambda item: item["capacity"]["available"] == 1,
                "managed Worker slot available", supervisor)
+    leftover = runner.docker("ps", "-aq", "--filter", f"label=whippet.manager.id={worker['origin']['nodeId']}",
+                             "--filter", f"label=whippet.team.worker.id={worker['id']}", check=True)
+    assert not leftover.stdout.strip(), "Stopping the managed Worker left a Docker container behind"
     return ended["id"]
 
 
@@ -789,6 +801,8 @@ def main():
         report = json.dumps(results, ensure_ascii=False, indent=2) + "\n"
         no_secrets(report, secrets, "team acceptance report")
         (args.evidence_dir / f"team4-{args.wave}-result.json").write_text(report, encoding="utf-8")
+        runner.scan_managed_evidence(args.evidence_dir, tuple(secret.encode() for secret in secrets if secret),
+                                     embedded_reports=True, report_name="issued-access-scan.json")
         print(report, end="")
     except (AssertionError, BrowserError) as error:
         message = str(error)

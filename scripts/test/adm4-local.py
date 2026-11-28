@@ -228,10 +228,10 @@ def remove_leftover_workers(manager):
         docker("rm", "-f", *listing.stdout.split(), check=True)
 
 
-def scan_managed_evidence(root, sentinels=FIXTURE_KEYS, *, embedded_reports=False):
+def scan_managed_evidence(root, sentinels=FIXTURE_KEYS, *, embedded_reports=False, report_name="keys-scan.json"):
     scanned, hits = [], []
     for path in sorted(root.rglob("*")):
-        if not path.is_file() or path.is_symlink() or path.name in {"server.key", "keys-scan.json"}:
+        if not path.is_file() or path.is_symlink() or path.name in {"server.key", "keys-scan.json", report_name}:
             continue
         name = str(path.relative_to(root))
         scanned.append(name)
@@ -248,9 +248,9 @@ def scan_managed_evidence(root, sentinels=FIXTURE_KEYS, *, embedded_reports=Fals
                     payload = archive.read(member)
                     if any(key in payload for key in sentinels):
                         hits.append(f"{name}/{member.filename}")
-    (root / "keys-scan.json").write_text(json.dumps({"scanned": scanned, "hits": hits}, indent=2) + "\n")
+    (root / report_name).write_text(json.dumps({"scanned": scanned, "hits": hits}, indent=2) + "\n")
     if hits:
-        raise AssertionError(f"Synthetic Key exposure in {len(hits)} persisted files. See keys-scan.json.")
+        raise AssertionError(f"Synthetic Key exposure in {len(hits)} persisted files. See {report_name}.")
 
 
 def run(args):
