@@ -395,7 +395,7 @@ from pathlib import Path
 import sys
 
 marker = Path({str(marker)!r})
-if sys.argv[1:2] in (["create"], ["run"]) and marker.exists():
+if len(sys.argv) == 3 and sys.argv[1] == "start" and "-team-worker-" in sys.argv[2] and marker.exists():
     marker.unlink()
     sys.stderr.write("isolated team acceptance launch failure\\n")
     sys.exit(41)
@@ -503,6 +503,9 @@ def wave_two(page, base, api_url, old_node, evidence, secrets, stack, a, b):
                            lambda item: item["process"]["state"] == "failed" and item["process"]["reclaimed"],
                            "failed launch reclaimed", a, b)
     assert reclaimed["process"]["reason"] == "launch_failed" and not failure.exists()
+    leftover = runner.docker("ps", "-aq", "--filter", f"label=whippet.manager.id={node}",
+                             "--filter", f"label=whippet.team.worker.id={broken['id']}", check=True)
+    assert not leftover.stdout.strip(), "The failed launch left a Docker container behind"
     wait_state(node_state, lambda state: state["capacity"]["available"] == 1, "failed launch released its physical slot", a, b)
 
     third_name = "TEAM-4 競爭主管"
