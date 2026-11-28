@@ -48,13 +48,14 @@ type AccountCredentialResolution struct {
 	Password      string `json:"password"`
 }
 
-func (e *Engine) credentialManager() (string, string, bool) {
+func (e *Engine) credentialManager(id string) (string, string, bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.session == nil || !e.session.ready {
+	s := e.nodeSession(id)
+	if s == nil || !s.ready {
 		return "", "", false
 	}
-	return e.session.managerID, e.session.liveEpoch, true
+	return s.managerID, s.liveEpoch, true
 }
 func (a *API) resolveCredentials(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
@@ -100,7 +101,8 @@ func (a *API) resolveCredentials(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, ErrCredentialUnavailable)
 		return
 	}
-	manager, epoch, ready := a.engine.credentialManager()
+	node := nodeFromContext(r.Context())
+	manager, epoch, ready := a.engine.credentialManager(node.ID)
 	if !ready {
 		a.fail(w, ErrCredentialUnavailable)
 		return
@@ -120,7 +122,7 @@ func (a *API) resolveCredentials(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
-	current, currentEpoch, ready := a.engine.credentialManager()
+	current, currentEpoch, ready := a.engine.credentialManager(node.ID)
 	if !ready || manager != current || epoch != currentEpoch {
 		a.fail(w, ErrCredentialUnavailable)
 		return

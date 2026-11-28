@@ -195,6 +195,9 @@ func (p *Postgres) ClaimExternalAuthor(ctx context.Context, token AgentToken, re
 	if !ValidID(requestID) {
 		return nil, ErrInvalid
 	}
+	if token.TeamWorkerID != "" {
+		return p.claimTeamExternalAuthor(ctx, token, requestID)
+	}
 	tx, err := p.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -247,7 +250,7 @@ func (p *Postgres) ClaimExternalAuthor(ctx context.Context, token AgentToken, re
 	var runID string
 	var raw []byte
 	err = tx.QueryRowContext(ctx, `SELECT r.id,r.author_payload FROM runs r LEFT JOIN site_ai_run_bindings b ON b.run_id=r.id
- WHERE r.workspace_id=$1 AND r.kind='author' AND r.author_engine='external' AND r.status='queued'
+ WHERE r.workspace_id=$1 AND r.kind='author' AND r.author_engine='external' AND r.status='queued' AND r.team_mode IS NULL
  AND r.author_payload->>'skillId' IN ('test-author','acceptance-summary','module-authoring','usecase-planner','workspace-author')
  AND ($2::text[] IS NULL OR r.author_payload->>'skillId'=ANY($2))
  AND (CASE WHEN $3 THEN b.token_id=$4 ELSE b.run_id IS NULL END)
@@ -271,8 +274,17 @@ func (p *Postgres) claimExternalRunInTx(ctx context.Context, tx *sql.Tx, token A
 	if json.Unmarshal(raw, &input) != nil || input.Budget == nil || (input.EditingSessionID == "" && input.SkillID != "workspace-author") {
 		return nil, ErrInvalid
 	}
-	if err := verifySiteAIMCPClaimBinding(ctx, tx, token, runID, input.SkillID); err != nil {
-		return nil, err
+	if token.TeamWorkerID == "" {
+		var teamMode *string
+		if err := tx.QueryRowContext(ctx, `SELECT team_mode FROM runs WHERE id=$1 AND workspace_id=$2`, runID, token.WorkspaceID).Scan(&teamMode); err != nil {
+			return nil, dbError(err)
+		}
+		if teamMode != nil {
+			return nil, errSiteAIAction
+		}
+		if err := verifySiteAIMCPClaimBinding(ctx, tx, token, runID, input.SkillID); err != nil {
+			return nil, err
+		}
 	}
 	contextRevision := input.ContextRevision
 	maxDuration := input.Budget.MaxDurationMS

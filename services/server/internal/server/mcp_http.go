@@ -77,6 +77,7 @@ func (a *API) newMCPHandler() http.Handler {
 	}
 	teamRegistry, _ := loadTeamToolRegistry()
 	teamSDK := a.newTeamMCPHandler(p, teamRegistry)
+	workerSDK := a.newTeamWorkerMCPHandler(p, teamRegistry, registry)
 	server := mcp.NewServer(&mcp.Implementation{Name: "whippet", Version: "0.11"}, nil)
 	server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, request mcp.Request) (mcp.Result, error) {
@@ -197,12 +198,20 @@ func (a *API) newMCPHandler() http.Handler {
 				writeError(w, http.StatusRequestEntityTooLarge, "request_too_large", "MCP request exceeds limit")
 				return
 			}
-			if serveSiteAIMCP(w, r, p, token, body) {
+			if token.TeamWorkerID == "" && serveSiteAIMCP(w, r, p, token, body) {
 				return
 			}
 			r.Body = io.NopCloser(bytes.NewReader(body))
 		}
 		ctx := context.WithValue(r.Context(), agentAuthContextKey{}, agentAuthContext{secret: secret, token: token})
+		if token.TeamWorkerID != "" {
+			if workerSDK == nil {
+				writeError(w, http.StatusServiceUnavailable, "disabled", "Team MCP unavailable")
+				return
+			}
+			workerSDK.ServeHTTP(w, r.WithContext(ctx))
+			return
+		}
 		sdk.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

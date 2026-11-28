@@ -1,8 +1,11 @@
 import type { AiMode, AiPage, AiProvider } from './aiAdminTypes';
-import type { SUPERVISOR_CONNECTIONS, SUPERVISOR_ENGINES, SUPERVISOR_MODEL_FIELDS, SUPERVISOR_OPERATIONS, SUPERVISOR_READINESS, SUPERVISOR_REASON_LABELS } from './types';
+import type { TeamAccess, TeamRunKind } from './aiTeamTypes';
+import type { AgentRuntimeSkill, SUPERVISOR_CONNECTIONS, SUPERVISOR_ENGINES, SUPERVISOR_MODEL_FIELDS, SUPERVISOR_OPERATIONS, SUPERVISOR_READINESS, SUPERVISOR_REASON_LABELS } from './types';
 
 export type AiSupervisorEngine = typeof SUPERVISOR_ENGINES[number];
 export type AiSupervisorReason = keyof typeof SUPERVISOR_REASON_LABELS;
+export type AiSupervisorConnection = typeof SUPERVISOR_CONNECTIONS[number];
+export type AiSupervisorOperation = typeof SUPERVISOR_OPERATIONS[number];
 
 export interface AiSupervisorModelSettings {
   mode: AiMode;
@@ -17,13 +20,31 @@ export interface AiSupervisorWorkspace {
   workspaceId: string;
   tokenId: string | null;
   registrationId: string | null;
-  connection: typeof SUPERVISOR_CONNECTIONS[number];
+  connection: AiSupervisorConnection;
   lastActivityAt: string | null;
-  capabilities: { engines: AiSupervisorEngine[]; modelModes: AiMode[] } | null;
+  capabilities: {
+    engines: AiSupervisorEngine[];
+    modelModes: AiMode[];
+    operations: AiSupervisorOperation[];
+    runKinds: TeamRunKind[];
+    skillIds: AgentRuntimeSkill[];
+    maxWorkers: number;
+    maxLaunches: number;
+  } | null;
+  allowedOperations: AiSupervisorOperation[];
   readiness: typeof SUPERVISOR_READINESS[number];
   probeId: string | null;
   verifiedAt: string | null;
   reasons: AiSupervisorReason[];
+  capacity: {
+    assignedWorkers: number;
+    retainedLaunches: number;
+    running: number;
+    reportedFreeLaunches: number | null;
+    reportedFreeDispatches: number | null;
+    launchable: number | null;
+    dispatchable: number | null;
+  };
 }
 
 export interface AiSupervisor {
@@ -32,7 +53,7 @@ export interface AiSupervisor {
   enabled: boolean;
   revision: number;
   workspaceIds: string[];
-  operations: typeof SUPERVISOR_OPERATIONS[number][];
+  operations: AiSupervisorOperation[];
   limits: { workers: number; launches: number };
   model: AiSupervisorModelSettings & {
     configVersion: number;
@@ -49,7 +70,8 @@ export interface NewAiSupervisor {
   requestId: string;
 }
 
-export type AiSupervisorAccess = { tokenId: string; token: string; url: string } | { tokenId: string; token?: never; url?: never };
+export type AiSupervisorAccess = TeamAccess;
+export type SupervisorPolicySettings = Pick<AiSupervisor, 'workspaceIds' | 'operations' | 'limits'>;
 
 export type AiSupervisorChange =
   | { action: 'configure'; settings: AiSupervisorModelSettings }
@@ -60,7 +82,7 @@ export type AiSupervisorChange =
 export interface AiSupervisorApi {
   list(after: string | null, signal: AbortSignal): Promise<AiPage<AiSupervisor>>;
   create(input: NewAiSupervisor, signal: AbortSignal): Promise<AiSupervisor>;
-  setWorkspaces(supervisor: AiSupervisor, workspaceIds: string[], signal: AbortSignal): Promise<void>;
+  setPolicy(supervisor: AiSupervisor, settings: SupervisorPolicySettings, signal: AbortSignal): Promise<void>;
   issueAccess(supervisorId: string, workspaceId: string, input: { requestId: string; expectedTokenId: string | null }, signal: AbortSignal): Promise<AiSupervisorAccess>;
   change(supervisor: AiSupervisor, change: AiSupervisorChange, signal: AbortSignal): Promise<void>;
 }

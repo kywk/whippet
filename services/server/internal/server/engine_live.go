@@ -15,10 +15,11 @@ func (e *Engine) SetLiveHub(hub *LiveHub) {
 func (e *Engine) LiveManagerEpoch(managerID string) (string, bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.session == nil || !e.session.ready || e.session.managerID != managerID {
+	s := e.nodeSession(managerID)
+	if s == nil || !s.ready || s.managerID != managerID {
 		return "", false
 	}
-	return e.session.liveEpoch, true
+	return s.liveEpoch, true
 }
 
 func (e *Engine) QueueLiveCommand(command LiveCommand) error {
@@ -36,7 +37,7 @@ func (e *Engine) sendLiveCommand(ctx context.Context, command LiveCommand) error
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	s := e.session
+	s := e.nodeSession(command.Target.ManagerID)
 	if s == nil || !s.ready || s.managerID != command.Target.ManagerID || s.liveEpoch != command.ManagerEpoch ||
 		!ValidID(command.ViewerID) || (command.Type != "live.start" && command.Type != "live.stop") {
 		return fmt.Errorf("live Manager session unavailable")
@@ -61,9 +62,12 @@ func (e *Engine) sendLiveCommand(ctx context.Context, command LiveCommand) error
 func (e *Engine) sendSessionLiveCommand(ctx context.Context, command LiveCommand) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	s := e.session
 	target := command.SessionTarget
-	if s == nil || !s.ready || target == nil || s.managerID != target.ManagerID || s.liveEpoch != command.ManagerEpoch ||
+	if target == nil {
+		return fmt.Errorf("live Manager session unavailable")
+	}
+	s := e.nodeSession(target.ManagerID)
+	if s == nil || !s.ready || s.managerID != target.ManagerID || s.liveEpoch != command.ManagerEpoch ||
 		!ValidID(command.ViewerID) || (command.Type != "session.live.start" && command.Type != "session.live.stop") {
 		return fmt.Errorf("live Manager session unavailable")
 	}

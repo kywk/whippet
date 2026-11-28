@@ -22,7 +22,7 @@ export const workspaceMemberRoleNames: Record<WorkspaceMemberRole, string> = {
 
 export type AiManagementRoute = { view: 'resources' | 'agents' | 'create' | 'supervisors' }
   | { view: 'resource' | 'agent'; id: string }
-  | { view: 'routing'; workspaceId?: string };
+  | { view: 'routing' | 'team'; workspaceId?: string };
 export type SiteManagementRoute = { page: 'workspaces' | 'create' | 'roles' }
   | { page: 'workspace' | 'members'; workspaceId: string }
   | { page: 'ai'; route: AiManagementRoute };
@@ -33,7 +33,7 @@ export function readSiteManagementRoute(): SiteManagementRoute | undefined {
   if (page === 'ai') {
     const view = params.get('view');
     if (view === 'agent' || view === 'resource') return { page, route: { view, id: params.get('id') ?? '' } };
-    if (view === 'routing') return { page, route: { view, workspaceId: params.get('workspace') ?? undefined } };
+    if (view === 'routing' || view === 'team') return { page, route: { view, workspaceId: params.get('workspace') ?? undefined } };
     return { page, route: { view: view === 'agents' || view === 'create' || view === 'supervisors' ? view : 'resources' } };
   }
   if (page === 'workspace' || page === 'members') return { page, workspaceId: params.get('workspace') ?? '' };
@@ -48,7 +48,7 @@ export function siteManagementHref(route?: SiteManagementRoute): string {
     const ai = route.route;
     if (ai.view !== 'resources') params.set('view', ai.view);
     if ('id' in ai) params.set('id', ai.id);
-    if (ai.view === 'routing' && ai.workspaceId) params.set('workspace', ai.workspaceId);
+    if ((ai.view === 'routing' || ai.view === 'team') && ai.workspaceId) params.set('workspace', ai.workspaceId);
   }
   return `?${params}`;
 }

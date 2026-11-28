@@ -84,7 +84,8 @@ func TestADM3ManagedKeyPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.session, err = f.engine.AttachSiteAI(f.ctx, "manager-test", 2, f.peer, &SiteAIManagerCapabilities{Version: 1, Engines: []string{"builtin", "vercel"}, Skills: []string{"test-author"}, WorkerRevision: strings.Repeat("a", 64)}, true)
+	caps := &SiteAIManagerCapabilities{Version: 1, Engines: []string{"builtin", "vercel"}, Skills: []string{"test-author"}, WorkerRevision: strings.Repeat("a", 64)}
+	f.session, err = f.engine.AttachSiteAI(f.ctx, "manager-test", 2, f.peer, caps, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,10 +121,11 @@ func TestADM3ManagedKeyPostgres(t *testing.T) {
 	heartbeat(2)
 	f.decode(f.platform("POST", admAIPath+"/agents/"+second.ID+"/retry", `{"revision":1}`, 202).Body.Bytes(), &second)
 	f.tick()
+	managerBearer := "fixture-manager"
 	resolve := func(req siteAIKeyRequest, status int) string {
 		t.Helper()
 		r := httptest.NewRequest("POST", fixtureOrigin+"/api/manager/agent-keys/resolve", strings.NewReader(jsonText(req))).WithContext(f.ctx)
-		r.Header.Set("Authorization", "Bearer fixture-manager")
+		r.Header.Set("Authorization", "Bearer "+managerBearer)
 		r.Header.Set("X-Whippet-Manager-Session", f.session.siteAI.Nonce)
 		recorder := httptest.NewRecorder()
 		f.handler.ServeHTTP(recorder, r)
@@ -176,6 +178,40 @@ func TestADM3ManagedKeyPostgres(t *testing.T) {
 		t.Fatal("retry did not resolve the rotated Key")
 	}
 	probe(retried, "succeeded", nil, true)
+	var access struct{ Access teamSupervisorAccess }
+	f.decode(f.platform("POST", teamNodePath+"/manager-test/access", jsonText(map[string]any{
+		"requestId": NewID(), "expectedTokenId": nil,
+	}), 201).Body.Bytes(), &access)
+	managerBearer = access.Access.Token
+	node, err := f.store.authorizeNode(f.ctx, managerBearer, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.session, err = f.engine.attachNode(f.ctx, node, node.ID, 2, f.peer, caps, true, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	heartbeat(2)
+	f.decode(f.platform("POST", teamNodePath, jsonText(map[string]any{
+		"requestId": NewID(), "nodeId": "another-node", "workspaceIds": []string{admWorkspaceID},
+	}), 201).Body.Bytes(), &access)
+	other, err := f.store.authorizeNode(f.ctx, access.Access.Token, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherSession, err := f.engine.attachNode(f.ctx, other, other.ID, 2, &recordPeer{}, caps, true, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = f.engine.Handle(f.ctx, otherSession, NewEnvelope("heartbeat", other.ID, "", "", map[string]any{
+		"active": []ActiveAttempt{}, "admin": map[string]any{"freeSlots": 2, "activeProvisionIds": []string{}},
+	})); err != nil {
+		t.Fatal(err)
+	}
+	f.decode(f.platform("GET", admAIPath+"/agents/"+second.ID, "", 200).Body.Bytes(), &item)
+	if item.Status != siteAIReady {
+		t.Fatalf("another Node changed the verified Agent's readiness: %+v", item)
+	}
 	path := admAIPath + "/workspaces/" + admWorkspaceID + "/agent-routing"
 	f.platform("PATCH", path, jsonText(map[string]any{"revision": 1, "skillId": "test-author", "agentId": second.ID}), 200)
 	editing, run := f.enqueueAuthor()

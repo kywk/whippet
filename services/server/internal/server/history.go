@@ -153,7 +153,8 @@ func (a *API) conversationHistory(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
-	manager, epoch, ready := a.engine.credentialManager()
+	node := nodeFromContext(r.Context())
+	manager, epoch, ready := a.engine.credentialManager(node.ID)
 	if !ready {
 		a.fail(w, ErrHistoryUnavailable)
 		return
@@ -163,7 +164,7 @@ func (a *API) conversationHistory(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
-	current, currentEpoch, ready := a.engine.credentialManager()
+	current, currentEpoch, ready := a.engine.credentialManager(node.ID)
 	if !ready || current != manager || currentEpoch != epoch {
 		a.fail(w, ErrHistoryUnavailable)
 		return

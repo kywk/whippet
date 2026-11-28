@@ -11,7 +11,7 @@ import { validatePublicWorkspaceContext } from '../../worker/dist/workspace-cont
 import { BridgeError, boundedJSON, canonical, object, secretGuard, strictJSON, uuid } from './safety.js';
 import { MCPClient } from './transport.js';
 import { PrivateState, readToken, type Identity, type Journal } from './state.js';
-import { registerAgent } from './registration.js';
+import { registerAgent, registerTeamWorker } from './registration.js';
 
 const connected = new Set(['read_draft', 'read_author_snapshot', 'read_validation_report', 'read_conversation_history', 'browser_navigate', 'browser_snapshot', 'browser_click', 'browser_fill', 'browser_login', 'browser_login_account']);
 export interface Options {
@@ -20,6 +20,7 @@ export interface Options {
   heartbeatMs?: number;
   mcpIntervalMs?: number;
   selfManaged?: boolean;
+  teamWorker?: boolean;
   agentHeartbeatMs?: number;
 }
 export interface BridgeResult { state: 'idle' | 'submitted'; runId?: string; appliedRevision?: number | null; validationRunId?: string | null }
@@ -41,22 +42,26 @@ function submitted(value: unknown, identity: Identity): BridgeResult {
 }
 
 export async function runOnce(options: Options): Promise<BridgeResult> {
-  if ((options.config.engine !== 'vercel' && options.config.engine !== 'pi') || !options.config.enabled || !options.config.apiKey) throw new BridgeError('invalid_input');
+  const engine = options.config.engine;
+  if ((engine !== 'vercel' && engine !== 'pi') || !options.config.enabled || !options.config.apiKey ||
+    (options.teamWorker && options.selfManaged)) throw new BridgeError('invalid_input');
   const token = readToken(options.tokenFile);
   const guard = secretGuard([token, options.config.apiKey, ...Object.values(options.config.providerKeys ?? {})]);
   const client = new MCPClient(options.url, token, guard, options.mcpFetch, options.mcpIntervalMs);
   const state = new PrivateState(options.stateFile);
   state.lock();
   let stopRegistration: (() => Promise<void>) | undefined;
+  let team: Awaited<ReturnType<typeof registerTeamWorker>> | undefined;
   try {
     let journal = state.read();
-    if (journal && (journal.url !== client.url || journal.tokenHash !== sha256(token))) throw new BridgeError('state_mismatch');
+    if (journal && (journal.url !== client.url || journal.tokenHash !== sha256(token) || Boolean(journal.teamWorker) !== Boolean(options.teamWorker))) throw new BridgeError('state_mismatch');
     if (journal?.phase === 'claimed') throw new BridgeError('interrupted_task');
     if (journal?.phase === 'submitted') return submitted(journal.result, journal.task!);
     if (journal?.phase === 'idle') return { state: 'idle' };
     await client.initialize(options.signal);
     if (!journal) {
       journal = { schemaVersion: 1, url: client.url, tokenHash: sha256(token), requestId: randomUUID(), phase: 'claiming' };
+      if (options.teamWorker) journal.teamWorker = true;
       state.write(journal);
     }
     const submit = async (signal = options.signal): Promise<BridgeResult> => {
@@ -74,14 +79,22 @@ export async function runOnce(options: Options): Promise<BridgeResult> {
       previousProbe: journal.agentProbe,
       saveProbe: receipt => { journal!.agentProbe = receipt; state.write(journal!); },
     });
-    const claim = object(await client.call('task_claim', { requestId: journal.requestId }, options.signal));
+    if (options.teamWorker) team = await registerTeamWorker(client, engine, { signal: options.signal, intervalMs: options.agentHeartbeatMs });
+    const signal = team?.signal ?? options.signal;
+    const claim = object(await client.call('task_claim', { requestId: journal.requestId }, signal));
     if (claim.task === null) { journal.phase = 'idle'; state.write(journal); return { state: 'idle' }; }
     const task = object(claim.task);
     if (!uuid(task.runId) || !uuid(task.attemptId) || !uuid(task.leaseId)) throw new BridgeError('invalid_response');
     const identity: Identity = { runId: task.runId, attemptId: task.attemptId, leaseId: task.leaseId };
     journal.task = identity; journal.phase = 'claimed'; state.write(journal);
-    return await work(task, identity, journal, state, client, guard, options, submit);
-  } finally { try { await stopRegistration?.(); } finally { state.unlock(); } }
+    team?.track(identity);
+    return await work(task, identity, journal, state, client, guard, { ...options, signal }, submit);
+  } catch (error) {
+    if (team?.signal.aborted && team.signal.reason instanceof BridgeError) throw team.signal.reason;
+    throw error;
+  } finally {
+    try { await team?.stop(); await stopRegistration?.(); } finally { state.unlock(); }
+  }
 }
 
 async function work(task: Record<string, any>, identity: Identity, journal: Journal, state: PrivateState, client: MCPClient,

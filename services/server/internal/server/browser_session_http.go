@@ -22,7 +22,7 @@ func (a *API) listBrowserSessions(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, ErrConflict)
 		return
 	}
-	manager, epoch, ready := a.engine.BrowserEndpoint()
+	manager, epoch, ready := a.engine.workspaceBrowserEndpoint(r.Context(), workspace)
 	if !ready {
 		if _, err := p.Workspace(r.Context(), workspace); err != nil {
 			a.fail(w, err)
@@ -37,7 +37,7 @@ func (a *API) listBrowserSessions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The Manager may have reconnected while the database query was running.
-	currentManager, currentEpoch, current := a.engine.BrowserEndpoint()
+	currentManager, currentEpoch, current := a.engine.credentialManager(manager)
 	if !current || currentManager != manager || currentEpoch != epoch {
 		items = []BrowserSessionItem{}
 	}
@@ -96,7 +96,8 @@ func (a *API) resolveBrowserSessionCredentials(w http.ResponseWriter, r *http.Re
 		a.fail(w, ErrCredentialUnavailable)
 		return
 	}
-	manager, epoch, ready := a.engine.BrowserEndpoint()
+	node := nodeFromContext(r.Context())
+	manager, epoch, ready := a.engine.credentialManager(node.ID)
 	if !ready {
 		a.fail(w, ErrCredentialUnavailable)
 		return
@@ -111,7 +112,7 @@ func (a *API) resolveBrowserSessionCredentials(w http.ResponseWriter, r *http.Re
 		a.fail(w, err)
 		return
 	}
-	currentManager, currentEpoch, current := a.engine.BrowserEndpoint()
+	currentManager, currentEpoch, current := a.engine.credentialManager(node.ID)
 	if !current || currentManager != manager || currentEpoch != epoch {
 		a.fail(w, ErrCredentialUnavailable)
 		return

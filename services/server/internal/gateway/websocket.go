@@ -80,17 +80,17 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.reject(conn, "invalid hello")
 		return
 	}
-	teamProbe, err := server.ParseTeamManagerSupport(payload.Team, hello.Payload, caps, r.TLS != nil)
+	operations, err := server.ParseTeamManagerSupport(r.Context(), payload.Team, hello.Payload, caps, r.TLS != nil)
 	if err != nil {
 		g.reject(conn, server.TeamManagerCloseReason(err))
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-	session, err := g.Engine.AttachTeamManager(ctx, hello.ManagerID, payload.Capacity, &peer{conn: conn}, caps, r.TLS != nil, payload.AuthorIntent, teamProbe)
+	session, err := g.Engine.AttachAuthenticatedManager(ctx, hello.ManagerID, payload.Capacity, &peer{conn: conn}, caps, r.TLS != nil, payload.AuthorIntent, operations)
 	cancel()
 	if err != nil {
 		g.Log.Warn("manager hello rejected", "managerId", hello.ManagerID, "error", err)
-		if teamProbe {
+		if len(operations) > 0 {
 			g.reject(conn, server.TeamManagerCloseReason(err))
 			return
 		}
@@ -116,7 +116,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				g.Log.Warn("manager message rejected", "managerId", hello.ManagerID, "type", m.Type, "error", err)
 				reason := "manager message rejected"
-				if teamProbe {
+				if len(operations) > 0 {
 					reason = server.TeamManagerCloseReason(err)
 				}
 				g.reject(conn, reason)

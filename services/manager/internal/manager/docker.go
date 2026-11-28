@@ -50,6 +50,14 @@ func (d dockerCLI) Execute(ctx context.Context, r record, taskDir string, emit f
 	}()
 	createCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	if r.Team != nil {
+		id := teamWorkerIdentity{WorkerID: r.Team.WorkerID, LaunchID: r.Team.LaunchID}
+		worker, err := d.inspectTeamWorker(createCtx, id, r.Team.WorkspaceID)
+		if err != nil || worker == nil || !worker.running {
+			return execution{ExitCode: -1, Error: "team Worker container not ready"}
+		}
+		d.cfg.WorkerImage = worker.image
+	}
 	create := dockerCommand(createCtx, d.createArgs(r, taskDir)...)
 	if r.Kind == "author" && r.ModelCredential == nil {
 		create.Env = workerCLIEnvironment(r.Kind, os.Environ())
@@ -69,6 +77,10 @@ func (d dockerCLI) createArgs(r record, taskDir string) []string {
 		"--mount", "type=bind,source=" + taskDir + ",target=/work",
 		"--memory", "1g", "--cpus", "1", "--pids-limit", "256", "--shm-size", "256m",
 		"--cap-add", "NET_ADMIN", "--security-opt", "no-new-privileges=true",
+	}
+	if r.Team != nil {
+		args = append(args, "--label", "whippet.team.worker.id="+r.Team.WorkerID, "--label", "whippet.team.launch.id="+r.Team.LaunchID,
+			"--label", "whippet.team.workspace.id="+r.Team.WorkspaceID, "--label", "whippet.team.worker.role=attempt")
 	}
 	if r.Kind == workspaceLoginVerificationKind {
 		return append(args, d.cfg.WorkerImage, "node", "dist/login/verification-main.js")

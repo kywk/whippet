@@ -3,7 +3,7 @@ package server
 import (
 	"context"
 	"database/sql"
-
+	"sort"
 	"sync"
 	"time"
 )
@@ -21,9 +21,14 @@ func intentContext(ctx context.Context, tx *sql.Tx, workspaceID string) context.
 // Intent checks can run inside a queue claim while the dispatch mutex and
 // database rows are locked. Replies use a separate, session-bound mailbox.
 type managerIntentBroker struct {
-	mu      sync.Mutex
+	mu       sync.Mutex
+	sessions map[string]*Session
+	pending  map[string]intentReply
+}
+
+type intentReply struct {
 	session *Session
-	pending map[string]chan string
+	ch      chan string
 }
 
 func (e *Engine) ManagerAuthorIntentGates() (AuthorIntentGate, NewTestReviewGate) {
@@ -34,21 +39,24 @@ func (e *Engine) ManagerAuthorIntentGates() (AuthorIntentGate, NewTestReviewGate
 func (b *managerIntentBroker) activate(s *Session) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.session == nil {
-		b.session = s
-		b.pending = make(map[string]chan string)
+	if b.sessions == nil {
+		b.sessions = make(map[string]*Session)
+		b.pending = make(map[string]intentReply)
 	}
+	b.sessions[s.managerID] = s
 }
 
 func (b *managerIntentBroker) clear(s *Session) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if s != nil && s == b.session {
-		for _, ch := range b.pending {
-			close(ch)
+	if s != nil && s == b.sessions[s.managerID] {
+		delete(b.sessions, s.managerID)
+		for id, pending := range b.pending {
+			if pending.session == s {
+				delete(b.pending, id)
+				close(pending.ch)
+			}
 		}
-		b.session = nil
-		b.pending = nil
 	}
 }
 
@@ -58,13 +66,21 @@ func (b *managerIntentBroker) request(ctx context.Context, instructions string, 
 		return "", ErrAuthorPolicy
 	}
 	b.mu.Lock()
-	s := b.session
-	b.mu.Unlock()
-	if s == nil {
-		return "", ErrAuthorPolicy
+	sessions := make([]*Session, 0, len(b.sessions))
+	for _, s := range b.sessions {
+		sessions = append(sessions, s)
 	}
-	manager, err := readSiteAIManager(ctx, scope.tx, s.managerID, false)
-	if err != nil || !manager.allows(scope.workspaceID) {
+	b.mu.Unlock()
+	sort.Slice(sessions, func(i, j int) bool { return sessions[i].managerID < sessions[j].managerID })
+	var s *Session
+	for _, candidate := range sessions {
+		manager, err := readSiteAIManager(ctx, scope.tx, candidate.managerID, false)
+		if err == nil && manager.allows(scope.workspaceID) {
+			s = candidate
+			break
+		}
+	}
+	if s == nil {
 		return "", ErrAuthorPolicy
 	}
 	id := NewID()
@@ -79,11 +95,11 @@ func (b *managerIntentBroker) request(ctx context.Context, instructions string, 
 	}
 	ch := make(chan string, 1)
 	b.mu.Lock()
-	if b.session != s || len(b.pending) >= 16 {
+	if b.sessions[s.managerID] != s || len(b.pending) >= 16 {
 		b.mu.Unlock()
 		return "", ErrAuthorPolicy
 	}
-	b.pending[id] = ch
+	b.pending[id] = intentReply{s, ch}
 	b.mu.Unlock()
 	defer func() {
 		b.mu.Lock()
@@ -122,12 +138,15 @@ func (e *Engine) HandleIntentResult(s *Session, m Envelope) error {
 	b := &e.intents
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.session != s {
+	if b.sessions[s.managerID] != s {
 		return ErrConflict
 	}
-	if ch := b.pending[result.ID]; ch != nil {
+	if pending, ok := b.pending[result.ID]; ok {
+		if pending.session != s {
+			return ErrConflict
+		}
 		delete(b.pending, result.ID)
-		ch <- result.Reply
+		pending.ch <- result.Reply
 	}
 	return nil
 }

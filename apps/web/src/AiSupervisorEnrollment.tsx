@@ -1,7 +1,12 @@
 import { useId, useState } from 'react';
 import { AiDialog, AiOneTimeToken } from './AiManagerUI';
 import type { AiWorkspaceDirectory } from './AiManagerUI';
-import type { AiSupervisor, AiSupervisorAccess, AiSupervisorWorkspace, NewAiSupervisor } from './aiSupervisorTypes';
+import type { AiSupervisor, AiSupervisorAccess, AiSupervisorOperation, AiSupervisorWorkspace, NewAiSupervisor, SupervisorPolicySettings } from './aiSupervisorTypes';
+
+export const supervisorOperationLabels: Record<AiSupervisorOperation, string> = {
+  launch: '啟動 Worker', dispatch: '派工', set_accepting: '切換接單', cancel: '取消任務', stop: '停止程序',
+};
+const editableOperations = ['launch', 'dispatch'] as const;
 
 export type SupervisorEnrollment =
   | { action: 'create'; requestId: string }
@@ -20,15 +25,18 @@ export type SupervisorReceipt = {
   access: Pick<AiSupervisorAccess, 'token' | 'url'>;
 };
 
-export function SupervisorEnrollmentDialog({ enrollment, directory, busy, saving, stale, retryOnly, error, onError, onClose, onCreate, onSaveWorkspaces }: {
+export function SupervisorEnrollmentDialog({ enrollment, directory, busy, saving, stale, retryOnly, error, onError, onClose, onCreate, onSavePolicy }: {
   enrollment: SupervisorEnrollment; directory: AiWorkspaceDirectory; busy: boolean; saving: boolean; stale: boolean; retryOnly: boolean; error?: string;
   onError: (message: string) => void; onClose: () => void;
-  onCreate: (input: NewAiSupervisor) => void; onSaveWorkspaces: (supervisor: AiSupervisor, workspaceIds: string[]) => void;
+  onCreate: (input: NewAiSupervisor) => void; onSavePolicy: (supervisor: AiSupervisor, settings: SupervisorPolicySettings) => void;
 }) {
   const supervisor = enrollment.action === 'workspaces' ? enrollment.supervisor : undefined;
   const [name, setName] = useState('');
   const [modelMode, setModelMode] = useState<NewAiSupervisor['modelMode']>('managed');
   const [assigned, setAssigned] = useState(supervisor?.workspaceIds ?? []);
+  const [operations, setOperations] = useState(supervisor?.operations ?? []);
+  const [workers, setWorkers] = useState(String(supervisor?.limits.workers ?? 0));
+  const [launches, setLaunches] = useState(String(supervisor?.limits.launches ?? 0));
   const ids = useId();
   const currentIds = supervisor?.workspaceIds ?? [];
   const available = (directory.data ?? []).filter((workspace) => workspace.management.state === 'active' || currentIds.includes(workspace.id));
@@ -38,7 +46,7 @@ export function SupervisorEnrollmentDialog({ enrollment, directory, busy, saving
   ];
 
   return <AiDialog title={supervisor ? '配置 Workspace' : '建立 AI 主管'}
-    text={supervisor ? `選擇 ${supervisor.name} 可服務的 Workspace。移除授權會使該 Workspace 的主管憑證及登錄失效。`
+    text={supervisor ? `調整 ${supervisor.name} 的服務範圍、操作授權與配額。移除 Workspace 授權會使該 Workspace 的主管憑證及登錄失效。`
       : '建立主管身分並選擇可服務的 Workspace，接著可在名冊核發專用憑證。'}
     busy={saving} error={stale ? '主管政策已變更，請關閉表單並重新開啟。' : error} onClose={onClose}>
     <form method="post" className="ai-dialog-form" onSubmit={(event) => {
@@ -46,7 +54,7 @@ export function SupervisorEnrollmentDialog({ enrollment, directory, busy, saving
       if (busy || stale) return;
       if (assigned.length > 100) { onError('每位主管最多可服務 100 個 Workspace。'); return; }
       if (enrollment.action === 'workspaces') {
-        onSaveWorkspaces(enrollment.supervisor, assigned);
+        onSavePolicy(enrollment.supervisor, { workspaceIds: assigned, operations, limits: { workers: Number(workers), launches: Number(launches) } });
         return;
       }
       const trimmed = name.trim();
@@ -81,6 +89,28 @@ export function SupervisorEnrollmentDialog({ enrollment, directory, busy, saving
             }} />{name}
         </label>)}</div> : <p className="muted">{directory.loading ? '正在載入 Workspace…' : '目前沒有可選擇的 Workspace。'}</p>}
       </fieldset>
+      {supervisor ? <fieldset className="ai-fieldset ai-stack" disabled={busy || stale}>
+        <legend>團隊操作與配額</legend>
+        <div>{editableOperations.map((operation) => <label key={operation}>
+          <input type="checkbox" checked={operations.includes(operation)} onChange={(event) => {
+            const checked = event.target.checked;
+            setOperations((current) => checked ? [...current, operation] : current.filter((entry) => entry !== operation));
+          }} />{supervisorOperationLabels[operation]}
+        </label>)}</div>
+        <div className="ai-fields">
+          <div className="settings-field">
+            <label htmlFor={`${ids}-workers`}>Worker 管理上限</label>
+            <input id={`${ids}-workers`} className="text-input" type="number" min={0} max={100} step={1} required
+              value={workers} onChange={(event) => setWorkers(event.target.value)} />
+          </div>
+          <div className="settings-field">
+            <label htmlFor={`${ids}-launches`}>Worker 啟動上限</label>
+            <input id={`${ids}-launches`} className="text-input" type="number" min={0} max={Number(workers)} step={1} required
+              value={launches} onChange={(event) => setLaunches(event.target.value)} aria-describedby={`${ids}-limits-hint`} />
+            <p id={`${ids}-limits-hint`} className="muted">啟動上限須小於或等於管理上限。</p>
+          </div>
+        </div>
+      </fieldset> : null}
       {directory.error ? <p className="muted">{directory.error}</p> : null}
       <div className="action-row ai-actions">
         <button type="button" data-dialog-cancel className="button secondary" disabled={saving} onClick={onClose}>返回</button>

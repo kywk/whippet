@@ -36,6 +36,7 @@ export interface Journal {
   submit?: Identity & { submitId: string; output: Record<string, unknown> };
   result?: Record<string, unknown>;
   agentProbe?: ProbeReceipt;
+  teamWorker?: true;
 }
 export class PrivateState {
   private owner?: string;
@@ -59,7 +60,8 @@ export class PrivateState {
     try { lstatSync(this.path); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return; throw new BridgeError('state_unavailable'); }
     const value = object(strictJSON(readPrivate(this.path, 13 * 1024 * 1024)));
     if (value.schemaVersion !== 1 || !uuid(value.requestId) || !['claiming', 'claimed', 'submitting', 'submitted', 'idle'].includes(value.phase) ||
-      Object.keys(value).some(key => !['schemaVersion', 'url', 'tokenHash', 'requestId', 'phase', 'task', 'submit', 'result', 'agentProbe'].includes(key))) throw new BridgeError('state_unavailable');
+      Object.keys(value).some(key => !['schemaVersion', 'url', 'tokenHash', 'requestId', 'phase', 'task', 'submit', 'result', 'agentProbe', 'teamWorker'].includes(key)) ||
+      (Object.hasOwn(value, 'teamWorker') && (value.teamWorker !== true || Object.hasOwn(value, 'agentProbe')))) throw new BridgeError('state_unavailable');
     if (Object.hasOwn(value, 'agentProbe')) {
       const probe = object(value.agentProbe);
       if (!uuid(probe.registrationId) || !uuid(probe.challengeId) || Object.keys(probe).some(key => !['registrationId', 'challengeId', 'status'].includes(key)) ||

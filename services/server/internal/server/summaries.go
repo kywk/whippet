@@ -83,14 +83,10 @@ func (p *Postgres) enqueueAuthor(ctx context.Context, tx *sql.Tx, d draftState, 
 }
 
 func enqueueAuthorSnapshot(ctx context.Context, tx *sql.Tx, d draftState, input AuthorInput, bindings ...Run) (Run, error) {
-	return enqueueAuthorSnapshotWithSiteAI(ctx, tx, d, input, siteAIConnectionView{}, bindings...)
+	return (&Postgres{}).enqueueAuthorSnapshot(ctx, tx, d, input, bindings...)
 }
 
 func (p *Postgres) enqueueAuthorSnapshot(ctx context.Context, tx *sql.Tx, d draftState, input AuthorInput, bindings ...Run) (Run, error) {
-	return enqueueAuthorSnapshotWithSiteAI(ctx, tx, d, input, p.siteAIConnection(), bindings...)
-}
-
-func enqueueAuthorSnapshotWithSiteAI(ctx context.Context, tx *sql.Tx, d draftState, input AuthorInput, conn siteAIConnectionView, bindings ...Run) (Run, error) {
 	var workspace string
 	var status workspaceArchiveStatus
 	if err := tx.QueryRowContext(ctx, `SELECT w.id,w.archive_status FROM workspaces w JOIN tests t ON t.workspace_id=w.id WHERE t.id=$1 FOR SHARE OF w`, d.TestID).Scan(&workspace, &status); err != nil {
@@ -103,7 +99,7 @@ func enqueueAuthorSnapshotWithSiteAI(ctx context.Context, tx *sql.Tx, d draftSta
 	if len(bindings) > 0 {
 		binding = bindings[0]
 	}
-	selected, err := bindSiteAIAuthor(ctx, tx, workspace, &input, binding, conn)
+	selected, err := p.bindSiteAIAuthor(ctx, tx, workspace, &input, binding)
 	if err != nil {
 		return Run{}, err
 	}
@@ -126,6 +122,9 @@ func enqueueAuthorSnapshotWithSiteAI(ctx context.Context, tx *sql.Tx, d draftSta
 		return Run{}, err
 	}
 	if err = saveSiteAIRunBinding(ctx, tx, workspace, id, selected); err != nil {
+		return Run{}, err
+	}
+	if err = setQueuedTeamAuthorRoute(ctx, tx, id, selected); err != nil {
 		return Run{}, err
 	}
 	return scanRun(tx.QueryRowContext(ctx, `SELECT `+runColumns+` FROM runs r WHERE r.id=$1`, id))

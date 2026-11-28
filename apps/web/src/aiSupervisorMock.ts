@@ -4,9 +4,14 @@ import type { AiSupervisor, AiSupervisorApi, AiSupervisorWorkspace } from './aiS
 
 export function createMockAiSupervisors(workspaceId: string, canManage: () => boolean): AiSupervisorApi {
   const now = new Date().toISOString();
+  const capacity = { assignedWorkers: 0, retainedLaunches: 0, running: 0, reportedFreeLaunches: null,
+    reportedFreeDispatches: null, launchable: null, dispatchable: null };
+  const capabilities: NonNullable<AiSupervisorWorkspace['capabilities']> = {
+    engines: ['builtin'], modelModes: ['managed'], operations: [], runKinds: ['author'], skillIds: ['test-author'], maxWorkers: 0, maxLaunches: 0,
+  };
   const aWorkspace: AiSupervisorWorkspace = {
     workspaceId, tokenId: 'demo-token-a', registrationId: 'demo-registration-a', connection: 'online', lastActivityAt: now,
-    capabilities: { engines: ['builtin'], modelModes: ['managed'] },
+    capabilities, capacity, allowedOperations: [],
     readiness: 'needs_configuration', probeId: null, verifiedAt: null, reasons: ['key_missing'],
   };
   const a: AiSupervisor = {
@@ -21,7 +26,8 @@ export function createMockAiSupervisors(workspaceId: string, canManage: () => bo
     ...a, id: 'demo-supervisor-b', name: '主管 B',
     model: { ...a.model, mode: 'self_managed', engine: 'codex', key: null, profileId: null, probeNodeId: null, missingFields: [] },
     workspaces: [{
-      ...aWorkspace, tokenId: 'demo-token-b', registrationId: 'demo-registration-b', capabilities: { engines: ['codex'], modelModes: ['self_managed'] },
+      ...aWorkspace, tokenId: 'demo-token-b', registrationId: 'demo-registration-b',
+      capabilities: { ...capabilities, engines: ['codex'], modelModes: ['self_managed'] },
       readiness: 'ready', probeId: 'demo-probe-b', verifiedAt: now, reasons: [],
     }],
   };
@@ -37,7 +43,7 @@ export function createMockAiSupervisors(workspaceId: string, canManage: () => bo
   function waiting(id: string, model: AiSupervisor['model']): AiSupervisorWorkspace {
     return {
       workspaceId: id, tokenId: null, registrationId: null, connection: 'waiting_connection', lastActivityAt: null,
-      capabilities: null, readiness: model.missingFields.length ? 'needs_configuration' : 'needs_probe',
+      capabilities: null, capacity, allowedOperations: [], readiness: model.missingFields.length ? 'needs_configuration' : 'needs_probe',
       probeId: null, verifiedAt: null, reasons: ['waiting_connection'],
     };
   }
@@ -65,12 +71,12 @@ export function createMockAiSupervisors(workspaceId: string, canManage: () => bo
       created.set(input.requestId, supervisor.id);
       return supervisor;
     },
-    async setWorkspaces(snapshot, workspaceIds, signal) {
+    async setPolicy(snapshot, { workspaceIds, operations, limits }, signal) {
       authorize(signal);
       const supervisor = supervisors.get(snapshot.id);
       if (!supervisor || supervisor.revision !== snapshot.revision) throw new ApiError('主管政策已變更。', 'stale_revision', 409);
       const workspaces = workspaceIds.map((id) => supervisor.workspaces.find((workspace) => workspace.workspaceId === id) ?? waiting(id, supervisor.model));
-      supervisors.set(supervisor.id, { ...supervisor, revision: supervisor.revision + 1, workspaceIds, workspaces });
+      supervisors.set(supervisor.id, { ...supervisor, revision: supervisor.revision + 1, workspaceIds, operations, limits, workspaces });
     },
     async issueAccess(supervisorId, workspaceId, input, signal) {
       authorize(signal);

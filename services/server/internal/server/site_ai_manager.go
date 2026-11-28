@@ -9,6 +9,7 @@ import (
 	"errors"
 	"regexp"
 	"slices"
+	"sort"
 	"time"
 
 	"github.com/lib/pq"
@@ -82,13 +83,43 @@ type siteAIConnectionView struct {
 	ReportedOccupancy int
 	TeamProbe         bool
 	TeamReconciled    bool
+	Legacy            bool
+	TeamOperations    []string
+	TeamWorkers       map[string]teamWorkerInventory
+}
+
+func (p *Postgres) nodeConnection(id string) siteAIConnectionView {
+	if value, ok := p.nodeConnections.Load(id); ok {
+		return value.(siteAIConnectionView)
+	}
+	return siteAIConnectionView{}
+}
+
+func (p *Postgres) activeNodeConnections() []siteAIConnectionView {
+	connections := []siteAIConnectionView{}
+	p.nodeConnections.Range(func(_, value any) bool {
+		connections = append(connections, value.(siteAIConnectionView))
+		return true
+	})
+	sort.Slice(connections, func(i, j int) bool { return connections[i].ManagerID < connections[j].ManagerID })
+	return connections
 }
 
 func (p *Postgres) siteAIConnection() siteAIConnectionView {
-	if current := p.siteAIConn.Load(); current != nil {
-		return *current
+	connections := p.activeNodeConnections()
+	for _, conn := range connections {
+		if conn.Legacy {
+			return conn
+		}
+	}
+	if len(connections) != 0 {
+		return connections[0]
 	}
 	return siteAIConnectionView{}
+}
+
+func (p *Postgres) connectionForRequest(ctx context.Context) siteAIConnectionView {
+	return p.nodeConnection(nodeFromContext(ctx).ID)
 }
 
 func newSiteAIConnection(manager string, caps *SiteAIManagerCapabilities, secure bool) (siteAIConnectionView, error) {
@@ -108,7 +139,7 @@ func (v siteAIConnectionView) acknowledgement() any {
 		return struct{}{}
 	}
 	ack := map[string]any{"admin": map[string]string{"connectionNonce": v.Nonce}}
-	if v.TeamProbe {
+	if len(v.TeamOperations) != 0 {
 		ack["team"] = map[string]any{"version": 1, "connectionId": v.Epoch, "reconciled": v.TeamReconciled}
 	}
 	return ack
@@ -305,7 +336,7 @@ func (p *Postgres) sendSiteAIProvisions(ctx context.Context, s *Session, live ma
 		}
 		if err := s.peer.Send(NewEnvelope(kind, s.managerID, "", "", payload)); err != nil {
 			s.ready = false
-			p.siteAIConn.Store(nil)
+			p.nodeConnections.Delete(s.managerID)
 			_ = s.peer.Close()
 			return err
 		}

@@ -9,6 +9,7 @@ import (
 
 type browserCallFlight struct {
 	name      string
+	nodeID    string
 	done      chan struct{}
 	result    json.RawMessage
 	code      string
@@ -19,18 +20,35 @@ type browserCallFlight struct {
 func browserCallKey(sessionID, callID string) string { return sessionID + ":" + callID }
 
 func (e *Engine) BrowserEndpoint() (string, string, bool) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.session == nil || !e.session.ready {
-		return "", "", false
+	return e.credentialManager("")
+}
+
+func (e *Engine) workspaceBrowserEndpoint(ctx context.Context, workspace string) (string, string, bool) {
+	p, ok := e.store.(*Postgres)
+	if !ok {
+		return e.BrowserEndpoint()
 	}
-	return e.session.managerID, e.session.liveEpoch, true
+	var fallback siteAIConnectionView
+	for _, conn := range p.activeNodeConnections() {
+		manager, err := readSiteAIManager(ctx, p.DB, conn.ManagerID, false)
+		if err != nil || !manager.allows(workspace) || !conn.online(time.Now()) {
+			continue
+		}
+		if fallback.ManagerID == "" {
+			fallback = conn
+		}
+		used, err := siteAIManagerOccupancy(ctx, p.DB, conn.ManagerID)
+		if err == nil && conn.available(manager.Capacity, used) > 0 {
+			return conn.ManagerID, conn.Epoch, true
+		}
+	}
+	return fallback.ManagerID, fallback.Epoch, fallback.ManagerID != ""
 }
 
 func (e *Engine) SendBrowserOpen(ctx context.Context, lease BrowserLease) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	s := e.session
+	s := e.nodeSession(lease.ManagerID)
 	if s == nil || !s.ready || s.managerID != lease.ManagerID || s.liveEpoch != lease.ManagerEpoch {
 		return ErrConflict
 	}
@@ -76,7 +94,7 @@ func (e *Engine) SendBrowserOpen(ctx context.Context, lease BrowserLease) error 
 func (e *Engine) SendBrowserCall(lease BrowserLease, callID, name string, args json.RawMessage) (*browserCallFlight, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	s := e.session
+	s := e.nodeSession(lease.ManagerID)
 	if s == nil || !s.ready || s.managerID != lease.ManagerID || s.liveEpoch != lease.ManagerEpoch {
 		return nil, ErrConflict
 	}
@@ -90,7 +108,7 @@ func (e *Engine) SendBrowserCall(lease BrowserLease, callID, name string, args j
 	if _, exists := e.browserCalls[key]; exists {
 		return nil, ErrConflict
 	}
-	flight := &browserCallFlight{name: name, done: make(chan struct{}), createdAt: time.Now()}
+	flight := &browserCallFlight{name: name, nodeID: s.managerID, done: make(chan struct{}), createdAt: time.Now()}
 	e.browserCalls[key] = flight
 	payload := struct {
 		SessionID string          `json:"sessionId"`
@@ -133,9 +151,9 @@ func (e *Engine) AwaitBrowserCall(ctx context.Context, flight *browserCallFlight
 	}
 }
 
-func (e *Engine) failBrowserCallsLocked(code string) {
+func (e *Engine) failBrowserCallsLocked(node, code string) {
 	for _, flight := range e.browserCalls {
-		if !flight.complete {
+		if flight.nodeID == node && !flight.complete {
 			flight.complete, flight.code = true, code
 			close(flight.done)
 		}

@@ -268,18 +268,33 @@ func (p *Postgres) teamSupervisorWorkspaces(ctx context.Context, q queryDB, s te
 	}
 	defer rows.Close()
 	items := []teamSupervisorWorkspace{}
-	now, connection := time.Now().UTC(), p.siteAIConnection()
+	now := time.Now().UTC()
 	for rows.Next() {
-		item, err := scanTeamSupervisorWorkspace(rows, s, connection, now)
+		item, err := scanTeamSupervisorWorkspace(rows, s, p.nodeConnection, now)
 		if err != nil {
 			return nil, err
 		}
 		items = append(items, item)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	if len(items) != 0 {
+		assigned, retained, err := teamSupervisorManagedCount(ctx, q, s.ID)
+		if err != nil {
+			return nil, err
+		}
+		for i := range items {
+			if err = p.fillTeamSupervisorCapacity(ctx, q, s, &items[i], assigned, retained); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return items, nil
 }
 
-func scanTeamSupervisorWorkspace(row scanner, s teamSupervisor, conn siteAIConnectionView, now time.Time) (teamSupervisorWorkspace, error) {
+func scanTeamSupervisorWorkspace(row scanner, s teamSupervisor, connection func(string) siteAIConnectionView, now time.Time) (teamSupervisorWorkspace, error) {
 	item := teamSupervisorWorkspace{AllowedOperations: []string{}, Reasons: []string{}}
 	var state workspaceArchiveStatus
 	var registeredToken, node, worker, probeID, probeState, probeReason *string
@@ -345,7 +360,8 @@ func scanTeamSupervisorWorkspace(row scanner, s teamSupervisor, conn siteAIConne
 	} else if item.Probe != nil && connected {
 		switch item.Probe.State {
 		case "passed":
-			if node != nil && conn.ManagerID == *node && conn.Capabilities != nil && conn.Capabilities.WorkerRevision != stringValue(worker) {
+			conn := connection(stringValue(node))
+			if conn.Capabilities != nil && conn.Capabilities.WorkerRevision != stringValue(worker) {
 				item.Reasons = append(item.Reasons, "worker_changed")
 			} else {
 				item.Readiness, item.VerifiedAt = siteAIReady, teamUTCTime(verified)

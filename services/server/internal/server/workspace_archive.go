@@ -85,6 +85,7 @@ type workspaceArchiveImpact struct {
 	BrowserLeases      int `json:"browserLeases"`
 	UnreleasedRunSlots int `json:"unreleasedRunSlots"`
 	ProvisionJobs      int `json:"provisionJobs"`
+	TeamWorkers        int `json:"teamWorkers,omitempty"`
 }
 
 type managedWorkspace struct {
@@ -143,7 +144,8 @@ func readManagedWorkspace(ctx context.Context, q queryDB, id string, role siteRo
  (SELECT count(*) FROM external_author_claims WHERE workspace_id=w.id AND state='active'),
  (SELECT count(*) FROM agent_browser_leases WHERE workspace_id=w.id AND NOT reclaimed),r.unreleased,
  (SELECT count(*) FROM site_ai_provisions WHERE workspace_id=w.id AND NOT reclaimed) +
- (SELECT count(*) FROM team_supervisor_probes WHERE workspace_id=w.id AND NOT reclaimed)
+ (SELECT count(*) FROM team_supervisor_probes WHERE workspace_id=w.id AND NOT reclaimed),
+ (SELECT count(*) FROM team_workers WHERE workspace_id=w.id AND node_id IS NOT NULL AND NOT process_reclaimed)
  FROM workspaces w CROSS JOIN LATERAL (
   SELECT count(*) FILTER (WHERE status='queued') AS queued,
          count(*) FILTER (WHERE `+workspaceBusyRun+`) AS active,
@@ -151,7 +153,7 @@ func readManagedWorkspace(ctx context.Context, q queryDB, id string, role siteRo
   FROM runs WHERE workspace_id=w.id AND `+workspaceUnfinishedRun+`
  ) r WHERE w.id=$1`, id)
 	var err error
-	item.Workspace, err = scanWorkspaceSummary(row, role, &impact.QueuedRuns, &impact.ActiveRuns, &impact.ExternalClaims, &impact.BrowserLeases, &impact.UnreleasedRunSlots, &impact.ProvisionJobs)
+	item.Workspace, err = scanWorkspaceSummary(row, role, &impact.QueuedRuns, &impact.ActiveRuns, &impact.ExternalClaims, &impact.BrowserLeases, &impact.UnreleasedRunSlots, &impact.ProvisionJobs, &impact.TeamWorkers)
 	return item, err
 }
 

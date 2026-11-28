@@ -293,3 +293,51 @@ test('ADM v14 a failed self-managed probe reports the fixed reason before stoppi
   assert.equal(probes, 1);
   assert.ok(!f.calls.some(call => call.params?.name === 'task_claim'));
 });
+
+for (const denied of [false, true]) test(`v16 Worker ${denied ? 'stops on a refused first heartbeat' : 'registers, heartbeats and claims its assigned task'}`, async t => {
+  const f = fixture(t);
+  const workerId = randomUUID(), registrationId = randomUUID();
+  const calls: string[] = [];
+  let sequence = 0, active = false;
+  const identity = { runId: f.task.runId, attemptId: f.task.attemptId, leaseId: f.task.leaseId };
+  const options: Options = { ...f.options, teamWorker: true, agentHeartbeatMs: 5,
+    mcpFetch: async (url, init) => {
+      const request = strictJSON(String(init?.body));
+      const name = request.params?.name;
+      if (name) calls.push(name);
+      if (name !== 'team_worker_register' && name !== 'team_worker_heartbeat') return f.options.mcpFetch!(url, init);
+      assert.equal(new Headers(init?.headers).get('authorization'), `Bearer ${token}`);
+      const args = request.params.arguments;
+      if (name === 'team_worker_register') {
+        assert.match(args.requestId, /^[a-f0-9-]{36}$/);
+        assert.deepEqual(args.capabilities, { engine: 'vercel', runKinds: ['author'], skillIds: ['test-author'] });
+        assert.equal(args.version, 1);
+        assert.equal(args.attempt, null);
+      } else {
+        assert.deepEqual(args, { registrationId, sequence: ++sequence, attempt: args.attempt === null ? null : identity, stopped: false });
+        if (sequence === 1) assert.equal(args.attempt, null);
+        if (denied) return Response.json({ jsonrpc: '2.0', id: request.id, result: { isError: true, structuredContent: { error: 'stale_registration' } } });
+        active ||= args.attempt !== null;
+      }
+      const directive = args.attempt ? { ...identity, action: 'continue' } : null;
+      return Response.json({ jsonrpc: '2.0', id: request.id, result: { structuredContent: {
+        workerId, registrationId, assignmentVersion: 2, expiresAt: new Date(Date.now() + 90000).toISOString(), heartbeatIntervalMs: 30000, directive,
+      } } });
+    },
+    modelFetch: async (url, init) => {
+      await new Promise(resolve => setTimeout(resolve, 25));
+      return f.options.modelFetch!(url, init);
+    },
+  };
+  if (denied) {
+    await assert.rejects(runOnce(options), { code: 'stale_registration' });
+    assert.deepEqual(calls, ['team_worker_register', 'team_worker_heartbeat']);
+    assert.equal(f.models(), 0);
+  } else {
+    assert.equal((await runOnce(options)).state, 'submitted');
+    assert.deepEqual(calls.slice(0, 3), ['team_worker_register', 'team_worker_heartbeat', 'task_claim']);
+    assert.ok(active);
+    assert.equal(f.submissions.length, 1);
+    assert.equal(f.submissions[0].leaseId, identity.leaseId);
+  }
+});
