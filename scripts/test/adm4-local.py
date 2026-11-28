@@ -373,6 +373,7 @@ def run(args):
                 # The driver supplies the identity, credential and work dir for each new node.
                 node_env = {key: manager_env[key] for key in manager_env.keys() - env.keys()
                             if key not in {"MANAGER_TOKEN", "MANAGER_ID", "WORK_DIR"}}
+                node_env["WHIPPET_TEAM_NODE"] = "true"
                 driver_env.update(TEAM4_MANAGER_BIN=manager_bin, TEAM4_NODE_ENV=json.dumps(node_env))
             manager_process = start(stack, [manager_bin], manager_env, REPO, root / "manager.log")
             if args.live_a3:
