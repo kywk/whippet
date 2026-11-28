@@ -12,6 +12,7 @@ import (
 // accepted -> running -> collecting -> complete. complete implies container
 // removal and successful upload of all available v1 artifacts.
 type record struct {
+	Gateway              bool                `json:"agentGateway,omitempty"`
 	LoginVerification    json.RawMessage     `json:"loginVerification,omitempty"`
 	CredentialsUsed      bool                `json:"credentialsUsed,omitempty"`
 	CredentialsSanitized bool                `json:"credentialsSanitized,omitempty"`

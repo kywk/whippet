@@ -28,6 +28,7 @@ export interface AuthorInput {
   workspaceContext?:WorkspaceContext|null;
   scriptOrigin?:'ai'|'manual'|'legacy';
   modelCredential?: ModelCredential;
+  agentGateway?: true;
   author: Partial<CapabilitySnapshot> & {
     runtime?: AuthorRuntime;
     platform?: PlatformInput;
@@ -145,7 +146,7 @@ export function validateAuthorInput(value: unknown): AuthorInput {
     !Number.isSafeInteger(v.author.baseRevision) || v.author.baseRevision < 0 ||
     !Array.isArray(v.author.messages) || v.author.messages.length > 12
   ) throw new AuthorError("invalid_input");
-  if(Object.keys(v).some((k)=>!["kind","runId","attemptId","script","timeoutMs","workspaceSettings","workspaceId","testId","workspaceContext","scriptOrigin","author","modelCredential"].includes(k))||v.scriptOrigin!==undefined&&!['ai','manual','legacy'].includes(v.scriptOrigin))throw new AuthorError("invalid_input");
+  if(Object.keys(v).some((k)=>!["kind","runId","attemptId","script","timeoutMs","workspaceSettings","workspaceId","testId","workspaceContext","scriptOrigin","author","modelCredential","agentGateway"].includes(k))||v.scriptOrigin!==undefined&&!['ai','manual','legacy'].includes(v.scriptOrigin))throw new AuthorError("invalid_input");
   try {
     validateWorkspaceSettings(v.workspaceSettings);
     if(v.workspaceId!==undefined&&v.testId===undefined||v.workspaceId===undefined&&v.testId!==undefined)throw new Error();
@@ -166,6 +167,7 @@ export function validateAuthorInput(value: unknown): AuthorInput {
   if (Array.isArray(a.allowedTools) && a.allowedTools.includes("read_author_snapshot") && !capability) throw new AuthorError("invalid_input");
   if (Object.hasOwn(a, "runtime") && (!capability || !validRuntime(a.runtime))) throw new AuthorError("invalid_input");
   if (Object.hasOwn(v, "modelCredential") && (!v.workspaceId || !validModelCredential(v.modelCredential) || !a.runtime)) throw new AuthorError("invalid_input");
+  if (Object.hasOwn(v, "agentGateway") && (v.agentGateway !== true || !v.workspaceId || !a.runtime || v.modelCredential)) throw new AuthorError("invalid_input");
   if (capability && (capability.skills[0]!.id !== a.skillId || capability.skills[0]!.version !== a.skillVersion)) throw new AuthorError("invalid_input");
   if (a.allowedTools?.includes("record_conversation_memory") && (!capability || !hasHistory(v))) throw new AuthorError("invalid_input");
   validatePlatform(v, !!capability);

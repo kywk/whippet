@@ -72,6 +72,9 @@ func New(cfg Config) (*Manager, error) {
 	if cfg.TeamNode && (!strings.HasPrefix(cfg.ServerURL, "https://") || !teamNodeID.MatchString(cfg.ManagerID)) {
 		return nil, errors.New("WHIPPET_TEAM_NODE requires HTTPS and a valid node ID")
 	}
+	if cfg.GatewayAuthor && !strings.HasPrefix(cfg.ServerURL, "https://") {
+		return nil, errors.New("WHIPPET_AGENT_GATEWAY_AUTHOR requires HTTPS SERVER_URL")
+	}
 	tlsConfig, err := serverTLSConfig(cfg)
 	if err != nil {
 		return nil, err
@@ -454,11 +457,12 @@ func (m *Manager) hello() Envelope {
 		}
 	}
 	return message(m.cfg.ManagerID, "hello", "", "", struct {
-		Capacity     int                   `json:"capacity"`
-		Admin        *adminCapabilities    `json:"admin,omitempty"`
-		AuthorIntent bool                  `json:"authorIntent,omitempty"`
-		Team         *teamNodeCapabilities `json:"team,omitempty"`
-	}{m.cfg.MaxWorkers, m.admin, m.intent != nil, team})
+		GatewayAuthor bool                  `json:"agentGateway,omitempty"`
+		Capacity      int                   `json:"capacity"`
+		Admin         *adminCapabilities    `json:"admin,omitempty"`
+		AuthorIntent  bool                  `json:"authorIntent,omitempty"`
+		Team          *teamNodeCapabilities `json:"team,omitempty"`
+	}{m.cfg.GatewayAuthor, m.cfg.MaxWorkers, m.admin, m.intent != nil, team})
 }
 
 func (m *Manager) heartbeatMessage() Envelope {
@@ -520,6 +524,9 @@ func (m *Manager) accept(ctx context.Context, env Envelope) error {
 	if err := validDispatch(dispatch); err != nil {
 		return err
 	}
+	if dispatch.Gateway && !m.cfg.GatewayAuthor {
+		return errCapability
+	}
 	if dispatch.ModelCredential != nil && !m.supportsManagedDispatch(dispatch) {
 		return errModelKey
 	}
@@ -543,7 +550,7 @@ func (m *Manager) accept(ctx context.Context, env Envelope) error {
 			}
 			return errTeamWorker
 		}
-		if !sameModelCredential(existing.ModelCredential, dispatch.ModelCredential) || !sameTeamAssignment(existing.Team, dispatch.Team) {
+		if existing.Gateway != dispatch.Gateway || !sameModelCredential(existing.ModelCredential, dispatch.ModelCredential) || !sameTeamAssignment(existing.Team, dispatch.Team) {
 			return errors.New("attemptId belongs to a different dispatch")
 		}
 		if err := m.ackAttempt(existing); err != nil {
@@ -567,7 +574,7 @@ func (m *Manager) accept(ctx context.Context, env Envelope) error {
 		m.mu.Unlock()
 		return errors.New("Worker slot is occupied; MAX_WORKERS reached, including cleanup")
 	}
-	r := record{RunID: env.RunID, AttemptID: env.AttemptID, Phase: "accepted", TimeoutMS: dispatch.TimeoutMS, ResultMessageID: newID(), Kind: dispatch.Kind, Author: dispatch.Author, ScriptOrigin: normalizedScriptOrigin(dispatch.ScriptOrigin),
+	r := record{Gateway: dispatch.Gateway, RunID: env.RunID, AttemptID: env.AttemptID, Phase: "accepted", TimeoutMS: dispatch.TimeoutMS, ResultMessageID: newID(), Kind: dispatch.Kind, Author: dispatch.Author, ScriptOrigin: normalizedScriptOrigin(dispatch.ScriptOrigin),
 		WorkspaceID: dispatch.WorkspaceID, TestID: dispatch.TestID, WorkspaceContext: dispatch.WorkspaceContext, ModelCredential: dispatch.ModelCredential, LoginVerification: dispatch.LoginVerification, Team: team}
 	// Recovery tracks this attempt by its pins; only its Worker needs inline content.
 	if r.Author != nil && r.Author.SkillFiles != nil {
@@ -662,7 +669,7 @@ func (m *Manager) runAttempt(ctx, executionCtx context.Context, r record, dispat
 	values := append([]string{}, m.secrets[r.AttemptID]...)
 	m.mu.Unlock()
 	lostTeamResult := r.Result == nil && (dispatch == nil || ctx.Err() != nil)
-	if r.Team != nil && (lostTeamResult || r.CancelRequested) {
+	if (r.Team != nil || r.Gateway) && r.CancelRequested || r.Team != nil && lostTeamResult {
 		r.Artifacts = nil
 		if r.CancelRequested {
 			setCancelledAttempt(&r)
@@ -709,7 +716,7 @@ func (m *Manager) runAttempt(ctx, executionCtx context.Context, r record, dispat
 	delete(m.secrets, r.AttemptID)
 	m.mu.Unlock()
 	uploadCtx := ctx
-	if r.Team != nil {
+	if r.Team != nil || r.Gateway {
 		uploadCtx = executionCtx
 	}
 uploads:
@@ -786,6 +793,7 @@ func (m *Manager) prepare(r record, dispatch Dispatch) error {
 		return err
 	}
 	input := WorkerInput{
+		Gateway:           r.Gateway,
 		LoginVerification: dispatch.LoginVerification,
 		Retest:            dispatch.Retest,
 		Files:             dispatch.Files,
