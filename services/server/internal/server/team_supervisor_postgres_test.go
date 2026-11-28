@@ -525,3 +525,47 @@ func TestTEAM1SupervisorOnboardingPostgres(t *testing.T) {
 	denied := f.mcp(t, tokenA, "tools/call", map[string]any{"name": "team_status", "arguments": empty}, 401)
 	teamHTTPCode(t, denied, "unauthorized")
 }
+
+func TestTeamAuditNumericPaginationPostgres(t *testing.T) {
+	f := newTeamWireFixture(t)
+	admin := f.login(t, "dev-admin")
+	_, err := f.store.DB.ExecContext(f.ctx, `INSERT INTO site_management_audit
+ (id,actor_kind,actor_id,action,target_type,target_id,workspace_id,outcome) OVERRIDING SYSTEM VALUE
+ SELECT id,'user','dev-admin','assign','worker',$1,$2,'succeeded' FROM (VALUES (12),(9),(10),(8),(11)) AS seed(id)`,
+		server.NewID(), teamFixtureWorkspace)
+	teamMust(t, err)
+
+	path := "/api/admin/ai/team/audit?workspaceId=" + teamFixtureWorkspace + "&limit=2"
+	suffix := ""
+	for _, want := range []struct {
+		ids    []string
+		cursor string
+	}{
+		{[]string{"8", "9"}, "9"},
+		{[]string{"10", "11"}, "11"},
+		{[]string{"12"}, ""},
+	} {
+		var page struct {
+			Items     []struct{ ID string }
+			NextAfter *string
+		}
+		teamDecode(t, f.call(t, "GET", path+suffix, nil, admin, nil, 200).body, &page)
+		ids := make([]string, 0, len(page.Items))
+		for _, item := range page.Items {
+			ids = append(ids, item.ID)
+		}
+		if !slices.Equal(ids, want.ids) {
+			t.Fatalf("audit page %q returned %v, want %v", suffix, ids, want.ids)
+		}
+		if want.cursor == "" {
+			if page.NextAfter != nil {
+				t.Fatalf("last audit page returned cursor %q", *page.NextAfter)
+			}
+		} else {
+			if page.NextAfter == nil || *page.NextAfter != want.cursor {
+				t.Fatalf("audit page %q did not return cursor %q", suffix, want.cursor)
+			}
+			suffix = "&after=" + *page.NextAfter
+		}
+	}
+}
