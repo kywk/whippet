@@ -214,7 +214,7 @@ func (m *Manager) openSession(ctx context.Context, env Envelope) error {
 		}
 		return nil
 	}
-	if m.occupiedSlotsLocked() >= m.cfg.MaxWorkers {
+	if m.freeSlotsLocked() == 0 {
 		m.mu.Unlock()
 		return sessionWireError("capacity_full")
 	}
@@ -225,6 +225,9 @@ func (m *Manager) openSession(ctx context.Context, env Envelope) error {
 	}
 	m.sessionWorking[r.SessionID] = &sessionWorkingState{allowed: allowed, workspace: workspace, registryVersion: p.ToolRegistryVersion, registrySHA256: p.ToolRegistrySHA256, calls: make(map[string]*sessionCallState), credentialSeen: make(map[string]bool)}
 	m.mu.Unlock()
+	if m.currentKeySession() != nil {
+		m.requestHeartbeat()
+	}
 	taskDir := filepath.Join(m.cfg.WorkDir, "runs", "session-"+p.SessionID)
 	if err := os.MkdirAll(taskDir, 0700); err != nil {
 		m.requestSessionClose(p.SessionID, "worker_failed")

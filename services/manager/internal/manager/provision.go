@@ -141,7 +141,7 @@ func (m *Manager) acceptProvision(ctx, connectionCtx context.Context, env Envelo
 	r := provisionRecord{OperationID: request.OperationID, Request: &request}
 	if !request.DeadlineAt.After(time.Now()) {
 		r.Result = &provisionResult{OperationID: r.OperationID, probeOutcome: timedOutProbe(), Reclaimed: true}
-	} else if m.occupiedSlotsLocked() >= m.cfg.MaxWorkers || !slices.Contains(m.admin.Engines, request.Runtime.Engine) {
+	} else if m.freeSlotsLocked() == 0 || !slices.Contains(m.admin.Engines, request.Runtime.Engine) {
 		r.Result = &provisionResult{OperationID: r.OperationID, probeOutcome: failedProbe("probe_failed"), Reclaimed: true}
 	}
 	if err := m.saveProvisionLocked(r); err != nil {

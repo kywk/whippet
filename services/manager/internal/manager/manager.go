@@ -395,7 +395,7 @@ func (m *Manager) heartbeatMessage() Envelope {
 		payload["admin"] = struct {
 			FreeSlots          int      `json:"freeSlots"`
 			ActiveProvisionIDs []string `json:"activeProvisionIds"`
-		}{max(0, m.cfg.MaxWorkers-m.occupiedSlotsLocked()), ids}
+		}{m.freeSlotsLocked(), ids}
 	}
 	m.mu.Unlock()
 	return message(m.cfg.ManagerID, "heartbeat", "", "", payload)
@@ -436,7 +436,7 @@ func (m *Manager) accept(ctx context.Context, env Envelope) error {
 		}
 		return nil
 	}
-	if m.occupiedSlotsLocked() >= m.cfg.MaxWorkers {
+	if m.freeSlotsLocked() == 0 {
 		m.mu.Unlock()
 		return errors.New("Worker slot is occupied; MAX_WORKERS reached, including cleanup")
 	}
@@ -455,6 +455,9 @@ func (m *Manager) accept(ctx context.Context, env Envelope) error {
 	}
 	// A lost ACK must not prevent execution or cause a second execution on retry.
 	ackErr := m.send(message(m.cfg.ManagerID, "ack", r.RunID, r.AttemptID, struct{}{}))
+	if ackErr == nil && m.currentKeySession() != nil {
+		m.requestHeartbeat()
+	}
 	m.startAttempt(ctx, r, &dispatch)
 	return ackErr
 }

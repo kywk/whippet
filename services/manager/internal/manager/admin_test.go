@@ -84,9 +84,14 @@ func TestADM14WSSProvisionSharesSlotsAndReplays(t *testing.T) {
 	defer m.Close()
 	req := admFixture(t)
 	m.admin = &adminCapabilities{workerCapabilities: workerCapabilities{Version: 1, Engines: []string{req.Runtime.Engine}, Skills: []string{"test-author"}}, WorkerRevision: strings.Repeat("a", 64)}
+	docker := newLifecycleDocker()
+	m.docker = docker
+	browser := &fixtureSessionRuntime{ready: make(chan struct{}, 1), release: make(chan struct{})}
+	m.sessionsRuntime = browser
+	releaseBrowser := sync.OnceFunc(func() { close(browser.release) })
 	runtime := &admProbeFixture{removed: make(chan string, 2), release: make(chan struct{})}
 	release := sync.OnceFunc(func() { close(runtime.release) })
-	defer func() { stop(); release(); m.wg.Wait() }()
+	defer func() { stop(); release(); releaseBrowser(); m.wg.Wait() }()
 	m.provisionRuntime = runtime
 	read := func(kind string) Envelope {
 		t.Helper()
@@ -168,6 +173,41 @@ func TestADM14WSSProvisionSharesSlotsAndReplays(t *testing.T) {
 			t.Fatal("probe replay lost reclaimed evidence or changed its outcome")
 		}
 	}
+	assertCapacity := func(attempts, sessions, free int) {
+		t.Helper()
+		for {
+			var capacity struct {
+				Active   []json.RawMessage
+				Sessions []json.RawMessage
+				Admin    *struct{ FreeSlots int }
+			}
+			if json.Unmarshal(read("heartbeat").Payload, &capacity) != nil || capacity.Admin == nil {
+				t.Fatal("missing admin capacity")
+			}
+			if len(capacity.Active) == attempts && len(capacity.Sessions) == sessions {
+				if capacity.Admin.FreeSlots != free {
+					t.Fatalf("heartbeat free slots = %d, want %d", capacity.Admin.FreeSlots, free)
+				}
+				return
+			}
+		}
+	}
+	lease := sessionClose{SessionID: newID(), LeaseID: newID()}
+	open := sessionOpenEnvelope(lease.SessionID, lease.LeaseID, newID())
+	send(second, open.Type, open.Payload)
+	assertCapacity(0, 1, 0)
+	releaseBrowser()
+	send(second, "session.close", lease)
+	assertCapacity(0, 0, 1)
+
+	run := dispatchForTest()
+	task := docker.add(run)
+	defer close(task.reclaim)
+	if err := websocket.JSON.Send(second, run); err != nil {
+		t.Fatal(err)
+	}
+	read("ack")
+	assertCapacity(1, 0, 0)
 	_ = second.Close()
 	<-done
 	if runtime.starts.Load() != 1 {
