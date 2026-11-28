@@ -15,6 +15,7 @@ import shutil
 from tempfile import TemporaryDirectory
 from threading import Barrier
 from time import monotonic
+from traceback import extract_tb
 from typing import Callable
 from urllib.parse import quote, urlsplit
 from uuid import uuid4
@@ -772,7 +773,7 @@ def stop_managed_worker(page, base, supervisor, worker):
 
 
 def audit_page(page, base, workspace, secrets):
-    path = f"{TEAM}/audit?workspaceId={workspace}&limit=100"
+    path = f"{TEAM}/audit?workspaceId={workspace}&limit=7"
     cursor = None
     records = []
     while True:
@@ -780,13 +781,13 @@ def audit_page(page, base, workspace, secrets):
         batch = ui.api(page, base, "GET", path + suffix, 200)
         no_secrets(json.dumps(batch, ensure_ascii=False), secrets, "team audit")
         for record in batch["items"]:
-            assert record["workspaceId"] == workspace and record["at"]
-            assert not records or int(record["id"]) > int(records[-1]["id"])
+            assert record["workspaceId"] == workspace and record["at"], "Audit scope or timestamp is missing"
+            assert not records or int(record["id"]) > int(records[-1]["id"]), "Audit IDs must increase numerically across pages"
             records.append(record)
         next_after = batch["nextAfter"]
         if next_after is None:
             return records
-        assert batch["items"] and next_after == records[-1]["id"] and next_after != cursor
+        assert batch["items"] and next_after == records[-1]["id"] and next_after != cursor, "Audit cursor must identify the last item"
         cursor = next_after
 
 
@@ -902,11 +903,12 @@ def main():
                                      embedded_reports=True, report_name="issued-access-scan.json")
         print(report, end="")
     except (AssertionError, BrowserError) as error:
+        frame = extract_tb(error.__traceback__)[-1]
         message = str(error)
         for secret in secrets:
             if secret:
                 message = message.replace(secret, "[redacted]")
-        raise SystemExit(f"TEAM-4 {args.wave} failed: {message}") from None
+        raise SystemExit(f"TEAM-4 {args.wave} failed at {frame.name}:{frame.lineno}: {message}") from None
 
 
 if __name__ == "__main__":
