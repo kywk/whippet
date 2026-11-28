@@ -1,0 +1,11 @@
+# Optional TLS listener for protected Manager callbacks.
+services:
+  server:
+    environment:
+      TLS_CERT_FILE: /run/whippet-tls/server.crt
+      TLS_KEY_FILE: /run/whippet-tls/server.key
+    volumes:
+      - ${WHIPPET_SERVER_TLS_DIR:?Set the directory containing server.crt and server.key}:/run/whippet-tls:ro
+  web:
+    environment:
+      WHIPPET_API_UPSTREAM: https://server:8080

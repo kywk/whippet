@@ -93,6 +93,8 @@ func (a *API) Handler(managerConnect http.Handler) http.Handler {
 	})
 	mux.Handle("/mcp", boundedRequest(a.newMCPHandler()))
 	a.registerSiteAIRoutes(mux)
+	site("GET /api/admin/workspaces/{id}/agent-gateway", manageAIResources, a.gatewayRouting)
+	site("PUT /api/admin/workspaces/{id}/agent-gateway", manageAIResources, a.gatewayRouting)
 	if a.inspections != nil {
 		handle("GET /api/inspections/workspaces/{workspaceId}/runs", a.inspectionHTTP)
 		handle("POST /api/inspections/workspaces/{workspaceId}/runs", a.inspectionHTTP)
@@ -184,6 +186,7 @@ func (a *API) Handler(managerConnect http.Handler) http.Handler {
 	mux.Handle("POST /api/manager/runs/{id}/attempts/{attemptId}/credentials/resolve", boundedRequest(a.ManagerAuth(http.HandlerFunc(a.resolveCredentials))))
 	mux.Handle("POST /api/manager/browser-sessions/{sessionId}/leases/{leaseId}/credentials/resolve", boundedRequest(a.ManagerAuth(http.HandlerFunc(a.resolveBrowserSessionCredentials))))
 	mux.Handle("POST /api/manager/runs/{id}/attempts/{attemptId}/tools", boundedRequest(a.ManagerAuth(http.HandlerFunc(a.harnessTool))))
+	mux.Handle("POST /api/manager/runs/{id}/attempts/{attemptId}/agent-gateway/{operation}", boundedRequest(a.ManagerAuth(http.HandlerFunc(a.gatewayWorkerCall))))
 	mux.Handle("POST /api/manager/runs/{id}/attempts/{attemptId}/history", boundedRequest(a.ManagerAuth(http.HandlerFunc(a.conversationHistory))))
 	if managerConnect != nil {
 		mux.Handle("GET /api/manager/connect", a.ManagerAuth(managerConnect))
@@ -505,6 +508,10 @@ func (a *API) fail(w http.ResponseWriter, err error) {
 	}
 	var loginRequirement loginPrecondition
 	switch {
+	case errors.Is(err, errGatewayUnavailable):
+		writeError(w, 503, "agent_gateway_unavailable", "Agent Gateway 暫時無法執行這項工作。")
+	case errors.Is(err, errGatewayDraining):
+		writeError(w, 409, "agent_gateway_draining", "工作區正在排空 Gateway 任務。")
 	case errors.As(err, &loginRequirement):
 		writeError(w, 409, string(loginRequirement), "請先補齊該站的登入驗證資料。")
 	case errors.Is(err, ErrContinuationBudget):

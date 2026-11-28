@@ -193,6 +193,9 @@ func (p *Postgres) resolveRunAccountCredentials(ctx context.Context, manager, ru
 	if released || status != "running" && status != "dispatched" {
 		return result, ErrCredentialUnavailable
 	}
+	if err := p.gatewayCredentialAllowed(ctx, tx, run, attempt, manager); err != nil {
+		return result, ErrCredentialUnavailable
+	}
 	var binding LoginBinding
 	if kind == workspaceLoginVerificationKind {
 		if saved.Deadline == nil || !time.Now().Before(*saved.Deadline) {
@@ -292,6 +295,9 @@ func (p *Postgres) ResolveWorkspaceCredentials(ctx context.Context, manager, run
 		return result, dbError(err)
 	}
 	if !assigned.Valid || assigned.String != manager || !activeAttempt.Valid || activeAttempt.String != attempt || released || (status != "running" && status != "dispatched") {
+		return result, ErrCredentialUnavailable
+	}
+	if err := p.gatewayCredentialAllowed(ctx, tx, run, attempt, manager); err != nil {
 		return result, ErrCredentialUnavailable
 	}
 	snapshot, err := decodeWorkspaceContext(raw)

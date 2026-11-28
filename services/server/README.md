@@ -296,3 +296,51 @@ TEST_DATABASE_URL='postgres://whippet:whippet@localhost:5432/whippet_test?sslmod
 M6 單一資料層測試為 `TestPostgresEvidenceArtifacts`，同樣只接受明確的隔離 TEST_DATABASE_URL，缺少時 skip。可沿用上方「隔離 PostgreSQL 驗證」的獨立容器命令，把 `-run` 改為 `'^TestPostgresEvidenceArtifacts$'`；它包含 migration 007、列表隔離、合併配額／PNG 獨立、重送與原報告門檻檢查。PM 已用獨立 `postgres:16.11-bookworm` 容器執行通過，無需為此交付重跑。
 
 上述命令供後續開發按改動執行；本次 M1 驗收已完成，不需重跑。實際檢查與仍未涵蓋的 M2 項目見 [DELIVERY.md](DELIVERY.md)。
+
+## Agent Gateway 撰稿
+
+Gateway 以 Workspace 為單位啟用。多個產品共用實體席位時，使用已套用
+v1 資源池遷移的 Gateway。為 Whippet 建立 Project，以 Whippet 原有 UUID
+建立對應的 Gateway Workspace，授權 `whippet.author`、所需的 Skill 工具、
+資源池、模型與請求額度。為 Whippet Manager 建立專用的 managed node，
+容量比照 `MAX_WORKERS`。同一池中的其他產品各自使用 node 憑證。
+[Gateway HTTP v1](../../agent-gateway/contracts/http-v1.md)
+
+在 Whippet Server 設定以下環境變數。Project key 和 Gateway node token
+是不同憑證。Worker 透過既有 Manager 通道請求模型與工具授權。
+
+| 變數 | 設定 |
+| --- | --- |
+| `WHIPPET_AGENT_GATEWAY_URL` | Gateway HTTPS origin 或本機 loopback HTTP origin，省略 `/v1` |
+| `WHIPPET_AGENT_GATEWAY_PROJECT_ID` | Whippet Project ID |
+| `WHIPPET_AGENT_GATEWAY_PROJECT_KEY` | 授權給目標 Workspace UUID 的 Project key |
+| `WHIPPET_AGENT_GATEWAY_NODE_ID` | 專用 Gateway node ID |
+| `WHIPPET_AGENT_GATEWAY_NODE_TOKEN` | 專用 Gateway node token |
+| `WHIPPET_AGENT_GATEWAY_MANAGER_ID` | 執行容器的 Whippet Manager ID |
+| `WHIPPET_AGENT_GATEWAY_MODEL_IDS` | 已配置的 Gateway 模型 ID，以逗號分隔 |
+
+對應的 Manager 設 `WHIPPET_AGENT_GATEWAY_AUTHOR=true`，使用新版 Worker 映像，
+透過 HTTPS 連線到 Whippet Server。Server 與 runner 的 Compose 已傳入上述設定。
+`deploy/compose.server.tls.yml` 從 `WHIPPET_SERVER_TLS_DIR` 載入 `server.crt` 與
+`server.key`，檔案須可由 Server 容器讀取。自管 CA 可透過
+`deploy/compose.runner.ca.yml` 與 `WHIPPET_SERVER_CA_PATH` 掛載。
+將 `SERVER_URL` 設為 HTTPS 位址，並提供原有的撰稿意圖判斷設定。
+
+Whippet Super Admin 以 `GET` 或 `PUT /api/admin/workspaces/{id}/agent-gateway`
+查詢或切換派工來源。
+
+| JSON body | 效果 |
+| --- | --- |
+| `{"mode":"gateway","modelId":"author-model"}` | 新的受管撰稿 Run 使用 Gateway。Workspace runtime profile 仍選擇 builtin、Vercel 或 Pi。 |
+| `{"mode":"draining"}` | 暫停接受新的受管撰稿及共用瀏覽器租約。在途 Run 可完成或透過 Whippet 取消。 |
+| `{"mode":"legacy"}` | 待 `pendingTasks` 及 `pendingBrowserLeases` 皆為零後，恢復本機派工。 |
+
+Run ID、草稿、驗證報告與人工發佈沿用 Whippet 原入口。MCP 互動及接單使用
+Workspace Agent Token。對應 Manager 上的 MCP 瀏覽器在 Gateway 保留、
+由 Manager 確認回收後釋還席位。模型供應商須支援非串流 Chat Completions，
+請求受 Gateway v1 的 1 MiB 上限約束。較大的內容可利用原有脈絡壓縮與分段工具。
+
+以目前版本的 Server、Manager、Worker 和支援資源池的 Gateway 執行
+[A4 smoke](../../scripts/test/gateway-whippet-smoke.py)。共用同一台主機上的既有
+Gateway 時，傳入 `--gateway-origin`、`--gateway-admin-token-file` 和 `--pool-id`。
+`--before-author-ready-file` 與 `--start-author-file` 可協調首次受管撰稿送出時間。

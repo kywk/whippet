@@ -95,15 +95,15 @@ func (e *Engine) AttachManager(ctx context.Context, managerID string, capacity i
 	return e.attachNode(ctx, nodePrincipal{Legacy: true}, managerID, capacity, peer, caps, secure, authorIntent, nil)
 }
 
-func (e *Engine) AttachAuthenticatedManager(ctx context.Context, managerID string, capacity int, peer Peer, caps *SiteAIManagerCapabilities, secure, authorIntent bool, operations []string) (*Session, error) {
+func (e *Engine) AttachAuthenticatedManager(ctx context.Context, managerID string, capacity int, peer Peer, caps *SiteAIManagerCapabilities, secure, authorIntent bool, operations []string, gatewayAuthor ...bool) (*Session, error) {
 	principal := nodeFromContext(ctx)
 	if _, ok := e.store.(*Postgres); !ok && principal.ID == "" && principal.TokenID == "" {
 		principal.Legacy = true
 	}
-	return e.attachNode(ctx, principal, managerID, capacity, peer, caps, secure, authorIntent, operations)
+	return e.attachNode(ctx, principal, managerID, capacity, peer, caps, secure, authorIntent, operations, gatewayAuthor...)
 }
 
-func (e *Engine) attachNode(ctx context.Context, principal nodePrincipal, managerID string, capacity int, peer Peer, caps *SiteAIManagerCapabilities, secure, authorIntent bool, operations []string) (*Session, error) {
+func (e *Engine) attachNode(ctx context.Context, principal nodePrincipal, managerID string, capacity int, peer Peer, caps *SiteAIManagerCapabilities, secure, authorIntent bool, operations []string, gatewayAuthor ...bool) (*Session, error) {
 	if len(managerID) == 0 || len(managerID) > 128 || capacity < 1 || capacity > 64 {
 		return nil, fmt.Errorf("%w: hello requires managerId and positive capacity", ErrInvalid)
 	}
@@ -139,6 +139,7 @@ func (e *Engine) attachNode(ctx context.Context, principal nodePrincipal, manage
 		return nil, err
 	}
 	conn.Legacy, conn.TeamOperations = principal.Legacy, operations
+	conn.GatewayAuthor = secure && len(gatewayAuthor) != 0 && gatewayAuthor[0]
 	for _, operation := range operations {
 		conn.TeamProbe = conn.TeamProbe || operation == "supervisor_probe"
 	}
@@ -638,6 +639,9 @@ func (e *Engine) send(ctx context.Context, s *Session, a Assignment, kind string
 	}
 	var payload any = struct{}{}
 	if kind == "dispatch" {
+		if a.Gateway && !s.siteAI.GatewayAuthor {
+			return nil
+		}
 		if a.Team != nil && (!s.siteAI.TeamReconciled || s.siteAI.TeamWorkers[a.Team.WorkerID].State != "ready") {
 			return nil
 		}
@@ -649,6 +653,7 @@ func (e *Engine) send(ctx context.Context, s *Session, a Assignment, kind string
 			taskKind = a.Kind
 		}
 		payload = struct {
+			Gateway           bool                   `json:"agentGateway,omitempty"`
 			ScriptOrigin      string                 `json:"scriptOrigin"`
 			WorkspaceID       string                 `json:"workspaceId"`
 			TestID            *string                `json:"testId"`
@@ -664,7 +669,7 @@ func (e *Engine) send(ctx context.Context, s *Session, a Assignment, kind string
 			ModelCredential   *siteAIModelCredential `json:"modelCredential,omitempty"`
 			LoginVerification *LoginVerification     `json:"loginVerification,omitempty"`
 			Team              *TeamAssignment        `json:"team,omitempty"`
-		}{effectiveScriptOrigin(a.ScriptOrigin), a.WorkspaceID, a.TestID, a.WorkspaceContext, taskKind, a.Script, a.Files, a.ModuleABI, a.Retest, a.TimeoutMS, a.Author, a.WorkspaceSettings, a.modelCredential, a.LoginVerification, a.Team}
+		}{a.Gateway, effectiveScriptOrigin(a.ScriptOrigin), a.WorkspaceID, a.TestID, a.WorkspaceContext, taskKind, a.Script, a.Files, a.ModuleABI, a.Retest, a.TimeoutMS, a.Author, a.WorkspaceSettings, a.modelCredential, a.LoginVerification, a.Team}
 	}
 	frame := NewEnvelope(kind, s.managerID, a.ID, a.AttemptID, payload)
 	var err error

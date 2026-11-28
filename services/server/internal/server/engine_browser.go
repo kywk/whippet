@@ -62,6 +62,9 @@ func (e *Engine) SendBrowserOpen(ctx context.Context, lease BrowserLease) error 
 		if current.Reclaimed || current.State != "opening" {
 			return nil
 		}
+		if ready, err := gatewayBrowserReady(ctx, p.DB, current.SessionID); err != nil || !ready {
+			return err // The Gateway reservation is reconciled before opening.
+		}
 	}
 	allowed := browserAllowedTools
 	snapshot, err := decodeWorkspaceContext(lease.WorkspaceContext)

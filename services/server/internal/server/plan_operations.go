@@ -96,7 +96,7 @@ func (p *Postgres) ConfirmPlanThrough(ctx context.Context, id string, revision i
 	}
 	plan.Status = "running"
 	plan.Revision++
-	if _, err = tx.ExecContext(ctx, `UPDATE plans SET status='running',revision=$2,through_stage_id=$3 WHERE id=$1`, plan.ID, plan.Revision, plan.ThroughStageID); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE plans SET status='running',revision=$2,through_stage_id=$3,gateway_actor_id=COALESCE(NULLIF($4,''),gateway_actor_id) WHERE id=$1`, plan.ID, plan.Revision, plan.ThroughStageID, actorFromContext(ctx).user.ID); err != nil {
 		return nil, err
 	}
 	if err = p.advancePlanInTx(ctx, tx, plan, d, s); err != nil {

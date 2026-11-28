@@ -66,10 +66,11 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var payload struct {
-		Capacity     int             `json:"capacity"`
-		AuthorIntent bool            `json:"authorIntent"`
-		Admin        json.RawMessage `json:"admin"`
-		Team         json.RawMessage `json:"team"`
+		Capacity      int             `json:"capacity"`
+		AuthorIntent  bool            `json:"authorIntent"`
+		GatewayAuthor bool            `json:"agentGateway"`
+		Admin         json.RawMessage `json:"admin"`
+		Team          json.RawMessage `json:"team"`
 	}
 	if server.ValidateEnvelope(hello) != nil || hello.Type != "hello" || json.Unmarshal(hello.Payload, &payload) != nil {
 		g.reject(conn, "invalid hello")
@@ -90,7 +91,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-	session, err := g.Engine.AttachAuthenticatedManager(ctx, hello.ManagerID, payload.Capacity, &peer{conn: conn}, caps, r.TLS != nil, payload.AuthorIntent, operations)
+	session, err := g.Engine.AttachAuthenticatedManager(ctx, hello.ManagerID, payload.Capacity, &peer{conn: conn}, caps, r.TLS != nil, payload.AuthorIntent, operations, payload.GatewayAuthor)
 	cancel()
 	if err != nil {
 		g.Log.Warn("manager hello rejected", "managerId", hello.ManagerID, "error", err)

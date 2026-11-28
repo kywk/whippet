@@ -92,6 +92,9 @@ func (d dockerCLI) createArgs(r record, taskDir string) []string {
 		if r.ModelCredential != nil {
 			return append(args, d.cfg.WorkerImage, "node", "dist/author/main.js", "--managed-model-key")
 		}
+		if r.Gateway {
+			return append(args, d.cfg.WorkerImage, "node", "dist/author/main.js", "--agent-gateway")
+		}
 		for _, name := range authorEnvNames {
 			args = append(args, "--env", name)
 		}
@@ -153,6 +156,7 @@ func (d dockerCLI) attach(ctx context.Context, r record, emit func(string, strin
 	}}
 	history := &historyChannel{ctx: runCtx, cfg: d.cfg, r: r, input: input, client: client}
 	tools := &toolChannel{ctx: runCtx, cfg: d.cfg, r: r, input: input, client: client}
+	gateway := &gatewayWorkerChannel{ctx: runCtx, cfg: d.cfg, r: r, input: input, client: client}
 	key := &modelKeyChannel{ctx: runCtx, input: input}
 	if r.ModelCredential != nil && d.resolveModelKey != nil && d.rememberModelKey != nil {
 		key.credential = *r.ModelCredential
@@ -160,8 +164,8 @@ func (d dockerCLI) attach(ctx context.Context, r record, emit func(string, strin
 		key.resolve = func(ctx context.Context) (string, error) { return d.resolveModelKey(ctx, request, r.WorkspaceID) }
 		key.remember = func(value string) error { return d.rememberModelKey(r, value) }
 	}
-	cmd.Stdout = &lineWriter{emit: touchActivity, toolFrames: r.Author != nil && len(r.Author.Skills) > 0, intercept: func(line string) bool {
-		return key.handle(line) || channel.handle(line) || history.handle(line) || tools.handle(line)
+	cmd.Stdout = &lineWriter{emit: touchActivity, toolFrames: r.Author != nil && len(r.Author.Skills) > 0, gatewayFrames: r.Gateway, intercept: func(line string) bool {
+		return gateway.handle(line) || key.handle(line) || channel.handle(line) || history.handle(line) || tools.handle(line)
 	}}
 	cmd.Stderr = &lineWriter{emit: touchActivity, stderr: true}
 	if err := cmd.Start(); err != nil {
@@ -217,12 +221,13 @@ func (d dockerCLI) Remove(ctx context.Context, r record) error {
 
 // CLI output is bounded and normalized into the contract's NDJSON log events.
 type lineWriter struct {
-	mu         sync.Mutex
-	buf        []byte
-	emit       func(string, string)
-	stderr     bool
-	toolFrames bool
-	intercept  func(string) bool
+	mu            sync.Mutex
+	buf           []byte
+	emit          func(string, string)
+	stderr        bool
+	toolFrames    bool
+	gatewayFrames bool
+	intercept     func(string) bool
 }
 
 func (w *lineWriter) Write(p []byte) (int, error) {
@@ -232,6 +237,9 @@ func (w *lineWriter) Write(p []byte) (int, error) {
 	limit := credentialFrameLimit
 	if w.toolFrames && !w.stderr {
 		limit = moduleToolFrameLimit
+	}
+	if w.gatewayFrames && !w.stderr {
+		limit = max(limit, gatewayFrameLimit)
 	}
 	for len(p) > 0 {
 		i := bytes.IndexByte(p, '\n')
@@ -255,7 +263,16 @@ func (w *lineWriter) Write(p []byte) (int, error) {
 			Name string `json:"name"`
 		}
 		_ = json.Unmarshal([]byte(line), &frame)
-		if frame.Kind == "tool_request" && rawSize > harnessFrameLimit(frame.Name) || frame.Kind != "tool_request" && rawSize > credentialFrameLimit {
+		frameLimit := credentialFrameLimit
+		switch frame.Kind {
+		case "tool_request":
+			frameLimit = harnessFrameLimit(frame.Name)
+		case "gateway_model_request", "gateway_tool_request":
+			if w.gatewayFrames {
+				frameLimit = gatewayFrameLimit
+			}
+		}
+		if rawSize > frameLimit {
 			continue
 		}
 		if !w.stderr && w.intercept != nil && w.intercept(line) {

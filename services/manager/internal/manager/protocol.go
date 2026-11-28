@@ -40,6 +40,7 @@ func (e *Envelope) UnmarshalJSON(raw []byte) error {
 }
 
 type Dispatch struct {
+	Gateway           bool             `json:"agentGateway,omitempty"`
 	Team              *teamAssignment  `json:"team,omitempty"`
 	LoginVerification json.RawMessage  `json:"loginVerification,omitempty"`
 	Retest            json.RawMessage  `json:"retest,omitempty"`
@@ -279,6 +280,7 @@ type AuthorValidation struct {
 }
 
 type WorkerInput struct {
+	Gateway           bool             `json:"agentGateway,omitempty"`
 	LoginVerification json.RawMessage  `json:"loginVerification,omitempty"`
 	Retest            json.RawMessage  `json:"retest,omitempty"`
 	Files             []RunFile        `json:"files,omitempty"`

@@ -1,0 +1,7 @@
+# Optional CA for a Manager connecting to a private Whippet TLS issuer.
+services:
+  manager:
+    environment:
+      SERVER_CA_FILE: /run/whippet-tls/ca.crt
+    volumes:
+      - ${WHIPPET_SERVER_CA_PATH:?Set the Whippet TLS CA certificate path}:/run/whippet-tls/ca.crt:ro

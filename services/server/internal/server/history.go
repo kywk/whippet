@@ -279,6 +279,13 @@ func (p *Postgres) conversationHistory(ctx context.Context, manager, run, attemp
 	if assigned == nil || *assigned != manager || currentAttempt == nil || *currentAttempt != attempt || released || (status != "dispatched" && status != "running") {
 		return page, ErrHistoryUnavailable
 	}
+	dispatch, err := p.gatewayCallback(ctx, tx, run, attempt, manager)
+	if err != nil {
+		return page, err
+	}
+	if dispatch != nil && request == nil {
+		return page, ErrHistoryUnavailable
+	}
 	if request != nil {
 		var priorHash string
 		var priorResult []byte
@@ -286,6 +293,9 @@ func (p *Postgres) conversationHistory(ctx context.Context, manager, run, attemp
 		if err == nil {
 			if priorHash != scriptHash(string(request.Arguments)) {
 				return page, ErrConflict
+			}
+			if err = p.authorizeGatewayTool(ctx, tx, dispatch, request.CallID, request.Name, priorHash, true); err != nil {
+				return page, err
 			}
 			if err = json.Unmarshal(priorResult, &page); err != nil {
 				return page, err
@@ -301,6 +311,9 @@ func (p *Postgres) conversationHistory(ctx context.Context, manager, run, attemp
 		}
 		if count >= 4 || count+other >= input.Budget.MaxToolCalls {
 			return page, ErrHistoryUnavailable
+		}
+		if err := p.authorizeGatewayTool(ctx, tx, dispatch, request.CallID, request.Name, scriptHash(string(request.Arguments)), false); err != nil {
+			return page, err
 		}
 	}
 	// Bound database reads as well as response size. Clamp only the extraction

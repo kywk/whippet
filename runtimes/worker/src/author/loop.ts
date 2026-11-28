@@ -58,7 +58,7 @@ export async function runAuthor(
   input: AuthorInput,
   config: AIConfig,
   browser: ExplorationBrowser | undefined,
-  options: { moduleDiagnostics?:ModuleDiagnostics; observer?: (event:string)=>void; fetcher?: typeof fetch; signal?: AbortSignal; progress?: (message: string) => void;secrets?:KnownSecrets; history?: Pick<HistoryClient, "read">; harness?: Pick<HarnessClient,"call">; engine?: AgentEngine; onPartial?: (partial: EnginePartial) => void } = {},
+  options: { moduleDiagnostics?:ModuleDiagnostics; observer?: (event:string)=>void; fetcher?: typeof fetch; signal?: AbortSignal; progress?: (message: string) => void;secrets?:KnownSecrets; history?: Pick<HistoryClient, "read">; harness?: Pick<HarnessClient,"call">; engine?: AgentEngine; onPartial?: (partial: EnginePartial) => void; authorizeTool?: (name: string, args: Record<string, unknown>, signal: AbortSignal) => Promise<void> } = {},
 ): Promise<AuthorOutput | SummaryOutput | WorkspaceAuthorOutput | PlannerOutput> {
   const startedAt = performance.now();
   validateAuthorInput(input);
@@ -245,6 +245,9 @@ export async function runAuthor(
           if (capability) { if (!definition) throw new AuthorError("tool_failed"); validateToolArguments(definition, args); }
           if (!definition) throw new AuthorError("tool_failed");
           validateToolArguments(definition, args);
+          if (options.authorizeTool && call.name !== "read_conversation_history" && !(PLATFORM_SERVER_TOOLS as readonly string[]).includes(call.name)) {
+            await bounded(options.authorizeTool(call.name, args, toolSignal), toolSignal);
+          }
           if ((PLATFORM_SERVER_TOOLS as readonly string[]).includes(call.name)) {
             if (!options.harness) throw new AuthorError("tool_failed");
             result = await withHeartbeat(options.harness.call(call.name,args,call.call_id,toolSignal), `author:tool:${toolCount}:${safeToolName}:heartbeat`,toolSignal);

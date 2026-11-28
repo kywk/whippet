@@ -14,14 +14,15 @@ import (
 )
 
 type Config struct {
-	ServerURL    string
-	ServerCAFile string
-	Token        string
-	ManagerID    string
-	WorkerImage  string
-	WorkDir      string
-	MaxWorkers   int
-	TeamNode     bool
+	ServerURL     string
+	ServerCAFile  string
+	Token         string
+	ManagerID     string
+	WorkerImage   string
+	WorkDir       string
+	MaxWorkers    int
+	TeamNode      bool
+	GatewayAuthor bool
 }
 
 func LoadConfig() (Config, error) {
@@ -63,6 +64,13 @@ func LoadConfig() (Config, error) {
 		cfg.TeamNode = true
 	default:
 		return cfg, errors.New("WHIPPET_TEAM_NODE must be true or false")
+	}
+	switch os.Getenv("WHIPPET_AGENT_GATEWAY_AUTHOR") {
+	case "", "false":
+	case "true":
+		cfg.GatewayAuthor = true
+	default:
+		return cfg, errors.New("WHIPPET_AGENT_GATEWAY_AUTHOR must be true or false")
 	}
 	if cfg.WorkDir == "" {
 		cfg.WorkDir = "./work"

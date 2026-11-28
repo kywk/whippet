@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -124,6 +125,19 @@ func run(log *slog.Logger) error {
 	authorModelKey := env("WHIPPET_AUTHOR_INTENT_API_KEY", os.Getenv("OPENCODE_API_KEY"))
 	store := &server.Postgres{DB: db, CredentialTLS: certFile != "",
 		WorkspaceLoginEnabled: os.Getenv("WHIPPET_WORKSPACE_LOGIN_ENABLED") == "true"}
+	var gatewayModels []string
+	if raw := os.Getenv("WHIPPET_AGENT_GATEWAY_MODEL_IDS"); raw != "" {
+		for _, id := range strings.Split(raw, ",") {
+			gatewayModels = append(gatewayModels, strings.TrimSpace(id))
+		}
+	}
+	if err := store.ConfigureAgentGateway(server.AgentGatewayConfig{
+		URL: os.Getenv("WHIPPET_AGENT_GATEWAY_URL"), ProjectID: os.Getenv("WHIPPET_AGENT_GATEWAY_PROJECT_ID"),
+		ProjectKey: os.Getenv("WHIPPET_AGENT_GATEWAY_PROJECT_KEY"), NodeID: os.Getenv("WHIPPET_AGENT_GATEWAY_NODE_ID"),
+		NodeToken: os.Getenv("WHIPPET_AGENT_GATEWAY_NODE_TOKEN"), ManagerID: os.Getenv("WHIPPET_AGENT_GATEWAY_MANAGER_ID"), ModelIDs: gatewayModels,
+	}); err != nil {
+		return err
+	}
 	store.Secrets, err = loadSecretVault(os.Getenv("WHIPPET_SECRET_MASTER_KEY"), os.Getenv("WHIPPET_SECRET_MASTER_KEY_FILE"), defaultSecretMasterKeyFile)
 	if err != nil {
 		log.Warn("Workspace credential storage unavailable", "reason", err)
@@ -169,6 +183,7 @@ func run(log *slog.Logger) error {
 		WriteTimeout: 90 * time.Second, IdleTimeout: 90 * time.Second, MaxHeaderBytes: 32 << 10,
 	}
 	go engine.Run(ctx)
+	go store.RunAgentGateway(ctx, engine, log)
 	go liveHub.Run(ctx)
 	serveErr := make(chan error, 1)
 	go func() {
