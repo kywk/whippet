@@ -21,7 +21,7 @@ func (p *Postgres) storeSiteAIKey(ctx context.Context, tx *sql.Tx, workspace, ag
 	return err
 }
 
-func (p *Postgres) changeSiteAIKey(ctx context.Context, actor platformActor, id string, expected int, key *string, conn siteAIConnectionView) (siteAIAgent, error) {
+func (p *Postgres) changeSiteAIKey(ctx context.Context, actor platformActor, id string, expected int, key *string) (siteAIAgent, error) {
 	if expected < 0 || key != nil && !validSiteAIKey(*key) {
 		return siteAIAgent{}, ErrInvalid
 	}
@@ -44,7 +44,7 @@ func (p *Postgres) changeSiteAIKey(ctx context.Context, actor platformActor, id 
 		return siteAIAgent{}, errSiteAIStale
 	}
 	if key == nil && !item.ModelKey.Configured {
-		return presentSiteAIAgent(item, conn, time.Now()), tx.Commit()
+		return p.presentSiteAIAgent(item, time.Now()), tx.Commit()
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE site_ai_agent_keys SET revoked_at=now()
  WHERE agent_id=$1 AND workspace_id=$2 AND version=$3 AND revoked_at IS NULL`, id, item.WorkspaceID, expected); err != nil {
@@ -73,7 +73,7 @@ func (p *Postgres) changeSiteAIKey(ctx context.Context, actor platformActor, id 
 	if err = recordSiteAIAction(ctx, tx, actor, action, "agent", id, &item.WorkspaceID, nil); err != nil {
 		return siteAIAgent{}, err
 	}
-	return commitSiteAIAgent(ctx, tx, id, conn)
+	return p.commitSiteAIAgent(ctx, tx, id)
 }
 
 type siteAIModelCredential struct {

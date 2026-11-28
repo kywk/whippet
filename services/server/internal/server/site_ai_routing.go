@@ -31,7 +31,7 @@ func readSiteAIRunBinding(ctx context.Context, q queryDB, workspace, runID strin
 	return &item, err
 }
 
-func bindSiteAIAuthor(ctx context.Context, tx *sql.Tx, workspace string, input *AuthorInput, run Run, conn siteAIConnectionView) (*siteAIRunBinding, error) {
+func (p *Postgres) bindSiteAIAuthor(ctx context.Context, tx *sql.Tx, workspace string, input *AuthorInput, run Run) (*siteAIRunBinding, error) {
 	var row *siteAIAgentRow
 	var selected *siteAIRunBinding
 	if run.chainBudget != nil {
@@ -73,7 +73,7 @@ func bindSiteAIAuthor(ctx context.Context, tx *sql.Tx, workspace string, input *
 	} else if selected.TokenID == nil || row.TokenRevoked || stringValue(row.TokenID) != *selected.TokenID {
 		return nil, credentialErr
 	}
-	view := presentSiteAIAgent(*row, conn, time.Now())
+	view := p.presentSiteAIAgent(*row, time.Now())
 	if view.Status != siteAIReady || !slices.Contains(view.Skills, input.SkillID) {
 		return nil, errSiteAINotReady
 	}

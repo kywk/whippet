@@ -17,15 +17,16 @@ type siteAITokenRow struct {
 	Revoked     bool
 	Successor   *string
 	AgentID     *string
+	WorkerID    *string
 }
 
 func readSiteAIToken(ctx context.Context, q queryDB, id string, lock bool) (siteAITokenRow, error) {
 	var out siteAITokenRow
-	query := `SELECT id,workspace_id,name,control_revision,claim_paused,revoked_at IS NOT NULL,successor_id,issued_agent_id FROM agent_tokens WHERE id=$1`
+	query := `SELECT id,workspace_id,name,control_revision,claim_paused,revoked_at IS NOT NULL,successor_id,issued_agent_id,team_worker_id FROM agent_tokens WHERE id=$1`
 	if lock {
 		query += ` FOR UPDATE`
 	}
-	err := q.QueryRowContext(ctx, query, id).Scan(&out.ID, &out.WorkspaceID, &out.Name, &out.Revision, &out.Paused, &out.Revoked, &out.Successor, &out.AgentID)
+	err := q.QueryRowContext(ctx, query, id).Scan(&out.ID, &out.WorkspaceID, &out.Name, &out.Revision, &out.Paused, &out.Revoked, &out.Successor, &out.AgentID, &out.WorkerID)
 	return out, dbError(err)
 }
 
@@ -62,6 +63,9 @@ func (p *Postgres) changeSiteAIToken(ctx context.Context, actor platformActor, i
 	item, _, err := lockSiteAITokenWorkspace(ctx, tx, id)
 	if err != nil {
 		return false, err
+	}
+	if item.WorkerID != nil {
+		return false, ErrNotFound
 	}
 	if body.Revision > 0 && body.Revision != item.Revision {
 		return false, errSiteAIStale
@@ -213,6 +217,9 @@ func (p *Postgres) reissueSiteAIToken(ctx context.Context, actor platformActor, 
 	item, err := readSiteAIToken(ctx, tx, tokenID, false)
 	if err != nil {
 		return siteAIReissueResult{}, false, err
+	}
+	if item.WorkerID != nil {
+		return siteAIReissueResult{}, false, ErrNotFound
 	}
 	workspaces := []string{item.WorkspaceID, req.WorkspaceID}
 	slices.Sort(workspaces)

@@ -217,13 +217,31 @@ func boundedRequest(next http.Handler) http.Handler {
 
 func (a *API) ManagerAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		header := r.Header.Get("Authorization")
-		if a.token == "" || !strings.HasPrefix(header, "Bearer ") || subtle.ConstantTimeCompare([]byte(strings.TrimPrefix(header, "Bearer ")), []byte(a.token)) != 1 {
+		headers := r.Header.Values("Authorization")
+		var principal nodePrincipal
+		valid := len(headers) == 1 && strings.HasPrefix(headers[0], "Bearer ") && len(headers[0]) > len("Bearer ")
+		if valid {
+			secret := strings.TrimPrefix(headers[0], "Bearer ")
+			legacy := a.token != "" && subtle.ConstantTimeCompare([]byte(secret), []byte(a.token)) == 1
+			principal.Legacy = legacy
+			if p, ok := a.store.(*Postgres); ok && (legacy || r.TLS != nil) {
+				var err error
+				principal, err = p.authorizeNode(r.Context(), secret, legacy)
+				valid = err == nil
+				if valid && !p.managerTargetAllowed(r, principal) {
+					a.fail(w, ErrNotFound)
+					return
+				}
+			} else {
+				valid = legacy
+			}
+		}
+		if !valid {
 			w.Header().Set("WWW-Authenticate", "Bearer")
 			writeError(w, 401, "unauthorized", "valid Manager bearer token required")
 			return
 		}
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), nodePrincipalKey{}, principal)))
 	})
 }
 

@@ -23,6 +23,9 @@ func (a *API) callMCPTask(ctx context.Context, p *Postgres, tool ToolDefinition,
 		}
 		task, err := p.ClaimExternalAuthor(ctx, token, args.RequestID)
 		if err != nil {
+			if token.TeamWorkerID != "" {
+				return mcpErrorCode(teamErrorCode(err))
+			}
 			return mcpWorkspaceWorkError(err)
 		}
 		return mcpBrowserResult(map[string]any{"task": task}, tool.Limits.MaxOutputBytes)
@@ -229,7 +232,7 @@ func (a *API) executeExternalTool(ctx context.Context, p *Postgres, token AgentT
 			if code := workspaceErrorCode(status.workError()); code != "" {
 				return externalToolReceipt{Error: code}
 			}
-			manager, epoch, ready := a.engine.BrowserEndpoint()
+			manager, epoch, ready := a.engine.workspaceBrowserEndpoint(ctx, c.WorkspaceID)
 			if !ready {
 				return externalToolReceipt{Error: "busy", Retryable: true}
 			}

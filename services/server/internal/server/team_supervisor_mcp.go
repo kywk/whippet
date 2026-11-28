@@ -16,7 +16,8 @@ import (
 
 type teamMCPPrincipalKey struct{}
 
-var teamSupervisorTools = []string{"team_register", "team_status", "team_heartbeat", "team_probe_start", "team_probe_report"}
+var teamSupervisorTools = []string{"team_register", "team_status", "team_heartbeat", "team_probe_start", "team_probe_report",
+	"team_list_workers", "team_list_tasks", "team_launch", "team_dispatch"}
 
 func (a *API) newTeamMCPHandler(p *Postgres, registry *ToolRegistry) http.Handler {
 	if registry == nil || registry.Version != "1.0" {
@@ -26,7 +27,7 @@ func (a *API) newTeamMCPHandler(p *Postgres, registry *ToolRegistry) http.Handle
 	for _, name := range teamSupervisorTools {
 		tool, found := registry.tool(name)
 		expectedEffect := "queue"
-		if name == "team_status" {
+		if name == "team_status" || name == "team_list_workers" || name == "team_list_tasks" {
 			expectedEffect = "read"
 		}
 		if !found || tool.Side != "server" || tool.Effect != expectedEffect {
@@ -170,6 +171,32 @@ func (a *API) executeTeamMCP(ctx context.Context, p *Postgres, principal teamSup
 		args.RegistrationID, args.ProbeID = strings.ToLower(args.RegistrationID), strings.ToLower(args.ProbeID)
 		workspace, err := p.finishTeamSupervisorProbe(ctx, principal, args)
 		return map[string]teamSupervisorWorkspace{"workspace": workspace}, err
+	case "team_list_workers", "team_list_tasks":
+		var args teamListRequest
+		if decodeSiteAIJSON(raw, &args) != nil {
+			return nil, ErrInvalid
+		}
+		return p.listTeamForSupervisor(ctx, principal, args, name == "team_list_tasks")
+	case "team_launch":
+		var args teamLaunchRequest
+		if decodeSiteAIJSON(raw, &args) != nil {
+			return nil, ErrInvalid
+		}
+		worker, err := p.launchTeamWorker(ctx, principal, args)
+		if err == nil && a.engine != nil {
+			a.engine.Wake()
+		}
+		return map[string]teamWorker{"worker": worker}, err
+	case "team_dispatch":
+		var args teamDispatchRequest
+		if decodeSiteAIJSON(raw, &args) != nil {
+			return nil, ErrInvalid
+		}
+		reply, err := p.dispatchTeamRun(ctx, principal, args)
+		if err == nil && a.engine != nil {
+			a.engine.Wake()
+		}
+		return reply, err
 	default:
 		return nil, errForbidden
 	}

@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -87,7 +86,7 @@ func siteAIResourceID(value string) (source, id string, ok bool) {
 
 func readSiteAIManager(ctx context.Context, q queryDB, id string, lock bool) (siteAIManagerState, error) {
 	var manager siteAIManagerState
-	query := `SELECT id,capacity,dispatch_revision,dispatch_state,dispatch_workspace_ids,last_heartbeat_at FROM managers WHERE id=$1`
+	query := `SELECT id,COALESCE(capacity,0),dispatch_revision,dispatch_state,dispatch_workspace_ids,last_heartbeat_at FROM managers WHERE id=$1`
 	if lock {
 		query += ` FOR UPDATE`
 	}
@@ -102,21 +101,22 @@ func (m siteAIManagerState) allows(workspace string) bool {
 func siteAIManagerOccupancy(ctx context.Context, q queryDB, id string) (int, error) {
 	var occupied int
 	err := q.QueryRowContext(ctx, `SELECT
- (SELECT count(*) FROM runs WHERE manager_id=$1 AND NOT slot_released) +
+ (SELECT count(*) FROM runs WHERE manager_id=$1 AND NOT slot_released AND team_mode IS NULL) +
  (SELECT count(*) FROM agent_browser_leases WHERE manager_id=$1 AND NOT reclaimed) +
  (SELECT count(*) FROM site_ai_provisions WHERE manager_id=$1 AND NOT reclaimed) +
- (SELECT count(*) FROM team_supervisor_probes WHERE node_id=$1 AND NOT reclaimed)`, id).Scan(&occupied)
+ (SELECT count(*) FROM team_supervisor_probes WHERE node_id=$1 AND NOT reclaimed) +
+ (SELECT count(*) FROM team_workers WHERE node_id=$1 AND NOT process_reclaimed)`, id).Scan(&occupied)
 	return occupied, err
 }
 
-func (p *Postgres) siteAIResources(ctx context.Context, after string, limit int, connection siteAIConnectionView) (siteAIPage[siteAIResource], error) {
+func (p *Postgres) siteAIResources(ctx context.Context, after string, limit int) (siteAIPage[siteAIResource], error) {
 	tx, err := p.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
 		return siteAIPage[siteAIResource]{}, err
 	}
 	defer tx.Rollback()
 	rows, err := tx.QueryContext(ctx, `SELECT resource_id FROM (
- SELECT 'manager:'||id AS resource_id FROM managers UNION ALL SELECT 'mcp:'||id::text FROM agent_tokens
+ SELECT 'manager:'||id AS resource_id FROM managers UNION ALL SELECT 'mcp:'||id::text FROM agent_tokens WHERE team_worker_id IS NULL
  ) inventory WHERE resource_id COLLATE "C">$1 ORDER BY resource_id COLLATE "C" LIMIT $2`, after, limit+1)
 	if err != nil {
 		return siteAIPage[siteAIResource]{}, err
@@ -138,7 +138,8 @@ func (p *Postgres) siteAIResources(ctx context.Context, after string, limit int,
 	}
 	items := make([]siteAIResource, 0, len(ids))
 	for _, id := range ids {
-		item, err := readSiteAIResource(ctx, tx, id, connection)
+		_, node, _ := siteAIResourceID(id)
+		item, err := readSiteAIResource(ctx, tx, id, p.nodeConnection(node))
 		if err != nil {
 			return siteAIPage[siteAIResource]{}, err
 		}
@@ -230,7 +231,8 @@ func loadSiteAITokenResource(ctx context.Context, q queryDB, item *siteAIResourc
 	err := q.QueryRowContext(ctx, `SELECT t.workspace_id,t.name,t.control_revision,t.revoked_at,t.last_used_at,t.interactive_at,t.claim_at,
  t.claim_paused,t.successor_id,w.archive_status,a.id,a.status,g.engine,g.skills,g.expires_at
  FROM agent_tokens t JOIN workspaces w ON w.id=t.workspace_id
- LEFT JOIN site_ai_agents a ON a.id=t.issued_agent_id LEFT JOIN site_ai_mcp_registrations g ON g.token_id=t.id WHERE t.id=$1`, id).
+ LEFT JOIN site_ai_agents a ON a.id=t.issued_agent_id LEFT JOIN site_ai_mcp_registrations g ON g.token_id=t.id
+ WHERE t.id=$1 AND t.team_worker_id IS NULL`, id).
 		Scan(&workspace, &item.Name, &item.Revision, &revoked, &item.LastActivityAt, &item.InteractiveAt, &item.ClaimAt,
 			&paused, &successor, &state, &item.AgentID, &agentStatus, &engine, &skills, &expires)
 	if err != nil {
@@ -408,13 +410,23 @@ func (p *Postgres) setSiteAIManager(ctx context.Context, actor platformActor, id
 }
 
 func (p *Postgres) finalizeSiteAIManager(ctx context.Context) error {
-	var id string
-	if err := p.DB.QueryRowContext(ctx, `SELECT id FROM managers WHERE dispatch_state='draining'`).Scan(&id); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
-		}
+	rows, err := p.DB.QueryContext(ctx, `SELECT id FROM managers WHERE dispatch_state='draining' ORDER BY id`)
+	if err != nil {
 		return err
 	}
+	ids, err := scanTeamIDs(rows)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if err = p.finalizeDrainingNode(ctx, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (p *Postgres) finalizeDrainingNode(ctx context.Context, id string) error {
 	tx, err := p.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err

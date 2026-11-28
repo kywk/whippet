@@ -358,7 +358,7 @@ func (a *API) teamResolveSupervisorKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body.ProbeID, body.SupervisorID = strings.ToLower(body.ProbeID), strings.ToLower(body.SupervisorID)
-	conn := p.siteAIConnection()
+	conn := p.connectionForRequest(r.Context())
 	nonces := r.Header.Values("X-Whippet-Manager-Session")
 	if len(nonces) != 1 || !conn.TeamProbe || conn.Nonce == "" || subtle.ConstantTimeCompare([]byte(nonces[0]), []byte(conn.Nonce)) != 1 {
 		a.fail(w, ErrCredentialUnavailable)
@@ -369,7 +369,7 @@ func (a *API) teamResolveSupervisorKey(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
-	if current := p.siteAIConnection(); current.Epoch != conn.Epoch || !current.online(time.Now()) {
+	if current := p.nodeConnection(conn.ManagerID); current.Epoch != conn.Epoch || !current.online(time.Now()) {
 		a.fail(w, ErrCredentialUnavailable)
 		return
 	}
@@ -428,7 +428,7 @@ func (p *Postgres) listTeamAudit(ctx context.Context, actor platformActor, works
 		return siteAIPage[teamAuditItem]{}, err
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT id::text,actor_kind,actor_id,action,target_type,target_id,workspace_id,outcome,code,request_id,created_at
- FROM site_management_audit WHERE target_type='supervisor' AND id>$1
+ FROM site_management_audit WHERE target_type IN ('supervisor','worker','node','routing') AND id>$1
  AND (NULLIF($2,'') IS NULL OR workspace_id=NULLIF($2,'')::uuid) ORDER BY id LIMIT $3`, after, workspace, limit+1)
 	if err != nil {
 		return siteAIPage[teamAuditItem]{}, err
@@ -443,7 +443,12 @@ func (p *Postgres) listTeamAudit(ctx context.Context, actor platformActor, works
 			return siteAIPage[teamAuditItem]{}, err
 		}
 		if ValidID(item.TargetID) {
-			item.SupervisorID = &item.TargetID
+			switch item.TargetType {
+			case "supervisor":
+				item.SupervisorID = &item.TargetID
+			case "worker":
+				item.WorkerID = &item.TargetID
+			}
 		}
 		item.CreatedAt = item.CreatedAt.UTC()
 		items = append(items, item)

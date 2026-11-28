@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"os"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -34,7 +35,9 @@ func addMCPResources(server *mcp.Server, registry *ToolRegistry, api *API, store
 
 func addMCPResource(server *mcp.Server, api *API, store *Postgres, uri, name, content string) {
 	server.AddResource(&mcp.Resource{Name: name, URI: uri, MIMEType: "text/markdown", Size: int64(len(content))}, func(ctx context.Context, _ *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
-		if _, err := api.recheckAgent(ctx, store); err != nil {
+		token, err := api.recheckAgent(ctx, store)
+		skill, _, _ := strings.Cut(name, "/")
+		if err != nil || token.TeamWorkerID != "" && !store.teamWorkerResourceAllowed(ctx, token, skill) {
 			return nil, mcp.ResourceNotFoundError(uri)
 		}
 		return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: uri, MIMEType: "text/markdown", Text: content}}}, nil
