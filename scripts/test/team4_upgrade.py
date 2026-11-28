@@ -80,8 +80,14 @@ def run(args, evidence):
         adm.await_ready(lambda: adm.docker("exec", database, "pg_isready", "-h", "127.0.0.1", "-U", "postgres").returncode == 0,
                         "upgrade PostgreSQL failed readiness")
         master_key = base64.b64encode(secrets.token_bytes(32)).decode()
+        intent_key = secrets.token_urlsafe(32)
+        sentinels.append(intent_key.encode())
+        intent_url = adm.start_intent_fixture(stack, f"whippet-team4-intent-{suffix}", network, worker,
+                                              cert, key, env, intent_key)
         server_env = {**env, "PORT": str(server_port), "WHIPPET_ADMIN_TOKEN": admin_key, "MANAGER_TOKEN": node_token,
-                      "WHIPPET_PUBLIC_ORIGIN": base, "WHIPPET_SECRET_MASTER_KEY": master_key}
+                      "WHIPPET_PUBLIC_ORIGIN": base, "WHIPPET_SECRET_MASTER_KEY": master_key,
+                      "WHIPPET_AUTHOR_INTENT_BASE_URL": "https://adm-intent:8443/v1",
+                      "WHIPPET_AUTHOR_INTENT_MODEL": "adm-intent-fixture", "WHIPPET_AUTHOR_INTENT_API_KEY": intent_key}
 
         def start_server(artifact_dir, version):
             name = f"whippet-team4-{version}-{suffix}"
@@ -108,7 +114,9 @@ def run(args, evidence):
         stack.callback(adm.remove_leftover_workers, node)
         manager_env = {**env, "SERVER_URL": api_url, "SERVER_CA_FILE": str(ca), "MANAGER_TOKEN": node_token,
                        "MANAGER_ID": node, "MAX_WORKERS": "2", "WORKER_IMAGE": worker,
-                       "WORK_DIR": str(args.out / "manager-work"), "WHIPPET_TOOL_REGISTRY_PATH": str(registry)}
+                       "WORK_DIR": str(args.out / "manager-work"), "WHIPPET_TOOL_REGISTRY_PATH": str(registry),
+                       "WHIPPET_AUTHOR_INTENT_CA_FILE": str(ca), "WHIPPET_AUTHOR_INTENT_BASE_URL": intent_url,
+                       "WHIPPET_AUTHOR_INTENT_MODEL": "adm-intent-fixture", "WHIPPET_AUTHOR_INTENT_API_KEY": intent_key}
         manager = adm.start(stack, [str(args.baseline_build / "manager")], manager_env, adm.REPO, args.out / "legacy-manager.log")
         browser = pw.chromium.launch(headless=True, executable_path=args.browser_executable)
         stack.callback(browser.close)
@@ -124,6 +132,13 @@ def run(args, evidence):
             return web.wait_for(lambda: api("GET", f"/api/runs/{run_id}", 200),
                                 lambda run: run["status"] == status, f"legacy Run {status}")
 
+        def claim_author(client, label):
+            route, draft = web.author_draft(page, base, adm.WORKSPACE, label)
+            run = web.post_author(page, base, route, draft, "請核對測試的預期結果並回覆。")
+            task = client.call("task_claim", {"requestId": str(uuid4())})["task"]
+            assert task["runId"] == run["id"] and task["state"] == "active"
+            return route, {field: task[field] for field in ("runId", "attemptId", "leaseId")}
+
         def report(run_id):
             response = page.request.get(f"{base}/api/runs/{run_id}/artifacts/report.html")
             assert response.status == 200 and "text/html" in response.headers["content-type"] and len(response.body()) > 100
@@ -138,12 +153,19 @@ def run(args, evidence):
         lease = old_mcp.call("browser_session_open", {"requestId": str(uuid4())})
         ids = {"sessionId": lease["sessionId"], "leaseId": lease["leaseId"]}
         web.wait_for(lambda: old_mcp.call("browser_session_status", ids), lambda item: item["state"] == "ready", "old browser lease")
+
+        workspace_path = f"/api/workspaces/{adm.WORKSPACE}"
+        workspace = api("GET", workspace_path, 200)
+        api("PATCH", workspace_path + "/author-engine", 200,
+            {"revision": workspace["revision"], "authorEngine": "external"})
+        _, old_claim = claim_author(old_mcp, "TEAM-4 A6 升級前接單")
         inflight = enqueue(2)
         wait_run(inflight, "running")
         run_id = str(UUID(inflight))
         attempt_sql = f"SELECT attempt_id::text || ' ' || manager_id FROM runs WHERE id='{run_id}'"
         attempt, assigned_node = sql(attempt_sql).split()
         assert assigned_node == node
+        assert old_mcp.call("task_heartbeat", old_claim)["state"] == "active"
         adm.docker("stop", old_server, check=True)
         start_server(args.build_dir, "after")
         adm.dispose_service(old_web)
@@ -161,6 +183,21 @@ def run(args, evidence):
         current_mcp = web.MCP(page.request, base, agent["token"])
         tools = {tool["name"] for tool in current_mcp.rpc("tools/list", {})["result"]["tools"]}
         assert "task_claim" in tools and not any(name.startswith("team_") for name in tools)
+        # v11 interrupts an active external claim when the Server restarts.
+        assert "team" not in wait_run(old_claim["runId"], "interrupted")
+        assert current_mcp.tool("task_heartbeat", old_claim).get("isError") is True
+        late = {**old_claim, "submitId": str(uuid4()), "output": {"message": "TEAM-4 A6 晚到結果", "requestValidation": False}}
+        assert current_mcp.tool("task_submit", late).get("isError") is True
+        route, author_claim = claim_author(current_mcp, "TEAM-4 A6 升級後接單")
+        assert current_mcp.call("task_heartbeat", author_claim)["state"] == "active"
+        reply = "TEAM-4 A6 舊版接單已在升級後完成。"
+        submit = {**author_claim, "submitId": str(uuid4()), "output": {"message": reply, "requestValidation": False}}
+        receipt = current_mcp.call("task_submit", submit)
+        assert receipt == {"state": "submitted", "appliedRevision": None, "validationRunId": None}
+        assert "team" not in wait_run(author_claim["runId"], "succeeded")
+        conversation = api("GET", route + "/conversation", 200)
+        assert [item["content"] for item in conversation["messages"]
+                if item["role"] == "assistant" and item.get("runId") == author_claim["runId"]] == [reply]
         current_mcp.call("browser_session_close", ids)
         web.wait_for(lambda: current_mcp.call("browser_session_status", ids), lambda item: item["reclaimed"], "old lease reclaim")
         current_mcp.call("team_status", {}, "tool_unavailable")
@@ -178,6 +215,7 @@ def run(args, evidence):
                         beforeMigrations=int(before_schema), afterMigrations=int(after_schema), managerId=node,
                         workerImage=worker, inFlightRun=inflight, sameAttempt=attempt, historicalRun=first,
                         historicalReportSHA256=original_report, legacyLease=ids, newLegacyRun=new_run,
+                        legacyInterruptedClaim=old_claim, legacyAuthorClaim=author_claim,
                         legacyTokenSupervisorTool="tool_unavailable", additionalNode=extra_node)
 
 
