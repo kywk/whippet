@@ -1,18 +1,13 @@
 import { Component, Suspense, useEffect } from 'react';
 import type { ReactNode } from 'react';
+import { Loading, Notice, StatusBadge as SharedStatusBadge } from '@agent-gateway/ui';
 import type { BackgroundCompletion } from './activity';
 import { resolveReportUrl } from './api';
 import { BellIcon } from './icons';
 import { STATUS_LABELS } from './types';
 import type { Run, RunActivity, RunStatus } from './types';
 
-export function Notice({ message, retry, retryLabel = '重試' }: { message: string; retry?: () => void; retryLabel?: string }) {
-  return <div className="notice" role="alert"><p>{message}</p>{retry ? <button className="button secondary compact" onClick={retry}>{retryLabel}</button> : null}</div>;
-}
-
-export function Loading({ text }: { text: string }) {
-  return <div className="loading-state" role="status"><p>{text}</p><div className="loading-line" /><div className="loading-line short" /></div>;
-}
+export { Loading, Notice };
 
 interface SurfaceBoundaryProps {
   children: ReactNode;
@@ -69,13 +64,13 @@ export function StatusBadge({ status }: { status: RunStatus }) {
   const tone = status === 'succeeded' ? 'success'
     : ['failed', 'timed_out', 'interrupted'].includes(status) ? 'danger'
       : ['queued', 'dispatched', 'running', 'collecting', 'cancelling'].includes(status) ? 'active' : 'neutral';
-  return <span className={`status-badge ${tone}`}><span className="status-dot" aria-hidden="true" />{STATUS_LABELS[status]}</span>;
+  return <SharedStatusBadge tone={tone}>{STATUS_LABELS[status]}</SharedStatusBadge>;
 }
 
 export function RunStatusBadge({ run }: { run: RunActivity }) {
-  if (run.kind === 'author' && run.authorPartial) return <span className="status-badge active">部分完成 · {run.authorPartial.reason === 'checkpoint_saved' ? '已保存候選' : '預算耗盡'}</span>;
+  if (run.kind === 'author' && run.authorPartial) return <SharedStatusBadge tone="active" dot={false}>部分完成 · {run.authorPartial.reason === 'checkpoint_saved' ? '已保存候選' : '預算耗盡'}</SharedStatusBadge>;
   return run.kind === 'author' && run.status === 'succeeded'
-    ? <span className="status-badge success"><span className="status-dot" aria-hidden="true" />{run.authorMode === 'workspace' ? '訪談完成' : run.authorMode === 'summary' ? '摘要完成' : '撰寫完成'}</span>
+    ? <SharedStatusBadge tone="success">{run.authorMode === 'workspace' ? '訪談完成' : run.authorMode === 'summary' ? '摘要完成' : '撰寫完成'}</SharedStatusBadge>
     : <StatusBadge status={run.status} />;
 }
 

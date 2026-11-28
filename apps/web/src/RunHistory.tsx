@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Button, DataTable } from '@agent-gateway/ui';
 import { formatDate, Loading, Notice, ReportLink, RunProblem, RunStatusBadge, runKindLabel } from './components';
 import { RunArtifacts } from './RunArtifacts';
 import { CancelRunButton } from './TestActions';
@@ -32,7 +33,7 @@ export function RunHistory({ api, apiBase, runs, group, loading, error, polling,
   return <section className={`run-history${formal ? ' overview-history' : ''}`} aria-labelledby={`${group}-history-title`}>
     <div className="section-heading run-history-heading">
       <h2 id={`${group}-history-title`}>{historyTitle} <span className="count">{runs.length}</span></h2>
-      <button className="button secondary compact" disabled={loading} onClick={onRefresh}><RefreshIcon />{loading ? '更新中…' : '重新整理紀錄'}</button>
+      <Button compact disabled={loading} onClick={onRefresh}><RefreshIcon />{loading ? '更新中…' : '重新整理紀錄'}</Button>
     </div>
     {error ? <Notice message={error} retry={onRefresh} /> : null}
     {loading && !latest ? <Loading text={`正在載入${historyTitle}…`} /> : null}
@@ -59,7 +60,7 @@ export function RunHistory({ api, apiBase, runs, group, loading, error, polling,
       </div>
     </section> : null}
     {liveView}
-    {runs.length ? <div className="table-scroll"><table><caption className="sr-only">{historyTitle}，最新紀錄在前</caption>
+    {runs.length ? <DataTable caption={`${historyTitle}，最新紀錄在前`}>
         <thead><tr><th scope="col">狀態／Run</th>{formal ? null : <th scope="col">種類</th>}<th scope="col">建立時間</th><th scope="col" className="run-duration-col">耗時</th><th scope="col">報告／操作</th></tr></thead>
         <tbody>{runs.map((run) => <tr key={run.id} data-run-id={run.id}>
           <td>
@@ -89,7 +90,7 @@ export function RunHistory({ api, apiBase, runs, group, loading, error, polling,
             </> : null}
           </div></td>
         </tr>)}</tbody>
-      </table></div> : !loading && !error ? <p className="run-history-empty muted">{formal ? '尚無正式執行紀錄。' : '尚無 AI 撰寫或草稿驗證紀錄。'}</p> : null}
+      </DataTable> : !loading && !error ? <p className="run-history-empty muted">{formal ? '尚無正式執行紀錄。' : '尚無 AI 撰寫或草稿驗證紀錄。'}</p> : null}
   </section>;
 }
 

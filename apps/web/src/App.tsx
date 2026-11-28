@@ -1,5 +1,6 @@
 import { lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode, RefObject } from 'react';
+import { AppFrame, EmptyState } from '@agent-gateway/ui';
 import { DEFAULT_DEV_USER, DEV_IDENTITIES, readSiteManagementRoute, siteManagementHref, siteRoleNames } from './access';
 import type { SiteManagementRoute } from './access';
 import { ApiError, errorMessage } from './api';
@@ -297,7 +298,7 @@ function WorkspaceView({ api, apiBase, mock, user, onLogout, onUserUpdated, onSe
   </SurfaceBoundary> : null;
 
   if (!workspace) {
-    return <div className={`app-shell${rail.open ? ' rail-open' : ''}`}>
+    return <AppFrame className={`app-shell${rail.open ? ' rail-open' : ''}`}>
       {rail.open ? <div className="rail-backdrop" aria-hidden="true" onClick={rail.close} /> : null}
       <nav id="app-rail" className="rail" aria-label="導覽" onKeyDown={rail.onKeyDown}>
         <RailHead name="工作區" onHome={() => { openSurface('overview'); rail.close(); }}>
@@ -318,11 +319,11 @@ function WorkspaceView({ api, apiBase, mock, user, onLogout, onUserUpdated, onSe
         {workspaces.loading ? <Loading text="正在載入 Workspace…" /> : null}
         {workspaces.error ? <Notice message={workspaces.error} retry={workspaces.retry} /> : null}
         {setupView}
-        {visibleSurface === 'overview' && !workspaces.loading && !workspaces.error ? <Empty title="尚無可使用的 Workspace"
+        {visibleSurface === 'overview' && !workspaces.loading && !workspaces.error ? <EmptyState title="尚無可使用的 Workspace"
           text={user.permissions.createWorkspace ? '建立 Workspace 後，指定驗測目的與網站範圍。' : '請聯絡 Workspace Admin 加入成員。'}
           action={user.permissions.createWorkspace ? <button className="button primary" onClick={() => openSetup(true)}>建立 Workspace</button> : undefined} /> : null}
       </main>
-    </div>;
+    </AppFrame>;
   }
   return <>
     <TestBrowser key={workspace.id} api={api} apiBase={apiBase} mock={mock} user={user} onLogout={onLogout}
@@ -561,7 +562,7 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, mock,
   );
 
   return (
-    <div className={`app-shell${rail.open ? ' rail-open' : ''}${railCollapsed ? ' rail-collapsed' : ''}`}>
+    <AppFrame className={`app-shell${rail.open ? ' rail-open' : ''}${railCollapsed ? ' rail-collapsed' : ''}`}>
       {rail.open ? <div className="rail-backdrop" aria-hidden="true" onClick={rail.close} /> : null}
       <nav id="app-rail" className="rail" aria-label="Workspace 與測試" onKeyDown={rail.onKeyDown}>
         <RailHead name={workspace.name} onHome={() => openRailSurface('overview')}>
@@ -726,10 +727,6 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, mock,
               authorEngine={workspace.authorEngine}
             /> : null}
       </main>
-    </div>
+    </AppFrame>
   );
-}
-
-function Empty({ title, text, action }: { title: string; text: string; action?: ReactNode }) {
-  return <div className="empty-state"><h2>{title}</h2><p>{text}</p>{action}</div>;
 }

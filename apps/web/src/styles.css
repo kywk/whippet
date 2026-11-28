@@ -1,33 +1,6 @@
 :root {
-  --font-sans: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, ui-monospace, monospace;
-  --ink: #16213f;
-  --blue: #1f3fae;
-  --blue-hover: #18328e;
-  --blue-active: #12266e;
-  --rail: #101c52;
-  --rail-2: #18286b;
-  --rail-3: #223585;
-  --rail-ink: #eef2ff;
-  --rail-muted: #b8c6f2;
   --rail-bottom: max(8px, env(safe-area-inset-bottom));
   --rail-foot-height: 42px;
-  --ground: #f4f6fb;
-  --surface: #ffffff;
-  --subtle: #eef2fa;
-  --line: #d6ddec;
-  --muted: #525e7d;
-  --copy-yellow: #f4d35e;
-  --copy-pink: #e88da3;
-  --copy-blue: #6f9ceb;
-  --ok: #166d42;
-  --ok-bg: #e6f5ec;
-  --run: #965800;
-  --run-bg: #fff4d6;
-  --bad: #b3261e;
-  --bad-bg: #fdecea;
-  --radius: 8px;
-  --radius-lg: 12px;
   font-family: var(--font-sans);
   color: var(--ink);
   background: var(--ground);
@@ -68,45 +41,6 @@ p { line-height: 1.7; }
 }
 .rail-scroll { scrollbar-color: #364999 transparent; }
 
-/* Buttons & chips */
-.button {
-  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
-  min-height: 38px; padding: 7px 14px; border: 1px solid transparent; border-radius: var(--radius);
-  font-size: .84rem; font-weight: 600; line-height: 1.4; text-decoration: none;
-  transition: background-color 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out;
-}
-.button.primary { color: #fff; background: var(--blue); }
-.button.primary:hover:not(:disabled) { background: var(--blue-hover); }
-.button.primary:active:not(:disabled) { background: var(--blue-active); }
-.button.secondary { color: var(--ink); border-color: #c5cfe4; background: var(--surface); }
-.button.secondary:hover:not(:disabled) { background: var(--subtle); border-color: #aab8d8; }
-.button.quiet { color: var(--muted); background: transparent; }
-.button.quiet:hover:not(:disabled) { color: var(--ink); background: var(--subtle); }
-.button.compact { min-height: 32px; padding: 4px 10px; font-size: .78rem; }
-.button.danger-button { color: #fff; background: var(--bad); }
-.button.danger-button:hover:not(:disabled) { background: #8f1c16; }
-.button.danger-outline { color: var(--bad); border-color: #e4b4b1; background: var(--surface); }
-.button.danger-outline:hover:not(:disabled), .button.danger-outline:focus-visible { color: #fff; border-color: var(--bad); background: var(--bad); }
-
-.chip {
-  display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px;
-  font-size: .75rem; font-weight: 600; line-height: 1.5; white-space: nowrap;
-}
-.chip.ok { color: var(--ok); background: var(--ok-bg); }
-.chip.warm { color: var(--run); background: var(--run-bg); }
-.chip.neutral { color: var(--muted); background: var(--subtle); }
-.chip.tag-chip { color: var(--blue); background: #e8efff; border: 1px solid #c7d6fa; }
-
-.status-badge {
-  display: inline-flex; align-items: center; gap: 6px; width: max-content;
-  padding: 2px 9px; border-radius: 999px; font-size: .75rem; font-weight: 600; line-height: 1.5; white-space: nowrap;
-}
-.status-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.status-badge.success { color: var(--ok); background: var(--ok-bg); }
-.status-badge.danger { color: var(--bad); background: var(--bad-bg); }
-.status-badge.active { color: var(--run); background: var(--run-bg); }
-.status-badge.neutral { color: var(--muted); background: var(--subtle); }
-
 /* Login */
 .login-layout {
   display: grid; grid-template-columns: minmax(280px, 360px) minmax(320px, 460px);
@@ -140,10 +74,6 @@ p { line-height: 1.7; }
 .mock-note { margin-top: 16px; padding: 10px 12px; border-radius: var(--radius); background: var(--run-bg); color: var(--run); font-size: .8rem; }
 
 /* App shell */
-.app-shell {
-  --rail-width: 288px;
-  display: grid; grid-template-columns: var(--rail-width) minmax(0, 1fr); height: 100svh; overflow: hidden; background: var(--ground);
-}
 .app-shell.rail-collapsed { grid-template-columns: minmax(0, 1fr); }
 .app-shell.rail-collapsed .rail { display: none; }
 .rail {
@@ -317,8 +247,6 @@ p { line-height: 1.7; }
 /* Main pane */
 .main-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
 .mock-banner { padding: 7px 18px; background: var(--run-bg); color: var(--run); border-bottom: 1px solid #ebd28f; font-size: .78rem; font-weight: 600; text-align: center; }
-.empty-state { margin: auto; max-width: 460px; padding: 36px 24px; text-align: center; display: grid; gap: 12px; justify-items: center; }
-.empty-state p { color: var(--muted); }
 
 /* Test view & header */
 .test-view { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
@@ -677,15 +605,10 @@ p { line-height: 1.7; }
 .blocked-hint { margin-top: 8px; color: var(--bad); font-size: .8rem; line-height: 1.6; }
 .action-message { margin-top: 10px; color: var(--ok); font-size: .82rem; font-weight: 600; overflow-wrap: anywhere; }
 .confirmation-panel { margin-top: 12px; padding: 12px 14px; background: var(--run-bg); color: var(--run); border-radius: var(--radius); font-size: .82rem; }
-.notice { margin: 10px 0; padding: 12px 14px; color: var(--bad); background: var(--bad-bg); border: 1px solid #f2c4c0; border-radius: var(--radius); font-size: .8rem; overflow-wrap: anywhere; }
-.notice .button { margin-top: 8px; }
 .run-problem { margin: 0; line-height: 1.55; color: var(--ink); }
 .run-problem > strong { color: var(--bad); }
 .run-problem p { margin: 4px 0 0; }
 .run-problem .identifier { user-select: all; }
-.loading-state { padding: 14px 0; color: var(--muted); font-size: .8rem; }
-.loading-line { height: 10px; margin-top: 10px; width: 88%; background: #e3e8f4; border-radius: 3px; }
-.loading-line.short { width: 56%; }
 
 .validation-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .run-id { margin-top: 8px; color: var(--muted); font-size: .74rem; }
@@ -714,8 +637,6 @@ p { line-height: 1.7; }
 .overview-history th:last-child, .overview-history td:last-child { padding-inline-end: 20px; }
 .overview-history tr:last-child td { border-bottom: 0; }
 .run-mobile-duration { display: none; }
-/* Keep the visually hidden caption inside the table's scroll container. */
-.table-scroll { position: relative; overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; text-align: left; font-size: .8rem; }
 th { padding: 9px 10px; border-bottom: 1px solid var(--line); color: var(--muted); background: var(--ground); font-size: .74rem; font-weight: 600; white-space: nowrap; }
 td { padding: 12px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
