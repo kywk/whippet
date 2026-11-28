@@ -1,6 +1,6 @@
 # Agent Gateway 雙產品整合
 
-Gateway 的[安裝與自治入口](../../agent-gateway/README.md)、[HTTP 契約](../../agent-gateway/contracts/http-v1.md)、[管理前台與樣板](../../agent-gateway/ui/README.md)隨專案目錄發布。Whippet 前台使用版本化套件，Recruitment 後端使用 HTTP v1。兩個產品可各自更新。
+以下連結使用 Whippet 與 Gateway 同層的 checkout。Gateway 的[安裝與自治入口](../../../agent-gateway/README.md)、[HTTP 契約](../../../agent-gateway/contracts/http-v1.md)、[管理前台與樣板](../../../agent-gateway/ui/README.md)隨專案目錄發布。Whippet 前台使用版本化套件，Recruitment 後端使用 HTTP v1。兩個產品可各自更新。
 
 ## 重跑公司共用資源池驗收
 
@@ -48,8 +48,9 @@ export GW_POOL="joint-$(basename "$GW_RUN_DIR")"
 
 | 入口 | 實際證據 |
 | --- | --- |
-| 雙產品競爭 | Recruitment `task-tGr8-V0sW7i0ZZm0xjFi2IMUpFe-QVD8UdoUPtfQCl8` 占席，Whippet `task-LJVMNyOou7iCuVA7HSF6DekxuoXq2Vk-oPpwPYvbvNI` 回報 `capacity_exhausted`。回收後兩筆皆成功。兩側持自己的 key 查另一個 task 都回 404。 |
-| 內建、Vercel、Pi | 正常撰稿、工具授權、錯使用者 404、Playwright 驗證及人工發佈均通過。內建 Run `459a826f-24bc-40c4-b810-d8a7e3c76f79`；Vercel 驗證 Run `7c1bf22e-132e-478c-820f-3e85be8e5d91`；Pi 驗證 Run `e7644fe8-a122-475b-8668-36a4ee01fa30`。 |
-| MCP 互動 | session `87498262-94a4-48b3-a6a4-0d6c0a22bb16` 成功占用並回收席位，跨 Token 拒絕。 |
-| MCP 接單 | attempt `60818eff-db23-45df-b9eb-ace50d3e9f8e` 領取、工具操作與正式驗證成功，跨 Token 拒絕，瀏覽器已回收。 |
-| 回切 | 取消 `547124a7-52d1-4a04-a065-87945ed88df7`，在途數歸零後切回，歷史驗證報告 `7e748917-af6b-4061-80e2-858996f07bbb` 雜湊一致。 |
+| 雙產品競爭 | Recruitment `task-C4azGIIfDMbitqDel8Orr_EEpDZrXMjPqwNZcb6VhTQ` 占席，Whippet `task-oqKEdcEXYb0_o61f8SaXBvDy8kZvNVVBTFMBDxi45pI` 回報 `capacity_exhausted`。回收後兩筆皆成功。兩側持自己的 key 查另一個 task 都回 404。 |
+| 內建、Vercel、Pi | 正常撰稿、工具授權、錯使用者 404、Playwright 驗證及人工發佈均通過。內建 Run `bb4192af-c26e-4f3e-880f-04d4e5305065`；Vercel 驗證 Run `ad47d0d6-4efa-42d4-b006-7ca12465c78e`；Pi 驗證 Run `68dbe68f-9f8f-48e9-8957-a915a8a97ff4`。 |
+| MCP 互動 | session `b7232aee-07e8-4775-9579-6b88db97f2e6` 成功占用並回收席位，跨 Token 拒絕。 |
+| 自管 MCP 無瀏覽器 | 最後整合任務 `task-bUUrVvlKuPkuSobi_MMw3G-E78FPb4jO411y2QOMM48` 經 Gateway 定向 claim。定向隔離驗證另確認零席拒領、重啟後沿用原租約及 Team 路由無法繞過配額。 |
+| MCP 接單 | attempt `b133fd09-71e1-4565-8f95-266269006efa` 領取、工具操作與正式驗證成功，跨 Token 拒絕，瀏覽器已回收。 |
+| 回切 | 從 Whippet 取消在途任務，在途數歸零後切回，歷史驗證報告 `58183cac-f935-4bf4-ac9c-26973fe96758` 雜湊一致。 |

@@ -11,16 +11,18 @@
 | GW-0 契約與抽取盤點 | 完成（整合、Herdr t11t） | TEAM-4、既有 v16 | 在 repo 根目錄 agent-gateway/ 建立可整目錄搬移的專案與發版邊界，盤點 Server、Manager、Worker、工具 registry、UI 及 Recruitment 現有 assistant/dispatch 入口。固定 v1 HTTP、宿主身分、工具回呼、節點租約、錯誤與正反例；列舊 ID 映射及相容矩陣。 |
 | GW-1 獨立服務與自治宿主 | 完成（Herdr t11t／t11v） | GW-0 | 建獨立核心、管理 API、持久層、啟動設定與嵌入範例。管理者可設定 Project、Workspace、政策與 key；真實節點以簡單工具完成單一任務。驗 A1、A2。 |
 | GW-2 資源調度 | 完成（Herdr t11t／t11v） | GW-1 | 接入模型憑證、Manager／Worker 註冊、能力、額度、席位、取消與狀態 API。兩個 Project 共用節點重現 A3。 |
-| GW-3 Whippet 接入 | 進行中（Herdr t11z） | GW-2 | 建立既有 Workspace 映射、測試工具 adapter 與候選稿回寫。逐 Workspace 切換，新任務只有一個派工來源；舊 attempt 由原路徑排空。演練回切時先停止新派工並對帳在途任務；完成 A4。 |
+| GW-3 Whippet 接入 | 完成（Herdr t11z） | GW-2 | 建立既有 Workspace 映射、測試工具 adapter 與候選稿回寫。逐 Workspace 切換，新任務只有一個派工來源；舊 attempt 由原路徑排空。演練回切時先停止新派工並對帳在途任務；完成 A4。 |
 | GW-4 Recruitment 唯讀 PoC | 完成（Herdr t120） | GW-0 定工具契約；整合需 GW-2 | 在宿主後端接既有應徵資料授權入口，以合成資料完成 A5。與 Whippet 同時提交，從兩端核對 A3。 |
 | GW-5 UI 套件與樣板 | 完成（Herdr t11w） | GW-0；真實狀態串接需 GW-2 | 抽出共用主題、版面、元件與可啟動樣板，串接 Gateway 管理台與 Whippet。完成 A6。 |
-| GW-6 整合與交付 | 進行中（整合） | GW-3、GW-4、GW-5 | 固定三個產品與 UI 套件版本，以獨立、自治兩種安裝重跑 A1–A6，記錄識別碼、拒絕結果、相容性及回切證據；交付安裝、嵌入與升級說明。 |
+| GW-6 整合與交付 | 完成（整合） | GW-3、GW-4、GW-5 | 固定三個產品與 UI 套件版本，以獨立、自治兩種安裝重跑 A1–A6，記錄識別碼、拒絕結果、相容性及回切證據；交付安裝、嵌入與升級說明。 |
 
 GW-0 至 GW-2 於 2026-11-29 整合。契約 `cf80b31`、核心 `27bda2b`、Runtime `6a0b712` 已合入 feature branch，合併後 `go build ./...` 通過。核心以 PostgreSQL 跑過競態與撤權測試，自治範例以本機合成模型完成任務並重讀歷史。整合者以[雙 Project 單席案例](../../scripts/test/gateway-shared-capacity.py)實測排隊原因 `capacity_exhausted`、跨 Project 查詢與取消 404、同鍵重送及回收後派發。此案例直接使用 HTTP v1，宿主正常入口由 GW-3、GW-4 與 GW-6 驗收。參見[舊資料與切換對照](../architecture/agent-gateway.md)。
 
 GW-5 `fde526b` 通過管理台 Chrome 對真 Gateway API 的 Project、政策、Key、節點、任務及稽核驗收。Whippet 的 Workspace 與執行紀錄以正式頁面讀取隔離 PostgreSQL 資料。整合後僅匯出 `agent-gateway/` 到獨立目錄，Gateway、Runtime、自治範例與 UI 的管理台／starter 均可離線建置（使用既有依賴快取）。Whippet 以版本化 npm 封包安裝 UI。
 
-GW-4 已在 Recruitment 的 `f6a98fd` 提交，整合該產品 develop 後為 `7c9698b`。已由 Spring 正常入口驗讀取合成應徵資料、欄位限制、越權拒絕、寫入拒絕及稽核內容。合併後 A5 實測無敏感標記，工具核銷事件為 237。GW-6 已以不同憑證的兩個節點及資源池上限 1 完成[跨產品實測](../guides/agent-gateway-integration.md)。GW-3 第一段 `b44cf34` 的三個受管引擎、瀏覽器租約及 rollback 已通過；自管 MCP 任務自身的 Gateway 調度仍在整合中。
+GW-4 已在 Recruitment 的 `f6a98fd` 提交，整合該產品 develop 後為 `7c9698b`。已由 Spring 正常入口驗讀取合成應徵資料、欄位限制、越權拒絕、寫入拒絕及稽核內容。合併後 A5 實測無敏感標記，工具核銷事件為 237。GW-6 已以不同憑證的兩個節點及資源池上限 1 完成[跨產品實測](../guides/agent-gateway-integration.md)。GW-3 第一段 `b44cf34` 的三個受管引擎、瀏覽器租約及 rollback 已通過；最後切片 `8f70cc2` 讓自管 MCP 任務自身也由 Gateway 指派與計量席位。
+
+GW-6 最終以 `8f70cc2` 的 Whippet、Gateway 定向 claim `3597b9e` 與 Recruitment 整合版 `7c9698b` 通過[完整雙產品與五入口驗收](../guides/agent-gateway-integration.md)。Gateway／Runtime 的 PostgreSQL race 測試、Whippet Server 與 Manager 預設測試及正式 Web Docker build 均通過。獨立專案位於同層 `../agent-gateway`，匯入提交 `ab56ed5` 的 Git tree 與整合分支的 Gateway 子目錄完全相同（65 個檔案），`5b465cc` 更新獨立 checkout 的 UI 發版指令。驗收使用合成模型與應徵資料，無外部付費模型呼叫。
 
 ## AI 主管與 Worker 團隊管理
 
