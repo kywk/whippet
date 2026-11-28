@@ -9,7 +9,7 @@ import re
 import shutil
 import subprocess
 from threading import Thread
-from time import monotonic
+from time import monotonic, sleep
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -25,6 +25,7 @@ class CodexMCP:
         self.process = process
         self.replies = Queue()
         self.request_id = 0
+        self.next_tool_call = 0.0
         Thread(target=self._read, daemon=True).start()
         self.request("initialize", {
             "clientInfo": {"name": "whippet-team-acceptance", "version": "1.0"},
@@ -63,7 +64,9 @@ class CodexMCP:
             if response.get("id") != self.request_id:
                 continue
             if "error" in response:
-                raise AssertionError(f"Codex {method} returned JSON-RPC error {response['error'].get('code')}")
+                error = response["error"]
+                detail = str(error.get("message", ""))
+                raise AssertionError(f"Codex {method} returned JSON-RPC error {error.get('code')}: {detail[-300:]}")
             return response["result"]
         raise AssertionError(f"Codex {method} timed out")
 
@@ -79,9 +82,15 @@ class CodexMCP:
         return set(next(entry["tools"] for entry in result["data"] if entry["name"] == SERVER))
 
     def call(self, name, arguments, *, error=None):
-        result = self.request("mcpServer/tool/call", {
-            "threadId": self.thread_id, "server": SERVER, "tool": name, "arguments": arguments,
-        })
+        # Drive the real client within the Server's per-token refill rate.
+        sleep(max(0, self.next_tool_call - monotonic()))
+        self.next_tool_call = monotonic() + 1.05
+        try:
+            result = self.request("mcpServer/tool/call", {
+                "threadId": self.thread_id, "server": SERVER, "tool": name, "arguments": arguments,
+            })
+        except AssertionError as failure:
+            raise AssertionError(f"{name}: {failure}") from None
         if error is not None:
             code = (result.get("structuredContent") or {}).get("error")
             assert result.get("isError") and code == error, f"{name} did not return the expected {error}"

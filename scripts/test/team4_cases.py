@@ -66,10 +66,11 @@ def mcp_call(client, name, arguments, *, error=None):
     result = client.tool(name, arguments)
     payload = result.get("structuredContent")
     assert isinstance(payload, dict), f"{name} returned no structured content"
+    code = payload.get("error")
     if error is not None:
-        assert result.get("isError") is True and payload.get("error") == error, f"{name} must return {error}"
+        assert result.get("isError") is True and code == error, f"{name} must return {error}, got {code}"
     else:
-        assert not result.get("isError"), f"Unexpected MCP error from {name}"
+        assert not result.get("isError"), f"Unexpected MCP error from {name}: {code}"
     return payload
 
 
@@ -725,6 +726,11 @@ def cancel_managed_attempt(page, base, supervisor, worker, a, b):
     with response_for(run_page, f"/api/tests/{SLOW_TEST}/runs", "POST") as queued:
         run_page.get_by_role("button", name="執行正式版本", exact=True).click()
     run_id = ui.checked(queued.value, 202)["id"]
+    pending = run_detail(page, base, run_id)
+    mode = (pending.get("team") or {}).get("mode")
+    assert pending["status"] == "queued" and mode == "managed", (
+        f"Formal Run must enter the managed team queue, got {pending['status']} in {mode}"
+    )
     dispatched = team_dispatch(supervisor, run_id, worker)
     assert dispatched["team"]["mode"] == "managed"
     attempt = dispatched["team"]["attempt"]
