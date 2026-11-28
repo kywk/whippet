@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
 	"fmt"
 	"time"
@@ -12,33 +11,8 @@ func siteAIKeyAAD(workspace, agent string, version int) []byte {
 	return []byte(fmt.Sprintf("whippet-agent-key-v1:%s:%s:%d", workspace, agent, version))
 }
 
-func (v *SecretVault) sealSiteAIKey(workspace, agent string, version int, key string) (nonce, ciphertext []byte, err error) {
-	if v == nil {
-		return nil, nil, ErrSecretsUnavailable
-	}
-	nonce = make([]byte, v.aead.NonceSize())
-	if _, err = rand.Read(nonce); err != nil {
-		return nil, nil, ErrSecretsUnavailable
-	}
-	plaintext := []byte(key)
-	defer clear(plaintext)
-	return nonce, v.aead.Seal(nil, nonce, plaintext, siteAIKeyAAD(workspace, agent, version)), nil
-}
-
-func (v *SecretVault) openSiteAIKey(workspace, agent string, version int, nonce, ciphertext []byte) (string, error) {
-	if v == nil || len(nonce) != v.aead.NonceSize() {
-		return "", ErrSecretsUnavailable
-	}
-	key, err := v.aead.Open(nil, nonce, ciphertext, siteAIKeyAAD(workspace, agent, version))
-	if err != nil {
-		return "", ErrSecretsUnavailable
-	}
-	defer clear(key)
-	return string(key), nil
-}
-
 func (p *Postgres) storeSiteAIKey(ctx context.Context, tx *sql.Tx, workspace, agent string, version int, key string) error {
-	nonce, ciphertext, err := p.Secrets.sealSiteAIKey(workspace, agent, version, key)
+	nonce, ciphertext, err := p.Secrets.sealModelKey(siteAIKeyAAD(workspace, agent, version), key)
 	if err != nil {
 		return err
 	}
@@ -190,7 +164,7 @@ func (p *Postgres) resolveSiteAIKey(ctx context.Context, conn siteAIConnectionVi
 	if err != nil {
 		return siteAIKeyResolution{}, err
 	}
-	key, err := p.Secrets.openSiteAIKey(workspace, req.AgentID, req.SecretVersion, nonce, ciphertext)
+	key, err := p.Secrets.openModelKey(siteAIKeyAAD(workspace, req.AgentID, req.SecretVersion), nonce, ciphertext)
 	if err != nil {
 		return siteAIKeyResolution{}, err
 	}
