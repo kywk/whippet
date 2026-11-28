@@ -75,6 +75,8 @@ func (a *API) newMCPHandler() http.Handler {
 			})
 		}
 	}
+	teamRegistry, _ := loadTeamToolRegistry()
+	teamSDK := a.newTeamMCPHandler(p, teamRegistry)
 	server := mcp.NewServer(&mcp.Implementation{Name: "whippet", Version: "0.11"}, nil)
 	server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, request mcp.Request) (mcp.Result, error) {
@@ -95,6 +97,14 @@ func (a *API) newMCPHandler() http.Handler {
 				}
 			}
 			if name == "unknown" {
+				if params, ok := request.GetParams().(*mcp.CallToolParamsRaw); ok && teamRegistry != nil {
+					if _, known := teamRegistry.tool(params.Name); known {
+						if auditErr := p.RecordAgentToolAudit(ctx, auth.token, "unknown", "denied"); auditErr != nil {
+							return nil, ErrHistoryUnavailable
+						}
+						return mcpErrorCode("tool_unavailable"), nil
+					}
+				}
 				if auditErr := p.RecordAgentToolAudit(ctx, auth.token, name, "denied"); auditErr != nil {
 					return nil, ErrHistoryUnavailable
 				}
@@ -164,6 +174,10 @@ func (a *API) newMCPHandler() http.Handler {
 		}
 		token, err := p.AuthorizeAgentToken(r.Context(), secret)
 		if err != nil {
+			if supervisor, authErr := p.authorizeTeamSupervisor(r.Context(), secret); authErr == nil {
+				a.serveTeamMCP(w, r, p, teamSDK, supervisor)
+				return
+			}
 			writeError(w, http.StatusUnauthorized, "unauthorized", "Agent bearer token required")
 			return
 		}

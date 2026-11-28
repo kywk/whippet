@@ -80,6 +80,8 @@ type siteAIConnectionView struct {
 	LastHeartbeat     time.Time
 	FreeSlots         *int
 	ReportedOccupancy int
+	TeamProbe         bool
+	TeamReconciled    bool
 }
 
 func (p *Postgres) siteAIConnection() siteAIConnectionView {
@@ -105,7 +107,11 @@ func (v siteAIConnectionView) acknowledgement() any {
 	if v.Nonce == "" {
 		return struct{}{}
 	}
-	return map[string]any{"admin": map[string]string{"connectionNonce": v.Nonce}}
+	ack := map[string]any{"admin": map[string]string{"connectionNonce": v.Nonce}}
+	if v.TeamProbe {
+		ack["team"] = map[string]any{"version": 1, "connectionId": v.Epoch, "reconciled": v.TeamReconciled}
+	}
+	return ack
 }
 
 func (v siteAIConnectionView) online(now time.Time) bool {
@@ -114,6 +120,10 @@ func (v siteAIConnectionView) online(now time.Time) bool {
 
 func (v siteAIConnectionView) supports(engine string) bool {
 	return v.Nonce != "" && v.Capabilities != nil && slices.Contains(v.Capabilities.Engines, engine)
+}
+
+func (v siteAIConnectionView) acceptsTeamProbe(engine string, now time.Time) bool {
+	return v.TeamProbe && v.TeamReconciled && v.FreeSlots != nil && v.online(now) && v.supports(engine)
 }
 
 func (v siteAIConnectionView) available(capacity, occupied int) int {

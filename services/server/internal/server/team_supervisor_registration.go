@@ -5,269 +5,372 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"math"
 	"slices"
 	"time"
 )
 
 type teamSupervisorCapabilities struct {
-	ProtocolVersion     int
-	TaskTypes           []string
-	Engines             []string
-	Operations          []string
-	MaxManagedWorkers   int
-	MaxWorkerStarts     int
-	ModelSource         string
-	RequiredModelFields []string
+	Operations  []string `json:"operations"`
+	RunKinds    []string `json:"runKinds"`
+	Engines     []string `json:"engines"`
+	SkillIDs    []string `json:"skillIds"`
+	MaxWorkers  int      `json:"maxWorkers"`
+	MaxLaunches int      `json:"maxLaunches"`
+	ModelModes  []string `json:"modelModes"`
 }
 
 func (c teamSupervisorCapabilities) valid() bool {
-	if c.ProtocolVersion < 1 || c.MaxManagedWorkers < 0 || c.MaxWorkerStarts < 0 {
-		return false
-	}
-	for _, values := range [][]string{c.TaskTypes, c.Engines, c.Operations, c.RequiredModelFields} {
-		if len(values) > 64 {
-			return false
-		}
-		seen := make(map[string]bool, len(values))
-		for _, value := range values {
-			if !modelName.MatchString(value) || seen[value] {
-				return false
-			}
-			seen[value] = true
-		}
-	}
-	for _, field := range c.RequiredModelFields {
-		if field != "provider" && field != "model" && field != "apiKey" {
-			return false
-		}
-	}
-	return true
-}
-
-type teamSupervisorSession struct {
-	teamSupervisorPrincipal
-	ConnectionID string
+	return (teamSupervisorLimits{c.MaxWorkers, c.MaxLaunches}).valid() &&
+		validTeamEnum(c.Operations, teamOperations) && validTeamEnum(c.RunKinds, []string{"author", "run", "validation"}) &&
+		validTeamEnum(c.Engines, teamEngines) && validTeamEnum(c.SkillIDs, siteAIPrimarySkills) &&
+		validTeamEnum(c.ModelModes, teamModelModes)
 }
 
 type teamSupervisorRegistration struct {
-	capabilities       *teamSupervisorCapabilities
-	lastSeenAt         *time.Time
-	expiresAt          *time.Time
-	freeStarts         *int
-	freeTasks          *int
-	probeID            *string
-	probeConfigVersion *int
-	probeExpiresAt     *time.Time
-	probeResult        *string
-	probeKeyResolved   bool
-	verifiedAt         *time.Time
+	id           string
+	credentialID string
+	capabilities teamSupervisorCapabilities
+	expiresAt    time.Time
+	sequence     int
+	freeLaunches *int
+	freeDispatch *int
+	receipt      []byte
 }
 
-const teamSupervisorRegistrationColumns = `r.capabilities,r.last_seen_at,r.expires_at,r.free_starts,r.free_tasks,
- r.probe_id,r.probe_config_version,r.probe_expires_at,r.probe_result,COALESCE(r.probe_key_resolved,false),r.verified_at`
-
-func (r *teamSupervisorRegistration) scan(row scanner, prefix ...any) error {
+func readTeamRegistration(ctx context.Context, tx *sql.Tx, supervisor, workspace string, lock bool) (teamSupervisorRegistration, error) {
+	var r teamSupervisorRegistration
 	var raw []byte
-	err := row.Scan(append(prefix, &raw, &r.lastSeenAt, &r.expiresAt, &r.freeStarts, &r.freeTasks,
-		&r.probeID, &r.probeConfigVersion, &r.probeExpiresAt, &r.probeResult, &r.probeKeyResolved, &r.verifiedAt)...)
-	if err == nil && raw != nil {
+	query := `SELECT connection_id,credential_id,capabilities,expires_at,heartbeat_sequence,free_starts,free_tasks,heartbeat_receipt
+ FROM team_supervisor_registrations WHERE supervisor_id=$1 AND workspace_id=$2`
+	if lock {
+		query += ` FOR UPDATE`
+	}
+	err := tx.QueryRowContext(ctx, query, supervisor, workspace).Scan(&r.id, &r.credentialID, &raw, &r.expiresAt, &r.sequence,
+		&r.freeLaunches, &r.freeDispatch, &r.receipt)
+	if err == nil {
 		err = json.Unmarshal(raw, &r.capabilities)
 	}
-	return dbError(err)
+	return r, dbError(err)
 }
 
-func (p *Postgres) registerTeamSupervisor(ctx context.Context, principal teamSupervisorPrincipal, capabilities teamSupervisorCapabilities) (teamSupervisorSession, error) {
-	if !capabilities.valid() {
-		return teamSupervisorSession{}, ErrInvalid
+func lockTeamRegistration(ctx context.Context, tx *sql.Tx, principal teamSupervisorPrincipal, id string) (teamSupervisorRegistration, error) {
+	r, err := readTeamRegistration(ctx, tx, principal.SupervisorID, principal.WorkspaceID, true)
+	if errors.Is(err, ErrNotFound) || err == nil && (r.id != id || r.credentialID != principal.CredentialID || !time.Now().Before(r.expiresAt)) {
+		err = errTeamRegistration
+	}
+	return r, err
+}
+
+type teamSupervisorContext struct {
+	SupervisorID string                  `json:"supervisorId"`
+	Name         string                  `json:"name"`
+	Limits       teamSupervisorLimits    `json:"limits"`
+	Model        teamSupervisorModel     `json:"model"`
+	Workspace    teamSupervisorWorkspace `json:"workspace"`
+}
+
+type teamSupervisorRegistrationReply struct {
+	RegistrationID      string                `json:"registrationId"`
+	HeartbeatIntervalMS int                   `json:"heartbeatIntervalMs"`
+	ExpiresAt           time.Time             `json:"expiresAt"`
+	Context             teamSupervisorContext `json:"context"`
+}
+
+func (p *Postgres) registerTeamSupervisor(ctx context.Context, principal teamSupervisorPrincipal, requestID string, caps teamSupervisorCapabilities) (teamSupervisorRegistrationReply, error) {
+	if !ValidID(requestID) || !caps.valid() {
+		return teamSupervisorRegistrationReply{}, ErrInvalid
 	}
 	tx, err := p.DB.BeginTx(ctx, nil)
 	if err != nil {
-		return teamSupervisorSession{}, err
+		return teamSupervisorRegistrationReply{}, err
 	}
 	defer tx.Rollback()
-	supervisor, err := lockTeamSupervisorAccess(ctx, tx, principal)
+	supervisor, err := lockTeamSupervisorAccess(ctx, tx, principal, true)
 	if err != nil {
-		return teamSupervisorSession{}, err
+		return teamSupervisorRegistrationReply{}, err
 	}
-	if supervisor.ModelSource != capabilities.ModelSource {
-		return teamSupervisorSession{}, errSiteAIUnsupported
+	request := teamRequest{"supervisor", principal.SupervisorID, principal.WorkspaceID, "team_register", requestID}
+	id, digest, err := request.lookup(ctx, tx, caps)
+	if err != nil {
+		return teamSupervisorRegistrationReply{}, err
 	}
-	connectionID := NewID()
+	if id != "" {
+		if _, err = lockTeamRegistration(ctx, tx, principal, id); err != nil {
+			return teamSupervisorRegistrationReply{}, err
+		}
+	} else {
+		id = NewID()
+		now := time.Now().UTC()
+		_, err = tx.ExecContext(ctx, `INSERT INTO team_supervisor_registrations(supervisor_id,workspace_id,connection_id,credential_id,capabilities,last_seen_at,expires_at)
+ VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(workspace_id,supervisor_id) DO UPDATE SET
+ connection_id=EXCLUDED.connection_id,credential_id=EXCLUDED.credential_id,capabilities=EXCLUDED.capabilities,last_seen_at=EXCLUDED.last_seen_at,
+ expires_at=EXCLUDED.expires_at,heartbeat_sequence=0,heartbeat_receipt=NULL,free_starts=NULL,free_tasks=NULL`,
+			principal.SupervisorID, principal.WorkspaceID, id, principal.CredentialID, jsonText(caps), now, now.Add(siteAIMCPRegistrationLifetime))
+		if err != nil {
+			return teamSupervisorRegistrationReply{}, err
+		}
+		if err = cancelTeamProbes(ctx, tx, "verification_required", `supervisor_id=$2 AND workspace_id=$3 AND registration_id<>$4`,
+			principal.SupervisorID, principal.WorkspaceID, id); err != nil {
+			return teamSupervisorRegistrationReply{}, err
+		}
+		if err = request.save(ctx, tx, digest, id); err != nil {
+			return teamSupervisorRegistrationReply{}, err
+		}
+		if err = auditTeamSupervisor(ctx, tx, principal, "team_register", "succeeded", &requestID, nil); err != nil {
+			return teamSupervisorRegistrationReply{}, err
+		}
+	}
+	current, err := p.readTeamSupervisorContext(ctx, tx, supervisor, principal.WorkspaceID)
+	if err != nil {
+		return teamSupervisorRegistrationReply{}, err
+	}
+	return teamSupervisorRegistrationReply{id, 30000, *current.Workspace.ExpiresAt, current}, tx.Commit()
+}
+
+type teamSupervisorHeartbeatArgs struct {
+	RegistrationID string `json:"registrationId"`
+	Sequence       int    `json:"sequence"`
+	FreeLaunches   int    `json:"freeLaunches"`
+	FreeDispatches int    `json:"freeDispatches"`
+}
+
+type teamSupervisorHeartbeat struct {
+	ExpiresAt time.Time               `json:"expiresAt"`
+	Workspace teamSupervisorWorkspace `json:"workspace"`
+}
+
+func (p *Postgres) heartbeatTeamSupervisor(ctx context.Context, principal teamSupervisorPrincipal, args teamSupervisorHeartbeatArgs) (teamSupervisorHeartbeat, error) {
+	if !ValidID(args.RegistrationID) || !validTeamVersion(args.Sequence) || args.FreeDispatches < 0 || args.FreeDispatches > 100 || args.FreeLaunches < 0 {
+		return teamSupervisorHeartbeat{}, ErrInvalid
+	}
+	tx, err := p.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return teamSupervisorHeartbeat{}, err
+	}
+	defer tx.Rollback()
+	supervisor, err := lockTeamSupervisorAccess(ctx, tx, principal, true)
+	if err != nil {
+		return teamSupervisorHeartbeat{}, err
+	}
+	r, err := lockTeamRegistration(ctx, tx, principal, args.RegistrationID)
+	if err != nil {
+		return teamSupervisorHeartbeat{}, err
+	}
+	if args.Sequence < r.sequence || r.sequence == 0 && args.Sequence != 1 {
+		return teamSupervisorHeartbeat{}, errTeamHeartbeat
+	}
+	if args.Sequence == r.sequence {
+		if args.FreeLaunches != *r.freeLaunches || args.FreeDispatches != *r.freeDispatch {
+			return teamSupervisorHeartbeat{}, errTeamHeartbeat
+		}
+		var saved teamSupervisorHeartbeat
+		if err = json.Unmarshal(r.receipt, &saved); err != nil {
+			return teamSupervisorHeartbeat{}, err
+		}
+		return saved, tx.Commit()
+	}
+	if args.FreeLaunches > r.capabilities.MaxLaunches {
+		return teamSupervisorHeartbeat{}, ErrInvalid
+	}
 	now := time.Now().UTC()
-	_, err = tx.ExecContext(ctx, `INSERT INTO team_supervisor_registrations(supervisor_id,workspace_id,connection_id,capabilities,last_seen_at,expires_at)
- VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(workspace_id,supervisor_id) DO UPDATE
- SET connection_id=EXCLUDED.connection_id,capabilities=EXCLUDED.capabilities,last_seen_at=EXCLUDED.last_seen_at,expires_at=EXCLUDED.expires_at,
- free_starts=NULL,free_tasks=NULL,probe_id=NULL,probe_config_version=NULL,probe_expires_at=NULL,probe_result=NULL,probe_key_resolved=false,verified_at=NULL`,
-		principal.SupervisorID, principal.WorkspaceID, connectionID, jsonText(capabilities), now, now.Add(siteAIMCPRegistrationLifetime))
+	expires := now.Add(siteAIMCPRegistrationLifetime)
+	_, err = tx.ExecContext(ctx, `UPDATE team_supervisor_registrations SET heartbeat_sequence=$2,free_starts=$3,free_tasks=$4,
+ last_seen_at=$5,expires_at=$6,heartbeat_receipt='{}' WHERE connection_id=$1`,
+		r.id, args.Sequence, args.FreeLaunches, args.FreeDispatches, now, expires)
 	if err != nil {
-		return teamSupervisorSession{}, err
+		return teamSupervisorHeartbeat{}, err
 	}
-	return teamSupervisorSession{principal, connectionID}, tx.Commit()
+	current, err := p.readTeamSupervisorContext(ctx, tx, supervisor, principal.WorkspaceID)
+	if err != nil {
+		return teamSupervisorHeartbeat{}, err
+	}
+	reply := teamSupervisorHeartbeat{*current.Workspace.ExpiresAt, current.Workspace}
+	if _, err = tx.ExecContext(ctx, `UPDATE team_supervisor_registrations SET heartbeat_receipt=$2 WHERE connection_id=$1`, r.id, jsonText(reply)); err != nil {
+		return teamSupervisorHeartbeat{}, err
+	}
+	if err = auditTeamSupervisor(ctx, tx, principal, "team_heartbeat", "succeeded", nil, nil); err != nil {
+		return teamSupervisorHeartbeat{}, err
+	}
+	return reply, tx.Commit()
 }
 
-func lockTeamSupervisorSession(ctx context.Context, tx *sql.Tx, session teamSupervisorSession) (teamSupervisor, teamSupervisorRegistration, error) {
-	var registration teamSupervisorRegistration
-	if !ValidID(session.ConnectionID) {
-		return teamSupervisor{}, registration, ErrInvalid
-	}
-	supervisor, err := lockTeamSupervisorAccess(ctx, tx, session.teamSupervisorPrincipal)
-	if err != nil {
-		return supervisor, registration, err
-	}
-	err = registration.scan(tx.QueryRowContext(ctx, `SELECT `+teamSupervisorRegistrationColumns+`
- FROM team_supervisor_registrations r WHERE r.workspace_id=$1 AND r.supervisor_id=$2 AND r.connection_id=$3 FOR UPDATE`,
-		session.WorkspaceID, session.SupervisorID, session.ConnectionID))
-	if errors.Is(err, ErrNotFound) || err == nil && !time.Now().Before(*registration.expiresAt) {
-		err = ErrConflict
-	}
-	return supervisor, registration, err
-}
-
-func (p *Postgres) heartbeatTeamSupervisor(ctx context.Context, session teamSupervisorSession, freeStarts, freeTasks int) (time.Time, error) {
-	if freeStarts < 0 || freeTasks < 0 || freeTasks > math.MaxInt32 {
-		return time.Time{}, ErrInvalid
-	}
+func (p *Postgres) teamSupervisorStatus(ctx context.Context, principal teamSupervisorPrincipal) (teamSupervisorContext, error) {
 	tx, err := p.DB.BeginTx(ctx, nil)
 	if err != nil {
-		return time.Time{}, err
+		return teamSupervisorContext{}, err
 	}
 	defer tx.Rollback()
-	_, registration, err := lockTeamSupervisorSession(ctx, tx, session)
+	supervisor, err := lockTeamSupervisorAccess(ctx, tx, principal, false)
 	if err != nil {
-		return time.Time{}, err
+		return teamSupervisorContext{}, err
 	}
-	if freeStarts > registration.capabilities.MaxWorkerStarts {
-		return time.Time{}, ErrInvalid
+	current, err := p.readTeamSupervisorContext(ctx, tx, supervisor, principal.WorkspaceID)
+	if err != nil {
+		return teamSupervisorContext{}, err
 	}
-	now := time.Now().UTC()
-	expiresAt := now.Add(siteAIMCPRegistrationLifetime)
-	if _, err = tx.ExecContext(ctx, `UPDATE team_supervisor_registrations
- SET free_starts=$2,free_tasks=$3,last_seen_at=$4,expires_at=$5 WHERE connection_id=$1`,
-		session.ConnectionID, freeStarts, freeTasks, now, expiresAt); err != nil {
-		return time.Time{}, err
+	if err = auditTeamSupervisor(ctx, tx, principal, "team_status", "succeeded", nil, nil); err != nil {
+		return teamSupervisorContext{}, err
 	}
-	return expiresAt, tx.Commit()
+	return current, tx.Commit()
 }
 
-func (p *Postgres) teamSupervisorSettings(ctx context.Context, session teamSupervisorSession) (teamSupervisorState, error) {
-	tx, err := p.DB.BeginTx(ctx, nil)
+func (p *Postgres) readTeamSupervisorContext(ctx context.Context, q queryDB, s teamSupervisor, workspace string) (teamSupervisorContext, error) {
+	workspaces, err := p.teamSupervisorWorkspaces(ctx, q, s, &workspace)
 	if err != nil {
-		return teamSupervisorState{}, err
+		return teamSupervisorContext{}, err
 	}
-	defer tx.Rollback()
-	supervisor, registration, err := lockTeamSupervisorSession(ctx, tx, session)
-	if err != nil {
-		return teamSupervisorState{}, err
+	if len(workspaces) != 1 {
+		return teamSupervisorContext{}, ErrNotFound
 	}
-	return presentTeamSupervisor(supervisor, session.WorkspaceID, true, registration, time.Now()), tx.Commit()
+	return teamSupervisorContext{s.ID, s.Name, s.Limits, s.Model, workspaces[0]}, nil
 }
 
-type teamSupervisorState struct {
-	teamSupervisor
-	WorkspaceID  string
-	Capabilities *teamSupervisorCapabilities
-	LastSeenAt   *time.Time
-	FreeStarts   *int
-	FreeTasks    *int
-	Online       bool
-	ModelStatus  string
-	ModelReason  string
-	Missing      []string
-	VerifiedAt   *time.Time
-	ReadyForAI   bool
+type teamSupervisorCapacity struct {
+	AssignedWorkers        int  `json:"assignedWorkers"`
+	RetainedLaunches       int  `json:"retainedLaunches"`
+	Running                int  `json:"running"`
+	ReportedFreeLaunches   *int `json:"reportedFreeLaunches"`
+	ReportedFreeDispatches *int `json:"reportedFreeDispatches"`
+	Launchable             *int `json:"launchable"`
+	Dispatchable           *int `json:"dispatchable"`
 }
 
-func missingTeamSupervisorModel(supervisor teamSupervisor, caps *teamSupervisorCapabilities) []string {
-	var fields []string
-	managed := supervisor.ModelSource == siteAIManaged
-	if caps != nil {
-		fields = caps.RequiredModelFields
-	}
-	missing := []string{}
-	if supervisor.Provider == "" && (managed || slices.Contains(fields, "provider")) {
-		missing = append(missing, "provider")
-	}
-	if supervisor.Model == "" && (managed || slices.Contains(fields, "model")) {
-		missing = append(missing, "model")
-	}
-	if managed && !supervisor.KeyConfigured {
-		missing = append(missing, "apiKey")
-	}
-	return missing
+type teamSupervisorWorkspace struct {
+	WorkspaceID       string                      `json:"workspaceId"`
+	TokenID           *string                     `json:"tokenId"`
+	RegistrationID    *string                     `json:"registrationId"`
+	Connection        string                      `json:"connection"`
+	LastActivityAt    *time.Time                  `json:"lastActivityAt"`
+	ExpiresAt         *time.Time                  `json:"expiresAt"`
+	Capabilities      *teamSupervisorCapabilities `json:"capabilities"`
+	AllowedOperations []string                    `json:"allowedOperations"`
+	Readiness         string                      `json:"readiness"`
+	Probe             *teamSupervisorProbe        `json:"probe"`
+	VerifiedAt        *time.Time                  `json:"verifiedAt"`
+	Reasons           []string                    `json:"reasons"`
+	Capacity          teamSupervisorCapacity      `json:"capacity"`
 }
 
-func presentTeamSupervisor(supervisor teamSupervisor, workspace string, active bool, registration teamSupervisorRegistration, now time.Time) teamSupervisorState {
-	state := teamSupervisorState{
-		teamSupervisor: supervisor, WorkspaceID: workspace, Capabilities: registration.capabilities,
-		LastSeenAt: registration.lastSeenAt, Missing: missingTeamSupervisorModel(supervisor, registration.capabilities),
-		ModelStatus: siteAIWaiting, ModelReason: "verification_required",
-	}
-	if supervisor.RevokedAt != nil {
-		state.ModelStatus, state.ModelReason = siteAIUnavailable, "supervisor_revoked"
-		return state
-	}
-	state.Online = active && registration.expiresAt != nil && now.Before(*registration.expiresAt)
-	if state.Online {
-		state.FreeStarts, state.FreeTasks = registration.freeStarts, registration.freeTasks
-	}
-	if len(state.Missing) != 0 {
-		state.ModelStatus, state.ModelReason = siteAIUnavailable, "configuration_missing"
-		return state
-	}
-	if registration.probeConfigVersion == nil || *registration.probeConfigVersion != supervisor.ConfigVersion {
-		return state
-	}
-	switch {
-	case registration.verifiedAt != nil:
-		state.ModelStatus, state.ModelReason = siteAIReady, ""
-		state.VerifiedAt, state.ReadyForAI = registration.verifiedAt, state.Online
-	case registration.probeResult != nil:
-		state.ModelStatus, state.ModelReason = siteAIFailed, *registration.probeResult
-	case now.Before(*registration.probeExpiresAt):
-		state.ModelStatus, state.ModelReason = siteAIVerifying, ""
-	default:
-		state.ModelStatus, state.ModelReason = siteAIFailed, "probe_expired"
-	}
-	return state
-}
-
-func (p *Postgres) listTeamSupervisors(ctx context.Context, actor platformActor, workspace string) ([]teamSupervisorState, error) {
-	if !ValidID(workspace) {
-		return nil, ErrInvalid
-	}
-	tx, err := p.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-	if err = lockSiteAISuperAdmin(ctx, tx, actor); err != nil {
-		return nil, err
-	}
-	workspaceStatus, err := lockWorkspaceWorkStatus(ctx, tx, workspace)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := tx.QueryContext(ctx, `SELECT `+teamSupervisorColumns+`,`+teamSupervisorRegistrationColumns+`
- FROM team_supervisor_workspaces g JOIN team_supervisors s ON s.id=g.supervisor_id
+func (p *Postgres) teamSupervisorWorkspaces(ctx context.Context, q queryDB, s teamSupervisor, workspace *string) ([]teamSupervisorWorkspace, error) {
+	rows, err := q.QueryContext(ctx, `SELECT g.workspace_id,CASE WHEN g.credential_hash IS NOT NULL THEN g.credential_id END,
+ w.archive_status,r.connection_id,r.credential_id,r.last_seen_at,r.expires_at,r.capabilities,r.heartbeat_sequence,r.free_starts,r.free_tasks,
+ p.id,p.state,p.reason,p.deadline_at,p.verified_at,p.node_id,p.worker_revision
+ FROM team_supervisor_workspaces g JOIN workspaces w ON w.id=g.workspace_id
  LEFT JOIN team_supervisor_registrations r USING(workspace_id,supervisor_id)
- WHERE g.workspace_id=$1 ORDER BY s.id`, workspace)
+ LEFT JOIN LATERAL (
+ SELECT id,state,reason,deadline_at,verified_at,node_id,worker_revision FROM team_supervisor_probes
+ WHERE workspace_id=g.workspace_id AND supervisor_id=g.supervisor_id AND registration_id=r.connection_id AND config_version=$3
+ ORDER BY created_at DESC,id DESC LIMIT 1
+ ) p ON true
+ WHERE g.supervisor_id=$1 AND ($2::uuid IS NULL OR g.workspace_id=$2) AND g.granted ORDER BY g.workspace_id`, s.ID, workspace, s.Model.ConfigVersion)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []teamSupervisorState{}
-	now := time.Now().UTC()
+	items := []teamSupervisorWorkspace{}
+	now, connection := time.Now().UTC(), p.siteAIConnection()
 	for rows.Next() {
-		var supervisor teamSupervisor
-		var registration teamSupervisorRegistration
-		if err = registration.scan(rows, supervisor.scanFields()...); err != nil {
+		item, err := scanTeamSupervisorWorkspace(rows, s, connection, now)
+		if err != nil {
 			return nil, err
 		}
-		items = append(items, presentTeamSupervisor(supervisor, workspace, workspaceStatus == workspaceActive, registration, now))
+		items = append(items, item)
 	}
-	if err = rows.Err(); err != nil {
-		return nil, err
+	return items, rows.Err()
+}
+
+func scanTeamSupervisorWorkspace(row scanner, s teamSupervisor, conn siteAIConnectionView, now time.Time) (teamSupervisorWorkspace, error) {
+	item := teamSupervisorWorkspace{AllowedOperations: []string{}, Reasons: []string{}}
+	var state workspaceArchiveStatus
+	var registeredToken, node, worker, probeID, probeState, probeReason *string
+	var seen, expires, deadline, verified *time.Time
+	var sequence *int
+	var reportedLaunches, reportedDispatches *int
+	var raw []byte
+	err := row.Scan(&item.WorkspaceID, &item.TokenID, &state, &item.RegistrationID, &registeredToken, &seen, &expires, &raw,
+		&sequence, &reportedLaunches, &reportedDispatches, &probeID, &probeState, &probeReason, &deadline, &verified, &node, &worker)
+	if err != nil {
+		return item, err
 	}
-	return items, tx.Commit()
+	item.LastActivityAt, item.ExpiresAt = teamUTCTime(seen), teamUTCTime(expires)
+	if len(raw) > 0 {
+		var caps teamSupervisorCapabilities
+		if err = json.Unmarshal(raw, &caps); err != nil {
+			return item, err
+		}
+		if caps.valid() {
+			item.Capabilities = &caps
+		}
+	}
+	connected := s.Enabled && item.TokenID != nil && stringValue(item.TokenID) == stringValue(registeredToken) &&
+		expires != nil && now.Before(*expires) && state == workspaceActive && item.Capabilities != nil
+	switch {
+	case state != workspaceActive:
+		item.Connection = "offline"
+		item.Reasons = append(item.Reasons, workspaceErrorCode(state.workError()))
+	case !s.Enabled || item.RegistrationID != nil && (item.TokenID == nil || stringValue(item.TokenID) != stringValue(registeredToken)):
+		item.Connection = "offline"
+		item.Reasons = append(item.Reasons, "token_revoked")
+	case item.RegistrationID == nil:
+		item.Connection = siteAIWaiting
+		item.Reasons = append(item.Reasons, siteAIWaiting)
+	case !connected:
+		item.Connection = "offline"
+		item.Reasons = append(item.Reasons, "heartbeat_timeout")
+	case *sequence == 0:
+		item.Connection = "reconciling"
+		item.Reasons = append(item.Reasons, "reconciling")
+	default:
+		item.Connection = "online"
+		item.Capacity.ReportedFreeLaunches, item.Capacity.ReportedFreeDispatches = reportedLaunches, reportedDispatches
+		for _, op := range s.Operations {
+			if slices.Contains(item.Capabilities.Operations, op) {
+				item.AllowedOperations = append(item.AllowedOperations, op)
+			}
+		}
+	}
+	if probeID != nil {
+		item.Probe = &teamSupervisorProbe{ID: *probeID, ConfigVersion: s.Model.ConfigVersion,
+			State: *probeState, Reason: probeReason, DeadlineAt: deadline.UTC()}
+		item.Probe.expire(now)
+	}
+	item.Readiness = "needs_probe"
+	if len(s.Model.Missing) > 0 {
+		item.Readiness = "needs_configuration"
+		reason := "model_not_ready"
+		if slices.Contains(s.Model.Missing, "apiKey") {
+			reason = "key_missing"
+		}
+		item.Reasons = append(item.Reasons, reason)
+	} else if item.Probe != nil && connected {
+		switch item.Probe.State {
+		case "passed":
+			if node != nil && conn.ManagerID == *node && conn.Capabilities != nil && conn.Capabilities.WorkerRevision != stringValue(worker) {
+				item.Reasons = append(item.Reasons, "worker_changed")
+			} else {
+				item.Readiness, item.VerifiedAt = siteAIReady, teamUTCTime(verified)
+			}
+		case "pending", "running":
+			item.Readiness = siteAIVerifying
+			if item.Probe.Reason != nil {
+				item.Reasons = append(item.Reasons, *item.Probe.Reason)
+			}
+		case "failed", "timed_out":
+			item.Readiness = siteAIFailed
+			item.Reasons = append(item.Reasons, stringValue(item.Probe.Reason))
+		default:
+			item.Reasons = append(item.Reasons, "verification_required")
+		}
+	} else {
+		item.Reasons = append(item.Reasons, "verification_required")
+	}
+	return item, nil
+}
+
+func teamUTCTime(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	utc := t.UTC()
+	return &utc
 }

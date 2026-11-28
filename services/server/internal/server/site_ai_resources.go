@@ -104,7 +104,8 @@ func siteAIManagerOccupancy(ctx context.Context, q queryDB, id string) (int, err
 	err := q.QueryRowContext(ctx, `SELECT
  (SELECT count(*) FROM runs WHERE manager_id=$1 AND NOT slot_released) +
  (SELECT count(*) FROM agent_browser_leases WHERE manager_id=$1 AND NOT reclaimed) +
- (SELECT count(*) FROM site_ai_provisions WHERE manager_id=$1 AND NOT reclaimed)`, id).Scan(&occupied)
+ (SELECT count(*) FROM site_ai_provisions WHERE manager_id=$1 AND NOT reclaimed) +
+ (SELECT count(*) FROM team_supervisor_probes WHERE node_id=$1 AND NOT reclaimed)`, id).Scan(&occupied)
 	return occupied, err
 }
 

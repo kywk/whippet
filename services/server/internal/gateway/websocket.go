@@ -65,6 +65,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Capacity     int             `json:"capacity"`
 		AuthorIntent bool            `json:"authorIntent"`
 		Admin        json.RawMessage `json:"admin"`
+		Team         json.RawMessage `json:"team"`
 	}
 	if server.ValidateEnvelope(hello) != nil || hello.Type != "hello" || json.Unmarshal(hello.Payload, &payload) != nil {
 		g.reject(conn, "invalid hello")
@@ -72,14 +73,27 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	caps, err := server.ParseSiteAIManagerCapabilities(payload.Admin)
 	if err != nil {
+		if len(payload.Team) != 0 {
+			g.reject(conn, server.TeamManagerCloseReason(err))
+			return
+		}
 		g.reject(conn, "invalid hello")
 		return
 	}
+	teamProbe, err := server.ParseTeamManagerSupport(payload.Team, hello.Payload, caps, r.TLS != nil)
+	if err != nil {
+		g.reject(conn, server.TeamManagerCloseReason(err))
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-	session, err := g.Engine.AttachManager(ctx, hello.ManagerID, payload.Capacity, &peer{conn: conn}, caps, r.TLS != nil, payload.AuthorIntent)
+	session, err := g.Engine.AttachTeamManager(ctx, hello.ManagerID, payload.Capacity, &peer{conn: conn}, caps, r.TLS != nil, payload.AuthorIntent, teamProbe)
 	cancel()
 	if err != nil {
 		g.Log.Warn("manager hello rejected", "managerId", hello.ManagerID, "error", err)
+		if teamProbe {
+			g.reject(conn, server.TeamManagerCloseReason(err))
+			return
+		}
 		g.reject(conn, "manager hello rejected")
 		return
 	}
@@ -101,7 +115,11 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			cancel()
 			if err != nil {
 				g.Log.Warn("manager message rejected", "managerId", hello.ManagerID, "type", m.Type, "error", err)
-				g.reject(conn, "manager message rejected")
+				reason := "manager message rejected"
+				if teamProbe {
+					reason = server.TeamManagerCloseReason(err)
+				}
+				g.reject(conn, reason)
 				_ = conn.Close()
 				return
 			}

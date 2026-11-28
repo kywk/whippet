@@ -142,7 +142,8 @@ func readManagedWorkspace(ctx context.Context, q queryDB, id string, role siteRo
 	row := q.QueryRowContext(ctx, `SELECT `+workspaceSummaryColumns+`,r.queued,r.active,
  (SELECT count(*) FROM external_author_claims WHERE workspace_id=w.id AND state='active'),
  (SELECT count(*) FROM agent_browser_leases WHERE workspace_id=w.id AND NOT reclaimed),r.unreleased,
- (SELECT count(*) FROM site_ai_provisions WHERE workspace_id=w.id AND NOT reclaimed)
+ (SELECT count(*) FROM site_ai_provisions WHERE workspace_id=w.id AND NOT reclaimed) +
+ (SELECT count(*) FROM team_supervisor_probes WHERE workspace_id=w.id AND NOT reclaimed)
  FROM workspaces w CROSS JOIN LATERAL (
   SELECT count(*) FILTER (WHERE status='queued') AS queued,
          count(*) FILTER (WHERE `+workspaceBusyRun+`) AS active,
@@ -263,6 +264,9 @@ func (p *Postgres) archiveWorkspace(ctx context.Context, actor platformActor, id
 
 func cancelWorkspaceWork(ctx context.Context, tx *sql.Tx, id string, cancelActive bool) error {
 	if err := cancelSiteAIProvisions(ctx, tx, "workspace_id", id, cancelActive); err != nil {
+		return err
+	}
+	if err := cancelTeamProbes(ctx, tx, "workspace_archiving", `workspace_id=$2 AND ($3 OR state='pending' OR node_id IS NULL)`, id, cancelActive); err != nil {
 		return err
 	}
 	if cancelActive {
