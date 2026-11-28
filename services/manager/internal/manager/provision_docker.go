@@ -18,14 +18,15 @@ func (d dockerCLI) probeName(id string) string {
 	return fmt.Sprintf("whippet-%x-probe-%s", owner[:6], strings.ToLower(id))
 }
 
-func (d dockerCLI) Probe(ctx context.Context, request provisionRequest, dir string) probeOutcome {
+func (d dockerCLI) Probe(ctx context.Context, job provisionRecord, dir string, resolve func(context.Context) (string, error)) probeOutcome {
 	failure := failedProbe("probe_failed")
+	request, id := job.Request, job.storageID()
 	if os.Mkdir(dir, 0700) != nil || atomicJSON(filepath.Join(dir, "input.json"), request) != nil {
 		return failure
 	}
-	name := d.probeName(request.OperationID)
+	name := d.probeName(id)
 	args := []string{"create", "--pull=never", "--name", name, "--init", "--interactive",
-		"--label", "whippet.manager.id=" + d.cfg.ManagerID, "--label", "whippet.provision.id=" + request.OperationID,
+		"--label", "whippet.manager.id=" + d.cfg.ManagerID, "--label", "whippet.provision.id=" + id,
 		"--mount", "type=bind,source=" + dir + ",target=/work",
 		"--memory", "1g", "--cpus", "1", "--pids-limit", "256", "--security-opt", "no-new-privileges=true",
 		d.cfg.WorkerImage, "node", "dist/author/probe.js", "--managed-model-key"}
@@ -43,8 +44,7 @@ func (d dockerCLI) Probe(ctx context.Context, request provisionRequest, dir stri
 	input := &attemptInputWriter{ctx: runCtx, input: stdin}
 	defer input.close()
 	key := &modelKeyChannel{
-		ctx: runCtx, input: input, resolve: d.resolveModelKey, workspaceID: request.WorkspaceID,
-		request: modelKeyRequest{modelCredential: request.credential(), Purpose: "probe", OperationID: request.OperationID},
+		ctx: runCtx, input: input, resolve: resolve, credential: request.credential(),
 	}
 	cmd.Stdout = &lineWriter{emit: func(string, string) {}, intercept: key.handle}
 	cmd.Stderr = io.Discard

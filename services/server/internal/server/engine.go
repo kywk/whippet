@@ -88,8 +88,15 @@ func (e *Engine) AttachSiteAI(ctx context.Context, managerID string, capacity in
 }
 
 func (e *Engine) AttachManager(ctx context.Context, managerID string, capacity int, peer Peer, caps *SiteAIManagerCapabilities, secure, authorIntent bool) (*Session, error) {
+	return e.AttachTeamManager(ctx, managerID, capacity, peer, caps, secure, authorIntent, false)
+}
+
+func (e *Engine) AttachTeamManager(ctx context.Context, managerID string, capacity int, peer Peer, caps *SiteAIManagerCapabilities, secure, authorIntent, teamProbe bool) (*Session, error) {
 	if len(managerID) == 0 || len(managerID) > 128 || capacity < 1 || capacity > 64 {
 		return nil, fmt.Errorf("%w: hello requires managerId and positive capacity", ErrInvalid)
+	}
+	if teamProbe && (caps == nil || !secure) {
+		return nil, errTeamNodeForbidden
 	}
 	e.mu.Lock()
 	var previous *Session
@@ -101,6 +108,9 @@ func (e *Engine) AttachManager(ctx context.Context, managerID string, capacity i
 		}
 	}()
 	if err := e.store.RegisterManager(ctx, managerID, capacity); err != nil {
+		if teamProbe && errors.Is(err, ErrConflict) {
+			return nil, errTeamNodeForbidden
+		}
 		return nil, err
 	}
 	if e.session != nil {
@@ -111,9 +121,13 @@ func (e *Engine) AttachManager(ctx context.Context, managerID string, capacity i
 	if err != nil {
 		return nil, err
 	}
+	conn.TeamProbe = teamProbe
 	if p, ok := e.store.(*Postgres); ok {
 		p.siteAIConn.Store(nil)
 		if err := p.reconcileSiteAIProvisions(ctx, managerID, conn.Epoch); err != nil {
+			return nil, err
+		}
+		if err := cancelTeamProbes(ctx, p.DB, "verification_required", `node_id=$2 AND node_epoch<>$3`, managerID, conn.Epoch); err != nil {
 			return nil, err
 		}
 		if err := p.MarkBrowserLeaseReclaimPending(ctx, managerID); err != nil {
@@ -195,22 +209,35 @@ func (e *Engine) Handle(ctx context.Context, s *Session, m Envelope) error {
 		}
 	}()
 	if e.session != s || m.ManagerID != s.managerID {
+		if s.siteAI.TeamProbe {
+			if e.session != s {
+				return errTeamNodeStale
+			}
+			return errTeamNodeForbidden
+		}
 		return ErrConflict
 	}
 	if m.Type == "heartbeat" {
 		var payload struct {
 			Active   *[]ActiveAttempt `json:"active"`
 			Admin    json.RawMessage  `json:"admin"`
+			Team     json.RawMessage  `json:"team"`
 			Sessions []struct {
 				SessionID string `json:"sessionId"`
 				LeaseID   string `json:"leaseId"`
 				State     string `json:"state"`
 			} `json:"sessions"`
 		}
-		if err := json.Unmarshal(m.Payload, &payload); err != nil || payload.Active == nil {
+		decode := json.Unmarshal
+		if s.siteAI.TeamProbe {
+			decode = decodeSiteAIJSON
+		}
+		if err := decode(m.Payload, &payload); err != nil || payload.Active == nil {
 			return fmt.Errorf("%w: heartbeat requires active array", ErrInvalid)
 		}
 		var admin siteAIManagerHeartbeat
+		var teamProbeIDs []string
+		var teamReconciled bool
 		if s.siteAI.Capabilities != nil {
 			var err error
 			admin, err = parseSiteAIManagerHeartbeat(payload.Admin, s.capacity)
@@ -218,6 +245,15 @@ func (e *Engine) Handle(ctx context.Context, s *Session, m Envelope) error {
 				return err
 			}
 		} else if len(payload.Admin) != 0 {
+			return ErrInvalid
+		}
+		if s.siteAI.TeamProbe {
+			var err error
+			teamProbeIDs, err = parseTeamManagerHeartbeat(payload.Team, s.capacity)
+			if err != nil {
+				return err
+			}
+		} else if len(payload.Team) != 0 {
 			return ErrInvalid
 		}
 		known, err := e.store.Assignments(ctx, s.managerID)
@@ -255,6 +291,14 @@ func (e *Engine) Handle(ctx context.Context, s *Session, m Envelope) error {
 				return err
 			}
 			reportedOccupancy += provisionCount
+			if s.siteAI.TeamProbe {
+				var probeCount int
+				probeCount, teamReconciled, err = p.checkTeamProbeInventory(ctx, s.siteAI, teamProbeIDs)
+				if err != nil {
+					return err
+				}
+				reportedOccupancy += probeCount
+			}
 			reportedLeases := make(map[string]bool, len(payload.Sessions))
 			for _, reported := range payload.Sessions {
 				if !ValidID(reported.SessionID) || !ValidID(reported.LeaseID) ||
@@ -277,6 +321,7 @@ func (e *Engine) Handle(ctx context.Context, s *Session, m Envelope) error {
 				return err
 			}
 		}
+		s.siteAI.TeamReconciled = teamReconciled
 		if err := s.peer.Send(NewEnvelope("heartbeat_ack", s.managerID, "", "", s.siteAI.acknowledgement())); err != nil {
 			s.ready = false
 			_ = s.peer.Close()
@@ -291,6 +336,19 @@ func (e *Engine) Handle(ctx context.Context, s *Session, m Envelope) error {
 		if p, ok := e.store.(*Postgres); ok {
 			view := s.siteAI
 			p.siteAIConn.Store(&view)
+		}
+		e.Wake()
+		return nil
+	}
+	if m.Type == "team.supervisor_probe_result" {
+		p, ok := e.store.(*Postgres)
+		var report teamManagedProbeResult
+		if !ok || !s.siteAI.TeamProbe || !s.ready || m.RunID != "" || m.AttemptID != "" ||
+			decodeSiteAIJSON(m.Payload, &report) != nil || !teamFrameHasFields(m.Payload, "probeId", "status", "code", "reclaimed") {
+			return ErrInvalid
+		}
+		if err := p.finishManagedTeamProbe(ctx, s.siteAI, report); err != nil {
+			return err
 		}
 		e.Wake()
 		return nil
@@ -355,6 +413,9 @@ func (e *Engine) Tick(ctx context.Context) error {
 		if err := p.expireSiteAIProvisions(ctx); err != nil {
 			return err
 		}
+		if err := p.expireTeamProbes(ctx); err != nil {
+			return err
+		}
 		if err := p.finalizeSiteAIManager(ctx); err != nil {
 			return err
 		}
@@ -393,6 +454,9 @@ func (e *Engine) Tick(ctx context.Context) error {
 	}
 	if p, ok := e.store.(*Postgres); ok {
 		if err := p.sendSiteAIProvisions(ctx, s, liveCommands); err != nil {
+			return err
+		}
+		if err := p.sendTeamProbes(ctx, s, liveCommands); err != nil {
 			return err
 		}
 	}

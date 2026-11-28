@@ -29,6 +29,7 @@ go run -mod=readonly ./cmd/server
 | `ARTIFACT_DIR` | `./data/artifacts`；需持久化並由 Server OS 使用者獨占寫入 |
 | `PORT` | `8080`；HTTP 或 TLS 共用此單一 listener |
 | `TLS_CERT_FILE`、`TLS_KEY_FILE` | 選填，必須成對；部署提供 PEM 憑證鏈／私鑰檔案。缺一或載入失敗則啟動失敗，不降級 HTTP |
+| `WHIPPET_TEAM_TOOL_REGISTRY_PATH` | v16 主管 MCP registry 路徑。原始碼執行預設為 `contracts/tools/team-registry.json`，Docker 映像內為 `/app/contracts/tools/team-registry.json`。 |
 | `WHIPPET_SECRET_MASTER_KEY` | 選填；部署提供 base64 編碼的 32-byte AES-256 key。未配置或格式錯誤時一般資料 API 可用，但 secretsAvailable=false、機密寫入／撤銷回 503 secrets_unavailable；沒有明文替代儲存 |
 | `WHIPPET_SECRET_MASTER_KEY_FILE` | 選填，讀取與 `WHIPPET_SECRET_MASTER_KEY` 相同格式的專用金鑰檔。使用 0400 或 0600 一般檔案，上限 1024 bytes，可保留 Base64 換行。兩個變數同時有值、檔案無效或無法讀取時，Server 會記錄錯誤並停用角色憑證庫，一般資料 API 仍可用。 |
 | `WHIPPET_LIVE_ICE_SERVERS` | `[]`；專用 STUN／TURN RTCIceServer JSON 陣列，不使用 Manager／AI 憑證 |
@@ -39,13 +40,13 @@ go run -mod=readonly ./cmd/server
 
 ## Docker
 
-建置 context 必須是本服務目錄：
+從 repo 根目錄以根目錄為建置 context。
 
 ```sh
-docker build -t whippet-server:m1 services/server
+docker build -f services/server/Dockerfile -t whippet-server:m1 .
 ```
 
-上述命令從 repo 根目錄執行。Dockerfile 於 build stage 下載固定依賴，使用 `-mod=readonly` 產生靜態 binary，runtime 使用 distroless nonroot。掛載 `/data` 保存附件，並另行持久化 PostgreSQL。使用 bind mount 時需讓 UID/GID `65532:65532` 可寫入 `/data/artifacts`。本機 Compose 位於 [compose.server.yml](../../deploy/compose.server.yml)，預設 Server 對主機為 `127.0.0.1:18081`。
+Dockerfile 於 build stage 下載固定依賴，使用 `-mod=readonly` 產生靜態 binary，runtime 使用 distroless nonroot。映像封裝作者與團隊 registry，分別供原作者 Harness 與 v16 主管 MCP 使用。掛載 `/data` 保存附件，並另行持久化 PostgreSQL。使用 bind mount 時需讓 UID/GID `65532:65532` 可寫入 `/data/artifacts`。本機 Compose 位於 [compose.server.yml](../../deploy/compose.server.yml)，預設 Server 對主機為 `127.0.0.1:18081`。
 
 `GET /healthz` 為程序存活檢查，`GET /readyz` 檢查 DB。映像內可執行 `/app/whippet-server healthcheck`，以 3 秒期限查詢本機 `/readyz`，供 distroless 的 Compose healthcheck 使用。兩個 TLS 路徑皆未設定時沿用 HTTP；皆有設定時使用原生 HTTPS/WSS（TLS 1.2 以上），同一 PORT 不另開明文健康檢查埠。healthcheck 自動改用 HTTPS，從配置的公開憑證鏈建立信任並驗證 SAN／hostname，不關閉驗證。憑證須有 DNS／IP SAN，檔案須讓 nonroot 程序可讀；入口代理到 Server 的 HTTPS 也須驗證正確 CA／名稱。代理需支援 WS upgrade 並允許超過 60 秒的連線。本輪未變更 Compose／共享部署。
 

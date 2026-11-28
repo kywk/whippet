@@ -51,6 +51,10 @@ func (m *Manager) occupiedSlotsLocked() int {
 	return len(m.attemptSlots) + len(m.sessionSlots) + len(m.provisionSlots)
 }
 
+func (m *Manager) freeSlotsLocked() int {
+	return max(0, m.cfg.MaxWorkers-m.occupiedSlotsLocked())
+}
+
 func (m *Manager) saveRecordLocked(r record) error {
 	if err := atomicJSON(m.journalPath(r), r); err != nil {
 		return err

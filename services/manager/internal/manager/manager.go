@@ -48,6 +48,7 @@ type Manager struct {
 	connMu                     sync.Mutex // serializes writes and connection replacement
 	conn                       *websocket.Conn
 	keySession                 *modelKeySession // guarded by connMu
+	team                       teamConnection   // guarded by connMu
 	admin                      *adminCapabilities
 	events                     chan Envelope
 	heartbeatWake              chan struct{} // coalesces reclamation reports between periodic heartbeats
@@ -265,11 +266,17 @@ func (m *Manager) session(ctx context.Context) error {
 		switch env.Type {
 		case "heartbeat_ack":
 			first := m.currentKeySession() == nil
+			priorTeam, _ := m.teamKeySession()
 			if err := m.acceptAdminAck(connectionCtx, conn, env.Payload); err != nil {
 				return err
 			}
 			if first && m.currentKeySession() != nil {
-				if err := m.replayProvisionResults(); err != nil {
+				if err := m.replayProvisionResults(false); err != nil {
+					return err
+				}
+			}
+			if team, _ := m.teamKeySession(); priorTeam == nil && team != nil {
+				if err := m.replayProvisionResults(true); err != nil {
 					return err
 				}
 			}
@@ -282,6 +289,14 @@ func (m *Manager) session(ctx context.Context) error {
 		case "agent.provision_cancel":
 			if err := m.cancelProvision(ctx, env); err != nil {
 				slog.Warn("agent provision cancellation rejected")
+			}
+		case supervisorProbeFrame:
+			if err := m.acceptSupervisorProbe(ctx, connectionCtx, env); err != nil {
+				slog.Warn("supervisor probe rejected")
+			}
+		case supervisorCancelFrame:
+			if err := m.cancelSupervisorProbe(ctx, env); err != nil {
+				slog.Warn("supervisor probe cancellation rejected")
 			}
 		case "dispatch":
 			if err := m.accept(ctx, env); err != nil {
@@ -331,6 +346,7 @@ func (m *Manager) setConn(conn *websocket.Conn) {
 	}
 	if m.conn != conn {
 		m.keySession = nil
+		m.team = teamConnection{}
 	}
 	m.conn = conn
 }
@@ -341,8 +357,11 @@ func (m *Manager) send(env Envelope) error {
 	if m.conn == nil {
 		return errors.New("Manager is offline")
 	}
-	if env.Type == "agent.provision_result" && (m.keySession == nil || m.keySession.ctx.Err() != nil) {
+	if (env.Type == "agent.provision_result" || env.Type == supervisorResultFrame) && (m.keySession == nil || m.keySession.ctx.Err() != nil) {
 		return errors.New("Manager admin session unavailable")
+	}
+	if env.Type == supervisorResultFrame && m.team.id == "" {
+		return errors.New("Manager team session unavailable")
 	}
 	err := writeManagerEnvelope(m.conn, env)
 	if err != nil {
@@ -366,11 +385,16 @@ func (m *Manager) requestHeartbeat() {
 }
 
 func (m *Manager) hello() Envelope {
+	var team *teamNodeCapabilities
+	if m.supportsSupervisorProbes() {
+		team = &teamNodeCapabilities{Version: teamProtocolVersion, Operations: []string{"supervisor_probe"}}
+	}
 	return message(m.cfg.ManagerID, "hello", "", "", struct {
-		Capacity     int                `json:"capacity"`
-		Admin        *adminCapabilities `json:"admin,omitempty"`
-		AuthorIntent bool               `json:"authorIntent,omitempty"`
-	}{m.cfg.MaxWorkers, m.admin, m.intent != nil})
+		Capacity     int                   `json:"capacity"`
+		Admin        *adminCapabilities    `json:"admin,omitempty"`
+		AuthorIntent bool                  `json:"authorIntent,omitempty"`
+		Team         *teamNodeCapabilities `json:"team,omitempty"`
+	}{m.cfg.MaxWorkers, m.admin, m.intent != nil, team})
 }
 
 func (m *Manager) heartbeatMessage() Envelope {
@@ -388,14 +412,27 @@ func (m *Manager) heartbeatMessage() Envelope {
 	payload := map[string]any{"active": active, "sessions": sessions}
 	if m.admin != nil {
 		ids := make([]string, 0, len(m.provisionSlots))
+		probes := make([]string, 0, len(m.provisionSlots))
 		for id := range m.provisionSlots {
-			ids = append(ids, id)
+			r := m.provisions[id]
+			if r.Supervisor {
+				probes = append(probes, r.OperationID)
+			} else {
+				ids = append(ids, r.OperationID)
+			}
 		}
 		slices.Sort(ids)
 		payload["admin"] = struct {
 			FreeSlots          int      `json:"freeSlots"`
 			ActiveProvisionIDs []string `json:"activeProvisionIds"`
-		}{max(0, m.cfg.MaxWorkers-m.occupiedSlotsLocked()), ids}
+		}{m.freeSlotsLocked(), ids}
+		if m.supportsSupervisorProbes() {
+			slices.Sort(probes)
+			payload["team"] = struct {
+				Workers        []struct{} `json:"workers"`
+				ActiveProbeIDs []string   `json:"activeProbeIds"`
+			}{[]struct{}{}, probes}
+		}
 	}
 	m.mu.Unlock()
 	return message(m.cfg.ManagerID, "heartbeat", "", "", payload)
@@ -436,7 +473,7 @@ func (m *Manager) accept(ctx context.Context, env Envelope) error {
 		}
 		return nil
 	}
-	if m.occupiedSlotsLocked() >= m.cfg.MaxWorkers {
+	if m.freeSlotsLocked() == 0 {
 		m.mu.Unlock()
 		return errors.New("Worker slot is occupied; MAX_WORKERS reached, including cleanup")
 	}
@@ -455,6 +492,9 @@ func (m *Manager) accept(ctx context.Context, env Envelope) error {
 	}
 	// A lost ACK must not prevent execution or cause a second execution on retry.
 	ackErr := m.send(message(m.cfg.ManagerID, "ack", r.RunID, r.AttemptID, struct{}{}))
+	if ackErr == nil && m.currentKeySession() != nil {
+		m.requestHeartbeat()
+	}
 	m.startAttempt(ctx, r, &dispatch)
 	return ackErr
 }

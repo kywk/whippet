@@ -24,6 +24,19 @@ type Envelope struct {
 	Payload         json.RawMessage `json:"payload"`
 }
 
+func (e *Envelope) UnmarshalJSON(raw []byte) error {
+	type wire Envelope
+	if err := json.Unmarshal(raw, (*wire)(e)); err != nil {
+		return err
+	}
+	if e.Type == supervisorProbeFrame || e.Type == supervisorCancelFrame {
+		if !utf8.Valid(raw) || !exactAdminFields(raw, "protocolVersion", "messageId", "type", "managerId", "payload") {
+			return errProvision
+		}
+	}
+	return nil
+}
+
 type Dispatch struct {
 	LoginVerification json.RawMessage  `json:"loginVerification,omitempty"`
 	Retest            json.RawMessage  `json:"retest,omitempty"`

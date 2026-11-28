@@ -20,7 +20,7 @@ export const workspaceMemberRoleNames: Record<WorkspaceMemberRole, string> = {
   none: '未加入',
 };
 
-export type AiManagementRoute = { view: 'resources' | 'agents' | 'create' }
+export type AiManagementRoute = { view: 'resources' | 'agents' | 'create' | 'supervisors' }
   | { view: 'resource' | 'agent'; id: string }
   | { view: 'routing'; workspaceId?: string };
 export type SiteManagementRoute = { page: 'workspaces' | 'create' | 'roles' }
@@ -34,7 +34,7 @@ export function readSiteManagementRoute(): SiteManagementRoute | undefined {
     const view = params.get('view');
     if (view === 'agent' || view === 'resource') return { page, route: { view, id: params.get('id') ?? '' } };
     if (view === 'routing') return { page, route: { view, workspaceId: params.get('workspace') ?? undefined } };
-    return { page, route: { view: view === 'agents' || view === 'create' ? view : 'resources' } };
+    return { page, route: { view: view === 'agents' || view === 'create' || view === 'supervisors' ? view : 'resources' } };
   }
   if (page === 'workspace' || page === 'members') return { page, workspaceId: params.get('workspace') ?? '' };
   if (page === 'workspaces' || page === 'create' || page === 'roles') return { page };

@@ -26,8 +26,11 @@ async function readProbeResponse(response: Response, signal: AbortSignal): Promi
   }
 }
 
-export async function runModelProbe(config: AIConfig, id: string, options: { signal?: AbortSignal; fetcher?: typeof fetch; guard?: (value: unknown) => void } = {}): Promise<ProbeOutcome> {
-  if (!modelOperationID.test(id)) return "probe_failed";
+export async function runModelProbe(currentConfig: AIConfig, id: string, options: { signal?: AbortSignal; fetcher?: typeof fetch; guard?: (value: unknown) => void } = {}): Promise<ProbeOutcome> {
+  if (!modelOperationID.test(id) || options.signal?.aborted) return "probe_failed";
+  // A probe and its guards use the model configuration selected at start.
+  const { providerKeys, ...config } = currentConfig;
+  const keys = new Set([config.apiKey, ...Object.values(providerKeys ?? {})]);
   const timeout = AbortSignal.timeout(30000);
   const signal = options.signal ? AbortSignal.any([timeout, options.signal]) : timeout;
   const challenge = `WHIPPET_PROBE:${id}`;
@@ -36,7 +39,9 @@ export async function runModelProbe(config: AIConfig, id: string, options: { sig
   let failure: ProbeOutcome = "probe_failed";
   const guard = (value: unknown) => {
     const serialized = JSON.stringify(value) ?? "";
-    if (containsModelKey(serialized, config.apiKey)) throw new AuthorError("sensitive_output");
+    for (const key of keys) {
+      if (containsModelKey(serialized, key)) throw new AuthorError("sensitive_output");
+    }
     options.guard?.(value);
   };
   try {
