@@ -11,6 +11,7 @@ Agent Gateway 為各 Project 管理任務、執行節點、工具授權與共享
 | `GATEWAY_DATABASE_URL` | PostgreSQL 連線字串 |
 | `GATEWAY_ADMIN_TOKEN` | 部署端配置的管理 Bearer，可用於取得管理 session |
 | `GATEWAY_ENCRYPTION_KEY` | 32 bytes 的 base64 編碼，用於加密模型憑證 |
+| `GATEWAY_ADMIN_DIR` | 管理前台建置輸出目錄；設定後同一執行檔提供管理頁及 API |
 | `GATEWAY_ADDR` | 監聽地址，預設 `127.0.0.1:8080` |
 | `GATEWAY_ADMIN_ORIGIN` | 管理前台的實際 origin，例如 `http://localhost:5174` |
 
@@ -27,3 +28,7 @@ Agent Gateway 為各 Project 管理任務、執行節點、工具授權與共享
 ## 驗證
 
 提供 `GATEWAY_TEST_DATABASE_URL` 後執行 `go test -race ./...`。測試會在 PostgreSQL 建立與清理各自的測試 schema，透過 HTTP 驗證 Project 隔離、最新授權、節點對帳、配額結算及跨實例最後一席的競爭。
+
+## 同源管理台與節點
+
+在 `ui/` 執行 `npm ci` 與 `npm run build`，再從 Gateway 專案根目錄以 `GATEWAY_ADMIN_DIR=ui/admin/dist go run ./cmd/gateway` 啟動。開啟 Gateway 監聽網址即可登入管理台。正式部署可將建置好的前台目錄與 Go 執行檔一併搬移，啟動時指定該目錄。建立 Project 及節點後，依[獨立節點設定](runtime/README.md)啟動節點。若由宿主完全自主管理，可直接執行[自治範例](examples/embedded/README.md)。

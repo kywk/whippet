@@ -8,13 +8,15 @@
 
 | 任務 | 狀態 | 依賴 | 交付與完成條件 |
 | --- | --- | --- | --- |
-| GW-0 契約與抽取盤點 | 進行中（整合、Herdr t11t） | TEAM-4、既有 v16 | 在 repo 根目錄 agent-gateway/ 建立可整目錄搬移的專案與發版邊界，盤點 Server、Manager、Worker、工具 registry、UI 及 Recruitment 現有 assistant/dispatch 入口。固定 v1 HTTP、宿主身分、工具回呼、節點租約、錯誤與正反例；列舊 ID 映射及相容矩陣。 |
-| GW-1 獨立服務與自治宿主 | 進行中（Herdr t11t／t11v） | GW-0 | 建獨立核心、管理 API、持久層、啟動設定與嵌入範例。管理者可設定 Project、Workspace、政策與 key；真實節點以簡單工具完成單一任務。驗 A1、A2。 |
-| GW-2 資源調度 | 進行中（Herdr t11t／t11v） | GW-1 | 接入模型憑證、Manager／Worker 註冊、能力、額度、席位、取消與狀態 API。兩個 Project 共用節點重現 A3。 |
-| GW-3 Whippet 接入 | 待辦 | GW-2 | 建立既有 Workspace 映射、測試工具 adapter 與候選稿回寫。逐 Workspace 切換，新任務只有一個派工來源；舊 attempt 由原路徑排空。演練回切時先停止新派工並對帳在途任務；完成 A4。 |
-| GW-4 Recruitment 唯讀 PoC | 待辦 | GW-0 定工具契約；整合需 GW-2 | 在宿主後端接既有應徵資料授權入口，以合成資料完成 A5。與 Whippet 同時提交，從兩端核對 A3。 |
+| GW-0 契約與抽取盤點 | 完成（整合、Herdr t11t） | TEAM-4、既有 v16 | 在 repo 根目錄 agent-gateway/ 建立可整目錄搬移的專案與發版邊界，盤點 Server、Manager、Worker、工具 registry、UI 及 Recruitment 現有 assistant/dispatch 入口。固定 v1 HTTP、宿主身分、工具回呼、節點租約、錯誤與正反例；列舊 ID 映射及相容矩陣。 |
+| GW-1 獨立服務與自治宿主 | 完成（Herdr t11t／t11v） | GW-0 | 建獨立核心、管理 API、持久層、啟動設定與嵌入範例。管理者可設定 Project、Workspace、政策與 key；真實節點以簡單工具完成單一任務。驗 A1、A2。 |
+| GW-2 資源調度 | 完成（Herdr t11t／t11v） | GW-1 | 接入模型憑證、Manager／Worker 註冊、能力、額度、席位、取消與狀態 API。兩個 Project 共用節點重現 A3。 |
+| GW-3 Whippet 接入 | 進行中（Herdr t11z） | GW-2 | 建立既有 Workspace 映射、測試工具 adapter 與候選稿回寫。逐 Workspace 切換，新任務只有一個派工來源；舊 attempt 由原路徑排空。演練回切時先停止新派工並對帳在途任務；完成 A4。 |
+| GW-4 Recruitment 唯讀 PoC | 進行中（Herdr t120） | GW-0 定工具契約；整合需 GW-2 | 在宿主後端接既有應徵資料授權入口，以合成資料完成 A5。與 Whippet 同時提交，從兩端核對 A3。 |
 | GW-5 UI 套件與樣板 | 進行中（Herdr t11w） | GW-0；真實狀態串接需 GW-2 | 抽出共用主題、版面、元件與可啟動樣板，串接 Gateway 管理台與 Whippet。完成 A6。 |
 | GW-6 整合與交付 | 待辦 | GW-3、GW-4、GW-5 | 固定三個產品與 UI 套件版本，以獨立、自治兩種安裝重跑 A1–A6，記錄識別碼、拒絕結果、相容性及回切證據；交付安裝、嵌入與升級說明。 |
+
+GW-0 至 GW-2 於 2026-11-29 整合。契約 `cf80b31`、核心 `27bda2b`、Runtime `6a0b712` 已合入 feature branch，合併後 `go build ./...` 通過。核心以 PostgreSQL 跑過競態與撤權測試，自治範例以本機合成模型完成任務並重讀歷史。整合者以[雙 Project 單席案例](../../scripts/test/gateway-shared-capacity.py)實測排隊原因 `capacity_exhausted`、跨 Project 查詢與取消 404、同鍵重送及回收後派發。此案例直接使用 HTTP v1，宿主正常入口由 GW-3、GW-4 與 GW-6 驗收。參見[舊資料與切換對照](../architecture/agent-gateway.md)。
 
 ## AI 主管與 Worker 團隊管理
 

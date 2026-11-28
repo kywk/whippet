@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -39,8 +40,20 @@ func run() error {
 	if addr == "" {
 		addr = "127.0.0.1:8080"
 	}
+	handler := app.Handler()
+	if dir := os.Getenv("GATEWAY_ADMIN_DIR"); dir != "" {
+		index, err := os.Stat(filepath.Join(dir, "index.html"))
+		if err != nil || !index.Mode().IsRegular() {
+			return errors.New("GATEWAY_ADMIN_DIR must contain a built admin index.html")
+		}
+		mux := http.NewServeMux()
+		mux.Handle("/v1/", handler)
+		mux.Handle("/healthz", handler)
+		mux.Handle("/", http.FileServer(http.Dir(dir)))
+		handler = mux
+	}
 	server := &http.Server{
-		Addr: addr, Handler: app.Handler(),
+		Addr: addr, Handler: handler,
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
 		WriteTimeout: 75 * time.Second, IdleTimeout: 60 * time.Second,
 	}
