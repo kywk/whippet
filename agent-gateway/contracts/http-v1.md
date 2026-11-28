@@ -12,7 +12,7 @@
 | 平台管理者 | Bootstrap Bearer 或管理 session。僅平台管理者可建立 Project、設定資源上限、管理節點及模型。 |
 | Project 管理者 | 獨立的 `project_admin` Bearer，僅管理其 Project，且啟用政策不得超過平台上限。 |
 | 執行節點 | `Authorization: Bearer <node_token>` 綁定唯一 node_id。其他節點或其他角色不能使用此憑證租用席位。 |
-| 宿主內嵌 | `Config.Identity` 可接受宿主驗證後的可信 HTTP 身分並轉為 Gateway 的 `Identity`（角色、Project、Workspace 授權及使用者）。節點仍使用獨立憑證。 |
+| 宿主內嵌 | `Config.Identity` 為 `gateway.IdentityProvider`，型別為 `func(*http.Request) (gateway.Identity, error)`。由宿主驗證後填入 `Role Role`、`ProjectID string`、`WorkspaceIDs []string`、`UserID string`。空身分表示本次未識別，錯誤回 401。節點使用獨立憑證。 |
 
 失效、撤銷或缺少憑證回 401 `unauthenticated`。有效身分使用其他角色的入口回 403 `forbidden`。已驗證身分查詢其他使用者、Workspace、Project 或節點的資源回 404 `not_found`。啟用政策不允許的能力、工具或模型回 403 `policy_denied`。無效欄位回 400 `invalid_request`。冪等內容不符回 409 `idempotency_conflict`。狀態不符回 409 `invalid_state`。過期或版本錯誤回 409 `stale_lease`。
 
@@ -59,7 +59,7 @@ Content-Type: application/json
 
 NodeHeartbeat 為 `{"agent":Agent,"assignments":[Assignment],"heartbeat_interval_seconds":10,"lease_ttl_seconds":30}`，間隔以伺服器實際回傳為準。Assignment 包含 `task_id`, `attempt_id`, `lease_version`, `expires_at`, `project_id`, `workspace_id`, `user_id`, `capability`, `input`, `background`, `tools`, `policy_version`, `cancel_requested`，及適用時的 `reason_code`, `resume_input`, `prior_result_ref`, `model_id`, `model_requests`。節點以 attempt ID 保存本地執行／回收狀態並對帳。`register` 與 `heartbeat` 會回傳未回收的 assignment。需續租時送回目前正在管理的 leases。取消、授權撤銷或逾時後，Heartbeat 的該筆 assignment 指示 `cancel_requested:true`，並僅帶回對帳所需的身分與租約欄位。節點應停止工作及釋放程序後，以原 attempt/version 回 `cancelled`、`reclaimed:true`。
 
-Claim 依入列順序選符合政策、能力、模型就緒、價格額度（模型請求次數）及實體／Project 席位的任務，不合格的較舊任務仍可排隊。無工作回 204，同 request_id 可再次輪詢。已成功取得的 request_id 在租約有效期間回同 assignment，租約結束後回 stale_lease。重連及心跳不改目前 lease_version。過期結果拒絕，該席位只能以原已指派節點及租約確認回收。相同 finish 重送可拿原回應。節點只在停止工作及回收資源後回報終態，取消中的租約只接受取消確認。
+Claim 依入列順序選符合政策、能力、模型就緒、模型請求額度及實體／Project 席位的任務，不合格的較舊任務仍可排隊。資源池須同時符合提交快照與現行政策。無工作回 204，同 request_id 可再次輪詢。已成功取得的 request_id 在租約有效期間回同 assignment，租約結束後回 stale_lease。重連及心跳不改目前 lease_version。過期結果拒絕，該席位只能以原已指派節點及租約確認回收。相同 finish 重送可拿原回應。節點只在停止工作及回收資源後回報終態，取消中的租約只接受取消確認。
 
 ToolGrant 包含 `grant_id`, `project_id`, `workspace_id`, `user_id`, `task_id`, `attempt_id`, `tool_id`, `expires_at`。同一 attempt 及 call_id 配相同工具與參數時回原 grant，內容不同回 409。已撤權、已取消、租約過期或尚未授權的工具不簽發。節點依其部署設定選擇受信任的工具執行端，工作輸入不提供工具回呼網址。領域後端使用自己的 Project key 與受信任的使用者身分，送相同 arguments 至 consume，並核對回傳的工具及領域權限後執行。Grant 單次消費，重用回 409 `invalid_state`。Gateway 只保存參數摘要，領域後端負責其寫入冪等。
 
@@ -68,6 +68,8 @@ ToolGrant 包含 `grant_id`, `project_id`, `workspace_id`, `user_id`, `task_id`,
 ```
 
 上述請求在該 attempt 快照及現行政策皆允許 `records.read` 時回 200。改為未授權的 `records.write` 回 403，使用新 attempt 的版本替舊 attempt 提交結果回 409。模型請求由 Gateway 使用設定的憑證送出；每次實際放行最多佔一個額度，同 request_id 不重送供應商。達上限回 409 `model_budget_exhausted`。只有宣告模型就緒的 managed 節點可接需要 Gateway 計量的任務。
+
+模型額度單位是一次供應商請求。每個 attempt 預留 `model_requests`，已放行的請求包含供應商失敗，皆在回收時結算一次並釋放未使用的預留。供應商失敗回 502 `model_provider_failed`，進行中相同請求回 409 `model_request_pending`。模型設定更新以新版本提供給後續 attempt，現有該模型 attempt 走取消與回收。模型請求支援單一非串流 completion 與 function tool 宣告，工具實際執行走授權流程。
 
 ## 外部資源租約
 
@@ -105,7 +107,7 @@ ToolGrant 包含 `grant_id`, `project_id`, `workspace_id`, `user_id`, `task_id`,
 | GET `/nodes` | | 200 `{"nodes":[Node]}` |
 | POST `/nodes` | `id`, `name`, `kind`, `mode`, `pool_id`, `capacity` (正整數), `project_ids` | 201 `{"node":Node,"token":"…"}` |
 | PUT `/nodes/{node_id}` | `name`, `kind`, `mode`, `pool_id`, `capacity`, `project_ids`, optional `enabled` | 200 Node |
-| GET `/tasks?project_id=…` | Project 篩選可省略 | 200 `{"tasks":[Task]}` |
+| GET `/tasks?project_id=…` | Project 篩選可省略 | 200 `{"tasks":[Task]}`，結果參照由原使用者查詢 |
 | GET `/audit?project_id=…&after_id=…&limit=…` | 游標為前頁最後一筆的數字 ID，limit 預設 50、上限 200 | 200 `{"events":[AuditEvent]}` |
 
 Project 為 `{id,name,background,policy_version,limits,policy,model_requests_used,model_requests_reserved}`。Policy 與 limits 的共用形狀如下。預設空陣列／零，`max_concurrency:0` 暫停派工。每個 allowlist 精確比對識別碼。`expected_version` 落後回 409 `version_conflict`。只有平台管理者可給 Project 管理角色。Project 管理者可管理自己名下的 consumer keys，使用範圍必須在已分配 Workspace 內。
