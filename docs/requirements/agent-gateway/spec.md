@@ -2,7 +2,7 @@
 
 公司可用單一 Gateway 調度多個產品的 AI Manager 與 Worker。開源使用者也可把同一套核心放進自己的產品，自行部署、管理與客製。首批消費端為 Whippet 與 Recruitment。[實作計畫](../../tracking/implementation.md#agent-gateway-拆分) · [分工任務](../../tracking/delegation.md#agent-gateway-拆分)
 
-開發及驗證使用 Whippet repo 的 `agent-gateway/`。2026-11-29 完成整合後已搬至同層的獨立 Git repo `../agent-gateway/`，Whippet 以 HTTP v1 與版本化 UI 套件接入。
+開發及驗證使用 Whippet repo 的 `agent-gateway/`。2026-11-29 完成整合後已搬至同層的獨立 Git repo `../corgi/`，Whippet 以 HTTP v1 與版本化 UI 套件接入。
 
 ## 部署與所有權
 

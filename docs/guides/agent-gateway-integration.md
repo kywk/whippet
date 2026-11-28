@@ -1,6 +1,6 @@
 # Agent Gateway 雙產品整合
 
-以下連結使用 Whippet 與 Gateway 同層的 checkout。Gateway 的[安裝與自治入口](../../../agent-gateway/README.md)、[HTTP 契約](../../../agent-gateway/contracts/http-v1.md)、[管理前台與樣板](../../../agent-gateway/ui/README.md)隨專案目錄發布。Whippet 前台使用版本化套件，Recruitment 後端使用 HTTP v1。兩個產品可各自更新。
+以下連結使用 Whippet 與 Corgi 同層的 checkout。Corgi 的[安裝與自治入口](../../../corgi/README.md)、[HTTP 契約](../../../corgi/contracts/http-v1.md)、[管理前台與樣板](../../../corgi/ui/README.md)隨專案目錄發布。Whippet 前台使用版本化套件，Recruitment 後端使用 HTTP v1。兩個產品可各自更新。
 
 ## 重跑公司共用資源池驗收
 

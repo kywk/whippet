@@ -4,7 +4,7 @@ Self-hosted Playwright 測試平台，讓 QA 透過對話建立、驗證與發�
 
 最近完成事項、下一個可執行任務、環境需求與驗收證據見 [實作計畫](docs/tracking/implementation.md#整合驗收與部署證據)。
 
-公司共用 Agent Gateway 可獨立部署，Whippet 可依 Workspace 切換受管撰稿與 MCP 接單。部署設定見 [Server 串接說明](services/server/README.md#agent-gateway-撰稿)，跨產品驗收見 [Gateway 整合指南](docs/guides/agent-gateway-integration.md)。
+公司共用的 Agent Gateway「Corgi」可獨立部署，Whippet 可依 Workspace 切換受管撰稿與 MCP 接單。部署設定見 [Server 串接說明](services/server/README.md#agent-gateway-撰稿)，跨產品驗收見 [Gateway 整合指南](docs/guides/agent-gateway-integration.md)。
 
 ## 本機啟動
 
@@ -38,7 +38,9 @@ docker compose --env-file deploy/.env -f deploy/compose.runner.yml -f deploy/com
 
 lab-masa 是內部測試環境。部署套件位於部署工作站的 `deploy/.local/lab-masa/`。該套件的 Compose 固定將 `WHIPPET_ADMIN_TOKEN` 設為空值，即使既有 `.env` 或 shell 中仍有同名設定。登入時直接選擇開發身分，建立 Workspace 請選 **Admin**。此入口允許連線者自行選擇開發身分，限受信任的測試網路使用。[lab-masa Whippet](https://lab-masa.nanshan.com.tw/whippet/)
 
-lab-masa 無法連外，遠端只部署 Web、Server 與 PostgreSQL。Manager、AI Worker 及模型金鑰一律放在可連外的本機部署工作站。以下指令都在該工作站的 repo 根目錄執行，Runner 使用該機的 Docker 與 `deploy/.env.ai`。
+lab-masa 無法連外。Whippet 的 Web 與 Server、Corgi 的 API 與管理台部署在 lab，兩個服務分別使用共用 PostgreSQL 的 `app_whippet` 與 `app_corgi`。現有 Whippet Manager、AI Worker 與外部模型金鑰位於可連外的部署工作站。[Corgi 管理台](https://lab-masa.nanshan.com.tw/corgi/) · [Corgi 離線部署指南](../corgi/deploy/lab-masa/README.md)
+
+以下指令都在該工作站的 repo 根目錄執行，Runner 使用該機的 Docker 與 `deploy/.env.ai`。
 
 ```sh
 bash deploy/.local/lab-masa/deploy.sh deploy

@@ -22,7 +22,7 @@ GW-5 `fde526b` 通過管理台 Chrome 對真 Gateway API 的 Project、政策、
 
 GW-4 已在 Recruitment 的 `f6a98fd` 提交，整合該產品 develop 後為 `7c9698b`。已由 Spring 正常入口驗讀取合成應徵資料、欄位限制、越權拒絕、寫入拒絕及稽核內容。合併後 A5 實測無敏感標記，工具核銷事件為 237。GW-6 已以不同憑證的兩個節點及資源池上限 1 完成[跨產品實測](../guides/agent-gateway-integration.md)。GW-3 第一段 `b44cf34` 的三個受管引擎、瀏覽器租約及 rollback 已通過；最後切片 `8f70cc2` 讓自管 MCP 任務自身也由 Gateway 指派與計量席位。
 
-GW-6 最終以 `8f70cc2` 的 Whippet、Gateway 定向 claim `3597b9e` 與 Recruitment 整合版 `7c9698b` 通過[完整雙產品與五入口驗收](../guides/agent-gateway-integration.md)。Gateway／Runtime 的 PostgreSQL race 測試、Whippet Server 與 Manager 預設測試及正式 Web Docker build 均通過。獨立專案位於同層 `../agent-gateway`，匯入提交 `ab56ed5` 的 Git tree 與整合分支的 Gateway 子目錄完全相同（65 個檔案），`5b465cc` 更新獨立 checkout 的 UI 發版指令。驗收使用合成模型與應徵資料，無外部付費模型呼叫。
+GW-6 最終以 `8f70cc2` 的 Whippet、Gateway 定向 claim `3597b9e` 與 Recruitment 整合版 `7c9698b` 通過[完整雙產品與五入口驗收](../guides/agent-gateway-integration.md)。Gateway／Runtime 的 PostgreSQL race 測試、Whippet Server 與 Manager 預設測試及正式 Web Docker build 均通過。獨立專案 Corgi 位於同層 `../corgi`，匯入提交 `ab56ed5` 的 Git tree 與整合分支的 Gateway 子目錄完全相同（65 個檔案），`5b465cc` 更新獨立 checkout 的 UI 發版指令。驗收使用合成模型與應徵資料，無外部付費模型呼叫。
 
 ## AI 主管與 Worker 團隊管理
 

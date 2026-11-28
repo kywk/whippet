@@ -306,7 +306,7 @@ v1 資源池遷移的 Gateway。為 Whippet 建立 Project，以 Whippet 原有 
 容量比照 `MAX_WORKERS`。同一池中的其他產品各自使用 node 憑證。
 外部 MCP 撰稿使用獨立的 `self_managed` node，配置到同一實體資源池，
 以配合指定接單的 Gateway v1 遷移 `003`。
-[Gateway HTTP v1](../../../agent-gateway/contracts/http-v1.md)
+[Gateway HTTP v1](../../../corgi/contracts/http-v1.md)
 
 在 Whippet Server 設定以下環境變數。Project key 和 Gateway node token
 是不同憑證。Worker 透過既有 Manager 通道請求模型與工具授權。
