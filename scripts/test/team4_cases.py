@@ -749,12 +749,100 @@ def stop_managed_worker(page, base, supervisor, worker):
     return ended["id"]
 
 
+def audit_page(page, base, workspace, secrets):
+    path = f"{TEAM}/audit?workspaceId={workspace}&limit=100"
+    cursor = None
+    records = []
+    while True:
+        suffix = f"&after={quote(cursor, safe='')}" if cursor else ""
+        batch = ui.api(page, base, "GET", path + suffix, 200)
+        no_secrets(json.dumps(batch, ensure_ascii=False), secrets, "team audit")
+        for record in batch["items"]:
+            assert record["workspaceId"] == workspace and record["at"]
+            assert not records or int(record["id"]) > int(records[-1]["id"])
+            records.append(record)
+        next_after = batch["nextAfter"]
+        if next_after is None:
+            return records
+        assert batch["items"] and next_after == records[-1]["id"] and next_after != cursor
+        cursor = next_after
+
+
+def audit_match(records, action, **fields):
+    record = next((item for item in records if item["action"] == action and
+                   all(item.get(key) == value for key, value in fields.items())), None)
+    assert record is not None, f"Missing correlated audit record for {action}"
+    return record["id"]
+
+
+def role_boundaries(browser, page, base, admin_key, evidence, secrets, a, b, worker, token, a3, a4):
+    client = ui.MCP(page.request, base, token)
+    listed = client.rpc("tools/list", {})["result"]
+    names = {tool["name"] for tool in listed["tools"]}
+    assert names == {"team_worker_register", "team_worker_heartbeat", "task_claim",
+                     "task_heartbeat", "task_tool_call", "task_submit"}
+    assert listed.get("nextCursor") is None
+    mcp_call(client, "team_status", {}, error="tool_unavailable")
+    mcp_call(client, "team_cancel", {"registrationId": b.registration, "workerId": worker["id"],
+                                     "runId": a4["runId"], "attemptId": a4["attemptId"], "requestId": identifier(),
+                                     "expectedAssignmentVersion": worker["assignmentVersion"]}, error="tool_unavailable")
+    run = run_detail(page, base, a4["runId"])
+    assert run["status"] == "cancelled" and run["team"]["cancellation"]["requestId"] == a4["cancelRequestId"]
+
+    site = ui.login(browser, base, admin_key, "dev-site-admin", "?admin=ai")
+    expect(site.get_by_text("AI Manager 由 Super Admin 管理。", exact=True)).to_be_visible()
+    model = a.status()["model"]
+    settings = {field: model[field] for field in ("configVersion", "mode", "engine", "provider", "model",
+                                                  "profileId", "probeNodeId")}
+    ui.api(site, base, "PUT", f"{TEAM}/supervisors/{a.id}/model", 403, settings, "forbidden")
+    ui.api(site, base, "GET", f"{TEAM}/audit?workspaceId={WORKSPACE}", 403, code="forbidden")
+    no_secrets(site.content(), secrets, "Site Manager denial UI")
+    site.screenshot(path=evidence / "team4-final-site-manager-denied.png")
+    site.context.close()
+    workspace_admin = ui.login(browser, base, admin_key, "dev-workspace-admin", "?admin=ai")
+    ui.api(workspace_admin, base, "GET", f"{TEAM}/supervisors", 403, code="forbidden")
+    workspace_admin.context.close()
+
+    page.goto(base + "/?admin=workspaces")
+    foreign_workspace = ui.create_workspace(page, "TEAM-4 A5 其他 Workspace")
+    outsider = ui.api(page, base, "POST", f"{TEAM}/workers", 201,
+                      {"requestId": identifier(), "workspaceId": foreign_workspace, "name": "TEAM-4 外部區域 Worker"})
+    secrets.add(outsider["access"]["token"])
+    set_accepting(b, outsider["worker"], False, error="not_found")
+
+    ui.api(page, base, "DELETE", f"{TEAM}/workers/{worker['id']}/access", 204,
+           {"expectedTokenId": worker["accessTokenId"]})
+    forbidden = page.request.post(base + "/mcp", headers=client.headers,
+                                  data={"jsonrpc": "2.0", "id": 51, "method": "tools/list", "params": {}})
+    ui.checked(forbidden, 401, "unauthorized")
+
+    records = audit_page(page, base, WORKSPACE, secrets)
+    audited = {
+        "assignmentAuditId": audit_match(records, "assign", actorKind="user", actorId="dev-admin",
+                                         workerId=worker["id"], supervisorId=b.id, outcome="succeeded",
+                                         assignmentVersion=a3["assignmentVersion"]),
+        "formerSupervisorDenialAuditId": audit_match(records, "team_cancel", actorKind="supervisor", actorId=a.id,
+                                                     workerId=worker["id"], runId=a3["runId"], attemptId=a3["attemptId"],
+                                                     outcome="denied", code="not_found"),
+        "cancellationAuditId": audit_match(records, "team_cancel", actorKind="supervisor", actorId=b.id,
+                                           workerId=worker["id"], runId=a4["runId"], attemptId=a4["attemptId"],
+                                           requestId=a4["cancelRequestId"], outcome="accepted"),
+        "workerRoleDenialAuditId": audit_match(records, "team_status", actorKind="worker", actorId=worker["id"],
+                                               outcome="denied", code="tool_unavailable"),
+        "workerRevocationAuditId": audit_match(records, "revoke_access", actorKind="user", actorId="dev-admin",
+                                               workerId=worker["id"], outcome="succeeded"),
+    }
+    return {"workerId": worker["id"], "workerRoleDenial": "tool_unavailable", "siteManagerModelStatus": 403,
+            "workspaceAdminRosterStatus": 403, "revokedWorkerStatus": 401, "foreignWorkerDenial": "not_found",
+            "audit": audited}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", required=True)
     parser.add_argument("--evidence-dir", type=Path, required=True)
     parser.add_argument("--browser-executable", type=Path)
-    parser.add_argument("--wave", choices=("w1", "w2", "w3"), required=True)
+    parser.add_argument("--wave", choices=("w1", "w2", "w3", "final"), required=True)
     args = parser.parse_args()
     base = loopback_url(args.base_url, "http")
     api_url = loopback_url(os.environ["TEAM4_API_URL"], "https")
@@ -772,9 +860,9 @@ def main():
             page = ui.login(browser, base, admin_key, "dev-admin", "?admin=ai")
             a, b, result = wave_one(page, base, api_url, ca_file, node, directory, args.evidence_dir, secrets, stack)
             results = {"A1": result}
-            if args.wave in {"w2", "w3"}:
+            if args.wave in {"w2", "w3", "final"}:
                 results["A2"], owner, managed = wave_two(page, base, api_url, node, args.evidence_dir, secrets, stack, a, b)
-            if args.wave == "w3":
+            if args.wave in {"w3", "final"}:
                 managed_cancel = cancel_managed_attempt(page, base, owner, managed, a, b)
                 stopped = stop_managed_worker(page, base, owner, managed)
                 worker, token, results["A3"] = handover(page, base, api_url, ca_file, directory, secrets, a, b)
@@ -782,6 +870,9 @@ def main():
                                                        args.evidence_dir, secrets, a, b, worker, token)
                 results["A4"]["managedCancellation"] = managed_cancel
                 results["A4"]["stoppedManagedWorkerId"] = stopped
+            if args.wave == "final":
+                results["A5"] = role_boundaries(browser, page, base, admin_key, args.evidence_dir, secrets,
+                                                a, b, worker, token, results["A3"], results["A4"])
         report = json.dumps(results, ensure_ascii=False, indent=2) + "\n"
         no_secrets(report, secrets, "team acceptance report")
         (args.evidence_dir / f"team4-{args.wave}-result.json").write_text(report, encoding="utf-8")
