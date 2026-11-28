@@ -266,6 +266,11 @@ func (p *Postgres) completeWorkspaceAuthorWith(ctx context.Context, workspaceID,
 	if err != nil {
 		return err
 	}
+	if handled, err := finishManagedTeamCancellation(ctx, tx, runID, attemptID, status, incoming); err != nil {
+		return err
+	} else if handled {
+		return tx.Commit()
+	}
 	var reported sql.NullString
 	var raw, frozenScope []byte
 	if err = tx.QueryRowContext(ctx, `SELECT author_reported_status,author_payload,workspace_context FROM runs WHERE id=$1 AND workspace_id=$2 AND test_id IS NULL`,

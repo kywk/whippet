@@ -92,6 +92,8 @@ def respond(route):
         return reply({'user': identity(session)} if session else {'error': {'code': 'unauthorized'}}, 200 if session else 401)
     if endpoint == '/api/workspaces':
         return reply({'items': [workspace]})
+    if endpoint == f'/api/workspaces/{scope}/run-activity' and method == 'GET':
+        return reply({'items': []})
     if endpoint in ('/api/admin/workspaces', '/api/admin/ai/resources'):
         return reply({'items': [], 'nextAfter': None})
     if endpoint.startswith(path + '/'):

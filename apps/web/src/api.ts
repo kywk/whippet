@@ -4,7 +4,7 @@ import type { ManagedWorkspace, WorkspaceManagement, WorkspacePermissions, Works
 import type { AiAgent, AiAgentDraft, AiOptions, AiPage, AiReason, AiResource, AiResourceAction, AiRouting } from './aiAdminTypes';
 import { SUPERVISOR_CONNECTIONS, SUPERVISOR_ENGINES, SUPERVISOR_MODEL_FIELDS, SUPERVISOR_OPERATIONS, SUPERVISOR_READINESS, SUPERVISOR_REASON_LABELS, TEAM_RUN_KINDS } from './types';
 import type { AiSupervisor, AiSupervisorReason, AiSupervisorWorkspace } from './aiSupervisorTypes';
-import type { TeamAccess, TeamNode, TeamRouting, TeamWorker } from './aiTeamTypes';
+import type { RunTeam, TeamAccess, TeamNode, TeamRouting, TeamWorker } from './aiTeamTypes';
 import type { RunActivity, SimilarTestSuggestion, VersionConversationMessage, WorkspaceAgentRuntime, WorkspaceMember, WorkspaceRunActivity } from './types';
 import type { WorkspaceAccountCredentials, WorkspaceProposalCredentialInput, WorkspaceProposalCredentialVersion } from './types';
 import type { AgentToken, AgentToolAudit, AuthorEngine, BrowserSession, StageRetry, ModuleMetadata, Plan, PlanStage, PlanSummary, StageArgument, JsonValue, AuthorPartial, CatalogItem, AcceptanceSummary, ActiveEditingSession, Conversation, DevUser, Draft, EditingSession, Message, Run, RunArtifact, RunStatus, Test, Version, WhippetApi, WorkspaceCapabilities, WorkspaceCapability, WorkspaceConfig, WorkspaceConversationData, WorkspaceDetail, WorkspaceProposal, WorkspaceRoleRef, WorkspaceSettingsResponse, WorkspaceSettingsSnapshot } from './types';
@@ -284,6 +284,8 @@ const aiErrors: Record<string, string> = {
   stale_registration: '主管登錄已變更，請確認最新連線狀態。', probe_stale: '模型驗證已過期，請確認目前設定與連線後重試。',
   model_not_ready: '請確認主管的模型缺項及驗證狀態。', node_unavailable: '指定的執行節點目前無法使用。', no_capacity: '目前沒有可用名額。',
   quota_exhausted: '已達主管配額，請確認最新名冊與配額。', stale_assignment: 'Worker 指派狀態已變更，請確認重新載入的名冊。',
+  stale_attempt: '指定的執行嘗試已變更或過期，請確認最新執行紀錄。', worker_unavailable: 'Worker 尚未就緒，請確認目前的連線、憑證與程序狀態。',
+  cancel_requested: '已要求取消此執行嘗試，正在等待確認。', claim_paused: 'Worker 已暫停接單。',
   idempotency_conflict: '此請求編號已有不同內容，請確認原操作的結果。', unsupported_combination: '目前未提供這個執行設定組合。',
   disabled: 'Server 尚未啟用此功能。', secrets_unavailable: 'Server 的機密儲存服務目前無法使用。', rate_limited: '請求過於頻繁，請稍候再試。',
   proposal_rejected: 'AI Manager 無法依這段描述產生有效提案。請調整描述後重試。',
@@ -494,6 +496,40 @@ function parseTeamWorker(value: unknown): TeamWorker {
     },
     reasons: array(data.reasons, (reason) => choice(reason, supervisorReasons)),
     allowedActions: array(data.allowedActions, (action) => choice(action, ['assign', 'set_accepting', 'cancel', 'stop'] as const)),
+  };
+}
+
+function verifyTeamWorker(value: unknown, target: TeamWorker): TeamWorker {
+  const worker = parseTeamWorker(value);
+  if (worker.id !== target.id || worker.workspaceId !== target.workspaceId) {
+    throw new ApiError('Worker 回應與送出的目標不符。', 'INVALID_RESPONSE');
+  }
+  return worker;
+}
+
+function requireTeamWorkerAction(worker: TeamWorker, action: TeamWorker['allowedActions'][number]) {
+  if (!worker.allowedActions.includes(action)) throw new ApiError('Worker 目前未開放此操作。', 'action_unavailable', 409);
+}
+
+function parseRunTeam(value: unknown, workspaceId: string): RunTeam {
+  const data = record(value);
+  const attempt = data.attempt === null ? null : record(data.attempt);
+  const cancellation = data.cancellation === null ? null : record(data.cancellation);
+  if (attempt && attempt.workspaceId !== workspaceId) throw new ApiError('執行嘗試所屬 Workspace 不符。', 'INVALID_RESPONSE');
+  return {
+    mode: choice(data.mode, ['managed', 'external'] as const),
+    dispatchId: nullableString(data.dispatchId), offerExpiresAt: nullableString(data.offerExpiresAt),
+    attempt: attempt && {
+      workspaceId, supervisorId: string(attempt.supervisorId), workerId: string(attempt.workerId),
+      attemptId: string(attempt.attemptId), assignmentVersion: positiveRevision(attempt.assignmentVersion),
+      nodeId: nullableString(attempt.nodeId), leaseId: nullableString(attempt.leaseId),
+    },
+    reclaimed: data.reclaimed === null ? null : bool(data.reclaimed),
+    cancellation: cancellation && {
+      requestId: string(cancellation.requestId), state: choice(cancellation.state, ['requested', 'resolved'] as const),
+      requestedAt: string(cancellation.requestedAt), resolvedAt: nullableString(cancellation.resolvedAt),
+    },
+    reason: data.reason === null ? null : choice(data.reason, supervisorReasons),
   };
 }
 
@@ -711,10 +747,12 @@ function parseWorkspaceRunActivity(value: unknown): WorkspaceRunActivity {
 
 function parseRun(value: unknown): Run {
   const data = record(value);
+  const workspaceId = string(data.workspaceId);
   return {
     ...parseRunActivityFields(data),
-    testId: nullableString(data.testId), workspaceId: string(data.workspaceId), error: optionalString(data.error),
+    testId: nullableString(data.testId), workspaceId, error: optionalString(data.error),
     ...(data.agentId === undefined ? {} : { agentId: string(data.agentId) }),
+    ...(data.team == null ? {} : { team: parseRunTeam(data.team, workspaceId) }),
     versionId: optionalString(data.versionId), feedbackReportUrl: optionalString(data.feedbackReportUrl),
     workspaceSettings: data.workspaceSettings == null ? undefined : parseWorkspaceSnapshot(data.workspaceSettings),
     scriptOrigin: data.scriptOrigin == null ? undefined : choice(data.scriptOrigin, ['ai', 'manual', 'legacy'] as const),
@@ -936,6 +974,7 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
   const supervisorsPath = `${teamPath}/supervisors`;
   const supervisorPath = (supervisorId: string) => `${supervisorsPath}/${id(supervisorId)}`;
   const teamResourcePath = (kind: 'node' | 'worker') => `${teamPath}/${kind === 'node' ? 'nodes' : 'workers'}`;
+  const teamWorkerPath = (workerId: string) => `${teamResourcePath('worker')}/${id(workerId)}`;
   const teamRoutingPath = (workspaceId: string) => `${teamPath}/workspaces/${id(workspaceId)}/routing`;
   const resourcePath = (resourceId: string) => `${aiPath}/resources/${id(resourceId)}`;
   const agentPath = (agentId: string) => `${aiPath}/agents/${id(agentId)}`;
@@ -1051,13 +1090,38 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
         return issued ? parseTeamAccess(data.access, kind === 'node' ? 'node' : 'mcp') : { tokenId: string(data.tokenId) };
       },
       async assignWorker(worker, supervisorId, signal) {
-        if (worker.supervisorId !== null || !worker.allowedActions.includes('assign')) {
-          throw new ApiError('Worker 目前無法初次指派。', 'action_unavailable', 409);
-        }
-        const result = parseTeamWorker(await request(`${teamResourcePath('worker')}/${id(worker.id)}/assignment`, 'PUT', signal,
-          { expectedAssignmentVersion: worker.assignmentVersion, supervisorId }, 'ai', 200));
-        if (result.id !== worker.id || result.workspaceId !== worker.workspaceId || result.supervisorId !== supervisorId) {
+        requireTeamWorkerAction(worker, 'assign');
+        const result = verifyTeamWorker(await request(`${teamWorkerPath(worker.id)}/assignment`, 'PUT', signal,
+          { expectedAssignmentVersion: worker.assignmentVersion, supervisorId }, 'ai', 200), worker);
+        if (result.supervisorId !== supervisorId) {
           throw new ApiError('指派 Worker 的回應與送出的目標不符。', 'INVALID_RESPONSE');
+        }
+        return result;
+      },
+      async setAccepting(worker, accepting, signal) {
+        requireTeamWorkerAction(worker, 'set_accepting');
+        const result = verifyTeamWorker(await request(`${teamWorkerPath(worker.id)}/actions/set_accepting`, 'POST', signal,
+          { expectedAssignmentVersion: worker.assignmentVersion, accepting }, 'ai', 200), worker);
+        if (result.accepting !== accepting) throw new ApiError('接單狀態回應與送出的設定不符。', 'INVALID_RESPONSE');
+        return result;
+      },
+      async cancelAttempt(worker, { runId, attemptId, requestId }, signal) {
+        requireTeamWorkerAction(worker, 'cancel');
+        const data = record(await request(`${teamWorkerPath(worker.id)}/actions/cancel`, 'POST', signal,
+          { expectedAssignmentVersion: worker.assignmentVersion, requestId, runId, attemptId }, 'ai', [200, 202]));
+        const team = parseRunTeam(data.team, worker.workspaceId);
+        if (data.runId !== runId || team.attempt?.attemptId !== attemptId || team.attempt.workerId !== worker.id) {
+          throw new ApiError('取消回應與指定的執行嘗試不符。', 'INVALID_RESPONSE');
+        }
+        return { runId, status: parseStatus(data.status), team };
+      },
+      async stopWorker(worker, requestId, signal) {
+        requireTeamWorkerAction(worker, 'stop');
+        if (worker.origin.kind !== 'managed') throw new ApiError('此 Worker 由外部程序管理。', 'action_unavailable', 409);
+        const result = verifyTeamWorker(await request(`${teamWorkerPath(worker.id)}/actions/stop`, 'POST', signal,
+          { expectedAssignmentVersion: worker.assignmentVersion, requestId }, 'ai', [200, 202]), worker);
+        if (result.origin.kind !== 'managed' || result.origin.launchId !== worker.origin.launchId || !result.process) {
+          throw new ApiError('停止程序的回應與指定的啟動識別不符。', 'INVALID_RESPONSE');
         }
         return result;
       },
@@ -1330,8 +1394,9 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
       const suffix = query.size ? `?${query}` : '';
       return items(await request(`/workspaces/${id(workspaceId)}/run-activity${suffix}`, 'GET', signal, undefined, false, 200), parseWorkspaceRunActivity);
     },
-    async getRun(runId, signal) {
-      return parseRun(await request(`/runs/${id(runId)}`, 'GET', signal));
+    async getRun(runId, signal, workspaceId) {
+      const suffix = workspaceId === undefined ? '' : `?${new URLSearchParams({ workspaceId })}`;
+      return parseRun(await request(`/runs/${id(runId)}${suffix}`, 'GET', signal));
     },
     async getRunArtifacts(runId, signal) {
       return items(await request(`/runs/${id(runId)}/artifacts`, 'GET', signal), parseRunArtifact);

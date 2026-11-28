@@ -13,6 +13,7 @@ import type { AiSupervisorApi } from './aiSupervisorTypes';
 import type { AiTeamApi } from './aiTeamTypes';
 import { Notice } from './components';
 import { GearIcon, PanelIcon, ScriptIcon, UsersIcon } from './icons';
+import type { TeamRunApi } from './teamRuns';
 import './ai-manager.css';
 
 const sections = [
@@ -23,15 +24,15 @@ const sections = [
   { view: 'routing', label: 'Workspace 選用', icon: GearIcon },
 ] as const;
 
-export function AiManager({ api, supervisors, team, apiBase, route, workspaces, onNavigate, onAccessChanged }: {
+export function AiManager({ api, supervisors, team, runApi, apiBase, route, workspaces, onNavigate, onAccessChanged }: {
   api?: AiAdminApi; supervisors?: AiSupervisorApi; team?: AiTeamApi; apiBase: string; route: AiManagementRoute; workspaces: AiWorkspaceDirectory;
-  onNavigate: AiNavigate; onAccessChanged: () => void;
+  runApi: TeamRunApi; onNavigate: AiNavigate; onAccessChanged: () => void;
 }) {
   let content: ReactNode = <Notice message="目前無法連線至此管理介面。" />;
   if (route.view === 'supervisors' && supervisors) {
     content = <AiSupervisors api={supervisors} apiBase={apiBase} workspaces={workspaces} onAccessChanged={onAccessChanged} />;
   } else if (route.view === 'team' && team && supervisors) {
-    content = <AiTeamResources api={team} supervisors={supervisors} apiBase={apiBase} workspaces={workspaces} workspaceId={route.workspaceId}
+    content = <AiTeamResources api={team} supervisors={supervisors} runApi={runApi} apiBase={apiBase} workspaces={workspaces} workspaceId={route.workspaceId}
       onNavigate={onNavigate} onAccessChanged={onAccessChanged} />;
   } else if (api) {
     const listProps = { api, workspaces, onNavigate };

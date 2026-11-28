@@ -17,7 +17,7 @@ import (
 type teamMCPPrincipalKey struct{}
 
 var teamSupervisorTools = []string{"team_register", "team_status", "team_heartbeat", "team_probe_start", "team_probe_report",
-	"team_list_workers", "team_list_tasks", "team_launch", "team_dispatch"}
+	"team_list_workers", "team_list_tasks", "team_launch", "team_dispatch", "team_set_accepting", "team_cancel", "team_stop"}
 
 func (a *API) newTeamMCPHandler(p *Postgres, registry *ToolRegistry) http.Handler {
 	if registry == nil || registry.Version != "1.0" {
@@ -84,15 +84,18 @@ func (a *API) serveTeamMCP(w http.ResponseWriter, r *http.Request, p *Postgres, 
 	sdk.ServeHTTP(w, r.WithContext(ctx))
 }
 
-func (a *API) denyTeamMCP(ctx context.Context, p *Postgres, principal teamSupervisorPrincipal, tool, code string) *mcp.CallToolResult {
+func (a *API) denyTeamMCP(ctx context.Context, p *Postgres, principal teamSupervisorPrincipal, tool, code string, details ...teamAuditRequest) *mcp.CallToolResult {
 	if principal.SupervisorID != "" {
-		outcome := "denied"
-		if code == "internal_error" || code == "secrets_unavailable" {
-			outcome = "failed"
+		entry := managementAudit{actorKind: "supervisor", actorID: principal.SupervisorID, action: tool, target: "supervisor",
+			targetID: principal.SupervisorID, workspace: &principal.WorkspaceID}
+		if len(details) > 0 {
+			entry.team, entry.requestID = details[0].refs(), auditUUID(details[0].RequestID)
+			if entry.team.worker != nil {
+				entry.target, entry.targetID = "worker", *entry.team.worker
+			}
 		}
-		if err := auditTeamSupervisor(ctx, p.DB, principal, tool, outcome, nil, &code); err != nil {
-			a.log.Warn("team MCP audit failed", "tool", tool, "code", code)
-		}
+		entry.team.supervisor = &principal.SupervisorID
+		a.recordTeamDenial(ctx, p, entry, code)
 	}
 	return mcpErrorCode(code)
 }
@@ -114,7 +117,7 @@ func (a *API) callTeamMCP(ctx context.Context, p *Postgres, tool ToolDefinition,
 	defer cancel()
 	output, err := a.executeTeamMCP(ctx, p, principal, tool.Name, args)
 	if err != nil {
-		return a.denyTeamMCP(ctx, p, principal, tool.Name, teamErrorCode(err))
+		return a.denyTeamMCP(ctx, p, principal, tool.Name, teamErrorCode(err), teamAuditDetails(args))
 	}
 	data, err := json.Marshal(output)
 	if err != nil || len(data) > tool.Limits.MaxOutputBytes {
@@ -197,6 +200,36 @@ func (a *API) executeTeamMCP(ctx context.Context, p *Postgres, principal teamSup
 			a.engine.Wake()
 		}
 		return reply, err
+	case "team_set_accepting":
+		var args struct {
+			teamWorkerCommand
+			Accepting bool `json:"accepting"`
+		}
+		if decodeSiteAIJSON(raw, &args) != nil {
+			return nil, ErrInvalid
+		}
+		worker, err := p.setTeamWorkerAccepting(ctx, teamWorkerActor{supervisor: &principal}, args.teamWorkerCommand, args.Accepting)
+		return map[string]teamWorker{"worker": worker}, err
+	case "team_cancel":
+		var args teamCancelRequest
+		if decodeSiteAIJSON(raw, &args) != nil {
+			return nil, ErrInvalid
+		}
+		reply, err := p.cancelTeamWorkerAttempt(ctx, teamWorkerActor{supervisor: &principal}, args)
+		if err == nil && a.engine != nil {
+			a.engine.Wake()
+		}
+		return reply, err
+	case "team_stop":
+		var args teamStopRequest
+		if decodeSiteAIJSON(raw, &args) != nil {
+			return nil, ErrInvalid
+		}
+		worker, err := p.stopTeamWorker(ctx, teamWorkerActor{supervisor: &principal}, args)
+		if err == nil && a.engine != nil {
+			a.engine.Wake()
+		}
+		return map[string]teamWorker{"worker": worker}, err
 	default:
 		return nil, errForbidden
 	}

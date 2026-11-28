@@ -38,6 +38,11 @@ type teamWorkerContainer struct {
 	running bool
 }
 
+func (d dockerCLI) TeamWorkerRunning(ctx context.Context, r teamWorkerLaunch) (bool, error) {
+	worker, err := d.inspectTeamWorker(ctx, r.teamWorkerIdentity, r.WorkspaceID)
+	return worker != nil && worker.running, err
+}
+
 func (d dockerCLI) inspectTeamWorker(ctx context.Context, id teamWorkerIdentity, workspaceID string) (*teamWorkerContainer, error) {
 	out, err := dockerCommand(ctx, "container", "inspect", "--format", `{{.Id}} {{.Image}} {{.State.Running}} {{json .Config.Labels}}`, d.teamWorkerName(id)).CombinedOutput()
 	if err != nil {
@@ -51,13 +56,20 @@ func (d dockerCLI) inspectTeamWorker(ctx context.Context, id teamWorkerIdentity,
 	if len(fields) != 4 || !workerContentID.MatchString(fields[0]) || !strings.HasPrefix(fields[1], "sha256:") || !workerContentID.MatchString(strings.TrimPrefix(fields[1], "sha256:")) ||
 		(fields[2] != "true" && fields[2] != "false") || json.Unmarshal([]byte(fields[3]), &labels) != nil ||
 		labels["whippet.manager.id"] != d.cfg.ManagerID || labels["whippet.team.worker.id"] != id.WorkerID || labels["whippet.team.launch.id"] != id.LaunchID ||
-		labels["whippet.team.workspace.id"] != workspaceID || labels["whippet.team.worker.role"] != "parent" {
+		!uuidPattern.MatchString(labels["whippet.team.workspace.id"]) || (workspaceID != "" && labels["whippet.team.workspace.id"] != workspaceID) ||
+		labels["whippet.team.worker.role"] != "parent" {
 		return nil, errors.New("team Worker container ownership mismatch")
 	}
 	return &teamWorkerContainer{id: fields[0], image: fields[1], running: fields[2] == "true"}, nil
 }
 
 func (d dockerCLI) RemoveTeamWorker(ctx context.Context, r teamWorkerLaunch) error {
+	children, err := dockerCommand(ctx, "container", "ls", "--all", "--quiet", "--filter", "label=whippet.manager.id="+d.cfg.ManagerID,
+		"--filter", "label=whippet.team.worker.id="+r.WorkerID, "--filter", "label=whippet.team.launch.id="+r.LaunchID,
+		"--filter", "label=whippet.team.worker.role=attempt").Output()
+	if err != nil || len(strings.TrimSpace(string(children))) != 0 {
+		return errors.New("team Worker attempts still need reclamation")
+	}
 	worker, err := d.inspectTeamWorker(ctx, r.teamWorkerIdentity, r.WorkspaceID)
 	if err != nil || worker == nil {
 		return err

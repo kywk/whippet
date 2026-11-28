@@ -50,7 +50,7 @@ export function SiteManagement({ api, apiBase, user, mock, route, workspaces, on
     </section>;
   } else if (route.page === 'ai') {
     content = api.aiAdmin || api.aiSupervisors ? <SurfaceBoundary loadingText="正在開啟 AI Manager…">
-      <AiManager api={api.aiAdmin} supervisors={api.aiSupervisors} team={api.aiTeam} apiBase={apiBase} route={route.route} workspaces={workspaces} onAccessChanged={onAccessChanged}
+      <AiManager api={api.aiAdmin} supervisors={api.aiSupervisors} team={api.aiTeam} runApi={api} apiBase={apiBase} route={route.route} workspaces={workspaces} onAccessChanged={onAccessChanged}
         onNavigate={(next) => onNavigate({ page: 'ai', route: next })} />
     </SurfaceBoundary> : <section className="access-view"><ManagementHeading>AI Manager</ManagementHeading><Notice message="目前無法連線至 AI 管理介面。" /></section>;
   } else if (route.page === 'roles') {

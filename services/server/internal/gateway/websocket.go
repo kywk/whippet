@@ -41,6 +41,10 @@ func (p *peer) Send(m server.Envelope) error {
 
 func (p *peer) Close() error { return p.conn.Close() }
 
+func (p *peer) ClosePolicy(reason string) {
+	_ = p.conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, reason), time.Now().Add(time.Second))
+}
+
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	upgrader := websocket.Upgrader{
 		ReadBufferSize: 4096, WriteBufferSize: 4096,

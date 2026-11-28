@@ -26,13 +26,20 @@ type teamAttempt struct {
 }
 
 type runTeam struct {
-	Mode           string       `json:"mode"`
-	DispatchID     *string      `json:"dispatchId"`
-	OfferExpiresAt *time.Time   `json:"offerExpiresAt"`
-	Attempt        *teamAttempt `json:"attempt"`
-	Reclaimed      *bool        `json:"reclaimed"`
-	Cancellation   any          `json:"cancellation"`
-	Reason         *string      `json:"reason"`
+	Mode           string            `json:"mode"`
+	DispatchID     *string           `json:"dispatchId"`
+	OfferExpiresAt *time.Time        `json:"offerExpiresAt"`
+	Attempt        *teamAttempt      `json:"attempt"`
+	Reclaimed      *bool             `json:"reclaimed"`
+	Cancellation   *teamCancellation `json:"cancellation"`
+	Reason         *string           `json:"reason"`
+}
+
+type teamCancellation struct {
+	RequestID   string     `json:"requestId"`
+	State       string     `json:"state"`
+	RequestedAt time.Time  `json:"requestedAt"`
+	ResolvedAt  *time.Time `json:"resolvedAt"`
 }
 
 type teamRouting struct {
@@ -56,7 +63,7 @@ func readTeamRouting(ctx context.Context, tx *sql.Tx, id string, lock bool) (tea
 func (a *API) teamRoutingHTTP(w http.ResponseWriter, r *http.Request, p *Postgres, actor platformActor) {
 	id := strings.ToLower(r.PathValue("workspaceId"))
 	if !ValidID(id) {
-		a.fail(w, ErrInvalid)
+		a.failTeamAdmin(w, r, actor, ErrInvalid)
 		return
 	}
 	update := r.Method == http.MethodPut
@@ -66,18 +73,18 @@ func (a *API) teamRoutingHTTP(w http.ResponseWriter, r *http.Request, p *Postgre
 	}
 	if update && (readTeamBody(w, r, &args, nil, "revision", "runKinds") != nil ||
 		!validTeamVersion(args.Revision) || !validTeamEnum(args.RunKinds, teamRunKinds)) {
-		a.fail(w, ErrInvalid)
+		a.failTeamAdmin(w, r, actor, ErrInvalid)
 		return
 	}
 	ctx := r.Context()
 	tx, err := p.DB.BeginTx(ctx, nil)
 	if err != nil {
-		a.fail(w, err)
+		a.failTeamAdmin(w, r, actor, err)
 		return
 	}
 	defer tx.Rollback()
 	if err = lockSiteAISuperAdmin(ctx, tx, actor); err != nil {
-		a.fail(w, err)
+		a.failTeamAdmin(w, r, actor, err)
 		return
 	}
 	routing, err := readTeamRouting(ctx, tx, id, update)
@@ -88,7 +95,7 @@ func (a *API) teamRoutingHTTP(w http.ResponseWriter, r *http.Request, p *Postgre
 		err = tx.Commit()
 	}
 	if err != nil {
-		a.fail(w, err)
+		a.failTeamAdmin(w, r, actor, err)
 		return
 	}
 	writeJSON(w, 200, routing)

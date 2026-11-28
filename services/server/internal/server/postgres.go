@@ -307,7 +307,8 @@ func (p *Postgres) Cancel(ctx context.Context, id string) (Run, error) {
 	}
 	defer tx.Rollback()
 	var workspace, kind string
-	if err := tx.QueryRowContext(ctx, `SELECT workspace_id,kind FROM runs WHERE id=$1`, id).Scan(&workspace, &kind); err != nil {
+	var teamMode *string
+	if err := tx.QueryRowContext(ctx, `SELECT workspace_id,kind,team_mode FROM runs WHERE id=$1`, id).Scan(&workspace, &kind, &teamMode); err != nil {
 		return Run{}, dbError(err)
 	}
 	if err := authorizeWorkspace(ctx, workspace); err != nil {
@@ -319,6 +320,13 @@ func (p *Postgres) Cancel(ctx context.Context, id string) (Run, error) {
 		}
 	} else if _, err := lockWorkspaceWorkStatus(ctx, tx, workspace); err != nil {
 		return Run{}, err
+	}
+	if teamMode != nil {
+		run, err := p.cancelTeamRunInTx(ctx, tx, id, workspace)
+		if err != nil {
+			return run, err
+		}
+		return run, tx.Commit()
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE external_author_claims SET state='cancelled' WHERE run_id=$1 AND state='active'`, id); err != nil {
 		return Run{}, err
@@ -671,6 +679,11 @@ func (p *Postgres) Complete(ctx context.Context, managerID, runID, attemptID str
 	if err != nil {
 		return err
 	}
+	if handled, err := finishManagedTeamCancellation(ctx, tx, runID, attemptID, status, result); err != nil {
+		return err
+	} else if handled {
+		return tx.Commit()
+	}
 	if Terminal(status) {
 		if status != result.Status {
 			return fmt.Errorf("%w: terminal result is immutable", ErrConflict)
@@ -729,7 +742,8 @@ func (p *Postgres) ReleaseSlots(ctx context.Context, managerID string, active []
 	}
 	// Only terminal runs absent from the authoritative active list can free a slot.
 	query := `UPDATE runs SET slot_released=true WHERE manager_id=$1 AND NOT slot_released
-        AND status IN ('succeeded','failed','cancelled','timed_out','interrupted')`
+        AND status IN ('succeeded','failed','cancelled','timed_out','interrupted')
+        AND NOT EXISTS(SELECT FROM team_dispatches d WHERE d.attempt_id=runs.attempt_id AND d.reason='outcome_unknown')`
 	args := []any{managerID}
 	for _, a := range active {
 		args = append(args, a.RunID, a.AttemptID)
@@ -749,14 +763,15 @@ func (p *Postgres) ReleaseSlots(ctx context.Context, managerID string, active []
 
 func (p *Postgres) UploadAllowed(ctx context.Context, runID, attemptID, name string) error {
 	var status, kind string
-	err := p.DB.QueryRowContext(ctx, `SELECT status,kind FROM runs WHERE id=$1 AND attempt_id=$2`, runID, attemptID).Scan(&status, &kind)
+	var mode *string
+	err := p.DB.QueryRowContext(ctx, `SELECT status,kind,team_mode FROM runs WHERE id=$1 AND attempt_id=$2`, runID, attemptID).Scan(&status, &kind, &mode)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrConflict
 		}
 		return err
 	}
-	if Terminal(status) {
+	if Terminal(status) || mode != nil && status == "cancelling" {
 		return fmt.Errorf("%w: run is terminal", ErrConflict)
 	}
 	if !artifactAllowed(kind, name) {
@@ -772,13 +787,14 @@ func (p *Postgres) SaveArtifact(ctx context.Context, a Artifact) error {
 	}
 	defer tx.Rollback()
 	var status, kind, primary string
-	if err := tx.QueryRowContext(ctx, `SELECT status,kind,COALESCE(author_payload->>'skillId','') FROM runs WHERE id=$1 AND attempt_id=$2 FOR UPDATE`, a.RunID, a.AttemptID).Scan(&status, &kind, &primary); err != nil {
+	var mode *string
+	if err := tx.QueryRowContext(ctx, `SELECT status,kind,COALESCE(author_payload->>'skillId',''),team_mode FROM runs WHERE id=$1 AND attempt_id=$2 FOR UPDATE`, a.RunID, a.AttemptID).Scan(&status, &kind, &primary, &mode); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrConflict
 		}
 		return err
 	}
-	if Terminal(status) {
+	if Terminal(status) || mode != nil && status == "cancelling" {
 		return ErrConflict
 	}
 	if !artifactAllowed(kind, a.Name) || a.Size < 0 || a.Size > runArtifactLimit(a.Name, kind, primary) {

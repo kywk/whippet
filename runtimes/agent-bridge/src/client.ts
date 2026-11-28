@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { AIConfig } from '../../worker/dist/ai/config.js';
 import { buildResponsesRequest } from '../../worker/dist/ai/responses.js';
 import { capabilitySnapshot, loadSkillBundle } from '../../worker/dist/author/manifest.js';
@@ -21,9 +22,11 @@ export interface Options {
   mcpIntervalMs?: number;
   selfManaged?: boolean;
   teamWorker?: boolean;
+  watch?: boolean;
+  pollMs?: number;
   agentHeartbeatMs?: number;
 }
-export interface BridgeResult { state: 'idle' | 'submitted'; runId?: string; appliedRevision?: number | null; validationRunId?: string | null }
+export interface BridgeResult { state: 'idle' | 'submitted' | 'cancelled'; runId?: string; appliedRevision?: number | null; validationRunId?: string | null }
 
 function candidate(value: unknown): Record<string, unknown> {
   const out = object(value);
@@ -44,20 +47,22 @@ function submitted(value: unknown, identity: Identity): BridgeResult {
 export async function runOnce(options: Options): Promise<BridgeResult> {
   const engine = options.config.engine;
   if ((engine !== 'vercel' && engine !== 'pi') || !options.config.enabled || !options.config.apiKey ||
-    (options.teamWorker && options.selfManaged)) throw new BridgeError('invalid_input');
+    (options.teamWorker && options.selfManaged) || (options.watch && !options.teamWorker)) throw new BridgeError('invalid_input');
   const token = readToken(options.tokenFile);
   const guard = secretGuard([token, options.config.apiKey, ...Object.values(options.config.providerKeys ?? {})]);
   const client = new MCPClient(options.url, token, guard, options.mcpFetch, options.mcpIntervalMs);
   const state = new PrivateState(options.stateFile);
   state.lock();
   let stopRegistration: (() => Promise<void>) | undefined;
-  let team: Awaited<ReturnType<typeof registerTeamWorker>> | undefined;
   try {
     let journal = state.read();
     if (journal && (journal.url !== client.url || journal.tokenHash !== sha256(token) || Boolean(journal.teamWorker) !== Boolean(options.teamWorker))) throw new BridgeError('state_mismatch');
-    if (journal?.phase === 'claimed') throw new BridgeError('interrupted_task');
-    if (journal?.phase === 'submitted') return submitted(journal.result, journal.task!);
-    if (journal?.phase === 'idle') return { state: 'idle' };
+    if (journal?.phase === 'claimed' && !options.teamWorker) throw new BridgeError('interrupted_task');
+    if (!options.watch) {
+      if (journal?.phase === 'submitted') return submitted(journal.result, journal.task!);
+      if (journal?.phase === 'idle') return { state: 'idle' };
+      if (journal?.phase === 'cancelled') return { state: 'cancelled', runId: journal.task!.runId };
+    }
     await client.initialize(options.signal);
     if (!journal) {
       journal = { schemaVersion: 1, url: client.url, tokenHash: sha256(token), requestId: randomUUID(), phase: 'claiming' };
@@ -71,6 +76,7 @@ export async function runOnce(options: Options): Promise<BridgeResult> {
       journal!.phase = 'submitted'; journal!.result = { ...result }; state.write(journal!);
       return result;
     };
+    if (options.teamWorker) return await runTeamWorker(client, state, journal, options, engine, guard, submit);
     // A lost submit response resumes with the exact persisted ID and body;
     // it never reclaims, reruns the model, or creates another tool call.
     if (journal.phase === 'submitting') return await submit();
@@ -79,22 +85,137 @@ export async function runOnce(options: Options): Promise<BridgeResult> {
       previousProbe: journal.agentProbe,
       saveProbe: receipt => { journal!.agentProbe = receipt; state.write(journal!); },
     });
-    if (options.teamWorker) team = await registerTeamWorker(client, engine, { signal: options.signal, intervalMs: options.agentHeartbeatMs });
-    const signal = team?.signal ?? options.signal;
-    const claim = object(await client.call('task_claim', { requestId: journal.requestId }, signal));
+    const claim = object(await client.call('task_claim', { requestId: journal.requestId }, options.signal));
     if (claim.task === null) { journal.phase = 'idle'; state.write(journal); return { state: 'idle' }; }
     const task = object(claim.task);
     if (!uuid(task.runId) || !uuid(task.attemptId) || !uuid(task.leaseId)) throw new BridgeError('invalid_response');
     const identity: Identity = { runId: task.runId, attemptId: task.attemptId, leaseId: task.leaseId };
     journal.task = identity; journal.phase = 'claimed'; state.write(journal);
-    team?.track(identity);
-    return await work(task, identity, journal, state, client, guard, { ...options, signal }, submit);
-  } catch (error) {
-    if (team?.signal.aborted && team.signal.reason instanceof BridgeError) throw team.signal.reason;
-    throw error;
+    return await work(task, identity, journal, state, client, guard, options, submit);
   } finally {
-    try { await team?.stop(); await stopRegistration?.(); } finally { state.unlock(); }
+    try { await stopRegistration?.(); } finally { state.unlock(); }
   }
+}
+
+function claimNeedsReconciliation(error: unknown): boolean {
+  return error instanceof BridgeError && (error.code === 'cancel_requested' || error.code === 'stale_attempt');
+}
+
+async function runTeamWorker(client: MCPClient, state: PrivateState, journal: Journal, options: Options, engine: 'vercel' | 'pi',
+  guard: (value: unknown) => void, submit: (signal?: AbortSignal) => Promise<BridgeResult>): Promise<BridgeResult> {
+  const pollMs = options.pollMs ?? 5000;
+  if (options.watch && (!Number.isSafeInteger(pollMs) || pollMs < 1 || pollMs > 30000)) throw new BridgeError('invalid_input');
+  const clearTask = (phase: 'idle' | 'claiming') => {
+    delete journal.task; delete journal.submit; delete journal.result;
+    journal.phase = phase;
+    if (phase === 'claiming') journal.requestId = randomUUID();
+    state.write(journal);
+  };
+  if (journal.phase === 'submitting') {
+    try {
+      const result = await submit(); // The accepted submit receipt still belongs to the original lease.
+      if (!options.watch) return result;
+    } catch (error) {
+      if (!claimNeedsReconciliation(error)) throw error;
+    }
+  }
+  if (['submitted', 'cancelled', 'idle'].includes(journal.phase)) clearTask('claiming');
+
+  const team = await registerTeamWorker(client, engine, {
+    signal: options.signal, intervalMs: options.agentHeartbeatMs, attempt: journal.task,
+  });
+  const reconcile = async (retrySubmit = false): Promise<BridgeResult | undefined> => {
+    const directive = team.directive();
+    if (!directive) return;
+    if (directive.action === 'cancel') {
+      journal.task = directive.attempt;
+      journal.phase = 'stopping';
+      delete journal.submit;
+      state.write(journal);
+      for (;;) {
+        try {
+          if (!await team.confirmStopped(directive.attempt)) break;
+          journal.phase = 'cancelled';
+          state.write(journal);
+          team.track(null);
+          return { state: 'cancelled', runId: directive.attempt.runId };
+        } catch (error) {
+          if (!options.watch || !(error instanceof BridgeError) || !['mcp_unavailable', 'rate_limited'].includes(error.code)) throw error;
+          await delay(pollMs, undefined, { signal: team.signal });
+        }
+      }
+    }
+    if (directive.action === 'discard' && retrySubmit && journal.submit) {
+      try {
+        const result = await submit(team.signal);
+        team.track(null);
+        return result;
+      } catch (error) {
+        if (!claimNeedsReconciliation(error)) throw error;
+      }
+    }
+    clearTask('idle');
+    team.track(null);
+    return { state: 'idle' };
+  };
+
+  try {
+    // The task body and live model loop exist only in the original process.
+    // Reconcile a saved attempt, without restarting its model or tools.
+    let recovered = await reconcile();
+    while (journal.task && !recovered) {
+      if (!options.watch) throw new BridgeError('interrupted_task');
+      await delay(pollMs, undefined, { signal: team.signal });
+      recovered = await reconcile();
+    }
+    if (recovered && !options.watch) return recovered;
+    if (recovered) clearTask('claiming');
+    for (;;) {
+      team.signal.throwIfAborted();
+      const offlineDirective = await reconcile();
+      if (offlineDirective && !options.watch) return offlineDirective;
+      if (offlineDirective) clearTask('claiming');
+      let claim: Record<string, unknown>;
+      try {
+        claim = await client.call('task_claim', { requestId: journal.requestId }, team.signal);
+      } catch (error) {
+        if (!options.watch || !(error instanceof BridgeError) ||
+          !['claim_paused', 'worker_unavailable', 'mcp_unavailable', 'rate_limited'].includes(error.code)) throw error;
+        await delay(pollMs, undefined, { signal: team.signal });
+        continue;
+      }
+      if (claim.task === null) {
+        const pending = await reconcile();
+        if (!options.watch) {
+          if (pending) return pending;
+          clearTask('idle');
+          return { state: 'idle' };
+        }
+        clearTask('claiming');
+        await delay(pollMs, undefined, { signal: team.signal });
+        continue;
+      }
+      const task = object(claim.task);
+      if (!uuid(task.runId) || !uuid(task.attemptId) || !uuid(task.leaseId)) throw new BridgeError('invalid_response');
+      const identity = { runId: task.runId, attemptId: task.attemptId, leaseId: task.leaseId };
+      journal.task = identity; journal.phase = 'claimed'; state.write(journal);
+      let result: BridgeResult;
+      try {
+        result = await work(task, identity, journal, state, client, guard, { ...options, signal: team.track(identity) }, submit);
+        team.track(null);
+      } catch (error) {
+        if (!team.directive() && claimNeedsReconciliation(error)) await team.refresh();
+        const reconciled = await reconcile(!claimNeedsReconciliation(error));
+        if (!reconciled) throw error;
+        result = reconciled;
+      }
+      if (!options.watch) return result;
+      clearTask('claiming');
+    }
+  } catch (error) {
+    if (team.signal.aborted && team.signal.reason instanceof BridgeError) throw team.signal.reason;
+    throw error;
+  } finally { await team.stop(); }
 }
 
 async function work(task: Record<string, any>, identity: Identity, journal: Journal, state: PrivateState, client: MCPClient,
@@ -139,6 +260,15 @@ async function work(task: Record<string, any>, identity: Identity, journal: Jour
     heartbeat = beat().catch(error => { controller.abort(error); }).finally(() => { heartbeat = undefined; });
   }, intervalMs);
   let requests = 0, executions = 0;
+  const activeOperations = new Set<Promise<unknown>>();
+  const keepUntilSettled = <T>(start: () => Promise<T>): Promise<T> => {
+    const operation = start();
+    if (!options.teamWorker) return operation;
+    activeOperations.add(operation);
+    const done = () => { activeOperations.delete(operation); };
+    void operation.then(done, done);
+    return operation;
+  };
   try {
     await beat();
     const primary = snapshot.skills[0]!;
@@ -158,15 +288,15 @@ async function work(task: Record<string, any>, identity: Identity, journal: Jour
       model: options.config, signal, snapshot: frozen, checkpoint: () => undefined,
       beforeRequest: value => { guard(value); return value; },
       prepareRequest: value => { guard(value); return value; },
-      request: async body => {
+      request: body => keepUntilSettled(async () => {
         signal.throwIfAborted(); guard(body);
         if (++requests > snapshot.budget.maxModelRequests) throw new BridgeError('incomplete_task');
         const prepared = buildResponsesRequest(options.config, { sessionId: input.conversationId, input: 'Whippet external test author' });
         const response = await (options.modelFetch ?? fetch)(prepared.url, { ...prepared.init, signal, body: JSON.stringify({ ...strictJSON(prepared.init.body), ...body }) });
         if (!response.ok) { await response.body?.cancel().catch(() => undefined); throw new BridgeError('worker_failed'); }
         const value = await boundedJSON(response); guard(value); return value;
-      },
-      execute: async call => {
+      }),
+      execute: call => keepUntilSettled(async () => {
         signal.throwIfAborted();
         if (++executions > snapshot.budget.maxToolCalls) throw new BridgeError('incomplete_task');
         if (typeof call.name !== 'string' || typeof call.arguments !== 'string' || !allowedTools.includes(call.name)) throw new BridgeError('invalid_response');
@@ -187,7 +317,7 @@ async function work(task: Record<string, any>, identity: Identity, journal: Jour
           controller.abort(error);
           throw error;
         }
-      },
+      }),
     });
     signal.throwIfAborted();
     if (result.partial) throw new BridgeError('incomplete_task');
@@ -204,5 +334,6 @@ async function work(task: Record<string, any>, identity: Identity, journal: Jour
   } finally {
     clearInterval(interval); clearTimeout(timer); controller.abort();
     if (heartbeat) await heartbeat.catch(() => undefined);
+    await Promise.allSettled(activeOperations);
   }
 }

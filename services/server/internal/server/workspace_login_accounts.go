@@ -118,13 +118,17 @@ func cancelAccountConsumers(ctx context.Context, tx *sql.Tx, workspace, account,
 	if err != nil || len(affected) == 0 {
 		return err
 	}
+	if err := requestWorkspaceTeamCancellations(ctx, tx, workspace, affected); err != nil {
+		return err
+	}
 	// External calls reserve the claim before locking its Run.
-	if _, err := tx.ExecContext(ctx, `UPDATE external_author_claims SET state='cancelled' WHERE run_id=ANY($1::uuid[]) AND state='active'`, affected); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE external_author_claims c SET state='cancelled' FROM runs r
+ WHERE c.run_id=ANY($1::uuid[]) AND c.state='active' AND r.id=c.run_id AND r.team_mode IS NULL`, affected); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE runs SET status=CASE WHEN status='queued' OR author_engine='external' THEN 'cancelled' ELSE 'cancelling' END,
  finished_at=CASE WHEN status='queued' OR author_engine='external' THEN now() ELSE finished_at END,error='credential_unavailable'
- WHERE id=ANY($1::uuid[]) AND status IN ('queued','dispatched','running','collecting')`, affected); err != nil {
+ WHERE id=ANY($1::uuid[]) AND (team_mode IS NULL OR status='queued') AND status IN ('queued','dispatched','running','collecting')`, affected); err != nil {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE agent_browser_leases SET state='closing' WHERE author_run_id=ANY($1::uuid[])

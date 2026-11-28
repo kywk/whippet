@@ -34,6 +34,9 @@
 .ai-team-list > li { align-items: flex-start; }
 .ai-team-list > li > .ai-row-info { flex: 1 1 360px; gap: 4px; }
 .ai-team-list .ai-meta { margin-block-start: 8px; }
+.ai-team-run-list { display: grid; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
+.ai-team-run-list > li { display: grid; justify-items: start; gap: 4px; padding-block: 8px; border-top: 1px solid var(--line); }
+.ai-team-run-list .button { min-height: 44px; }
 .ai-actions { flex-wrap: wrap; }
 .ai-actions .button, .ai-fit { min-height: 44px; }
 .ai-fit { justify-self: start; }
@@ -94,6 +97,9 @@
 .ai-fieldset input { accent-color: var(--blue); }
 .ai-workspace-options { max-height: 240px; overflow: auto; }
 .ai-dialog { max-height: calc(100dvh - 32px); overflow-wrap: anywhere; }
+.ai-dialog:modal { overscroll-behavior: contain; }
+.ai-dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
+.ai-dialog > .ai-meta { margin-block-start: 12px; }
 .ai-dialog-form { display: grid; gap: 12px; margin-top: 12px; }
 .ai-dialog-form .action-row { margin-top: 0; }
 .ai-dialog .notice { margin-top: 12px; }

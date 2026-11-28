@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 	"time"
@@ -25,30 +26,15 @@ type teamRunReply struct {
 
 func readTeamDispatchReply(ctx context.Context, q queryDB, id string) (teamRunReply, error) {
 	var reply teamRunReply
-	var assignment teamAttempt
-	var attempt *string
-	var mode, state string
-	var expires *time.Time
-	err := q.QueryRowContext(ctx, `SELECT d.run_id,r.status,d.mode,d.state,d.supervisor_id,d.worker_id,d.workspace_id,
- d.assignment_version,d.attempt_id,d.node_id,d.lease_id,d.offer_expires_at
- FROM team_dispatches d JOIN runs r ON r.id=d.run_id WHERE d.id=$1`, id).Scan(&reply.RunID, &reply.Status, &mode, &state,
-		&assignment.SupervisorID, &assignment.WorkerID, &assignment.WorkspaceID, &assignment.AssignmentVersion,
-		&attempt, &assignment.NodeID, &assignment.LeaseID, &expires)
+	var raw []byte
+	err := q.QueryRowContext(ctx, `SELECT d.run_id,CASE WHEN d.attempt_id IS NULL THEN 'queued' ELSE r.status END,
+ whippet_team_dispatch_view(d,d.mode) FROM team_dispatches d JOIN runs r ON r.id=d.run_id WHERE d.id=$1`, id).
+		Scan(&reply.RunID, &reply.Status, &raw)
 	if err != nil {
 		return reply, dbError(err)
 	}
-	reply.Team = runTeam{Mode: mode, DispatchID: &id}
-	if attempt == nil {
-		reply.Status = "queued"
-		if state == "offered" && time.Now().Before(*expires) {
-			reply.Team.OfferExpiresAt = teamUTCTime(expires)
-		}
-	} else {
-		assignment.AttemptID = *attempt
-		reclaimed := state == "done"
-		reply.Team.Attempt, reply.Team.Reclaimed = &assignment, &reclaimed
-	}
-	return reply, nil
+	err = json.Unmarshal(raw, &reply.Team)
+	return reply, err
 }
 
 func (p *Postgres) dispatchTeamRun(ctx context.Context, principal teamSupervisorPrincipal, request teamDispatchRequest) (teamRunReply, error) {
@@ -189,7 +175,9 @@ func (p *Postgres) dispatchTeamRun(ctx context.Context, principal teamSupervisor
 		err = rec.save(ctx, tx, digest, id)
 	}
 	if err == nil {
-		err = auditTeamSupervisor(ctx, tx, principal, "team_dispatch", "accepted", &request.RequestID, nil)
+		entry := (teamWorkerActor{supervisor: &principal}).audit("dispatch", w, &request.RequestID)
+		entry.team.run, entry.team.attempt = &request.RunID, attempt
+		err = entry.record(ctx, tx, "accepted", nil)
 	}
 	if err != nil {
 		return teamRunReply{}, err
@@ -240,13 +228,17 @@ func (p *Postgres) listTeamForSupervisor(ctx context.Context, principal teamSupe
 		return nil, err
 	}
 	defer tx.Rollback()
-	_, _, err = lockTeamCommand(ctx, tx, principal, request.RegistrationID, "")
+	supervisor, registration, err := lockTeamCommand(ctx, tx, principal, request.RegistrationID, "")
 	if err != nil {
 		return nil, err
 	}
 	if !tasks {
-		workers, err := p.listTeamWorkers(ctx, tx, principal.WorkspaceID, principal.SupervisorID, after, limit, false)
+		operations := teamEffectiveOperations(supervisor.Operations, registration.capabilities.Operations)
+		workers, err := p.listTeamWorkers(ctx, tx, principal.WorkspaceID, principal.SupervisorID, after, limit, false, operations...)
 		if err != nil {
+			return nil, err
+		}
+		if err = auditTeamSupervisor(ctx, tx, principal, "team_list_workers", "succeeded", nil, nil); err != nil {
 			return nil, err
 		}
 		return workers, tx.Commit()
@@ -272,6 +264,9 @@ func (p *Postgres) listTeamForSupervisor(ctx context.Context, principal teamSupe
 	if err = rows.Err(); err != nil {
 		return nil, err
 	}
+	if err = auditTeamSupervisor(ctx, tx, principal, "team_list_tasks", "succeeded", nil, nil); err != nil {
+		return nil, err
+	}
 	return paginateSiteAI(items, limit, func(r teamQueuedRun) string { return r.RunID }), tx.Commit()
 }
 
@@ -286,14 +281,20 @@ func (p *Postgres) sweepTeamDispatch(ctx context.Context) error {
  AND g.supervisor_id=s.id AND g.workspace_id=a.id AND g.granted AND g.credential_hash IS NOT NULL
  AND reg.supervisor_id=s.id AND reg.workspace_id=a.id AND reg.credential_id=g.credential_id
  AND reg.connection_id=d.registration_id AND reg.expires_at>clock_timestamp()))`,
-		`UPDATE team_dispatches d SET state='done' FROM runs r WHERE d.state='active' AND r.id=d.run_id AND r.attempt_id=d.attempt_id
+		`WITH reclaimed AS (
+ UPDATE team_dispatches d SET state='done' FROM runs r WHERE d.state='active' AND r.id=d.run_id AND r.attempt_id=d.attempt_id
  AND r.status IN ('succeeded','failed','cancelled','timed_out','interrupted') AND
  ((d.mode='managed' AND r.slot_released) OR (d.mode='external' AND EXISTS(
  SELECT FROM external_author_claims c WHERE c.attempt_id=d.attempt_id AND c.state<>'active'
- AND NOT EXISTS(SELECT FROM agent_browser_leases l WHERE l.session_id=c.browser_session_id AND NOT l.reclaimed))))`,
+ AND NOT EXISTS(SELECT FROM agent_browser_leases l WHERE l.session_id=c.browser_session_id AND NOT l.reclaimed))))
+ RETURNING d.worker_id,d.workspace_id,d.supervisor_id,d.run_id,d.attempt_id,d.assignment_version,d.cancel_request_id,d.reason
+ ) INSERT INTO site_management_audit(actor_kind,actor_id,action,target_type,target_id,workspace_id,outcome,code,request_id,
+ team_supervisor_id,team_worker_id,team_run_id,team_attempt_id,team_assignment_version)
+ SELECT 'system','server','reclaim_attempt','worker',worker_id::text,workspace_id,'succeeded',reason,cancel_request_id,
+ supervisor_id,worker_id,run_id,attempt_id,assignment_version FROM reclaimed`,
 		`UPDATE team_workers SET process_state='failed',process_reason='launch_timed_out',process_reclaimed=NOT launch_sent
  WHERE process_state='starting' AND launch_deadline<=clock_timestamp()`,
-		`UPDATE team_workers w SET process_state=CASE WHEN launch_sent THEN 'stopping' ELSE 'stopped' END,
+		`UPDATE team_workers w SET accepting=false,process_state=CASE WHEN launch_sent THEN 'stopping' ELSE 'stopped' END,
  process_reclaimed=NOT launch_sent FROM managers n,workspaces a WHERE w.node_id=n.id AND w.workspace_id=a.id
  AND w.process_state IN ('starting','ready') AND NOT w.process_reclaimed
  AND (n.dispatch_state IN ('draining','removed') OR (n.dispatch_workspace_ids IS NOT NULL AND NOT a.id=ANY(n.dispatch_workspace_ids))

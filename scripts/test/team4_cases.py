@@ -28,6 +28,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 TEAM = "/api/admin/ai/team"
 WORKSPACE = "00000000-0000-4000-8000-000000000001"
+SLOW_TEST = "10000000-0000-4000-8000-000000000002"
 PROVIDER = "openai-responses"
 MANAGED_PROFILE = "wla4-builtin"
 CODEX_MODEL = "gpt-6.2-sol"
@@ -308,13 +309,17 @@ def author_routing(page, base):
     assert current["runKinds"] == ["author"] and current["revision"] == routing["revision"] + 1
 
 
-def queue_author(page, base, label):
-    route, _ = ui.author_draft(page, base, WORKSPACE, label)
+def open_test(page, base, label):
     workspace = ui.api(page, base, "GET", f"/api/workspaces/{WORKSPACE}", 200)
     page.goto(base + "/")
     rail = page.get_by_role("navigation", name="Workspace 與測試")
     expect(rail.get_by_role("button", name=f"{workspace['name']} · Workspace 首頁", exact=True)).to_be_visible()
     rail.get_by_role("button").filter(has=page.get_by_text(label, exact=True)).click()
+
+
+def queue_author(page, base, label):
+    route, _ = ui.author_draft(page, base, WORKSPACE, label)
+    open_test(page, base, label)
     page.get_by_label("測試需求或修改訊息").fill("TEAM4 請核對這個測試的預期結果並回覆。")
     with response_for(page, route + "/messages", "POST") as submitted:
         page.get_by_role("button", name="送出訊息", exact=True).click()
@@ -523,9 +528,229 @@ def wave_two(page, base, api_url, old_node, evidence, secrets, stack, a, b):
     workers = ui.api(page, base, "GET", f"{TEAM}/workers?workspaceId={WORKSPACE}", 200)["items"]
     assert [item["id"] for item in workers if item["name"] in names] == [live["id"]]
     assert node_state()["capacity"] == {"total": 1, "occupied": 1, "available": 0}
-    return {"nodeId": node, "managedWorkerId": live["id"], "launchSupervisorId": winner.id,
-            "failedWorkerId": broken["id"], "browserLease": lease_key["leaseId"], "zeroLaunchSupervisorId": b.id,
-            "dispatchedRunId": run_id, "claimedAttemptId": attempt["attemptId"], "authorGate": "model_not_ready"}
+    paused = ui.api(page, base, "GET", old_path, 200)
+    ui.api(page, base, "POST", old_path + "/actions/resume_dispatch", 200, {"revision": paused["revision"]})
+    result = {"nodeId": node, "managedWorkerId": live["id"], "launchSupervisorId": winner.id,
+              "failedWorkerId": broken["id"], "browserLease": lease_key["leaseId"], "zeroLaunchSupervisorId": b.id,
+              "dispatchedRunId": run_id, "claimedAttemptId": attempt["attemptId"], "authorGate": "model_not_ready"}
+    return result, winner, live
+
+
+def reassign_in_web(page, base, worker, supervisor):
+    page.goto(base + "/?admin=ai")
+    nav = page.get_by_role("navigation", name="AI Manager 導覽", exact=True)
+    nav.get_by_role("link", name=re.compile(r"^(?:AI )?(?:團隊(?: (?:Worker|成員))?|Worker(?: (?:名冊|管理))?)$")).click()
+    worker_name = page.get_by_text(worker["name"], exact=True)
+    row = page.get_by_role("row").filter(has=worker_name).or_(page.get_by_role("listitem").filter(has=worker_name))
+    expect(row).to_have_count(1)
+    row.get_by_role("button", name=re.compile(r"^(?:指派|改派)(?:主管)?(?:（.*）)?$")).click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("combobox").select_option(supervisor.id)
+    with response_for(page, f"{TEAM}/workers/{worker['id']}/assignment", "PUT") as reply:
+        dialog.get_by_role("button", name=re.compile(r"^(?:確認(?:指派|改派)|儲存(?:指派|改派)?)$")).click()
+    current = ui.checked(reply.value, 200)
+    assert current["id"] == worker["id"] and current["supervisorId"] == supervisor.id
+    assert current["assignmentVersion"] == worker["assignmentVersion"] + 1 and current["workspaceId"] == WORKSPACE
+    expect(dialog).to_be_hidden()
+    expect(row).to_contain_text(supervisor.name)
+    return current
+
+
+def set_accepting(supervisor, worker, accepting, *, error=None):
+    supervisor.refresh()
+    result = supervisor.call("team_set_accepting", {"registrationId": supervisor.registration,
+                             "workerId": worker["id"], "expectedAssignmentVersion": worker["assignmentVersion"],
+                             "accepting": accepting}, error=error)
+    if error is not None:
+        return
+    updated = result["worker"]
+    assert updated["id"] == worker["id"] and updated["accepting"] is accepting
+    assert updated["assignmentVersion"] == worker["assignmentVersion"]
+    return updated
+
+
+def cancel_attempt(supervisor, worker, attempt, *, error=None):
+    supervisor.refresh()
+    return supervisor.call("team_cancel", {"registrationId": supervisor.registration, "workerId": worker["id"],
+                           "expectedAssignmentVersion": worker["assignmentVersion"], "requestId": identifier(),
+                           "runId": attempt["runId"], "attemptId": attempt["attemptId"]}, error=error)
+
+
+def handover(page, base, api_url, ca_file, directory, secrets, a, b):
+    worker, token = enroll_worker(page, base, a, "TEAM-4 交接 Codex Worker", secrets)
+    author = page.context.new_page()
+    with codex_mcp(directory / "codex-worker-handover", api_url + "/mcp", token, ca_file=ca_file) as codex:
+        assert {"team_worker_register", "team_worker_heartbeat", "task_claim", "task_submit"} <= codex.tools()
+        registered = register_worker(codex.call, worker["id"])
+        worker_heartbeat(codex.call, registered["registrationId"], 1)
+        route, run_id = queue_author(author, base, "TEAM-4 A3 交接中的原任務")
+        team_dispatch(a, run_id, worker)
+        lease = claim_offer(codex.call, run_id)
+        attempt = run_detail(page, base, run_id)["team"]["attempt"]
+        assert attempt == {"workspaceId": WORKSPACE, "workerId": worker["id"], "supervisorId": a.id,
+                           "assignmentVersion": worker["assignmentVersion"], "nodeId": None,
+                           "attemptId": lease["attemptId"], "leaseId": lease["leaseId"]}
+
+        current = reassign_in_web(page, base, worker, b)
+        set_accepting(a, worker, False, error="not_found")
+        cancel_attempt(a, worker, lease, error="not_found")
+        paused = set_accepting(b, current, False)
+        assert paused["capacity"]["occupied"] == 1
+        codex.call("task_claim", {"requestId": identifier()}, error="claim_paused")
+        assert codex.call("task_heartbeat", lease)["state"] == "active"
+        assert run_detail(page, base, run_id)["team"]["attempt"] == attempt
+
+        message = "TEAM-4 A3 原主管派工已完成。"
+        submit = {**lease, "submitId": identifier(), "output": {"message": message, "requestValidation": False}}
+        receipt = assert_submit(codex.call, submit)
+        assert assert_submit(codex.call, submit) == receipt
+        check_single_reply(page, base, route, run_id, message)
+        expect(author.get_by_text(message, exact=True)).to_be_visible()
+        result = run_detail(page, base, run_id)
+        assert result["status"] == "succeeded" and result["team"]["attempt"] == attempt
+
+        returned = reassign_in_web(page, base, paused, a)
+        set_accepting(a, worker, True, error="stale_assignment")
+        assert worker_detail(page, base, worker["id"])["accepting"] is False
+        current = reassign_in_web(page, base, returned, b)
+        assert run_detail(page, base, run_id)["team"]["attempt"] == attempt
+    author.close()
+    return current, token, {"workerId": current["id"], "runId": run_id, "attemptId": attempt["attemptId"],
+                            "startedUnder": a.id, "currentSupervisorId": b.id, "assignmentVersion": current["assignmentVersion"],
+                            "originalSubmitCount": 1, "oldSupervisorDenial": "not_found", "abaDenial": "stale_assignment"}
+
+
+def open_task_browser(client, lease, origin, a, b):
+    args = {**lease, "callId": identifier(), "name": "browser_navigate", "arguments": {"url": origin}}
+
+    def navigate():
+        reply = client.tool("task_tool_call", args)
+        content = reply["structuredContent"]
+        if reply.get("isError"):
+            assert content.get("error") == "busy", "Task browser must open inside the original claim"
+            return None
+        return content
+
+    result = wait_state(navigate, lambda value: value is not None, "task-owned browser navigation", a, b)
+    assert "ADM-4 scoped browser fixture" in json.dumps(result), "Task browser must reach the scoped fixture"
+
+
+def author_run_row(page, run_id):
+    page.get_by_role("button", name="查看執行紀錄", exact=True).first.click()
+    row = page.locator(f'tr[data-run-id="{run_id}"]')
+    expect(row).to_be_visible()
+    return row
+
+
+def cancel_offline_worker(page, base, api_url, ca_file, nodes, directory, evidence, secrets, a, b, worker, token):
+    client = ui.MCP(page.request, base, token)
+    call = partial(mcp_call, client)
+    registration = register_worker(call, worker["id"])["registrationId"]
+    worker_heartbeat(call, registration, 1)
+    worker = set_accepting(b, worker, True)
+    author = page.context.new_page()
+    route, run_id = queue_author(author, base, "TEAM-4 A4 離線取消")
+    team_dispatch(b, run_id, worker)
+    lease = claim_offer(call, run_id)
+    open_task_browser(client, lease, os.environ["TEAM4_BROWSER_ORIGIN"], a, b)
+    def browser_leases():
+        leases = []
+        for node in nodes:
+            resource_path = "/api/admin/ai/resources/" + quote(f"manager:{node}", safe="")
+            current = ui.api(page, base, "GET", resource_path, 200)
+            leases.extend(item for item in current["browserLeases"] if item["runId"] == run_id)
+        return leases
+
+    held = wait_state(browser_leases, lambda items: len(items) == 1, "external claim browser occupancy", a, b)
+    worker_heartbeat(call, registration, 2, lease)
+    assert call("task_heartbeat", lease)["state"] == "active"
+    row = author_run_row(author, run_id)
+    # No Worker or task heartbeats after this point. Wait for production expiry.
+    wait_state(lambda: worker_detail(page, base, worker["id"]), lambda item: item["connection"] == "offline",
+               "external Worker heartbeat to expire", a, b, timeout=105)
+    pending = cancel_attempt(b, worker, lease)
+    cancel = pending["team"]["cancellation"]
+    assert pending["status"] == "cancelling" and cancel["state"] == "requested" and cancel["resolvedAt"] is None
+    assert pending["team"]["attempt"]["attemptId"] == lease["attemptId"] and pending["team"]["reclaimed"] is False
+    assert worker_detail(page, base, worker["id"])["accepting"] is True
+    expect(row.get_by_text(re.compile(r"已要求取消.*等待確認|取消.*待確認"))).to_be_visible(timeout=10_000)
+    no_secrets(author.content(), secrets, "cancellation history")
+    author.screenshot(path=evidence / "team4-w3-cancellation-pending.png")
+
+    with codex_mcp(directory / "codex-worker-reconnect", api_url + "/mcp", token, ca_file=ca_file) as codex:
+        reconnect = register_worker(codex.call, worker["id"], lease)
+        assert reconnect["registrationId"] != registration and reconnect["directive"] == {**lease, "action": "cancel"}
+        late = {**lease, "submitId": identifier(), "output": {"message": "TEAM-4 晚到結果", "requestValidation": False}}
+        codex.call("task_submit", late, error="cancel_requested")
+        worker_heartbeat(codex.call, reconnect["registrationId"], 1, lease, stopped=True)
+        final = wait_state(lambda: run_detail(page, base, run_id),
+                           lambda item: item["status"] == "cancelled" and item["team"]["reclaimed"],
+                           "cancelled attempt and browser cleanup", a, b)
+        assert final["team"]["cancellation"]["state"] == "resolved" and final["team"]["cancellation"]["requestId"] == cancel["requestId"]
+        assert browser_leases() == []
+        codex.call("task_heartbeat", lease, error="stale_attempt")
+        expect(row.get_by_text("已取消", exact=True)).to_be_visible()
+        conversation = ui.api(page, base, "GET", route + "/conversation", 200)
+        assert not any(reply.get("content") == late["output"]["message"] for reply in conversation["messages"])
+
+        next_route, next_run = queue_author(author, base, "TEAM-4 A4 取消後仍可接單")
+        team_dispatch(b, next_run, worker)
+        new_lease = claim_offer(codex.call, next_run)
+        assert new_lease["attemptId"] != lease["attemptId"]
+        message = "TEAM-4 A4 外部程序重連後可接單。"
+        assert_submit(codex.call, {**new_lease, "submitId": identifier(), "output": {"message": message, "requestValidation": False}})
+        check_single_reply(page, base, next_route, next_run, message)
+    author.close()
+    return {"runId": run_id, "attemptId": lease["attemptId"], "cancelRequestId": cancel["requestId"],
+            "browserSessionId": held[0]["sessionId"], "followupRunId": next_run, "workerId": worker["id"],
+            "terminal": "cancelled", "browserReclaimed": True}
+
+
+def cancel_managed_attempt(page, base, supervisor, worker, a, b):
+    routing_path = f"{TEAM}/workspaces/{WORKSPACE}/routing"
+    routing = ui.api(page, base, "GET", routing_path, 200)
+    ui.api(page, base, "PUT", routing_path, 200, {"revision": routing["revision"], "runKinds": ["author", "run"]})
+    run_page = page.context.new_page()
+    test = ui.api(page, base, "GET", f"/api/tests/{SLOW_TEST}", 200)
+    open_test(run_page, base, test["name"])
+    with response_for(run_page, f"/api/tests/{SLOW_TEST}/runs", "POST") as queued:
+        run_page.get_by_role("button", name="執行正式版本", exact=True).click()
+    run_id = ui.checked(queued.value, 202)["id"]
+    dispatched = team_dispatch(supervisor, run_id, worker)
+    assert dispatched["team"]["mode"] == "managed"
+    attempt = dispatched["team"]["attempt"]
+    assert attempt["workerId"] == worker["id"] and attempt["nodeId"] == worker["origin"]["nodeId"]
+    assert attempt["leaseId"] is None
+    wait_state(lambda: run_detail(page, base, run_id), lambda item: item["status"] == "running",
+               "real managed Worker attempt running", a, b, supervisor)
+    requested = cancel_attempt(supervisor, worker, {"runId": run_id, "attemptId": attempt["attemptId"]})
+    assert requested["team"]["cancellation"]["requestId"] and requested["team"]["attempt"] == attempt
+    cancelled = wait_state(lambda: run_detail(page, base, run_id),
+                           lambda item: item["status"] == "cancelled" and item["team"]["reclaimed"],
+                           "WSS cancellation and managed attempt cleanup", a, b, supervisor)
+    assert cancelled["team"]["cancellation"]["state"] == "resolved"
+    after = worker_detail(page, base, worker["id"])
+    assert after["process"]["state"] == "ready" and after["accepting"] is True and after["capacity"]["occupied"] == 0
+    node = ui.api(page, base, "GET", f"{TEAM}/nodes/{attempt['nodeId']}", 200)
+    assert node["capacity"] == {"total": 1, "occupied": 1, "available": 0}
+    run_page.close()
+    return {"runId": run_id, "attemptId": attempt["attemptId"], "nodeId": attempt["nodeId"]}
+
+
+def stop_managed_worker(page, base, supervisor, worker):
+    supervisor.refresh()
+    commands = {"registrationId": supervisor.registration, "workerId": worker["id"],
+                "expectedAssignmentVersion": worker["assignmentVersion"], "requestId": identifier()}
+    stopping = supervisor.call("team_stop", commands)["worker"]
+    assert stopping["process"]["state"] in {"stopping", "stopped"} and stopping["accepting"] is False
+    ended = wait_state(lambda: worker_detail(page, base, worker["id"]),
+                       lambda item: item["process"]["state"] == "stopped" and item["process"]["reclaimed"],
+                       "managed Worker process reclaimed", supervisor)
+    assert ended["origin"] == worker["origin"] and ended["assignmentVersion"] == worker["assignmentVersion"]
+    path = f"{TEAM}/nodes/{worker['origin']['nodeId']}"
+    wait_state(lambda: ui.api(page, base, "GET", path, 200), lambda item: item["capacity"]["available"] == 1,
+               "managed Worker slot available", supervisor)
+    return ended["id"]
 
 
 def main():
@@ -533,7 +758,7 @@ def main():
     parser.add_argument("--base-url", required=True)
     parser.add_argument("--evidence-dir", type=Path, required=True)
     parser.add_argument("--browser-executable", type=Path)
-    parser.add_argument("--wave", choices=("w1", "w2"), required=True)
+    parser.add_argument("--wave", choices=("w1", "w2", "w3"), required=True)
     args = parser.parse_args()
     base = loopback_url(args.base_url, "http")
     api_url = loopback_url(os.environ["TEAM4_API_URL"], "https")
@@ -551,8 +776,16 @@ def main():
             page = ui.login(browser, base, admin_key, "dev-admin", "?admin=ai")
             a, b, result = wave_one(page, base, api_url, ca_file, node, directory, args.evidence_dir, secrets, stack)
             results = {"A1": result}
-            if args.wave == "w2":
-                results["A2"] = wave_two(page, base, api_url, node, args.evidence_dir, secrets, stack, a, b)
+            if args.wave in {"w2", "w3"}:
+                results["A2"], owner, managed = wave_two(page, base, api_url, node, args.evidence_dir, secrets, stack, a, b)
+            if args.wave == "w3":
+                managed_cancel = cancel_managed_attempt(page, base, owner, managed, a, b)
+                stopped = stop_managed_worker(page, base, owner, managed)
+                worker, token, results["A3"] = handover(page, base, api_url, ca_file, directory, secrets, a, b)
+                results["A4"] = cancel_offline_worker(page, base, api_url, ca_file, (node, managed["origin"]["nodeId"]), directory,
+                                                       args.evidence_dir, secrets, a, b, worker, token)
+                results["A4"]["managedCancellation"] = managed_cancel
+                results["A4"]["stoppedManagedWorkerId"] = stopped
         report = json.dumps(results, ensure_ascii=False, indent=2) + "\n"
         no_secrets(report, secrets, "team acceptance report")
         (args.evidence_dir / f"team4-{args.wave}-result.json").write_text(report, encoding="utf-8")

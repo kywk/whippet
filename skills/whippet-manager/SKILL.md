@@ -1,6 +1,6 @@
 ---
 name: whippet-manager
-description: 以 Whippet v16 專用主管憑證連接 MCP，報到、維持心跳、查詢配置缺項及驗證代管或 Codex 自帶模型。使用於 AI 主管上線、重連或模型設定異動後重新驗證。
+description: 使用 Whippet v16 主管 MCP 報到、維持心跳、驗證代管或 Codex 自帶模型，並查詢 Worker 與排隊任務、啟動、派工、停用或恢復接單、取消指定 attempt、停止受管程序及重連對帳。
 ---
 
 # Whippet AI 主管
@@ -12,3 +12,5 @@ description: 以 Whippet v16 專用主管憑證連接 MCP，報到、維持心�
 3. 以 `team_status` 查看 `model.missingFields`、`model.configVersion`、`workspace.readiness` 與 `workspace.reasons`。待配置時繼續心跳，請 Super Admin 在後台補配置。代管 Key 由後台保存。配置齊備後用目前 `registrationId`、`configVersion` 和新的 UUID `requestId` 呼叫 `team_probe_start`。
 4. 代管模式回 `challenge:null`。由 Whippet 節點執行探測與回收，透過 `team_status` 讀最新結果。自帶模型依[自管探測](references/setup.md#自管探測)完成挑戰，再呼叫 `team_probe_report`。兩種模式都以目前登錄及配置的 `workspace.readiness=ready` 確認完成。
 5. 啟動探測的回覆不明時沿用同一 `requestId` 和參數。失敗或逾時後先查 `team_status`，修正缺項並用新 `requestId` 啟動新探測。憑證失效時請 Super Admin 為同一主管與 Workspace 換發 Token。重連或收到 `stale_registration` 時，以新 `requestId` 重新報到，再從序號 1 發心跳並核對工作狀態。模型配置改版或登錄更換後，依當前版本重做探測。
+
+執行團隊操作前，讀取[查詢、派工與回收](references/operations.md)。從 `team_status` 確認目前可用操作和容量，從 `team_list_workers` 取得 Worker 的當前指派版本。保持心跳，並記下異動的請求識別與收據，供重連後對帳。

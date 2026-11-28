@@ -149,7 +149,7 @@ func TestWorkspaceDispatchCarriesImmutableAuthorAndRunSnapshot(t *testing.T) {
 			a.TimeoutMS = authorTimeoutMS
 			a.Author = &AuthorInput{ConversationID: NewID(), BaseRevision: 1, Messages: []ChatMessage{{Role: "user", Content: "test"}}}
 		}
-		if err := engine.send(session, a, "dispatch"); err != nil {
+		if err := engine.send(context.Background(), session, a, "dispatch"); err != nil {
 			t.Fatal(err)
 		}
 		var payload struct {

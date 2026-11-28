@@ -286,7 +286,17 @@ func (a *API) callMCPTool(ctx context.Context, p *Postgres, tool ToolDefinition,
 		return a.callMCPBrowser(ctx, p, tool, token, req, canonical), nil
 	}
 	if strings.HasPrefix(tool.Name, "task_") {
-		return a.callMCPTask(ctx, p, tool, token, canonical), nil
+		result := a.callMCPTask(ctx, p, tool, token, canonical)
+		if token.TeamWorkerID != "" && result.IsError {
+			code := "tool_unavailable"
+			if body, ok := result.StructuredContent.(map[string]any); ok {
+				if fixed, ok := body["error"].(string); ok {
+					code = fixed
+				}
+			}
+			a.recordTeamWorkerDenial(ctx, p, token, tool.Name, code, teamAuditDetails(canonical))
+		}
+		return result, nil
 	}
 	if tool.Name == "draft_create" || tool.Name == "draft_get" || tool.Name == "author_start" || tool.Name == "validation_request" || tool.Name == "validation_report" {
 		return a.callMCPInteractive(ctx, p, tool, token, canonical), nil

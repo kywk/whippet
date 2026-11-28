@@ -26,11 +26,13 @@ npm start --prefix runtimes/agent-bridge -- \
 
 `--mcp-url` 使用完整 MCP 端點，可包含反向代理前綴，例如 `/whippet/mcp`。HTTP只接受literal loopback（127.0.0.1／::1）；其他連線須HTTPS，拒絕URL帳密、query、fragment與redirect。Token及journal需本人擁有的regular檔案、0600、單一硬連結，所在目錄0700；拒絕檔案或直接父目錄本身的symlink。新的state檔案由程式建立，父目錄須先備妥。不要重建基準Token、Vault或服務來滿足這項要求。
 
-一次執行最多領一筆，沒有輪詢／背景daemon。stdout只印固定狀態、結果識別與錯誤分類，從不列印任務、草稿、模型回應或憑證。`submitted`只表示平台接受候選；正式驗證與發佈仍須沿平台流程確認。`idle`也會保存為這次操作的結果；下一筆工作使用新的state檔案。
+單次模式最多領一筆，`idle` 也會保存為這次操作的結果。下一筆工作使用新的 state 檔案。stdout只印固定狀態、結果識別與錯誤分類，從不列印任務、草稿、模型回應或憑證。`submitted` 表示平台接受候選。正式驗證與發佈仍須沿平台流程確認。
 
 全站後台建立的 v14 自管 Agent 使用專用 Token。執行時加上 `--self-managed`，並讓 `--engine`、本機 provider 與 model 對應建立時的設定。客戶端先登錄 `test-author` 能力，收到挑戰才以本機 Key 執行一次探測，再依 Server 的資格判定領單。執行期間的登錄心跳與任務租約心跳各自運作。探測回報遺失時使用同一 state 檔重送原結果。一次執行結束後，以最近有效活動時間顯示資源狀態。既有 Workspace Token 沿用上例指令。
 
-v16 外部 Worker 請使用後台核發的專用 Worker Token，改用 `--team-worker` 和新的 state 檔。客戶端以所選 Vercel 或 Pi 報到，完成首筆心跳後領取主管分配給自己的 offer。執行時分別維護 Worker 登錄與任務租約心跳。每次仍只接一筆 `test-author`，派工與就緒由 Server 查核。
+v16 外部 Worker 請使用後台核發的專用 Worker Token，改用 `--team-worker` 和新的 state 檔。客戶端以所選 Vercel 或 Pi 報到，完成首筆心跳後領取主管分配給自己的 offer。執行時分別維護 Worker 登錄與任務租約心跳，派工與就緒由 Server 查核。
+
+加入 `--watch` 可重複接單，同一程序與 state 檔依序處理分配給這個 Worker 的 `test-author` 任務。停用接單時繼續登錄心跳，恢復後領取合格的 offer。收到指定取消時，等待該 attempt 的模型與工具操作停止，再以原 `runId`、`attemptId`、`leaseId` 確認停止並繼續待命。登錄過期時帶原 attempt 重新報到。程序重啟後以同一 state 檔對帳，等 Server 的取消或清除指令處理已中斷的工作。
 
 ## 用量、租約與重送
 

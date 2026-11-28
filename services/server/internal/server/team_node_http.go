@@ -233,17 +233,17 @@ func (a *API) teamNodesHTTP(w http.ResponseWriter, r *http.Request, p *Postgres,
 	if r.Method == http.MethodPost {
 		w.Header().Set("Cache-Control", "no-store")
 		if !protectedCredentialTransport(r) {
-			a.fail(w, errSiteAITransport)
+			a.failTeamAdmin(w, r, actor, errSiteAITransport)
 			return
 		}
 		var request createTeamNodeRequest
 		if err := readTeamBody(w, r, &request, nil, "nodeId", "workspaceIds", "requestId"); err != nil {
-			a.fail(w, err)
+			a.failTeamAdmin(w, r, actor, err)
 			return
 		}
 		node, access, err := p.createTeamNode(r.Context(), actor, request)
 		if err != nil {
-			a.fail(w, err)
+			a.failTeamAdmin(w, r, actor, err, teamAuditRequest{RequestID: request.RequestID})
 		} else if access.Token == "" {
 			writeJSON(w, 200, map[string]any{"node": node})
 		} else {
@@ -338,18 +338,18 @@ func (a *API) teamNodeHTTP(w http.ResponseWriter, r *http.Request, p *Postgres, 
 func (a *API) teamNodeAccessHTTP(w http.ResponseWriter, r *http.Request, p *Postgres, actor platformActor) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !protectedCredentialTransport(r) {
-		a.fail(w, errSiteAITransport)
+		a.failTeamAdmin(w, r, actor, errSiteAITransport)
 		return
 	}
 	request, err := readTeamAccessRequest(w, r)
 	if err != nil {
-		a.fail(w, err)
+		a.failTeamAdmin(w, r, actor, err)
 		return
 	}
 	id := r.PathValue("nodeId")
 	access, old, err := p.changeTeamNodeAccess(r.Context(), actor, id, request, r.Method == http.MethodDelete)
 	if err != nil {
-		a.fail(w, err)
+		a.failTeamAdmin(w, r, actor, err, teamAuditRequest{RequestID: request.RequestID})
 		return
 	}
 	if old != nil && a.engine != nil {

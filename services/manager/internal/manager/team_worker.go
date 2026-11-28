@@ -15,6 +15,7 @@ import (
 
 const (
 	teamWorkerStartFrame = "team.worker_start"
+	teamWorkerStopFrame  = "team.worker_stop"
 	teamWorkerStateFrame = "team.worker_state"
 	teamLaunchTimeout    = 60 * time.Second
 )
@@ -48,6 +49,10 @@ type teamWorkerIdentity struct {
 	LaunchID string `json:"launchId"`
 }
 
+func (id teamWorkerIdentity) valid() bool {
+	return uuidPattern.MatchString(id.WorkerID) && uuidPattern.MatchString(id.LaunchID)
+}
+
 type teamWorkerLaunch struct {
 	teamWorkerIdentity
 	WorkspaceID           string    `json:"workspaceId"`
@@ -58,7 +63,7 @@ type teamWorkerLaunch struct {
 
 func (r teamWorkerLaunch) valid() bool {
 	_, offset := r.DeadlineAt.Zone()
-	return uuidPattern.MatchString(r.WorkerID) && uuidPattern.MatchString(r.LaunchID) && uuidPattern.MatchString(r.WorkspaceID) &&
+	return r.teamWorkerIdentity.valid() && uuidPattern.MatchString(r.WorkspaceID) &&
 		uuidPattern.MatchString(r.CreatedBySupervisorID) && slices.Contains([]string{"builtin", "vercel", "pi"}, r.Engine) &&
 		!r.DeadlineAt.IsZero() && offset == 0
 }
@@ -71,7 +76,11 @@ type teamWorkerRecord struct {
 }
 
 func (r teamWorkerRecord) valid() bool {
-	if !r.teamWorkerLaunch.valid() {
+	// A stop can arrive before the launch command. Keep its two IDs even when
+	// there is no local launch metadata to reload.
+	stopBeforeLaunch := (r.State == "stopping" || r.State == "stopped") &&
+		r.teamWorkerLaunch == (teamWorkerLaunch{teamWorkerIdentity: r.teamWorkerIdentity}) && r.teamWorkerIdentity.valid()
+	if !stopBeforeLaunch && !r.teamWorkerLaunch.valid() {
 		return false
 	}
 	switch r.State {
@@ -79,6 +88,10 @@ func (r teamWorkerRecord) valid() bool {
 		return r.Code == nil && !r.Reclaimed
 	case "failed":
 		return r.Code != nil && (*r.Code == "launch_failed" || *r.Code == "launch_timed_out")
+	case "stopping":
+		return !r.Reclaimed && r.Code != nil && *r.Code == "cleanup_pending"
+	case "stopped":
+		return r.Reclaimed && r.Code == nil
 	default:
 		return false
 	}
@@ -86,6 +99,7 @@ func (r teamWorkerRecord) valid() bool {
 
 type teamWorkerRuntime interface {
 	StartTeamWorker(context.Context, teamWorkerLaunch) error
+	TeamWorkerRunning(context.Context, teamWorkerLaunch) (bool, error)
 	RemoveTeamWorker(context.Context, teamWorkerLaunch) error
 }
 
@@ -131,12 +145,6 @@ func (m *Manager) saveTeamWorkerLocked(r teamWorkerRecord) error {
 	return nil
 }
 
-func (m *Manager) storeTeamWorker(r teamWorkerRecord) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.saveTeamWorkerLocked(r)
-}
-
 func (m *Manager) acceptTeamWorkerStart(ctx context.Context, env Envelope) error {
 	session, reconciled := m.teamKeySession()
 	if !m.cfg.TeamNode || session == nil || m.validateSessionEnvelope(env) != nil || len(env.Payload) > 16<<10 || !utf8.Valid(env.Payload) ||
@@ -154,7 +162,7 @@ func (m *Manager) acceptTeamWorkerStart(ctx context.Context, env Envelope) error
 	m.mu.Lock()
 	if current, found := m.workers[launch.WorkerID]; found {
 		m.mu.Unlock()
-		if current.teamWorkerLaunch != launch {
+		if current.LaunchID != launch.LaunchID || (current.WorkspaceID != "" && current.teamWorkerLaunch != launch) {
 			return errTeamWorker
 		}
 		return m.reportTeamWorker(current)
@@ -171,65 +179,151 @@ func (m *Manager) acceptTeamWorkerStart(ctx context.Context, env Envelope) error
 	} else if m.freeSlotsLocked() == 0 || !slices.Contains(m.admin.Engines, launch.Engine) {
 		r.State, r.Code, r.Reclaimed = "failed", &code, true
 	}
-	err := m.saveTeamWorkerLocked(r)
-	m.mu.Unlock()
-	if err != nil {
+	if m.saveTeamWorkerLocked(r) != nil {
+		m.mu.Unlock()
 		return errTeamWorker
 	}
 	if r.Reclaimed {
+		m.mu.Unlock()
 		return m.reportTeamWorker(r)
 	}
+	launchCtx, cancel := context.WithDeadline(ctx, minLaunchDeadline(launch.DeadlineAt))
+	m.workerOperations[r.WorkerID] = cancel
+	m.mu.Unlock()
 	m.requestHeartbeat()
 	m.wg.Add(1)
 	go func() {
 		defer m.wg.Done()
-		launchCtx, cancel := context.WithDeadline(ctx, earliestLaunchDeadline(launch.DeadlineAt))
 		defer cancel()
 		err := m.workerRuntime.StartTeamWorker(launchCtx, launch)
-		if err == nil && launchCtx.Err() == nil {
+		m.mu.Lock()
+		r := m.workers[launch.WorkerID]
+		if err == nil && launchCtx.Err() == nil && r.State == "starting" {
 			r.State = "ready"
-			if m.storeTeamWorker(r) == nil {
+			if m.saveTeamWorkerLocked(r) == nil {
+				delete(m.workerOperations, r.WorkerID)
+				m.mu.Unlock()
 				_ = m.reportTeamWorker(r)
 				return
 			}
 		}
+		m.mu.Unlock()
 		if errors.Is(launchCtx.Err(), context.DeadlineExceeded) {
 			code = "launch_timed_out"
 		}
-		m.reclaimFailedTeamWorker(ctx, r, code)
+		m.reclaimTeamWorker(ctx, r.WorkerID, code)
 	}()
 	return nil
 }
 
-func earliestLaunchDeadline(deadline time.Time) time.Time {
+func minLaunchDeadline(deadline time.Time) time.Time {
 	if limit := time.Now().Add(teamLaunchTimeout); limit.Before(deadline) {
 		return limit
 	}
 	return deadline
 }
 
-func (m *Manager) reclaimFailedTeamWorker(ctx context.Context, r teamWorkerRecord, code string) {
-	r.State, r.Code = "failed", &code
-	if m.storeTeamWorker(r) == nil {
+func (m *Manager) acceptTeamWorkerStop(ctx context.Context, env Envelope) error {
+	session, _ := m.teamKeySession()
+	var id teamWorkerIdentity
+	if !m.cfg.TeamNode || session == nil || m.validateSessionEnvelope(env) != nil || len(env.Payload) > 16<<10 || !utf8.Valid(env.Payload) ||
+		!exactAdminFields(env.Payload, "workerId", "launchId") || json.Unmarshal(env.Payload, &id) != nil || !id.valid() {
+		return errTeamWorker
+	}
+	id.WorkerID, id.LaunchID = strings.ToLower(id.WorkerID), strings.ToLower(id.LaunchID)
+	return m.stopTeamWorker(ctx, id)
+}
+
+func (m *Manager) stopTeamWorker(ctx context.Context, id teamWorkerIdentity) error {
+	m.mu.Lock()
+	r, found := m.workers[id.WorkerID]
+	if found && r.LaunchID != id.LaunchID || !found && m.workerLaunches[id.LaunchID] != "" {
+		m.mu.Unlock()
+		return errTeamWorker
+	}
+	if r.Reclaimed {
+		m.mu.Unlock()
+		return m.reportTeamWorker(r)
+	}
+	if !found {
+		r.teamWorkerIdentity = id
+	}
+	if r.State != "stopping" {
+		code := "cleanup_pending"
+		r.State, r.Code = "stopping", &code
+		if err := m.saveTeamWorkerLocked(r); err != nil {
+			m.mu.Unlock()
+			return err
+		}
+	}
+	if cancel, active := m.workerOperations[id.WorkerID]; active {
+		if cancel != nil {
+			cancel()
+		}
+		m.mu.Unlock()
+		return m.reportTeamWorker(r)
+	}
+	m.startWorkerReclaimLocked(ctx, id.WorkerID, "")
+	m.mu.Unlock()
+	return nil
+}
+
+func (m *Manager) startWorkerReclaimLocked(ctx context.Context, workerID, failure string) {
+	m.workerOperations[workerID] = nil
+	m.wg.Add(1)
+	go func() {
+		defer m.wg.Done()
+		m.reclaimTeamWorker(ctx, workerID, failure)
+	}()
+}
+
+func (m *Manager) reclaimTeamWorker(ctx context.Context, workerID, failure string) {
+	m.mu.Lock()
+	r := m.workers[workerID]
+	persisted := true
+	if r.State == "starting" {
+		r.State, r.Code = "failed", &failure
+		persisted = m.saveTeamWorkerLocked(r) == nil
+	}
+	m.mu.Unlock()
+	if persisted {
 		_ = m.reportTeamWorker(r)
 	}
+	// A stop can arrive during collection. Wait for the original child to
+	// finish and confirm reclamation before releasing the parent reservation.
 	for {
-		cleanup, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		err := m.workerRuntime.RemoveTeamWorker(cleanup, r.teamWorkerLaunch)
-		cancel()
-		if err == nil {
-			break
+		m.mu.Lock()
+		busy := m.workerAttempts[workerID] != ""
+		m.mu.Unlock()
+		if !busy {
+			cleanup, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			err := m.workerRuntime.RemoveTeamWorker(cleanup, r.teamWorkerLaunch)
+			cancel()
+			if err == nil {
+				break
+			}
 		}
 		if !pause(ctx, 3*time.Second) {
 			return
 		}
 	}
-	r.Reclaimed = true
 	for {
-		if m.storeTeamWorker(r) == nil {
+		m.mu.Lock()
+		r = m.workers[workerID]
+		switch r.State {
+		case "stopping":
+			r.State, r.Code = "stopped", nil
+		case "starting":
+			r.State, r.Code = "failed", &failure
+		}
+		r.Reclaimed = true
+		if m.saveTeamWorkerLocked(r) == nil {
+			delete(m.workerOperations, workerID)
+			m.mu.Unlock()
 			_ = m.reportTeamWorker(r)
 			return
 		}
+		m.mu.Unlock()
 		if !pause(ctx, 3*time.Second) {
 			return
 		}
@@ -241,45 +335,71 @@ func (m *Manager) reportTeamWorker(r teamWorkerRecord) error {
 		m.requestHeartbeat()
 		return nil
 	}
+	state := r.State
+	if state == "stopping" {
+		state = "stopped"
+	}
 	err := m.send(message(m.cfg.ManagerID, teamWorkerStateFrame, "", "", struct {
 		teamWorkerIdentity
 		State     string  `json:"state"`
 		Code      *string `json:"code"`
 		Reclaimed bool    `json:"reclaimed"`
-	}{r.teamWorkerIdentity, r.State, r.Code, r.Reclaimed}))
+	}{r.teamWorkerIdentity, state, r.Code, r.Reclaimed}))
 	m.requestHeartbeat()
 	return err
 }
 
 func (m *Manager) recoverTeamWorkerLaunches(ctx context.Context) {
 	m.mu.Lock()
-	pending := make([]teamWorkerRecord, 0, len(m.workerSlots))
+	defer m.mu.Unlock()
 	for id := range m.workerSlots {
-		if r := m.workers[id]; r.State != "ready" {
-			pending = append(pending, r)
+		r := m.workers[id]
+		if r.State == "ready" {
+			continue
 		}
-	}
-	m.mu.Unlock()
-	for _, r := range pending {
 		code := "launch_failed"
 		if r.Code != nil {
 			code = *r.Code
 		} else if !r.DeadlineAt.After(time.Now()) {
 			code = "launch_timed_out"
 		}
-		m.wg.Add(1)
-		go func() {
-			defer m.wg.Done()
-			m.reclaimFailedTeamWorker(ctx, r, code)
-		}()
+		m.startWorkerReclaimLocked(ctx, id, code)
 	}
+}
+
+func (m *Manager) checkReadyTeamWorkers(ctx context.Context) error {
+	if !m.cfg.TeamNode {
+		return nil
+	}
+	m.mu.Lock()
+	ready := make([]teamWorkerLaunch, 0, len(m.workerSlots))
+	for id := range m.workerSlots {
+		if r := m.workers[id]; r.State == "ready" {
+			ready = append(ready, r.teamWorkerLaunch)
+		}
+	}
+	m.mu.Unlock()
+	inspectCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	for _, r := range ready {
+		running, err := m.workerRuntime.TeamWorkerRunning(inspectCtx, r)
+		if err != nil {
+			return err
+		}
+		if !running {
+			if err := m.stopTeamWorker(ctx, r.teamWorkerIdentity); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (m *Manager) replayTeamWorkers() error {
 	m.mu.Lock()
 	states := make([]teamWorkerRecord, 0, len(m.workers))
 	for _, r := range m.workers {
-		if r.State == "ready" || r.Reclaimed {
+		if r.State != "starting" {
 			states = append(states, r)
 		}
 	}

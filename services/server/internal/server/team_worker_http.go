@@ -22,11 +22,14 @@ func (a *API) registerTeamDispatchRoutes(handle func(string, siteAIAPIHandler)) 
 	handle("POST "+teamWorkerDetail+"/access", a.teamWorkerAccessHTTP)
 	handle("DELETE "+teamWorkerDetail+"/access", a.teamWorkerAccessHTTP)
 	handle("PUT "+teamWorkerDetail+"/assignment", a.teamWorkerAssignmentHTTP)
+	handle("POST "+teamWorkerDetail+"/actions/set_accepting", a.teamWorkerAcceptingHTTP)
+	handle("POST "+teamWorkerDetail+"/actions/cancel", a.teamWorkerCancelHTTP)
+	handle("POST "+teamWorkerDetail+"/actions/stop", a.teamWorkerStopHTTP)
 	handle("GET /api/admin/ai/team/workspaces/{workspaceId}/routing", a.teamRoutingHTTP)
 	handle("PUT /api/admin/ai/team/workspaces/{workspaceId}/routing", a.teamRoutingHTTP)
 }
 
-func (p *Postgres) listTeamWorkers(ctx context.Context, q queryDB, workspace, supervisor, after string, limit int, admin bool) (siteAIPage[teamWorker], error) {
+func (p *Postgres) listTeamWorkers(ctx context.Context, q queryDB, workspace, supervisor, after string, limit int, admin bool, operations ...string) (siteAIPage[teamWorker], error) {
 	rows, err := q.QueryContext(ctx, `SELECT id FROM team_workers WHERE ($1='' OR workspace_id=NULLIF($1,'')::uuid)
  AND ($2='' OR supervisor_id=NULLIF($2,'')::uuid) AND ($3='' OR id>NULLIF($3,'')::uuid) ORDER BY id LIMIT $4`,
 		workspace, supervisor, after, limit+1)
@@ -42,6 +45,7 @@ func (p *Postgres) listTeamWorkers(ctx context.Context, q queryDB, workspace, su
 	for _, id := range page.Items {
 		w, err := readTeamWorker(ctx, q, id, false)
 		if err == nil {
+			w.controlOperations = operations
 			w, err = p.teamWorkerView(ctx, q, w, admin)
 		}
 		if err != nil {
@@ -56,21 +60,21 @@ func (a *API) teamWorkersHTTP(w http.ResponseWriter, r *http.Request, p *Postgre
 	if r.Method == http.MethodPost {
 		w.Header().Set("Cache-Control", "no-store")
 		if !protectedCredentialTransport(r) {
-			a.fail(w, errSiteAITransport)
+			a.failTeamAdmin(w, r, actor, errSiteAITransport)
 			return
 		}
 		if a.adminToken == "" {
-			a.fail(w, errSiteAIDisabled)
+			a.failTeamAdmin(w, r, actor, errSiteAIDisabled)
 			return
 		}
 		var request teamWorkerEnrollRequest
 		if err := readTeamBody(w, r, &request, nil, "workspaceId", "name", "requestId"); err != nil {
-			a.fail(w, err)
+			a.failTeamAdmin(w, r, actor, err)
 			return
 		}
 		item, access, err := p.enrollTeamWorker(r.Context(), actor, request)
 		if err != nil {
-			a.fail(w, err)
+			a.failTeamAdmin(w, r, actor, err, teamAuditRequest{WorkspaceID: request.WorkspaceID, RequestID: request.RequestID})
 		} else if access.Token == "" {
 			writeJSON(w, 200, map[string]any{"worker": item})
 		} else {
@@ -222,17 +226,17 @@ func (p *Postgres) changeTeamWorkerAccess(ctx context.Context, actor platformAct
 func (a *API) teamWorkerAccessHTTP(w http.ResponseWriter, r *http.Request, p *Postgres, actor platformActor) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !protectedCredentialTransport(r) {
-		a.fail(w, errSiteAITransport)
+		a.failTeamAdmin(w, r, actor, errSiteAITransport)
 		return
 	}
 	request, err := readTeamAccessRequest(w, r)
 	if err != nil {
-		a.fail(w, err)
+		a.failTeamAdmin(w, r, actor, err)
 		return
 	}
 	access, err := p.changeTeamWorkerAccess(r.Context(), actor, strings.ToLower(r.PathValue("workerId")), request, r.Method == http.MethodDelete)
 	if err != nil {
-		a.fail(w, err)
+		a.failTeamAdmin(w, r, actor, err, teamAuditRequest{RequestID: request.RequestID})
 		return
 	}
 	a.wakeSiteAI(r)
@@ -245,13 +249,71 @@ func (a *API) teamWorkerAssignmentHTTP(w http.ResponseWriter, r *http.Request, p
 		SupervisorID *string `json:"supervisorId"`
 	}
 	if err := readTeamBody(w, r, &request, []string{"supervisorId"}, "expectedAssignmentVersion", "supervisorId"); err != nil {
-		a.fail(w, err)
+		a.failTeamAdmin(w, r, actor, err)
 		return
 	}
 	item, err := p.assignTeamWorker(r.Context(), actor, strings.ToLower(r.PathValue("workerId")), request.Expected, request.SupervisorID)
 	if err != nil {
-		a.fail(w, err)
+		a.failTeamAdmin(w, r, actor, err, teamAuditRequest{SupervisorID: stringValue(request.SupervisorID), Version: request.Expected})
 		return
 	}
 	writeJSON(w, 200, item)
+}
+
+func (a *API) teamWorkerAcceptingHTTP(w http.ResponseWriter, r *http.Request, p *Postgres, actor platformActor) {
+	var request struct {
+		teamWorkerCommand
+		Accepting bool `json:"accepting"`
+	}
+	if err := readTeamBody(w, r, &request, nil, "expectedAssignmentVersion", "accepting"); err != nil {
+		a.failTeamAdmin(w, r, actor, err)
+		return
+	}
+	request.WorkerID = r.PathValue("workerId")
+	item, err := p.setTeamWorkerAccepting(r.Context(), teamWorkerActor{admin: actor}, request.teamWorkerCommand, request.Accepting)
+	if err != nil {
+		a.failTeamAdmin(w, r, actor, err, teamAuditRequest{Version: request.Version})
+		return
+	}
+	writeJSON(w, 200, item)
+}
+
+func (a *API) teamWorkerCancelHTTP(w http.ResponseWriter, r *http.Request, p *Postgres, actor platformActor) {
+	var request teamCancelRequest
+	if err := readTeamBody(w, r, &request, nil, "expectedAssignmentVersion", "requestId", "runId", "attemptId"); err != nil {
+		a.failTeamAdmin(w, r, actor, err)
+		return
+	}
+	request.WorkerID = r.PathValue("workerId")
+	reply, err := p.cancelTeamWorkerAttempt(r.Context(), teamWorkerActor{admin: actor}, request)
+	if err != nil {
+		a.failTeamAdmin(w, r, actor, err, teamAuditRequest{RequestID: request.RequestID, RunID: request.RunID, AttemptID: request.AttemptID, Version: request.Version})
+		return
+	}
+	a.wakeSiteAI(r)
+	status := http.StatusOK
+	if reply.Status == "cancelling" {
+		status = http.StatusAccepted
+	}
+	writeJSON(w, status, reply)
+}
+
+func (a *API) teamWorkerStopHTTP(w http.ResponseWriter, r *http.Request, p *Postgres, actor platformActor) {
+	var request teamStopRequest
+	if err := readTeamBody(w, r, &request, nil, "expectedAssignmentVersion", "requestId"); err != nil {
+		a.failTeamAdmin(w, r, actor, err)
+		return
+	}
+	request.WorkerID = r.PathValue("workerId")
+	item, err := p.stopTeamWorker(r.Context(), teamWorkerActor{admin: actor}, request)
+	if err != nil {
+		a.failTeamAdmin(w, r, actor, err, teamAuditRequest{RequestID: request.RequestID, Version: request.Version})
+		return
+	}
+	a.wakeSiteAI(r)
+	status := http.StatusOK
+	if !item.Process.Reclaimed {
+		status = http.StatusAccepted
+	}
+	writeJSON(w, status, item)
 }

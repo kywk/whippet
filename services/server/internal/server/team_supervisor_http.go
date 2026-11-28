@@ -27,6 +27,17 @@ var teamAdminActions = map[string]string{
 	"PUT " + teamSupervisorDetail + "/model-key":               "set_model_key",
 	"DELETE " + teamSupervisorDetail + "/model-key":            "revoke_model_key",
 	"POST " + teamSupervisorDetail + "/model/probes":           "start_probe",
+	"POST " + teamNodePath:                                     "create_node",
+	"POST " + teamNodeDetail + "/access":                       "issue_access",
+	"DELETE " + teamNodeDetail + "/access":                     "revoke_access",
+	"POST " + teamWorkerPath:                                   "enroll_worker",
+	"POST " + teamWorkerDetail + "/access":                     "issue_access",
+	"DELETE " + teamWorkerDetail + "/access":                   "revoke_access",
+	"PUT " + teamWorkerDetail + "/assignment":                  "assign",
+	"POST " + teamWorkerDetail + "/actions/set_accepting":      "set_accepting",
+	"POST " + teamWorkerDetail + "/actions/cancel":             "cancel",
+	"POST " + teamWorkerDetail + "/actions/stop":               "stop",
+	"PUT /api/admin/ai/team/workspaces/{workspaceId}/routing":  "set_routing",
 }
 
 func (a *API) registerTeamSupervisorRoutes(handle func(string, siteAIAPIHandler)) {
@@ -67,25 +78,29 @@ func teamErrorCode(err error) string {
 	}
 }
 
-func (a *API) failTeamAdmin(w http.ResponseWriter, r *http.Request, actor platformActor, err error) {
+func (a *API) failTeamAdmin(w http.ResponseWriter, r *http.Request, actor platformActor, err error, details ...teamAuditRequest) {
 	if p, ok := a.store.(*Postgres); ok {
 		if action := teamAdminActions[r.Pattern]; action != "" {
-			id := strings.ToLower(r.PathValue("supervisorId"))
-			if !ValidID(id) {
-				id = ""
+			var data teamAuditRequest
+			if len(details) > 0 {
+				data = details[0]
 			}
-			var workspace *string
-			if raw := strings.ToLower(r.PathValue("workspaceId")); ValidID(raw) {
-				workspace = &raw
+			entry := platformAudit(actor, action, "supervisor", stringValue(auditUUID(r.PathValue("supervisorId"))), auditUUID(r.PathValue("workspaceId")))
+			entry.requestID, entry.team = auditUUID(data.RequestID), data.refs()
+			if entry.workspace == nil {
+				entry.workspace = auditUUID(data.WorkspaceID)
 			}
-			code, outcome := teamErrorCode(err), "denied"
-			if code == "internal_error" || code == "secrets_unavailable" {
-				outcome = "failed"
+			if worker := auditUUID(r.PathValue("workerId")); worker != nil {
+				entry.target, entry.targetID, entry.team.worker = "worker", *worker, worker
+				_ = p.DB.QueryRowContext(r.Context(), `SELECT workspace_id FROM team_workers WHERE id=$1`, *worker).Scan(&entry.workspace)
+			} else if node := r.PathValue("nodeId"); node != "" && len(node) <= 128 {
+				entry.target, entry.targetID = "node", node
+			} else if action == "enroll_worker" || action == "create_node" {
+				entry.target = strings.TrimPrefix(strings.TrimPrefix(action, "enroll_"), "create_")
+			} else if action == "set_routing" {
+				entry.target, entry.targetID = "routing", stringValue(entry.workspace)
 			}
-			if auditErr := recordSiteAIAudit(r.Context(), p.DB, siteAIActorKind(actor), actor.user.ID,
-				action, "supervisor", id, workspace, nil, outcome, &code); auditErr != nil {
-				a.log.Warn("team administration audit failed", "action", action, "code", code)
-			}
+			a.recordTeamDenial(r.Context(), p, entry, teamErrorCode(err))
 		}
 	}
 	a.fail(w, err)
@@ -387,7 +402,7 @@ type teamAuditItem struct {
 	Outcome           string    `json:"outcome"`
 	Code              *string   `json:"code"`
 	RequestID         *string   `json:"requestId"`
-	CreatedAt         time.Time `json:"createdAt"`
+	CreatedAt         time.Time `json:"at"`
 	SupervisorID      *string   `json:"supervisorId"`
 	WorkerID          *string   `json:"workerId"`
 	RunID             *string   `json:"runId"`
@@ -427,7 +442,8 @@ func (p *Postgres) listTeamAudit(ctx context.Context, actor platformActor, works
 	if err = lockSiteAISuperAdmin(ctx, tx, actor); err != nil {
 		return siteAIPage[teamAuditItem]{}, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT id::text,actor_kind,actor_id,action,target_type,target_id,workspace_id,outcome,code,request_id,created_at
+	rows, err := tx.QueryContext(ctx, `SELECT id::text,actor_kind,actor_id,action,target_type,target_id,workspace_id,outcome,code,request_id,created_at,
+ team_supervisor_id,team_worker_id,team_run_id,team_attempt_id,team_assignment_version
  FROM site_management_audit WHERE target_type IN ('supervisor','worker','node','routing') AND id>$1
  AND (NULLIF($2,'') IS NULL OR workspace_id=NULLIF($2,'')::uuid) ORDER BY id LIMIT $3`, after, workspace, limit+1)
 	if err != nil {
@@ -438,16 +454,21 @@ func (p *Postgres) listTeamAudit(ctx context.Context, actor platformActor, works
 	for rows.Next() {
 		var item teamAuditItem
 		err = rows.Scan(&item.ID, &item.ActorKind, &item.ActorID, &item.Action, &item.TargetType, &item.TargetID,
-			&item.WorkspaceID, &item.Outcome, &item.Code, &item.RequestID, &item.CreatedAt)
+			&item.WorkspaceID, &item.Outcome, &item.Code, &item.RequestID, &item.CreatedAt,
+			&item.SupervisorID, &item.WorkerID, &item.RunID, &item.AttemptID, &item.AssignmentVersion)
 		if err != nil {
 			return siteAIPage[teamAuditItem]{}, err
 		}
 		if ValidID(item.TargetID) {
 			switch item.TargetType {
 			case "supervisor":
-				item.SupervisorID = &item.TargetID
+				if item.SupervisorID == nil {
+					item.SupervisorID = &item.TargetID
+				}
 			case "worker":
-				item.WorkerID = &item.TargetID
+				if item.WorkerID == nil {
+					item.WorkerID = &item.TargetID
+				}
 			}
 		}
 		item.CreatedAt = item.CreatedAt.UTC()

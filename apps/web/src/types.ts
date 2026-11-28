@@ -1,6 +1,6 @@
 import type { AiAdminApi } from './aiAdminTypes';
 import type { AiSupervisorApi } from './aiSupervisorTypes';
-import type { AiTeamApi } from './aiTeamTypes';
+import type { AiTeamApi, RunTeam } from './aiTeamTypes';
 
 export const SITE_ROLES = ['none', 'site_admin', 'superadmin'] as const;
 export const WORKSPACE_MEMBER_ROLES = ['none', 'qa', 'workspace_admin'] as const;
@@ -462,6 +462,7 @@ export interface WorkspaceRunActivity extends RunActivity {
 }
 
 export interface Run extends RunActivity {
+  team?: RunTeam;
   feedbackReportUrl?: string;
   workspaceId?: string;
   agentId?: string;
@@ -667,7 +668,7 @@ export interface WhippetApi {
   createRun(testId: string, signal?: AbortSignal): Promise<Run>;
   listRuns(testId: string, signal?: AbortSignal): Promise<Run[]>;
   listWorkspaceRunActivity(workspaceId: string, testIds?: readonly string[], signal?: AbortSignal): Promise<WorkspaceRunActivity[]>;
-  getRun(runId: string, signal?: AbortSignal): Promise<Run>;
+  getRun(runId: string, signal?: AbortSignal, workspaceId?: string): Promise<Run>;
   createTest(workspaceId: string, input: { name?: string; description?: string; kind?: 'test' | 'module' | 'usecase'; slug?: string }, signal?: AbortSignal): Promise<Test>;
   getDraft(testId: string, editingSessionId: string, signal?: AbortSignal): Promise<Draft>;
   saveDraft(testId: string, editingSessionId: string, revision: number, script: string, signal?: AbortSignal, module?: ModuleMetadata): Promise<Draft>;

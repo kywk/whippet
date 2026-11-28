@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, linkSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -316,7 +317,7 @@ for (const denied of [false, true]) test(`v16 Worker ${denied ? 'stops on a refu
       } else {
         assert.deepEqual(args, { registrationId, sequence: ++sequence, attempt: args.attempt === null ? null : identity, stopped: false });
         if (sequence === 1) assert.equal(args.attempt, null);
-        if (denied) return Response.json({ jsonrpc: '2.0', id: request.id, result: { isError: true, structuredContent: { error: 'stale_registration' } } });
+        if (denied) return new Response(null, { status: 403 });
         active ||= args.attempt !== null;
       }
       const directive = args.attempt ? { ...identity, action: 'continue' } : null;
@@ -330,7 +331,7 @@ for (const denied of [false, true]) test(`v16 Worker ${denied ? 'stops on a refu
     },
   };
   if (denied) {
-    await assert.rejects(runOnce(options), { code: 'stale_registration' });
+    await assert.rejects(runOnce(options), { code: 'mcp_unauthorized' });
     assert.deepEqual(calls, ['team_worker_register', 'team_worker_heartbeat']);
     assert.equal(f.models(), 0);
   } else {
@@ -340,4 +341,122 @@ for (const denied of [false, true]) test(`v16 Worker ${denied ? 'stops on a refu
     assert.equal(f.submissions.length, 1);
     assert.equal(f.submissions[0].leaseId, identity.leaseId);
   }
+});
+
+test('v16 external Worker resumes claims and reconciles a cancelled attempt through HTTP MCP', { timeout: 10000 }, async t => {
+  const f = fixture(t);
+  const workerId = randomUUID(), firstRegistration = randomUUID(), nextRegistration = randomUUID();
+  const identity = { runId: f.task.runId, attemptId: f.task.attemptId, leaseId: f.task.leaseId };
+  const nextIdentity = { runId: randomUUID(), attemptId: randomUUID(), leaseId: randomUUID() };
+  const nextTask = { ...f.task, ...nextIdentity, testId: randomUUID() };
+  const stop = new AbortController();
+  const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(7500)]);
+  const claimIds: string[] = [], registerIds: string[] = [];
+  let registrationId = firstRegistration, sequence = 0, assignmentVersion = 1, models = 0;
+  let drained = false, stopped: unknown, stoppedReplies = 0, accepted = 0;
+  let fixtureError: unknown;
+  const server = createServer(async (req, res) => {
+    try {
+      assert.equal(req.url, '/mcp'); assert.equal(req.method, 'POST');
+      assert.equal(req.headers.authorization, `Bearer ${token}`);
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(Buffer.from(chunk));
+      const body = Buffer.concat(chunks).toString();
+      const request = strictJSON(body);
+      const { name, arguments: args } = request.params ?? {};
+      const reply = (structuredContent: unknown, isError = false) => Response.json({
+        jsonrpc: '2.0', id: request.id, result: { isError, structuredContent },
+      });
+      const registration = (directive: unknown) => reply({
+        workerId, registrationId, assignmentVersion, expiresAt: new Date(Date.now() + 90000).toISOString(), heartbeatIntervalMs: 30000, directive,
+      });
+      let response: Response;
+      if (name === 'team_worker_register') {
+        registerIds.push(args.requestId);
+        assert.equal(args.version, 1);
+        if (registerIds.length === 1) {
+          assert.equal(args.attempt, null);
+          response = registration(null);
+        } else {
+          assert.equal(registerIds.length, 2);
+          assert.deepEqual(args.attempt, identity);
+          registrationId = nextRegistration; sequence = 0; assignmentVersion = 2;
+          response = registration({ ...identity, action: 'cancel' });
+        }
+      } else if (name === 'team_worker_heartbeat') {
+        assert.equal(args.registrationId, registrationId);
+        if (args.stopped) {
+          assert.equal(drained, true);
+          assert.deepEqual(args.attempt, identity);
+          if (!stopped) {
+            assert.equal(args.sequence, ++sequence);
+            stopped = args;
+            return res.destroy(); // The Server accepted the stop and its first HTTP response was lost.
+          }
+          assert.deepEqual(args, stopped);
+          stoppedReplies++;
+          response = registration(null);
+        } else {
+          assert.equal(args.sequence, ++sequence);
+          if (args.attempt === null) response = registration(null);
+          else if (args.attempt.attemptId === identity.attemptId) {
+            assert.deepEqual(args.attempt, identity);
+            if (registrationId === firstRegistration && models === 1) response = reply({ error: 'stale_registration' }, true);
+            else response = registration({ ...identity, action: stopped ? 'discard' : registrationId === firstRegistration ? 'continue' : 'cancel' });
+          } else {
+            assert.deepEqual(args.attempt, nextIdentity);
+            response = registration({ ...nextIdentity, action: accepted ? 'discard' : 'continue' });
+          }
+        }
+      } else if (name === 'task_claim') {
+        claimIds.push(args.requestId);
+        if (claimIds.length <= 2) response = reply({ error: 'claim_paused' }, true);
+        else if (claimIds.length === 3) response = reply({ task: f.task });
+        else if (claimIds.length === 4) {
+          assert.ok(stoppedReplies);
+          assert.equal(registrationId, nextRegistration);
+          response = reply({ task: nextTask });
+        } else {
+          stop.abort();
+          response = reply({ task: null });
+        }
+      } else if (name === 'task_submit') {
+        assert.deepEqual({ runId: args.runId, attemptId: args.attemptId, leaseId: args.leaseId }, nextIdentity);
+        accepted++;
+        response = reply({ state: 'submitted', appliedRevision: null, validationRunId: null });
+      } else {
+        response = await f.options.mcpFetch!('http://127.0.0.1/mcp', { headers: new Headers(req.headers as Record<string, string>), redirect: 'error', body });
+      }
+      res.writeHead(response.status, Object.fromEntries(response.headers));
+      res.end(Buffer.from(await response.arrayBuffer()));
+    } catch (error) {
+      fixtureError = error;
+      res.writeHead(500).end();
+      stop.abort();
+    }
+  });
+  t.after(() => { stop.abort(); server.closeAllConnections(); server.close(); });
+  await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const modelFetch: typeof fetch = async (_url, init) => {
+    if (++models === 1) {
+      await new Promise<void>(resolve => {
+        init?.signal?.addEventListener('abort', () => {
+          setTimeout(() => { drained = true; resolve(); }, 50);
+        }, { once: true });
+      });
+    }
+    return Response.json(envelope([text(JSON.stringify({ message: '候選未驗證', requestValidation: false }))]));
+  };
+  await assert.rejects(runOnce({ ...f.options, url: `http://127.0.0.1:${address.port}/mcp`, mcpFetch: undefined,
+    modelFetch, teamWorker: true, watch: true, pollMs: 5, agentHeartbeatMs: 10, signal }), { name: 'AbortError' });
+  assert.ifError(fixtureError);
+  assert.ok(stop.signal.aborted);
+  assert.equal(registerIds.length, 2);
+  assert.notEqual(registerIds[0], registerIds[1]);
+  assert.deepEqual(claimIds.slice(0, 3), Array(3).fill(claimIds[0]));
+  assert.notEqual(claimIds[3], claimIds[2]);
+  assert.equal(accepted, 1);
+  assert.equal(models, 2);
 });
