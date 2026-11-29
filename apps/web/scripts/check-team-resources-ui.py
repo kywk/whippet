@@ -1,10 +1,11 @@
-"""Exercise the TEAM-2 Web entry with intercepted v16 responses."""
+"""Exercise team resource management and paging with intercepted v16 responses."""
 
 import argparse
+from collections import Counter
 from copy import deepcopy
 import json
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
 from playwright.sync_api import expect, sync_playwright
@@ -20,6 +21,7 @@ contract = json.loads(args.fixture.read_text(encoding='utf-8'))
 assert contract['contractVersion'] == 16
 cases = {case['id']: case for case in contract['cases']}
 scope = contract['actors']['supervisorA']['workspaceId']
+other_scope = '11000000-0000-4000-8000-000000000099'
 scope_name = '團隊驗收 Workspace'
 path = '/api/admin/ai/team'
 registration = cases['register_supervisor_without_key']['response']['result']['structuredContent']['context']
@@ -57,6 +59,7 @@ workspace = {
     'secretsAvailable': False, 'executionAvailable': False, 'unavailableReason': None,
     'permissions': {'manageTests': False, 'manageSettings': True, 'manageMembers': True, 'manageWorkspaceAdmins': True, 'manageAgentTokens': True},
 }
+other_workspace = {**workspace, 'id': other_scope, 'name': '另一個 Workspace', 'conversationId': other_scope}
 a, b = supervisor('supervisorA', '主管 A', 1), supervisor('supervisorB', '主管 B', 0)
 managed = cases['launch_managed_worker']['response']['result']['structuredContent']['worker']
 node_receipt = cases['create_node']['response']['bodySubset']
@@ -69,11 +72,26 @@ full_node = {
 legacy_node = {**node, 'id': 'legacy-manager', 'workspaceIds': None, 'accessTokenId': None}
 external = {**worker_receipt['worker']}
 nodes, workers = [full_node, legacy_node], [managed]
+later_node = {**full_node, 'id': 'node-later'}
+other_node = {**full_node, 'id': 'node-other', 'workspaceIds': [other_scope]}
+other_worker = {**external, 'id': '12000000-0000-4000-8000-000000000099', 'name': '另一個 Workspace 的 Worker', 'workspaceId': other_scope}
 routing = {'workspaceId': scope, 'revision': 1, 'runKinds': []}
 session = None
 team_calls = []
 assignment_attempts = []
 unknown_requests = []
+inventory_reads = []
+deferred_reads = {}
+paged = False
+
+
+def inventory_request(request):
+    url = urlsplit(request.url)
+    kind = url.path.removeprefix(path + '/')
+    if request.method == 'GET' and kind in ('nodes', 'workers', 'supervisors'):
+        query = parse_qs(url.query)
+        return kind, query.get('workspaceId', [None])[0], query.get('after', [None])[0]
+    return None
 
 
 def respond(route):
@@ -91,8 +109,8 @@ def respond(route):
     if endpoint == '/api/me':
         return reply({'user': identity(session)} if session else {'error': {'code': 'unauthorized'}}, 200 if session else 401)
     if endpoint == '/api/workspaces':
-        return reply({'items': [workspace]})
-    if endpoint == f'/api/workspaces/{scope}/run-activity' and method == 'GET':
+        return reply({'items': [workspace, other_workspace]})
+    if endpoint in (f'/api/workspaces/{scope}/run-activity', f'/api/workspaces/{other_scope}/run-activity') and method == 'GET':
         return reply({'items': []})
     if endpoint in ('/api/admin/workspaces', '/api/admin/ai/resources'):
         return reply({'items': [], 'nextAfter': None})
@@ -100,15 +118,36 @@ def respond(route):
         team_calls.append((method, endpoint))
         if session != 'dev-admin':
             return reply({'error': {'code': 'forbidden'}}, 403)
-    if endpoint == path + '/supervisors' and method == 'GET':
-        return reply({'items': [a, b], 'nextAfter': None})
+    read = inventory_request(request)
+    if read:
+        inventory_reads.append(read)
+        kind, workspace_id, after = read
+        if read in deferred_reads:
+            deferred_reads[read] = route
+            return
+        if kind == 'supervisors':
+            if workspace_id == other_scope:
+                return reply({'items': [], 'nextAfter': None})
+            if after == a['id']:
+                return reply({'items': [b], 'nextAfter': None})
+            assert after is None
+            return reply({'items': [a], 'nextAfter': a['id']})
+        if workspace_id == other_scope:
+            assert after is None
+            return reply({'items': [legacy_node, other_node] if kind == 'nodes' else [other_worker], 'nextAfter': None})
+        if paged and workspace_id == scope:
+            cursor = full_node['id'] if kind == 'nodes' else managed['id']
+            if after == cursor:
+                return reply({'items': [later_node] if kind == 'nodes' else [external], 'nextAfter': None})
+            assert after is None
+            return reply({'items': [legacy_node, full_node] if kind == 'nodes' else [managed], 'nextAfter': cursor})
+        assert after is None
+        return reply({'items': nodes if kind == 'nodes' else workers, 'nextAfter': None})
     if endpoint == path + '/supervisors/' + b['id'] and method == 'PUT':
         assert body == {'revision': 1, 'name': b['name'], 'enabled': True, 'workspaceIds': [scope],
                         'limits': {'workers': 1, 'launches': 0}, 'operations': ['cancel', 'dispatch']}
         b.update(operations=body['operations'], limits=body['limits'], revision=2)
         return reply(b)
-    if endpoint in (path + '/nodes', path + '/workers') and method == 'GET':
-        return reply({'items': nodes if endpoint.endswith('/nodes') else workers, 'nextAfter': None})
     if endpoint == path + '/nodes' and method == 'POST':
         assert body == {**cases['create_node']['request']['body'], 'requestId': body['requestId']}
         assert UUID(body['requestId']).version == 4
@@ -139,6 +178,8 @@ def respond(route):
             assert body == cases['opt_in_team_routing']['request']['body']
             routing = cases['opt_in_team_routing']['response']['body']
         return reply(routing)
+    if endpoint == path + f'/workspaces/{other_scope}/routing' and method == 'GET':
+        return reply({'workspaceId': other_scope, 'revision': 1, 'runKinds': []})
     unknown_requests.append((method, endpoint))
     reply({'error': {'code': 'not_found'}}, 404)
 
@@ -152,6 +193,78 @@ def check_receipt(dialog, token, url):
     dialog.get_by_role('button', name='完成').click()
 
 
+def check_paging(page, row):
+    global paged
+    paged = True
+    refresh = page.get_by_role('button', name='重新載入', exact=True)
+    refresh.click()
+    node_pager = page.get_by_role('navigation', name='執行節點分頁')
+    worker_pager = page.get_by_role('navigation', name='Worker 名冊分頁')
+    expect(node_pager.get_by_role('status')).to_have_text('第 1 頁')
+    expect(worker_pager.get_by_role('status')).to_have_text('第 1 頁')
+    expect(refresh).to_be_enabled()
+    expect(row(later_node['id'])).to_have_count(0)
+    expect(row(external['name'])).to_have_count(0)
+
+    after_nodes = ('nodes', scope, full_node['id'])
+    after_workers = ('workers', scope, managed['id'])
+    start = len(inventory_reads)
+    node_pager.get_by_role('button', name='下一頁').press('Enter')
+    expect(row(later_node['id'])).to_be_visible()
+    expect(row(full_node['id'])).to_have_count(0)
+    expect(row(managed['name'])).to_be_visible()
+    assert inventory_reads[start:] == [after_nodes], inventory_reads[start:]
+    worker_pager.get_by_role('button', name='下一頁').click()
+    expect(row(external['name'])).to_be_visible()
+    expect(row(managed['name'])).to_have_count(0)
+    assert inventory_reads[start:] == [after_nodes, after_workers], inventory_reads[start:]
+    expect(node_pager.get_by_role('button', name='下一頁')).to_be_disabled()
+    expect(worker_pager.get_by_role('button', name='下一頁')).to_be_disabled()
+
+    # The visibility check and polling run in the browser, with a controlled hidden-tab state.
+    page.evaluate("Object.defineProperty(document, 'hidden', { configurable: true, value: true })")
+    start = len(inventory_reads)
+    page.wait_for_timeout(5500)
+    assert inventory_reads[start:] == [], inventory_reads[start:]
+    later_node['connection'] = external['connection'] = 'offline'
+    page.evaluate('delete document.hidden')
+    expect(row(later_node['id']).get_by_text('離線', exact=True)).to_be_visible()
+    expect(row(external['name']).get_by_text('離線', exact=True)).to_be_visible()
+    expected_poll = Counter([after_nodes, after_workers])
+    assert Counter(inventory_reads[start:]) == expected_poll, inventory_reads[start:]
+
+    worker_pager.get_by_role('button', name='上一頁').click()
+    expect(row(managed['name'])).to_be_visible()
+    expect(row(external['name'])).to_have_count(0)
+    expect(node_pager.get_by_role('status')).to_have_text('第 2 頁')
+    worker_pager.get_by_role('button', name='下一頁').click()
+    expect(row(external['name'])).to_be_visible()
+
+    # Keep the old page request and the new scope's first page pending during the switch.
+    new_scope_workers = ('workers', other_scope, None)
+    deferred_reads.update(dict.fromkeys([after_workers, new_scope_workers]))
+    with page.expect_request(lambda request: inventory_request(request) == after_workers):
+        refresh.click()
+    with page.expect_event('requestfailed', lambda request: inventory_request(request) == after_workers) as cancelled:
+        with page.expect_request(lambda request: inventory_request(request) == new_scope_workers):
+            page.get_by_label('依 Workspace 篩選').select_option(other_scope)
+    assert cancelled.value.failure == 'net::ERR_ABORTED', cancelled.value.failure
+    expect(row(later_node['id'])).to_have_count(0)
+    expect(row(external['name'])).to_have_count(0)
+    expect(row(other_node['id'])).to_be_visible()
+    expect(row(legacy_node['id'])).to_be_visible()
+    expect(page.get_by_text('正在載入 Worker 名冊…', exact=True)).to_be_visible()
+    deferred_reads.pop(after_workers)
+    deferred_reads.pop(new_scope_workers).fulfill(status=200, json={'items': [other_worker], 'nextAfter': None})
+    expect(row(other_worker['name'])).to_be_visible()
+    expect(worker_pager).to_have_count(0)
+    page.get_by_label('依 Workspace 篩選').select_option(scope)
+    expect(node_pager.get_by_role('status')).to_have_text('第 1 頁')
+    expect(worker_pager.get_by_role('status')).to_have_text('第 1 頁')
+    expect(row(managed['name'])).to_be_visible()
+    expect(row(other_worker['name'])).to_have_count(0)
+
+
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch(headless=True, executable_path=args.chromium_executable)
     try:
@@ -160,7 +273,7 @@ with sync_playwright() as playwright:
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.route('**/api/**', respond)
-        page.goto(args.url)
+        page.goto(args.url, wait_until='networkidle')
         page.get_by_label('開發身分').select_option('dev-admin')
         page.get_by_role('button', name='登入', exact=True).click()
         page.get_by_role('button', name='更多功能').click()
@@ -195,9 +308,15 @@ with sync_playwright() as playwright:
         check_receipt(dialog, 'synthetic-new-worker', worker_receipt['access']['url'])
         worker_row = row(external['name'])
         expect(worker_row.get_by_text('外部 Worker · 已核發專用憑證', exact=True)).to_be_visible()
+        page.get_by_label('依 Workspace 篩選').select_option('')
+        expect(page.get_by_role('button', name='重新載入', exact=True)).to_be_enabled()
+        start = len(inventory_reads)
         assign = worker_row.get_by_role('button', name='指派 Worker')
         assign.click()
         expect(dialog.get_by_text('目前沒有可指派的主管名額。')).to_be_visible()
+        assert [read for read in inventory_reads[start:] if read[0] == 'supervisors'] == [
+            ('supervisors', scope, None), ('supervisors', scope, a['id']),
+        ]
         expect(dialog.get_by_role('button', name='確認指派')).to_be_disabled()
         assert not assignment_attempts
         dialog.get_by_role('button', name='返回').click()
@@ -231,6 +350,7 @@ with sync_playwright() as playwright:
         page.get_by_role('checkbox', name='AI 撰寫', exact=True).check()
         page.get_by_role('button', name='儲存團隊路由').click()
         expect(page.get_by_text('已儲存團隊路由。', exact=True)).to_be_visible()
+        check_paging(page, row)
         for token in ('synthetic-new-node', 'synthetic-new-worker', 'synthetic-legacy-node'):
             assert token not in page.content()
 
@@ -242,6 +362,6 @@ with sync_playwright() as playwright:
         assert not errors, errors
         assert not unknown_requests, unknown_requests
         assert len(assignment_attempts) == 2
-        print('TEAM-2 Chromium smoke passed with intercepted v16 HTTP')
+        print('Team resource management, paging, polling and scope isolation passed in Chromium (intercepted v16 HTTP)')
     finally:
         browser.close()

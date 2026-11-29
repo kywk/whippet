@@ -1,7 +1,10 @@
-import { useId, useState } from 'react';
-import { AiDialog, AiOneTimeToken } from './AiManagerUI';
-import type { AiSupervisor } from './aiSupervisorTypes';
+import { useCallback, useId, useState } from 'react';
+import { ApiError } from './api';
+import { AiDialog, AiOneTimeToken, collectAiPages } from './AiManagerUI';
+import type { AiSupervisor, AiSupervisorApi } from './aiSupervisorTypes';
 import type { NewTeamNode, NewTeamWorker, TeamNode, TeamWorker } from './aiTeamTypes';
+import { Loading, Notice } from './components';
+import { useResource } from './hooks';
 import { isActiveRun } from './types';
 import type { Run, WorkspaceDetail } from './types';
 
@@ -124,35 +127,53 @@ export function managementSeats(supervisor: AiSupervisor, workspaceId: string): 
   return Math.max(0, limit - workspace.capacity.assignedWorkers);
 }
 
-export function TeamAssignmentDialog({ worker, supervisors, busy, saving, stale, error, onAssign, onClose }: {
-  worker: TeamWorker; supervisors: AiSupervisor[]; busy: boolean; saving: boolean; stale: boolean; error?: string;
-  onAssign: (supervisorId: string) => void; onClose: () => void;
+export function TeamAssignmentDialog({ worker, api, reload, busy: workerBusy, saving, stale, error, onAccessChanged, onAssign, onClose }: {
+  worker: TeamWorker; api: AiSupervisorApi; reload: number; busy: boolean; saving: boolean; stale: boolean; error?: string;
+  onAccessChanged: () => void; onAssign: (supervisor: AiSupervisor) => void; onClose: () => void;
 }) {
   const id = useId();
   const [selected, setSelected] = useState('');
+  const { workspaceId } = worker;
+  const load = useCallback(async (signal: AbortSignal) => {
+    try {
+      const items = await collectAiPages((after) => {
+        signal.throwIfAborted();
+        return api.list(after, signal, workspaceId);
+      });
+      return { reload, items };
+    } catch (cause) {
+      if (!signal.aborted && cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) onAccessChanged();
+      throw cause;
+    }
+  }, [api, onAccessChanged, reload, workspaceId]);
+  const roster = useResource(load, true);
+  const supervisors = roster.data?.reload === reload ? roster.data.items : undefined;
+  const busy = workerBusy || roster.loading || (!supervisors && !roster.error);
   const reassign = worker.supervisorId !== null;
-  const eligible = supervisors.filter((supervisor) => supervisor.id !== worker.supervisorId && supervisor.enabled && supervisor.workspaceIds.includes(worker.workspaceId))
-    .map((supervisor) => ({ ...supervisor, seats: managementSeats(supervisor, worker.workspaceId) }));
+  const eligible = (supervisors ?? []).filter((supervisor) => supervisor.id !== worker.supervisorId && supervisor.enabled && supervisor.workspaceIds.includes(workspaceId))
+    .map((supervisor) => ({ supervisor, seats: managementSeats(supervisor, workspaceId) }));
   const available = eligible.some(({ seats }) => seats !== null && seats > 0);
-  const target = eligible.find((supervisor) => supervisor.id === selected);
+  const target = eligible.find(({ supervisor }) => supervisor.id === selected);
   return <AiDialog title={reassign ? '改派 Worker' : '指派 Worker'} text={`為 ${worker.name} 選擇同一 Workspace 的主管。${reassign ? '進行中的任務繼續使用原主管的指派。' : ''}`}
     busy={saving} error={error ?? (stale ? 'Worker 指派狀態已變更，請關閉後重新確認。' : undefined)} onClose={onClose}>
+    {roster.error ? <Notice message={roster.error} retry={roster.retry} /> : null}
+    {!supervisors && !roster.error ? <Loading text="正在載入主管選項…" /> : null}
     <form className="ai-dialog-form" method="post" onSubmit={(event) => {
       event.preventDefault();
       if (busy || stale || !target?.seats) return;
-      onAssign(target.id);
+      onAssign(target.supervisor);
     }}>
       <div className="settings-field">
         <label htmlFor={id}>直屬主管</label>
         <select id={id} className="text-input" value={selected} required disabled={busy || stale || !available}
           onChange={(event) => setSelected(event.target.value)}>
           <option value="">選擇主管</option>
-          {eligible.map((supervisor) => <option key={supervisor.id} value={supervisor.id} disabled={!supervisor.seats}>
-            {supervisor.name} · {supervisor.seats === null ? '管理名額未知' : supervisor.seats ? `剩餘 ${supervisor.seats} 席` : '無可用管理名額'}
+          {eligible.map(({ supervisor, seats }) => <option key={supervisor.id} value={supervisor.id} disabled={!seats}>
+            {supervisor.name} · {seats === null ? '管理名額未知' : seats ? `剩餘 ${seats} 席` : '無可用管理名額'}
           </option>)}
         </select>
       </div>
-      {!available ? <p className="muted">{eligible.length ? '目前沒有可指派的主管名額。' : '此 Workspace 尚無已啟用的主管。'}</p> : null}
+      {supervisors && !available ? <p className="muted">{eligible.length ? '目前沒有可指派的主管名額。' : '此 Workspace 尚無已啟用的主管。'}</p> : null}
       <div className="action-row ai-actions">
         <button type="button" data-dialog-cancel className="button secondary" disabled={saving} onClick={onClose}>返回</button>
         <button type="submit" className="button primary" disabled={busy || stale || !available}>{saving ? '送出中…' : reassign ? '確認改派' : '確認指派'}</button>
