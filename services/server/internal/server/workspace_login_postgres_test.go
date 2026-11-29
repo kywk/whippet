@@ -282,6 +282,12 @@ func TestWLAWorkspaceLoginPostgres(t *testing.T) {
 	if !pending.SiteReadiness[0].Ready || pending.SiteReadiness[1].Ready || !official.SiteReadiness[1].Ready {
 		t.Fatal("draft rotation affected formal or unrelated account evidence")
 	}
+	var listed struct{ Items []Workspace }
+	read(call("GET", "/api/workspaces", nil, 200), &listed)
+	index := slices.IndexFunc(listed.Items, func(item Workspace) bool { return item.ID == w.ID })
+	if index < 0 || jsonText(listed.Items[index]) != jsonText(official) {
+		t.Fatal("workspace list did not preserve separate draft and formal credential state")
+	}
 	call("POST", draftPath+"/cancel", map[string]any{"baseRevision": w.Revision, "confirmed": true}, 200)
 
 	test, err := p.CreateTest(ctx, w.ID, "驗證登入帳號", "")

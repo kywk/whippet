@@ -38,13 +38,17 @@ func (p *Postgres) listWorkspaces(ctx context.Context, userID *string) ([]Worksp
 	if err := loadWorkspaceListRoles(ctx, tx, items); err != nil {
 		return nil, err
 	}
+	credentials, err := loadWorkspaceListCredentials(ctx, tx, items)
+	if err != nil {
+		return nil, err
+	}
 	for i := range items {
 		w := &items[i].workspace
-		if err := populateWorkspaceLogin(ctx, tx, w); err != nil {
+		if err := populateWorkspaceLogin(ctx, tx, w, credentials); err != nil {
 			return nil, err
 		}
 		if w.CurrentProposal != nil {
-			if err := populateProposalLogin(ctx, tx, w.CurrentProposal); err != nil {
+			if err := populateProposalLogin(ctx, tx, w.CurrentProposal, credentials); err != nil {
 				return nil, err
 			}
 		}
@@ -167,4 +171,89 @@ func loadWorkspaceListRoles(ctx context.Context, tx *sql.Tx, items []workspaceLi
 		}
 	}
 	return rows.Err()
+}
+
+type workspaceCredentialKey struct {
+	WorkspaceID  string `json:"workspace_id"`
+	AccountID    string `json:"account_id"`
+	DraftRef     string `json:"draft_ref"`
+	DraftVersion int    `json:"draft_version"`
+}
+
+func workspaceCredentialKeyFor(workspace, account string, draft *proposalCredential) workspaceCredentialKey {
+	key := workspaceCredentialKey{WorkspaceID: workspace, AccountID: account}
+	if draft != nil && draft.Configured {
+		key.DraftRef, key.DraftVersion = stringValue(draft.SecretRef), secretVersion(draft.SecretVersion)
+	}
+	return key
+}
+
+func loadWorkspaceListCredentials(ctx context.Context, tx *sql.Tx, items []workspaceListItem) (workspaceCredentialLookup, error) {
+	var keys []workspaceCredentialKey
+	seen := make(map[workspaceCredentialKey]bool)
+	addAccounts := func(workspace string, config *WorkspaceConfig, state workspaceLoginState) {
+		if config == nil {
+			return
+		}
+		for _, account := range config.TestAccounts {
+			id := stringValue(account.AccountID)
+			draft := state.Credentials[id]
+			key := workspaceCredentialKeyFor(workspace, id, &draft)
+			if !seen[key] {
+				keys = append(keys, key)
+				seen[key] = true
+			}
+		}
+	}
+	for i := range items {
+		w := &items[i].workspace
+		addAccounts(w.ID, w.Settings, w.loginState)
+		if p := w.CurrentProposal; p != nil {
+			addAccounts(w.ID, &p.Content, p.loginState)
+		}
+	}
+	if len(keys) == 0 {
+		return nil, nil
+	}
+
+	// The saved config and proposal have already projected legacy login roles
+	// into TestAccounts. Check only their referenced credential metadata.
+	rows, err := tx.QueryContext(ctx, `SELECT r.workspace_id,r.account_id,r.draft_ref,r.draft_version,
+ a.secret_ref,a.secret_version,COALESCE(`+accountCredentialConfigured+`,false),
+ EXISTS (SELECT FROM workspace_secrets s WHERE s.workspace_id=r.workspace_id::uuid
+ AND s.role_id=r.account_id::uuid AND s.secret_ref=NULLIF(r.draft_ref,'')::uuid
+ AND s.secret_version=r.draft_version AND s.revoked_at IS NULL)
+ FROM jsonb_to_recordset($1::jsonb) AS r(workspace_id text,account_id text,draft_ref text,draft_version integer)
+ LEFT JOIN workspace_roles a ON a.workspace_id=r.workspace_id::uuid AND a.id=r.account_id::uuid`, jsonText(keys))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	type credentialState struct {
+		official    RoleRef
+		draftActive bool
+	}
+	byKey := make(map[workspaceCredentialKey]credentialState, len(keys))
+	for rows.Next() {
+		var key workspaceCredentialKey
+		var state credentialState
+		if err := rows.Scan(&key.WorkspaceID, &key.AccountID, &key.DraftRef, &key.DraftVersion,
+			&state.official.SecretRef, &state.official.SecretVersion, &state.official.Configured, &state.draftActive); err != nil {
+			return nil, err
+		}
+		state.official.RoleID = key.AccountID
+		byKey[key] = state
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return func(workspace, account string, draft *proposalCredential) (RoleRef, error) {
+		state := byKey[workspaceCredentialKeyFor(workspace, account, draft)]
+		if draft == nil {
+			return state.official, nil
+		}
+		ref := draft.candidateRef(account, state.official)
+		ref.Configured = ref.Configured && state.draftActive
+		return ref, nil
+	}, nil
 }
