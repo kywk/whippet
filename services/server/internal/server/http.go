@@ -159,6 +159,7 @@ func (a *API) Handler(managerConnect http.Handler) http.Handler {
 	test("POST /api/tests/{id}/draft/validate", a.validateDraft)
 	test("POST /api/tests/{id}/publish", a.publish)
 	test("GET /api/tests/{id}/versions", a.versions)
+	test("GET /api/tests/{id}/versions/{versionId}", a.version)
 	test("GET /api/tests/{id}/versions/{versionId}/conversation", a.versionConversation)
 	test("GET /api/tests/{id}/conversation", a.conversation)
 	workspace("GET /api/workspaces/{id}/catalog", useTests, a.catalog)
@@ -320,19 +321,6 @@ func (a *API) createRun(w http.ResponseWriter, r *http.Request) {
 	}
 	a.engine.Wake()
 	writeJSON(w, http.StatusAccepted, item)
-}
-
-func (a *API) runs(w http.ResponseWriter, r *http.Request) {
-	id, ok := a.id(w, r)
-	if !ok {
-		return
-	}
-	items, err := a.store.Runs(r.Context(), id)
-	if err != nil {
-		a.fail(w, err)
-		return
-	}
-	writeJSON(w, 200, map[string]any{"items": items})
 }
 
 func (a *API) run(w http.ResponseWriter, r *http.Request) {

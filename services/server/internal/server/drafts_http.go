@@ -159,16 +159,3 @@ func (a *API) publish(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusCreated, item)
 }
-
-func (a *API) versions(w http.ResponseWriter, r *http.Request) {
-	id, ok := a.id(w, r)
-	if !ok {
-		return
-	}
-	items, err := a.store.Versions(r.Context(), id)
-	if err != nil {
-		a.fail(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
-}

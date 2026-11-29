@@ -159,34 +159,48 @@ const runAuthorRepliedOnly = `CASE WHEN r.kind='author' AND r.status='succeeded'
           AND m.applied_revision IS NULL AND m.proposed_script IS NULL AND m.validation_run_id IS NULL)
     ELSE false END`
 
-const runColumns = `r.id,r.test_id,r.status,r.created_at,r.started_at,r.finished_at,r.error,` + runReportURL + `,
-    r.kind,r.draft_revision,r.version_id,r.workspace_settings,r.editing_session_id,r.workspace_id,r.workspace_context,` + runAuthorMode + `,
-    r.script_origin,r.authorization_revision,r.scope_proposal_id,
-    CASE WHEN r.attempt_id IS NOT NULL THEN ` + runProgressEvents + ` ELSE '[]'::jsonb END,
-    COALESCE(r.author_partial,'null'::jsonb),r.author_engine,` + runAuthorRepliedOnly + `,COALESCE((SELECT l.report_url FROM inspection_report_links l WHERE l.run_id=r.id AND l.attempt_id=r.attempt_id),''),
+const runSummaryColumns = `r.id,r.test_id,r.status,r.created_at,r.started_at,r.finished_at,r.error,` + runReportURL + `,
+    r.kind,r.draft_revision,r.version_id,r.editing_session_id,r.workspace_id,` + runAuthorMode + `,
+    r.script_origin,r.author_engine,` + runAuthorRepliedOnly + `,COALESCE((SELECT l.report_url FROM inspection_report_links l WHERE l.run_id=r.id AND l.attempt_id=r.attempt_id),''),
     (SELECT b.agent_id FROM site_ai_run_bindings b WHERE b.run_id=r.id),whippet_team_run_view(r.id,r.team_mode)`
+
+const runColumns = runSummaryColumns + `,r.workspace_settings,r.workspace_context,r.authorization_revision,r.scope_proposal_id,
+    CASE WHEN r.attempt_id IS NOT NULL THEN ` + runProgressEvents + ` ELSE '[]'::jsonb END,
+    COALESCE(r.author_partial,'null'::jsonb)`
+
+func scanRunFields(row scanner, r *Run, extra ...any) error {
+	var team []byte
+	fields := []any{&r.ID, &r.TestID, &r.Status, &r.CreatedAt, &r.StartedAt, &r.FinishedAt, &r.Error, &r.ReportURL,
+		&r.Kind, &r.DraftRevision, &r.VersionID, &r.EditingSessionID, &r.WorkspaceID, &r.AuthorMode,
+		&r.ScriptOrigin, &r.AuthorEngine, &r.AuthorRepliedOnly, &r.FeedbackReportURL, &r.AgentID, &team}
+	if err := row.Scan(append(fields, extra...)...); err != nil {
+		return dbError(err)
+	}
+	r.CreatedAt = r.CreatedAt.UTC()
+	if team != nil {
+		return json.Unmarshal(team, &r.Team)
+	}
+	return nil
+}
 
 func scanRun(row scanner) (Run, error) {
 	var r Run
-	var settings, workspaceContext, progressEvents, partial, team []byte
-	err := row.Scan(&r.ID, &r.TestID, &r.Status, &r.CreatedAt, &r.StartedAt, &r.FinishedAt, &r.Error, &r.ReportURL, &r.Kind, &r.DraftRevision, &r.VersionID, &settings, &r.EditingSessionID, &r.WorkspaceID, &workspaceContext, &r.AuthorMode, &r.ScriptOrigin, &r.authorizationRevision, &r.scopeProposalID, &progressEvents, &partial, &r.AuthorEngine, &r.AuthorRepliedOnly, &r.FeedbackReportURL, &r.AgentID, &team)
+	var settings, workspaceContext, progressEvents, partial []byte
+	if err := scanRunFields(row, &r, &settings, &workspaceContext, &r.authorizationRevision, &r.scopeProposalID, &progressEvents, &partial); err != nil {
+		return r, err
+	}
+	var err error
+	r.WorkspaceSettings, err = decodeSettings(settings)
 	if err == nil {
-		r.WorkspaceSettings, err = decodeSettings(settings)
-		if err == nil {
-			r.WorkspaceContext, err = decodeWorkspaceContext(workspaceContext)
-		}
-		if err == nil && len(progressEvents) > 0 {
+		r.WorkspaceContext, err = decodeWorkspaceContext(workspaceContext)
+	}
+	if err == nil {
+		if len(progressEvents) > 0 {
 			_ = json.Unmarshal(progressEvents, &r.ProgressEvents)
 		}
-	}
-	if err == nil {
 		err = json.Unmarshal(partial, &r.AuthorPartial)
 	}
-	if err == nil && team != nil {
-		err = json.Unmarshal(team, &r.Team)
-	}
-	r.CreatedAt = r.CreatedAt.UTC()
-	return r, dbError(err)
+	return r, err
 }
 
 func (p *Postgres) CreateRun(ctx context.Context, testID string) (Run, error) {
