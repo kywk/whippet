@@ -1,4 +1,4 @@
-import { lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, errorMessage } from './api';
 import { ArchiveTestDialog } from './ArchiveTestDialog';
 import { executionCapabilityForScript } from './capabilities';
@@ -10,8 +10,9 @@ import { DiscardSessionDialog } from './DiscardSessionDialog';
 import { BellIcon, PlayIcon, ScriptIcon, SidebarIcon } from './icons';
 import { TestOverview } from './TestOverview';
 import { VersionHistory } from './VersionHistory';
-import { useResource, useRuns } from './hooks';
-import type { ActiveEditingSession, AuthorEngine, Draft, EditingSession, Run, Test, TestMetadataPatch, Version, WhippetApi, WorkspaceCapabilities } from './types';
+import { useResource } from './hooks';
+import { usePublishedVersion, useRunHistory, useVersionHistory } from './useTestHistory';
+import type { ActiveEditingSession, AuthorEngine, Draft, EditingSession, Run, Test, TestMetadataPatch, Version, WhippetApi, WorkspaceCapabilities, WorkspaceRunActivity } from './types';
 
 const DraftEditor = lazy(() => import('./DraftEditor').then(({ DraftEditor }) => ({ default: DraftEditor })));
 
@@ -25,6 +26,7 @@ interface Props {
   onModeChange?: (mode: 'general' | 'editing') => void;
   onConversationVisibilityChange?: (visible: boolean) => void;
   unreadAuthor?: string;
+  activityRuns?: WorkspaceRunActivity[];
   railCollapsed?: boolean;
   onExpandRail?: () => void;
   unreadCount?: number;
@@ -42,14 +44,16 @@ interface Props {
   onEditSimilarTest: (test: Test, content: string) => void;
 }
 
-export function TestWorkspace({ testId, api, apiBase, initialEditing, editHandoff, preferredMode, onModeChange, onConversationVisibilityChange, unreadAuthor, railCollapsed, onExpandRail, unreadCount, tags, workspaceTags, capabilities, authorEngine, settingsRefresh, onDirtyChange, confirmReload, onTestUpdated, onTestRemoved, onArchived, onTestCreated, onEditSimilarTest }: Props) {
+export function TestWorkspace({ testId, api, apiBase, initialEditing, editHandoff, preferredMode, onModeChange, onConversationVisibilityChange, unreadAuthor, activityRuns, railCollapsed, onExpandRail, unreadCount, tags, workspaceTags, capabilities, authorEngine, settingsRefresh, onDirtyChange, confirmReload, onTestUpdated, onTestRemoved, onArchived, onTestCreated, onEditSimilarTest }: Props) {
   const loadTest = useCallback((signal: AbortSignal) => api.getTest(testId, signal), [api, testId]);
-  const loadVersions = useCallback((signal: AbortSignal) => api.listVersions(testId, signal), [api, testId]);
   const test = useResource(loadTest);
   const loadedTest = useRef(test.data);
   if (test.data) loadedTest.current = test.data;
-  const versions = useResource(loadVersions);
-  const history = useRuns(api, testId);
+  const publishedId = loadedTest.current?.publishedVersionId;
+  const release = usePublishedVersion(api, testId, publishedId);
+  const versions = useVersionHistory(api, testId);
+  const refreshVersions = useCallback(() => { versions.refresh(); release.retry(); }, [versions.refresh, release.retry]);
+  const history = useRunHistory(api, testId);
   const [mode, setMode] = useState<'general' | 'editing'>(initialEditing ? 'editing' : 'general');
   const [editorMounted, setEditorMounted] = useState(initialEditing);
   const [editorGuarded, setEditorGuarded] = useState(false);
@@ -93,10 +97,20 @@ export function TestWorkspace({ testId, api, apiBase, initialEditing, editHandof
   }, [editorGuarded, sessionBusy, session?.status, onDirtyChange]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
   const formalRuns = history.runs.filter((run) => !run.kind || run.kind === 'run');
-  const editingRuns = history.runs.filter((run) => run.editingSessionId === session?.id && (run.kind === 'author' || run.kind === 'validation'));
-  const publishedId = test.data?.publishedVersionId;
+  const sessionId = session?.id;
+  const isEditingRun = useCallback((run: Run) => run.editingSessionId === sessionId && (run.kind === 'author' || run.kind === 'validation'), [sessionId]);
+  const editingHistory = history.runs.filter(isEditingRun);
+  const editingRuns = useMemo(() => {
+    if (!sessionId) return [];
+    // Run 狀態由批次摘要更新。工作區活動已有 AI 工具進度，可供對話直接使用。
+    const progress = new Map(activityRuns?.filter((run) => run.editingSessionId === sessionId && run.progressEvents).map((run) => [run.id, run.progressEvents]));
+    return history.allRuns.filter(isEditingRun).map((run) => {
+      const events = progress.get(run.id);
+      return events ? { ...run, progressEvents: events } : run;
+    });
+  }, [sessionId, activityRuns, history.allRuns, isEditingRun]);
   const deletesUnpublishedTest = (loadedTest.current?.kind ?? 'test') === 'test' && loadedTest.current?.publishedVersionId === null;
-  const publishedVersion = versions.data?.find((version) => version.id === publishedId);
+  const publishedVersion = release.data;
   const formalCapability = executionCapabilityForScript(capabilities, publishedVersion?.scriptOrigin);
   const executionAvailable = formalCapability?.available === true;
   const liveRun = liveSelection ? history.runs.find((run) => run.id === liveSelection.id) ?? liveSelection : undefined;
@@ -168,6 +182,15 @@ export function TestWorkspace({ testId, api, apiBase, initialEditing, editHandof
       void readSession(pointer.id, true).catch((cause: unknown) => setSessionError(errorMessage(cause)));
     }
   }, [pointer?.id, pointer?.status, publishedId, session?.id, readSession, onModeChange]);
+  useEffect(() => {
+    if (!session || (session.status !== 'active' && session.status !== 'discarding')) return;
+    const controller = new AbortController();
+    const ids = [session.draft?.validationRunId, session.summary?.runId, ...session.pendingRunIds].filter((id): id is string => Boolean(id));
+    void history.loadRelated(ids, controller.signal).catch((cause: unknown) => {
+      if (!controller.signal.aborted) setSessionError(`無法載入草稿執行紀錄。${errorMessage(cause)}`);
+    });
+    return () => controller.abort();
+  }, [session, history.loadRelated]);
   const activity = editingRuns.map((run) => `${run.id}:${run.status}`).join(',');
   useEffect(() => {
     if (!session || (!activity && session.status !== 'discarding') || !['active', 'discarding'].includes(session.status)) return;
@@ -196,8 +219,8 @@ export function TestWorkspace({ testId, api, apiBase, initialEditing, editHandof
     }
     userChoseMode.current = 'general';
     onModeChange?.('general');
-    setEditorMounted(false); setKnownDraft(undefined); setMode('general'); setLiveSelection(undefined); test.retry(); versions.retry();
-  }, [session?.id, session?.status, session?.testDeleted, replacingDraft, testId, onTestRemoved, test.retry, versions.retry, onModeChange]);
+    setEditorMounted(false); setKnownDraft(undefined); setMode('general'); setLiveSelection(undefined); test.retry(); versions.refresh();
+  }, [session?.id, session?.status, session?.testDeleted, replacingDraft, testId, onTestRemoved, test.retry, versions.refresh, onModeChange]);
 
   async function edit() {
     if (editorMounted && session && (session.status === 'active' || session.status === 'discarding')) {
@@ -281,7 +304,7 @@ export function TestWorkspace({ testId, api, apiBase, initialEditing, editHandof
   const liveView = liveRun ? <LiveView key={`${liveRun.id}:${liveRequest}`} run={liveRun} apiBase={apiBase} onClose={() => setLiveSelection(undefined)} revealInChat={mode === 'editing'} /> : null;
 
   async function runTest() {
-    if (submitLock.current || !publishedId || !executionAvailable) return;
+    if (submitLock.current || !test.data?.publishedVersionId || !executionAvailable) return;
     submitLock.current = true; setSubmitting(true); setSubmitError(undefined);
     const controller = new AbortController(); submitController.current = controller;
     try { const run = await api.createRun(testId, controller.signal); if (!controller.signal.aborted) history.addRun(run); }
@@ -291,7 +314,7 @@ export function TestWorkspace({ testId, api, apiBase, initialEditing, editHandof
   function published(version: Version) {
     if (test.data) onTestUpdated({ ...test.data, publishedVersionId: version.id });
     setSession((current) => current ? { ...current, status: 'published', draft: null, publishedVersionId: version.id } : current);
-    setEditorMounted(false); setKnownDraft(undefined); test.retry(); versions.retry(); changeMode('general');
+    setEditorMounted(false); setKnownDraft(undefined); changeMode('general');
   }
 
   async function saveMetadata(patch: TestMetadataPatch, signal: AbortSignal) {
@@ -300,16 +323,17 @@ export function TestWorkspace({ testId, api, apiBase, initialEditing, editHandof
       if (signal.aborted) return;
       onTestUpdated(saved);
       test.retry();
-      if (patch.description !== undefined || patch.backgroundSummary !== undefined) versions.retry();
+      if (patch.description !== undefined || patch.backgroundSummary !== undefined) refreshVersions();
     } catch (cause) {
       if (!signal.aborted && cause instanceof ApiError && cause.status === 409) {
         test.retry();
-        versions.retry();
+        refreshVersions();
       }
       throw cause;
     }
   }
-  const runHistoryProps = { api, apiBase, loading: history.loading, error: history.error, polling: history.polling, onRefresh: history.refresh, onRun: history.addRun, onWatch: startLive };
+  const runHistoryProps = { api, apiBase, loading: history.loading, loadingMore: history.loadingMore, hasMore: history.hasMore, error: history.error, pollError: history.pollError,
+    polling: history.polling, onRefresh: history.refresh, onRetry: history.retry, onLoadMore: history.loadMore, onRun: history.addRun, onWatch: startLive };
 
   const statusChips = <>
     <span className={`chip ${publishedId ? 'ok' : 'neutral'}`}>{publishedId ? '已發佈' : test.loading ? '載入中' : !test.data ? '狀態尚未確認' : '尚未發佈'}</span>
@@ -342,18 +366,20 @@ export function TestWorkspace({ testId, api, apiBase, initialEditing, editHandof
         </button>
       </div>
       <div className="test-actions">
-        <button className="button primary" disabled={submitting || !publishedId || !executionAvailable} aria-describedby={publishedVersion && !executionAvailable ? 'formal-execution-reason' : undefined} onClick={runTest}><PlayIcon />{submitting ? '送出中…' : '執行正式版本'}</button>
+        <button className="button primary" disabled={submitting || !test.data?.publishedVersionId || !executionAvailable} aria-describedby={publishedVersion && !executionAvailable ? 'formal-execution-reason' : undefined} onClick={runTest}><PlayIcon />{submitting ? '送出中…' : '執行正式版本'}</button>
         {mode === 'general' && test.data && !test.data.archived ? <button type="button" className="button secondary test-archive-button" aria-haspopup="dialog" disabled={submitting || sessionBusy}
           onClick={() => setArchiveTarget(test.data)}>封存測試</button> : null}
       </div>
     </header>
     <div className="test-mode general-mode overview" hidden={mode !== 'general'} role="tabpanel" aria-label="測試概覽" data-mode="general">
-      <TestOverview test={test.data} version={publishedVersion} loading={test.loading || versions.loading} executionCapability={formalCapability} onRefreshVersions={versions.retry} tags={tags} workspaceTags={workspaceTags} onSaveMetadata={saveMetadata}
+      <TestOverview test={test.data} version={publishedVersion} loading={test.loading || release.loading} versionError={release.error} executionCapability={formalCapability} onRefreshVersion={release.retry} tags={tags} workspaceTags={workspaceTags} onSaveMetadata={saveMetadata}
         runHistory={<>
           {submitError ? <Notice message={submitError} retry={history.refresh} retryLabel="重新整理正式執行紀錄" /> : null}
           <RunHistory {...runHistoryProps} runs={formalRuns} group="formal" liveView={mode === 'general' ? liveView : null} />
         </>}
-        versionHistory={<VersionHistory api={api} apiBase={apiBase} versions={versions.data} runs={history.runs} publishedVersionId={publishedId} loading={versions.loading} error={versions.error} onRefresh={versions.retry} onEditDraft={requestEdit} onDiscardDraft={() => { void askDiscard(); }} activeEditingSession={activeInfo} sessionBusy={sessionBusy} knownDraft={knownDraft} editorGuarded={editorGuarded} deletesTest={deletesUnpublishedTest} />}
+        versionHistory={<VersionHistory api={api} apiBase={apiBase} versions={versions.items} runs={history.allRuns} publishedVersionId={publishedId}
+          loading={versions.loading} loadingMore={versions.loadingMore} hasMore={versions.hasMore} error={versions.error} onRefresh={refreshVersions} onRetry={versions.retry} onLoadMore={versions.loadMore}
+          onEditDraft={requestEdit} onDiscardDraft={() => { void askDiscard(); }} activeEditingSession={activeInfo} sessionBusy={sessionBusy} knownDraft={knownDraft} editorGuarded={editorGuarded} deletesTest={deletesUnpublishedTest} />}
       />
     </div>
     {editorMounted ? <div className="test-mode editing-mode" hidden={mode !== 'editing'} role="tabpanel" aria-label="測試編輯模式" data-mode="editing">
@@ -362,11 +388,11 @@ export function TestWorkspace({ testId, api, apiBase, initialEditing, editHandof
         <div className="action-row"><button className="button quiet compact" disabled={sessionRefreshing} onClick={() => { void refreshSession().catch((cause: unknown) => setSessionError(errorMessage(cause))); }}>重新載入週期</button></div></section> : null)
         : sessionBusy ? <Loading text="正在開始或接續編輯週期…" /> : <div className="mode-empty"><p>尚未載入編輯週期。請重試開始或接續修改。</p><button className="button secondary" onClick={requestEdit}>開始或接續修改</button></div>}
       {session && session.draft && (session.status === 'active' || session.status === 'discarding') ? <SurfaceBoundary key={session.id} loadingText="正在開啟草稿編輯器…" confirmReload={confirmReload}>
-        <DraftEditor api={api} apiBase={apiBase} testId={testId} capabilities={capabilities} authorEngine={authorEngine} session={session} sessionRefreshing={sessionRefreshing} onRefreshSession={refreshSession} runs={editingRuns} onRun={history.addRun} onPublished={published} onDirtyChange={handleEditorGuard} onRefreshRuns={history.refresh} settingsRefresh={settingsRefresh} onDraftChange={setKnownDraft} onDiscard={session.status === 'active' ? () => { void askDiscard(); } : undefined} discardBusy={sessionBusy} onReloadSession={() => { void refreshSession().catch((cause: unknown) => setSessionError(errorMessage(cause))); }} testName={loadedTest.current?.name} testKind={loadedTest.current?.kind} testSlug={loadedTest.current?.slug}
+        <DraftEditor api={api} apiBase={apiBase} testId={testId} capabilities={capabilities} authorEngine={authorEngine} session={session} sessionRefreshing={sessionRefreshing} onRefreshSession={refreshSession} runs={editingRuns} onRun={history.addRun} onPublished={published} onDirtyChange={handleEditorGuard} onRefreshRuns={history.refresh} loadRelatedRuns={history.loadRelated} settingsRefresh={settingsRefresh} onDraftChange={setKnownDraft} onDiscard={session.status === 'active' ? () => { void askDiscard(); } : undefined} discardBusy={sessionBusy} onReloadSession={() => { void refreshSession().catch((cause: unknown) => setSessionError(errorMessage(cause))); }} testName={loadedTest.current?.name} testKind={loadedTest.current?.kind} testSlug={loadedTest.current?.slug}
           onReplaceDraft={session.status === 'active' ? (id, revision) => { void askDiscard({ id, revision }); } : undefined} deletesTest={deletesUnpublishedTest}
           onEditSimilarTest={onEditSimilarTest} handoffContent={editHandoff?.sessionId === session.id ? editHandoff.content : undefined}
           onWatch={startLive} liveView={mode === 'editing' && liveRun?.editingSessionId === session.id ? liveView : null}
-          renderRunHistory={(onWatch) => <RunHistory {...runHistoryProps} runs={editingRuns} group="editing" onWatch={onWatch} />}
+          renderRunHistory={(onWatch) => <RunHistory {...runHistoryProps} runs={editingHistory} group="editing" onWatch={onWatch} />}
         />
       </SurfaceBoundary> : null}
     </div> : null}

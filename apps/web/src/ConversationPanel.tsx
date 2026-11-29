@@ -10,6 +10,7 @@ import { CancelRunButton } from './TestActions';
 import { AuthorLiveStatus, trailFromRuns, TrailCard } from './trail';
 import { capabilityReason } from './capabilities';
 import { AuthorEngineStatus } from './AuthorEngineStatus';
+import { useResource } from './hooks';
 import { canWatchRun, isActiveRun } from './types';
 import { PanelIcon, RefreshIcon, ScriptIcon } from './icons';
 import type { AuthorEngine, Conversation, Draft, EditingSession, Message, Run, Test, WhippetApi, WorkspaceCapability } from './types';
@@ -26,6 +27,7 @@ interface Props {
   runs: Run[];
   onRun: (run: Run) => void;
   onRefreshRuns: () => void;
+  loadRelatedRuns: (ids: readonly string[], signal: AbortSignal) => Promise<void>;
   onSynchronized: (draft: Draft) => void;
   onUseCandidate: (script: string) => boolean;
   onOpenManual: () => void;
@@ -56,7 +58,7 @@ const STARTERS = [
   '搜尋關鍵字，確認結果清單依相關度排序',
 ];
 
-export function ConversationPanel({ api, apiBase, testId, editingSessionId, draft, draftDirty, draftBusy, runs, onRun, onRefreshRuns, onSynchronized, onUseCandidate, onOpenManual, onReplaceDraft, onEditSimilarTest, handoffContent, replacementBusy, onGuardChange, onConversationChanged, onRefreshSession, onShowTab, onWatch, liveView, sideOpen, onToggleSide, aiExploration, authorEngine = 'builtin', testKind, publishReady, planMode = false }: Props) {
+export function ConversationPanel({ api, apiBase, testId, editingSessionId, draft, draftDirty, draftBusy, runs, onRun, onRefreshRuns, loadRelatedRuns, onSynchronized, onUseCandidate, onOpenManual, onReplaceDraft, onEditSimilarTest, handoffContent, replacementBusy, onGuardChange, onConversationChanged, onRefreshSession, onShowTab, onWatch, liveView, sideOpen, onToggleSide, aiExploration, authorEngine = 'builtin', testKind, publishReady, planMode = false }: Props) {
   const nextEngine = authorEngine;
   const avatar = useMemo(() => avatarForSession(editingSessionId), [editingSessionId]);
   const [conversation, setConversation] = useState<Conversation>();
@@ -84,8 +86,6 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, draf
   const [sentRunId, setSentRunId] = useState<string>();
   const [dismissedRecommendationId, setDismissedRecommendationId] = useState<string>();
   const [scripts, setScripts] = useState<Record<number, string>>({ [draft.revision]: draft.script });
-  const runsRef = useRef(runs);
-  runsRef.current = runs;
   const querySequence = useRef(0);
   const handledRuns = useRef(new Set<string>());
   const submitLock = useRef(false);
@@ -102,14 +102,25 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, draf
     const sequence = ++querySequence.current;
     const next = await api.getConversation(testId, editingSessionId, signal);
     if (signal.aborted) return undefined;
-    if (sequence === querySequence.current) { setConversation(next); setLoadError(undefined); }
-    // 重開對話時可接續既有任務；後續狀態由共用 Run 輪詢負責。
-    if (next.activeRunId && !runsRef.current.some((run) => run.id === next.activeRunId)) {
-      const active = await api.getRun(next.activeRunId, signal);
-      if (!signal.aborted && sequence === querySequence.current) onRun(active);
+    if (sequence === querySequence.current) {
+      setConversation(next);
+      setLoadError(undefined);
+      // 對話引用的候選與驗證報告可能早於目前載入的歷史頁。
+      const ids: string[] = [];
+      let lastRunId: string | undefined;
+      for (const message of next.messages) {
+        if (message.runId) {
+          lastRunId = message.runId;
+          if (message.proposedScript !== undefined && message.appliedRevision === undefined) ids.push(message.runId);
+        }
+        if (message.validationRunId) ids.push(message.validationRunId);
+      }
+      if (lastRunId) ids.push(lastRunId);
+      if (next.activeRunId) ids.push(next.activeRunId);
+      await loadRelatedRuns(ids, signal);
     }
     return next;
-  }, [api, testId, editingSessionId, onRun]);
+  }, [api, testId, editingSessionId, loadRelatedRuns]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -123,6 +134,16 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, draf
   }, [fetchConversation, refreshRevision]);
 
   const lastAuthor = runs.find((run) => run.kind === 'author' && run.authorMode !== 'summary');
+  const partialId = lastAuthor?.authorPartialReason && !lastAuthor.authorPartial ? lastAuthor.id : undefined;
+  const loadPartial = useCallback(async (signal: AbortSignal) => {
+    if (!partialId) return undefined;
+    const run = await api.getRun(partialId, signal);
+    if (run.id !== partialId || run.testId !== testId || run.editingSessionId !== editingSessionId || !run.authorPartial) {
+      throw new ApiError('部分完成明細與編輯週期不符。', 'INVALID_RESPONSE');
+    }
+    return run;
+  }, [api, testId, editingSessionId, partialId]);
+  const partialDetail = useResource(loadPartial);
   const conversationRun = runs.find((run) => run.id === conversation?.activeRunId);
   const trackedId = (conversationRun?.authorMode === 'summary' ? undefined : conversation?.activeRunId) || lastAuthor?.id || sentRunId;
   const trackedRun = runs.find((run) => run.id === trackedId);
@@ -130,15 +151,24 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, draf
 
   useEffect(() => {
     if (!authorActive) return;
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
+    let request: AbortController | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     async function poll() {
+      if (document.hidden) return;
+      const controller = new AbortController();
+      request = controller;
       try { await fetchConversation(controller.signal); }
       catch (cause) { if (!controller.signal.aborted) setLoadError(`對話更新暫時失敗，將自動重試。${errorMessage(cause)}`); }
       if (!controller.signal.aborted) timer = setTimeout(poll, 2_000);
     }
-    timer = setTimeout(poll, 2_000);
-    return () => { controller.abort(); clearTimeout(timer); };
+    function stop() { request?.abort(); clearTimeout(timer); }
+    function visibilityChanged() {
+      stop();
+      if (!document.hidden) void poll();
+    }
+    if (!document.hidden) timer = setTimeout(poll, 2_000);
+    document.addEventListener('visibilitychange', visibilityChanged);
+    return () => { document.removeEventListener('visibilitychange', visibilityChanged); stop(); };
   }, [authorActive, fetchConversation]);
 
   const completedKey = trackedRun && !isActiveRun(trackedRun) ? `${trackedRun.id}:${trackedRun.status}` : '';
@@ -243,7 +273,8 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, draf
     }
   }
 
-  const partialRun = lastAuthor?.authorPartial ? lastAuthor : undefined;
+  const authorPartial = lastAuthor?.authorPartial ?? (partialDetail.data?.id === partialId ? partialDetail.data?.authorPartial : undefined);
+  const partialRun = lastAuthor && authorPartial ? { ...lastAuthor, authorPartial } : undefined;
   // Both fields belong to the immutable source Run, never the current Draft.
   const expectedRevision = partialRun?.authorPartial?.appliedRevision ?? partialRun?.draftRevision;
   const partialMatches = Boolean(partialRun && partialRun.status === 'succeeded' &&
@@ -349,6 +380,11 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, draf
     </span>
   </>;
 
+  function refreshConversation() {
+    setRefreshRevision((value) => value + 1);
+    onRefreshRuns();
+  }
+
   return <div className="chat">
     <div className="chat-bar">
       <span className={`chip ${aiExploration?.available === true ? 'ok' : 'neutral'}`} title={capabilityReason(aiExploration)}>AI 探索：{aiExploration ? aiExploration.available ? '可用' : '尚未就緒' : '未知'}</span>
@@ -356,7 +392,7 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, draf
       {lastAuthor ? <AuthorEngineStatus engine={lastAuthor.authorEngine ?? 'builtin'} status={lastAuthor.status} /> : null}
       <span className="chat-bar-spacer" />
       {!planMode ? <button className="button quiet compact" disabled={draftBusy || submitting || synchronizing} onClick={onOpenManual}><ScriptIcon />工程師手動修改</button> : null}
-      <button className="rail-icon-button light small" aria-label="重新整理對話" title="重新整理對話" disabled={refreshing || submitting || synchronizing} onClick={() => { setRefreshRevision((value) => value + 1); onRefreshRuns(); }}><RefreshIcon /></button>
+      <button className="rail-icon-button light small" aria-label="重新整理對話" title="重新整理對話" disabled={refreshing || submitting || synchronizing} onClick={refreshConversation}><RefreshIcon /></button>
       {onToggleSide ? <button className={`button ${sideOpen ? 'quiet' : 'secondary'} compact side-toggle${!sideOpen ? ' is-closed' : ''}`} aria-expanded={Boolean(sideOpen)} title={sideOpen ? '收合右側面板' : '展開右側面板'} onClick={onToggleSide}><PanelIcon />{sideOpen ? '收合面板' : '展開右側欄'}{publishReady ? <span className="tab-dot ok" aria-hidden="true" /> : null}</button> : null}
     </div>
     <ChatScroll watch={scrollWatch} label="對話訊息">
@@ -372,7 +408,7 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, draf
       <ol className="turns" aria-label="已儲存的對話訊息">
         {messages.map((message, index) => message.role === 'user'
           ? <UserTurn key={message.id} message={message} />
-          : <ConversationMessage key={message.id} avatar={avatar} message={message} latest={index === lastAssistantIndex} scripts={scripts} draft={draft} runs={runs} apiBase={apiBase} onRefreshRuns={onRefreshRuns} onUseCandidate={onUseCandidate} onRequestRepair={() => { void send(repairPrompt); }} candidateDisabled={draftBusy || authorActive || synchronizing} actions={message === lastMessage ? recommendationActions : null} />)}
+          : <ConversationMessage key={message.id} avatar={avatar} message={message} latest={index === lastAssistantIndex} scripts={scripts} draft={draft} runs={runs} apiBase={apiBase} onRefreshRuns={refreshConversation} onUseCandidate={onUseCandidate} onRequestRepair={() => { void send(repairPrompt); }} candidateDisabled={draftBusy || authorActive || synchronizing} actions={message === lastMessage ? recommendationActions : null} />)}
         {similarTest ? <UserTurn message={{ id: similarTest.id, role: 'user', content: similarTest.content, createdAt: similarTest.createdAt }} /> : null}
         {similarTest ? <AssistantTurn avatar={avatar}>
           <section className="artifact" aria-label="相似測試確認">
@@ -394,6 +430,8 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, draf
           </div>
         </AssistantTurn> : null}
       </ol>
+      {partialId && partialDetail.loading ? <Loading text="正在載入部分完成明細…" /> : null}
+      {partialId && partialDetail.error ? <Notice message={partialDetail.error} retry={partialDetail.retry} retryLabel="重新載入部分完成明細" /> : null}
       {partialRun ? <section className="artifact partial-card" aria-label="部分完成與繼續">
         <h3>部分完成 · {partialRun.authorPartial!.reason === 'checkpoint_saved' ? '已保存候選' : '預算耗盡'}</h3>
         <p>Run <span className="identifier">{partialRun.id}</span> · 預期草稿 revision {expectedRevision ?? '未知'}</p>
@@ -408,7 +446,7 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, draf
           {continueChecked === partialRun.id && partialMatches ? <button className="button secondary" disabled={blocked} onClick={() => { setContinueConflict(undefined); setContinueChecked(undefined); setSubmitError(undefined); }}>已檢視草稿，允許再次嘗試</button> : null}
         </div> : null}
       </section> : null}
-      {showTrail ? <div className="trail-slot" aria-live="polite">
+      {showTrail && !partialId ? <div className="trail-slot" aria-live="polite">
         <TrailCard trail={trail} title="目前進度" footer={failedStage?.key === 'author' && !trail.running && !activeRun ? undefined : trailFooter} />
         {failedRun ? <RunProblem run={failedRun} /> : null}
         {synchronizing ? <p className="inline-hint" role="status">正在同步對話、草稿與驗證紀錄…</p> : null}

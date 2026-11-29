@@ -1,0 +1,272 @@
+// Browser regression with an intercepted API. Serve the built web app on port 5187.
+import assert from 'node:assert/strict';
+
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? new URL('../../../runtimes/worker/node_modules/playwright/index.mjs', import.meta.url));
+const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_EXECUTABLE });
+const at = '2026-11-28T00:00:00Z';
+const uuid = (number) => `00000000-0000-4000-8000-${String(number).padStart(12, '0')}`;
+const workspaceId = uuid(1), testId = uuid(2), archivedId = uuid(3), sessionId = uuid(4);
+const user = { id: 'dev-qa', name: 'QA', role: 'none', permissions: { createWorkspace: false, manageUsers: false, manageSuperAdmins: false } };
+const workspace = {
+  id: workspaceId, name: '歷史測試 Workspace', revision: 1, authorizationRevision: 1, lifecycle: 'active', scopeStatus: 'confirmed',
+  settings: null, conversationId: 'workspace-chat', activeRunId: null, currentProposal: null, sites: [], defaultTestUrl: '', timeoutMs: 60000,
+  roles: [], secretsAvailable: false, executionAvailable: true, unavailableReason: null,
+  permissions: { manageTests: true, manageSettings: false, manageMembers: false, manageWorkspaceAdmins: false, manageAgentTokens: false },
+  capabilities: Object.fromEntries(['aiExploration', 'aiExecution', 'manualExecution', 'credentialLogin'].map((key) => [key, { available: true, reason: null }])),
+};
+
+function run(owner, number, age, fields = {}) {
+  return { id: uuid(number), testId: owner, workspaceId, kind: 'run', status: 'succeeded',
+    createdAt: new Date(Date.parse(at) - age * 1000).toISOString(), scriptOrigin: 'manual', ...fields };
+}
+
+const running = run(testId, 100, 1, { status: 'running' });
+const recentRuns = Array.from({ length: 26 }, (_, index) => run(testId, index + 101, index + 2));
+const olderActive = Array.from({ length: 100 }, (_, index) => run(testId, index + 200, index + 50, { status: 'running' }));
+const author = run(testId, 300, 151, { editingSessionId: sessionId, kind: 'author', authorMode: 'edit', authorEngine: 'builtin', status: 'running', draftRevision: 7,
+  progressEvents: ['author:tool:1:read_draft:started'] });
+const validation = run(testId, 301, 152, { editingSessionId: sessionId, kind: 'validation', draftRevision: 7, reportUrl: '/mock-report.html' });
+const summaryRun = run(testId, 302, 153, { editingSessionId: sessionId, kind: 'author', authorMode: 'summary', draftRevision: 7 });
+const archivedPartial = run(archivedId, 400, 0, { kind: 'author', authorPartialReason: 'budget_exhausted' });
+const archivedRuns = [archivedPartial, ...Array.from({ length: 26 }, (_, index) => run(archivedId, index + 401, index + 1))];
+let testRuns = [running, ...recentRuns, ...olderActive, author, validation, summaryRun];
+const draft = { testId, editingSessionId: sessionId, revision: 7, script: '// 已保存草稿', updatedAt: at, scriptOrigin: 'manual', validationRunId: validation.id, validationStatus: 'succeeded', reportUrl: validation.reportUrl };
+const summary = { runId: summaryRun.id, status: 'succeeded', revision: draft.revision, validationRunId: validation.id,
+  description: '合成驗收摘要', backgroundSummary: '合成驗收背景', validForCurrentDraft: true };
+
+function versions(owner, start) {
+  return Array.from({ length: 26 }, (_, index) => {
+    const revision = 26 - index;
+    return { id: uuid(start + index), testId: owner, revision, createdAt: at, validationRunId: owner === testId && revision === 2 ? validation.id : null,
+      scriptOrigin: 'manual', description: `## 版本 ${revision}\n\n覆寫後的完整說明 ${revision}`, backgroundSummary: `完整背景 ${revision}`,
+      script: `共用內容\n版本 ${revision}`, previousVersionId: revision > 1 ? uuid(start + index + 1) : null,
+      workspaceSettings: { revision, sites: [], defaultTestUrl: '', timeoutMs: 60000 } };
+  });
+}
+
+const testVersions = versions(testId, 1000), archivedVersions = versions(archivedId, 1100);
+const test = { id: testId, workspaceId, kind: 'test', name: '執行與稿件歷史', description: '', publishedVersionId: testVersions[0].id,
+  activeEditingSession: { id: sessionId, status: 'active', draftRevision: draft.revision, updatedAt: at } };
+const archived = { ...test, id: archivedId, name: '唯讀封存案例', archived: true, publishedVersionId: archivedVersions[0].id, activeEditingSession: null };
+
+function summaries(rows, query, include = () => true) {
+  assert.equal(query.get('view'), 'summary');
+  assert.equal(query.get('limit'), '25');
+  const after = query.get('after');
+  const offset = after ? rows.findIndex((entry) => `cursor:${entry.id}` === after) + 1 : 0;
+  assert.ok(!after || offset > 0, 'expected the previous response cursor');
+  const remaining = rows.slice(offset).filter(include);
+  return { items: remaining.slice(0, 25), nextAfter: remaining.length > 25 ? `cursor:${remaining[24].id}` : null };
+}
+
+function gate() {
+  const entered = Promise.withResolvers(), release = Promise.withResolvers();
+  return { entered, release };
+}
+
+const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+page.setDefaultTimeout(10_000);
+const calls = [], errors = [];
+let previousFails = true, runPageFails = true;
+let signedIn = false;
+let batchGate, headGate;
+page.on('pageerror', (error) => errors.push(error.message));
+
+async function fixture(path, method, query, body) {
+  const workspacePath = `/workspaces/${workspaceId}`;
+  const testPath = `/tests/${testId}`;
+  if (path === '/dev-login') { signedIn = true; return { user }; }
+  if (path === '/me') return { user };
+  if (path === '/workspaces') return { items: [workspace] };
+  if (path === workspacePath) return workspace;
+  if (path === `${workspacePath}/tests`) return { items: [test] };
+  if (path === `${workspacePath}/archived-tests`) return { items: [archived] };
+  if (path === `${workspacePath}/run-activity`) return { items: testRuns };
+  if (path === `${testPath}/draft`) return draft;
+  if (path === `${testPath}/editing-sessions/${sessionId}`) return { session: {
+    id: sessionId, testId, workspaceId, status: 'active', sourceVersionId: test.publishedVersionId, sourceVersion: null,
+    conversationId: 'chat', conversationSummary: null, contextRevision: 1, draft, summary,
+    pendingRunIds: author.status === 'running' ? [author.id] : [], reclaimPending: false, publishedVersionId: null, createdAt: at, closedAt: null,
+  } };
+  if (path === `${testPath}/conversation`) return { id: 'chat', testId, editingSessionId: sessionId,
+    activeRunId: author.status === 'running' ? author.id : null, messages: [
+      { id: 'message', role: 'user', content: '保留本回合的草稿', createdAt: at, runId: author.id },
+    ] };
+  if (path === `/runs/${running.id}/cancel` && method === 'POST') {
+    running.status = 'cancelling';
+    return running;
+  }
+  if (path === `/runs/${author.id}/continue` && method === 'POST') {
+    assert.deepEqual(body, { editingSessionId: sessionId, revision: draft.revision });
+    const created = run(testId, 501, -1, { kind: 'author', authorMode: 'edit', editingSessionId: sessionId, draftRevision: draft.revision, status: 'queued' });
+    testRuns = [created, ...testRuns];
+    return { run: created, conversationId: 'chat' };
+  }
+  if (path === `/runs/${validation.id}`) return validation;
+  if (path === `/runs/${author.id}`) return { ...author, authorPartial: {
+    reason: 'budget_exhausted', nextStep: '補齊剩餘斷言', appliedRevision: draft.revision, checkpoint: { scriptHash: 'a'.repeat(64), selfTestPassed: true },
+  } };
+
+  const [, scope, owner, resource, recordId] = path.split('/');
+  assert.ok(scope === 'tests' && (owner === testId || owner === archivedId), path);
+  const live = owner === testId;
+  if (!resource) return live ? test : archived;
+  if (resource === 'versions') {
+    const rows = live ? testVersions : archivedVersions;
+    if (recordId) {
+      const { previousVersionId, ...version } = rows.find(({ id }) => id === recordId);
+      if (live && previousVersionId === null && previousFails) { previousFails = false; return null; }
+      return version;
+    }
+    return summaries(rows.map(({ script, backgroundSummary, workspaceSettings, ...version }) => ({ ...version, description: version.description.split('\n', 1)[0] })), query);
+  }
+  if (resource === 'runs') {
+    if (method === 'POST') {
+      const created = run(testId, 500, 0, { status: 'queued' });
+      testRuns = [created, ...testRuns];
+      return created;
+    }
+    const rows = (live ? testRuns : archivedRuns).map(({ progressEvents, ...summary }) => summary);
+    if (query.has('ids')) {
+      assert.equal(query.toString().startsWith('view=summary&ids='), true);
+      const ids = query.get('ids').split(',');
+      assert.ok(ids.length <= 100 && !query.has('limit') && !query.has('active'));
+      const response = { items: rows.filter(({ id }) => ids.includes(id)), nextAfter: null };
+      if (batchGate && ids.includes(running.id)) {
+        const current = batchGate; batchGate = undefined; current.entered.resolve(); await current.release.promise;
+      }
+      return response;
+    }
+    const active = query.get('active') === 'true';
+    const response = summaries(rows, query, !active ? undefined : ({ status }) => ['running', 'queued', 'cancelling'].includes(status));
+    if (live && !active && query.has('after') && runPageFails) { runPageFails = false; return null; }
+    if (live && !active && !query.has('after') && headGate) {
+      const current = headGate; headGate = undefined; current.entered.resolve(); await current.release.promise;
+    }
+    return response;
+  }
+  throw new Error(`Unhandled fixture request ${method} ${path}`);
+}
+
+await page.route('**/api/**', async (route) => {
+  const { pathname, searchParams: query } = new URL(route.request().url());
+  const method = route.request().method(), path = pathname.slice(4);
+  calls.push({ path, method, query });
+  if (path === '/me' && !signedIn) {
+    await route.fulfill({ status: 401, json: { error: { message: '請先登入' } } });
+    return;
+  }
+  let data;
+  try { data = await fixture(path, method, query, route.request().postDataJSON()); } catch (error) { errors.push(error.message); }
+  await route.fulfill(data ? { json: data, status: method === 'POST' && path.endsWith('/runs') ? 202 : 200 }
+    : { status: 503, json: { error: { message: '合成讀取失敗' } } });
+});
+
+try {
+  await page.goto('http://127.0.0.1:5187/');
+  await page.getByRole('button', { name: '登入', exact: true }).click();
+  await page.locator('.test-item').filter({ hasText: test.name }).click();
+  await page.getByText('覆寫後的完整說明 26', { exact: true }).waitFor();
+  const versionsPath = `/tests/${testId}/versions`;
+  assert.deepEqual(calls.filter(({ path }) => path.startsWith(`${versionsPath}/`)).map(({ path }) => path), [`${versionsPath}/${test.publishedVersionId}`]);
+  const history = page.locator('.versions-section');
+  await history.getByRole('button', { name: '檢視版本 revision 2', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '版本詳情 · revision 2' });
+  await dialog.getByText('覆寫後的完整說明 2').waitFor();
+  assert.equal(await dialog.getByText('這是第一個已發佈版本。').count(), 0);
+  await dialog.getByRole('button', { name: '重新載入前一版' }).click();
+  await dialog.getByText('revision 1 → revision 2 · 設定有變更').waitFor();
+  assert.match(await dialog.getByLabel('腳本逐行差異').innerText(), /版本 1[\s\S]+版本 2/);
+  await dialog.press('Escape');
+  await history.getByRole('button', { name: '載入更多版本' }).click();
+  await history.getByRole('button', { name: '檢視版本 revision 1', exact: true }).waitFor();
+  assert.equal(await history.locator('li[data-version-id]').count(), 26);
+  const report = history.locator(`[data-version-id="${testVersions[24].id}"]`);
+  await report.getByRole('button', { name: '載入驗證報告' }).click();
+  assert.equal(await report.getByRole('link', { name: /查看版本驗證報告/ }).getAttribute('href'), 'http://127.0.0.1:5187/mock-report.html');
+
+  const formal = page.locator('section[aria-labelledby="formal-history-title"]');
+  const row = (id) => formal.locator(`[data-run-id="${id}"]`);
+  await row(olderActive.at(-1).id).waitFor();
+  assert.ok(calls.some(({ query }) => query.get('active') === 'true' && query.has('after')));
+  const loadMore = formal.getByRole('button', { name: '載入更多執行紀錄' });
+  await loadMore.click();
+  await formal.getByText(/合成讀取失敗/).waitFor();
+  await loadMore.click();
+  await row(recentRuns.at(-1).id).waitFor();
+  assert.equal(await row(olderActive[0].id).count(), 1);
+
+  const delayedStatus = batchGate = gate();
+  const authorBatch = page.waitForRequest((request) => new URL(request.url()).searchParams.get('ids')?.split(',').includes(author.id));
+  await Promise.all([delayedStatus.entered.promise, authorBatch]);
+  const firstBatch = calls.find(({ query }) => query.get('ids')?.split(',').includes(running.id));
+  assert.equal(firstBatch.query.get('ids').split(',').length, 100);
+  assert.equal(new URL((await authorBatch).url()).searchParams.get('ids').split(',').length, 2);
+  await row(running.id).getByRole('button', { name: `取消 Run ${running.id}` }).click();
+  await row(running.id).getByText('取消中', { exact: true }).waitFor();
+  const statusResponse = page.waitForResponse((response) => new URL(response.url()).searchParams.get('ids')?.split(',').includes(running.id));
+  delayedStatus.release.resolve();
+  await (await statusResponse).finished();
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(await row(running.id).getByText('取消中', { exact: true }).count(), 1);
+
+  async function setHidden(hidden) {
+    await page.evaluate((value) => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, hidden);
+  }
+  await setHidden(true);
+  const beforeHidden = calls.filter(({ path }) => path === `/tests/${testId}/runs`).length;
+  const finishing = olderActive[0];
+  Object.assign(finishing, { status: 'succeeded', reportUrl: '/mock-report.html' });
+  running.status = 'cancelled';
+  await page.waitForTimeout(2250);
+  assert.equal(calls.filter(({ path }) => path === `/tests/${testId}/runs`).length, beforeHidden);
+  await setHidden(false);
+  await row(finishing.id).getByRole('link', { name: /開啟報告/ }).waitFor({ timeout: 1800 });
+  await row(running.id).getByText('已取消', { exact: true }).waitFor();
+  await row(recentRuns.at(-1).id).waitFor();
+
+  const delayedHead = headGate = gate();
+  await formal.getByRole('button', { name: '重新整理紀錄' }).click();
+  await delayedHead.entered.promise;
+  await page.getByRole('button', { name: '執行正式版本' }).click();
+  await row(uuid(500)).waitFor();
+  const headResponse = page.waitForResponse((response) => new URL(response.url()).pathname.endsWith(`/tests/${testId}/runs`) && !new URL(response.url()).searchParams.has('ids') && !new URL(response.url()).searchParams.has('active'));
+  delayedHead.release.resolve();
+  await headResponse;
+  await formal.getByRole('button', { name: '重新整理紀錄' }).waitFor();
+  await row(uuid(500)).waitFor();
+  assert.deepEqual(calls.filter(({ path }) => path.startsWith('/runs/') && !path.endsWith('/cancel')).map(({ path }) => path), [`/runs/${validation.id}`]);
+
+  await page.getByRole('tab', { name: /調整測試腳本/ }).click();
+  await page.getByRole('button', { name: '繼續調整', exact: true }).click();
+  await page.getByRole('list', { name: 'AI 執行與分析步驟' }).getByText('正在讀取目前草稿內容…', { exact: true }).waitFor();
+  Object.assign(author, { status: 'succeeded', authorPartialReason: 'budget_exhausted', progressEvents: undefined });
+  const partial = page.getByRole('region', { name: '部分完成與繼續' });
+  await partial.getByText('下一步：補齊剩餘斷言').waitFor();
+  await partial.getByText(/保留最後自我試跑通過的候選結果/).waitFor();
+  assert.equal(calls.filter(({ path }) => path === `/runs/${author.id}`).length, 1);
+  await partial.getByRole('button', { name: '繼續', exact: true }).click();
+  await partial.waitFor({ state: 'hidden' });
+  assert.equal(calls.filter(({ path, method }) => path === `/runs/${author.id}/continue` && method === 'POST').length, 1);
+
+  await page.getByRole('button', { name: '更多功能' }).click();
+  await page.getByRole('button', { name: '已封存測試', exact: true }).click();
+  await page.getByRole('button', { name: new RegExp(archived.name) }).click();
+  await page.getByText('覆寫後的完整說明 26', { exact: true }).waitFor();
+  await page.locator(`[data-run-id="${archivedPartial.id}"]`).getByText('部分完成 · 預算耗盡').waitFor();
+  await formal.getByRole('button', { name: '載入更多執行紀錄' }).click();
+  await row(archivedRuns.at(-1).id).waitFor();
+  await history.getByRole('button', { name: '載入更多版本' }).click();
+  await history.getByRole('button', { name: '檢視版本 revision 1', exact: true }).click();
+  await page.getByRole('dialog').getByText('這是第一個已發佈版本。').waitFor();
+  assert.deepEqual(errors, []);
+  console.log('PASS test history: cursor retries, cross-page diff, reports, 100-ID batches, hide/resume, stale reads, draft progress/continuation, archived history.');
+} catch (error) {
+  if (errors.length) console.error('Fixture errors:', errors);
+  throw error;
+} finally {
+  await browser.close();
+}

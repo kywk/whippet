@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { Loading, Notice } from './components';
-import { useResource, useRuns } from './hooks';
+import { useResource } from './hooks';
 import { ChevronRightIcon, RefreshIcon } from './icons';
 import { RunHistory } from './RunHistory';
 import { TestOverview } from './TestOverview';
 import { VersionHistory } from './VersionHistory';
+import { usePublishedVersion, useRunHistory, useVersionHistory } from './useTestHistory';
 import type { Test, WhippetApi, WorkspaceDetail } from './types';
 import './access.css';
 
@@ -37,18 +38,18 @@ export function ArchivedTests({ api, workspace, onOpenTest }: { api: WhippetApi;
 export function ArchivedTestDetail({ api, apiBase, archivedTest, onReturn }: { api: WhippetApi; apiBase: string; archivedTest: Test; onReturn: () => void }) {
   const id = archivedTest.id;
   const loadTest = useCallback((signal: AbortSignal) => api.getTest(id, signal), [api, id]);
-  const loadVersions = useCallback((signal: AbortSignal) => api.listVersions(id, signal), [api, id]);
   const test = useResource(loadTest);
-  const versions = useResource(loadVersions);
-  const history = useRuns(api, id);
+  const item = test.data ?? archivedTest;
+  const release = usePublishedVersion(api, id, item.publishedVersionId);
+  const versions = useVersionHistory(api, id);
+  const history = useRunHistory(api, id);
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => { title.current?.focus(); }, []);
 
-  const item = test.data ?? archivedTest;
-  const version = versions.data?.find((candidate) => candidate.id === item.publishedVersionId);
   const formalRuns = history.runs.filter((run) => !run.kind || run.kind === 'run');
   const editingRuns = history.runs.filter((run) => run.kind === 'author' || run.kind === 'validation');
-  const runProps = { api, apiBase, loading: history.loading, error: history.error, polling: history.polling, onRefresh: history.refresh };
+  const runProps = { api, apiBase, loading: history.loading, loadingMore: history.loadingMore, hasMore: history.hasMore, error: history.error, pollError: history.pollError,
+    polling: history.polling, onRefresh: history.refresh, onRetry: history.retry, onLoadMore: history.loadMore };
 
   return <div className="test-view">
     <header className="test-head">
@@ -60,12 +61,13 @@ export function ArchivedTestDetail({ api, apiBase, archivedTest, onReturn }: { a
     </header>
     <div className="test-mode general-mode overview">
       {test.error ? <Notice message={test.error} retry={test.retry} /> : <TestOverview
-        test={item} version={version} loading={test.loading || versions.loading} onRefreshVersions={versions.retry}
+        test={item} version={release.data} loading={test.loading || release.loading} versionError={release.error} onRefreshVersion={release.retry}
         tags={item.tags ?? []} workspaceTags={[]}
         runHistory={<><RunHistory {...runProps} group="formal" runs={formalRuns} />
           {editingRuns.length ? <RunHistory {...runProps} group="editing" runs={editingRuns} /> : null}</>}
-        versionHistory={<VersionHistory api={api} apiBase={apiBase} versions={versions.data} runs={history.runs} publishedVersionId={item.publishedVersionId}
-          loading={versions.loading} error={versions.error} onRefresh={versions.retry} />}
+        versionHistory={<VersionHistory api={api} apiBase={apiBase} versions={versions.items} runs={history.runs} publishedVersionId={item.publishedVersionId}
+          loading={versions.loading} loadingMore={versions.loadingMore} hasMore={versions.hasMore} error={versions.error}
+          onRefresh={() => { versions.refresh(); release.retry(); }} onRetry={versions.retry} onLoadMore={versions.loadMore} />}
       />}
     </div>
   </div>;

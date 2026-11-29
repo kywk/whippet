@@ -455,6 +455,7 @@ export interface RunActivity {
   authorEngine?: AuthorEngine;
   progressEvents?: string[];
   authorPartial?: Pick<AuthorPartial, 'reason'>;
+  authorPartialReason?: AuthorPartial['reason'];
 }
 
 export interface WorkspaceRunActivity extends RunActivity {
@@ -472,6 +473,16 @@ export interface Run extends RunActivity {
   scriptOrigin?: ScriptOrigin;
   authorPartial?: AuthorPartial;
 }
+
+export const HISTORY_PAGE_SIZE = 25;
+export const RUN_SUMMARY_BATCH_SIZE = 100;
+
+export interface HistoryPage<T> {
+  items: T[];
+  nextAfter: string | null;
+}
+
+export type RunSummaryQuery = { after?: string; active?: boolean } | { ids: readonly string[] };
 
 export interface Draft {
   module?: ModuleMetadata;
@@ -501,6 +512,10 @@ export interface Version {
   summaryRunId: string | null;
   editingSessionId: string | null;
   scriptOrigin?: ScriptOrigin;
+}
+
+export interface VersionSummary extends Pick<Version, 'id' | 'testId' | 'revision' | 'createdAt' | 'validationRunId' | 'scriptOrigin' | 'description'> {
+  previousVersionId: string | null;
 }
 
 export interface AcceptanceSummary {
@@ -667,6 +682,7 @@ export interface WhippetApi {
   updateTestMetadata(testId: string, patch: TestMetadataPatch, signal?: AbortSignal): Promise<Test>;
   createRun(testId: string, signal?: AbortSignal): Promise<Run>;
   listRuns(testId: string, signal?: AbortSignal): Promise<Run[]>;
+  listRunSummaries(testId: string, query: RunSummaryQuery, signal?: AbortSignal): Promise<HistoryPage<Run>>;
   listWorkspaceRunActivity(workspaceId: string, testIds?: readonly string[], signal?: AbortSignal): Promise<WorkspaceRunActivity[]>;
   getRun(runId: string, signal?: AbortSignal, workspaceId?: string): Promise<Run>;
   createTest(workspaceId: string, input: { name?: string; description?: string; kind?: 'test' | 'module' | 'usecase'; slug?: string }, signal?: AbortSignal): Promise<Test>;
@@ -675,6 +691,8 @@ export interface WhippetApi {
   validateDraft(testId: string, editingSessionId: string, revision: number, signal?: AbortSignal): Promise<Run>;
   publishTest(testId: string, editingSessionId: string, revision: number, summaryRunId: string, signal?: AbortSignal): Promise<Version>;
   listVersions(testId: string, signal?: AbortSignal): Promise<Version[]>;
+  listVersionSummaries(testId: string, after?: string, signal?: AbortSignal): Promise<HistoryPage<VersionSummary>>;
+  getVersion(testId: string, versionId: string, signal?: AbortSignal): Promise<Version>;
   getVersionConversation(testId: string, versionId: string, after: string | null, signal?: AbortSignal): Promise<VersionConversationPage>;
   cancelRun(runId: string, signal?: AbortSignal): Promise<Run>;
   getConversation(testId: string, editingSessionId: string, signal?: AbortSignal): Promise<Conversation>;

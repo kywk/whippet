@@ -13,8 +13,9 @@ interface Props {
   test?: Test;
   version?: Version;
   loading: boolean;
+  versionError?: string;
   executionCapability?: WorkspaceCapability;
-  onRefreshVersions: () => void;
+  onRefreshVersion: () => void;
   runHistory: ReactNode;
   versionHistory: ReactNode;
   tags: string[];
@@ -22,7 +23,7 @@ interface Props {
   onSaveMetadata?: (patch: TestMetadataPatch, signal: AbortSignal) => Promise<void>;
 }
 
-export function TestOverview({ test, version, loading, executionCapability, onRefreshVersions, runHistory, versionHistory, tags, workspaceTags, onSaveMetadata }: Props) {
+export function TestOverview({ test, version, loading, versionError, executionCapability, onRefreshVersion, runHistory, versionHistory, tags, workspaceTags, onSaveMetadata }: Props) {
   const [tagInput, setTagInput] = useState('');
   const [savingTags, setSavingTags] = useState(false);
   const [tagError, setTagError] = useState<string>();
@@ -82,7 +83,7 @@ export function TestOverview({ test, version, loading, executionCapability, onRe
           {loading ? <Loading text="正在載入測試資訊…" /> : version ? <>
             <VersionMarkdown text={version.description?.trim() || '此版本尚無說明。'} />
             {version.backgroundSummary?.trim() ? <details className="version-background"><summary>版本背景摘要</summary><p className="summary-content">{version.backgroundSummary}</p></details> : null}
-          </> : published ? <Notice message="目前無法載入正式版本。" retry={onRefreshVersions} retryLabel="重新整理版本" />
+          </> : published ? <Notice message={versionError ?? '目前無法載入正式版本。'} retry={onRefreshVersion} retryLabel="重新整理版本" />
             : <p className="muted">{test?.description?.trim() || (onSaveMetadata ? '在對話中描述測試步驟與預期結果。' : '尚無測試說明。')}</p>}
         </div>
         {version ? <div className="overview-release-meta">

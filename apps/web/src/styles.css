@@ -626,12 +626,13 @@ p { line-height: 1.7; }
 .run-history-heading .icon { width: 14px; height: 14px; }
 .run-history .latest-section { margin-bottom: 16px; }
 .run-history-empty { padding: 8px 0; }
+.history-pagination { margin-block: 12px; }
 .overview-history > .run-history-heading { margin: 0; padding: 18px 20px 14px; }
 .overview-history > .latest-section {
   margin: 0 20px 16px; padding: 12px 14px; background: var(--subtle); border-radius: var(--radius);
 }
 .overview-history .latest-section .section-heading { margin-bottom: 8px; }
-.overview-history > :is(.notice, .loading-state, .run-history-empty) { margin-inline: 20px; }
+.overview-history > :is(.notice, .loading-state, .run-history-empty, .history-pagination) { margin-inline: 20px; }
 .overview-history .run-history-empty { padding-bottom: 20px; }
 .overview-history th:first-child, .overview-history td:first-child { padding-inline-start: 20px; }
 .overview-history th:last-child, .overview-history td:last-child { padding-inline-end: 20px; }
@@ -797,7 +798,7 @@ td time { white-space: nowrap; font-variant-numeric: tabular-nums; }
   .overview-summary { padding: 16px; }
   .overview-side > section { padding: 16px; }
   .overview-history > .run-history-heading { padding-inline: 14px; }
-  .overview-history > :is(.latest-section, .notice, .loading-state, .run-history-empty) { margin-inline: 14px; }
+  .overview-history > :is(.latest-section, .notice, .loading-state, .run-history-empty, .history-pagination) { margin-inline: 14px; }
   .overview-history .latest-summary { gap: 7px 10px; }
   .overview-history .latest-summary .report-link { margin-left: 0; }
   .overview-history :is(.report-link, .button), .overview-side .button { min-height: 44px; }
