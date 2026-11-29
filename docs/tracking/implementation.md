@@ -6,11 +6,17 @@
 
 | 波次 | 任務 | 狀態與負責人 |
 | --- | --- | --- |
-| 1 | Gateway 接單預約復原、遠端取消對帳 | 進行中，Herdr t130 |
-| 1 | 工作區背景更新保留草稿、清單批次取得帳號狀態 | 進行中，Herdr t131 |
-| 1 | 派工狀態查詢與計畫推進 | 進行中，Herdr t132 |
-| 2 | Run、版本歷史分頁與摘要、活躍 Run 批次更新 | 待辦 |
-| 2 | 團隊資源依 Workspace 篩選與分頁更新 | 待辦 |
+| 1 | Gateway 接單預約復原、遠端取消對帳 | 完成，Herdr t130，`0f5a46a`。隔離 PostgreSQL 驗證預約後、取得遠端租約後與心跳恢復後的重試，以及跨兩批的遠端取消。 |
+| 1 | 工作區背景更新保留草稿、清單批次取得帳號狀態 | 完成，Herdr t131，`4718d33`。Chrome 驗證背景更新、草稿與授權切換；兩個帳號的 fixture 從 5 次憑證查詢降至 1 次。 |
+| 1 | 派工狀態查詢與計畫推進 | 完成，Herdr t132，`6d76202`。定向 race 測試含 ACK、撤權、重連與 33 筆計畫分批恢復。 |
+| 2 | Run、版本歷史分頁與摘要、活躍 Run 批次更新 | 完成，Herdr t13r `58fd5d3`、t13s `9072763`。保留舊清單格式。前端以摘要查詢歷史與活躍 Run，按需取得版本與部分完成明細。 |
+| 2 | 團隊資源依 Workspace 篩選與分頁更新 | 完成，`76af759`、Herdr t13q `2005c47`。Workspace 篩選下推既有 API；Chromium 以攔截的 v16 回應驗證前景當頁更新、後頁主管指派、跨工作區取消舊請求。 |
+
+第一波合併後的 migration 050 建立計畫恢復索引，051 保存 Gateway 接單收據。第二波以 052 新增活躍 Run 分頁索引。五入口實測使用獨立 Corgi、合成模型、實際 WSS Manager 與 Docker Worker。內建、Vercel、Pi 完成驗證及發佈，越界查詢各回 404。MCP 互動與接單均拒絕跨 Token 存取並回收瀏覽器，回切後可讀先前的驗證報告。
+
+在同一個本機 PostgreSQL fixture 放入 1,000 筆 Run 與 100 個版本。舊清單的未壓縮 HTTP 回應分別為 430,952 與 94,298 bytes；25 筆摘要首頁為 8,738 與 7,089 bytes。另查 20 筆較早入列的活躍 Run 為 6,909 bytes。數字為個別 API 回應大小。Chrome 經正式 Web 建置與同一個 Server 登入，首屏顯示 25 筆歷史加 20 筆活躍 Run，單次輪詢包含 20 個 ID。載入更多後可見 70 筆 Run 和 50 個版本，版本詳情與前版比較均通過。
+
+2026-11-29 整合驗收通過。Server 在隔離 PostgreSQL 執行完整 `go test -tags=integration -count=1 ./...`。兩個歷史測試 fixture 已改用現行多 Manager schema。Manager 預設測試、Worker 與 Web 正式建置、Chrome 歷史頁操作與 Gateway 五入口均通過；本次使用合成資料與合成模型。
 
 ## Agent Gateway 拆分
 

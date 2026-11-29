@@ -19,6 +19,10 @@
 - MCP 互動可獨立取得瀏覽器。這條路徑與任務綁定的瀏覽器共用實體席位，兩者的回收都須由宿主確認。[瀏覽器租約](../../services/server/internal/server/browser_leases.go)
 - Recruitment 現有 assistant/dispatch 會依目錄、角色與頁面處理問題。應徵資料 PoC 使用 Recruitment 既有的業務資料授權入口，Gateway 只接觸該任務獲准傳入的資料。原有目錄問答另行保有其正常入口。
 
+## 接單預約復原
+
+一般 MCP 接單會先在 Whippet 保存預約。若 Server 在取得遠端結果前重啟，同一 Token 可用新的 requestId 恢復未回覆的預約。Whippet 向 Gateway 重送原冪等鍵，取得任務後記錄回覆所用的 requestId；重播指向同一個 Run、attempt 與租約。已收件但仍排隊的任務也依最後查核時間分批對帳，使 Gateway 端取消能回寫 Whippet。
+
 ## 回切判準
 
 先停止向目標 Workspace 的 Gateway 路徑建立新任務，依固定來源等待或取消在途工作，逐一對帳 attempt、候選稿寫回與席位回收。已送到 Gateway 而回應不確定的請求先依原冪等鍵查回。完成對帳後才讓後續新 Run 使用原有派工路徑。回切演練應同時保留一筆舊歷史報告與一筆在途任務，核對報告識別、結果次數與回收後可用容量。

@@ -49,6 +49,17 @@ Server 以固定身分發送 session，持久保存使用者的全站角色與 W
 
 實際 request／response 放 contracts/；上列為起始範圍，不要求先建立完整 OpenAPI 平台。
 
+### 測試歷史查詢
+
+測試詳情與封存頁使用下列讀取介面。Run 和版本清單指定 `view=summary` 時回傳 `{items, nextAfter}`，依建立順序由新到舊。下一次請求將 `nextAfter` 傳入 `after`；值為 `null` 時已到最後一頁。預設每頁 25 筆，`limit` 可設為 1 至 100。既有呼叫端省略 `view` 時可沿用原本的完整清單。
+
+| 讀取目的 | GET 路徑與參數 |
+| --- | --- |
+| 執行歷史 | `/api/tests/{id}/runs?view=summary`。加上 `active=true` 可獨立找出較早入列、仍在進行中的 Run。 |
+| 追蹤已知 Run | `/api/tests/{id}/runs?view=summary&ids={id1},{id2}`，每批最多 100 個 ID；即使 Run 剛進入終態也可取得狀態。此模式單獨使用 `ids`，限同一個測試。完整 Run 仍從 `/api/runs/{runId}` 取得。 |
+| 版本清單 | `/api/tests/{id}/versions?view=summary`。每列含 `previousVersionId`，可跨分頁取得前一版本。 |
+| 腳本與說明 | `/api/tests/{id}/versions/{versionId}` 回傳指定版本的腳本、設定與有效說明。檢視版本差異時才載入要比較的兩版。 |
+
 ## 任務狀態與去重
 
 Run 狀態：queued → dispatched → running → collecting → succeeded／failed。
