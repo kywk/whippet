@@ -49,7 +49,7 @@ func m10PlatformCandidateFlow(t *testing.T, mode string) {
 	if err = tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = p.DB.ExecContext(ctx, `INSERT INTO managers(singleton,id,capacity) VALUES(true,'m10-platform',1)`); err != nil {
+	if _, err = p.DB.ExecContext(ctx, `INSERT INTO managers(id,capacity) VALUES('m10-platform',1)`); err != nil {
 		t.Fatal(err)
 	}
 	attempt := NewID()
