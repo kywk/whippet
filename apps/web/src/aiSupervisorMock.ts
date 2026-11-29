@@ -49,9 +49,9 @@ export function createMockAiSupervisors(workspaceId: string, canManage: () => bo
   }
 
   return {
-    async list(_after, signal) {
+    async list(_after, signal, scope) {
       authorize(signal);
-      return { items: [...supervisors.values()], nextAfter: null };
+      return { items: [...supervisors.values()].filter((item) => !scope || item.workspaceIds.includes(scope)), nextAfter: null };
     },
     async create(input, signal) {
       authorize(signal);

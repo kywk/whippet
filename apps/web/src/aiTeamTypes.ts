@@ -65,8 +65,8 @@ export interface NewTeamNode { nodeId: string; workspaceIds: string[]; requestId
 export interface NewTeamWorker { name: string; workspaceId: string; requestId: string }
 
 export interface AiTeamApi {
-  listNodes(after: string | null, signal: AbortSignal): Promise<AiPage<TeamNode>>;
-  listWorkers(after: string | null, signal: AbortSignal): Promise<AiPage<TeamWorker>>;
+  listNodes(after: string | null, signal: AbortSignal, workspaceId?: string): Promise<AiPage<TeamNode>>;
+  listWorkers(after: string | null, signal: AbortSignal, workspaceId?: string): Promise<AiPage<TeamWorker>>;
   createNode(input: NewTeamNode, signal: AbortSignal): Promise<{ node: TeamNode; access?: TeamAccess }>;
   createWorker(input: NewTeamWorker, signal: AbortSignal): Promise<{ worker: TeamWorker; access?: TeamAccess }>;
   issueAccess(kind: 'node' | 'worker', id: string, input: { requestId: string; expectedTokenId: string | null }, signal: AbortSignal): Promise<TeamAccess>;

@@ -80,7 +80,7 @@ export type AiSupervisorChange =
   | { action: 'retry'; workspaceId: string; requestId: string };
 
 export interface AiSupervisorApi {
-  list(after: string | null, signal: AbortSignal): Promise<AiPage<AiSupervisor>>;
+  list(after: string | null, signal: AbortSignal, workspaceId?: string): Promise<AiPage<AiSupervisor>>;
   create(input: NewAiSupervisor, signal: AbortSignal): Promise<AiSupervisor>;
   setPolicy(supervisor: AiSupervisor, settings: SupervisorPolicySettings, signal: AbortSignal): Promise<void>;
   issueAccess(supervisorId: string, workspaceId: string, input: { requestId: string; expectedTokenId: string | null }, signal: AbortSignal): Promise<AiSupervisorAccess>;

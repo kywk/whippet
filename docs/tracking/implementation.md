@@ -2,6 +2,16 @@
 
 需求與技術邊界見 [MVP 規格](../requirements/mvp.md) 與 [架構設計](../architecture/design.md)。
 
+## 程式碼審查修正與效能
+
+| 波次 | 任務 | 狀態與負責人 |
+| --- | --- | --- |
+| 1 | Gateway 接單預約復原、遠端取消對帳 | 進行中，Herdr t130 |
+| 1 | 工作區背景更新保留草稿、清單批次取得帳號狀態 | 進行中，Herdr t131 |
+| 1 | 派工狀態查詢與計畫推進 | 進行中，Herdr t132 |
+| 2 | Run、版本歷史分頁與摘要、活躍 Run 批次更新 | 待辦 |
+| 2 | 團隊資源依 Workspace 篩選與分頁更新 | 待辦 |
+
 ## Agent Gateway 拆分
 
 [需求與驗收 A1–A6](../requirements/agent-gateway/spec.md) · [角色與寫入範圍](delegation.md#agent-gateway-拆分)。本表為進度來源，開工時登記實際承接者。第一個跨產品里程碑為兩個 Project 共用一席，各自從宿主發起任務並查詢結果。

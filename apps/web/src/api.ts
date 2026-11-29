@@ -975,6 +975,12 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
   const supervisorPath = (supervisorId: string) => `${supervisorsPath}/${id(supervisorId)}`;
   const teamResourcePath = (kind: 'node' | 'worker') => `${teamPath}/${kind === 'node' ? 'nodes' : 'workers'}`;
   const teamWorkerPath = (workerId: string) => `${teamResourcePath('worker')}/${id(workerId)}`;
+  function teamPageQuery(after: string | null, workspaceId?: string) {
+    const query = new URLSearchParams({ limit: '100' });
+    if (after) query.set('after', after);
+    if (workspaceId) query.set('workspaceId', workspaceId);
+    return query;
+  }
   const teamRoutingPath = (workspaceId: string) => `${teamPath}/workspaces/${id(workspaceId)}/routing`;
   const resourcePath = (resourceId: string) => `${aiPath}/resources/${id(resourceId)}`;
   const agentPath = (agentId: string) => `${aiPath}/agents/${id(agentId)}`;
@@ -1002,9 +1008,8 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
   }
   return {
     aiSupervisors: {
-      async list(after, signal) {
-        const query = new URLSearchParams({ limit: '100' });
-        if (after) query.set('after', after);
+      async list(after, signal, workspaceId) {
+        const query = teamPageQuery(after, workspaceId);
         return parseAiPage(await request(`${supervisorsPath}?${query}`, 'GET', signal, undefined, 'ai', 200),
           (value) => parseAiSupervisor(value));
       },
@@ -1052,14 +1057,12 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
       },
     },
     aiTeam: {
-      async listNodes(after, signal) {
-        const query = new URLSearchParams({ limit: '100' });
-        if (after) query.set('after', after);
+      async listNodes(after, signal, workspaceId) {
+        const query = teamPageQuery(after, workspaceId);
         return parseAiPage(await request(`${teamResourcePath('node')}?${query}`, 'GET', signal, undefined, 'ai', 200), parseTeamNode);
       },
-      async listWorkers(after, signal) {
-        const query = new URLSearchParams({ limit: '100' });
-        if (after) query.set('after', after);
+      async listWorkers(after, signal, workspaceId) {
+        const query = teamPageQuery(after, workspaceId);
         return parseAiPage(await request(`${teamResourcePath('worker')}?${query}`, 'GET', signal, undefined, 'ai', 200), parseTeamWorker);
       },
       async createNode({ nodeId, workspaceIds, requestId }, signal) {

@@ -55,9 +55,9 @@ export function AiTeamResources({ api, supervisors, runApi, apiBase, workspaceId
   const load = useCallback(async (signal: AbortSignal) => {
     try {
       const [nodes, workers, roster] = await Promise.all([
-        collectAiPages((after) => api.listNodes(after, signal)),
-        collectAiPages((after) => api.listWorkers(after, signal)),
-        collectAiPages((after) => supervisors.list(after, signal)),
+        collectAiPages((after) => api.listNodes(after, signal, workspaceId)),
+        collectAiPages((after) => api.listWorkers(after, signal, workspaceId)),
+        collectAiPages((after) => supervisors.list(after, signal, workspaceId)),
       ]);
       return { nodes, workers, roster };
     } catch (cause) {
@@ -67,7 +67,7 @@ export function AiTeamResources({ api, supervisors, runApi, apiBase, workspaceId
       }
       throw cause;
     }
-  }, [api, supervisors, onAccessChanged]);
+  }, [api, supervisors, onAccessChanged, workspaceId]);
   const inventory = useResource(load, true);
   const teamRuns = useTeamRuns(runApi, onAccessChanged, workspaceId);
   const { retry: refreshInventory } = inventory;
