@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -180,4 +181,126 @@ func TestGatewayAuthorRecoversLostReceipts(t *testing.T) {
 	if route, err := p.changeGatewayRoute(ctx, actor, workspace.ID, "legacy", ""); err != nil || route.PendingTasks != 0 {
 		t.Fatalf("reconciled workspace could not roll back: %+v, %v", route, err)
 	}
+}
+
+func TestGatewayReconcilesCancelledQueuedTasksInBatches(t *testing.T) {
+	for _, engine := range []string{"builtin", "external"} {
+		t.Run(engine, func(t *testing.T) {
+			p, ctx := workspaceTestDB(t)
+			if err := p.Migrate(ctx); err != nil {
+				t.Fatal(err)
+			}
+			const project = "whippet-fixture"
+			var mu sync.Mutex
+			tasks := make(map[string]agentgateway.Task)
+			lookups := 0
+			gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				defer mu.Unlock()
+				switch {
+				case r.Method == http.MethodPost && r.URL.Path == "/v1/tasks":
+					var in agentgateway.Submission
+					if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+						t.Error(err)
+						w.WriteHeader(http.StatusBadRequest)
+						return
+					}
+					id := "task-" + in.IdempotencyKey
+					tasks[id] = agentgateway.Task{ID: id, ProjectID: project, WorkspaceID: in.WorkspaceID,
+						UserID: r.Header.Get("X-Gateway-User-ID"), Capability: in.Capability, Status: "queued"}
+					writeJSON(w, http.StatusAccepted, map[string]string{"task_id": id})
+				case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/tasks/"):
+					lookups++
+					id := strings.TrimPrefix(r.URL.Path, "/v1/tasks/")
+					writeJSON(w, http.StatusOK, tasks[id])
+				default:
+					t.Errorf("unexpected Gateway path %s %s", r.Method, r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			t.Cleanup(gateway.Close)
+			if err := p.ConfigureAgentGateway(AgentGatewayConfig{
+				URL: gateway.URL, ProjectID: project, ProjectKey: "consumer-fixture", NodeID: "managed", NodeToken: "managed-fixture",
+				ManagerID: "managed", ModelIDs: []string{"test-model"}, ExternalNodeID: "external", ExternalNodeToken: "external-fixture",
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			control := gatewayController{store: p, external: engine == "external", draining: engine == "builtin", heartbeatDue: time.Now().Add(time.Minute)}
+			const total = 10
+			var runs []Run
+			for i := 0; i < total; i++ {
+				run := queueGatewayFixtureAuthor(t, p, ctx, engine)
+				runs = append(runs, run)
+				if err := control.reconcile(ctx, run.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			mu.Lock()
+			for _, run := range runs[1:] {
+				id := "task-" + run.ID
+				task := tasks[id]
+				task.Status = "cancelled"
+				tasks[id] = task
+			}
+			mu.Unlock()
+
+			if err := control.step(ctx); err != nil {
+				t.Fatal(err)
+			}
+			mu.Lock()
+			firstBatch := lookups
+			mu.Unlock()
+			if firstBatch != 8 {
+				t.Fatalf("first reconciliation batch made %d lookups, want 8", firstBatch)
+			}
+			last := runs[total-1]
+			if got, err := p.Run(ctx, last.ID); err != nil || got.Status != "queued" {
+				t.Fatalf("last task must wait for the next batch: %s %v", got.Status, err)
+			}
+			if err := control.step(ctx); err != nil {
+				t.Fatal(err)
+			}
+			for i, run := range runs {
+				wantStatus, wantPending := "cancelled", 0
+				if i == 0 {
+					wantStatus, wantPending = "queued", 1
+				}
+				var status string
+				var unclaimed, slotReleased bool
+				if err := p.DB.QueryRowContext(ctx, `SELECT status,attempt_id IS NULL,slot_released FROM runs WHERE id=$1`, run.ID).
+					Scan(&status, &unclaimed, &slotReleased); err != nil || status != wantStatus || !unclaimed || (i > 0 && !slotReleased) {
+					t.Fatalf("run %d: want %s without an attempt, got %s (unclaimed=%v, released=%v): %v", i, wantStatus, status, unclaimed, slotReleased, err)
+				}
+				route, err := readGatewayRoute(ctx, p.DB, run.WorkspaceID)
+				if err != nil || route.PendingTasks != wantPending {
+					t.Fatalf("run %d: pending tasks = %d, want %d (%v)", i, route.PendingTasks, wantPending, err)
+				}
+			}
+		})
+	}
+}
+
+func queueGatewayFixtureAuthor(t *testing.T, p *Postgres, ctx context.Context, engine string) Run {
+	t.Helper()
+	workspace, err := p.CreateWorkspace(ctx, "Gateway fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if engine == "external" {
+		workspace, err = p.SetAuthorEngine(ctx, workspace.ID, workspace.Revision, engine)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	actor := platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)}
+	if _, err := p.changeGatewayRoute(ctx, actor, workspace.ID, "gateway", "test-model"); err != nil {
+		t.Fatal(err)
+	}
+	userCtx := context.WithValue(ctx, actorContextKey{}, actor)
+	submission, err := p.CreateWorkspaceAuthor(userCtx, workspace.ID, "請整理這個工作區的 Playwright 測試範圍。", workspace.Revision, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return submission.Run
 }

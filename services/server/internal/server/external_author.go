@@ -217,29 +217,11 @@ func (p *Postgres) ClaimExternalAuthor(ctx context.Context, token AgentToken, re
 	if status == workspaceArchived {
 		return nil, errWorkspaceArchived
 	}
-	c, err := scanExternalClaim(tx.QueryRowContext(ctx, `SELECT `+externalClaimColumns+` FROM external_author_claims WHERE token_id=$1 AND request_id=$2`, token.ID, requestID))
+	c, err := scanExternalClaim(tx.QueryRowContext(ctx, `SELECT `+externalClaimColumns+` FROM external_author_claims
+		WHERE token_id=$1 AND (request_id=$2 OR EXISTS(SELECT FROM gateway_external_requests x
+		 WHERE x.run_id=external_author_claims.run_id AND x.token_id=$1 AND x.claim_receipt_request_id=$2))`, token.ID, requestID))
 	if err == nil {
-		if status == workspaceArchiving {
-			if err := p.externalLive(ctx, tx, c); errors.Is(err, ErrConflict) {
-				return nil, errWorkspaceArchiving
-			} else if err != nil {
-				return nil, err
-			}
-		}
-		if c.State == "active" {
-			d, e := p.externalGatewayAuthority(ctx, tx, c, nil)
-			if e != nil {
-				return nil, e
-			}
-			if e := p.renewExternalGateway(ctx, d); e != nil {
-				return nil, e
-			}
-		}
-		task, e := p.externalTask(ctx, tx, c)
-		if e != nil {
-			return nil, e
-		}
-		return &task, tx.Commit()
+		return p.replayExternalAuthorClaim(ctx, tx, c, status, requestID)
 	}
 	if !errors.Is(err, ErrNotFound) {
 		return nil, err
@@ -251,21 +233,33 @@ func (p *Postgres) ClaimExternalAuthor(ctx context.Context, token AgentToken, re
 	if err != nil {
 		return nil, err
 	}
-	var active bool
-	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM external_author_claims WHERE token_id=$1 AND state='active')`, token.ID).Scan(&active); err != nil {
+	c, err = scanExternalClaim(tx.QueryRowContext(ctx, `SELECT `+externalClaimColumns+` FROM external_author_claims WHERE token_id=$1 AND state='active'`, token.ID))
+	if err != nil && !errors.Is(err, ErrNotFound) {
 		return nil, err
 	}
-	if active {
-		return nil, ErrConflict
+	if err == nil {
+		// A node heartbeat may bind the remote lease before the MCP caller retries.
+		var unreported bool
+		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM gateway_external_requests x JOIN gateway_author_dispatches g USING(run_id)
+			WHERE x.run_id=$1 AND x.token_id=$2 AND x.claim_receipt_request_id IS NULL AND g.actor_token_id IS NULL AND g.settled_at IS NULL)`, c.RunID, token.ID).Scan(&unreported); err != nil {
+			return nil, err
+		}
+		if !unreported {
+			return nil, ErrConflict
+		}
+		return p.replayExternalAuthorClaim(ctx, tx, c, status, requestID)
 	}
-	var runID string
-	err = tx.QueryRowContext(ctx, `SELECT x.run_id FROM gateway_external_requests x JOIN gateway_author_dispatches g ON g.run_id=x.run_id
-		WHERE x.token_id=$1 AND x.request_id=$2 AND g.workspace_id=$3 AND g.settled_at IS NULL`, token.ID, requestID, token.WorkspaceID).Scan(&runID)
+	var runID, reservedRequestID string
+	err = tx.QueryRowContext(ctx, `SELECT x.run_id,x.request_id FROM gateway_external_requests x
+		JOIN gateway_author_dispatches g USING(run_id) JOIN runs r ON r.id=x.run_id
+		WHERE x.token_id=$1 AND g.workspace_id=$3 AND g.settled_at IS NULL
+		 AND (x.request_id=$2 OR (r.status='queued' AND g.actor_token_id IS NULL))
+		ORDER BY (x.request_id=$2) DESC,r.queue_seq LIMIT 1`, token.ID, requestID, token.WorkspaceID).Scan(&runID, &reservedRequestID)
 	if err == nil {
 		if err = tx.Commit(); err != nil {
 			return nil, err
 		}
-		return p.claimExternalGateway(ctx, token, requestID, runID)
+		return p.claimExternalGatewayAuthor(ctx, token, runID, reservedRequestID, requestID)
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
@@ -300,13 +294,42 @@ func (p *Postgres) ClaimExternalAuthor(ctx context.Context, token AgentToken, re
 		if err = tx.Commit(); err != nil {
 			return nil, err
 		}
-		return p.claimExternalGateway(ctx, token, requestID, runID)
+		return p.claimExternalGatewayAuthor(ctx, token, runID, requestID, requestID)
 	}
 	task, err := p.claimExternalRunInTx(ctx, tx, token, requestID, runID, raw)
 	if err != nil {
 		return nil, err
 	}
 	return task, tx.Commit()
+}
+
+func (p *Postgres) replayExternalAuthorClaim(ctx context.Context, tx *sql.Tx, c externalClaim, status workspaceArchiveStatus, requestID string) (*ExternalTask, error) {
+	if status == workspaceArchiving {
+		if err := p.externalLive(ctx, tx, c); errors.Is(err, ErrConflict) {
+			return nil, errWorkspaceArchiving
+		} else if err != nil {
+			return nil, err
+		}
+	}
+	if c.State == "active" {
+		d, err := p.externalGatewayAuthority(ctx, tx, c, nil)
+		if err != nil {
+			return nil, err
+		}
+		if err = p.renewExternalGateway(ctx, d); err != nil {
+			return nil, err
+		}
+		if d != nil {
+			if err := recordExternalGatewayClaimReceipt(ctx, tx, c.RunID, c.TokenID, requestID); err != nil {
+				return nil, err
+			}
+		}
+	}
+	task, err := p.externalTask(ctx, tx, c)
+	if err != nil {
+		return nil, err
+	}
+	return &task, tx.Commit()
 }
 
 // The caller holds the Agent Token row lock and has selected exactly this Run.
