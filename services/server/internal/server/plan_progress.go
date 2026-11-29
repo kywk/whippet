@@ -5,6 +5,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"sort"
+	"time"
+
+	"github.com/lib/pq"
 )
 
 func (p *Postgres) advancePlanInTx(ctx context.Context, tx *sql.Tx, plan *Plan, d draftState, session EditingSession) error {
@@ -187,46 +191,157 @@ func (p *Postgres) advancePlanInTx(ctx context.Context, tx *sql.Tx, plan *Plan, 
 	*plan = *composed
 	return nil
 }
-func (p *Postgres) progressRunningPlans(ctx context.Context) error {
-	rows, err := p.DB.QueryContext(ctx, `SELECT id FROM plans WHERE status='running' ORDER BY id`)
+
+type planRunWork struct {
+	runID                     string
+	testID, sessionID, planID *string
+}
+
+func (p *Postgres) planWorkForRuns(ctx context.Context, runIDs []string) ([]planRunWork, error) {
+	rows, err := p.DB.QueryContext(ctx, `SELECT r.id,q.test_id,q.editing_session_id,
+ COALESCE(r.author_payload->'platform'->>'planId',c.plan_id::text)
+ FROM runs r
+ LEFT JOIN module_validation_requests q ON q.source_run_id=r.id AND NOT q.resolved AND r.slot_released AND r.status='succeeded'
+ LEFT JOIN module_validation_requests v ON v.validation_run_id=r.id
+ LEFT JOIN plan_module_candidates c ON c.source_run_id=v.source_run_id
+ WHERE r.id=ANY($1::uuid[]) AND r.kind IN ('author','validation')
+ AND (r.status IN ('failed','cancelled','timed_out','interrupted') OR (r.status='succeeded' AND r.slot_released))
+ ORDER BY r.id`, pq.Array(runIDs))
 	if err != nil {
-		return err
+		return nil, err
 	}
-	var ids []string
+	defer rows.Close()
+	var work []planRunWork
 	for rows.Next() {
-		var id string
-		if err = rows.Scan(&id); err != nil {
-			rows.Close()
-			return err
+		var item planRunWork
+		if err := rows.Scan(&item.runID, &item.testID, &item.sessionID, &item.planID); err != nil {
+			return nil, err
 		}
-		ids = append(ids, id)
+		work = append(work, item)
 	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return err
+	return work, rows.Err()
+}
+
+func (p *Postgres) progressPlanWork(ctx context.Context, runIDs, planIDs []string) error {
+	plans := make(map[string]struct{}, len(planIDs))
+	for _, id := range planIDs {
+		plans[id] = struct{}{}
 	}
-	for _, id := range ids {
-		tx, e := p.DB.BeginTx(ctx, nil)
-		if e != nil {
-			return e
-		}
-		plan, d, s, e := lockPlan(ctx, tx, id, existingWorkspaceWork)
-		if e == nil && plan.Status == "running" {
-			e = p.advancePlanInTx(ctx, tx, plan, d, s)
-		}
-		if errors.Is(e, ErrConflict) || errors.Is(e, ErrNotFound) {
-			if _, e = tx.ExecContext(ctx, `UPDATE plans SET status='stopped',revision=revision+1,error='Owning editing session changed' WHERE id=$1 AND status='running'`, id); e == nil {
-				_, e = tx.ExecContext(ctx, `UPDATE runs SET status=CASE WHEN status='queued' THEN 'cancelled' ELSE 'cancelling' END WHERE (author_payload->'platform'->>'planId'=$1 OR id IN (SELECT q.validation_run_id FROM module_validation_requests q JOIN runs source ON source.id=q.source_run_id WHERE source.author_payload->'platform'->>'planId'=$1)) AND status IN ('queued','dispatched','running','collecting')`, id)
+	var errs error
+	if len(runIDs) != 0 {
+		work, err := p.planWorkForRuns(ctx, runIDs)
+		errs = err
+		for _, item := range work {
+			if item.testID != nil {
+				errs = errors.Join(errs, p.scheduleModuleValidation(ctx, item.runID, *item.testID, *item.sessionID))
+			}
+			if item.planID != nil {
+				plans[*item.planID] = struct{}{}
 			}
 		}
-		if e != nil {
-			tx.Rollback()
-			return e
+	}
+	ids := make([]string, 0, len(plans))
+	for id := range plans {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		errs = errors.Join(errs, p.progressPlan(ctx, id))
+	}
+	return errs
+}
+
+func (p *Postgres) progressPlan(ctx context.Context, id string) error {
+	tx, err := p.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	plan, d, s, err := lockPlan(ctx, tx, id, existingWorkspaceWork)
+	if err == nil && plan.Status == "running" {
+		err = p.advancePlanInTx(ctx, tx, plan, d, s)
+	}
+	if errors.Is(err, ErrConflict) || errors.Is(err, ErrNotFound) {
+		_, err = tx.ExecContext(ctx, `WITH stopped AS (
+ UPDATE plans SET status='stopped',revision=revision+1,error='Owning editing session changed'
+ WHERE id=$1 AND status='running' RETURNING id::text AS id
+ ) UPDATE runs r SET status=CASE WHEN status='queued' THEN 'cancelled' ELSE 'cancelling' END
+ FROM stopped s WHERE r.status IN ('queued','dispatched','running','collecting')
+ AND (r.author_payload->'platform'->>'planId'=s.id OR r.id IN (
+ SELECT q.validation_run_id FROM module_validation_requests q JOIN runs source ON source.id=q.source_run_id
+ WHERE source.author_payload->'platform'->>'planId'=s.id))`, id)
+	}
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+const (
+	planRecoveryBatch    = 32
+	planRecoveryInterval = 10 * time.Second
+)
+
+type planRecoveryCursor struct {
+	id   string
+	kind int
+}
+
+// Durable work can outlive the Manager connection or the previous Server.
+// A rotating cursor lets one bounded sweep reach past unfinished Plans.
+func (e *Engine) runPlanRecovery(ctx context.Context, p *Postgres) {
+	ticker := time.NewTicker(planRecoveryInterval)
+	defer ticker.Stop()
+	var cursor planRecoveryCursor
+	for ctx.Err() == nil {
+		step, cancel := context.WithTimeout(ctx, 5*time.Second)
+		err := p.recoverPlanWork(step, &cursor)
+		cancel()
+		if err != nil && ctx.Err() == nil {
+			e.log.Error("recover plan progress", "error", err)
 		}
-		if e = tx.Commit(); e != nil {
-			return e
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
 		}
 	}
-	return nil
+}
+
+func (p *Postgres) recoverPlanWork(ctx context.Context, cursor *planRecoveryCursor) error {
+	rows, err := p.DB.QueryContext(ctx, `WITH cursor_key AS (
+ SELECT COALESCE(NULLIF($1,'')::uuid,'00000000-0000-0000-0000-000000000000') AS id,
+ CASE WHEN $1='' THEN -1 ELSE $2::integer END AS kind
+ ) SELECT id,kind FROM (
+ (SELECT p.id,0 AS kind FROM plans p CROSS JOIN cursor_key k
+  WHERE p.status='running' AND p.id>=k.id AND (p.id,0)>(k.id,k.kind) ORDER BY p.id LIMIT $3)
+ UNION ALL
+ (SELECT q.source_run_id,1 AS kind FROM module_validation_requests q CROSS JOIN cursor_key k
+  WHERE NOT q.resolved AND q.source_run_id>=k.id AND (q.source_run_id,1)>(k.id,k.kind) ORDER BY q.source_run_id LIMIT $3)
+ ) AS pending ORDER BY id,kind LIMIT $3`, cursor.id, cursor.kind, planRecoveryBatch)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var runIDs, planIDs []string
+	var last planRecoveryCursor
+	for rows.Next() {
+		if err := rows.Scan(&last.id, &last.kind); err != nil {
+			return err
+		}
+		if last.kind == 0 {
+			planIDs = append(planIDs, last.id)
+		} else {
+			runIDs = append(runIDs, last.id)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+	if len(runIDs)+len(planIDs) < planRecoveryBatch {
+		last = planRecoveryCursor{}
+	}
+	*cursor = last
+	return p.progressPlanWork(ctx, runIDs, planIDs)
 }

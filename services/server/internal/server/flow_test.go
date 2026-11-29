@@ -244,6 +244,26 @@ func (s *flowStore) Assignments(_ context.Context, _ string) ([]Assignment, erro
 	return items, nil
 }
 
+func (s *flowStore) AssignmentStates(ctx context.Context, managerID string) ([]assignmentState, error) {
+	assignments, err := s.Assignments(ctx, managerID)
+	states := make([]assignmentState, 0, len(assignments))
+	for _, a := range assignments {
+		states = append(states, assignmentState{ActiveAttempt: ActiveAttempt{RunID: a.ID, AttemptID: a.AttemptID},
+			Status: a.Status, Acked: a.Acked, Managed: a.Team != nil})
+	}
+	return states, err
+}
+
+func (s *flowStore) DispatchAssignment(_ context.Context, _ string, state assignmentState) (*Assignment, error) {
+	a := s.assigned[state.RunID]
+	if a == nil || s.released[state.RunID] || a.Acked || a.AttemptID != state.AttemptID || s.runs[state.RunID].Status != state.Status {
+		return nil, nil
+	}
+	copy := *a
+	copy.Status = state.Status
+	return &copy, nil
+}
+
 func (s *flowStore) Claim(ctx context.Context, managerID string, capacity int) (*Assignment, error) {
 	active, _ := s.Assignments(ctx, managerID)
 	if len(active) >= capacity {

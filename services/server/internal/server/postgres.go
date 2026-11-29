@@ -370,53 +370,102 @@ func (p *Postgres) RegisterManager(ctx context.Context, id string, capacity int)
 	return affected(res, err)
 }
 
+func (p *Postgres) AssignmentStates(ctx context.Context, managerID string) ([]assignmentState, error) {
+	if err := p.rejectUnsafeWork(ctx); err != nil {
+		return nil, err
+	}
+	// Read only the frozen scope and tool names needed to reauthorize in-flight work.
+	rows, err := p.DB.QueryContext(ctx, `SELECT r.id,r.attempt_id,r.status,r.acknowledged_at IS NOT NULL,
+ EXISTS(SELECT FROM team_dispatches d WHERE d.run_id=r.id AND d.attempt_id=r.attempt_id),
+ r.kind,r.workspace_id,r.script_origin,r.scope_proposal_id,
+ CASE WHEN r.status IN ('dispatched','running','collecting') THEN r.workspace_context END,
+ CASE WHEN r.kind='author' AND r.status IN ('dispatched','running','collecting') THEN r.author_payload->'allowedTools' END
+ FROM runs r WHERE r.manager_id=$1 AND NOT r.slot_released ORDER BY r.queue_seq`, managerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	type scopeCheck struct {
+		state                     assignmentState
+		kind, workspaceID, origin string
+		proposalID                *string
+		workspaceContext, tools   []byte
+	}
+	var checks []scopeCheck
+	for rows.Next() {
+		var c scopeCheck
+		if err := rows.Scan(&c.state.RunID, &c.state.AttemptID, &c.state.Status, &c.state.Acked, &c.state.Managed,
+			&c.kind, &c.workspaceID, &c.origin, &c.proposalID, &c.workspaceContext, &c.tools); err != nil {
+			return nil, err
+		}
+		checks = append(checks, c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	states := make([]assignmentState, 0, len(checks))
+	for _, c := range checks {
+		if !Terminal(c.state.Status) && c.state.Status != "cancelling" {
+			a := Assignment{Run: Run{ID: c.state.RunID, Kind: c.kind, WorkspaceID: c.workspaceID, ScriptOrigin: c.origin, Status: c.state.Status, scopeProposalID: c.proposalID},
+				AttemptID: c.state.AttemptID, ManagerID: managerID, Acked: c.state.Acked}
+			a.WorkspaceContext, err = decodeWorkspaceContext(c.workspaceContext)
+			if err != nil {
+				return nil, err
+			}
+			if len(c.tools) != 0 {
+				a.Author = &AuthorInput{}
+				if err := json.Unmarshal(c.tools, &a.Author.AllowedTools); err != nil {
+					return nil, err
+				}
+			}
+			if err := p.revalidateAssignment(ctx, &a); err != nil {
+				return nil, err
+			}
+			c.state.Status = a.Status
+		}
+		states = append(states, c.state)
+	}
+	return states, nil
+}
+
+const assignmentPayloadSelect = `SELECT r.id,r.status,r.attempt_id,r.script_snapshot,r.timeout_ms,r.acknowledged_at IS NOT NULL,r.kind,COALESCE(r.author_payload::text,''),r.workspace_settings,r.workspace_id,r.test_id,r.workspace_context,r.script_origin,r.authorization_revision,r.scope_proposal_id,r.files_snapshot,r.bundle_hash,r.bundle_metadata,w.archive_status,b.agent_id,b.secret_version,EXISTS(SELECT FROM gateway_author_dispatches WHERE run_id=r.id),
+ CASE WHEN td.id IS NOT NULL THEN jsonb_build_object('supervisorId',td.supervisor_id,'workerId',td.worker_id,'workspaceId',td.workspace_id,'assignmentVersion',td.assignment_version) END
+        FROM runs r JOIN workspaces w ON w.id=r.workspace_id LEFT JOIN site_ai_run_bindings b ON b.run_id=r.id
+        LEFT JOIN team_dispatches td ON td.run_id=r.id AND td.attempt_id=r.attempt_id
+        WHERE r.manager_id=$1 AND NOT r.slot_released`
+
+func (p *Postgres) DispatchAssignment(ctx context.Context, managerID string, state assignmentState) (*Assignment, error) {
+	a, err := scanAssignmentPayload(p.DB.QueryRowContext(ctx, assignmentPayloadSelect+`
+ AND r.id=$2 AND r.attempt_id=$3 AND r.status=$4 AND r.acknowledged_at IS NULL`, managerID, state.RunID, state.AttemptID, state.Status), managerID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := p.prepareAssignmentReplay(ctx, &a); err != nil {
+		return nil, err
+	}
+	if a.Status != state.Status {
+		return nil, nil
+	}
+	return &a, nil
+}
+
 func (p *Postgres) Assignments(ctx context.Context, managerID string) ([]Assignment, error) {
 	if err := p.rejectUnsafeWork(ctx); err != nil {
 		return nil, err
 	}
-	rows, err := p.DB.QueryContext(ctx, `SELECT r.id,r.status,r.attempt_id,r.script_snapshot,r.timeout_ms,r.acknowledged_at IS NOT NULL,r.kind,COALESCE(r.author_payload::text,''),r.workspace_settings,r.workspace_id,r.test_id,r.workspace_context,r.script_origin,r.authorization_revision,r.scope_proposal_id,r.files_snapshot,r.bundle_hash,r.bundle_metadata,w.archive_status,b.agent_id,b.secret_version,EXISTS(SELECT FROM gateway_author_dispatches WHERE run_id=r.id),
- CASE WHEN td.id IS NOT NULL THEN jsonb_build_object('supervisorId',td.supervisor_id,'workerId',td.worker_id,'workspaceId',td.workspace_id,'assignmentVersion',td.assignment_version) END
-        FROM runs r JOIN workspaces w ON w.id=r.workspace_id LEFT JOIN site_ai_run_bindings b ON b.run_id=r.id
-        LEFT JOIN team_dispatches td ON td.run_id=r.id AND td.attempt_id=r.attempt_id
-        WHERE r.manager_id=$1 AND NOT r.slot_released ORDER BY r.queue_seq`, managerID)
+	rows, err := p.DB.QueryContext(ctx, assignmentPayloadSelect+` ORDER BY r.queue_seq`, managerID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	items := []Assignment{}
 	for rows.Next() {
-		a := Assignment{ManagerID: managerID}
-		var authorPayload string
-		var settings, context, files, metadata, team []byte
-		var bundleHash *string
-		var secretVersion *int
-		if err := rows.Scan(&a.ID, &a.Status, &a.AttemptID, &a.Script, &a.TimeoutMS, &a.Acked, &a.Kind, &authorPayload, &settings, &a.WorkspaceID, &a.TestID, &context, &a.ScriptOrigin, &a.authorizationRevision, &a.scopeProposalID, &files, &bundleHash, &metadata, &a.archiveStatus, &a.AgentID, &secretVersion, &a.Gateway, &team); err != nil {
-			return nil, err
-		}
-		if team != nil {
-			if err := json.Unmarshal(team, &a.Team); err != nil {
-				return nil, err
-			}
-		}
-		siteAIAssignmentCredential(&a, secretVersion)
-		a.WorkspaceSettings, err = decodeSettings(settings)
-		if err == nil {
-			a.WorkspaceContext, err = decodeWorkspaceContext(context)
-		}
+		a, err := scanAssignmentPayload(rows, managerID)
 		if err != nil {
-			return nil, err
-		}
-		bundle, err := decodeRunBundle(files, metadata, bundleHash, a.Script, a.ScriptOrigin)
-		if err != nil {
-			return nil, err
-		}
-		if bundle != nil {
-			a.Files = bundle.Files
-			if bundle.Module != nil && (a.Kind == "run" || a.Kind == "validation") {
-				a.ModuleABI = &ModuleABI{Slug: bundle.Module.Slug, ExportName: bundle.Module.ExportName}
-			}
-		}
-		if err := decodeAssignmentAuthor(&a, authorPayload); err != nil {
 			return nil, err
 		}
 		items = append(items, a)
@@ -426,25 +475,75 @@ func (p *Postgres) Assignments(ctx context.Context, managerID string) ([]Assignm
 	}
 	rows.Close()
 	for i := range items {
-		if items[i].Kind == "run" {
-			items[i].Retest, err = lookupRetestTarget(ctx, p.DB, items[i].ID)
-			if err != nil {
-				return nil, err
-			}
-		}
-		if permissionErr := p.assignmentAllowed(ctx, p.DB, &items[i]); permissionErr != nil {
-			if permissionErr != ErrScopeConfirmation {
-				return nil, permissionErr
-			}
-			if _, err := p.DB.ExecContext(ctx, `UPDATE runs SET status='cancelling',error='scope_confirmation_required' WHERE id=$1 AND status IN ('dispatched','running','collecting')`, items[i].ID); err != nil {
-				return nil, err
-			}
-			if !Terminal(items[i].Status) {
-				items[i].Status = "cancelling"
-			}
+		if err := p.prepareAssignmentReplay(ctx, &items[i]); err != nil {
+			return nil, err
 		}
 	}
 	return items, nil
+}
+
+func scanAssignmentPayload(row interface{ Scan(...any) error }, managerID string) (Assignment, error) {
+	a := Assignment{ManagerID: managerID}
+	var authorPayload string
+	var settings, scope, files, metadata, team []byte
+	var bundleHash *string
+	var secretVersion *int
+	if err := row.Scan(&a.ID, &a.Status, &a.AttemptID, &a.Script, &a.TimeoutMS, &a.Acked, &a.Kind, &authorPayload, &settings, &a.WorkspaceID, &a.TestID, &scope, &a.ScriptOrigin, &a.authorizationRevision, &a.scopeProposalID, &files, &bundleHash, &metadata, &a.archiveStatus, &a.AgentID, &secretVersion, &a.Gateway, &team); err != nil {
+		return a, err
+	}
+	if team != nil {
+		if err := json.Unmarshal(team, &a.Team); err != nil {
+			return a, err
+		}
+	}
+	siteAIAssignmentCredential(&a, secretVersion)
+	var err error
+	a.WorkspaceSettings, err = decodeSettings(settings)
+	if err != nil {
+		return a, err
+	}
+	a.WorkspaceContext, err = decodeWorkspaceContext(scope)
+	if err != nil {
+		return a, err
+	}
+	bundle, err := decodeRunBundle(files, metadata, bundleHash, a.Script, a.ScriptOrigin)
+	if err != nil {
+		return a, err
+	}
+	if bundle != nil {
+		a.Files = bundle.Files
+		if bundle.Module != nil && (a.Kind == "run" || a.Kind == "validation") {
+			a.ModuleABI = &ModuleABI{Slug: bundle.Module.Slug, ExportName: bundle.Module.ExportName}
+		}
+	}
+	err = decodeAssignmentAuthor(&a, authorPayload)
+	return a, err
+}
+
+func (p *Postgres) prepareAssignmentReplay(ctx context.Context, a *Assignment) error {
+	if a.Kind == "run" {
+		var err error
+		a.Retest, err = lookupRetestTarget(ctx, p.DB, a.ID)
+		if err != nil {
+			return err
+		}
+	}
+	return p.revalidateAssignment(ctx, a)
+}
+
+func (p *Postgres) revalidateAssignment(ctx context.Context, a *Assignment) error {
+	err := p.assignmentAllowed(ctx, p.DB, a)
+	if err != ErrScopeConfirmation {
+		return err
+	}
+	if _, err := p.DB.ExecContext(ctx, `UPDATE runs SET status='cancelling',error='scope_confirmation_required'
+ WHERE id=$1 AND attempt_id=$2 AND status IN ('dispatched','running','collecting')`, a.ID, a.AttemptID); err != nil {
+		return err
+	}
+	if !Terminal(a.Status) {
+		a.Status = "cancelling"
+	}
+	return nil
 }
 
 func (p *Postgres) Claim(ctx context.Context, managerID string, capacity int) (*Assignment, error) {
@@ -739,16 +838,24 @@ func (p *Postgres) Complete(ctx context.Context, managerID, runID, attemptID str
 }
 
 func (p *Postgres) ReleaseSlots(ctx context.Context, managerID string, active []ActiveAttempt) error {
-	tx, err := p.DB.BeginTx(ctx, nil)
+	runs, err := p.releaseSlots(ctx, managerID, active)
 	if err != nil {
 		return err
 	}
+	return p.progressPlanWork(ctx, runs, nil)
+}
+
+func (p *Postgres) releaseSlots(ctx context.Context, managerID string, active []ActiveAttempt) ([]string, error) {
+	tx, err := p.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
 	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx, `UPDATE managers SET last_seen_at=now() WHERE id=$1`, managerID); err != nil {
-		return err
+		return nil, err
 	}
 	// Only terminal runs absent from the authoritative active list can free a slot.
-	query := `UPDATE runs SET slot_released=true WHERE manager_id=$1 AND NOT slot_released
+	query := `WITH reclaimed AS (UPDATE runs SET slot_released=true WHERE manager_id=$1 AND NOT slot_released
         AND status IN ('succeeded','failed','cancelled','timed_out','interrupted')
 		AND NOT EXISTS(SELECT FROM gateway_author_dispatches g WHERE g.run_id=runs.id AND g.settled_at IS NULL)
         AND NOT EXISTS(SELECT FROM team_dispatches d WHERE d.attempt_id=runs.attempt_id AND d.reason='outcome_unknown')`
@@ -757,16 +864,14 @@ func (p *Postgres) ReleaseSlots(ctx context.Context, managerID string, active []
 		args = append(args, a.RunID, a.AttemptID)
 		query += fmt.Sprintf(" AND NOT (id=$%d AND attempt_id=$%d)", len(args)-1, len(args))
 	}
-	if _, err := tx.ExecContext(ctx, query, args...); err != nil {
-		return err
+	var runs pq.StringArray
+	if err := tx.QueryRowContext(ctx, query+` RETURNING id) SELECT ARRAY(SELECT id::text FROM reclaimed)`, args...).Scan(&runs); err != nil {
+		return nil, err
 	}
-	if err = tx.Commit(); err != nil {
-		return err
+	if err := tx.Commit(); err != nil {
+		return nil, err
 	}
-	if err = p.scheduleReclaimedModuleValidations(ctx); err != nil {
-		return err
-	}
-	return p.progressRunningPlans(ctx)
+	return runs, nil
 }
 
 func (p *Postgres) UploadAllowed(ctx context.Context, runID, attemptID, name string) error {

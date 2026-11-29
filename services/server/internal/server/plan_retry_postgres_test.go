@@ -283,7 +283,7 @@ func TestM109StageRetryPriorCandidateAndLateValidation(t *testing.T) {
 	if _, err := p.DB.ExecContext(ctx, `UPDATE plans SET status='running',stages=$2 WHERE id=$1`, plan.ID, jsonText(plan.Stages)); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.progressRunningPlans(ctx); err != nil {
+	if err := p.progressPlan(ctx, plan.ID); err != nil {
 		t.Fatal(err)
 	}
 	a, err := p.Claim(ctx, "retry-manager", 1)
