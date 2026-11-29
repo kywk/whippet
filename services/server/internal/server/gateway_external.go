@@ -24,6 +24,25 @@ func externalGatewayClaimPending(ctx context.Context, tx *sql.Tx, token string) 
 	return pending, err
 }
 
+func (p *Postgres) claimExternalGatewayAuthor(ctx context.Context, token AgentToken, run, reservedRequest, request string) (*ExternalTask, error) {
+	task, err := p.claimExternalGateway(ctx, token, reservedRequest, run)
+	if err != nil || task == nil {
+		return task, err
+	}
+	if err := recordExternalGatewayClaimReceipt(ctx, p.DB, run, token.ID, request); err != nil {
+		return nil, err
+	}
+	return task, nil
+}
+
+// Retain the original reservation key for Gateway retries. Record the first
+// MCP caller to receive the claim so that a recovery request can also replay it.
+func recordExternalGatewayClaimReceipt(ctx context.Context, q siteAIExecer, run, token, request string) error {
+	return affected(q.ExecContext(ctx, `UPDATE gateway_external_requests
+		SET claim_receipt_request_id=COALESCE(claim_receipt_request_id,$3)
+		WHERE run_id=$1 AND token_id=$2 AND (claim_receipt_request_id IS NULL OR $3 IN (request_id,claim_receipt_request_id))`, run, token, request))
+}
+
 func (p *Postgres) claimExternalGateway(ctx context.Context, token AgentToken, request, run string) (*ExternalTask, error) {
 	g := p.gateway
 	if g == nil || g.external == nil || token.TeamWorkerID != "" {

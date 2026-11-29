@@ -118,9 +118,11 @@ func (c *gatewayController) step(ctx context.Context) error {
 	}
 	// Process different runs independently. One invalid or unavailable task
 	// must not prevent cleanup of unrelated work or renewal of active leases.
+	// Queued runs still need polling after receipt, since remote cancellation
+	// can settle a task before the node ever sees an assignment for it.
 	rows, err := p.DB.QueryContext(ctx, `SELECT g.run_id FROM gateway_author_dispatches g JOIN runs r ON r.id=g.run_id
 		WHERE g.settled_at IS NULL AND r.author_engine=$1 AND (g.task_id IS NULL OR g.worker_result IS NOT NULL
-		  OR r.status IN ('cancelling','cancelled','failed','timed_out','interrupted')
+		  OR r.status IN ('queued','cancelling','cancelled','failed','timed_out','interrupted')
 		  OR NOT EXISTS(SELECT FROM workspaces w LEFT JOIN platform_users u ON u.id=g.actor_id
 		    LEFT JOIN workspace_memberships m ON m.workspace_id=w.id AND m.user_id=u.id
 		    LEFT JOIN agent_tokens t ON t.id=g.actor_token_id AND t.workspace_id=w.id AND t.revoked_at IS NULL

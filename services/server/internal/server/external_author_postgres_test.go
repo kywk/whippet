@@ -11,8 +11,168 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
+
+	"github.com/whippet/whippet/services/server/internal/agentgateway"
 )
+
+func TestGatewayExternalClaimRecoversReservationWithNewRequestID(t *testing.T) {
+	for _, crash := range []string{"after_reservation", "after_remote_claim", "after_heartbeat_recovery"} {
+		t.Run(crash, func(t *testing.T) {
+			p, ctx := workspaceTestDB(t)
+			if err := p.Migrate(ctx); err != nil {
+				t.Fatal(err)
+			}
+			const project, node, taskID = "whippet-fixture", "external", "task-external-fixture"
+			assignment := agentgateway.Assignment{
+				Lease: agentgateway.Lease{AttemptID: "attempt-external-fixture", Version: 1}, TaskID: taskID, ProjectID: project,
+			}
+			var mu sync.Mutex
+			var claimKeys []string
+			submits := 0
+			gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				defer mu.Unlock()
+				switch r.Method + " " + r.URL.Path {
+				case "POST /v1/tasks":
+					var in agentgateway.Submission
+					if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+						t.Error(err)
+						w.WriteHeader(http.StatusBadRequest)
+						return
+					}
+					submits++
+					assignment.WorkspaceID, assignment.Capability, assignment.Input = in.WorkspaceID, in.Capability, in.Input
+					assignment.UserID = r.Header.Get("X-Gateway-User-ID")
+					writeJSON(w, http.StatusAccepted, map[string]string{"task_id": taskID})
+				case "POST /v1/nodes/" + node + "/claim":
+					var in map[string]string
+					if json.NewDecoder(r.Body).Decode(&in) != nil || in["task_id"] != taskID {
+						t.Error("expected a directed claim for the reserved task")
+						w.WriteHeader(http.StatusBadRequest)
+						return
+					}
+					claimKeys = append(claimKeys, in["request_id"])
+					if crash != "after_reservation" && len(claimKeys) == 1 {
+						w.WriteHeader(http.StatusBadGateway)
+						return
+					}
+					writeJSON(w, http.StatusOK, map[string]any{"assignment": assignment})
+				case "POST /v1/nodes/" + node + "/heartbeat", "POST /v1/nodes/" + node + "/register":
+					writeJSON(w, http.StatusOK, agentgateway.Heartbeat{Assignments: []agentgateway.Assignment{assignment}})
+				default:
+					t.Errorf("unexpected Gateway path %s %s", r.Method, r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			t.Cleanup(gateway.Close)
+			config := AgentGatewayConfig{
+				URL: gateway.URL, ProjectID: project, ProjectKey: "consumer-fixture", NodeID: "managed", NodeToken: "managed-fixture",
+				ManagerID: "managed", ModelIDs: []string{"test-model"}, ExternalNodeID: node, ExternalNodeToken: "external-fixture",
+			}
+			if err := p.ConfigureAgentGateway(config); err != nil {
+				t.Fatal(err)
+			}
+			run := queueGatewayFixtureAuthor(t, p, ctx, "external")
+			token, secret, err := p.CreateAgentToken(ctx, run.WorkspaceID, "external agent")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, otherSecret, err := p.CreateAgentToken(ctx, run.WorkspaceID, "other agent")
+			if err != nil {
+				t.Fatal(err)
+			}
+			claim := func(store *Postgres, bearer, requestID string, wantError bool) *ExternalTask {
+				t.Helper()
+				log := slog.New(slog.NewTextHandler(io.Discard, nil))
+				handler := NewAPI(store, nil, nil, NewID(), log).WithAdminAccess(NewID(), "https://whippet.test").Handler(nil)
+				body := jsonText(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+					"params": map[string]any{"name": "task_claim", "arguments": map[string]string{"requestId": requestID}}})
+				req := httptest.NewRequest(http.MethodPost, "https://whippet.test/mcp", strings.NewReader(body))
+				req.Header.Set("Content-Type", "application/json")
+				req.Header.Set("Accept", "application/json, text/event-stream")
+				req.Header.Set("Authorization", "Bearer "+bearer)
+				out := httptest.NewRecorder()
+				handler.ServeHTTP(out, req)
+				var response struct {
+					Result *struct {
+						IsError bool                         `json:"isError"`
+						Data    struct{ Task *ExternalTask } `json:"structuredContent"`
+					} `json:"result"`
+				}
+				if out.Code != http.StatusOK || json.Unmarshal(out.Body.Bytes(), &response) != nil || response.Result == nil || response.Result.IsError != wantError {
+					t.Fatalf("unexpected MCP task_claim response: HTTP %d %s", out.Code, out.Body)
+				}
+				return response.Result.Data.Task
+			}
+
+			originalID := NewID()
+			if crash != "after_reservation" {
+				claim(p, secret, originalID, true)
+			} else {
+				// Stop at the transaction boundary before Whippet can call Gateway.
+				tx, err := p.DB.BeginTx(ctx, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer tx.Rollback()
+				if err := p.reserveExternalGateway(ctx, tx, run.ID, token.ID, originalID); err != nil {
+					t.Fatal(err)
+				}
+				if err := tx.Commit(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			restarted := &Postgres{DB: p.DB, AuthorIntent: p.AuthorIntent}
+			if err := restarted.ConfigureAgentGateway(config); err != nil {
+				t.Fatal(err)
+			}
+			if err := restarted.RecoverExternalClaims(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if crash == "after_heartbeat_recovery" {
+				control := gatewayController{store: restarted, external: true}
+				if err := control.heartbeat(ctx, false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if claim(restarted, otherSecret, originalID, false) != nil {
+				t.Fatal("another token recovered the reservation")
+			}
+			retryID := NewID()
+			task := claim(restarted, secret, retryID, false)
+			if task == nil || task.RunID != run.ID || task.AttemptID == "" || task.LeaseID == "" || task.State != "active" {
+				t.Fatal("fresh request ID did not recover the reserved task")
+			}
+			for _, requestID := range []string{originalID, retryID} {
+				if replay := claim(restarted, secret, requestID, false); replay == nil || replay.RunID != task.RunID || replay.AttemptID != task.AttemptID || replay.LeaseID != task.LeaseID {
+					t.Fatal("claim replay returned a different Run, attempt or lease")
+				}
+			}
+			claim(restarted, secret, NewID(), true)
+			var localClaims int
+			if err := p.DB.QueryRowContext(ctx, `SELECT count(*) FROM external_author_claims WHERE token_id=$1`, token.ID).Scan(&localClaims); err != nil || localClaims != 1 {
+				t.Fatalf("want one local claim, got %d (%v)", localClaims, err)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			wantCalls := 1
+			if crash == "after_remote_claim" {
+				wantCalls++
+			}
+			if submits != 1 || len(claimKeys) != wantCalls {
+				t.Fatalf("unexpected Gateway submissions/claims: %d/%d", submits, len(claimKeys))
+			}
+			wantKey := scriptHash(token.ID + "\n" + originalID + "\n" + taskID)
+			for _, key := range claimKeys {
+				if key != wantKey {
+					t.Fatal("Gateway claim changed the reserved request key")
+				}
+			}
+		})
+	}
+}
 
 func TestM11ExternalSummaryTagSuggestions(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
