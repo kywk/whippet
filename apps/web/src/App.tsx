@@ -767,6 +767,7 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, mock,
               onModeChange={handleModeChange}
               onConversationVisibilityChange={reportConversationVisibility}
               unreadAuthor={selectedInfo?.unreadAuthor}
+              activityRuns={runHistory.runsByTest[selected.id]}
               railCollapsed={railCollapsed}
               onExpandRail={() => toggleRailCollapsed(false)}
               unreadCount={unread}

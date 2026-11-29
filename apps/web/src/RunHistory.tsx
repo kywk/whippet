@@ -17,15 +17,20 @@ interface Props {
   runs: Run[];
   group: 'formal' | 'editing';
   loading: boolean;
+  loadingMore: boolean;
+  hasMore: boolean;
   error?: string;
+  pollError?: string;
   polling: boolean;
   onRefresh: () => void;
+  onRetry: () => void;
+  onLoadMore: () => void;
   onRun?: (run: Run) => void;
   onWatch?: (run: Run) => void;
   liveView?: ReactNode;
 }
 
-export function RunHistory({ api, apiBase, runs, group, loading, error, polling, onRefresh, onRun, onWatch, liveView }: Props) {
+export function RunHistory({ api, apiBase, runs, group, loading, loadingMore, hasMore, error, pollError, polling, onRefresh, onRetry, onLoadMore, onRun, onWatch, liveView }: Props) {
   const formal = group === 'formal';
   const latest = runs[0];
   const latestTitle = formal ? '最近一次正式執行' : '最近編輯結果';
@@ -35,7 +40,7 @@ export function RunHistory({ api, apiBase, runs, group, loading, error, polling,
       <h2 id={`${group}-history-title`}>{historyTitle} <span className="count">{runs.length}</span></h2>
       <Button compact disabled={loading} onClick={onRefresh}><RefreshIcon />{loading ? '更新中…' : '重新整理紀錄'}</Button>
     </div>
-    {error ? <Notice message={error} retry={onRefresh} /> : null}
+    {error ? <Notice message={error} retry={onRetry} /> : pollError ? <Notice message={pollError} retry={onRefresh} /> : null}
     {loading && !latest ? <Loading text={`正在載入${historyTitle}…`} /> : null}
     {latest ? <section className="latest-section" aria-labelledby={`${group}-latest-title`}>
       <div className="section-heading"><h3 id={`${group}-latest-title`}>{latestTitle}</h3>{polling && runs.some(isActiveRun) ? <span className="refresh-status" role="status">自動更新中</span> : null}</div>
@@ -90,7 +95,10 @@ export function RunHistory({ api, apiBase, runs, group, loading, error, polling,
             </> : null}
           </div></td>
         </tr>)}</tbody>
-      </DataTable> : !loading && !error ? <p className="run-history-empty muted">{formal ? '尚無正式執行紀錄。' : '尚無 AI 撰寫或草稿驗證紀錄。'}</p> : null}
+      </DataTable> : !loading && !error ? <p className="run-history-empty muted">
+        {hasMore ? `已載入的頁面中沒有${formal ? '正式執行' : 'AI 撰寫或草稿驗證'}紀錄。` : formal ? '尚無正式執行紀錄。' : '尚無 AI 撰寫或草稿驗證紀錄。'}
+      </p> : null}
+    {hasMore ? <div className="history-pagination"><Button compact disabled={loading || loadingMore} onClick={onLoadMore}>{loadingMore ? '載入中…' : '載入更多執行紀錄'}</Button></div> : null}
   </section>;
 }
 

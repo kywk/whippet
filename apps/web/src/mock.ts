@@ -1,8 +1,17 @@
 import { ApiError } from './api';
 import { createMockAiSupervisors } from './aiSupervisorMock';
 import { DEFAULT_DEV_USER, DEV_IDENTITIES } from './access';
-import { DEFAULT_WORKSPACE_MANAGEMENT, isActiveRun } from './types';
-import type { DevUser, Draft, Run, SiteRole, Test, Version, WhippetApi, WorkspaceDetail, WorkspaceMemberRole, WorkspaceRunActivity } from './types';
+import { DEFAULT_WORKSPACE_MANAGEMENT, HISTORY_PAGE_SIZE, isActiveRun, RUN_SUMMARY_BATCH_SIZE } from './types';
+import type { DevUser, Draft, HistoryPage, Run, SiteRole, Test, Version, VersionSummary, WhippetApi, WorkspaceDetail, WorkspaceMemberRole, WorkspaceRunActivity } from './types';
+
+function historyPage<T extends { id: string }>(items: T[], after?: string, include?: (entry: T) => boolean): HistoryPage<T> {
+  const start = after === undefined ? 0 : items.findIndex((entry) => entry.id === after) + 1;
+  if (after !== undefined && start === 0) throw new ApiError('找不到分頁游標。', 'INVALID_REQUEST', 400);
+  const remaining = items.slice(start);
+  const filtered = include ? remaining.filter(include) : remaining;
+  const page = filtered.slice(0, HISTORY_PAGE_SIZE);
+  return { items: page, nextAfter: page.length < filtered.length ? page[page.length - 1].id : null };
+}
 
 // 明確 opt-in 的 UI 示範；不與真實 API 自動互相切換。
 export function createMockApi(): WhippetApi {
@@ -205,6 +214,22 @@ test('本機頁面', async ({ page }) => {
       getTest(testId);
       return [...runs.values()].filter((run) => run.testId === testId).map(progress);
     },
+    async listRunSummaries(testId, query, signal) {
+      signal?.throwIfAborted();
+      const { workspaceId } = getTest(testId);
+      function summarize({ workspaceSettings, progressEvents, authorPartial, ...run }: Run): Run {
+        return { ...run, workspaceId, authorPartialReason: authorPartial?.reason ?? run.authorPartialReason };
+      }
+      if ('ids' in query) {
+        if (query.ids.length === 0 || query.ids.length > RUN_SUMMARY_BATCH_SIZE) throw new ApiError('Run 批次請求筆數不符。', 'INVALID_REQUEST');
+        const items = [...new Set(query.ids)].map((id) => runs.get(id)).filter((run): run is Run => run?.testId === testId);
+        return { items: items.map(progress).map(summarize), nextAfter: null };
+      }
+      const items = [...runs.values()].reverse().filter((run) => run.testId === testId).map(progress)
+        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+      const page = historyPage(items, query.after, query.active ? isActiveRun : undefined);
+      return { ...page, items: page.items.map(summarize) };
+    },
     async listWorkspaceRunActivity(workspaceId, testIds, signal) {
       signal?.throwIfAborted();
       if (!workspaceAccess(workspaceId).manageTests) forbid();
@@ -265,6 +290,23 @@ test('本機頁面', async ({ page }) => {
     async listVersions(testId) {
       getTest(testId);
       return [...versions.values()].filter((version) => version.testId === testId).reverse().map((version) => ({ ...version }));
+    },
+    async listVersionSummaries(testId, after, signal) {
+      signal?.throwIfAborted();
+      getTest(testId);
+      const published = [...versions.values()].filter((version) => version.testId === testId).reverse();
+      const summaries: VersionSummary[] = published.map(({ id, testId, revision, createdAt, validationRunId, scriptOrigin, description }, index) => ({
+        id, testId, revision, createdAt, validationRunId, scriptOrigin, description: description?.trim().split('\n', 1)[0] ?? null,
+        previousVersionId: published[index + 1]?.id ?? null,
+      }));
+      return historyPage(summaries, after);
+    },
+    async getVersion(testId, versionId, signal) {
+      signal?.throwIfAborted();
+      getTest(testId);
+      const version = versions.get(versionId);
+      if (version?.testId !== testId) throw new ApiError('找不到這個版本。', 'NOT_FOUND', 404);
+      return { ...version };
     },
     async getVersionConversation(testId, versionId) {
       getTest(testId);

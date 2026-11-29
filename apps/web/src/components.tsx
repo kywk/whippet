@@ -68,7 +68,8 @@ export function StatusBadge({ status }: { status: RunStatus }) {
 }
 
 export function RunStatusBadge({ run }: { run: RunActivity }) {
-  if (run.kind === 'author' && run.authorPartial) return <SharedStatusBadge tone="active" dot={false}>部分完成 · {run.authorPartial.reason === 'checkpoint_saved' ? '已保存候選' : '預算耗盡'}</SharedStatusBadge>;
+  const partialReason = run.authorPartial?.reason ?? run.authorPartialReason;
+  if (run.kind === 'author' && partialReason) return <SharedStatusBadge tone="active" dot={false}>部分完成 · {partialReason === 'checkpoint_saved' ? '已保存候選' : '預算耗盡'}</SharedStatusBadge>;
   return run.kind === 'author' && run.status === 'succeeded'
     ? <SharedStatusBadge tone="success">{run.authorMode === 'workspace' ? '訪談完成' : run.authorMode === 'summary' ? '摘要完成' : '撰寫完成'}</SharedStatusBadge>
     : <StatusBadge status={run.status} />;

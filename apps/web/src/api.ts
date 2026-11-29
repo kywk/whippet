@@ -1,11 +1,11 @@
 import { validRepairContent, editableStage } from './plan';
-import { AGENT_RUNTIME_SKILLS, DEFAULT_WORKSPACE_MANAGEMENT, RUN_STATUSES, SITE_ROLES, WORKSPACE_ARCHIVE_MODES, WORKSPACE_MANAGEMENT_STATES, WORKSPACE_MEMBER_ROLES, WORKSPACE_TEST_SCOPES, WORKSPACE_VERIFICATION_REASONS } from './types';
+import { AGENT_RUNTIME_SKILLS, DEFAULT_WORKSPACE_MANAGEMENT, HISTORY_PAGE_SIZE, RUN_STATUSES, RUN_SUMMARY_BATCH_SIZE, SITE_ROLES, WORKSPACE_ARCHIVE_MODES, WORKSPACE_MANAGEMENT_STATES, WORKSPACE_MEMBER_ROLES, WORKSPACE_TEST_SCOPES, WORKSPACE_VERIFICATION_REASONS } from './types';
 import type { ManagedWorkspace, WorkspaceManagement, WorkspacePermissions, WorkspaceSiteLogin, WorkspaceSiteReadiness, WorkspaceSummary } from './types';
 import type { AiAgent, AiAgentDraft, AiOptions, AiPage, AiReason, AiResource, AiResourceAction, AiRouting } from './aiAdminTypes';
 import { SUPERVISOR_CONNECTIONS, SUPERVISOR_ENGINES, SUPERVISOR_MODEL_FIELDS, SUPERVISOR_OPERATIONS, SUPERVISOR_READINESS, SUPERVISOR_REASON_LABELS, TEAM_RUN_KINDS } from './types';
 import type { AiSupervisor, AiSupervisorReason, AiSupervisorWorkspace } from './aiSupervisorTypes';
 import type { RunTeam, TeamAccess, TeamNode, TeamRouting, TeamWorker } from './aiTeamTypes';
-import type { RunActivity, SimilarTestSuggestion, VersionConversationMessage, WorkspaceAgentRuntime, WorkspaceMember, WorkspaceRunActivity } from './types';
+import type { HistoryPage, RunActivity, SimilarTestSuggestion, VersionConversationMessage, VersionSummary, WorkspaceAgentRuntime, WorkspaceMember, WorkspaceRunActivity } from './types';
 import type { WorkspaceAccountCredentials, WorkspaceProposalCredentialInput, WorkspaceProposalCredentialVersion } from './types';
 import type { AgentToken, AgentToolAudit, AuthorEngine, BrowserSession, StageRetry, ModuleMetadata, Plan, PlanStage, PlanSummary, StageArgument, JsonValue, AuthorPartial, CatalogItem, AcceptanceSummary, ActiveEditingSession, Conversation, DevUser, Draft, EditingSession, Message, Run, RunArtifact, RunStatus, Test, Version, WhippetApi, WorkspaceCapabilities, WorkspaceCapability, WorkspaceConfig, WorkspaceConversationData, WorkspaceDetail, WorkspaceProposal, WorkspaceRoleRef, WorkspaceSettingsResponse, WorkspaceSettingsSnapshot } from './types';
 
@@ -757,6 +757,7 @@ function parseRun(value: unknown): Run {
     workspaceSettings: data.workspaceSettings == null ? undefined : parseWorkspaceSnapshot(data.workspaceSettings),
     scriptOrigin: data.scriptOrigin == null ? undefined : choice(data.scriptOrigin, ['ai', 'manual', 'legacy'] as const),
     authorPartial: data.authorPartial == null ? undefined : parseAuthorPartial(data.authorPartial),
+    authorPartialReason: data.authorPartialReason == null ? undefined : choice(data.authorPartialReason, ['budget_exhausted', 'checkpoint_saved'] as const),
   };
 }
 
@@ -793,6 +794,17 @@ function parseVersion(value: unknown, historical = false): Version {
     suggestedTags: data.suggestedTags == null ? undefined : array(data.suggestedTags, string),
     summaryRunId: optionalString(data.summaryRunId) ?? null, editingSessionId: optionalString(data.editingSessionId) ?? null,
     scriptOrigin: data.scriptOrigin == null ? undefined : choice(data.scriptOrigin, ['ai', 'manual', 'legacy'] as const),
+  };
+}
+
+function parseVersionSummary(value: unknown): VersionSummary {
+  const data = record(value);
+  return {
+    id: string(data.id), testId: string(data.testId), revision: revision(data.revision),
+    createdAt: string(data.createdAt), validationRunId: nullableString(data.validationRunId),
+    description: optionalString(data.description) ?? null,
+    scriptOrigin: data.scriptOrigin == null ? undefined : choice(data.scriptOrigin, ['ai', 'manual', 'legacy'] as const),
+    previousVersionId: nullableString(data.previousVersionId),
   };
 }
 
@@ -877,6 +889,16 @@ function items<T>(value: unknown, parse: (item: unknown) => T): T[] {
   const data = record(value);
   if (!Array.isArray(data.items)) throw new ApiError('API 列表格式不符。', 'INVALID_RESPONSE');
   return data.items.map(parse);
+}
+
+function historyPage<T extends { testId: string | null }>(value: unknown, parse: (item: unknown) => T, testId: string, after?: string): HistoryPage<T> {
+  const data = record(value);
+  const nextAfter = nullableString(data.nextAfter);
+  const entries = array(data.items, parse);
+  if (nextAfter === '' || nextAfter === after || entries.some((entry) => entry.testId !== testId)) {
+    throw new ApiError('歷史紀錄所屬測試或分頁資訊不符。', 'INVALID_RESPONSE');
+  }
+  return { items: entries, nextAfter };
 }
 
 function parseAgentToken(value: unknown, workspaceId: string): AgentToken {
@@ -1391,6 +1413,21 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
     async listRuns(testId, signal) {
       return items(await request(`/tests/${id(testId)}/runs`, 'GET', signal), parseRun);
     },
+    async listRunSummaries(testId, query, signal) {
+      const search = new URLSearchParams({ view: 'summary' });
+      if ('ids' in query) {
+        if (query.ids.length === 0 || query.ids.length > RUN_SUMMARY_BATCH_SIZE) throw new ApiError('Run 批次請求筆數不符。', 'INVALID_REQUEST');
+        search.set('ids', query.ids.join(','));
+        const page = historyPage(await request(`/tests/${id(testId)}/runs?${search}`, 'GET', signal), parseRun, testId);
+        const requested = new Set(query.ids);
+        if (page.nextAfter !== null || page.items.some((run) => !requested.has(run.id))) throw new ApiError('Run 批次回應與查詢不符。', 'INVALID_RESPONSE');
+        return page;
+      }
+      search.set('limit', String(HISTORY_PAGE_SIZE));
+      if (query.after !== undefined) search.set('after', query.after);
+      if (query.active) search.set('active', 'true');
+      return historyPage(await request(`/tests/${id(testId)}/runs?${search}`, 'GET', signal), parseRun, testId, query.after);
+    },
     async listWorkspaceRunActivity(workspaceId, testIds, signal) {
       if (testIds?.length === 0) return [];
       const query = new URLSearchParams(testIds?.map(testId => ['testId', testId]));
@@ -1425,6 +1462,16 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
     },
     async listVersions(testId, signal) {
       return items(await request(`/tests/${id(testId)}/versions`, 'GET', signal), (value) => parseVersion(value, true));
+    },
+    async listVersionSummaries(testId, after, signal) {
+      const search = new URLSearchParams({ view: 'summary', limit: String(HISTORY_PAGE_SIZE) });
+      if (after !== undefined) search.set('after', after);
+      return historyPage(await request(`/tests/${id(testId)}/versions?${search}`, 'GET', signal), parseVersionSummary, testId, after);
+    },
+    async getVersion(testId, versionId, signal) {
+      const version = parseVersion(await request(`/tests/${id(testId)}/versions/${id(versionId)}`, 'GET', signal), true);
+      if (version.testId !== testId || version.id !== versionId) throw new ApiError('版本明細與查詢不符。', 'INVALID_RESPONSE');
+      return version;
     },
     async getVersionConversation(testId, versionId, after, signal) {
       const query = after === null ? '' : `?after=${encodeURIComponent(after)}`;

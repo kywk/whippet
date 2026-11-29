@@ -1,21 +1,26 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { errorMessage } from './api';
 import { scriptOriginLabel } from './capabilities';
 import { formatDate, Loading, Notice, ReportLink } from './components';
 import { collapseDiff, diffLines, diffStat } from './diff';
+import { useResource } from './hooks';
 import { VersionConversation } from './VersionConversation';
 import { VersionMarkdown } from './VersionMarkdown';
-import type { ActiveEditingSession, Draft, Run, Version, WhippetApi } from './types';
+import type { ActiveEditingSession, Draft, Run, Version, VersionSummary, WhippetApi } from './types';
 
 interface Props {
   api: WhippetApi;
   apiBase: string;
-  versions?: Version[];
+  versions: VersionSummary[];
   runs: Run[];
   publishedVersionId?: string | null;
   loading: boolean;
+  loadingMore: boolean;
+  hasMore: boolean;
   error?: string;
   onRefresh: () => void;
+  onRetry: () => void;
+  onLoadMore: () => void;
   onEditDraft?: () => void;
   onDiscardDraft?: () => void;
   activeEditingSession?: ActiveEditingSession | null;
@@ -25,18 +30,18 @@ interface Props {
   deletesTest?: boolean;
 }
 
-export function VersionHistory({ api, apiBase, versions, runs, publishedVersionId, loading, error, onRefresh,
+export function VersionHistory({ api, apiBase, versions, runs, publishedVersionId, loading, loadingMore, hasMore, error, onRefresh, onRetry, onLoadMore,
   onEditDraft, onDiscardDraft, activeEditingSession, sessionBusy, knownDraft, editorGuarded, deletesTest }: Props) {
-  const [viewingId, setViewingId] = useState<string>();
-  const index = versions?.findIndex((version) => version.id === viewingId) ?? -1;
-  const viewing = index < 0 ? undefined : versions?.[index];
-  const hasPublishedVersions = Boolean(publishedVersionId || versions?.length);
+  const [viewing, setViewing] = useState<VersionSummary>();
+  const versionsById = useMemo(() => new Map(versions.map((version) => [version.id, version])), [versions]);
+  const runsById = useMemo(() => new Map(runs.map((run) => [run.id, run])), [runs]);
+  const hasPublishedVersions = Boolean(publishedVersionId || versions.length);
   const showDraftControls = Boolean(onEditDraft && onDiscardDraft);
   const showVersions = hasPublishedVersions || !showDraftControls;
 
   return <section className="versions-section" aria-labelledby="versions-title">
     <div className="section-heading">
-      <h2 id="versions-title">{showVersions ? <>版本歷史 <span className="count">{versions?.length ?? '—'}</span></> : '目前草稿'}</h2>
+      <h2 id="versions-title">{showVersions ? <>版本歷史 <span className="count">{loading && versions.length === 0 ? '—' : versions.length}</span></> : '目前草稿'}</h2>
       {showVersions ? <button className="button secondary compact" disabled={loading} onClick={onRefresh}>重新整理版本</button> : null}
     </div>
     {showDraftControls && activeEditingSession ? <div className="draft-version-entry">
@@ -50,12 +55,12 @@ export function VersionHistory({ api, apiBase, versions, runs, publishedVersionI
       <p className="muted">{activeEditingSession.status === 'discarding' ? '等待本週期任務終止及資源回收。' : editorGuarded ? '切回編輯模式可接續未儲存的內容或進行中的操作。' : `草稿 revision ${knownDraft?.revision ?? activeEditingSession.draftRevision}，尚未發佈。`}</p>
     </div> : showDraftControls && activeEditingSession === undefined ? <p className="mode-empty">草稿狀態尚未確認，請重新載入編輯狀態。</p> : null}
     {showVersions && loading ? <Loading text="正在載入版本歷史…" /> : null}
-    {showVersions && error ? <Notice message={error} retry={onRefresh} /> : null}
+    {error ? <Notice message={error} retry={onRetry} /> : null}
     {!hasPublishedVersions && !loading && !error && !showDraftControls ? <p className="muted">尚無已發佈版本。</p> : null}
     {!hasPublishedVersions && showDraftControls && activeEditingSession === null ? <p className="muted">開啟對話編輯來建立草稿。</p> : null}
-    {versions?.length ? <ol className="version-list" aria-label="已發佈版本">
-      {versions.map((version, position) => {
-        const previous = versions[position + 1];
+    {versions.length ? <ol className="version-list" aria-label="已發佈版本">
+      {versions.map((version) => {
+        const previous = version.previousVersionId === null ? undefined : versionsById.get(version.previousVersionId);
         const current = version.id === publishedVersionId;
         const firstLine = version.description?.trim().split('\n', 1)[0]?.replace(/^#{1,6}\s+|^目的[：:]\s*/, '').replace(/^\*\*(.+)\*\*$/, '$1').trim();
         return <li key={version.id} className={current ? 'current-version' : undefined} data-version-id={version.id}>
@@ -64,23 +69,28 @@ export function VersionHistory({ api, apiBase, versions, runs, publishedVersionI
             {current ? <span className="chip ok">目前版本</span> : null}
             <time className="muted" dateTime={version.createdAt}>{formatDate(version.createdAt)}</time>
           </div>
-          <p className="version-log-title">{firstLine || (previous ? '發佈測試版本' : '首次發佈')}</p>
-          {previous ? <p className="version-log-meta">
-            相較 revision {previous.revision} · {version.script === previous.script ? '腳本相同' : '腳本有變更'}
-            {version.workspaceSettings?.revision !== previous.workspaceSettings?.revision ? ' · 設定有變更' : ''}
-          </p> : firstLine && firstLine !== '首次發佈' ? <p className="version-log-meta">首次發佈</p> : null}
+          <p className="version-log-title">{firstLine || (version.previousVersionId === null ? '首次發佈' : '發佈測試版本')}</p>
+          {previous ? <p className="version-log-meta">前一版 revision {previous.revision}</p>
+            : version.previousVersionId === null && firstLine && firstLine !== '首次發佈' ? <p className="version-log-meta">首次發佈</p> : null}
           <div className="version-row-actions">
-            <button className="button secondary compact" aria-label={`檢視版本 revision ${version.revision}`} aria-haspopup="dialog" onClick={() => setViewingId(version.id)}>檢視版本</button>
-            <VersionReport api={api} apiBase={apiBase} runId={version.validationRunId} run={runs.find((run) => run.id === version.validationRunId)} />
+            <button className="button secondary compact" aria-label={`檢視版本 revision ${version.revision}`} aria-haspopup="dialog" onClick={() => setViewing(version)}>檢視版本</button>
+            <VersionReport api={api} apiBase={apiBase} runId={version.validationRunId} run={version.validationRunId === null ? undefined : runsById.get(version.validationRunId)} />
           </div>
         </li>;
       })}
     </ol> : null}
-    {viewing ? <VersionDetails key={viewing.id} api={api} version={viewing} previous={versions?.[index + 1]} current={viewing.id === publishedVersionId} onClose={() => setViewingId(undefined)} /> : null}
+    {hasMore ? <div className="history-pagination"><button className="button secondary compact" disabled={loading || loadingMore} onClick={onLoadMore}>{loadingMore ? '載入中…' : '載入更多版本'}</button></div> : null}
+    {viewing ? <VersionDetails key={viewing.id} api={api} summary={viewing} current={viewing.id === publishedVersionId} onClose={() => setViewing(undefined)} /> : null}
   </section>;
 }
 
-function VersionDetails({ api, version, previous, current, onClose }: { api: WhippetApi; version: Version; previous?: Version; current: boolean; onClose: () => void }) {
+function VersionDetails({ api, summary, current, onClose }: { api: WhippetApi; summary: VersionSummary; current: boolean; onClose: () => void }) {
+  const { id, testId, previousVersionId } = summary;
+  const loadVersion = useCallback((signal: AbortSignal) => api.getVersion(testId, id, signal), [api, testId, id]);
+  const loadPrevious = useCallback((signal: AbortSignal) => previousVersionId === null ? Promise.resolve(undefined)
+    : api.getVersion(testId, previousVersionId, signal), [api, testId, previousVersionId]);
+  const { data: version, loading, error, retry } = useResource(loadVersion);
+  const previous = useResource(loadPrevious);
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current;
@@ -94,45 +104,55 @@ function VersionDetails({ api, version, previous, current, onClose }: { api: Whi
 
   return <dialog ref={ref} className="version-details-dialog" aria-labelledby="version-details-title" onCancel={(event) => { event.preventDefault(); close(); }}>
     <div className="section-heading version-details-header">
-      <h2 id="version-details-title">版本詳情 · revision {version.revision}</h2>
+      <h2 id="version-details-title">版本詳情 · revision {summary.revision}</h2>
       {current ? <span className="chip ok">目前版本</span> : null}
       <button className="button secondary compact" onClick={close}>關閉</button>
     </div>
     <div className="version-details-body">
-      <div className="version-details-meta">
-        <p><time dateTime={version.createdAt}>{formatDate(version.createdAt)}</time> · {scriptOriginLabel(version.scriptOrigin)}</p>
-        <p className="version-id identifier">{version.id}</p>
-        {version.workspaceSettings ? <p>版本固定設定 {version.workspaceSettings.revision} · 執行逾時 {version.workspaceSettings.timeoutMs.toLocaleString('zh-TW')} 毫秒</p> : null}
-      </div>
-      {version.scriptOrigin === 'ai' && version.editingSessionId ? <VersionConversation api={api} testId={version.testId} versionId={version.id} /> : null}
-      <h3>與上一個發佈版本比較</h3>
-      {previous ? <VersionChanges previous={previous} version={version} /> : <p className="muted">這是第一個已發佈版本。</p>}
-      <h3>版本說明</h3>
-      <VersionMarkdown text={version.description || '此版本尚無版本說明（舊資料）。'} />
-      <details className="version-background">
-        <summary>查看版本背景摘要</summary>
-        <p className="summary-content">{version.backgroundSummary ?? '此版本尚無背景摘要（舊資料）。'}</p>
-      </details>
-      <details className="version-background">
-        <summary>檢視完整腳本</summary>
-        <pre className="code-view" tabIndex={0} aria-label={`revision ${version.revision} 腳本（唯讀）`}>{version.script || '（空腳本）'}</pre>
-      </details>
+      {loading ? <Loading text="正在載入版本明細…" /> : null}
+      {error ? <Notice message={error} retry={retry} retryLabel="重新載入版本明細" /> : null}
+      {version ? <>
+        <div className="version-details-meta">
+          <p><time dateTime={version.createdAt}>{formatDate(version.createdAt)}</time> · {scriptOriginLabel(version.scriptOrigin)}</p>
+          <p className="version-id identifier">{version.id}</p>
+          {version.workspaceSettings ? <p>版本固定設定 {version.workspaceSettings.revision} · 執行逾時 {version.workspaceSettings.timeoutMs.toLocaleString('zh-TW')} 毫秒</p> : null}
+        </div>
+        {version.scriptOrigin === 'ai' && version.editingSessionId ? <VersionConversation api={api} testId={version.testId} versionId={version.id} /> : null}
+        <h3>與上一個發佈版本比較</h3>
+        {previousVersionId === null ? <p className="muted">這是第一個已發佈版本。</p> : <>
+          {previous.loading ? <Loading text="正在載入前一版…" /> : null}
+          {previous.error ? <Notice message={previous.error} retry={previous.retry} retryLabel="重新載入前一版" /> : null}
+          {previous.data ? <VersionChanges previous={previous.data} version={version} /> : null}
+        </>}
+        <h3>版本說明</h3>
+        <VersionMarkdown text={version.description || '此版本尚無版本說明（舊資料）。'} />
+        <details className="version-background">
+          <summary>查看版本背景摘要</summary>
+          <p className="summary-content">{version.backgroundSummary ?? '此版本尚無背景摘要（舊資料）。'}</p>
+        </details>
+        <details className="version-background">
+          <summary>檢視完整腳本</summary>
+          <pre className="code-view" tabIndex={0} aria-label={`revision ${version.revision} 腳本（唯讀）`}>{version.script || '（空腳本）'}</pre>
+        </details>
+      </> : null}
     </div>
   </dialog>;
 }
 
 function VersionChanges({ version, previous }: { version: Version; previous: Version }) {
   const same = previous.script === version.script;
-  const lines = same ? undefined : diffLines(previous.script, version.script);
-  const stats = lines ? diffStat(lines) : undefined;
+  const diff = useMemo(() => {
+    const lines = same ? undefined : diffLines(previous.script, version.script);
+    return lines ? { stats: diffStat(lines), lines: collapseDiff(lines) } : undefined;
+  }, [same, previous.script, version.script]);
 
   return <div className="version-changes">
     <div className="version-change-meta">
-      <p className="muted">revision {previous.revision} → revision {version.revision}</p>
-      {stats ? <span className="artifact-meta"><span className="add">新增 {stats.added} 行</span><span className="del">移除 {stats.removed} 行</span></span> : null}
+      <p className="muted">revision {previous.revision} → revision {version.revision}{previous.workspaceSettings?.revision !== version.workspaceSettings?.revision ? ' · 設定有變更' : ''}</p>
+      {diff ? <span className="artifact-meta"><span className="add">新增 {diff.stats.added} 行</span><span className="del">移除 {diff.stats.removed} 行</span></span> : null}
     </div>
-    {same ? <p>兩版腳本相同。</p> : lines ? <pre className="diff" tabIndex={0} aria-label="腳本逐行差異">
-      {collapseDiff(lines).map((line, index) => line.kind === 'skip'
+    {same ? <p>兩版腳本相同。</p> : diff ? <pre className="diff" tabIndex={0} aria-label="腳本逐行差異">
+      {diff.lines.map((line, index) => line.kind === 'skip'
         ? <span key={index} className="diff-line muted">略過 {line.count} 行未變更內容{'\n'}</span>
         : <span key={index} className={`diff-line ${line.kind}`}><i>{line.after ?? line.before}</i><b>{line.kind === 'add' ? '+' : line.kind === 'del' ? '−' : ' '}</b>{line.text || ' '}{'\n'}</span>)}
     </pre> : <div className="code-comparison">
@@ -148,7 +168,7 @@ function VersionReport({ api, apiBase, runId, run }: { api: WhippetApi; apiBase:
   const [error, setError] = useState<string>();
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(), []);
-  const result = run ?? fetched;
+  const result = run?.reportUrl ? run : fetched ?? run;
   async function loadReport() {
     if (!runId) return;
     if (controller.current && !controller.current.signal.aborted && busy) return;

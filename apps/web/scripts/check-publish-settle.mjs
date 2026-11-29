@@ -1,8 +1,8 @@
 // Browser regression: synthetic API only, never contact a real Whippet backend.
 // Uses existing worker Playwright; serve the built apps/web/dist on isolated 5187.
-import { chromium } from '../../../runtimes/worker/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { mkdir,writeFile } from 'node:fs/promises';
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? new URL('../../../runtimes/worker/node_modules/playwright/index.mjs', import.meta.url));
 const out=process.env.REVIEW_OUT ?? '/private/tmp/whippet-m10-web-review/publish-storm/latest';
 await mkdir(out,{recursive:true});
 const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_EXECUTABLE ?? '/Users/kywk/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell'});
@@ -14,6 +14,7 @@ const draft={testId:tid,editingSessionId:sid,revision:2,script:'// 合成：未�
 const activity={id:'validation',testId:tid,editingSessionId:sid,kind:'validation',status:'succeeded',draftRevision:2,createdAt:now,finishedAt:now,reportUrl:'/synthetic-report'};
 const run={...activity,workspaceId:wid};
 const version={id:'published-usecase',testId:tid,editingSessionId:sid,revision:2,script:draft.script,createdAt:now,validationRunId:run.id,summaryRunId:'summary',description:'合成已發佈版本',backgroundSummary:'僅回歸測試，沒有真後端寫入。',scriptOrigin:'ai',suggestedTags:['回歸']};
+const versionSummary={id:version.id,testId:tid,revision:version.revision,createdAt:now,validationRunId:run.id,description:version.description,scriptOrigin:version.scriptOrigin,previousVersionId:null};
 const conversationPath=`/tests/${tid}/versions/${version.id}/conversation`;
 const candidate={testId:'candidate-module',versionId:'candidate-version',name:'合成候選',slug:'synthetic-candidate',moduleKind:'step',revision:2,bundleHash:'c'.repeat(64)};
 try{for(const [size,width]of [['desktop',1440],['narrow',390]])for(const status of process.env.SUCCESS_ONLY? [200]:[200,409,503]){
@@ -24,7 +25,7 @@ try{for(const [size,width]of [['desktop',1440],['narrow',390]])for(const status 
  const summary=()=>({runId:'summary',planId:pid,planRevision:3,batchHash:'b'.repeat(64),status:'succeeded',stale:false,publishReady:!published,message:'合成摘要',name:'合成批次',description:'合成完整摘要，無真實驗證。',backgroundSummary:'合成背景。',candidates:[candidate]});
  await page.addInitScript(()=>addEventListener('DOMContentLoaded',()=>{const b=document.createElement('div');b.textContent='合成 API 回歸測試 · 非真後端驗收';b.style.cssText='position:fixed;bottom:0;left:0;right:0;z-index:99999;background:#fff0b5;color:#432b00;text-align:center;padding:5px;pointer-events:none';document.body.append(b);}));
  page.on('pageerror',e=>errors.push(e.message));
- await page.route('**/api/**',async route=>{const req=route.request(),path=new URL(req.url()).pathname.replace('/api',''),method=req.method();calls.push({method,path,at:Date.now(),body:req.postDataJSON()});let data,code=200;
+ await page.route('**/api/**',async route=>{const req=route.request(),url=new URL(req.url()),path=url.pathname.replace('/api',''),query=url.searchParams,method=req.method();calls.push({method,path,at:Date.now(),body:req.postDataJSON()});let data,code=200;
  if(path==='/dev-login'){signedIn=true;data={user};}
  else if(path==='/me'){if(signedIn)data={user};else{code=401;data={error:{message:'請先登入'}};}}
  else if(path==='/workspaces')data={items:[workspace]};
@@ -35,7 +36,8 @@ try{for(const [size,width]of [['desktop',1440],['narrow',390]])for(const status 
    data={items:!testIds.length||testIds.includes(tid)?[activity]:[]};
  }
  else if(path===`/tests/${tid}`)data=test();
- else if(path===`/tests/${tid}/versions`)data={items:published?[version]:[]};
+ else if(path===`/tests/${tid}/versions`)data=query.get('view')==='summary'?{items:published?[versionSummary]:[],nextAfter:null}:{items:published?[version]:[]};
+ else if(path===`/tests/${tid}/versions/${version.id}`&&published)data=version;
  else if(path===conversationPath&&method==='GET'){
    const next=new URL(req.url()).searchParams.get('after')==='123';
    data={testId:tid,versionId:version.id,nextCursor:next?null:'123',messages:[next
@@ -46,7 +48,7 @@ try{for(const [size,width]of [['desktop',1440],['narrow',390]])for(const status 
  else if(path===`/tests/${tid}/editing-sessions/${sid}`)data={session:session()};
  else if(path===`/tests/${tid}/editing-sessions`)data={items:[session()]};
  else if(path.endsWith('/conversation'))data={id:'chat',testId:tid,editingSessionId:sid,messages:[]};
- else if(path===`/tests/${tid}/runs`)data={items:[run]};
+ else if(path===`/tests/${tid}/runs`){const items=query.get('active')==='true'||(query.has('ids')&&!query.get('ids').split(',').includes(run.id))?[]:[run];data=query.get('view')==='summary'?{items,nextAfter:null}:{items};}
  else if(path===`/runs/${run.id}`)data=run;
  else if(path.endsWith('/artifacts'))data={items:[]};
  else if(path===`/tests/${tid}/plan`)data={plan:plan()};
@@ -58,7 +60,7 @@ try{for(const [size,width]of [['desktop',1440],['narrow',390]])for(const status 
  const label=`${size}-${status}`;let result={label,status,windowMs:4000};
  try{
  await page.goto('http://127.0.0.1:5187/');await page.getByRole('button',{name:'登入',exact:true}).click();if(width<=960)await page.getByRole('button',{name:'測試列表',exact:true}).click();await page.locator('.test-item').first().click();await page.locator('#side-tab-script').waitFor({state:'attached'});if(width<=1220)await page.getByRole('button',{name:'展開右側欄',exact:true}).click();await page.getByRole('tab',{name:'驗證與發佈',exact:true}).click();const panel=page.locator('.plan-panel');await panel.getByRole('checkbox').check();await panel.getByRole('button',{name:'確認整批發佈',exact:true}).click();
- await page.waitForTimeout(2000);const targetCalls=()=>calls.filter(c=>c.at>=publishAt&&c.method==='GET'&&[ `/tests/${tid}`,`/tests/${tid}/versions`].includes(c.path));const first=targetCalls().length;await page.waitForTimeout(2000);const total=targetCalls().length;result={...result,firstWindowGets:first,secondWindowGets:total-first,totalTargetGets:total,publishPosts:calls.filter(c=>c.path.endsWith('/publish')&&c.method==='POST').length};
+ await page.waitForTimeout(2000);const targetCalls=()=>calls.filter(c=>c.at>=publishAt&&c.method==='GET'&&[ `/tests/${tid}`,`/tests/${tid}/versions`,`/tests/${tid}/versions/${version.id}`].includes(c.path));const first=targetCalls().length;await page.waitForTimeout(2000);const total=targetCalls().length;result={...result,firstWindowGets:first,secondWindowGets:total-first,totalTargetGets:total,publishPosts:calls.filter(c=>c.path.endsWith('/publish')&&c.method==='POST').length};
  await page.screenshot({path:`${out}/${label}.png`,fullPage:true,animations:'disabled'});await writeFile(`${out}/${label}.txt`,await page.locator('body').innerText());
  assert.equal(result.publishPosts,1);assert.equal(calls.filter(c=>c.method==='POST'&&c.path.endsWith('/editing-session')).length,0);assert.equal(calls.filter(c=>c.method==='POST'&&c.path.endsWith('/summary')).length,0);
  assert.equal(result.secondWindowGets,0,'GETs must stop after published/failed transition, not continuously re-fetch');assert.ok(total<=12,`unexpected GET burst ${total}`);
