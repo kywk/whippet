@@ -100,35 +100,7 @@ func (p *Postgres) completeModule(ctx context.Context, tx *sql.Tx, run, attempt 
 	return err
 }
 
-// Separate transactions preserve the Workspace/Test/Draft/Run lock order. A
-// heartbeat releases slots first; requests remain durable if scheduling retries.
-func (p *Postgres) scheduleReclaimedModuleValidations(ctx context.Context) error {
-	rows, err := p.DB.QueryContext(ctx, `SELECT q.source_run_id,q.test_id,q.editing_session_id FROM module_validation_requests q JOIN runs r ON r.id=q.source_run_id WHERE NOT q.resolved AND r.slot_released AND r.status='succeeded' ORDER BY q.source_run_id`)
-	if err != nil {
-		return err
-	}
-	type target struct{ run, test, session string }
-	var pending []target
-	for rows.Next() {
-		var item target
-		if err = rows.Scan(&item.run, &item.test, &item.session); err != nil {
-			rows.Close()
-			return err
-		}
-		pending = append(pending, item)
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return err
-	}
-	for _, item := range pending {
-		if err = p.scheduleModuleValidation(ctx, item.run, item.test, item.session); err != nil {
-			return err
-		}
-	}
-	return nil
-}
+// Schedule after the slot release commits to preserve the Workspace/Test/Draft/Run lock order.
 func (p *Postgres) scheduleModuleValidation(ctx context.Context, run, test, session string) error {
 	tx, err := p.DB.BeginTx(ctx, nil)
 	if err != nil {

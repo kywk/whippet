@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"testing"
+	"time"
 )
 
 func TestFIFOAndCapacityHoldUntilCleanup(t *testing.T) {
@@ -106,5 +107,47 @@ func TestHeartbeatAckFailurePausesDispatch(t *testing.T) {
 	}
 	if err := engine.Tick(context.Background()); err != nil || len(store.assigned) != 0 {
 		t.Fatal("failed heartbeat ACK must prevent new assignments")
+	}
+}
+
+type replayCountingStore struct {
+	*flowStore
+	loads int
+}
+
+func (s *replayCountingStore) DispatchAssignment(ctx context.Context, managerID string, state assignmentState) (*Assignment, error) {
+	s.loads++
+	return s.flowStore.DispatchAssignment(ctx, managerID, state)
+}
+
+func TestEngineLoadsOnlyDueDispatchReplay(t *testing.T) {
+	ctx := context.Background()
+	store := &replayCountingStore{flowStore: newFlowStore()}
+	if _, err := store.CreateRun(ctx, store.testID); err != nil {
+		t.Fatal(err)
+	}
+	engine := NewEngine(store, slog.Default())
+	peer := &recordPeer{}
+	session, err := engine.Attach(ctx, "manager-test", 1, peer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testHeartbeat(t, engine, session, nil)
+	for i := 0; i < 2; i++ {
+		if err := engine.Tick(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(peer.messages) != 1 || store.loads != 0 {
+		t.Fatalf("retry window: got %d frames, %d bundle reads", len(peer.messages), store.loads)
+	}
+	first := peer.messages[0]
+	session.sent["dispatch:"+first.AttemptID] = time.Now().Add(-dispatchRetryInterval)
+	if err := engine.Tick(ctx); err != nil || store.loads != 1 || len(peer.messages) != 2 {
+		t.Fatalf("due retry: got %d frames, %d bundle reads, %v", len(peer.messages), store.loads, err)
+	}
+	replay := peer.messages[1]
+	if replay.AttemptID != first.AttemptID || replay.RunID != first.RunID || string(replay.Payload) != string(first.Payload) {
+		t.Fatal("retry changed the dispatch")
 	}
 }

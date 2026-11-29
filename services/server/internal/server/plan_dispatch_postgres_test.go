@@ -6,12 +6,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"strings"
 	"testing"
 )
 
 func TestM10PostgresPlanModuleDispatchIsolation(t *testing.T) {
-	for _, mode := range []string{"create", "modify", "active_session", "create_stale", "create_atomic_rollback"} {
+	for _, mode := range []string{"create", "modify", "active_session", "create_stale", "create_atomic_rollback", "create_reconnect", "create_takeover"} {
 		t.Run(mode, func(t *testing.T) { runM10PlanModuleFlow(t, mode, nil) })
 	}
 }
@@ -160,8 +161,49 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *Po
 	if _, err = p.DB.ExecContext(ctx, `UPDATE plan_module_candidates SET revision=revision+1 WHERE id=$1`, candidate); err == nil {
 		t.Fatal("candidate binding mutable")
 	}
-	if err = p.ReleaseSlots(ctx, "m10-stage", nil); err != nil {
-		t.Fatal(err)
+	switch mode {
+	case "create_reconnect":
+		engine := NewEngine(p, slog.Default())
+		defer engine.Close()
+		session, err := engine.Attach(ctx, a.ManagerID, 1, &recordPeer{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		heartbeat := func(session *Session, active []ActiveAttempt) {
+			t.Helper()
+			if err := engine.Handle(ctx, session, NewEnvelope("heartbeat", a.ManagerID, "", "", map[string]any{"active": active})); err != nil {
+				t.Fatal(err)
+			}
+		}
+		heartbeat(session, []ActiveAttempt{{RunID: a.ID, AttemptID: a.AttemptID}})
+		var resolved bool
+		if err := p.DB.QueryRowContext(ctx, `SELECT resolved FROM module_validation_requests WHERE source_run_id=$1`, a.ID).Scan(&resolved); err != nil || resolved {
+			t.Fatal("heartbeat advanced an active author attempt", err)
+		}
+		engine.Detach(session)
+		session, err = engine.Attach(ctx, a.ManagerID, 1, &recordPeer{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		heartbeat(session, []ActiveAttempt{})
+		heartbeat(session, []ActiveAttempt{})
+		if err := p.DB.QueryRowContext(ctx, `SELECT count(*) FROM runs WHERE kind='validation' AND test_id=$1`, *a.TestID).Scan(&count); err != nil || count != 1 {
+			t.Fatal("reconnect must schedule exactly one validation", count, err)
+		}
+	case "create_takeover":
+		// Simulate exit between the durable release and subsequent Plan work.
+		runs, err := p.releaseSlots(ctx, a.ManagerID, nil)
+		if err != nil || len(runs) != 1 || runs[0] != a.ID {
+			t.Fatal("release before takeover", runs, err)
+		}
+		takeover := &Postgres{DB: p.DB}
+		if err := takeover.recoverPlanWork(ctx, &planRecoveryCursor{}); err != nil {
+			t.Fatal(err)
+		}
+	default:
+		if err := p.ReleaseSlots(ctx, "m10-stage", nil); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err = p.DB.QueryRowContext(ctx, `SELECT count(*) FROM module_validation_requests WHERE source_run_id=$1 AND validation_run_id IS NOT NULL`, a.ID).Scan(&count); err != nil || count != 1 {
 		t.Fatal("candidate not validated after reclaim", err)

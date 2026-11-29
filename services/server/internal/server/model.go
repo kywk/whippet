@@ -251,6 +251,13 @@ type Assignment struct {
 	Author    *AuthorInput
 }
 
+type assignmentState struct {
+	ActiveAttempt
+	Status  string
+	Acked   bool
+	Managed bool
+}
+
 type ModuleABI struct {
 	Slug       string `json:"slug"`
 	ExportName string `json:"exportName"`
@@ -395,7 +402,8 @@ type Store interface {
 	LiveTarget(context.Context, string) (LiveTarget, error)
 	Cancel(context.Context, string) (Run, error)
 	RegisterManager(context.Context, string, int) error
-	Assignments(context.Context, string) ([]Assignment, error)
+	AssignmentStates(context.Context, string) ([]assignmentState, error)
+	DispatchAssignment(context.Context, string, assignmentState) (*Assignment, error)
 	Claim(context.Context, string, int) (*Assignment, error)
 	Acknowledge(context.Context, string, string, string) error
 	AddEvent(context.Context, string, string, string, Event) error

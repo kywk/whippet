@@ -60,6 +60,18 @@ func (e *Engine) Run(ctx context.Context) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	defer e.Close()
+	if p, ok := e.store.(*Postgres); ok {
+		recoveryCtx, stopRecovery := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			e.runPlanRecovery(recoveryCtx, p)
+		}()
+		defer func() {
+			stopRecovery()
+			<-done
+		}()
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -259,11 +271,25 @@ func (e *Engine) Handle(ctx context.Context, s *Session, m Envelope) error {
 	}
 	e.mu.Lock()
 	endedRun := ""
+	var affectedRuns []string
+	postgres, _ := e.store.(*Postgres)
 	defer func() {
 		hub := e.liveHub
 		e.mu.Unlock()
 		if hub != nil && endedRun != "" {
 			hub.EndRun(endedRun)
+		}
+		if postgres != nil {
+			if endedRun != "" {
+				affectedRuns = append(affectedRuns, endedRun)
+			}
+			if len(affectedRuns) != 0 {
+				// Reclaimed slots and results are already durable when Plan work starts.
+				if err := postgres.progressPlanWork(ctx, affectedRuns, nil); err != nil && ctx.Err() == nil {
+					e.log.Error("progress plans for Manager attempts", "error", err)
+				}
+				e.Wake()
+			}
 		}
 	}()
 	if s.revoked || e.sessions[s.managerID] != s || m.ManagerID != s.managerID {
@@ -323,13 +349,13 @@ func (e *Engine) Handle(ctx context.Context, s *Session, m Envelope) error {
 		} else if len(payload.Team) != 0 {
 			return ErrInvalid
 		}
-		known, err := e.store.Assignments(ctx, s.managerID)
+		known, err := e.store.AssignmentStates(ctx, s.managerID)
 		if err != nil {
 			return err
 		}
-		index := make(map[ActiveAttempt]Assignment, len(known))
+		index := make(map[ActiveAttempt]assignmentState, len(known))
 		for _, a := range known {
-			index[ActiveAttempt{a.ID, a.AttemptID}] = a
+			index[a.ActiveAttempt] = a
 		}
 		seen := map[ActiveAttempt]bool{}
 		for _, a := range *payload.Active {
@@ -348,12 +374,17 @@ func (e *Engine) Handle(ctx context.Context, s *Session, m Envelope) error {
 				}
 			}
 		}
-		if err := e.store.ReleaseSlots(ctx, s.managerID, *payload.Active); err != nil {
+		if postgres != nil {
+			affectedRuns, err = postgres.releaseSlots(ctx, s.managerID, *payload.Active)
+		} else {
+			err = e.store.ReleaseSlots(ctx, s.managerID, *payload.Active)
+		}
+		if err != nil {
 			return err
 		}
 		reportedOccupancy := 0
 		for _, active := range *payload.Active {
-			if index[active].Team == nil {
+			if !index[active].Managed {
 				reportedOccupancy++
 			}
 		}
@@ -382,7 +413,7 @@ func (e *Engine) Handle(ctx context.Context, s *Session, m Envelope) error {
 					}
 					teamReconciled = teamReconciled && clean
 					for key, assignment := range index {
-						if assignment.Team != nil && (assignment.Status == "cancelling" ||
+						if assignment.Managed && (assignment.Status == "cancelling" ||
 							(assignment.Acked && !seen[key] && !Terminal(assignment.Status))) {
 							teamReconciled = false
 						}
@@ -563,7 +594,7 @@ func (e *Engine) tickNode(ctx context.Context, s *Session) error {
 	if err := e.sendBrowserClosesLocked(ctx, s); err != nil {
 		return err
 	}
-	assignments, err := e.store.Assignments(ctx, s.managerID)
+	assignments, err := e.store.AssignmentStates(ctx, s.managerID)
 	if err != nil {
 		return err
 	}
@@ -571,7 +602,7 @@ func (e *Engine) tickNode(ctx context.Context, s *Session) error {
 	for _, a := range assignments {
 		if a.Status == "cancelling" {
 			liveCommands["cancel:"+a.AttemptID] = true
-			if a.Team == nil && !a.Acked {
+			if !a.Managed && !a.Acked {
 				liveCommands["dispatch:"+a.AttemptID] = true
 			}
 		} else if a.Status == "dispatched" && !a.Acked {
@@ -598,20 +629,18 @@ func (e *Engine) tickNode(ctx context.Context, s *Session) error {
 		switch {
 		case a.Status == "cancelling":
 			// A lost dispatch must not leave an unknown cancel permanently occupying a slot.
-			replayAllowed := true
-			if policy, ok := e.store.(interface{ CanDispatch(Assignment) bool }); ok {
-				replayAllowed = policy.CanDispatch(a)
-			}
-			if a.Team == nil && !a.Acked && replayAllowed {
-				if err := e.send(ctx, s, a, "dispatch"); err != nil {
+			if !a.Managed && !a.Acked {
+				if err := e.replayDispatch(ctx, s, a); err != nil {
 					return err
 				}
 			}
-			if err := e.send(ctx, s, a, "cancel"); err != nil {
-				return err
+			if !a.Managed || s.siteAI.supportsTeamWorkers() {
+				if err := e.send(ctx, s, Assignment{Run: Run{ID: a.RunID}, AttemptID: a.AttemptID}, "cancel"); err != nil {
+					return err
+				}
 			}
 		case a.Status == "dispatched" && !a.Acked:
-			if err := e.send(ctx, s, a, "dispatch"); err != nil {
+			if err := e.replayDispatch(ctx, s, a); err != nil {
 				return err
 			}
 		}
@@ -629,9 +658,28 @@ func (e *Engine) tickNode(ctx context.Context, s *Session) error {
 	return nil
 }
 
+const dispatchRetryInterval = 5 * time.Second
+
+func (e *Engine) replayDispatch(ctx context.Context, s *Session, state assignmentState) error {
+	if time.Since(s.sent["dispatch:"+state.AttemptID]) < dispatchRetryInterval ||
+		(state.Managed && (!s.siteAI.supportsTeamWorkers() || !s.siteAI.TeamReconciled)) {
+		return nil
+	}
+	a, err := e.store.DispatchAssignment(ctx, s.managerID, state)
+	if err != nil || a == nil {
+		return err
+	}
+	if state.Status == "cancelling" {
+		if policy, ok := e.store.(interface{ CanDispatch(Assignment) bool }); ok && !policy.CanDispatch(*a) {
+			return nil
+		}
+	}
+	return e.send(ctx, s, *a, "dispatch")
+}
+
 func (e *Engine) send(ctx context.Context, s *Session, a Assignment, kind string) error {
 	key := kind + ":" + a.AttemptID
-	if time.Since(s.sent[key]) < 5*time.Second {
+	if time.Since(s.sent[key]) < dispatchRetryInterval {
 		return nil
 	}
 	if a.Team != nil && !s.siteAI.supportsTeamWorkers() {
