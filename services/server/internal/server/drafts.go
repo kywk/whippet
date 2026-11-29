@@ -284,8 +284,9 @@ const versionIdentityColumns = `id,test_id,source_revision,script,created_at,val
 const versionSnapshotColumns = `,summary_run_id,editing_session_id,workspace_context,script_origin,COALESCE(module,'null'::jsonb),stages,suggested_tags`
 const versionColumns = versionIdentityColumns + `description,background_summary` + versionSnapshotColumns
 
-// The version list projects editable notes over the frozen acceptance summary.
+// Version history projects editable notes over the frozen acceptance summary.
 const versionOverviewColumns = versionIdentityColumns + `COALESCE(description_override,description),COALESCE(background_summary_override,background_summary)` + versionSnapshotColumns
+const versionHistoryFrom = ` FROM test_versions v LEFT JOIN test_version_notes n ON n.version_id=v.id`
 
 func scanVersion(row scanner) (Version, error) {
 	var v Version
@@ -314,7 +315,7 @@ func (p *Postgres) Versions(ctx context.Context, testID string) ([]Version, erro
 	if _, err := p.Test(ctx, testID); err != nil {
 		return nil, err
 	}
-	rows, err := p.DB.QueryContext(ctx, `SELECT `+versionOverviewColumns+` FROM test_versions v LEFT JOIN test_version_notes n ON n.version_id=v.id WHERE test_id=$1 ORDER BY version DESC`, testID)
+	rows, err := p.DB.QueryContext(ctx, `SELECT `+versionOverviewColumns+versionHistoryFrom+` WHERE v.test_id=$1 ORDER BY v.version DESC`, testID)
 	if err != nil {
 		return nil, err
 	}

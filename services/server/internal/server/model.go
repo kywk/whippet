@@ -63,6 +63,7 @@ type Run struct {
 	gatewayActor          string
 	AuthorEngine          string         `json:"authorEngine"`
 	AuthorPartial         *AuthorPartial `json:"authorPartial,omitempty"`
+	AuthorPartialReason   string         `json:"authorPartialReason,omitempty"`
 	ScriptOrigin          string         `json:"scriptOrigin"`
 	authorizationRevision *int64
 	scopeProposalID       *string
@@ -387,6 +388,8 @@ type Store interface {
 	ValidateDraft(context.Context, string, string, int) (Run, error)
 	Publish(context.Context, string, string, int, string, bool) (Version, error)
 	Versions(context.Context, string) ([]Version, error)
+	VersionSummaries(context.Context, string, historyPageQuery) (historyPage[versionSummary], error)
+	Version(context.Context, string, string) (Version, error)
 	VersionConversation(context.Context, string, string, int64) (VersionConversationPage, error)
 	Conversation(context.Context, string, string) (Conversation, error)
 	CreateAuthor(context.Context, string, string, string, int) (AuthorSubmission, error)
@@ -398,6 +401,7 @@ type Store interface {
 	CreateSummary(context.Context, string, string, int, string) (Run, error)
 	CreateRun(context.Context, string) (Run, error)
 	Runs(context.Context, string) ([]Run, error)
+	RunSummaries(context.Context, string, runSummaryQuery) (historyPage[Run], error)
 	Run(context.Context, string) (Run, error)
 	LiveTarget(context.Context, string) (LiveTarget, error)
 	Cancel(context.Context, string) (Run, error)
