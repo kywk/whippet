@@ -1,6 +1,7 @@
-import { useCallback, useId, useState } from 'react';
+import { useCallback, useId, useReducer, useState } from 'react';
 import { ApiError, isProtectedCredentialTransport } from './api';
-import { AiHeading, AiLink, collectAiPages, engineLabels, outcomeUncertain, useAiMutation, useAiRefresh } from './AiManagerUI';
+import type { AiPage } from './aiAdminTypes';
+import { AiHeading, AiLink, engineLabels, outcomeUncertain, useAiMutation, useAiRefresh } from './AiManagerUI';
 import type { AiNavigate, AiWorkspaceDirectory } from './AiManagerUI';
 import { canCancelAttempt, canSetAccepting, canStopWorker, TeamAccessDialog, TeamAssignmentDialog, TeamCredentialReceipt, TeamEnrollmentDialog, TeamWorkerActionDialog } from './AiTeamResourceDialogs';
 import type { TeamAccessRequest, TeamEnrollment, TeamReceipt, TeamWorkerAction } from './AiTeamResourceDialogs';
@@ -48,47 +49,82 @@ function workerReasonLabel(reason: AiSupervisorReason) {
   return SUPERVISOR_REASON_LABELS[reason];
 }
 
-export function AiTeamResources({ api, supervisors, runApi, apiBase, workspaceId, workspaces, onNavigate, onAccessChanged }: {
+type TeamResourcesProps = {
   api: AiTeamApi; supervisors: AiSupervisorApi; runApi: TeamRunApi; apiBase: string; workspaceId?: string; workspaces: AiWorkspaceDirectory;
   onNavigate: AiNavigate; onAccessChanged: () => void;
-}) {
-  const load = useCallback(async (signal: AbortSignal) => {
-    try {
-      const [nodes, workers, roster] = await Promise.all([
-        collectAiPages((after) => api.listNodes(after, signal, workspaceId)),
-        collectAiPages((after) => api.listWorkers(after, signal, workspaceId)),
-        collectAiPages((after) => supervisors.list(after, signal, workspaceId)),
-      ]);
-      return { nodes, workers, roster };
-    } catch (cause) {
-      if (!signal.aborted && cause instanceof ApiError) {
-        if (cause.status === 404) return null;
-        if (cause.status === 401 || cause.status === 403) onAccessChanged();
-      }
-      throw cause;
+};
+
+async function loadTeamPage<T>(list: (after: string | null, signal: AbortSignal, workspaceId?: string) => Promise<AiPage<T>>,
+  after: string | null, signal: AbortSignal, workspaceId: string | undefined, onAccessChanged: () => void) {
+  try { return await list(after, signal, workspaceId); }
+  catch (cause) {
+    if (!signal.aborted && cause instanceof ApiError) {
+      if (cause.status === 404) return null;
+      if (cause.status === 401 || cause.status === 403) onAccessChanged();
     }
-  }, [api, supervisors, onAccessChanged, workspaceId]);
-  const inventory = useResource(load, true);
+    throw cause;
+  }
+}
+
+function useTeamInventoryPage<T>(list: (after: string | null, signal: AbortSignal, workspaceId?: string) => Promise<AiPage<T>>,
+  workspaceId: string | undefined, onAccessChanged: () => void) {
+  const [cursors, setCursors] = useState<Array<string | null>>([null]);
+  const after = cursors.at(-1) ?? null;
+  const load = useCallback(async (signal: AbortSignal) => ({
+    after, page: await loadTeamPage(list, after, signal, workspaceId, onAccessChanged),
+  }), [list, after, workspaceId, onAccessChanged]);
+  const { data, ...resource } = useResource(load, true);
+  const page = data?.after === after ? data.page : undefined;
+  const nextAfter = page?.nextAfter;
+  return {
+    ...resource, page, loading: resource.loading || (page === undefined && !resource.error),
+    pageNumber: cursors.length,
+    previous: cursors.length > 1 ? () => setCursors(cursors.slice(0, -1)) : undefined,
+    next: nextAfter && !cursors.includes(nextAfter) ? () => setCursors([...cursors, nextAfter]) : undefined,
+  };
+}
+
+export function AiTeamResources(props: TeamResourcesProps) {
+  // Together with the cursors, discard dialogs and abort the old scope's requests.
+  return <ScopedTeamResources key={props.workspaceId ?? ''} {...props} />;
+}
+
+function ScopedTeamResources({ api, supervisors, runApi, apiBase, workspaceId, workspaces, onNavigate, onAccessChanged }: TeamResourcesProps) {
+  const nodeList = useTeamInventoryPage(api.listNodes, workspaceId, onAccessChanged);
+  const workerList = useTeamInventoryPage(api.listWorkers, workspaceId, onAccessChanged);
+  const loadSupervisorNames = useCallback((signal: AbortSignal) =>
+    loadTeamPage(supervisors.list, null, signal, workspaceId, onAccessChanged), [supervisors, workspaceId, onAccessChanged]);
+  const supervisorDirectory = useResource(loadSupervisorNames, true);
   const teamRuns = useTeamRuns(runApi, onAccessChanged, workspaceId);
-  const { retry: refreshInventory } = inventory;
+  const { retry: refreshNodes } = nodeList;
+  const { retry: refreshWorkers } = workerList;
   const { retry: refreshRuns } = teamRuns;
-  const refresh = useCallback(() => { refreshInventory(); refreshRuns(); }, [refreshInventory, refreshRuns]);
-  const mutation = useAiMutation(onAccessChanged, refresh);
+  const refresh = useCallback(() => { refreshNodes(); refreshWorkers(); refreshRuns(); }, [refreshNodes, refreshWorkers, refreshRuns]);
   const [dialog, setDialog] = useState<TeamDialog>();
+  const [assignmentReload, reloadAssignment] = useReducer((value: number) => value + 1, 0);
+  const [assignedSupervisorNames, setAssignedSupervisorNames] = useState(() => new Map<string, string>());
+  const mutation = useAiMutation(onAccessChanged, () => {
+    refresh();
+    if (dialog?.action === 'assign') reloadAssignment();
+  });
   const [receipt, setReceipt] = useState<TeamReceipt>();
   const [retryOnly, setRetryOnly] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [note, setNote] = useState('');
-  const busy = inventory.loading || mutation.busy;
+  const supported = nodeList.page !== null && workerList.page !== null;
+  const busy = nodeList.loading || workerList.loading || mutation.busy;
   const transport = isProtectedCredentialTransport(apiBase, window.location.href);
   const filterId = useId();
-  useAiRefresh(refresh, Boolean(inventory.data) && !busy && !teamRuns.loading && !dialog && !receipt);
+  useAiRefresh(refresh, supported && !busy && !teamRuns.loading && !dialog && !receipt);
   const workspaceNames = new Map(workspaces.data?.map(({ id, name }) => [id, name]));
   const activeWorkspaces = (workspaces.data ?? []).filter((workspace) => workspace.management.state === 'active');
   const activeWorkspace = activeWorkspaces.some((workspace) => workspace.id === workspaceId);
-  const supervisorNames = new Map(inventory.data?.roster.map(({ id, name }) => [id, name]));
-  const nodes = inventory.data?.nodes.filter((node) => !workspaceId || node.workspaceIds === null || node.workspaceIds.includes(workspaceId));
-  const workers = inventory.data?.workers.filter((worker) => !workspaceId || worker.workspaceId === workspaceId);
+  const supervisorNames = new Map(assignedSupervisorNames);
+  for (const supervisor of supervisorDirectory.data?.items ?? []) {
+    if (!workspaceId || supervisor.workspaceIds.includes(workspaceId)) supervisorNames.set(supervisor.id, supervisor.name);
+  }
+  const nodes = nodeList.page?.items.filter((node) => !workspaceId || node.workspaceIds === null || node.workspaceIds.includes(workspaceId));
+  const workers = workerList.page?.items.filter((worker) => !workspaceId || worker.workspaceId === workspaceId);
   const runsByWorker = new Map<string, Run[]>();
   for (const run of teamRuns.runs) {
     const workerId = run.team?.attempt?.workerId;
@@ -141,9 +177,10 @@ export function AiTeamResources({ api, supervisors, runApi, apiBase, workspaceId
 
   function updateWorker(worker: TeamWorker, signal: AbortSignal) {
     if (signal.aborted) return;
-    inventory.updateData((current) => current && { ...current,
-      workers: current.workers.map((item) => item.id === worker.id ? worker : item),
-    });
+    workerList.updateData((current) => current?.page ? {
+      ...current, page: { ...current.page, items: current.page.items.map((item) =>
+        item.id === worker.id && item.workspaceId === worker.workspaceId ? worker : item) },
+    } : current);
   }
 
   function applyWorkerAction(request: TeamWorkerAction) {
@@ -169,7 +206,7 @@ export function AiTeamResources({ api, supervisors, runApi, apiBase, workspaceId
   }
 
   const issue = dialog?.action === 'issueNode' || dialog?.action === 'issueWorker' ? dialog : undefined;
-  const currentNode = issue?.action === 'issueNode' ? inventory.data?.nodes.find((node) => node.id === issue.node.id) : undefined;
+  const currentNode = issue?.action === 'issueNode' ? nodes?.find((node) => node.id === issue.node.id) : undefined;
   const workerAction = dialog?.action === 'accepting' || dialog?.action === 'cancel' || dialog?.action === 'stop' ? dialog : undefined;
   const targetWorker = dialog?.action === 'assign' || dialog?.action === 'issueWorker' ? dialog.worker : workerAction?.worker;
   const currentWorker = targetWorker && workers?.find((worker) => worker.id === targetWorker.id && worker.workspaceId === targetWorker.workspaceId);
@@ -182,7 +219,10 @@ export function AiTeamResources({ api, supervisors, runApi, apiBase, workspaceId
     (!retryOnly && (staleAssignment || !canConfirmWorkerAction(workerAction, currentWorker, currentRun))));
 
   return <>
-    <AiHeading title="團隊資源" actions={<button type="button" className="button secondary" disabled={busy || teamRuns.loading} onClick={refresh}>
+    <AiHeading title="團隊資源" actions={<button type="button" className="button secondary" disabled={busy || teamRuns.loading} onClick={() => {
+      refresh();
+      supervisorDirectory.retry();
+    }}>
       <RefreshIcon />重新載入
     </button>} />
     <search className="settings-field ai-filter"><label htmlFor={filterId}>依 Workspace 篩選</label>
@@ -194,18 +234,20 @@ export function AiTeamResources({ api, supervisors, runApi, apiBase, workspaceId
       </select>
     </search>
     {workspaces.error ? <Notice message={workspaces.error} retry={workspaces.retry} /> : null}
-    {inventory.error ? <Notice message={inventory.error} retry={inventory.retry} /> : null}
-    {inventory.loading && !inventory.data ? <Loading text="正在載入團隊資源…" /> : null}
-    {inventory.data === null ? <p className="muted">目前 Server 尚未開放團隊資源管理。</p> : null}
+    {!supported ? <p className="muted">目前 Server 尚未開放團隊資源管理。</p> : null}
     {!dialog && mutation.error ? <Notice message={mutation.error} /> : null}
     <p className="access-note" role="status">{note}</p>
-    {inventory.data ? <>
+    {supported ? <>
       {!transport ? <p className="muted">專用憑證需要 HTTPS 或雙端 loopback 連線。</p> : null}
+      {supervisorDirectory.error ? <Notice message={supervisorDirectory.error} retry={supervisorDirectory.retry} /> : null}
       <section className="ai-panel ai-stack">
         <header className="ai-heading"><h3>執行節點</h3>
           <button type="button" className="button primary" disabled={busy || !transport || !activeWorkspaces.length}
             onClick={() => create('createNode')}><PlusIcon />建立執行節點</button>
         </header>
+        <TeamPagination label="執行節點分頁" {...nodeList} disabled={mutation.busy} />
+        {nodeList.error ? <Notice message={nodeList.error} retry={refreshNodes} /> : null}
+        {nodeList.loading && !nodes ? <Loading text="正在載入執行節點…" /> : null}
         {nodes?.length ? <ul className="access-list ai-list ai-team-list" role="list">{nodes.map((node) => <li key={node.id}>
           <div className="ai-row-info">
             <h4>{node.id}</h4>
@@ -219,14 +261,17 @@ export function AiTeamResources({ api, supervisors, runApi, apiBase, workspaceId
             {node.control !== 'removed' ? <CredentialButton tokenId={node.accessTokenId} name={node.id} disabled={busy || !transport}
               onClick={() => open({ action: 'issueNode', node, requestId: crypto.randomUUID() })} /> : null}
           </div>
-        </li>)}</ul> : <p className="muted">目前沒有符合條件的節點。</p>}
+        </li>)}</ul> : nodes ? <p className="muted">目前沒有符合條件的節點。</p> : null}
       </section>
       <section className="ai-panel ai-stack">
         <header className="ai-heading"><h3>Worker 名冊</h3>
           <button type="button" className="button primary" disabled={busy || !transport || !activeWorkspaces.length}
             onClick={() => create('createWorker')}><PlusIcon />登錄外部 Worker</button>
         </header>
-        {workspaceId && workers?.length ? <TeamRunLookup key={workspaceId} disabled={busy || teamRuns.loading}
+        <TeamPagination label="Worker 名冊分頁" {...workerList} disabled={mutation.busy} />
+        {workerList.error ? <Notice message={workerList.error} retry={refreshWorkers} /> : null}
+        {workerList.loading && !workers ? <Loading text="正在載入 Worker 名冊…" /> : null}
+        {workspaceId && workers?.length ? <TeamRunLookup disabled={busy || teamRuns.loading}
           onLookup={(runId) => { setNote(''); void mutation.submit((signal) => teamRuns.lookup(runId, signal)); }} /> : null}
         {teamRuns.error ? <Notice message={teamRuns.error} retry={refreshRuns} /> : null}
         {workers?.length ? <ul className="access-list ai-list ai-team-list" role="list">{workers.map((worker) => {
@@ -291,9 +336,9 @@ export function AiTeamResources({ api, supervisors, runApi, apiBase, workspaceId
                 onClick={() => open({ action: 'issueWorker', worker, requestId: crypto.randomUUID() })} /> : null}
             </div>
           </li>;
-        })}</ul> : <p className="muted">目前沒有符合條件的 Worker。</p>}
+        })}</ul> : workers ? <p className="muted">目前沒有符合條件的 Worker。</p> : null}
       </section>
-      {workspaceId ? <AiTeamRouting key={workspaceId} api={api} workspaceId={workspaceId} active={activeWorkspace}
+      {workspaceId ? <AiTeamRouting api={api} workspaceId={workspaceId} active={activeWorkspace}
         onAccessChanged={onAccessChanged} /> : <p className="muted">選擇 Workspace 後可調整團隊路由。</p>}
     </> : null}
     {dialog?.action === 'createNode' || dialog?.action === 'createWorker' ? <TeamEnrollmentDialog
@@ -319,19 +364,32 @@ export function AiTeamResources({ api, supervisors, runApi, apiBase, workspaceId
         if (!signal.aborted) setReceipt({ kind, title, id: target.id, token: access.token, url: access.url });
         return `已取得 ${title} 的憑證收據。`;
       }, true)} /> : null}
-    {dialog?.action === 'assign' ? <TeamAssignmentDialog worker={dialog.worker} supervisors={inventory.data?.roster ?? []}
+    {dialog?.action === 'assign' ? <TeamAssignmentDialog worker={dialog.worker} api={supervisors}
+      reload={assignmentReload} onAccessChanged={onAccessChanged}
       busy={busy} saving={mutation.busy} error={mutation.error} onClose={close}
       stale={staleAssignment || !currentWorker || !canAssign(currentWorker)}
-      onAssign={(supervisorId) => perform(async (signal) => {
-        const worker = await api.assignWorker(dialog.worker, supervisorId, signal);
+      onAssign={(supervisor) => perform(async (signal) => {
+        const worker = await api.assignWorker(dialog.worker, supervisor.id, signal);
+        if (!signal.aborted) setAssignedSupervisorNames((current) => new Map(current).set(supervisor.id, supervisor.name));
         updateWorker(worker, signal);
-        return `已${dialog.worker.supervisorId ? '改派' : '指派'} ${worker.name} 給 ${supervisorNames.get(supervisorId) ?? supervisorId}。`;
+        return `已${dialog.worker.supervisorId ? '改派' : '指派'} ${worker.name} 給 ${supervisor.name}。`;
       })} /> : null}
     {workerAction ? <TeamWorkerActionDialog request={workerAction} busy={busy || (workerAction.action === 'cancel' && teamRuns.loading)} saving={mutation.busy}
       error={mutation.error} stale={Boolean(staleWorkerAction)} retryOnly={retryOnly} onClose={close} onConfirm={() => applyWorkerAction(workerAction)} /> : null}
     {receipt ? <TeamCredentialReceipt receipt={receipt} onClose={() => setReceipt(undefined)}
       onClear={() => setReceipt((current) => current && { ...current, token: undefined })} /> : null}
   </>;
+}
+
+function TeamPagination({ label, pageNumber, previous, next, disabled }: {
+  label: string; pageNumber: number; previous?: () => void; next?: () => void; disabled: boolean;
+}) {
+  if (!previous && !next) return null;
+  return <nav className="action-row ai-actions" aria-label={label}>
+    <button type="button" className="button secondary" disabled={disabled || !previous} onClick={previous}>上一頁</button>
+    <span className="muted" role="status">第 {pageNumber} 頁</span>
+    <button type="button" className="button secondary" disabled={disabled || !next} onClick={next}>下一頁</button>
+  </nav>;
 }
 
 function TeamRunLookup({ disabled, onLookup }: { disabled: boolean; onLookup: (runId: string) => void }) {
