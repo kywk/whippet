@@ -92,7 +92,7 @@ func readProposal(ctx context.Context, q queryDB, workspaceID, id string, lock b
 	if err != nil {
 		return p, err
 	}
-	err = populateProposalLogin(ctx, q, &p)
+	err = populateProposalLogin(ctx, q, &p, nil)
 	return p, err
 }
 
@@ -110,20 +110,20 @@ func scanWorkspaceProposal(row scanner) (WorkspaceProposal, error) {
 	return p, nil
 }
 
-func populateProposalLogin(ctx context.Context, q queryDB, p *WorkspaceProposal) error {
+func populateProposalLogin(ctx context.Context, q queryDB, p *WorkspaceProposal, lookup workspaceCredentialLookup) error {
 	var err error
-	p.SiteReadiness, p.AccountCredentials, _, err = projectWorkspaceLogin(ctx, q, p.WorkspaceID, &p.Content, p.loginState, p.ScopeConfirmed)
+	p.SiteReadiness, p.AccountCredentials, _, err = projectWorkspaceLogin(ctx, q, p.WorkspaceID, &p.Content, p.loginState, p.ScopeConfirmed, lookup)
 	return err
 }
 
-func populateWorkspaceLogin(ctx context.Context, q queryDB, w *Workspace) error {
+func populateWorkspaceLogin(ctx context.Context, q queryDB, w *Workspace, lookup workspaceCredentialLookup) error {
 	var err error
-	w.SiteReadiness, _, w.accountBindings, err = projectWorkspaceLogin(ctx, q, w.ID, w.Settings, w.loginState, confirmedCanonical(*w))
+	w.SiteReadiness, _, w.accountBindings, err = projectWorkspaceLogin(ctx, q, w.ID, w.Settings, w.loginState, confirmedCanonical(*w), lookup)
 	return err
 }
 
 func fillWorkspace(ctx context.Context, q queryDB, w Workspace, proposalID *string, secrets bool, tls ...bool) (Workspace, error) {
-	if err := populateWorkspaceLogin(ctx, q, &w); err != nil {
+	if err := populateWorkspaceLogin(ctx, q, &w, nil); err != nil {
 		return w, err
 	}
 	w.SecretsAvailable = secrets

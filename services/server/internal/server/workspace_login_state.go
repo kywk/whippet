@@ -61,6 +61,10 @@ func (d proposalCredential) matchesBase(official RoleRef) bool {
 	return secretVersion(d.BaseVersion) == secretVersion(official.SecretVersion) && d.BaseConfigured == official.Configured
 }
 
+func (d proposalCredential) candidateRef(account string, official RoleRef) RoleRef {
+	return RoleRef{RoleID: account, SecretRef: d.SecretRef, SecretVersion: d.SecretVersion, Configured: d.Configured && d.matchesBase(official)}
+}
+
 func secretVersion(version *int) int {
 	if version == nil {
 		return 0
@@ -115,10 +119,12 @@ func (state loginSiteState) verified(ref RoleRef) bool {
 		state.Proof.SecretVersion == secretVersion(ref.SecretVersion)
 }
 
+const accountCredentialConfigured = `a.configured AND EXISTS (SELECT FROM workspace_secrets s
+ WHERE s.workspace_id=a.workspace_id AND s.role_id=a.id AND s.secret_ref=a.secret_ref
+ AND s.secret_version=a.secret_version AND s.revoked_at IS NULL)`
+
 func accountCredential(ctx context.Context, q queryDB, workspace, account string) (RoleRef, error) {
-	ref, err := scanWorkspaceRole(q.QueryRowContext(ctx, `SELECT a.id,a.secret_ref,a.secret_version,a.configured AND
- EXISTS (SELECT FROM workspace_secrets s WHERE s.workspace_id=a.workspace_id AND s.role_id=a.id
- AND s.secret_ref=a.secret_ref AND s.secret_version=a.secret_version AND s.revoked_at IS NULL)
+	ref, err := scanWorkspaceRole(q.QueryRowContext(ctx, `SELECT a.id,a.secret_ref,a.secret_version,`+accountCredentialConfigured+`
  FROM workspace_roles a WHERE a.workspace_id=$1 AND a.id=$2`, workspace, account))
 	if errors.Is(err, sql.ErrNoRows) {
 		return RoleRef{RoleID: account}, nil
@@ -131,8 +137,8 @@ func effectiveProposalCredential(ctx context.Context, q queryDB, workspace, acco
 	if err != nil || draft == nil {
 		return official, err
 	}
-	ref := RoleRef{RoleID: account, SecretRef: draft.SecretRef, SecretVersion: draft.SecretVersion}
-	if draft.Configured && draft.matchesBase(official) {
+	ref := draft.candidateRef(account, official)
+	if ref.Configured {
 		err = q.QueryRowContext(ctx, `SELECT EXISTS (SELECT FROM workspace_secrets WHERE workspace_id=$1 AND role_id=$2
  AND secret_ref=$3 AND secret_version=$4 AND revoked_at IS NULL)`, workspace, account, ref.SecretRef, ref.SecretVersion).Scan(&ref.Configured)
 	}
@@ -174,12 +180,19 @@ func workspaceLoginProgress(ctx context.Context, q queryDB, workspace string, st
 	return out, rows.Err()
 }
 
-func projectWorkspaceLogin(ctx context.Context, q queryDB, workspace string, config *WorkspaceConfig, state workspaceLoginState, scopeConfirmed bool) ([]SiteReadiness, []AccountCredentialStatus, []LoginBinding, error) {
+type workspaceCredentialLookup func(workspace, account string, draft *proposalCredential) (RoleRef, error)
+
+func projectWorkspaceLogin(ctx context.Context, q queryDB, workspace string, config *WorkspaceConfig, state workspaceLoginState, scopeConfirmed bool, lookup workspaceCredentialLookup) ([]SiteReadiness, []AccountCredentialStatus, []LoginBinding, error) {
 	readiness := workspaceSiteReadiness(config, scopeConfirmed)
 	credentials := []AccountCredentialStatus{}
 	bindings := []LoginBinding{}
 	if config == nil || len(config.TestAccounts) == 0 {
 		return readiness, credentials, bindings, nil
+	}
+	if lookup == nil {
+		lookup = func(workspace, account string, draft *proposalCredential) (RoleRef, error) {
+			return effectiveProposalCredential(ctx, q, workspace, account, draft)
+		}
 	}
 	refs := make(map[string]RoleRef)
 	for _, account := range config.TestAccounts {
@@ -188,7 +201,7 @@ func projectWorkspaceLogin(ctx context.Context, q queryDB, workspace string, con
 		if saved, ok := state.Credentials[id]; ok {
 			draft = &saved
 		}
-		ref, err := effectiveProposalCredential(ctx, q, workspace, id, draft)
+		ref, err := lookup(workspace, id, draft)
 		if err != nil {
 			return nil, nil, nil, err
 		}

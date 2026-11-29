@@ -15,7 +15,7 @@ import { useResource } from './hooks';
 import { ArchiveIcon, ArrowRightIcon, BellIcon, BookIcon, CheckIcon, ChevronDownIcon, CloseIcon, FilterIcon, GearIcon, LogOutIcon, MenuIcon, PlusIcon, RefreshIcon, SearchIcon, SidebarIcon, UsersIcon } from './icons';
 import whippetIcon from './assets/whippet-icon.png';
 import whippetIllustration from './assets/whippet-illustration.webp';
-import type { DevUser, Test, WhippetApi, WorkspaceDetail } from './types';
+import type { DevUser, Test, WhippetApi, WorkspaceDetail, WorkspacePermissions } from './types';
 
 const WorkspaceConversation = lazy(() => import('./WorkspaceConversation').then(({ WorkspaceConversation }) => ({ default: WorkspaceConversation })));
 const SiteManagement = lazy(() => import('./SiteManagement').then(({ SiteManagement }) => ({ default: SiteManagement })));
@@ -145,23 +145,69 @@ interface ViewProps extends Pick<AppProps, 'api' | 'apiBase' | 'mock'>, EditingG
   onSettingsDirtyChange: (dirty: boolean) => void; confirmTestNavigation: () => boolean;
 }
 
+function isTemporaryWorkspaceError(error: unknown): error is ApiError {
+  return error instanceof ApiError && (error.status >= 500 ||
+    (error.status === 0 && (error.code === 'NETWORK_ERROR' || error.code === 'REQUEST_TIMEOUT')));
+}
+
+class WorkspaceIdentityRefreshError extends Error {
+  readonly observedPermissions: ReadonlyMap<string, WorkspacePermissions>;
+
+  constructor(error: ApiError, workspaces: WorkspaceDetail[]) {
+    super(errorMessage(error), { cause: error });
+    this.observedPermissions = new Map(workspaces.map(({ id, permissions }) => [id, permissions]));
+  }
+}
+
+function recoverWorkspacesOnError(current: WorkspaceDetail[] | undefined, error: unknown) {
+  if (!(error instanceof WorkspaceIdentityRefreshError)) return isTemporaryWorkspaceError(error) ? current : undefined;
+  // This list can revoke cached access while the session identity is unknown.
+  return current?.flatMap((workspace) => {
+    const observed = error.observedPermissions.get(workspace.id);
+    if (!observed) return [];
+    const permissions = { ...workspace.permissions };
+    for (const key of Object.keys(permissions) as (keyof WorkspacePermissions)[]) {
+      permissions[key] = permissions[key] && observed[key];
+    }
+    const retained = { ...workspace, permissions };
+    if (workspace.permissions.manageSettings && !permissions.manageSettings) {
+      return [{ ...retained, conversationId: '', currentProposal: null, activeRunId: null, roles: [], secretsAvailable: false }];
+    }
+    return [retained];
+  });
+}
+
 function WorkspaceView({ api, apiBase, mock, user, onLogout, onUserUpdated, onSessionChanged, onDirtyChange, confirmNavigation, onSettingsDirtyChange, confirmTestNavigation }: ViewProps) {
   const loadWorkspaces = useCallback(async (signal: AbortSignal) => {
-    try {
-      const [current, items] = await Promise.all([api.getMe(signal), api.listWorkspaces(signal)]);
-      if (signal.aborted) return items;
-      if (current.id !== user.id) {
-        onSessionChanged();
-        return [];
-      }
-      onUserUpdated(current);
-      return items;
-    } catch (cause) {
-      if (!signal.aborted && cause instanceof ApiError && cause.status === 401) onSessionChanged();
-      throw cause;
+    function handleError(error: unknown) {
+      // A transient failure must leave the other request's access check running.
+      if (isTemporaryWorkspaceError(error)) return { error };
+      if (!signal.aborted && error instanceof ApiError && error.status === 401) onSessionChanged();
+      throw error;
     }
-  }, [api, user.id, onUserUpdated, onSessionChanged]);
-  const workspaces = useResource(loadWorkspaces, true);
+    const [session, list] = await Promise.all([
+      api.getMe(signal).then((current) => {
+        if (!signal.aborted && current.id !== user.id) onSessionChanged();
+        return { current };
+      }, handleError),
+      api.listWorkspaces(signal).then((items) => ({ items }), handleError),
+    ]);
+    if (signal.aborted) return [];
+    if ('error' in session) {
+      if ('items' in list) throw new WorkspaceIdentityRefreshError(session.error, list.items);
+      throw session.error;
+    }
+    if (session.current.id !== user.id) return [];
+    if ('error' in list) {
+      if (session.current.role !== user.role) {
+        throw new ApiError('全站角色已變更，請重新載入 Workspace 權限。', 'WORKSPACE_ACCESS_CHANGED');
+      }
+      throw list.error;
+    }
+    onUserUpdated(session.current);
+    return list.items;
+  }, [api, user.id, user.role, onUserUpdated, onSessionChanged]);
+  const workspaces = useResource(loadWorkspaces, true, recoverWorkspacesOnError);
   useEffect(() => {
     const refresh = () => { if (document.visibilityState === 'visible') workspaces.retry(); };
     const timer = setInterval(refresh, 15_000);
@@ -181,6 +227,8 @@ function WorkspaceView({ api, apiBase, mock, user, onLogout, onUserUpdated, onSe
   const reportSetupGuard = useCallback((dirty: boolean) => { setupDirty.current = dirty; onSettingsDirtyChange(dirty); }, [onSettingsDirtyChange]);
   const allWorkspaces = workspaces.data ?? [];
   const workspace = allWorkspaces.find((item) => item.id === selectedId) ?? allWorkspaces[0];
+  const workspaceNotice = workspaces.error ? <Notice retry={workspaces.retry}
+    message={workspace ? `Workspace 清單更新暫時失敗，將自動重試。${workspaces.error}` : workspaces.error} /> : null;
   const setupWorkspace = allWorkspaces.find((item) => item.id === setupTarget);
   const canShowSetup = setupTarget === 'create' ? user.permissions.createWorkspace : setupWorkspace?.permissions.manageSettings;
   const canOpenSiteManagement = user.permissions.manageSiteWorkspaces || user.permissions.manageSiteRoles || user.permissions.manageAIResources;
@@ -317,7 +365,7 @@ function WorkspaceView({ api, apiBase, mock, user, onLogout, onUserUpdated, onSe
         <div className="mobile-bar"><button type="button" ref={rail.trigger} className="button quiet compact" aria-expanded={rail.open} aria-controls="app-rail" onClick={rail.show}><MenuIcon />選單</button><span>{user.name}</span></div>
         {mock ? <div className="mock-banner" role="status">示範模式：使用本機 mock 資料，不會啟動 Playwright；重新整理後資料會清除。</div> : null}
         {workspaces.loading ? <Loading text="正在載入 Workspace…" /> : null}
-        {workspaces.error ? <Notice message={workspaces.error} retry={workspaces.retry} /> : null}
+        {workspaceNotice}
         {setupView}
         {visibleSurface === 'overview' && !workspaces.loading && !workspaces.error ? <EmptyState title="尚無可使用的 Workspace"
           text={user.permissions.createWorkspace ? '建立 Workspace 後，指定驗測目的與網站範圍。' : '請聯絡 Workspace Admin 加入成員。'}
@@ -329,7 +377,7 @@ function WorkspaceView({ api, apiBase, mock, user, onLogout, onUserUpdated, onSe
     <TestBrowser key={workspace.id} api={api} apiBase={apiBase} mock={mock} user={user} onLogout={onLogout}
       workspace={workspace} workspaces={allWorkspaces} overviewTitle={overviewTitle} switchWorkspace={switchWorkspace} openSetup={openSetup} rail={rail}
       surface={visibleSurface} setSurface={setSurface} setupTarget={setupTarget} onDirtyChange={onDirtyChange} confirmNavigation={confirmTestNavigation} confirmReload={confirmNavigation}
-      administration={<>{setupView}{membersView}</>} onOpenSurface={openSurface} onOpenSiteManagement={canOpenSiteManagement ? openSiteManagement : undefined}
+      workspaceNotice={workspaceNotice} administration={<>{setupView}{membersView}</>} onOpenSurface={openSurface} onOpenSiteManagement={canOpenSiteManagement ? openSiteManagement : undefined}
       onBackgroundCompletion={addCompletions} />
     <BackgroundNotices completions={completions} onExpire={expireCompletion} />
   </>;
@@ -396,13 +444,13 @@ interface BrowserProps extends Pick<AppProps, 'api' | 'apiBase' | 'mock'>, Editi
   switchWorkspace: (id: string) => void; openSetup: (create?: boolean) => void;
   surface: Surface; setSurface: (surface: Surface) => void; setupTarget?: string;
   confirmReload: () => boolean;
-  administration: ReactNode; onOpenSurface: (surface: NavigationSurface) => void;
+  workspaceNotice: ReactNode; administration: ReactNode; onOpenSurface: (surface: NavigationSurface) => void;
   onOpenSiteManagement?: () => void;
   rail: ReturnType<typeof useRailDrawer>;
   onBackgroundCompletion: (batch: BackgroundCompletion[]) => void;
 }
 
-function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, mock, user, onLogout, switchWorkspace, openSetup, surface, setSurface, setupTarget, onDirtyChange, confirmNavigation, confirmReload, administration, onOpenSurface, onOpenSiteManagement, rail, onBackgroundCompletion }: BrowserProps) {
+function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, mock, user, onLogout, switchWorkspace, openSetup, surface, setSurface, setupTarget, onDirtyChange, confirmNavigation, confirmReload, workspaceNotice, administration, onOpenSurface, onOpenSiteManagement, rail, onBackgroundCompletion }: BrowserProps) {
   const { manageTests, manageSettings, manageMembers } = workspace.permissions;
   const loadTests = useCallback((signal: AbortSignal) => manageTests ? api.listTests(workspace.id, signal) : Promise.resolve([]), [api, workspace.id, manageTests]);
   const tests = useResource(loadTests, true);
@@ -661,6 +709,7 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, mock,
           </div>
         ) : null}
         {mock ? <div className="mock-banner" role="status">示範模式：使用本機 mock 資料，不會啟動 Playwright；重新整理後資料會清除。</div> : null}
+        {workspaceNotice}
         {administration}
         {showOverview ? <WorkspaceOverview
           workspace={workspace}
