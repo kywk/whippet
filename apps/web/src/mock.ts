@@ -1,15 +1,15 @@
 import { ApiError } from './api';
 import { createMockAiSupervisors } from './aiSupervisorMock';
 import { DEFAULT_DEV_USER, DEV_IDENTITIES } from './access';
-import { DEFAULT_WORKSPACE_MANAGEMENT, HISTORY_PAGE_SIZE, isActiveRun, RUN_SUMMARY_BATCH_SIZE } from './types';
+import { DEFAULT_WORKSPACE_MANAGEMENT, HISTORY_PAGE_SIZE, isActiveRun, matchesRunHistoryScope, RUN_SUMMARY_BATCH_SIZE, WORKSPACE_FORMAL_RUN_PAGE_SIZE } from './types';
 import type { DevUser, Draft, HistoryPage, Run, SiteRole, Test, Version, VersionSummary, WhippetApi, WorkspaceDetail, WorkspaceMemberRole, WorkspaceRunActivity } from './types';
 
-function historyPage<T extends { id: string }>(items: T[], after?: string, include?: (entry: T) => boolean): HistoryPage<T> {
+function historyPage<T extends { id: string }>(items: T[], after?: string, include?: (entry: T) => boolean, limit = HISTORY_PAGE_SIZE): HistoryPage<T> {
   const start = after === undefined ? 0 : items.findIndex((entry) => entry.id === after) + 1;
   if (after !== undefined && start === 0) throw new ApiError('找不到分頁游標。', 'INVALID_REQUEST', 400);
   const remaining = items.slice(start);
   const filtered = include ? remaining.filter(include) : remaining;
-  const page = filtered.slice(0, HISTORY_PAGE_SIZE);
+  const page = filtered.slice(0, limit);
   return { items: page, nextAfter: page.length < filtered.length ? page[page.length - 1].id : null };
 }
 
@@ -137,6 +137,41 @@ test('本機頁面', async ({ page }) => {
     return { ...updated };
   }
 
+  function workspaceActivity(workspaceId: string, testIds?: readonly string[], signal?: AbortSignal): WorkspaceRunActivity[] {
+    signal?.throwIfAborted();
+    if (!workspaceAccess(workspaceId).manageTests) forbid();
+    const filter = testIds === undefined ? undefined : new Set(testIds);
+    const visible = new Set(tests.filter((test) => test.workspaceId === workspaceId && !test.archived && (!filter || filter.has(test.id))).map((test) => test.id));
+    const activity: WorkspaceRunActivity[] = [];
+    for (const entry of [...runs.values()].reverse()) {
+      const { testId } = entry;
+      if (testId === null || !visible.has(testId)) continue;
+      const run = progress(entry);
+      const { id, status, kind, createdAt, startedAt, finishedAt, editingSessionId, draftRevision, reportUrl, authorMode, authorEngine, authorPartial, authorRepliedOnly } = run;
+      activity.push({ id, testId, status, kind, createdAt, startedAt, finishedAt, editingSessionId, draftRevision, reportUrl, authorMode, authorEngine, authorRepliedOnly,
+        authorPartial: authorPartial && { reason: authorPartial.reason },
+        progressEvents: kind === 'author' && isActiveRun(run) ? run.progressEvents : undefined,
+      });
+    }
+    return activity;
+  }
+
+  function summarizeActivity(items: WorkspaceRunActivity[], testIds: string[]) {
+    const selected = new Set<WorkspaceRunActivity>();
+    for (const testId of testIds) {
+      const own = items.filter((run) => run.testId === testId);
+      for (const run of own.filter(isActiveRun).slice(0, HISTORY_PAGE_SIZE)) selected.add(run);
+      const formal = own.find((run) => run.kind === 'run');
+      const result = own.find((run) => !isActiveRun(run));
+      if (formal) selected.add(formal);
+      if (result) selected.add(result);
+    }
+    return items.filter((item) => selected.has(item));
+  }
+
+  const activityCursor = (items: WorkspaceRunActivity[]) => JSON.stringify(items.map(({ id, status }) => [id, status]));
+  const namedActivity = (run: WorkspaceRunActivity) => ({ ...run, testName: getTest(run.testId).name });
+
   return {
     aiSupervisors: createMockAiSupervisors(workspace.id, () => user(currentUserId).permissions.manageAIResources),
     async login(userId) {
@@ -227,26 +262,41 @@ test('本機頁面', async ({ page }) => {
       }
       const items = [...runs.values()].reverse().filter((run) => run.testId === testId).map(progress)
         .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
-      const page = historyPage(items, query.after, query.active ? isActiveRun : undefined);
+      const scope = query.scope ? query : undefined;
+      const scoped = scope ? items.filter((run) => matchesRunHistoryScope(run, scope)) : items;
+      const page = historyPage(scoped, query.after, query.active ? isActiveRun : undefined);
       return { ...page, items: page.items.map(summarize) };
     },
     async listWorkspaceRunActivity(workspaceId, testIds, signal) {
-      signal?.throwIfAborted();
-      if (!workspaceAccess(workspaceId).manageTests) forbid();
-      const filter = testIds === undefined ? undefined : new Set(testIds);
-      const visible = new Set(tests.filter((test) => test.workspaceId === workspaceId && !test.archived && (!filter || filter.has(test.id))).map((test) => test.id));
-      const activity: WorkspaceRunActivity[] = [];
-      for (const entry of runs.values()) {
-        const { testId } = entry;
-        if (testId === null || !visible.has(testId)) continue;
-        const run = progress(entry);
-        const { id, status, kind, createdAt, startedAt, finishedAt, editingSessionId, draftRevision, reportUrl, authorMode, authorEngine, authorPartial, authorRepliedOnly } = run;
-        activity.push({ id, testId, status, kind, createdAt, startedAt, finishedAt, editingSessionId, draftRevision, reportUrl, authorMode, authorEngine, authorRepliedOnly,
-          authorPartial: authorPartial && { reason: authorPartial.reason },
-          progressEvents: kind === 'author' && isActiveRun(run) ? run.progressEvents : undefined,
-        });
-      }
-      return activity.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+      return workspaceActivity(workspaceId, testIds, signal);
+    },
+    async getWorkspaceActivitySnapshot(workspaceId, after, signal) {
+      const activity = workspaceActivity(workspaceId, undefined, signal);
+      const page = historyPage(tests.filter((test) => test.workspaceId === workspaceId && !test.archived), after);
+      const testIds = page.items.map(({ id }) => id);
+      return { testIds, items: summarizeActivity(activity, testIds), nextAfter: page.nextAfter, cursor: after === undefined ? activityCursor(activity) : null };
+    },
+    async getWorkspaceActivityChanges(workspaceId, cursor, signal) {
+      const activity = workspaceActivity(workspaceId, undefined, signal);
+      const previous = new Map<string, string>(JSON.parse(cursor));
+      const changed = activity.filter((run) => previous.get(run.id) !== run.status);
+      const testIds = [...new Set(changed.map((run) => run.testId))];
+      return {
+        testIds, items: summarizeActivity(activity, testIds), completed: changed.filter((run) => !isActiveRun(run)).reverse().map(namedActivity),
+        formalChanged: changed.some((run) => run.kind === 'run'), cursor: activityCursor(activity), hasMore: false,
+      };
+    },
+    async listWorkspaceFormalRuns(workspaceId, after, signal) {
+      const activity = workspaceActivity(workspaceId, undefined, signal).filter((run) => run.kind === 'run');
+      const page = historyPage(activity, after, undefined, WORKSPACE_FORMAL_RUN_PAGE_SIZE);
+      const recent = activity.filter((run) => Date.parse(run.createdAt) >= Date.now() - 7 * 24 * 60 * 60 * 1_000);
+      return {
+        ...page, items: page.items.map(namedActivity), weekly: {
+          total: recent.length,
+          passed: recent.filter((run) => run.status === 'succeeded').length,
+          unsuccessful: recent.filter((run) => ['failed', 'timed_out', 'interrupted'].includes(run.status)).length,
+        },
+      };
     },
     async getRun(runId, signal, workspaceId) {
       signal?.throwIfAborted();

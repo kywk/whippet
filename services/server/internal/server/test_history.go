@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/lib/pq"
@@ -16,8 +17,10 @@ type historyPageQuery struct {
 
 type runSummaryQuery struct {
 	historyPageQuery
-	active bool
-	ids    []string
+	active           bool
+	ids              []string
+	scope            string
+	editingSessionID string
 }
 
 type historyPage[T any] struct {
@@ -48,9 +51,9 @@ func (p *Postgres) requireHistoryTest(ctx context.Context, testID string) error 
 
 // Resolve the cursor within this Test to keep database ordering keys private.
 // A Run remains a valid cursor after it reaches a terminal state.
-func (p *Postgres) historyPosition(ctx context.Context, query, testID, after string) (int64, error) {
+func (p *Postgres) historyPosition(ctx context.Context, query string, args ...any) (int64, error) {
 	var position int64
-	err := p.DB.QueryRowContext(ctx, query, testID, after).Scan(&position)
+	err := p.DB.QueryRowContext(ctx, query, args...).Scan(&position)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, ErrInvalid
 	}
@@ -62,17 +65,37 @@ func (p *Postgres) RunSummaries(ctx context.Context, testID string, options runS
 	if err := p.requireHistoryTest(ctx, testID); err != nil {
 		return page, err
 	}
-	query := `SELECT ` + runSummaryColumns + `,COALESCE(r.author_partial->>'reason','') FROM runs r WHERE r.test_id=$1`
 	args := []any{testID, options.limit + 1}
+	filter := ""
+	switch options.scope {
+	case "formal":
+		filter = ` AND r.kind='run'`
+	case "editing":
+		filter = ` AND r.kind IN ('author','validation')`
+	}
+	if options.editingSessionID != "" {
+		var exists bool
+		if err := p.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM editing_sessions WHERE test_id=$1 AND id=$2)`,
+			testID, options.editingSessionID).Scan(&exists); err != nil {
+			return page, err
+		}
+		if !exists {
+			return page, ErrInvalid
+		}
+		filter += ` AND r.editing_session_id=$3`
+		args = append(args, options.editingSessionID)
+	}
+	query := `SELECT ` + runSummaryColumns + `,COALESCE(r.author_partial->>'reason','') FROM runs r WHERE r.test_id=$1` + filter
 	if len(options.ids) > 0 {
 		query += ` AND r.id=ANY($3::uuid[])`
 		args = append(args, pq.Array(options.ids))
 	} else if options.after != "" {
-		position, err := p.historyPosition(ctx, `SELECT queue_seq FROM runs WHERE test_id=$1 AND id=$2`, testID, options.after)
+		cursorArgs := append([]any{testID, options.after}, args[2:]...)
+		position, err := p.historyPosition(ctx, `SELECT r.queue_seq FROM runs r WHERE r.test_id=$1 AND r.id=$2`+filter, cursorArgs...)
 		if err != nil {
 			return page, err
 		}
-		query += ` AND r.queue_seq < $3`
+		query += fmt.Sprintf(" AND r.queue_seq < $%d", len(args)+1)
 		args = append(args, position)
 	}
 	if options.active {

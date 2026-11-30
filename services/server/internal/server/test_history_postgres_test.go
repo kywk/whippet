@@ -213,6 +213,40 @@ func TestHistoryHTTPPostgres(t *testing.T) {
 		}
 	})
 
+	t.Run("independent formal and editing pages", func(t *testing.T) {
+		formal := addRun(t, testID, "succeeded")
+		reportAttempt := NewID()
+		exec(t, `UPDATE runs SET attempt_id=$2,manager_id=$3 WHERE id=$1`, formal, reportAttempt, manager)
+		exec(t, `INSERT INTO artifacts(run_id,name,attempt_id,storage_key,size_bytes,sha256)
+            VALUES($1,'report.html',$2,'fixture',1,'fixture')`, formal, reportAttempt)
+		for range 25 {
+			exec(t, `INSERT INTO runs(id,test_id,workspace_id,editing_session_id,draft_revision,kind,script_snapshot,script_hash,
+                timeout_ms,workspace_settings,status)
+                SELECT $1,t.id,t.workspace_id,$3,$4,'validation','fixture','fixture',60000,w.settings,'succeeded'
+                FROM tests t JOIN workspaces w ON w.id=t.workspace_id WHERE t.id=$2`, NewID(), testID, session.ID, session.Draft.Revision)
+		}
+		formalPath := runsPath + summary + "&scope=formal&limit=1"
+		editingPath := runsPath + summary + "&scope=editing&editingSessionId=" + session.ID
+		formalPage := readList(t, formalPath, true)
+		assertIDs(t, formalPage, formal)
+		if formalPage.NextAfter == nil || formalPage.Items[0]["reportUrl"] != "/api/runs/"+formal+"/artifacts/report.html" {
+			t.Fatal("newer editing Runs displaced the formal report")
+		}
+		editingPage := readList(t, editingPath, true)
+		if len(editingPage.Items) != 25 || editingPage.NextAfter == nil {
+			t.Fatal("expected an independent editing page")
+		}
+		last := readList(t, editingPath+"&after="+*editingPage.NextAfter, true)
+		assertIDs(t, last, partial, validation)
+		if last.NextAfter != nil || last.Items[0]["authorPartialReason"] != "budget_exhausted" {
+			t.Fatal("editing page lost candidate or terminal cursor")
+		}
+		get(t, formalPath+"&after="+*editingPage.NextAfter, qa, 400)
+		get(t, editingPath+"&after="+formal, qa, 400)
+		get(t, runsPath+summary+"&scope=editing&editingSessionId="+NewID(), qa, 400)
+		get(t, formalPath+"&editingSessionId="+session.ID, qa, 400)
+	})
+
 	t.Run("version pages and detail", func(t *testing.T) {
 		full := readList(t, versionsPath, false)
 		assertIDs(t, full, latest, previous, initialVersion)
@@ -261,6 +295,11 @@ func TestHistoryHTTPPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 		assertIDs(t, readList(t, runsPath+summary+"&active=true", true), oldestActive)
+		archivedEditing := readList(t, runsPath+summary+"&scope=editing&limit=1", true)
+		if len(archivedEditing.Items) != 1 || archivedEditing.NextAfter == nil {
+			t.Fatal("archived editing history lost paging")
+		}
+		get(t, runsPath+summary+"&scope=formal&limit=1", qa, 200)
 		assertIDs(t, readList(t, versionsPath+summary, true), latest, previous, initialVersion)
 		get(t, versionsPath+"/"+latest, qa, 200)
 		exec(t, `DELETE FROM workspace_memberships WHERE workspace_id=$1 AND user_id=$2`, workspaceID, developmentQA)

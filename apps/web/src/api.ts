@@ -1,11 +1,11 @@
 import { validRepairContent, editableStage } from './plan';
-import { AGENT_RUNTIME_SKILLS, DEFAULT_WORKSPACE_MANAGEMENT, HISTORY_PAGE_SIZE, RUN_STATUSES, RUN_SUMMARY_BATCH_SIZE, SITE_ROLES, WORKSPACE_ARCHIVE_MODES, WORKSPACE_MANAGEMENT_STATES, WORKSPACE_MEMBER_ROLES, WORKSPACE_TEST_SCOPES, WORKSPACE_VERIFICATION_REASONS } from './types';
+import { AGENT_RUNTIME_SKILLS, DEFAULT_WORKSPACE_MANAGEMENT, HISTORY_PAGE_SIZE, matchesRunHistoryScope, RUN_STATUSES, RUN_SUMMARY_BATCH_SIZE, SITE_ROLES, WORKSPACE_ARCHIVE_MODES, WORKSPACE_FORMAL_RUN_PAGE_SIZE, WORKSPACE_MANAGEMENT_STATES, WORKSPACE_MEMBER_ROLES, WORKSPACE_TEST_SCOPES, WORKSPACE_VERIFICATION_REASONS } from './types';
 import type { ManagedWorkspace, WorkspaceManagement, WorkspacePermissions, WorkspaceSiteLogin, WorkspaceSiteReadiness, WorkspaceSummary } from './types';
 import type { AiAgent, AiAgentDraft, AiOptions, AiPage, AiReason, AiResource, AiResourceAction, AiRouting } from './aiAdminTypes';
 import { SUPERVISOR_CONNECTIONS, SUPERVISOR_ENGINES, SUPERVISOR_MODEL_FIELDS, SUPERVISOR_OPERATIONS, SUPERVISOR_READINESS, SUPERVISOR_REASON_LABELS, TEAM_RUN_KINDS } from './types';
 import type { AiSupervisor, AiSupervisorReason, AiSupervisorWorkspace } from './aiSupervisorTypes';
 import type { RunTeam, TeamAccess, TeamNode, TeamRouting, TeamWorker } from './aiTeamTypes';
-import type { HistoryPage, RunActivity, SimilarTestSuggestion, VersionConversationMessage, VersionSummary, WorkspaceAgentRuntime, WorkspaceMember, WorkspaceRunActivity } from './types';
+import type { HistoryPage, RunActivity, SimilarTestSuggestion, VersionConversationMessage, VersionSummary, WorkspaceAgentRuntime, WorkspaceMember, WorkspaceNamedRunActivity, WorkspaceRunActivity } from './types';
 import type { WorkspaceAccountCredentials, WorkspaceProposalCredentialInput, WorkspaceProposalCredentialVersion } from './types';
 import type { AgentToken, AgentToolAudit, AuthorEngine, BrowserSession, StageRetry, ModuleMetadata, Plan, PlanStage, PlanSummary, StageArgument, JsonValue, AuthorPartial, CatalogItem, AcceptanceSummary, ActiveEditingSession, Conversation, DevUser, Draft, EditingSession, Message, Run, RunArtifact, RunStatus, Test, Version, WhippetApi, WorkspaceCapabilities, WorkspaceCapability, WorkspaceConfig, WorkspaceConversationData, WorkspaceDetail, WorkspaceProposal, WorkspaceRoleRef, WorkspaceSettingsResponse, WorkspaceSettingsSnapshot } from './types';
 
@@ -745,6 +745,20 @@ function parseWorkspaceRunActivity(value: unknown): WorkspaceRunActivity {
   };
 }
 
+function parseWorkspaceNamedRunActivity(value: unknown): WorkspaceNamedRunActivity {
+  return { ...parseWorkspaceRunActivity(value), testName: string(record(value).testName) };
+}
+
+function activityRows(data: Record<string, unknown>) {
+  const testIds = array(data.testIds, string);
+  const ids = new Set(testIds);
+  const items = array(data.items, parseWorkspaceRunActivity);
+  if (ids.size !== testIds.length || items.some((run) => !ids.has(run.testId))) {
+    throw new ApiError('Workspace 活動回應的測試識別不符。', 'INVALID_RESPONSE');
+  }
+  return { testIds, items };
+}
+
 function parseRun(value: unknown): Run {
   const data = record(value);
   const workspaceId = string(data.workspaceId);
@@ -933,7 +947,7 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
   let adminToken = '';
 
   async function request(path: string, method = 'GET', signal?: AbortSignal, body?: unknown, sensitive: boolean | 'ai' = false,
-    expectedStatus?: number | number[], reportStatus?: (status: number) => void): Promise<unknown> {
+    expectedStatus?: number | number[], reportStatus?: (status: number) => void, priority?: RequestPriority): Promise<unknown> {
     const controller = new AbortController();
     const abort = () => controller.abort();
     signal?.addEventListener('abort', abort, { once: true });
@@ -953,6 +967,7 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: controller.signal,
+        priority,
       });
       const data: unknown = await response.json().catch((error: unknown) => {
         if (controller.signal.aborted) throw error;
@@ -1426,13 +1441,60 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
       search.set('limit', String(HISTORY_PAGE_SIZE));
       if (query.after !== undefined) search.set('after', query.after);
       if (query.active) search.set('active', 'true');
-      return historyPage(await request(`/tests/${id(testId)}/runs?${search}`, 'GET', signal), parseRun, testId, query.after);
+      if (query.scope) search.set('scope', query.scope);
+      if (query.scope === 'editing' && query.editingSessionId !== undefined) search.set('editingSessionId', query.editingSessionId);
+      const page = historyPage(await request(`/tests/${id(testId)}/runs?${search}`, 'GET', signal), parseRun, testId, query.after);
+      const scope = query.scope ? query : undefined;
+      if (scope && page.items.some((run) => !matchesRunHistoryScope(run, scope))) {
+        throw new ApiError('Run 分頁回應的歷程範圍不符。', 'INVALID_RESPONSE');
+      }
+      return page;
     },
     async listWorkspaceRunActivity(workspaceId, testIds, signal) {
       if (testIds?.length === 0) return [];
       const query = new URLSearchParams(testIds?.map(testId => ['testId', testId]));
       const suffix = query.size ? `?${query}` : '';
       return items(await request(`/workspaces/${id(workspaceId)}/run-activity${suffix}`, 'GET', signal, undefined, false, 200), parseWorkspaceRunActivity);
+    },
+    async getWorkspaceActivitySnapshot(workspaceId, after, signal) {
+      const search = new URLSearchParams({ view: 'summary', limit: String(HISTORY_PAGE_SIZE) });
+      if (after !== undefined) search.set('after', after);
+      const data = record(await request(`/workspaces/${id(workspaceId)}/run-activity?${search}`, 'GET', signal));
+      const page = activityRows(data);
+      const cursor = nullableString(data.cursor);
+      const nextAfter = nullableString(data.nextAfter);
+      if ((after === undefined ? !cursor : cursor !== null) ||
+          (nextAfter !== null && (nextAfter === after || nextAfter !== page.testIds.at(-1)))) {
+        throw new ApiError('Workspace 活動分頁資訊不符。', 'INVALID_RESPONSE');
+      }
+      return { ...page, cursor, nextAfter };
+    },
+    async getWorkspaceActivityChanges(workspaceId, cursor, signal) {
+      const search = new URLSearchParams({ view: 'changes', limit: String(HISTORY_PAGE_SIZE), cursor });
+      const data = record(await request(`/workspaces/${id(workspaceId)}/run-activity?${search}`, 'GET', signal, undefined, false, 200, undefined, 'low'));
+      const page = activityRows(data);
+      const nextCursor = string(data.cursor);
+      const completed = array(data.completed, parseWorkspaceNamedRunActivity);
+      const ids = new Set(page.testIds);
+      if (typeof data.hasMore !== 'boolean' || typeof data.formalChanged !== 'boolean' ||
+          !nextCursor || (data.hasMore && nextCursor === cursor) || completed.some((run) => !ids.has(run.testId))) {
+        throw new ApiError('Workspace 活動變更回應不符。', 'INVALID_RESPONSE');
+      }
+      return { ...page, completed, formalChanged: data.formalChanged, cursor: nextCursor, hasMore: data.hasMore };
+    },
+    async listWorkspaceFormalRuns(workspaceId, after, signal) {
+      const search = new URLSearchParams({ view: 'formal', limit: String(WORKSPACE_FORMAL_RUN_PAGE_SIZE) });
+      if (after !== undefined) search.set('after', after);
+      const data = record(await request(`/workspaces/${id(workspaceId)}/run-activity?${search}`, 'GET', signal));
+      const nextAfter = nullableString(data.nextAfter);
+      const items = array(data.items, parseWorkspaceNamedRunActivity);
+      const metrics = record(data.weekly);
+      const weekly = { total: revision(metrics.total), passed: revision(metrics.passed), unsuccessful: revision(metrics.unsuccessful) };
+      if (items.some((run) => run.kind !== 'run') || items.length > WORKSPACE_FORMAL_RUN_PAGE_SIZE ||
+          (nextAfter !== null && (nextAfter === after || nextAfter !== items.at(-1)?.id)) || weekly.passed + weekly.unsuccessful > weekly.total) {
+        throw new ApiError('正式執行分頁或統計資訊不符。', 'INVALID_RESPONSE');
+      }
+      return { items, nextAfter, weekly };
     },
     async getRun(runId, signal, workspaceId) {
       const suffix = workspaceId === undefined ? '' : `?${new URLSearchParams({ workspaceId })}`;

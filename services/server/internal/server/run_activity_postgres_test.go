@@ -193,4 +193,170 @@ func TestWorkspaceRunActivityPostgres(t *testing.T) {
 	call("GET", path+"?workspaceId="+other.ID, "", qa, 404)
 	call("GET", "/api/workspaces/"+other.ID+"/run-activity", "", qa, 404)
 	call("GET", path, "", nil, 401)
+
+	snapshot := func(query string) (runActivitySnapshot, int) {
+		t.Helper()
+		res := call("GET", path+"?view=summary"+query, "", qa, 200)
+		var page runActivitySnapshot
+		if err := json.Unmarshal(res.Body.Bytes(), &page); err != nil || page.Items == nil || page.TestIDs == nil {
+			t.Fatalf("invalid snapshot: %s (%v)", res.Body, err)
+		}
+		return page, res.Body.Len()
+	}
+	changes := func(cursor string, limit string) (runActivityChanges, int) {
+		t.Helper()
+		res := call("GET", path+"?view=changes&limit="+limit+"&cursor="+url.QueryEscape(cursor), "", qa, 200)
+		var page runActivityChanges
+		if err := json.Unmarshal(res.Body.Bytes(), &page); err != nil || page.Cursor == "" || page.Items == nil || page.Completed == nil || page.TestIDs == nil {
+			t.Fatalf("invalid changes: %s (%v)", res.Body, err)
+		}
+		return page, res.Body.Len()
+	}
+	formalPage := func(query string) (workspaceFormalRunPage, int) {
+		t.Helper()
+		res := call("GET", path+"?view=formal&limit=10"+query, "", qa, 200)
+		var page workspaceFormalRunPage
+		if err := json.Unmarshal(res.Body.Bytes(), &page); err != nil || page.Items == nil {
+			t.Fatalf("invalid formal page: %s (%v)", res.Body, err)
+		}
+		return page, res.Body.Len()
+	}
+
+	t.Run("fixed change pages and out of order commits", func(t *testing.T) {
+		// Rows originating before migration 055 have no change positions.
+		if _, err := p.DB.ExecContext(ctx, `UPDATE runs SET activity_xid=NULL,activity_completion_xid=NULL WHERE workspace_id=$1`, workspaceID); err != nil {
+			t.Fatal(err)
+		}
+		slow := addRun(publishedID, "run", "queued", later, nil, "", nil, nil)
+		base, _ := snapshot("&limit=1")
+		if base.Cursor == nil || base.NextAfter == nil || len(base.TestIDs) != 1 {
+			t.Fatal("snapshot lost initial cursor or Test page")
+		}
+		older, _ := snapshot("&limit=1&after=" + *base.NextAfter)
+		if older.Cursor != nil || len(older.TestIDs) != 1 || older.TestIDs[0] == base.TestIDs[0] {
+			t.Fatalf("bad snapshot continuation: %+v", older)
+		}
+		hasLegacyReport := false
+		for _, run := range append(base.Items, older.Items...) {
+			hasLegacyReport = hasLegacyReport || run.ID == formal && run.ReportURL == "/api/runs/"+formal+"/artifacts/report.html"
+		}
+		if !hasLegacyReport {
+			t.Fatal("snapshot omitted a pre-migration report")
+		}
+		root := call("POST", "/api/dev-login", `{"userId":"dev-admin"}`, nil, 200).Result().Cookies()[0]
+		otherPath := "/api/workspaces/" + other.ID + "/run-activity"
+		call("GET", otherPath+"?view=changes&cursor="+*base.Cursor, "", root, 400)
+		call("GET", otherPath+"?view=formal&after="+formal, "", root, 400)
+		call("GET", path+"?view=summary&after="+foreign.ID, "", qa, 400)
+		call("GET", path+"?view=changes&cursor=invalid", "", qa, 400)
+		call("GET", path+"?view=changes&cursor="+(activityCursor{WorkspaceID: workspaceID, Since: "invalid"}).encode(), "", qa, 400)
+
+		pending, err := p.DB.BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer pending.Rollback()
+		if _, err := pending.ExecContext(ctx, `UPDATE runs SET status='failed',finished_at=now() WHERE id=$1`, slow); err != nil {
+			t.Fatal(err)
+		}
+		progress := "author:tool:1:read_draft:succeeded"
+		if err := p.AddEvent(ctx, manager, active, activeAttempt, Event{EventID: "recognized-progress", Kind: "log", Message: progress}); err != nil {
+			t.Fatal(err)
+		}
+		newTest, err := p.CreateTest(ctx, workspaceID, "First seen after snapshot", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		newEditor, _, err := p.StartEditingSession(ctx, newTest.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fastAuthor := addRun(newTest.ID, "author", "succeeded", later, &newEditor, "test-author", nil, nil)
+		fastAttempt := NewID()
+		fastFormal := addRun(publishedID, "run", "succeeded", later, nil, "", nil, &fastAttempt)
+		addRun(foreign.ID, "validation", "failed", later, &otherEditor, "", nil, nil)
+		head, _ := changes(*base.Cursor, "1")
+		if !head.HasMore || len(head.Completed) != 0 || !reflect.DeepEqual(head.TestIDs, []string{draft.ID}) {
+			t.Fatalf("progress or fixed window missing: %+v", head)
+		}
+		foundProgress := false
+		for _, run := range head.Items {
+			foundProgress = foundProgress || run.ID == active && reflect.DeepEqual(run.ProgressEvents, []string{progress})
+		}
+		if !foundProgress {
+			t.Fatal("active author tool progress missing")
+		}
+		// A report can supersede a Run's latest change while a completion is
+		// waiting on a later page of the fixed window.
+		if _, err := p.DB.ExecContext(ctx, `INSERT INTO artifacts(run_id,attempt_id,name,storage_key,size_bytes,sha256)
+            VALUES($1,$2,'report.html','later fixture',1,'fixture')`, fastFormal, fastAttempt); err != nil {
+			t.Fatal(err)
+		}
+		late := addRun(publishedID, "run", "succeeded", later, nil, "", nil, nil)
+		if err := pending.Commit(); err != nil {
+			t.Fatal(err)
+		}
+
+		second, _ := changes(head.Cursor, "1")
+		if !second.HasMore || len(second.Completed) != 1 || second.Completed[0].ID != fastAuthor ||
+			second.Completed[0].TestName != newTest.Name {
+			t.Fatalf("unseen author completion missing: %+v", second)
+		}
+		last, _ := changes(second.Cursor, "1")
+		if last.HasMore || !last.FormalChanged || len(last.Completed) != 1 || last.Completed[0].ID != fastFormal ||
+			last.Completed[0].ReportURL != "/api/runs/"+fastFormal+"/artifacts/report.html" {
+			t.Fatalf("fixed window lost a formal completion: %+v", last)
+		}
+		next, _ := changes(last.Cursor, "25")
+		if next.HasMore || !next.FormalChanged || len(next.Completed) != 2 ||
+			next.Completed[0].ID != slow || next.Completed[1].ID != late {
+			t.Fatalf("missed late commit or repeated completion: %+v", next)
+		}
+		idle, _ := changes(next.Cursor, "25")
+		if idle.HasMore || idle.FormalChanged || len(idle.Completed) != 0 || len(idle.Items) != 0 {
+			t.Fatalf("idle cursor repeated activity: %+v", idle)
+		}
+	})
+
+	t.Run("bounded responses at 1000 and 20000 runs", func(t *testing.T) {
+		seed := func(first, last int) {
+			t.Helper()
+			if _, err := p.DB.ExecContext(ctx, `INSERT INTO runs
+                (id,test_id,workspace_id,version_id,script_snapshot,timeout_ms,workspace_settings,status,created_at)
+                SELECT md5('activity-fixture-'||i)::uuid,t.id,t.workspace_id,t.published_version_id,'fixture',60000,w.settings,
+                    CASE i%4 WHEN 1 THEN 'cancelled' WHEN 2 THEN 'failed' ELSE 'succeeded' END,
+                    now()-CASE i%4 WHEN 0 THEN interval '10 days' ELSE interval '1 day' END
+                FROM generate_series($1::int,$2::int) i CROSS JOIN tests t JOIN workspaces w ON w.id=t.workspace_id
+                WHERE t.id=$3`, first, last, publishedID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		measure := func(size int) (workspaceFormalRunStats, int, int, int) {
+			t.Helper()
+			legacy := call("GET", path, "", qa, 200).Body.Len()
+			base, summaryBytes := snapshot("")
+			page, formalBytes := formalPage("")
+			idle, changeBytes := changes(*base.Cursor, "25")
+			if len(base.Items) > 12 || len(page.Items) != 10 || page.NextAfter == nil ||
+				len(idle.Items) != 0 || changeBytes > 512 {
+				t.Fatal("expected bounded snapshot, formal page and empty delta")
+			}
+			second, _ := formalPage("&after=" + *page.NextAfter)
+			if len(second.Items) != 10 || second.Items[0].ID == page.Items[9].ID || second.Weekly != page.Weekly {
+				t.Fatal("formal history did not seek past the cursor")
+			}
+			t.Logf("%d fixture Runs: legacy=%d B summary=%d B formal=%d B idle=%d B", size, legacy, summaryBytes, formalBytes, changeBytes)
+			return page.Weekly, legacy, summaryBytes, formalBytes
+		}
+		seed(1, 1000)
+		small, smallLegacy, smallSummary, smallFormal := measure(1000)
+		seed(1001, 20000)
+		large, largeLegacy, largeSummary, largeFormal := measure(20000)
+		if largeLegacy < 15*smallLegacy || largeSummary > smallSummary+512 || largeFormal > smallFormal+512 {
+			t.Fatal("bounded activity grew with completed history")
+		}
+		if large.Total-small.Total != 14250 || large.Passed-small.Passed != 4750 || large.Unsuccessful-small.Unsuccessful != 4750 {
+			t.Fatalf("server seven-day metrics: 1k=%+v, 20k=%+v", small, large)
+		}
+	})
 }
