@@ -192,7 +192,7 @@ func loadRecords(workDir string) (map[string]record, error) {
 		if r.Phase == "complete" && r.Reclaimed && resultValid {
 			validationMode = terminalJournalAuthorValidation
 		}
-		if r.Author != nil && (r.Kind != "author" || validAuthorMetadataForMode(r.Author, nil, validationMode) != nil) {
+		if r.Author != nil && (r.Kind != "author" || r.Author.CompanyAgent != nil && !r.Gateway || validAuthorMetadataForMode(r.Author, nil, validationMode) != nil) {
 			return nil, errors.New("invalid journal author snapshot")
 		}
 		if r.ModelCredential != nil && (r.Kind != "author" || r.Author == nil || !validRuntimeSnapshot(r.Author.Runtime) || !uuidPattern.MatchString(r.WorkspaceID)) {

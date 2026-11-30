@@ -5,14 +5,17 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/whippet/whippet/services/server/internal/agentgateway"
 )
@@ -28,8 +31,16 @@ func TestGatewayExternalClaimRecoversReservationWithNewRequestID(t *testing.T) {
 			assignment := agentgateway.Assignment{
 				Lease: agentgateway.Lease{AttemptID: "attempt-external-fixture", Version: 1}, TaskID: taskID, ProjectID: project,
 			}
+			customized := crash == "after_heartbeat_recovery"
+			if customized {
+				assignment.Harness = "Use the synthetic QA workflow."
+				assignment.DomainInstructions = "Use fixture terminology."
+				assignment.Skills = []string{"test-author", "playwright-authoring", "usecase-healer"}
+				assignment.Tools = []string{"read_draft", "catalog_get"}
+			}
 			var mu sync.Mutex
 			var claimKeys []string
+			var grant agentgateway.ToolGrant
 			submits := 0
 			gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				mu.Lock()
@@ -63,6 +74,18 @@ func TestGatewayExternalClaimRecoversReservationWithNewRequestID(t *testing.T) {
 					writeJSON(w, http.StatusOK, map[string]any{"assignment": assignment})
 				case "POST /v1/nodes/" + node + "/heartbeat", "POST /v1/nodes/" + node + "/register":
 					writeJSON(w, http.StatusOK, agentgateway.Heartbeat{Assignments: []agentgateway.Assignment{assignment}})
+				case "POST /v1/nodes/" + node + "/attempts/attempt-external-fixture/tool-grants":
+					var in struct {
+						ToolID string `json:"tool_id"`
+					}
+					if json.NewDecoder(r.Body).Decode(&in) != nil || in.ToolID != "read_draft" {
+						t.Error("the company approval and Whippet tool policy were not intersected")
+					}
+					grant = agentgateway.ToolGrant{ID: "grant-fixture", ProjectID: project, WorkspaceID: assignment.WorkspaceID, UserID: assignment.UserID,
+						TaskID: taskID, AttemptID: assignment.AttemptID, ToolID: in.ToolID, ExpiresAt: time.Now().Add(time.Minute)}
+					writeJSON(w, http.StatusOK, grant)
+				case "POST /v1/tool-grants/grant-fixture/consume":
+					writeJSON(w, http.StatusOK, grant)
 				default:
 					t.Errorf("unexpected Gateway path %s %s", r.Method, r.URL.Path)
 					w.WriteHeader(http.StatusNotFound)
@@ -76,7 +99,25 @@ func TestGatewayExternalClaimRecoversReservationWithNewRequestID(t *testing.T) {
 			if err := p.ConfigureAgentGateway(config); err != nil {
 				t.Fatal(err)
 			}
-			run := queueGatewayFixtureAuthor(t, p, ctx, "external")
+			var run Run
+			if customized {
+				workspace, userCtx := gatewayFixtureAuthorWorkspace(t, p, ctx, "external")
+				item, err := p.CreateTest(ctx, workspace.ID, "Company test", "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				session, _, err := p.StartEditingSession(ctx, item.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				submission, err := p.CreateAuthor(userCtx, item.ID, session.ID, "請驗證合成測試頁的標題。", session.Draft.Revision)
+				if err != nil {
+					t.Fatal(err)
+				}
+				run = submission.Run
+			} else {
+				run = queueGatewayFixtureAuthor(t, p, ctx, "external")
+			}
 			token, secret, err := p.CreateAgentToken(ctx, run.WorkspaceID, "external agent")
 			if err != nil {
 				t.Fatal(err)
@@ -85,12 +126,12 @@ func TestGatewayExternalClaimRecoversReservationWithNewRequestID(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			claim := func(store *Postgres, bearer, requestID string, wantError bool) *ExternalTask {
+			call := func(store *Postgres, bearer, tool string, args any, wantError bool) json.RawMessage {
 				t.Helper()
 				log := slog.New(slog.NewTextHandler(io.Discard, nil))
 				handler := NewAPI(store, nil, nil, NewID(), log).WithAdminAccess(NewID(), "https://whippet.test").Handler(nil)
 				body := jsonText(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-					"params": map[string]any{"name": "task_claim", "arguments": map[string]string{"requestId": requestID}}})
+					"params": map[string]any{"name": tool, "arguments": args}})
 				req := httptest.NewRequest(http.MethodPost, "https://whippet.test/mcp", strings.NewReader(body))
 				req.Header.Set("Content-Type", "application/json")
 				req.Header.Set("Accept", "application/json, text/event-stream")
@@ -99,14 +140,23 @@ func TestGatewayExternalClaimRecoversReservationWithNewRequestID(t *testing.T) {
 				handler.ServeHTTP(out, req)
 				var response struct {
 					Result *struct {
-						IsError bool                         `json:"isError"`
-						Data    struct{ Task *ExternalTask } `json:"structuredContent"`
+						IsError bool            `json:"isError"`
+						Data    json.RawMessage `json:"structuredContent"`
 					} `json:"result"`
 				}
 				if out.Code != http.StatusOK || json.Unmarshal(out.Body.Bytes(), &response) != nil || response.Result == nil || response.Result.IsError != wantError {
-					t.Fatalf("unexpected MCP task_claim response: HTTP %d %s", out.Code, out.Body)
+					t.Fatalf("unexpected MCP %s response: HTTP %d %s", tool, out.Code, out.Body)
 				}
-				return response.Result.Data.Task
+				return response.Result.Data
+			}
+			claim := func(store *Postgres, bearer, requestID string, wantError bool) *ExternalTask {
+				t.Helper()
+				raw := call(store, bearer, "task_claim", map[string]string{"requestId": requestID}, wantError)
+				var data struct{ Task *ExternalTask }
+				if !wantError && json.Unmarshal(raw, &data) != nil {
+					t.Fatal("invalid claim result")
+				}
+				return data.Task
 			}
 
 			originalID := NewID()
@@ -148,11 +198,42 @@ func TestGatewayExternalClaimRecoversReservationWithNewRequestID(t *testing.T) {
 				t.Fatal("fresh request ID did not recover the reserved task")
 			}
 			for _, requestID := range []string{originalID, retryID} {
-				if replay := claim(restarted, secret, requestID, false); replay == nil || replay.RunID != task.RunID || replay.AttemptID != task.AttemptID || replay.LeaseID != task.LeaseID {
-					t.Fatal("claim replay returned a different Run, attempt or lease")
+				if replay := claim(restarted, secret, requestID, false); replay == nil || replay.RunID != task.RunID || replay.AttemptID != task.AttemptID ||
+					replay.LeaseID != task.LeaseID || !reflect.DeepEqual(replay.ContextBundle, task.ContextBundle) {
+					t.Fatal("claim replay returned a different Run, attempt, lease or snapshot")
 				}
 			}
 			claim(restarted, secret, NewID(), true)
+			if customized {
+				bundle := task.ContextBundle
+				pins, company := bundle.Author.Skills, bundle.Author.CompanyAgent
+				if company == nil || company.ID != fixtureExternalAgent || company.Harness != assignment.Harness || company.DomainInstructions != assignment.DomainInstructions ||
+					len(pins) != 3 || pins[2].ID != "usecase-healer" || scriptHash(bundle.SkillContents["usecase-healer"].Main) != pins[2].SHA256 ||
+					bundle.Author.SkillFiles != nil || !slices.Equal(bundle.Author.AllowedTools, []string{"read_draft"}) || len(bundle.ToolDefinitions) != 1 {
+					t.Fatal("MCP did not return the effective company snapshot and tool subset")
+				}
+				args := map[string]any{"runId": task.RunID, "attemptId": task.AttemptID, "leaseId": task.LeaseID}
+				call(restarted, secret, "task_heartbeat", args, false)
+				call(restarted, otherSecret, "task_heartbeat", args, true)
+				args["callId"], args["name"], args["arguments"] = NewID(), "read_draft", map[string]any{}
+				call(restarted, secret, "task_tool_call", args, false)
+				args["callId"], args["name"] = NewID(), "read_author_snapshot"
+				call(restarted, secret, "task_tool_call", args, true)
+				mu.Lock()
+				assignment.DomainInstructions = "Unexpected changed source."
+				mu.Unlock()
+				claim(restarted, secret, retryID, true)
+				control := gatewayController{store: restarted, external: true}
+				if err := control.heartbeat(ctx, false); !errors.Is(err, ErrConflict) {
+					t.Fatalf("changed source was accepted during reconnect: %v", err)
+				}
+				current, err := p.Run(ctx, run.ID)
+				if err != nil || current.Status != "cancelling" || current.Error != "gateway_assignment_changed" {
+					t.Fatalf("drift left the attempt executable: %+v (%v)", current, err)
+				}
+			} else if task.ContextBundle.Author.CompanyAgent != nil || task.ContextBundle.SkillContents != nil {
+				t.Fatal("legacy assignment unexpectedly has company settings")
+			}
 			var localClaims int
 			if err := p.DB.QueryRowContext(ctx, `SELECT count(*) FROM external_author_claims WHERE token_id=$1`, token.ID).Scan(&localClaims); err != nil || localClaims != 1 {
 				t.Fatalf("want one local claim, got %d (%v)", localClaims, err)

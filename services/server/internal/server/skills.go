@@ -193,6 +193,13 @@ func configuredAuthorModel() string {
 	return "muse-spark-1.3-contributor"
 }
 
+func authorSkillRoot() string {
+	if root := os.Getenv("WHIPPET_SKILLS_PATH"); root != "" {
+		return root
+	}
+	return repositoryFile("runtimes", "worker", "skills")
+}
+
 // Called once at enqueue, after scope/credential policy has selected tools.
 // Replays read author_payload, never rebuild this snapshot from newer packages.
 func snapshotAuthor(input *AuthorInput) error {
@@ -206,10 +213,7 @@ func snapshotAuthor(input *AuthorInput) error {
 	if err != nil {
 		return ErrSkillUnavailable
 	}
-	root := os.Getenv("WHIPPET_SKILLS_PATH")
-	if root == "" {
-		root = repositoryFile("runtimes", "worker", "skills")
-	}
+	root := authorSkillRoot()
 	ids := []string{input.SkillID}
 	switch input.SkillID {
 	case "test-author":

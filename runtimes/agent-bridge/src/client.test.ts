@@ -72,7 +72,7 @@ function fixture(t: { after(fn: () => void): void }) {
     return Response.json(envelope(models === 1 ? [call('read_draft', 'draft')] : [text(JSON.stringify({ message: '候選未驗證', script: 'synthetic spec', requestValidation: false }))]));
   };
   const options: Options = { url: 'http://127.0.0.1:19500/mcp', tokenFile, stateFile, config, mcpFetch, modelFetch, mcpIntervalMs: 0 };
-  return { dir, tokenFile, stateFile, options, task, calls, submissions, models: () => models, heartbeatCount: () => heartbeatCount,
+  return { dir, tokenFile, stateFile, options, task, calls, submissions, main, reference, models: () => models, heartbeatCount: () => heartbeatCount,
     loseSubmit: () => { failSubmit = true; }, loseHeartbeat: () => { failHeartbeat = true; }, uncertainTool: () => { uncertainTool = true; } };
 }
 
@@ -84,6 +84,28 @@ for (const engine of ['vercel', 'pi'] as const) test(`MCP reference worker on ${
   assert.ok(f.heartbeatCount() >= 2);
   const journal = readFileSync(f.stateFile, 'utf8');
   for (const secret of [token, key, 'synthetic-inactive-secret']) assert.equal(journal.includes(secret), false);
+});
+test('MCP Bridge applies company guidance from the claim and checks the frozen reference', async t => {
+  for (const engine of ['vercel', 'pi'] as const) {
+    const f = fixture(t);
+    const bundle = f.task.contextBundle;
+    Object.assign(bundle.author, { companyAgent: { id: 'company-fixture', harness: 'Follow the company workflow.', domainInstructions: 'Use local terms.' } });
+    Object.assign(bundle, { skillContents: { 'test-author': { main: f.main, references: { 'external-mcp': f.reference } } } });
+    const result = await runOnce({ ...f.options, config: { ...f.options.config, engine }, modelFetch: async (url, init) => {
+      const body = strictJSON(String(init?.body));
+      assert.match(body.instructions, /Follow the company workflow.*Use local terms/);
+      assert.match(body.instructions, /The candidate is UNTESTED/);
+      return f.options.modelFetch!(url, init);
+    } });
+    assert.equal(result.state, 'submitted');
+    assert.equal(f.calls.some(c => c.method === 'resources/read'), false);
+  }
+  const invalid = fixture(t);
+  Object.assign(invalid.task.contextBundle.author, { companyAgent: { id: 'company-fixture', harness: '', domainInstructions: '' } });
+  Object.assign(invalid.task.contextBundle, { skillContents: { 'test-author': { main: invalid.main, references: { 'external-mcp': 'changed' } } } });
+  await assert.rejects(runOnce(invalid.options), { code: 'invalid_response' });
+  assert.equal(invalid.models(), 0);
+  assert.equal(invalid.submissions.length, 0);
 });
 test('MCP reference worker forwards the saved test and submits a new test recommendation as a conversation reply', async t => {
   const f = fixture(t);

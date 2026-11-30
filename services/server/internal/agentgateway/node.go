@@ -33,16 +33,21 @@ type Lease struct {
 type Assignment struct {
 	AgentID string `json:"agent_id"`
 	Lease
-	TaskID          string          `json:"task_id"`
-	ProjectID       string          `json:"project_id"`
-	WorkspaceID     string          `json:"workspace_id"`
-	UserID          string          `json:"user_id"`
-	Capability      string          `json:"capability"`
-	Input           json.RawMessage `json:"input"`
-	ExpiresAt       time.Time       `json:"expires_at"`
-	ModelID         string          `json:"model_id"`
-	ModelRoute      string          `json:"model_route"`
-	CancelRequested bool            `json:"cancel_requested"`
+	TaskID             string          `json:"task_id"`
+	ProjectID          string          `json:"project_id"`
+	WorkspaceID        string          `json:"workspace_id"`
+	UserID             string          `json:"user_id"`
+	Capability         string          `json:"capability"`
+	Input              json.RawMessage `json:"input"`
+	ExpiresAt          time.Time       `json:"expires_at"`
+	ModelID            string          `json:"model_id"`
+	ModelRequests      int64           `json:"model_requests,omitempty"`
+	ModelRoute         string          `json:"model_route"`
+	CancelRequested    bool            `json:"cancel_requested"`
+	Harness            string          `json:"harness,omitempty"`
+	DomainInstructions string          `json:"domain_instructions,omitempty"`
+	Skills             []string        `json:"skills,omitempty"`
+	Tools              []string        `json:"tools"`
 }
 
 type Heartbeat struct {

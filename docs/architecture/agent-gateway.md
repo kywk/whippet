@@ -23,6 +23,17 @@
 
 一般 MCP 接單會先在 Whippet 保存預約。若 Server 在取得遠端結果前重啟，同一 Token 可用新的 requestId 恢復未回覆的預約。Whippet 向 Gateway 重送原冪等鍵，取得任務後記錄回覆所用的 requestId；重播指向同一個 Run、attempt 與租約。已收件但仍排隊的任務也依最後查核時間分批對帳，使 Gateway 端取消能回寫 Whippet。
 
+## 公司 Agent 撰稿快照
+
+Whippet 核對 Corgi Assignment 的任務、Workspace、身分及租約後，在首次綁定撰稿 attempt 時保存公司設定及來源摘要。重送與重連沿用同一份快照。相同租約若回傳不同來源，Whippet 拒絕該次操作並對帳回收。升級前已綁定的 attempt 沿用原先的 author 資料。瀏覽器驗證與互動瀏覽器租約使用各自既有的設定。
+
+- 受管撰稿沿 `Assignment.Author` 傳送 `companyAgent`，包含 `id`、`harness`、`domainInstructions`。內建、Vercel、Pi 共用 Whippet 的提示與工具守衛。公司指引須遵守 Whippet 規則、已固定的 Skill 與當前授權意圖。
+- Skill ID 逐字對應 Whippet 已打包的 Skill。明確清單須包含當次主 Skill 與必備輔助 Skill，例如 `test-author` 搭配 `playwright-authoring`。已核准的 `usecase-healer` 可用於 Test、Module 撰稿，`catalog-reuse` 可用於 Use Case 規劃。其他已知 ID 保留給其對應工作，未知 ID 及缺少必備項目以 `skill_unavailable` 拒絕。新增輔助 Skill 沿用既有工具、預算及模型限制，並按 ID 排序後固定內容雜湊。
+- Corgi `9e28b36` 的 `nodes.go` 及 `runtime/client.go` 使用 `json:"skills,omitempty"`。Workspace 明確選擇空集合與公司預設空集合都會省略 Assignment 欄位，Whippet 視同沿用既有必備 Skill。若收到明確的 `skills: []`，則按缺少必備 Skill 拒絕。Corgi 消費端的 Agent 清單僅提供 ID 與名稱，Task 查詢也沒有有效 Skill 清單。
+- 自管 MCP 的 `task_claim` 和 `author_start` 回傳相同 `author.companyAgent` 與 Skill pins。存在打包內容時，`contextBundle.skillContents` 提供各 Skill 的 `main` 與 `references`，可比對 pins 的 SHA-256。已連接工具取 Whippet 允許項目與 Corgi 指派工具的交集，呼叫仍須核對 Token、範圍、租約、額度與 Gateway 核銷。回覆採用各入口既有的大小上限，候選仍走獨立驗證與人工發佈。
+
+[合成驗收](../../scripts/test/gateway-whippet-smoke.py)可加上 `--company-snapshot`，在原流程核對模型系統指引、MCP 內容雜湊及重送結果。
+
 ## 回切判準
 
 先停止向目標 Workspace 的 Gateway 路徑建立新任務，依固定來源等待或取消在途工作，逐一對帳 attempt、候選稿寫回與席位回收。已送到 Gateway 而回應不確定的請求先依原冪等鍵查回。完成對帳後才讓後續新 Run 使用原有派工路徑。回切演練應同時保留一筆舊歷史報告與一筆在途任務，核對報告識別、結果次數與回收後可用容量。

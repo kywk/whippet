@@ -17,6 +17,7 @@ type gatewayDispatch struct {
 	run, workspace, project, actor string
 	engine, kind                   string
 	agentID, modelID               string
+	authorSource                   string
 	allowedTools                   []string
 	actorToken                     *string
 	test, manager, hostAttempt     *string
@@ -32,13 +33,14 @@ type gatewayDispatch struct {
 }
 
 const gatewayDispatchSelect = `SELECT g.run_id,g.workspace_id,g.project_id,COALESCE(g.actor_id,'whippet-mcp:'||g.actor_token_id::text),r.author_engine,r.kind,g.actor_token_id,r.test_id,r.manager_id,r.attempt_id,
-	g.task_id,g.gateway_attempt_id,g.node_id,g.lease_version,r.status,COALESCE(g.rejected_capability,''),g.submit_started,g.remote_cancelling,g.worker_result,g.submission,COALESCE(g.submission->>'agent_id',''),COALESCE(g.assignment_model_id,g.submission->>'model_id','')
+	g.task_id,g.gateway_attempt_id,g.node_id,g.lease_version,r.status,COALESCE(g.rejected_capability,''),g.submit_started,g.remote_cancelling,g.worker_result,g.submission,COALESCE(g.submission->>'agent_id',''),COALESCE(g.assignment_model_id,g.submission->>'model_id',''),
+	COALESCE(g.author_snapshot->>'sourceSha256','')
 	FROM gateway_author_dispatches g JOIN runs r ON r.id=g.run_id AND r.workspace_id=g.workspace_id`
 
 func scanGatewayDispatch(row scanner) (gatewayDispatch, error) {
 	var d gatewayDispatch
 	err := row.Scan(&d.run, &d.workspace, &d.project, &d.actor, &d.engine, &d.kind, &d.actorToken, &d.test, &d.manager, &d.hostAttempt,
-		&d.task, &d.attempt, &d.node, &d.version, &d.status, &d.rejectedCapability, &d.started, &d.remoteCancelling, &d.result, &d.submission, &d.agentID, &d.modelID)
+		&d.task, &d.attempt, &d.node, &d.version, &d.status, &d.rejectedCapability, &d.started, &d.remoteCancelling, &d.result, &d.submission, &d.agentID, &d.modelID, &d.authorSource)
 	return d, dbError(err)
 }
 
@@ -61,6 +63,12 @@ func (d gatewayDispatch) matchesTask(task agentgateway.Task) bool {
 
 func (d gatewayDispatch) matchesLease(attempt, node string, version int64) bool {
 	return d.attempt != nil && *d.attempt == attempt && stringValue(d.node) == node && d.version != nil && *d.version == version
+}
+
+func (d gatewayDispatch) matchesAssignmentWork(a agentgateway.Assignment) bool {
+	var input gatewayAuthorInput
+	return a.TaskID == stringValue(d.task) && a.ProjectID == d.project && a.WorkspaceID == d.workspace && a.UserID == d.actor &&
+		a.AgentID == d.agentID && a.Capability == d.capability() && json.Unmarshal(a.Input, &input) == nil && input.RunID == d.run
 }
 
 func (d gatewayDispatch) capability() string {
@@ -294,12 +302,8 @@ func (c *gatewayController) bind(ctx context.Context, assignment agentgateway.As
 	if d.project != g.config.ProjectID || d.attempt != nil && !d.matchesLease(assignment.AttemptID, nodeID, assignment.Version) {
 		return ErrNotFound
 	}
-	if !assignment.CancelRequested {
-		var input gatewayAuthorInput
-		if assignment.ProjectID != d.project || assignment.WorkspaceID != d.workspace || assignment.UserID != d.actor ||
-			assignment.AgentID != d.agentID || assignment.Capability != d.capability() || json.Unmarshal(assignment.Input, &input) != nil || input.RunID != d.run {
-			return ErrNotFound
-		}
+	if !assignment.CancelRequested && !d.matchesAssignmentWork(assignment) {
+		return ErrNotFound
 	}
 	if d.rejectedCapability != "" {
 		return ErrNotFound
@@ -327,7 +331,7 @@ func (c *gatewayController) bind(ctx context.Context, assignment agentgateway.As
 	if (d.engine == "external") != c.external {
 		return ErrNotFound
 	}
-	if !c.external && d.kind != "validation" && !assignment.CancelRequested {
+	if !c.external && d.kind != "validation" && !assignment.CancelRequested && d.matchesAuthorSource(assignment) {
 		if g.direct != nil {
 			if assignment.ModelRoute != "node_direct" || !assignment.ExpiresAt.After(time.Now()) ||
 				!slices.Contains(g.direct.ReadyIDs(), assignment.ModelID) {
@@ -356,14 +360,18 @@ func (c *gatewayController) bind(ctx context.Context, assignment agentgateway.As
 	if err != nil {
 		return err
 	}
-	if d.rejectedCapability != "" || d.attempt != nil && !d.matchesLease(assignment.AttemptID, nodeID, assignment.Version) {
-		return ErrConflict
+	rejected, err := pinGatewayAssignment(ctx, tx, d, assignment, nodeID)
+	if err != nil {
+		return err
 	}
-	if d.attempt == nil {
-		if _, err = tx.ExecContext(ctx, `UPDATE gateway_author_dispatches SET gateway_attempt_id=$2,lease_version=$3,node_id=$4,assignment_model_id=$5 WHERE run_id=$1`,
-			d.run, assignment.AttemptID, assignment.Version, g.config.NodeID, assignment.ModelID); err != nil {
+	if rejected != nil {
+		if err := tx.Commit(); err != nil {
 			return err
 		}
+		if g.direct != nil {
+			g.leases.stop(assignment.Lease)
+		}
+		return rejected
 	}
 	allowed, err := gatewayActorAllowed(ctx, tx, d)
 	if err != nil {
@@ -377,11 +385,6 @@ func (c *gatewayController) bind(ctx context.Context, assignment agentgateway.As
 		}
 	}
 	if assignment.CancelRequested || !allowed {
-		if assignment.CancelRequested {
-			if _, err = tx.ExecContext(ctx, `UPDATE gateway_author_dispatches SET remote_cancelling=true WHERE run_id=$1`, d.run); err != nil {
-				return err
-			}
-		}
 		if err = cancelGatewayRun(ctx, tx, d.run); err != nil {
 			return err
 		}
