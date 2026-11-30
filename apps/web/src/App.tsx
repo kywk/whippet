@@ -85,6 +85,9 @@ export function App({ api, apiBase, mock }: AppProps) {
     setIdentity(DEFAULT_DEV_USER);
     setLoginError('登入身分已變更或過期。請重新選擇開發身分登入。');
   }, []);
+  const updateUser = useCallback((current: DevUser) => {
+    setUser((previous) => previous?.id === current.id ? current : previous);
+  }, []);
 
   async function logout() {
     if (!confirmNavigation()) return;
@@ -133,7 +136,7 @@ export function App({ api, apiBase, mock }: AppProps) {
             {mock ? <p className="mock-note" role="status">示範模式：使用本機 mock 資料，不會啟動 Playwright；重新整理後資料會清除。</p> : null}
           </section>
         </main>
-      ) : <WorkspaceView key={user.id} api={api} apiBase={apiBase} mock={mock} user={user} onUserUpdated={setUser} onSessionChanged={sessionChanged}
+      ) : <WorkspaceView key={user.id} api={api} apiBase={apiBase} mock={mock} user={user} onUserUpdated={updateUser} onSessionChanged={sessionChanged}
         onLogout={() => { void logout(); }} onDirtyChange={onDirtyChange} confirmNavigation={confirmNavigation} onSettingsDirtyChange={onSettingsDirtyChange} confirmTestNavigation={confirmTestNavigation} />}
     </>
   );
@@ -178,6 +181,7 @@ function recoverWorkspacesOnError(current: WorkspaceDetail[] | undefined, error:
 }
 
 function WorkspaceView({ api, apiBase, mock, user, onLogout, onUserUpdated, onSessionChanged, onDirtyChange, confirmNavigation, onSettingsDirtyChange, confirmTestNavigation }: ViewProps) {
+  const recheckIdentity = useRef(false);
   const loadWorkspaces = useCallback(async (signal: AbortSignal) => {
     function handleError(error: unknown) {
       // A transient failure must leave the other request's access check running.
@@ -185,12 +189,19 @@ function WorkspaceView({ api, apiBase, mock, user, onLogout, onUserUpdated, onSe
       if (!signal.aborted && error instanceof ApiError && error.status === 401) onSessionChanged();
       throw error;
     }
+    const listRequest = api.listWorkspaces(signal).then((items) => ({ items }), handleError);
+    // App already verified the identity through session restoration or login.
+    if (!recheckIdentity.current) {
+      const list = await listRequest;
+      if ('error' in list) throw list.error;
+      return list.items;
+    }
     const [session, list] = await Promise.all([
       api.getMe(signal).then((current) => {
         if (!signal.aborted && current.id !== user.id) onSessionChanged();
         return { current };
       }, handleError),
-      api.listWorkspaces(signal).then((items) => ({ items }), handleError),
+      listRequest,
     ]);
     if (signal.aborted) return [];
     if ('error' in session) {
@@ -207,13 +218,18 @@ function WorkspaceView({ api, apiBase, mock, user, onLogout, onUserUpdated, onSe
     onUserUpdated(session.current);
     return list.items;
   }, [api, user.id, user.role, onUserUpdated, onSessionChanged]);
-  const workspaces = useResource(loadWorkspaces, true, recoverWorkspacesOnError);
+  const { retry: retryWorkspaces, ...workspaceResource } = useResource(loadWorkspaces, true, recoverWorkspacesOnError);
+  const refreshWorkspaces = useCallback(() => {
+    recheckIdentity.current = true;
+    retryWorkspaces();
+  }, [retryWorkspaces]);
+  const workspaces = { ...workspaceResource, retry: refreshWorkspaces };
   useEffect(() => {
-    const refresh = () => { if (document.visibilityState === 'visible') workspaces.retry(); };
+    const refresh = () => { if (document.visibilityState === 'visible') refreshWorkspaces(); };
     const timer = setInterval(refresh, 15_000);
     window.addEventListener('focus', refresh);
     return () => { clearInterval(timer); window.removeEventListener('focus', refresh); };
-  }, [workspaces.retry]);
+  }, [refreshWorkspaces]);
   const [selectedId, setSelectedId] = useState('');
   const [surface, setSurface] = useState<Surface>('overview');
   const [siteRoute, setSiteRoute] = useState(readSiteManagementRoute);
