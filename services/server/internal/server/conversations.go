@@ -19,12 +19,9 @@ func (p *Postgres) Conversation(ctx context.Context, testID, sessionID string) (
 		return Conversation{}, err
 	}
 	defer tx.Rollback()
-	session, err := readEditing(ctx, tx, testID, sessionID)
+	session, err := readConversationSession(ctx, tx, testID, sessionID)
 	if err != nil {
 		return Conversation{}, err
-	}
-	if session.TestDeleted {
-		return Conversation{}, ErrNotFound
 	}
 	id := session.ConversationID
 	c := Conversation{ID: id, TestID: testID, EditingSessionID: session.ID, Messages: []Message{}}
@@ -54,24 +51,38 @@ func (p *Postgres) Conversation(ctx context.Context, testID, sessionID string) (
 	if err != nil {
 		return Conversation{}, err
 	}
-	err = tx.QueryRowContext(ctx, `SELECT id FROM runs WHERE editing_session_id=$1 AND kind='author'
-        AND status IN ('queued','dispatched','running','collecting','cancelling')`, session.ID).Scan(&c.ActiveRunID)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	c.ActiveRunID, c.SimilarTest, err = readConversationActivity(ctx, tx, session)
+	if err != nil {
 		return Conversation{}, err
+	}
+	return c, tx.Commit()
+}
+
+func readConversationSession(ctx context.Context, tx *sql.Tx, testID, sessionID string) (EditingSession, error) {
+	session, err := readEditing(ctx, tx, testID, sessionID)
+	if session.TestDeleted {
+		return EditingSession{}, ErrNotFound
+	}
+	return session, err
+}
+
+func readConversationActivity(ctx context.Context, tx *sql.Tx, session EditingSession) (*string, *SimilarTestSuggestion, error) {
+	var activeRunID *string
+	err := tx.QueryRowContext(ctx, `SELECT id FROM runs WHERE test_id=$1 AND editing_session_id=$2 AND kind='author'
+        AND status IN ('queued','dispatched','running','collecting','cancelling')`, session.TestID, session.ID).Scan(&activeRunID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, nil, err
 	}
 	if session.Status == "active" && session.SourceVersionID == nil {
 		review, err := readNewTestReview(ctx, tx, session)
 		if err != nil {
-			return Conversation{}, err
+			return nil, nil, err
 		}
 		if review != nil && review.TestID != "" {
-			c.SimilarTest = &review.SimilarTestSuggestion
+			return activeRunID, &review.SimilarTestSuggestion, nil
 		}
 	}
-	if err := tx.Commit(); err != nil {
-		return Conversation{}, err
-	}
-	return c, nil
+	return activeRunID, nil, nil
 }
 
 // Publication binds the version to its editing session in the same transaction

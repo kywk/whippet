@@ -6,6 +6,7 @@ import { SUPERVISOR_CONNECTIONS, SUPERVISOR_ENGINES, SUPERVISOR_MODEL_FIELDS, SU
 import type { AiSupervisor, AiSupervisorReason, AiSupervisorWorkspace } from './aiSupervisorTypes';
 import type { RunTeam, TeamAccess, TeamNode, TeamRouting, TeamWorker } from './aiTeamTypes';
 import type { HistoryPage, RunActivity, SimilarTestSuggestion, VersionConversationMessage, VersionSummary, WorkspaceAgentRuntime, WorkspaceMember, WorkspaceRunActivity } from './types';
+import type { ConversationCursor, ConversationPage, ConversationPageMessage } from './types';
 import type { WorkspaceAccountCredentials, WorkspaceProposalCredentialInput, WorkspaceProposalCredentialVersion } from './types';
 import type { AgentToken, AgentToolAudit, AuthorEngine, BrowserSession, StageRetry, ModuleMetadata, Plan, PlanStage, PlanSummary, StageArgument, JsonValue, AuthorPartial, CatalogItem, AcceptanceSummary, ActiveEditingSession, Conversation, DevUser, Draft, EditingSession, Message, Run, RunArtifact, RunStatus, Test, Version, WhippetApi, WorkspaceCapabilities, WorkspaceCapability, WorkspaceConfig, WorkspaceConversationData, WorkspaceDetail, WorkspaceProposal, WorkspaceRoleRef, WorkspaceSettingsResponse, WorkspaceSettingsSnapshot } from './types';
 
@@ -813,16 +814,19 @@ function parseMessageText(data: Record<string, unknown>): VersionConversationMes
   return { id: string(data.id), role: data.role, content: string(data.content), createdAt: string(data.createdAt) };
 }
 
-function parseMessage(value: unknown): Message {
-  const data = record(value);
+function parseMessageMetadata(data: Record<string, unknown>): Omit<Message, 'baseScript' | 'proposedScript'> {
   return {
     ...parseMessageText(data),
     runId: optionalString(data.runId), baseRevision: data.baseRevision == null ? undefined : revision(data.baseRevision),
     appliedRevision: data.appliedRevision == null ? undefined : revision(data.appliedRevision),
-    baseScript: optionalString(data.baseScript),
-    proposedScript: optionalString(data.proposedScript), validationRunId: optionalString(data.validationRunId),
+    validationRunId: optionalString(data.validationRunId),
     newTestNeeded: data.newTestNeeded === true,
   };
+}
+
+function parseMessage(value: unknown): Message {
+  const data = record(value);
+  return { ...parseMessageMetadata(data), baseScript: optionalString(data.baseScript), proposedScript: optionalString(data.proposedScript) };
 }
 
 function parseSimilarTest(value: unknown, testId: string): SimilarTestSuggestion {
@@ -840,6 +844,37 @@ function parseConversation(value: unknown): Conversation {
     id: string(data.id), testId, messages: data.messages.map(parseMessage),
     activeRunId: optionalString(data.activeRunId),
     editingSessionId: optionalString(data.editingSessionId),
+    similarTest: data.similarTest == null ? undefined : parseSimilarTest(data.similarTest, testId),
+  };
+}
+
+function parseConversationPage(value: unknown, testId: string, editingSessionId: string, cursor?: ConversationCursor): ConversationPage {
+  const data = record(value);
+  const invalidPage = () => new ApiError('對話週期或分頁資訊不符，請重新載入。', 'INVALID_RESPONSE');
+  if (data.testId !== testId || data.editingSessionId !== editingSessionId) throw invalidPage();
+  const nextCursor = nullableString(data.nextCursor);
+  const messages = array(data.messages, (value): ConversationPageMessage => {
+    const item = record(value);
+    return {
+      ...parseMessageMetadata(item),
+      sequence: string(item.sequence),
+      hasProposedScript: bool(item.hasProposedScript),
+    };
+  });
+  const forward = cursor?.direction === 'after';
+  let previous = forward ? BigInt(cursor.sequence) : 0n;
+  const upperBound = cursor?.direction === 'before' ? BigInt(cursor.sequence) : 2n ** 63n;
+  for (const message of messages) {
+    if (!/^[1-9]\d{0,18}$/.test(message.sequence)) throw invalidPage();
+    const sequence = BigInt(message.sequence);
+    if (sequence <= previous || sequence >= upperBound) throw invalidPage();
+    previous = sequence;
+  }
+  const cursorMessage = forward ? messages.at(-1) : messages[0];
+  if (nextCursor !== null && nextCursor !== cursorMessage?.sequence) throw invalidPage();
+  return {
+    id: string(data.id), testId, editingSessionId, messages, nextCursor,
+    activeRunId: optionalString(data.activeRunId),
     similarTest: data.similarTest == null ? undefined : parseSimilarTest(data.similarTest, testId),
   };
 }
@@ -1489,6 +1524,19 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
       const conversation = parseConversation(await request(`/tests/${id(testId)}/conversation?editingSessionId=${id(editingSessionId)}`, 'GET', signal));
       if (conversation.editingSessionId !== editingSessionId) throw new ApiError('對話週期不符，請重新載入。', 'SESSION_CONFLICT', 409);
       return conversation;
+    },
+    async getConversationPage(testId, editingSessionId, cursor, signal) {
+      const query = new URLSearchParams({ editingSessionId, view: 'page' });
+      if (cursor) query.set(cursor.direction, cursor.sequence);
+      return parseConversationPage(await request(`/tests/${id(testId)}/conversation?${query}`, 'GET', signal), testId, editingSessionId, cursor);
+    },
+    async getConversationScript(testId, editingSessionId, conversationId, messageId, signal) {
+      const query = new URLSearchParams({ editingSessionId, view: 'script', messageId });
+      const data = record(await request(`/tests/${id(testId)}/conversation?${query}`, 'GET', signal));
+      if (data.testId !== testId || data.editingSessionId !== editingSessionId || data.conversationId !== conversationId || data.messageId !== messageId) {
+        throw new ApiError('腳本差異所屬對話或訊息不符。', 'INVALID_RESPONSE');
+      }
+      return { baseScript: optionalString(data.baseScript), resultScript: optionalString(data.resultScript) };
     },
     async sendMessage(testId, editingSessionId, content, revision, signal) {
       const data = record(await request(`/tests/${id(testId)}/messages`, 'POST', signal, { editingSessionId, content, revision }));

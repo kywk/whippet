@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { ApiError, errorMessage, resolveReportUrl } from './api';
 import { executionCapabilityForScript, scriptOriginLabel } from './capabilities';
@@ -18,6 +18,7 @@ interface Props {
   api: WhippetApi;
   apiBase: string;
   testId: string;
+  visible: boolean;
   runs: Run[];
   onRun: (run: Run) => void;
   onPublished: (version: Version) => void;
@@ -48,6 +49,13 @@ interface Props {
 
 type SideTab = 'script' | 'publish' | 'runs' | 'background';
 
+function subscribeToPageVisibility(onChange: () => void) {
+  document.addEventListener('visibilitychange', onChange);
+  return () => document.removeEventListener('visibilitychange', onChange);
+}
+
+function pageIsVisible() { return typeof document === 'undefined' || !document.hidden; }
+
 export function DraftEditor(props: Props) {
   const settingsSequence = useRef(props.settingsRefresh);
   settingsSequence.current = props.settingsRefresh;
@@ -64,7 +72,7 @@ export function DraftEditor(props: Props) {
   </section>;
 }
 
-function DraftForm({ api, apiBase, testId, initial, runs, onRun, onPublished, onDirtyChange, onRefreshRuns, loadRelatedRuns, settingsRefresh, onDraftChange, onWatch, liveView, renderRunHistory, initialSettingsSequence, session, sessionRefreshing, onRefreshSession, capabilities, authorEngine, onDiscard, onReplaceDraft, onEditSimilarTest, handoffContent, deletesTest, discardBusy, onReloadSession, testName, testKind, testSlug }: Props & { initial: Draft; initialSettingsSequence: number }) {
+function DraftForm({ api, apiBase, testId, visible: editorVisible, initial, runs, onRun, onPublished, onDirtyChange, onRefreshRuns, loadRelatedRuns, settingsRefresh, onDraftChange, onWatch, liveView, renderRunHistory, initialSettingsSequence, session, sessionRefreshing, onRefreshSession, capabilities, authorEngine, onDiscard, onReplaceDraft, onEditSimilarTest, handoffContent, deletesTest, discardBusy, onReloadSession, testName, testKind, testSlug }: Props & { initial: Draft; initialSettingsSequence: number }) {
   const [draft, setDraft] = useState(initial);
   const [script, setScript] = useState(initial.script);
   const [module, setModule] = useState(() => initial.module ?? emptyModule(testSlug ?? ''));
@@ -98,6 +106,8 @@ function DraftForm({ api, apiBase, testId, initial, runs, onRun, onPublished, on
   const dirty = script !== draft.script || moduleDirty;
   const moduleError = testKind === 'module' ? moduleProblem(module, testSlug, script) : undefined;
   const readOnly = session.status !== 'active';
+  const pageVisible = useSyncExternalStore(subscribeToPageVisibility, pageIsVisible, pageIsVisible);
+  const visible = editorVisible && pageVisible && !readOnly;
   const activeAuthor = runs.some((run) => run.kind === 'author' && isActiveRun(run));
   const editorState = useRef({ draft, script, busy, dirty });
   editorState.current = { draft, script, busy, dirty };
@@ -327,7 +337,7 @@ function DraftForm({ api, apiBase, testId, initial, runs, onRun, onPublished, on
     {sideOpen ? <div className="side-backdrop" aria-hidden="true" onClick={() => setSideOpen(false)} /> : null}
     <section className="studio-chat" aria-label="對話編輯工作區">
       <ConversationPanel api={api} apiBase={apiBase} testId={testId} editingSessionId={session.id} aiExploration={capabilities?.aiExploration} authorEngine={authorEngine} testKind={testKind} draft={draft} draftDirty={dirty} draftBusy={planGuarded || readOnly || Boolean(busy) || syncing || settingsSyncing || settingsPending || conflict || summaryRequestBusy} runs={runs} onRun={onRun} onRefreshRuns={onRefreshRuns} onSynchronized={synchronizeDraft} onUseCandidate={useCandidate} onOpenManual={openManualEditor} onGuardChange={setConversationGuarded} onConversationChanged={() => { setInvalidatedSummaryId(session.summary?.runId); setConfirmed(false); void onRefreshSession().catch(() => undefined); }} onRefreshSession={onRefreshSession} onShowTab={showSideTab} onWatch={watchInConversation} liveView={liveView} sideOpen={sideOpen} onToggleSide={() => setSideOpen((open) => !open)} testName={testName} publishReady={eligible} planMode={testKind === 'usecase'}
-        loadRelatedRuns={loadRelatedRuns} onReplaceDraft={onReplaceDraft} onEditSimilarTest={onEditSimilarTest} handoffContent={handoffContent} replacementBusy={discardBusy || sessionRefreshing} />
+        visible={visible} loadRelatedRuns={loadRelatedRuns} onReplaceDraft={onReplaceDraft} onEditSimilarTest={onEditSimilarTest} handoffContent={handoffContent} replacementBusy={discardBusy || sessionRefreshing} />
     </section>
     <aside className="studio-side" aria-label="腳本、驗證與發佈" hidden={!sideOpen}>
       <div className="side-tabs" role="tablist" aria-label="產物面板">
@@ -377,7 +387,7 @@ function DraftForm({ api, apiBase, testId, initial, runs, onRun, onPublished, on
       </div>
 
       <div id="side-panel-publish" role="tabpanel" aria-labelledby="side-tab-publish" className="side-panel" hidden={tab !== 'publish'}>
-        {testKind === 'usecase' ? <PlanPanel api={api} testId={testId} session={session} draft={draft} runs={runs} authorEngine={authorEngine} blocked={readOnly || dirty || Boolean(busy) || syncing || settingsSyncing || settingsPending || conflict || conversationGuarded || sessionRefreshing} onGuardChange={setPlanGuarded} onRun={onRun} onPublished={onPublished} onRefresh={() => { onRefreshRuns(); void onRefreshSession().catch(() => undefined); }} /> : <>
+        {testKind === 'usecase' ? <PlanPanel api={api} testId={testId} session={session} draft={draft} runs={runs} authorEngine={authorEngine} visible={visible && sideOpen && tab === 'publish'} blocked={readOnly || dirty || Boolean(busy) || syncing || settingsSyncing || settingsPending || conflict || conversationGuarded || sessionRefreshing} onGuardChange={setPlanGuarded} onRun={onRun} onPublished={onPublished} onRefresh={() => { onRefreshRuns(); void onRefreshSession().catch(() => undefined); }} /> : <>
         <section className="validate-block" aria-labelledby="validate-title">
           <div className="section-heading"><h3 id="validate-title">驗證</h3><button className="button quiet compact" disabled={Boolean(busy) || syncing} onClick={() => setSyncRevision((value) => value + 1)}>{syncing ? '同步中…' : '重新整理狀態'}</button></div>
           <div className="validation-summary">

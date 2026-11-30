@@ -1,5 +1,8 @@
 import type { Plan, PlanStageInput, PlanSummary } from './types';
 
+export const PLAN_ACTIVE_POLL_MS = 3_000;
+export const PLAN_IDLE_POLL_MS = 30_000;
+
 export function editableStage(stage: PlanStageInput): PlanStageInput {
   return { id: stage.id, title: stage.title, action: stage.action,
     ...(stage.action !== 'create' && stage.moduleTestId ? { moduleTestId: stage.moduleTestId } : {}),
