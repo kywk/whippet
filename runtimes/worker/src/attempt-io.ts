@@ -14,7 +14,8 @@ const readers = new WeakMap<Readable, AttemptIO>();
 // One stdin owner with distinct credential/history and generic-tool limits. A history
 // subscriber never receives the credential frame or its raw bytes.
 class AttemptIO {
-  private buffer = Buffer.alloc(0);
+  private readonly lineParts: Buffer[] = [];
+  private bufferedBytes = 0;
   private closed = false;
   private pending = new Map<string,string>();
   expectTool(id:string,name:string):void {this.pending.set(id,name);}
@@ -46,14 +47,25 @@ class AttemptIO {
   }
   private onData = (chunk: Buffer): void => {
     let start = 0;
-    while (start < chunk.length) {
+    while (!this.closed && start < chunk.length) {
       const end = chunk.indexOf(10, start);
       const part = chunk.subarray(start, end < 0 ? chunk.length : end);
       const limit = this.listeners.tool_response.size ? MAX_MODULE_TOOL_FRAME : this.listeners.gateway_response.size ? MAX_GATEWAY_FRAME : MAX_ATTEMPT_FRAME;
-      if (this.buffer.length + part.length + 1 > limit) { this.close(); return; }
-      this.buffer = Buffer.concat([this.buffer, part]);
-      if (end < 0) return;
-      const raw = this.buffer; this.buffer = Buffer.alloc(0); start = end + 1;
+      const lineBytes = this.bufferedBytes + part.length;
+      if (lineBytes + 1 > limit) { this.close(); return; }
+      if (end < 0) {
+        this.lineParts.push(part);
+        this.bufferedBytes = lineBytes;
+        return;
+      }
+      let raw = part;
+      if (this.lineParts.length > 0) {
+        this.lineParts.push(part);
+        raw = Buffer.concat(this.lineParts, lineBytes);
+        this.lineParts.length = 0;
+        this.bufferedBytes = 0;
+      }
+      start = end + 1;
       try {
         if (!Buffer.from(raw.toString("utf8")).equals(raw)) throw new Error();
         let frame = JSON.parse(raw.toString("utf8")) as Record<string, unknown>;
@@ -74,7 +86,10 @@ class AttemptIO {
     if (this.closed) return;
     this.closed = true;
     this.io.read.off("data", this.onData); this.io.read.off("end", this.close); this.io.read.off("error", this.close);
-    this.io.read.pause(); this.buffer = Buffer.alloc(0); readers.delete(this.io.read);
+    this.io.read.pause();
+    this.lineParts.length = 0;
+    this.bufferedBytes = 0;
+    readers.delete(this.io.read);
     for (const listeners of Object.values(this.listeners)) for (const listener of listeners) listener.fail();
   };
 }
