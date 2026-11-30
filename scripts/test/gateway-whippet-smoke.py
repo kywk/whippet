@@ -26,6 +26,9 @@ REPLACEMENT_MODEL = "synthetic-next"
 AUTHOR_CAPABILITY = "whippet.author"
 EXTERNAL_CAPABILITY = "whippet.author.external"
 BROWSER_CAPABILITY = "whippet.browser.verify"
+COMPANY_HARNESS = "GW3 company fixture: use the QA checklist."
+COMPANY_DOMAIN = "GW3 company fixture: use the Workspace terminology."
+COMPANY_SKILLS = ["test-author", "playwright-authoring", "acceptance-summary", "module-authoring", "usecase-healer"]
 TERMINAL = {"succeeded", "failed", "cancelled", "timed_out", "interrupted"}
 SCRIPT = """import { test, expect } from '@playwright/test'
 test('GW-3 synthetic heading', async ({ page }) => {
@@ -310,14 +313,20 @@ def run(args, root):
             # Managed node routes require a positive reservation; browser verification makes no model call.
             (browser_id, BROWSER_CAPABILITY, managed_route, MODEL, 1),
         ):
-            gateway("POST", "/admin/company-agents", {
+            config = {
                 "id": agent_id, "name": capability, "enabled": True, "capability": capability,
                 "model_route": model_route, "model_id": model_id, "model_requests": budget,
                 "tools": [] if capability == BROWSER_CAPABILITY else policy["tools"],
                 "pricing": {"kind": "free", "amount_minor": 0, "currency": ""},
-            }, (201,))
-            gateway("PUT", f"/admin/projects/{project_id}/workspaces/{workspace}/agents/{agent_id}",
-                    {"allow_project_customization": False})
+            }
+            customize = args.company_snapshot and capability != BROWSER_CAPABILITY
+            if customize:
+                config.update(harness=COMPANY_HARNESS, skills=COMPANY_SKILLS)
+            gateway("POST", "/admin/company-agents", config, (201,))
+            assignment = f"/admin/projects/{project_id}/workspaces/{workspace}/agents/{agent_id}"
+            gateway("PUT", assignment, {"allow_project_customization": customize})
+            if customize:
+                gateway("PATCH", assignment, {"domain_instructions": COMPANY_DOMAIN, "skills": COMPANY_SKILLS})
         assigned = gateway("GET", f"/agents?workspace_id={workspace}", user="dev-admin", consumer=project_key)["agents"]
         assert {agent["id"] for agent in assigned} == {managed_id, external_id, browser_id}
         assert not gateway("GET", f"/agents?workspace_id={other}", user="dev-qa", consumer=other_key)["agents"]
@@ -361,7 +370,8 @@ def run(args, root):
             return True if {node_id, external_node_id} <= ready_ids else None
         until("Whippet Manager connected to Gateway", node_ready, 45)
 
-        check = Acceptance(api, gateway, api_origin, tls, workspace, other, project_id, project_key, model_calls, pool_id)
+        check = Acceptance(api, gateway, api_origin, tls, workspace, other, project_id, project_key, model_calls, pool_id,
+                           external_id if args.company_snapshot else None)
         old_validation = None
         if not args.external_only:
             legacy = check.new_test("GW3 legacy report")
@@ -428,10 +438,11 @@ UPDATE workspaces SET lifecycle='active',scope_status='confirmed',authorization_
 
 
 class Acceptance:
-    def __init__(self, api, gateway, origin, tls, workspace, other, project_id, project_key, model_calls, pool_id):
+    def __init__(self, api, gateway, origin, tls, workspace, other, project_id, project_key, model_calls, pool_id, company_external_id):
         self.api, self.gateway, self.origin, self.tls = api, gateway, origin, tls
         self.workspace, self.other, self.project_id, self.project_key = workspace, other, project_id, project_key
         self.model_calls, self.pool_id = model_calls, pool_id
+        self.company_external_id = company_external_id
         self.work_path = f"/workspaces/{workspace}"
 
     def new_test(self, name):
@@ -515,6 +526,11 @@ class Acceptance:
         assert draft["script"] == SCRIPT and draft["scriptOrigin"] == "ai", "candidate missing for " + engine
         task, events = self.gateway_task(run_id)
         assert len(self.model_calls) > counter and task["user_id"] == "dev-admin" and task["workspace_id"] == self.workspace
+        if self.company_external_id:
+            for call in self.model_calls[counter:]:
+                system = call["messages"][0]
+                assert system["role"] == "system"
+                assert all(text in system["content"] for text in (COMPANY_HARNESS, COMPANY_DOMAIN, "# Use Case healer", "Use only explicitly provided tools"))
         assert any(event.get("tool_id") == "update_draft" for event in events), "Gateway grant missing"
         denied = self.gateway("GET", "/tasks/" + task["task_id"], expected=(404,), user="dev-qa", consumer=self.project_key)
         assert denied["error"]["code"] == "not_found"
@@ -571,6 +587,19 @@ class Acceptance:
     def claim_mcp(self, token, request_id):
         return until("MCP claim assignment", lambda: self.mcp_call(token, "task_claim", {"requestId": request_id})[0].get("task"), 25)
 
+    def check_company_claim(self, task, primary):
+        if not self.company_external_id:
+            return
+        bundle = task["contextBundle"]
+        author = bundle["author"]
+        assert author["companyAgent"] == {"id": self.company_external_id, "harness": COMPANY_HARNESS, "domainInstructions": COMPANY_DOMAIN}
+        expected = ["test-author", "playwright-authoring", "usecase-healer"] if primary == "test-author" else [primary, "usecase-healer"]
+        assert [pin["id"] for pin in author["skills"]] == expected and "skillFiles" not in author
+        for pin in author["skills"]:
+            contents = bundle["skillContents"][pin["id"]]
+            assert hashlib.sha256(contents["main"].encode()).hexdigest() == pin["sha256"]
+            assert {name: hashlib.sha256(value.encode()).hexdigest() for name, value in contents["references"].items()} == pin["referenceHashes"]
+
     def start_legacy_claim(self):
         self.external_engine("external")
         token = self.api("POST", self.work_path + "/agent-tokens", {"name": "GW3 pre-cutover lease"}, (201,))["token"]
@@ -614,12 +643,15 @@ class Acceptance:
                 self.gateway("PUT", pool, {"capacity": 1})
         task = self.claim_mcp(token, request_id)
         assert task["runId"] == run_id
+        self.check_company_claim(task, "test-author")
         bound = {key: task[key] for key in ("runId", "attemptId", "leaseId")}
         assert self.gateway("GET", pool)["occupied_slots"] == 1
         if restart:
             restart()
+        if restart or self.company_external_id:
             replay = self.claim_mcp(token, request_id)
             assert all(replay[key] == value for key, value in bound.items())
+            assert replay["contextBundle"] == task["contextBundle"]
         self.mcp_call(token, "task_heartbeat", bound)
         tool = {**bound, "callId": str(uuid.uuid4()), "name": "read_draft", "arguments": {}}
         received, _ = self.mcp_call(token, "task_tool_call", tool)
@@ -662,6 +694,7 @@ class Acceptance:
                  "editingSessionId": interactive["editingSessionId"], "revision": interactive["revision"],
                  "contextRevision": interactive["contextRevision"], "instruction": "請撰寫合成 Module 測試。"}
         task = until("interactive author assignment", lambda: call(token,"author_start",start)[0].get("task"),25)
+        self.check_company_claim(task, "module-authoring")
         bound = {k: task[k] for k in ("runId", "attemptId", "leaseId")}
         assert call(other, "task_heartbeat", bound, allow_error=True)[1]
         call(token, "task_tool_call", {**bound, "callId": request_id(), "name": "read_module_draft", "arguments": {}})
@@ -687,6 +720,7 @@ class Acceptance:
         assert failed or denied.get("task") is None
         task = self.claim_mcp(token,request_id())
         assert task["runId"] == run_id
+        self.check_company_claim(task, "test-author")
         bound = {k: task[k] for k in ("runId", "attemptId", "leaseId")}
         assert call(other, "task_heartbeat", bound, allow_error=True)[1]
         call(token, "task_heartbeat", bound)
@@ -800,6 +834,7 @@ def main():
     parser.add_argument("--before-author-ready-file", type=Path)
     parser.add_argument("--start-author-file", type=Path)
     parser.add_argument("--external-only",action="store_true")
+    parser.add_argument("--company-snapshot", action="store_true", help="use nonempty company Agent skills and Workspace customization")
     args = parser.parse_args()
     if args.node_direct_image and (args.gateway_origin or args.gateway_binary or args.external_only):
         parser.error("--node-direct-image runs a dedicated managed smoke with its own Gateway")

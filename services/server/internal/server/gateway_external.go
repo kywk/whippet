@@ -141,13 +141,24 @@ func (p *Postgres) claimExternalGateway(ctx context.Context, token AgentToken, r
 func (p *Postgres) bindExternalGatewayAssignment(ctx context.Context, d gatewayDispatch, a agentgateway.Assignment) error {
 	// Write back the remote attempt before attempting local admission. If the
 	// process stops here, the node heartbeat recovers the same task and pin.
-	res, err := p.DB.ExecContext(ctx, `UPDATE gateway_author_dispatches SET gateway_attempt_id=$2,lease_version=$3,node_id=$4,
-		remote_cancelling=remote_cancelling OR $5
-		WHERE run_id=$1 AND settled_at IS NULL AND rejected_capability IS NULL
-		AND (gateway_attempt_id IS NULL OR (gateway_attempt_id=$2 AND lease_version=$3 AND node_id=$4))`,
-		d.run, a.AttemptID, a.Version, p.gateway.config.ExternalNodeID, a.CancelRequested)
-	if err = affected(res, err); err != nil {
+	tx, err := p.DB.BeginTx(ctx, nil)
+	if err != nil {
 		return err
+	}
+	defer tx.Rollback()
+	d, err = scanGatewayDispatch(tx.QueryRowContext(ctx, gatewayDispatchSelect+` WHERE g.run_id=$1 AND g.settled_at IS NULL FOR UPDATE OF r,g`, d.run))
+	if err != nil {
+		return err
+	}
+	rejected, err := pinGatewayAssignment(ctx, tx, d, a, p.gateway.config.ExternalNodeID)
+	if err != nil {
+		return err
+	}
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	if rejected != nil {
+		return rejected
 	}
 	if a.CancelRequested {
 		return cancelGatewayRun(ctx, p.DB, d.run)
@@ -156,6 +167,9 @@ func (p *Postgres) bindExternalGatewayAssignment(ctx context.Context, d gatewayD
 		return nil
 	}
 	err = p.bindExternalGatewayRun(ctx, d)
+	if errors.Is(err, ErrSkillUnavailable) {
+		return errors.Join(err, rejectGatewayAuthor(ctx, p.DB, d.run, err.Error()))
+	}
 	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrConflict) || errors.Is(err, ErrInvalid) || workspaceErrorCode(err) != "" {
 		return cancelGatewayRun(ctx, p.DB, d.run)
 	}
@@ -251,8 +265,7 @@ func (p *Postgres) renewExternalGateway(ctx context.Context, d *gatewayDispatch)
 		return errGatewayUnavailable
 	}
 	for _, a := range h.Assignments {
-		if a.TaskID == *d.task && a.Lease == d.lease() && !a.CancelRequested &&
-			a.ProjectID == d.project && a.WorkspaceID == d.workspace && a.UserID == d.actor && a.AgentID == d.agentID && a.Capability == d.capability() {
+		if a.Lease == d.lease() && !a.CancelRequested && d.matchesAssignmentWork(a) && d.matchesAuthorSource(a) {
 			return nil
 		}
 	}

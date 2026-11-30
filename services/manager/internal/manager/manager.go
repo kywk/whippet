@@ -550,7 +550,8 @@ func (m *Manager) accept(ctx context.Context, env Envelope) error {
 			}
 			return errTeamWorker
 		}
-		if existing.Gateway != dispatch.Gateway || !sameModelCredential(existing.ModelCredential, dispatch.ModelCredential) || !sameTeamAssignment(existing.Team, dispatch.Team) {
+		if existing.Gateway != dispatch.Gateway || !sameModelCredential(existing.ModelCredential, dispatch.ModelCredential) ||
+			!sameTeamAssignment(existing.Team, dispatch.Team) || !sameCompanyAuthor(existing.Author, dispatch.Author) {
 			return errors.New("attemptId belongs to a different dispatch")
 		}
 		if err := m.ackAttempt(existing); err != nil {

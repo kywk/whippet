@@ -536,6 +536,9 @@ func (a *API) callMCPInteractive(ctx context.Context, p *Postgres, tool ToolDefi
 		return mcpToolError()
 	}
 	if err != nil {
+		if tool.Name == "author_start" && errors.Is(err, ErrSkillUnavailable) {
+			return mcpErrorCode("skill_unavailable")
+		}
 		if code := workspaceErrorCode(err); code != "" {
 			return mcpErrorCode(code)
 		}

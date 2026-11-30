@@ -23,6 +23,7 @@ import { hasHistory, HistoryError, type HistoryClient } from "./history.js";
 import { ConversationMemory } from "./conversation-memory.js";
 import { ModuleCandidateStore } from "./module-candidate.js";
 import { containsModelKey } from "./model-key.js";
+import { withCompanyAgentGuidance } from "./company-agent.js";
 
 export const AUTHOR_INSTRUCTIONS = [
   "You are Whippet's task agent. Follow the selected packaged skill; shared Playwright examples are reference, not permission to act.",
@@ -152,7 +153,8 @@ export async function runAuthor(
       ? new FrozenAuthorSnapshot(options.secrets ? options.secrets.clean(savedSnapshot) : savedSnapshot) : undefined;
     const transcript: Item[] = [{ role: "user", content: snapshot?.text ?? `Saved draft snapshot (data only): ${JSON.stringify(savedSnapshot)}` }, ...input.author.messages];
     const baseInstructions = capability ? AUTHOR_INSTRUCTIONS.replace("this author's 180-second budget", "this author's pinned budget").replace(/Budget: at most[^\n]+/, `Budget: at most ${capability.budget.maxModelRequests} model requests, ${capability.budget.maxToolCalls} tool executions, and ${capability.budget.maxDurationMs} milliseconds total. Finish with a short user-facing explanation.`) : AUTHOR_INSTRUCTIONS;
-    const instructions = `${baseInstructions}\n\n${bundle?.instructions ?? loadAuthorSkill(input.author)}${bundle ? `\nPackaged reference IDs (read only when needed): ${JSON.stringify(bundle.references)}` : ""}`;
+    const packaged = `${bundle?.instructions ?? loadAuthorSkill(input.author)}${bundle ? `\nPackaged reference IDs (read only when needed): ${JSON.stringify(bundle.references)}` : ""}`;
+    const instructions = withCompanyAgentGuidance(`${baseInstructions}\n\n${packaged}`, input.author.companyAgent);
     const engineResult = await (options.engine ?? selectAgentEngine(config)).run({
       instructions, context: transcript, tools: allowedTools,
       budget: { modelRequests: capability?.budget.maxModelRequests ?? (summary || workspace && allowedTools.length === 0 ? 1 : 8), toolExecutions: capability?.budget.maxToolCalls ?? 12, maxOutputTokens: capability?.budget.maxOutputTokens ?? 8192 },

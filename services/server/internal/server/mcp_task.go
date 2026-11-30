@@ -26,6 +26,9 @@ func (a *API) callMCPTask(ctx context.Context, p *Postgres, tool ToolDefinition,
 			if token.TeamWorkerID != "" {
 				return mcpErrorCode(teamErrorCode(err))
 			}
+			if errors.Is(err, ErrSkillUnavailable) {
+				return mcpErrorCode("skill_unavailable")
+			}
 			return mcpWorkspaceWorkError(err)
 		}
 		return mcpBrowserResult(map[string]any{"task": task}, tool.Limits.MaxOutputBytes)

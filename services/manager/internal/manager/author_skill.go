@@ -60,6 +60,9 @@ func validAuthorMetadataForMode(a *AuthorTask, script *string, mode authorValida
 	if err != nil {
 		return err
 	}
+	if a.CompanyAgent != nil && (registry == nil || !a.CompanyAgent.valid()) {
+		return errCapability
+	}
 	modern := a.SkillID != nil || a.SkillVersion != nil || a.AllowedTools != nil || a.EditingSessionID != nil || a.ContextRevision != nil || len(a.SourceVersion) > 0 || len(a.ConversationSummary) > 0 || a.ValidationEvidence != nil
 	if !modern {
 		return nil

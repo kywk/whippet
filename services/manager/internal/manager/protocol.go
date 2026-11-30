@@ -147,6 +147,7 @@ func (m *AuthorMessage) UnmarshalJSON(data []byte) error {
 }
 
 type AuthorTask struct {
+	CompanyAgent        *companyAuthorSettings    `json:"companyAgent,omitempty"`
 	SkillFiles          skillFileSet              `json:"skillFiles,omitempty"`
 	ModuleSummary       json.RawMessage           `json:"moduleSummary,omitempty"`
 	Batch               json.RawMessage           `json:"batch,omitempty"`
@@ -199,6 +200,13 @@ func (a *AuthorTask) UnmarshalJSON(data []byte) error {
 	}
 	if (count != 0 || a.SkillFiles != nil) && count != 5 {
 		return fmt.Errorf("incomplete capability snapshot")
+	}
+	if value, exists := keys["companyAgent"]; exists {
+		var fields map[string]*string
+		if count != 5 || !exactWorkspaceObject(value, "id", "harness", "domainInstructions") ||
+			json.Unmarshal(value, &fields) != nil || fields["id"] == nil || fields["harness"] == nil || fields["domainInstructions"] == nil {
+			return errCapability
+		}
 	}
 	if value, exists := keys["runtime"]; exists && (count != 5 || !validRuntimeSnapshot(value)) {
 		return fmt.Errorf("invalid runtime snapshot")

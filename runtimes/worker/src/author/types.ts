@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { origin, validateWorkspaceContext, validateWorkspaceConfig, validateWorkspaceProposalConfig, validateWorkspaceProposalSnapshot, type WorkspaceContext, type WorkspaceConfig, type WorkspaceProposalConfig, type WorkspaceProposalSnapshot } from "../workspace-context.js";
 import { validSequence, hasHistory, type HistoryPin } from "./history.js";
 import { validRuntime, type AuthorRuntime } from "./runtime.js";
+import { validCompanyAgentSettings, type CompanyAgentSettings } from "./company-agent.js";
 import { validModelCredential, type ModelCredential } from "./model-key.js";
 
 export const EDIT_TOOLS = ["read_draft", "read_author_snapshot", "read_validation_report", "update_draft", "browser_navigate", "browser_snapshot", "browser_click", "browser_fill", "browser_login", "browser_login_account", "request_validation", "read_conversation_history"] as const;
@@ -30,6 +31,7 @@ export interface AuthorInput {
   modelCredential?: ModelCredential;
   agentGateway?: true;
   author: Partial<CapabilitySnapshot> & {
+    companyAgent?: CompanyAgentSettings;
     runtime?: AuthorRuntime;
     platform?: PlatformInput;
     batch?: BatchSummary;
@@ -156,13 +158,14 @@ export function validateAuthorInput(value: unknown): AuthorInput {
   } catch { throw new AuthorError("invalid_input"); }
   const a = v.author;
   if (a.allowedTools !== undefined && !Array.isArray(a.allowedTools)) throw new AuthorError("invalid_input");
-  if (Object.keys(a).some((k) => !["conversationId", "baseRevision", "messages", "validation", "skillId", "skillVersion", "allowedTools", "editingSessionId", "contextRevision", "testName", "sourceVersion", "conversationSummary", "workspaceProposal", "validationEvidence", "history", "skills", "skillFiles", "budget", "model", "toolRegistryVersion", "toolRegistrySha256", "platform", "batch", "moduleSummary", "runtime"].includes(k))) throw new AuthorError("invalid_input");
+  if (Object.keys(a).some((k) => !["conversationId", "baseRevision", "messages", "validation", "skillId", "skillVersion", "allowedTools", "editingSessionId", "contextRevision", "testName", "sourceVersion", "conversationSummary", "workspaceProposal", "validationEvidence", "history", "skills", "skillFiles", "budget", "model", "toolRegistryVersion", "toolRegistrySha256", "platform", "batch", "moduleSummary", "runtime", "companyAgent"].includes(k))) throw new AuthorError("invalid_input");
   if (Object.hasOwn(a, "workspaceProposal")) {
     if (!isWorkspaceAuthor(v)) throw new AuthorError("invalid_input");
     try { validateWorkspaceProposalSnapshot(a.workspaceProposal); } catch { throw new AuthorError("invalid_input"); }
   }
   if (Object.hasOwn(a, "testName") && (a.skillId !== "test-author" || !boundedText(a.testName, 200, true))) throw new AuthorError("invalid_input");
   const capability = capabilitySnapshot(a);
+  if (Object.hasOwn(a, "companyAgent") && (!capability || v.agentGateway !== true || !validCompanyAgentSettings(a.companyAgent))) throw new AuthorError("invalid_input");
   if (a.allowedTools?.includes("browser_login_account") && (!capability || v.workspaceContext?.schemaVersion !== "2")) throw new AuthorError("invalid_input");
   if (Array.isArray(a.allowedTools) && a.allowedTools.includes("read_author_snapshot") && !capability) throw new AuthorError("invalid_input");
   if (Object.hasOwn(a, "runtime") && (!capability || !validRuntime(a.runtime))) throw new AuthorError("invalid_input");

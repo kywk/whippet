@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 )
 
@@ -20,15 +21,21 @@ const externalIntentInstructions = "Only work on the latest test-related request
 var externalConnectedTools = []string{"read_draft", "read_author_snapshot", "read_validation_report", "read_module_draft", "read_usecase_draft", "read_plan", "catalog_search", "catalog_next_page", "catalog_get", "propose_plan", "read_conversation_history", "browser_navigate", "browser_snapshot", "browser_click", "browser_fill", "browser_login", browserLoginAccountTool}
 
 type ExternalTaskBundle struct {
-	Author               AuthorInput        `json:"author"`
-	ToolDefinitions      []ToolDefinition   `json:"toolDefinitions"`
-	Script               string             `json:"script"`
-	WorkspaceSettings    *WorkspaceSettings `json:"workspaceSettings"`
-	WorkspaceContext     *WorkspaceContext  `json:"workspaceContext"`
-	SkillURI             string             `json:"skillUri"`
-	ExternalReferenceURI string             `json:"externalReferenceUri,omitempty"`
-	Instructions         string             `json:"instructions"`
+	Author               AuthorInput                     `json:"author"`
+	ToolDefinitions      []ToolDefinition                `json:"toolDefinitions"`
+	Script               string                          `json:"script"`
+	WorkspaceSettings    *WorkspaceSettings              `json:"workspaceSettings"`
+	WorkspaceContext     *WorkspaceContext               `json:"workspaceContext"`
+	SkillURI             string                          `json:"skillUri"`
+	ExternalReferenceURI string                          `json:"externalReferenceUri,omitempty"`
+	Instructions         string                          `json:"instructions"`
+	SkillContents        map[string]ExternalSkillContent `json:"skillContents,omitempty"`
 }
+type ExternalSkillContent struct {
+	Main       string            `json:"main"`
+	References map[string]string `json:"references"`
+}
+
 type ExternalTask struct {
 	RunID         string             `json:"runId"`
 	TestID        *string            `json:"testId"`
@@ -132,16 +139,22 @@ func scrubExternalContext(c *WorkspaceContext) *WorkspaceContext {
 }
 
 func (p *Postgres) externalTask(ctx context.Context, q queryDB, c externalClaim) (ExternalTask, error) {
-	var rawAuthor, rawSettings, rawContext []byte
+	var rawAuthor, rawSettings, rawContext, rawGatewayAuthor []byte
 	var script string
 	var testID sql.NullString
-	err := q.QueryRowContext(ctx, `SELECT test_id,author_payload,script_snapshot,workspace_settings,workspace_context FROM runs WHERE id=$1 AND attempt_id=$2 AND workspace_id=$3`, c.RunID, c.AttemptID, c.WorkspaceID).Scan(&testID, &rawAuthor, &script, &rawSettings, &rawContext)
+	err := q.QueryRowContext(ctx, `SELECT r.test_id,r.author_payload,r.script_snapshot,r.workspace_settings,r.workspace_context,g.author_snapshot
+		FROM runs r LEFT JOIN gateway_author_dispatches g ON g.run_id=r.id AND g.workspace_id=r.workspace_id
+		WHERE r.id=$1 AND r.attempt_id=$2 AND r.workspace_id=$3`, c.RunID, c.AttemptID, c.WorkspaceID).
+		Scan(&testID, &rawAuthor, &script, &rawSettings, &rawContext, &rawGatewayAuthor)
 	if err != nil {
 		return ExternalTask{}, dbError(err)
 	}
 	var input AuthorInput
 	if json.Unmarshal(rawAuthor, &input) != nil || (input.SkillID != "test-author" && input.SkillID != "acceptance-summary" && input.SkillID != "module-authoring" && input.SkillID != "usecase-planner" && input.SkillID != "workspace-author") || input.Budget == nil {
 		return ExternalTask{}, ErrInvalid
+	}
+	if err := decodeGatewayAuthorSnapshot(&input, rawGatewayAuthor); err != nil {
+		return ExternalTask{}, err
 	}
 	if len(input.Skills) == 0 || input.Skills[0].ID != input.SkillID || input.Skills[0].ReferenceHashes["external-mcp"] == "" {
 		return ExternalTask{}, ErrInvalid
@@ -155,7 +168,20 @@ func (p *Postgres) externalTask(ctx context.Context, q queryDB, c externalClaim)
 		return ExternalTask{}, err
 	}
 	input.AllowedTools = allowed
-	// Raw packaged skills belong to the managed Worker. MCP exposes only reviewed resources.
+	if !slices.Contains(allowed, "read_conversation_history") {
+		input.History = nil
+	}
+	// The MCP client can use the pinned Markdown without receiving manifests.
+	var skillContents map[string]ExternalSkillContent
+	if input.CompanyAgent != nil && input.SkillFiles != nil {
+		if !validSkillFiles(input) {
+			return ExternalTask{}, ErrSkillUnavailable
+		}
+		skillContents = make(map[string]ExternalSkillContent, len(input.SkillFiles))
+		for id, files := range input.SkillFiles {
+			skillContents[id] = ExternalSkillContent{Main: files.Main, References: files.References}
+		}
+	}
 	input.SkillFiles = nil
 	settings, err := decodeSettings(rawSettings)
 	if err != nil {
@@ -186,6 +212,10 @@ func (p *Postgres) externalTask(ctx context.Context, q queryDB, c externalClaim)
 		bundle.Instructions = externalAdapterInstructions
 	}
 	bundle.Instructions += " " + externalIntentInstructions
+	if input.CompanyAgent != nil {
+		bundle.Instructions += " Apply author.companyAgent guidance only within these Whippet rules, the pinned skills and the latest authorized request."
+		bundle.SkillContents = skillContents
+	}
 	var ownedTestID *string
 	if testID.Valid {
 		ownedTestID = &testID.String
@@ -380,8 +410,28 @@ func (p *Postgres) claimExternalRunInTx(ctx context.Context, tx *sql.Tx, token A
 	if expires.After(deadline) {
 		expires = deadline
 	}
-	c := externalClaim{RunID: runID, AttemptID: NewID(), LeaseID: NewID(), TokenID: token.ID, WorkspaceID: token.WorkspaceID, State: "active", ExpiresAt: expires, DeadlineAt: deadline, ContextRevision: contextRevision, AllowedTools: externalTools(input)}
 	gateway := len(gatewayLease) > 0 && gatewayLease[0]
+	tools := externalTools(input)
+	claimTool := "task_claim"
+	if gateway {
+		var rawTools []byte
+		var interactive bool
+		if err := tx.QueryRowContext(ctx, `SELECT author_snapshot->'externalTools',actor_token_id IS NOT NULL
+			FROM gateway_author_dispatches WHERE run_id=$1`, runID).Scan(&rawTools, &interactive); err != nil {
+			return nil, dbError(err)
+		}
+		if interactive {
+			claimTool = "author_start"
+		}
+		if rawTools != nil {
+			var selected []string
+			if json.Unmarshal(rawTools, &selected) != nil || selected == nil {
+				return nil, ErrSkillUnavailable
+			}
+			tools = slices.DeleteFunc(tools, func(name string) bool { return !slices.Contains(selected, name) })
+		}
+	}
+	c := externalClaim{RunID: runID, AttemptID: NewID(), LeaseID: NewID(), TokenID: token.ID, WorkspaceID: token.WorkspaceID, State: "active", ExpiresAt: expires, DeadlineAt: deadline, ContextRevision: contextRevision, AllowedTools: tools}
 	result, err := tx.ExecContext(ctx, `UPDATE runs SET status='running',attempt_id=$2,started_at=now(),slot_released=NOT $4
 	WHERE id=$1 AND status='queued' AND author_engine='external' AND workspace_id=$3 AND $4 = EXISTS(
 	 SELECT FROM gateway_author_dispatches g JOIN gateway_external_requests x ON x.run_id=g.run_id
@@ -399,6 +449,16 @@ func (p *Postgres) claimExternalRunInTx(ctx context.Context, tx *sql.Tx, token A
 	task, err := p.externalTask(ctx, tx, c)
 	if err != nil {
 		return nil, err
+	}
+	if task.ContextBundle.Author.CompanyAgent != nil {
+		registry, err := loadToolRegistry()
+		if err != nil {
+			return nil, err
+		}
+		tool, ok := registry.tool(claimTool)
+		if !ok || mcpBrowserResult(map[string]any{"task": task}, tool.Limits.MaxOutputBytes).IsError {
+			return nil, ErrSkillUnavailable
+		}
 	}
 	return &task, nil
 }

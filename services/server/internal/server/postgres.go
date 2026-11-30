@@ -443,9 +443,10 @@ func (p *Postgres) AssignmentStates(ctx context.Context, managerID string) ([]as
 	return states, nil
 }
 
-const assignmentPayloadSelect = `SELECT r.id,r.status,r.attempt_id,r.script_snapshot,r.timeout_ms,r.acknowledged_at IS NOT NULL,r.kind,COALESCE(r.author_payload::text,''),r.workspace_settings,r.workspace_id,r.test_id,r.workspace_context,r.script_origin,r.authorization_revision,r.scope_proposal_id,r.files_snapshot,r.bundle_hash,r.bundle_metadata,w.archive_status,b.agent_id,b.secret_version,EXISTS(SELECT FROM gateway_author_dispatches WHERE run_id=r.id),
+const assignmentPayloadSelect = `SELECT r.id,r.status,r.attempt_id,r.script_snapshot,r.timeout_ms,r.acknowledged_at IS NOT NULL,r.kind,COALESCE(r.author_payload::text,''),r.workspace_settings,r.workspace_id,r.test_id,r.workspace_context,r.script_origin,r.authorization_revision,r.scope_proposal_id,r.files_snapshot,r.bundle_hash,r.bundle_metadata,w.archive_status,b.agent_id,b.secret_version,g.run_id IS NOT NULL,g.author_snapshot,
  CASE WHEN td.id IS NOT NULL THEN jsonb_build_object('supervisorId',td.supervisor_id,'workerId',td.worker_id,'workspaceId',td.workspace_id,'assignmentVersion',td.assignment_version) END
         FROM runs r JOIN workspaces w ON w.id=r.workspace_id LEFT JOIN site_ai_run_bindings b ON b.run_id=r.id
+        LEFT JOIN gateway_author_dispatches g ON g.run_id=r.id AND g.workspace_id=r.workspace_id
         LEFT JOIN team_dispatches td ON td.run_id=r.id AND td.attempt_id=r.attempt_id
         WHERE r.manager_id=$1 AND NOT r.slot_released`
 
@@ -499,10 +500,10 @@ func (p *Postgres) Assignments(ctx context.Context, managerID string) ([]Assignm
 func scanAssignmentPayload(row interface{ Scan(...any) error }, managerID string) (Assignment, error) {
 	a := Assignment{ManagerID: managerID}
 	var authorPayload string
-	var settings, scope, files, metadata, team []byte
+	var settings, scope, files, metadata, gatewayAuthor, team []byte
 	var bundleHash *string
 	var secretVersion *int
-	if err := row.Scan(&a.ID, &a.Status, &a.AttemptID, &a.Script, &a.TimeoutMS, &a.Acked, &a.Kind, &authorPayload, &settings, &a.WorkspaceID, &a.TestID, &scope, &a.ScriptOrigin, &a.authorizationRevision, &a.scopeProposalID, &files, &bundleHash, &metadata, &a.archiveStatus, &a.AgentID, &secretVersion, &a.Gateway, &team); err != nil {
+	if err := row.Scan(&a.ID, &a.Status, &a.AttemptID, &a.Script, &a.TimeoutMS, &a.Acked, &a.Kind, &authorPayload, &settings, &a.WorkspaceID, &a.TestID, &scope, &a.ScriptOrigin, &a.authorizationRevision, &a.scopeProposalID, &files, &bundleHash, &metadata, &a.archiveStatus, &a.AgentID, &secretVersion, &a.Gateway, &gatewayAuthor, &team); err != nil {
 		return a, err
 	}
 	if team != nil {
@@ -530,8 +531,10 @@ func scanAssignmentPayload(row interface{ Scan(...any) error }, managerID string
 			a.ModuleABI = &ModuleABI{Slug: bundle.Module.Slug, ExportName: bundle.Module.ExportName}
 		}
 	}
-	err = decodeAssignmentAuthor(&a, authorPayload)
-	return a, err
+	if err := decodeAssignmentAuthor(&a, authorPayload); err != nil {
+		return a, err
+	}
+	return a, decodeGatewayAuthorSnapshot(a.Author, gatewayAuthor)
 }
 
 func (p *Postgres) prepareAssignmentReplay(ctx context.Context, a *Assignment) error {

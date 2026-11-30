@@ -28,6 +28,13 @@ func gatewayFixtureAgents(w http.ResponseWriter) {
 }
 
 func TestGatewayAuthorRecoversLostReceipts(t *testing.T) {
+	for _, route := range []string{"gateway", "node_direct"} {
+		t.Run(route, func(t *testing.T) { testGatewayAuthorRecoversLostReceipts(t, route) })
+	}
+}
+
+func testGatewayAuthorRecoversLostReceipts(t *testing.T, route string) {
+	t.Helper()
 	p, ctx := workspaceTestDB(t)
 	if err := p.Migrate(ctx); err != nil {
 		t.Fatal(err)
@@ -46,6 +53,7 @@ func TestGatewayAuthorRecoversLostReceipts(t *testing.T) {
 		Status: "queued", Attempt: &agentgateway.Attempt{ID: remoteAttempt, NodeID: manager, Version: 1, ExpiresAt: time.Now().Add(time.Minute)},
 	}
 	var original []byte
+	var assignment agentgateway.Assignment
 	submits, finishes := 0, 0
 	var expectedRun string
 	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -74,6 +82,10 @@ func TestGatewayAuthorRecoversLostReceipts(t *testing.T) {
 			writeJSON(w, http.StatusAccepted, map[string]string{"task_id": taskID})
 		case "GET /v1/tasks/" + taskID:
 			writeJSON(w, http.StatusOK, view)
+		case "POST /v1/nodes/" + manager + "/register", "POST /v1/nodes/" + manager + "/heartbeat":
+			beat := agentgateway.Heartbeat{Assignments: []agentgateway.Assignment{assignment}}
+			beat.Agent.ID, beat.Agent.Kind, beat.Agent.Route = manager, "manager", route
+			writeJSON(w, http.StatusOK, beat)
 		case "POST /v1/nodes/" + manager + "/attempts/" + remoteAttempt + "/finish":
 			finishes++
 			var in struct {
@@ -94,10 +106,16 @@ func TestGatewayAuthorRecoversLostReceipts(t *testing.T) {
 		}
 	}))
 	t.Cleanup(gateway.Close)
-	if err := p.ConfigureAgentGateway(AgentGatewayConfig{
+	config := AgentGatewayConfig{
 		URL: gateway.URL, ProjectID: project, ProjectKey: "consumer-fixture", NodeID: manager,
 		NodeToken: "node-fixture", ManagerID: manager, ModelIDs: []string{"test-model"},
-	}); err != nil {
+		ModelRoute: route,
+	}
+	if route == "node_direct" {
+		t.Setenv("TEST_WHIPPET_SNAPSHOT_CREDENTIAL", "fixture-model-only")
+		config.DirectModelsJSON = `{"test-model":{"endpoint":"` + gateway.URL + `/unused","model":"fixture-model","credential_env":"TEST_WHIPPET_SNAPSHOT_CREDENTIAL"}}`
+	}
+	if err := p.ConfigureAgentGateway(config); err != nil {
 		t.Fatal(err)
 	}
 
@@ -145,10 +163,12 @@ func TestGatewayAuthorRecoversLostReceipts(t *testing.T) {
 		t.Fatalf("submit was not recovered: %v calls=%d", err, submits)
 	}
 	view.Status = "running"
-	assignment := agentgateway.Assignment{
+	assignment = agentgateway.Assignment{
 		Lease: agentgateway.Lease{AttemptID: remoteAttempt, Version: 1}, TaskID: taskID, ProjectID: project,
 		WorkspaceID: workspace.ID, UserID: developmentAdmin, AgentID: fixtureAuthorAgent, Capability: gatewayAuthorCapability,
-		Input: []byte(jsonText(gatewayAuthorInput{RunID: expectedRun})),
+		Input:     []byte(jsonText(gatewayAuthorInput{RunID: expectedRun})),
+		ExpiresAt: view.Attempt.ExpiresAt, ModelID: "test-model", ModelRoute: route,
+		Harness: "Use the synthetic QA workflow.", DomainInstructions: "Use fixture terminology.", Skills: []string{"workspace-author"},
 	}
 	wrong := assignment
 	wrong.UserID = developmentQA
@@ -156,7 +176,7 @@ func TestGatewayAuthorRecoversLostReceipts(t *testing.T) {
 		t.Fatalf("wrong user assignment accepted: %v", err)
 	}
 	for i := 0; i < 2; i++ {
-		if err := restarted.bind(ctx, assignment); err != nil {
+		if err := restarted.heartbeat(ctx, false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -165,6 +185,12 @@ func TestGatewayAuthorRecoversLostReceipts(t *testing.T) {
 		t.Fatalf("expected one local dispatch, got %v: %v", len(bound), err)
 	}
 	a := bound[0]
+	replayed, err := p.DispatchAssignment(ctx, manager, assignmentState{ActiveAttempt: ActiveAttempt{RunID: a.ID, AttemptID: a.AttemptID}, Status: a.Status})
+	if err != nil || replayed == nil || a.Author == nil || a.Author.CompanyAgent == nil ||
+		a.Author.CompanyAgent.Harness != assignment.Harness || a.Author.CompanyAgent.DomainInstructions != assignment.DomainInstructions ||
+		jsonText(replayed.Author) != jsonText(a.Author) {
+		t.Fatalf("dispatch replay lost the frozen company snapshot: %v", err)
+	}
 	if _, err := p.changeGatewayRoute(ctx, actor, workspace.ID, "draining", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -309,6 +335,16 @@ func TestGatewayReconcilesCancelledQueuedTasksInBatches(t *testing.T) {
 
 func queueGatewayFixtureAuthor(t *testing.T, p *Postgres, ctx context.Context, engine string) Run {
 	t.Helper()
+	workspace, userCtx := gatewayFixtureAuthorWorkspace(t, p, ctx, engine)
+	submission, err := p.CreateWorkspaceAuthor(userCtx, workspace.ID, "請整理這個工作區的 Playwright 測試範圍。", workspace.Revision, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return submission.Run
+}
+
+func gatewayFixtureAuthorWorkspace(t *testing.T, p *Postgres, ctx context.Context, engine string) (Workspace, context.Context) {
+	t.Helper()
 	workspace, err := p.CreateWorkspace(ctx, "Gateway fixture")
 	if err != nil {
 		t.Fatal(err)
@@ -327,12 +363,7 @@ func queueGatewayFixtureAuthor(t *testing.T, p *Postgres, ctx context.Context, e
 	if _, err := p.changeGatewayRoute(ctx, actor, workspace.ID, "gateway", author, external, ""); err != nil {
 		t.Fatal(err)
 	}
-	userCtx := context.WithValue(ctx, actorContextKey{}, actor)
-	submission, err := p.CreateWorkspaceAuthor(userCtx, workspace.ID, "請整理這個工作區的 Playwright 測試範圍。", workspace.Revision, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return submission.Run
+	return workspace, context.WithValue(ctx, actorContextKey{}, actor)
 }
 
 func TestGatewayValidationSnapshotsBrowserAgent(t *testing.T) {
