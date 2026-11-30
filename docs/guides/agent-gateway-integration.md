@@ -8,7 +8,7 @@
 
 1. **升級前排空。** 在舊版 Whippet 逐一將使用 Gateway 的 Workspace 設為 `draining`，完成或取消在途撰稿，關閉獨立瀏覽器。確認每個 Workspace 的 `pendingTasks` 與 `pendingBrowserLeases` 都是零，停止舊 Server。備份兩側資料庫、金鑰及配對版本的部署設定。Whippet 遷移 053 會檢查尚未結清的紀錄。原先啟用的 Workspace 在升級後須重新指定獲配 Agent。
 2. **確認獲配項目。** 使用該 Workspace 的消費端 key 與 `X-Gateway-User-ID` 查詢 `GET /v1/agents?workspace_id=<UUID>`。Corgi v1 的清單只有 `id` 與 `name`，Whippet 在儲存路由時可確認 ID 是否獲配。請在 Corgi 管理端核對每個 Agent 的能力。內建、Vercel、Pi 的對話撰稿使用 `whippet.author`，MCP 接單使用 `whippet.author.external`，`browserAgentId` 使用 `whippet.browser.verify`。Corgi 依分配排程，Whippet Manager 與 Worker 執行 Playwright 並收集報告。省略 `browserAgentId` 時沿用本機驗證。MCP 獨立瀏覽器的席位仍走資源租約。
-3. **啟用路由。** 先部署同版 Whippet Server 與 Manager，再啟用 `browserAgentId`。舊 Manager 的隔離實測等候 90 秒仍無法完成新版驗證派工。Whippet Super Admin 對 `PUT /api/admin/workspaces/{id}/agent-gateway` 送出下列設定，將範例值替換為該 Workspace 的實際分配。至少提供一個獲配 ID。僅啟用單一路徑時可省略另一個 ID。Whippet MCP bridge 的公司 Agent 對應 `self_managed` 節點，請依該節點註冊的 `model_route=none` 配置，模型額度為零。瀏覽器驗證 Agent 使用與受管節點相容的路由，Corgi 要求配置正模型額度，Playwright 驗證本身不呼叫模型。
+3. **啟用路由。** 先部署同版 Whippet Server、Manager 與 Worker，再啟用 `browserAgentId` 或公司撰稿設定。使用 Whippet Agent Bridge 接單時，一併更新 Bridge。舊 Manager 的隔離實測等候 90 秒仍無法完成新版驗證派工。Whippet Super Admin 對 `PUT /api/admin/workspaces/{id}/agent-gateway` 送出下列設定，將範例值替換為該 Workspace 的實際分配。至少提供一個獲配 ID。僅啟用單一路徑時可省略另一個 ID。Whippet MCP bridge 的公司 Agent 對應 `self_managed` 節點，請依該節點註冊的 `model_route=none` 配置，模型額度為零。瀏覽器驗證 Agent 使用與受管節點相容的路由，Corgi 要求配置正模型額度，Playwright 驗證本身不呼叫模型。
 
    ```json
    {"mode":"gateway","authorAgentId":"whippet-author","externalAgentId":"whippet-external","browserAgentId":"whippet-browser-verify"}
@@ -100,10 +100,10 @@ python3 scripts/test/gateway-whippet-smoke.py \
 
 python3 scripts/test/gateway-whippet-smoke.py \
   --server-binary "$GW_BUILD/whippet-server" --manager-binary "$GW_BUILD/whippet-manager" \
-  --worker-image whippet-worker:corgi-smoke --gateway-binary "$GW_BUILD/corgi"
+  --worker-image whippet-worker:corgi-smoke --gateway-binary "$GW_BUILD/corgi" --company-snapshot
 ```
 
-直連案例將 Gateway 與臨時資料庫置於同一個容器網路命名空間，僅允許宿主上的 Server 連到指定的 loopback provider URL。腳本先驗證從 Gateway 的網路命名空間連該 URL 會遭拒，再從正常 Whippet 對話入口送出合成任務。用每筆輸出的 task、attempt 比對節點放行及結算、provider 呼叫次數、原使用者讀取成功與跨使用者拒絕。第二次使用獨立資料庫、Project 與 token 驗證既有 Gateway 模型出口和自管接單。兩次均應完成取消、回切及歷史報告比對，最後輸出 `"phase":"complete"`。
+直連案例將 Gateway 與臨時資料庫置於同一個容器網路命名空間，僅允許宿主上的 Server 連到指定的 loopback provider URL。腳本先驗證從 Gateway 的網路命名空間連該 URL 會遭拒，再從正常 Whippet 對話入口送出合成任務。用每筆輸出的 task、attempt 比對節點放行及結算、provider 呼叫次數、原使用者讀取成功與跨使用者拒絕。第二次使用獨立資料庫、Project 與 token 驗證 Gateway 模型出口、自管接單與公司撰稿快照。可在第二條指令加上 `--external-only`，重跑外部接單在 Server 重啟後取回原租約與快照的驗證。兩次均應完成取消、回切及歷史報告比對，最後輸出 `"phase":"complete"`。
 
 ### 公司 Agent 契約隔離驗收結果
 

@@ -18,6 +18,32 @@
 
 2026-11-29 整合驗收通過。Server 在隔離 PostgreSQL 執行完整 `go test -tags=integration -count=1 ./...`。兩個歷史測試 fixture 已改用現行多 Manager schema。Manager 預設測試、Worker 與 Web 正式建置、Chrome 歷史頁操作與 Gateway 五入口均通過；本次使用合成資料與合成模型。
 
+### 第二輪審查修正與效能
+
+2026-12-01（台北時間）。以 9732e8f 為基線，在 feature/review-followup 分波整合。每個實作終端使用 Herdr Core 的 GPT-6.2 Sol／max 與獨立 worktree。各組做定向驗證，整合者在波次合併後跑代表性流程，最後從同一提交建置及驗收。
+
+| 波次 | 任務 | 狀態、負責人與驗證 |
+| --- | --- | --- |
+| 1 | Gateway Agent 錯配結清、舊撰稿與 Plan 切換 | 完成，Herdr t16t，aa5346b。錯配不得執行並安全結清，舊撰稿與 Plan 維持其派工來源。 |
+| 1 | Compose TLS 上游 CA 與主機名稱驗證 | 完成，Herdr t16v，6d8e18f。隔離 HTTP／有效 TLS 成功，WebSocket 101，錯 CA／SAN 分別回 502。 |
+| 1 | Worker 大型訊框分段讀取 | 完成，Herdr t16w，2034c42。21/21 通過。8 MiB 訊框組裝複製量 524 MiB → 8 MiB。 |
+| 2 | Workspace 有界活動、概覽統計及獨立 Run 分頁 | 完成，Herdr t174，c2409ec。隔離 PostgreSQL 1k／20k 摘要約 2.2 KB、空輪詢 186 B。Chromium 驗證跨 Workspace 通知、25＋1 編輯分頁及正式報告。 |
+| 2 | 跨 Manager 派工隔離 | 完成，Herdr t176，84f4eda。Go race 四組情境各 20 次與隔離 PostgreSQL／TLS WSS 重連、撤權、取消及回收通過。 |
+| 2 | Gateway 工具核銷不確定結果復原 | 完成，Herdr t177，3842a1a。隔離 PostgreSQL 驗證回應遺失、本地回滾只提交一次及拒絕例。 |
+| 3 | 公司 Agent 生效 Harness、領域指示及 Skill 快照 | 完成，Herdr t179，8d9ad31，migration 056。公司 Agent 設定隨 attempt 凍結。Gateway／node_direct、builtin／Vercel／Pi、MCP 接單與互動的定向放行、拒絕、重送及重連通過。 |
+| 3 | 編輯對話增量和 Plan 輪詢 | 完成，Herdr t178，cb08fbe。100 輪合成對話全量／首頁／空增量為 7,541,819／14,529／184 B，handler p95 為 14.30／1.70／1.15 ms。Chromium 驗證候選續接、Plan 3／30 秒、隱藏暫停及 CAS。 |
+| 3 | Web 冷首載與登入初始化 | 完成，Herdr t17b，e307b4e。Chromium 冷首載 JS 423,218 → 402,252 B（−5.0%），冷還原登入 `/me` 2 → 1。監看關線、舊版載入復原、焦點撤權及 15 秒恢復權限通過。 |
+
+- 第一波整合提交 24c955f。隔離 PostgreSQL 的 Gateway 取消分批對帳（受管及外部）與瀏覽器驗證派工定向測試通過。
+- 第二波整合提交 2bf75e5。隔離 PostgreSQL 容量與 attempt、Workspace 活動及 Run／版本歷程 API 驗證通過。
+- 整合時將 Workspace 概覽修回依建立時間排序（4363a12）。隔離 PostgreSQL 驗證倒序時間資料的跨頁結果。
+- Corgi 9e28b36 的 Agent roster 只提供 id、name，Whippet 在收到首份可信 Task 後比對能力。該版 Assignment 也會省略空的 `skills`，Whippet 此時沿用該任務必備 Skill。
+- 第三波整合提交 f6a0d18，合併時保留活動讀取與對話分頁各自的 Web API 型別。
+- 整合追加 6d12258 與 bede376。舊版 Run 的欄位與歷史活動標記通過遷移驗證。獨立 Module 已有同版手動驗證時，回收後的自動請求沿用該 Run。PostgreSQL 驗證只排一次及 Plan 舊來源拒絕。
+- 最終建置涵蓋 Server、Manager、Worker、Agent Bridge 與 Web。Manager Go 套件及四組 Chromium 回歸（歷程、對話及 Plan、Stage 重試、發佈狀態）通過。Worker 預設套件 281 通過、9 跳過，另啟用 WebRTC 合成影格測試並通過。Agent Bridge 18 通過。
+- Corgi 9e28b36 與 Docker Worker 隔離驗收通過 Gateway、`node_direct`、外部接單重啟。兩種受管路由涵蓋 builtin、Vercel、Pi；MCP 接單和互動均核對跨 Token 拒絕及回收。Gateway 使用生效公司設定並核對成功發佈、斷言失敗報告、排空歸零及舊報告雜湊。測試使用合成模型與站台。
+- Server 套件以 Go 1.23.12 與獨立 PostgreSQL 16.11 在最後程式提交 bede376 重跑 `go test -mod=readonly -tags=integration -count=1 ./...`，通過。
+
 ## Agent Gateway 拆分
 
 公司 Agent 切換（完成，Codex）：受管撰稿、MCP 外部撰稿與瀏覽器驗證使用 Workspace 獲配的 Agent ID。隔離環境已通過 gateway、node_direct 與 external-only 三組驗收，涵蓋未獲配拒絕、換模同鍵重送與歷史報告回讀。[操作與回切](../guides/agent-gateway-integration.md)
