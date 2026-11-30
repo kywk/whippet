@@ -65,11 +65,14 @@ func (e *Engine) externalBrowserEndpoint(ctx context.Context, p *Postgres, claim
 }
 
 func (e *Engine) SendBrowserOpen(ctx context.Context, lease BrowserLease) error {
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	unlock := e.lockNode(lease.ManagerID)
+	defer unlock()
 	s := e.nodeSession(lease.ManagerID)
-	if s == nil || !s.ready || s.managerID != lease.ManagerID || s.liveEpoch != lease.ManagerEpoch {
+	if s == nil || !s.ready.Load() || s.managerID != lease.ManagerID || s.liveEpoch != lease.ManagerEpoch {
 		return ErrConflict
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	if p, ok := e.store.(*Postgres); ok {
 		current, err := p.BrowserLeaseBySession(ctx, lease.SessionID)
@@ -77,7 +80,7 @@ func (e *Engine) SendBrowserOpen(ctx context.Context, lease BrowserLease) error 
 			return err
 		}
 		// A close can overtake an admitted lease before its open is sent.
-		// Checking under the writer lock prevents opening it after that close.
+		// The node lock prevents opening it after the close frame is sent.
 		if current.Reclaimed || current.State != "opening" {
 			return nil
 		}
@@ -106,7 +109,7 @@ func (e *Engine) SendBrowserOpen(ctx context.Context, lease BrowserLease) error 
 	}{lease.SessionID, lease.LeaseID, lease.WorkspaceID, lease.WorkspaceContext, allowed,
 		lease.RegistryVersion, lease.RegistrySHA256, browserIdleTimeoutMS, browserMaxLifetimeMS}
 	if err := s.peer.Send(NewEnvelope("session.open", s.managerID, "", "", payload)); err != nil {
-		s.ready = false
+		s.ready.Store(false)
 		_ = s.peer.Close()
 		return err
 	}
@@ -114,24 +117,16 @@ func (e *Engine) SendBrowserOpen(ctx context.Context, lease BrowserLease) error 
 }
 
 func (e *Engine) SendBrowserCall(lease BrowserLease, callID, name string, args json.RawMessage) (*browserCallFlight, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	unlock := e.lockNode(lease.ManagerID)
+	defer unlock()
 	s := e.nodeSession(lease.ManagerID)
-	if s == nil || !s.ready || s.managerID != lease.ManagerID || s.liveEpoch != lease.ManagerEpoch {
+	if s == nil || !s.ready.Load() || s.managerID != lease.ManagerID || s.liveEpoch != lease.ManagerEpoch {
 		return nil, ErrConflict
 	}
-	if len(e.browserCalls) >= 256 {
-		e.evictBrowserCallLocked()
-		if len(e.browserCalls) >= 256 {
-			return nil, ErrConflict
-		}
-	}
-	key := browserCallKey(lease.SessionID, callID)
-	if _, exists := e.browserCalls[key]; exists {
+	flight := e.reserveBrowserCall(browserCallKey(lease.SessionID, callID), s.managerID, name)
+	if flight == nil {
 		return nil, ErrConflict
 	}
-	flight := &browserCallFlight{name: name, nodeID: s.managerID, done: make(chan struct{}), createdAt: time.Now()}
-	e.browserCalls[key] = flight
 	payload := struct {
 		SessionID string          `json:"sessionId"`
 		LeaseID   string          `json:"leaseId"`
@@ -140,13 +135,32 @@ func (e *Engine) SendBrowserCall(lease BrowserLease, callID, name string, args j
 		Arguments json.RawMessage `json:"arguments"`
 	}{lease.SessionID, lease.LeaseID, callID, name, args}
 	if err := s.peer.Send(NewEnvelope("session.call", s.managerID, "", "", payload)); err != nil {
-		s.ready = false
+		s.ready.Store(false)
 		_ = s.peer.Close()
+		e.mu.Lock()
 		flight.code, flight.complete = "unknown_result", true
 		close(flight.done)
+		e.mu.Unlock()
 		return nil, err
 	}
 	return flight, nil
+}
+
+func (e *Engine) reserveBrowserCall(key, node, name string) *browserCallFlight {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if len(e.browserCalls) >= 256 {
+		e.evictBrowserCallLocked()
+		if len(e.browserCalls) >= 256 {
+			return nil
+		}
+	}
+	if _, exists := e.browserCalls[key]; exists {
+		return nil
+	}
+	flight := &browserCallFlight{name: name, nodeID: node, done: make(chan struct{}), createdAt: time.Now()}
+	e.browserCalls[key] = flight
+	return flight
 }
 
 func (e *Engine) BrowserCachedCall(sessionID, callID string) (json.RawMessage, string, bool, bool) {
@@ -173,7 +187,9 @@ func (e *Engine) AwaitBrowserCall(ctx context.Context, flight *browserCallFlight
 	}
 }
 
-func (e *Engine) failBrowserCallsLocked(node, code string) {
+func (e *Engine) failBrowserCalls(node, code string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	for _, flight := range e.browserCalls {
 		if flight.nodeID == node && !flight.complete {
 			flight.complete, flight.code = true, code
@@ -196,7 +212,7 @@ func (e *Engine) evictBrowserCallLocked() {
 	}
 }
 
-func (e *Engine) sendBrowserClosesLocked(ctx context.Context, s *Session) error {
+func (e *Engine) sendBrowserCloses(ctx context.Context, s *Session) error {
 	p, ok := e.store.(*Postgres)
 	if !ok {
 		return nil
@@ -207,7 +223,7 @@ func (e *Engine) sendBrowserClosesLocked(ctx context.Context, s *Session) error 
 	}
 	for _, lease := range leases {
 		if err := s.peer.Send(NewEnvelope("session.close", s.managerID, "", "", map[string]string{"sessionId": lease.SessionID, "leaseId": lease.LeaseID})); err != nil {
-			s.ready = false
+			s.ready.Store(false)
 			_ = s.peer.Close()
 			return err
 		}
@@ -234,7 +250,7 @@ func strictBrowserPayload(raw []byte, fields ...string) (map[string]json.RawMess
 	return values, nil
 }
 
-func (e *Engine) handleBrowserMessageLocked(ctx context.Context, s *Session, m Envelope) error {
+func (e *Engine) handleBrowserMessage(ctx context.Context, s *Session, m Envelope) error {
 	if m.RunID != "" || m.AttemptID != "" {
 		return ErrInvalid
 	}
@@ -279,11 +295,9 @@ func (e *Engine) handleBrowserMessageLocked(ctx context.Context, s *Session, m E
 			if err := p.BrowserClosed(ctx, s.managerID, event.SessionID, event.LeaseID, event.Reclaimed); err != nil {
 				return err
 			}
-			if e.liveHub != nil {
-				e.liveHub.EndBrowserSession(event.SessionID)
-			}
+			e.endLiveBrowserSession(event.SessionID)
 			if event.Reclaimed {
-				e.failBrowserLeaseCallsLocked(event.SessionID, "unknown_result")
+				e.failBrowserLeaseCalls(event.SessionID, s.managerID, "unknown_result")
 			}
 			return nil
 		}
@@ -314,10 +328,15 @@ func (e *Engine) handleBrowserMessageLocked(ctx context.Context, s *Session, m E
 		if lease.LeaseID != leaseID || lease.ManagerID != s.managerID || lease.ManagerEpoch != s.liveEpoch || lease.State != "ready" {
 			return nil
 		}
+		e.mu.Lock()
 		flight := e.browserCalls[browserCallKey(sessionID, callID)]
-		if flight == nil || flight.complete {
+		if flight == nil || flight.complete || flight.nodeID != s.managerID {
+			e.mu.Unlock()
 			return nil
 		}
+		e.mu.Unlock()
+		// The node lock keeps this flight pending through persistence. Only
+		// completed flights can be evicted from the shared cache.
 		result := append(json.RawMessage(nil), values["result"]...)
 		if flight.name == browserLoginAccountTool && code == "" {
 			var reply struct {
@@ -330,16 +349,13 @@ func (e *Engine) handleBrowserMessageLocked(ctx context.Context, s *Session, m E
 		if len(result) > 131072 {
 			result, code = nil, "unknown_result"
 		}
-		for e.browserCacheBytes+len(result) > 2<<20 {
-			before := len(e.browserCalls)
-			e.evictBrowserCallLocked()
-			if len(e.browserCalls) == before {
-				result, code = nil, "unknown_result"
-				break
-			}
-		}
 		if err := p.CompleteBrowserCall(ctx, sessionID, callID, code); err != nil {
 			return err
+		}
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		for e.browserCacheBytes+len(result) > 2<<20 {
+			e.evictBrowserCallLocked()
 		}
 		flight.result, flight.code, flight.complete = result, code, true
 		e.browserCacheBytes += len(result)
@@ -358,9 +374,11 @@ func validBrowserError(code string) bool {
 	return false
 }
 
-func (e *Engine) failBrowserLeaseCallsLocked(sessionID, code string) {
+func (e *Engine) failBrowserLeaseCalls(sessionID, node, code string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	for key, flight := range e.browserCalls {
-		if len(key) > len(sessionID) && key[:len(sessionID)+1] == sessionID+":" && !flight.complete {
+		if flight.nodeID == node && !flight.complete && len(key) > len(sessionID) && key[:len(sessionID)+1] == sessionID+":" {
 			flight.complete, flight.code = true, code
 			close(flight.done)
 		}

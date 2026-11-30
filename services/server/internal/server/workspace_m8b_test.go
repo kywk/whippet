@@ -112,7 +112,8 @@ func TestM8BManagerResolveHTTP(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	engine := NewEngine(store, log)
 	defer engine.Close()
-	session := &Session{managerID: "bound-manager", liveEpoch: NewID(), ready: true, peer: &recordPeer{}}
+	session := &Session{managerID: "bound-manager", liveEpoch: NewID(), peer: &recordPeer{}}
+	session.ready.Store(true)
 	engine.sessions[session.managerID] = session
 	handler := NewAPI(store, nil, engine, "synthetic-manager-token", log).Handler(nil)
 	run, attempt, role, ref := NewID(), NewID(), NewID(), NewID()
@@ -148,7 +149,7 @@ func TestM8BManagerResolveHTTP(t *testing.T) {
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil || result.RunID != run || result.AttemptID != attempt || result.RoleID != role || result.SecretRef != ref || result.SecretVersion != 1 || result.Password != "synthetic-password" || w.Header().Get("Cache-Control") != "no-store" || store.manager != "bound-manager" {
 		t.Fatalf("bound resolve response %d", w.Code)
 	}
-	session.ready = false
+	session.ready.Store(false)
 	if w := request(true, true, body); w.Code != 409 || store.calls != 1 {
 		t.Fatal("disconnected control session resolved credentials")
 	}

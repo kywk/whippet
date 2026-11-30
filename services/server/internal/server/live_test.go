@@ -189,7 +189,7 @@ func TestLiveControlBindingAndEngineTerminalCleanup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	command := <-engine.liveCommands
+	command := <-manager.liveCommands
 	if err := engine.sendLiveCommand(ctx, command); err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +209,7 @@ func TestLiveControlBindingAndEngineTerminalCleanup(t *testing.T) {
 	default:
 		t.Fatal("result did not close live session")
 	}
-	stop := <-engine.liveCommands
+	stop := <-manager.liveCommands
 	if stop.Type != "live.stop" || stop.ViewerID != viewer.ViewerID {
 		t.Fatal("terminal cleanup stop mismatch")
 	}

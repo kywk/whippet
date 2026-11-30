@@ -13,18 +13,29 @@ func (e *Engine) SetLiveHub(hub *LiveHub) {
 }
 
 func (e *Engine) LiveManagerEpoch(managerID string) (string, bool) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
 	s := e.nodeSession(managerID)
-	if s == nil || !s.ready || s.managerID != managerID {
+	if s == nil || !s.ready.Load() || s.managerID != managerID {
 		return "", false
 	}
 	return s.liveEpoch, true
 }
 
+func (command LiveCommand) managerID() string {
+	if command.SessionTarget != nil {
+		return command.SessionTarget.ManagerID
+	}
+	return command.Target.ManagerID
+}
+
 func (e *Engine) QueueLiveCommand(command LiveCommand) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	s := e.sessions[command.managerID()]
+	if s == nil || !s.ready.Load() || s.liveEpoch != command.ManagerEpoch {
+		return fmt.Errorf("live Manager session unavailable")
+	}
 	select {
-	case e.liveCommands <- command:
+	case s.liveCommands <- command:
 		return nil
 	default:
 		return fmt.Errorf("live control queue full")
@@ -32,14 +43,20 @@ func (e *Engine) QueueLiveCommand(command LiveCommand) error {
 }
 
 func (e *Engine) sendLiveCommand(ctx context.Context, command LiveCommand) error {
-	if command.SessionTarget != nil {
-		return e.sendSessionLiveCommand(ctx, command)
+	node := command.managerID()
+	unlock := e.lockNode(node)
+	defer unlock()
+	if err := ctx.Err(); err != nil {
+		return err
 	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	s := e.nodeSession(command.Target.ManagerID)
-	if s == nil || !s.ready || s.managerID != command.Target.ManagerID || s.liveEpoch != command.ManagerEpoch ||
-		!ValidID(command.ViewerID) || (command.Type != "live.start" && command.Type != "live.stop") {
+	s := e.nodeSession(node)
+	if s == nil || !s.ready.Load() || s.managerID != node || s.liveEpoch != command.ManagerEpoch || !ValidID(command.ViewerID) {
+		return fmt.Errorf("live Manager session unavailable")
+	}
+	if command.SessionTarget != nil {
+		return e.sendSessionLiveCommand(ctx, s, command)
+	}
+	if command.Type != "live.start" && command.Type != "live.stop" {
 		return fmt.Errorf("live Manager session unavailable")
 	}
 	target, err := e.store.LiveTarget(ctx, command.Target.RunID)
@@ -59,16 +76,9 @@ func (e *Engine) sendLiveCommand(ctx context.Context, command LiveCommand) error
 	return s.peer.Send(NewEnvelope(command.Type, s.managerID, target.RunID, target.AttemptID, payload))
 }
 
-func (e *Engine) sendSessionLiveCommand(ctx context.Context, command LiveCommand) error {
-	e.mu.Lock()
-	defer e.mu.Unlock()
+func (e *Engine) sendSessionLiveCommand(ctx context.Context, s *Session, command LiveCommand) error {
 	target := command.SessionTarget
-	if target == nil {
-		return fmt.Errorf("live Manager session unavailable")
-	}
-	s := e.nodeSession(target.ManagerID)
-	if s == nil || !s.ready || s.managerID != target.ManagerID || s.liveEpoch != command.ManagerEpoch ||
-		!ValidID(command.ViewerID) || (command.Type != "session.live.start" && command.Type != "session.live.stop") {
+	if command.Type != "session.live.start" && command.Type != "session.live.stop" {
 		return fmt.Errorf("live Manager session unavailable")
 	}
 	p, ok := e.store.(*Postgres)
@@ -98,29 +108,32 @@ func (e *Engine) sendSessionLiveCommand(ctx context.Context, command LiveCommand
 	return s.peer.Send(NewEnvelope(command.Type, s.managerID, "", "", payload))
 }
 
-func (e *Engine) endLiveBrowserSession(sessionID string) {
+func (e *Engine) getLiveHub() *LiveHub {
 	e.mu.Lock()
-	hub := e.liveHub
-	e.mu.Unlock()
-	if hub != nil {
+	defer e.mu.Unlock()
+	return e.liveHub
+}
+
+func (e *Engine) managerLost(s *Session) {
+	if hub := e.getLiveHub(); hub != nil {
+		hub.ManagerLost(s.managerID, s.liveEpoch)
+	}
+}
+
+func (e *Engine) endLiveBrowserSession(sessionID string) {
+	if hub := e.getLiveHub(); hub != nil {
 		hub.EndBrowserSession(sessionID)
 	}
 }
 
 func (e *Engine) refreshLive(ctx context.Context) {
-	e.mu.Lock()
-	hub := e.liveHub
-	e.mu.Unlock()
-	if hub != nil {
+	if hub := e.getLiveHub(); hub != nil {
 		hub.Sweep(ctx, time.Now())
 	}
 }
 
 func (e *Engine) endLiveRun(runID string) {
-	e.mu.Lock()
-	hub := e.liveHub
-	e.mu.Unlock()
-	if hub != nil {
+	if hub := e.getLiveHub(); hub != nil {
 		hub.EndRun(runID)
 	}
 }

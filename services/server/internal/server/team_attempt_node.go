@@ -79,11 +79,24 @@ func (p *Postgres) reconcileManagedTeamAttempt(ctx context.Context, node, run, a
 }
 
 func (p *Postgres) sendCurrentTeamDispatch(ctx context.Context, s *Session, a Assignment, frame Envelope) (bool, error) {
-	tx, err := p.DB.BeginTx(ctx, nil)
+	txCtx, cancelTx := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancelTx()
+	stopTickCancellation := context.AfterFunc(ctx, cancelTx)
+	defer stopTickCancellation()
+	tx, err := p.DB.BeginTx(txCtx, nil)
 	if err != nil {
 		return false, err
 	}
 	defer tx.Rollback()
+	// Match reservation lock order. A node token change and a Run cancellation
+	// must each commit either before the corresponding check or after the send.
+	allowed, err := nodeSessionAuthorized(ctx, tx, s, true)
+	if err != nil {
+		return false, err
+	}
+	if !allowed {
+		return false, errTeamNodeForbidden
+	}
 	var expired bool
 	err = tx.QueryRowContext(ctx, `SELECT d.created_at+r.timeout_ms*interval '1 millisecond'<=clock_timestamp()
  FROM runs r JOIN team_dispatches d ON d.attempt_id=r.attempt_id AND d.run_id=r.id AND d.node_id=r.manager_id
@@ -107,6 +120,12 @@ func (p *Postgres) sendCurrentTeamDispatch(ctx context.Context, s *Session, a As
 			return false, err
 		}
 		return false, tx.Commit()
+	}
+	// A tick deadline can abort lock acquisition. Once the bounded socket
+	// write starts, both row locks must stay held until Send returns.
+	stopTickCancellation()
+	if err := ctx.Err(); err != nil {
+		return false, err
 	}
 	if err = s.peer.Send(frame); err != nil {
 		return false, err

@@ -49,10 +49,8 @@ type AccountCredentialResolution struct {
 }
 
 func (e *Engine) credentialManager(id string) (string, string, bool) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
 	s := e.nodeSession(id)
-	if s == nil || !s.ready {
+	if s == nil || !s.ready.Load() {
 		return "", "", false
 	}
 	return s.managerID, s.liveEpoch, true
