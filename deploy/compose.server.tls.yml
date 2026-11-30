@@ -1,4 +1,4 @@
-# Optional TLS listener for protected Manager callbacks.
+# Optional TLS listener for Web upstream traffic and protected Manager callbacks.
 services:
   server:
     environment:
@@ -9,3 +9,11 @@ services:
   web:
     environment:
       WHIPPET_API_UPSTREAM: https://server:8080
+      WHIPPET_API_CA_FILE: /run/whippet-tls/ca.crt
+    volumes:
+      - type: bind
+        source: ${WHIPPET_SERVER_CA_PATH:?Set the public Whippet TLS CA certificate path}
+        target: /run/whippet-tls/ca.crt
+        read_only: true
+        bind:
+          create_host_path: false
