@@ -59,14 +59,21 @@ try{for(const [size,width]of [['desktop',1440],['narrow',390]])for(const status 
  await route.fulfill({status:code,contentType:'application/json',body:JSON.stringify(data)});
  });
  const label=`${size}-${status}`;const result={label};
+ if (status === 'gates' || status === 'unknown') await page.clock.install();
  try{
  await page.goto('http://127.0.0.1:5187/');await page.getByRole('button',{name:'登入',exact:true}).click();if(width<=960)await page.getByRole('button',{name:'測試列表',exact:true}).click();await page.locator('.test-item').first().click();await page.locator('#side-tab-script').waitFor({state:'attached'});if(width<=1220)await page.getByRole('button',{name:'展開右側欄',exact:true}).click();await page.getByRole('tab',{name:'驗證與發佈',exact:true}).click();const panel=page.locator('.plan-panel');await panel.getByRole('button',{name:'修復並重試',exact:true}).click();const form=page.getByRole('region',{name:'失敗 Stage 人工修復',exact:true});const text=form.getByRole('textbox',{name:'人工修復指示'}),check=form.getByRole('checkbox'),submit=form.getByRole('button',{name:'確認修復並重試',exact:true});
  await text.fill('  合成人工修復 🐕  ');await check.check();await text.fill('  合成人工修復 🐕 再核對  ');assert.equal(await check.isChecked(),false);await check.check();
  if(status==='gates'||status==='unknown'){
- if(status==='unknown'){gate='unknown';await page.waitForTimeout(3300);assert.ok(await submit.isDisabled());assert.ok(await check.isDisabled());await form.getByRole('alert').waitFor();}else{
- contextRevision=4;await page.waitForTimeout(3300);assert.equal(await check.isChecked(),false,'snapshot changed clears confirmation');
- gate='reclaim';await page.waitForTimeout(3300);assert.ok(await submit.isDisabled());assert.ok(await check.isDisabled());
- gate='missing';await page.waitForTimeout(3300);assert.ok(await submit.isDisabled());await form.getByText('尚無完整來源與回收證據，不可重試。').waitFor();}
+ const pollEligibility = async ms => {
+   const response = page.waitForResponse(r => r.request().method() === 'GET' && new URL(r.url()).pathname.endsWith('/retry'));
+   await page.clock.runFor(ms);
+   await (await response).finished();
+   await page.clock.runFor(50);
+ };
+ if(status==='unknown'){gate='unknown';await pollEligibility(30_500);assert.ok(await submit.isDisabled());assert.ok(await check.isDisabled());await form.getByRole('alert').waitFor();}else{
+ contextRevision=4;await pollEligibility(30_500);assert.equal(await check.isChecked(),false,'snapshot changed clears confirmation');
+ gate='reclaim';await pollEligibility(30_500);assert.ok(await submit.isDisabled());assert.ok(await check.isDisabled());
+ gate='missing';await pollEligibility(3_500);assert.ok(await submit.isDisabled());await form.getByText('尚無完整來源與回收證據，不可重試。').waitFor();}
  }else{
  await form.scrollIntoViewIfNeeded();await page.screenshot({path:`${out}/${label}-before.png`,fullPage:true});await submit.click();await page.waitForTimeout(3500);assert.equal(retryCount,1);const sent=calls.find(c=>c.method==='POST'&&c.path.endsWith('/retry'));assert.deepEqual(sent.body,{planRevision:3,moduleRevision:2,moduleContextRevision:3,confirmed:true,content:'  合成人工修復 🐕 再核對  '});assert.ok(await submit.isDisabled());if(status===200){assert.ok((await panel.innerText()).includes('已停止 · Plan r3'),'GET current stopped wins over historical running receipt');assert.ok(calls.some(c=>c.path===`/tests/${tid}/plan`&&c.at>=sent.at));}else{await page.waitForTimeout(3200);assert.equal(retryCount,1);assert.ok(await submit.isDisabled());}
  }
