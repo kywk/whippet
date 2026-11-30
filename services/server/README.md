@@ -48,7 +48,26 @@ docker build -f services/server/Dockerfile -t whippet-server:m1 .
 
 Dockerfile 於 build stage 下載固定依賴，使用 `-mod=readonly` 產生靜態 binary，runtime 使用 distroless nonroot。映像封裝作者與團隊 registry，分別供原作者 Harness 與 v16 主管 MCP 使用。掛載 `/data` 保存附件，並另行持久化 PostgreSQL。使用 bind mount 時需讓 UID/GID `65532:65532` 可寫入 `/data/artifacts`。本機 Compose 位於 [compose.server.yml](../../deploy/compose.server.yml)，預設 Server 對主機為 `127.0.0.1:18081`。
 
-`GET /healthz` 為程序存活檢查，`GET /readyz` 檢查 DB。映像內可執行 `/app/whippet-server healthcheck`，以 3 秒期限查詢本機 `/readyz`，供 distroless 的 Compose healthcheck 使用。兩個 TLS 路徑皆未設定時沿用 HTTP；皆有設定時使用原生 HTTPS/WSS（TLS 1.2 以上），同一 PORT 不另開明文健康檢查埠。healthcheck 自動改用 HTTPS，從配置的公開憑證鏈建立信任並驗證 SAN／hostname，不關閉驗證。憑證須有 DNS／IP SAN，檔案須讓 nonroot 程序可讀；入口代理到 Server 的 HTTPS 也須驗證正確 CA／名稱。代理需支援 WS upgrade 並允許超過 60 秒的連線。本輪未變更 Compose／共享部署。
+`GET /healthz` 為程序存活檢查，`GET /readyz` 檢查 DB。映像內可執行 `/app/whippet-server healthcheck`，以 3 秒期限查詢本機 `/readyz`，供 distroless 的 Compose healthcheck 使用。兩個 TLS 路徑皆未設定時沿用 HTTP；皆有設定時使用原生 HTTPS/WSS（TLS 1.2 以上），同一 PORT 不另開明文健康檢查埠。healthcheck 自動改用 HTTPS，從配置的公開憑證鏈建立信任並驗證 SAN／hostname，不關閉驗證。憑證須有 DNS／IP SAN，檔案須讓 nonroot 程序可讀；入口代理到 Server 的 HTTPS 也須驗證正確 CA／名稱。代理需支援 WS upgrade 並允許超過 60 秒的連線。
+
+### Compose HTTPS
+
+在 `deploy/.env` 以主機上的絕對路徑設定以下變數。
+
+| 變數 | 檔案用途 |
+| --- | --- |
+| `WHIPPET_SERVER_TLS_DIR` | Server 專用目錄，含 `server.crt`（伺服器憑證與中繼憑證鏈）及 `server.key`，須讓容器內的 UID `65532` 讀取 |
+| `WHIPPET_SERVER_CA_PATH` | 用於驗證 Server 憑證的公開 CA PEM 檔。Web 僅唯讀掛載此檔 |
+
+`server.crt` 須包含 `DNS:server` 的 SAN。Web 對 `/api/` 和 `/mcp` 的上游連線使用 `server` 作為 SNI 並驗證名稱與憑證鏈。若 Manager 透過其他名稱或 IP 連線，憑證也須包含該位址的 SAN。
+
+從 repo 根目錄使用覆寫檔，並建置包含上游驗證設定的 Web 映像。
+
+```sh
+docker compose --env-file deploy/.env -f deploy/compose.server.yml -f deploy/compose.server.tls.yml up -d --build --wait
+```
+
+瀏覽器仍可透過 `http://localhost:18080` 存取 Web。CA 或名稱驗證失敗時，Web 會回傳 `502`，錯誤原因可從 `web` 容器日誌查到。
 
 ## 種子與 HTTP
 
@@ -325,10 +344,8 @@ v1 資源池遷移的 Gateway。為 Whippet 建立 Project，以 Whippet 原有 
 
 對應的 Manager 設 `WHIPPET_AGENT_GATEWAY_AUTHOR=true`，使用新版 Worker 映像，
 透過 HTTPS 連線到 Whippet Server。Server 與 runner 的 Compose 已傳入上述設定。
-`deploy/compose.server.tls.yml` 從 `WHIPPET_SERVER_TLS_DIR` 載入 `server.crt` 與
-`server.key`，檔案須可由 Server 容器讀取。自管 CA 可透過
-`deploy/compose.runner.ca.yml` 與 `WHIPPET_SERVER_CA_PATH` 掛載。
-將 `SERVER_URL` 設為 HTTPS 位址，並提供原有的撰稿意圖判斷設定。
+Manager 可透過 `deploy/compose.runner.ca.yml` 與 `WHIPPET_SERVER_CA_PATH` 掛載自管 CA。
+將 `SERVER_URL` 設為 HTTPS 位址，並提供原有的撰稿意圖判斷設定。[Server 與 Web 的 Compose HTTPS 設定](#compose-https)
 
 Whippet Super Admin 以 `GET` 或 `PUT /api/admin/workspaces/{id}/agent-gateway`
 查詢或切換派工來源。

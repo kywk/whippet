@@ -61,6 +61,7 @@ type Run struct {
 	AgentID               *string  `json:"agentId,omitempty"`
 	chainBudget           *authorChainBudget
 	gatewayActor          string
+	legacyDispatch        bool
 	AuthorEngine          string         `json:"authorEngine"`
 	AuthorPartial         *AuthorPartial `json:"authorPartial,omitempty"`
 	AuthorPartialReason   string         `json:"authorPartialReason,omitempty"`

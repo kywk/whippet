@@ -34,6 +34,8 @@ docker compose --env-file deploy/.env -f deploy/compose.runner.yml -f deploy/com
 
 `deploy/.env` 與 `deploy/.local/` 留在本機，請保留部署 token、穩定的 Manager ID 與 journal；重新啟動不需要重新初始化。
 
+需要讓 Web 透過 HTTPS 連至 Server 時，請提供公開 CA 憑證並啟用覆寫檔。[Compose HTTPS 設定](services/server/README.md#compose-https)
+
 若由同一個 Server 程序提供 Web，可將前端建置輸出放進應用映像，並以 `WHIPPET_WEB_ROOT` 指定靜態檔案目錄。`WHIPPET_WEB_PORT` 預設為 80；API 仍使用既有的 `PORT` 與 TLS 設定。啟用 Web 後，內建健康檢查會一併檢查首頁與 API readiness。
 
 ## 加入外部 AI Worker

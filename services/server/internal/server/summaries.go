@@ -99,9 +99,13 @@ func (p *Postgres) enqueueAuthorSnapshot(ctx context.Context, tx *sql.Tx, d draf
 	if len(bindings) > 0 {
 		binding = bindings[0]
 	}
-	admission, err := p.gatewayAuthorAdmission(ctx, tx, workspace, binding.AuthorEngine, binding.gatewayActor, input.SkillID)
-	if err != nil {
-		return Run{}, err
+	var admission *gatewayAdmission
+	var err error
+	if !binding.legacyDispatch {
+		admission, err = p.gatewayAuthorAdmission(ctx, tx, workspace, binding.AuthorEngine, binding.gatewayActor, input.SkillID)
+		if err != nil {
+			return Run{}, err
+		}
 	}
 	var selected *siteAIRunBinding
 	if admission == nil || admission.engine == "external" {

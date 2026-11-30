@@ -118,6 +118,9 @@ func (p *Postgres) claimExternalGateway(ctx context.Context, token AgentToken, r
 		}
 		return nil, tx.Commit()
 	}
+	if assignment.TaskID != *d.task {
+		return nil, ErrNotFound
+	}
 	if err = tx.Commit(); err != nil {
 		return nil, err
 	}
@@ -140,7 +143,8 @@ func (p *Postgres) bindExternalGatewayAssignment(ctx context.Context, d gatewayD
 	// process stops here, the node heartbeat recovers the same task and pin.
 	res, err := p.DB.ExecContext(ctx, `UPDATE gateway_author_dispatches SET gateway_attempt_id=$2,lease_version=$3,node_id=$4,
 		remote_cancelling=remote_cancelling OR $5
-		WHERE run_id=$1 AND settled_at IS NULL AND (gateway_attempt_id IS NULL OR (gateway_attempt_id=$2 AND lease_version=$3 AND node_id=$4))`,
+		WHERE run_id=$1 AND settled_at IS NULL AND rejected_capability IS NULL
+		AND (gateway_attempt_id IS NULL OR (gateway_attempt_id=$2 AND lease_version=$3 AND node_id=$4))`,
 		d.run, a.AttemptID, a.Version, p.gateway.config.ExternalNodeID, a.CancelRequested)
 	if err = affected(res, err); err != nil {
 		return err
@@ -377,7 +381,7 @@ func (p *Postgres) reconcileExternalGateway(ctx context.Context, d gatewayDispat
 		return err
 	}
 	if !d.owns(task) {
-		return ErrNotFound
+		return p.reconcileGatewayCapabilityMismatch(ctx, d, task)
 	}
 	if task.Status == "cancelling" || task.Status == "running" {
 		if d.attempt == nil || task.Attempt == nil || task.Attempt.ID != *d.attempt ||

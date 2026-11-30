@@ -16,6 +16,11 @@ server {
     index index.html;
     access_log /var/log/nginx/access.log main if=$whippet_log_request;
 
+    proxy_ssl_name $proxy_host;
+    proxy_ssl_server_name on;
+    proxy_ssl_verify on;
+    proxy_ssl_trusted_certificate "${WHIPPET_API_CA_FILE}";
+
     location /api/ {
         proxy_pass ${WHIPPET_API_UPSTREAM};
         proxy_http_version 1.1;

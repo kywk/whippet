@@ -7,7 +7,7 @@
 本版依同層 Corgi 的公司 Agent HTTP v1 契約整合，對照版本為 `9e28b36`。平台管理者先建立 Project、以 Whippet 的 Workspace UUID 建立 Workspace，再依用途分配受管撰稿、外部撰稿與瀏覽器驗證 Agent。平台維護能力、模型、計價、工具及節點。需要自訂時，由獲授權的專案管理者在該分配上更新領域指示與核准的 Skill 子集。Whippet 消費端使用限定 Workspace 的 Project key 與原使用者身分。[正式 HTTP 契約](../../../corgi/contracts/http-v1.md) · [平台切換指南](../../../corgi/docs/company-agent-cutover.md)
 
 1. **升級前排空。** 在舊版 Whippet 逐一將使用 Gateway 的 Workspace 設為 `draining`，完成或取消在途撰稿，關閉獨立瀏覽器。確認每個 Workspace 的 `pendingTasks` 與 `pendingBrowserLeases` 都是零，停止舊 Server。備份兩側資料庫、金鑰及配對版本的部署設定。Whippet 遷移 053 會檢查尚未結清的紀錄。原先啟用的 Workspace 在升級後須重新指定獲配 Agent。
-2. **確認獲配項目。** 使用該 Workspace 的消費端 key 與 `X-Gateway-User-ID` 查詢 `GET /v1/agents?workspace_id=<UUID>`。將清單中的穩定 ID 對應到 Whippet 的用途。內建、Vercel、Pi 的對話撰稿使用受管 Agent，MCP 接單與其瀏覽器操作使用外部 Agent。候選稿的正式驗證可指定 `browserAgentId`，能力為 `whippet.browser.verify`。Corgi 依分配排程，Whippet Manager 與 Worker 執行 Playwright 並收集報告。省略此欄時沿用本機驗證。MCP 獨立瀏覽器的席位仍走資源租約。
+2. **確認獲配項目。** 使用該 Workspace 的消費端 key 與 `X-Gateway-User-ID` 查詢 `GET /v1/agents?workspace_id=<UUID>`。Corgi v1 的清單只有 `id` 與 `name`，Whippet 在儲存路由時可確認 ID 是否獲配。請在 Corgi 管理端核對每個 Agent 的能力。內建、Vercel、Pi 的對話撰稿使用 `whippet.author`，MCP 接單使用 `whippet.author.external`，`browserAgentId` 使用 `whippet.browser.verify`。Corgi 依分配排程，Whippet Manager 與 Worker 執行 Playwright 並收集報告。省略 `browserAgentId` 時沿用本機驗證。MCP 獨立瀏覽器的席位仍走資源租約。
 3. **啟用路由。** 先部署同版 Whippet Server 與 Manager，再啟用 `browserAgentId`。舊 Manager 的隔離實測等候 90 秒仍無法完成新版驗證派工。Whippet Super Admin 對 `PUT /api/admin/workspaces/{id}/agent-gateway` 送出下列設定，將範例值替換為該 Workspace 的實際分配。至少提供一個獲配 ID。僅啟用單一路徑時可省略另一個 ID。Whippet MCP bridge 的公司 Agent 對應 `self_managed` 節點，請依該節點註冊的 `model_route=none` 配置，模型額度為零。瀏覽器驗證 Agent 使用與受管節點相容的路由，Corgi 要求配置正模型額度，Playwright 驗證本身不呼叫模型。
 
    ```json
@@ -16,6 +16,8 @@
 
 4. **對帳。** `gateway_routing.go` 保存 Workspace 對應與每筆 Run 的業務輸入。`gateway_dispatch.go` 使用原使用者送件、重試、查詢及取消，`gateway_external.go` 綁定外部 token、attempt 與租約，`gateway_callbacks.go` 查核 Manager 的模型及領域工具請求。送至 `POST /v1/tasks` 的 JSON 僅含 `workspace_id`、`agent_id`、`input: {"run_id":"…"}` 與 `idempotency_key`（同一 Run 沿用同一鍵）。由遠端 task、Whippet Run 與草稿 revision 追至驗證 Run、報告和人工發佈版本。原使用者可核對 `result_ref`。
 5. **回切。** 在新版用 `{"mode":"draining"}` 排空，確認上述兩項計數歸零，再送 `{"mode":"legacy"}` 恢復 Whippet 本機派工。以原帳號重讀既有驗證報告。若須回退二進位版本，先保存切換後的任務、報告與計費紀錄並完成對帳，再由兩側管理者使用配對的 Gateway、Whippet、資料庫備份及金鑰復原。舊 Whippet 無法直接讀取新版 Workspace 路由結構。
+
+Whippet 拒絕能力不符的 assignment。當原使用者的可信任務狀態顯示能力錯配，Whippet 會取消該任務並記錄 `gateway_capability_mismatch`。執行中的遠端 attempt 須完成回收後，該 Run 才從 `pendingTasks` 扣除。啟用 `browserAgentId` 後，切換前已派工的本機 author 和已確認的本機 Plan 仍沿原路徑完成自動驗證，沿用既有範圍、版本與 Worker 回收檢查。
 
 ## Workspace 路由與任務所有權
 

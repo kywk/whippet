@@ -36,6 +36,7 @@ type PlanStage struct {
 	Error              *string             `json:"error,omitempty"`
 }
 type Plan struct {
+	gatewayExecution bool
 	ThroughStageID   *string     `json:"throughStageId,omitempty"`
 	ID               string      `json:"id"`
 	TestID           string      `json:"testId"`
@@ -49,12 +50,12 @@ type Plan struct {
 	Error            *string     `json:"error,omitempty"`
 }
 
-const planColumns = `id,test_id,editing_session_id,revision,base_revision,context_revision,status,stages,validation_run_id,error,through_stage_id`
+const planColumns = `id,test_id,editing_session_id,revision,base_revision,context_revision,status,stages,validation_run_id,error,through_stage_id,gateway_execution`
 
 func scanPlan(row scanner) (*Plan, error) {
 	var p Plan
 	var raw []byte
-	err := row.Scan(&p.ID, &p.TestID, &p.EditingSessionID, &p.Revision, &p.BaseRevision, &p.ContextRevision, &p.Status, &raw, &p.ValidationRunID, &p.Error, &p.ThroughStageID)
+	err := row.Scan(&p.ID, &p.TestID, &p.EditingSessionID, &p.Revision, &p.BaseRevision, &p.ContextRevision, &p.Status, &raw, &p.ValidationRunID, &p.Error, &p.ThroughStageID, &p.gatewayExecution)
 	if err == nil {
 		err = json.Unmarshal(raw, &p.Stages)
 	}

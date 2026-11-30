@@ -128,7 +128,8 @@ func (p *Postgres) enqueuePlanModuleAuthor(ctx context.Context, tx *sql.Tx, plan
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(gateway_actor_id,'') FROM plans WHERE id=$1`, plan.ID).Scan(&actor); err != nil {
 		return Run{}, err
 	}
-	run, err := p.enqueueAuthorSnapshot(ctx, tx, d, input, Run{authorizationRevision: auth, scopeProposalID: proposal, gatewayActor: actor})
+	run, err := p.enqueueAuthorSnapshot(ctx, tx, d, input, Run{authorizationRevision: auth, scopeProposalID: proposal,
+		gatewayActor: actor, legacyDispatch: !plan.gatewayExecution})
 	if err != nil {
 		return Run{}, err
 	}
