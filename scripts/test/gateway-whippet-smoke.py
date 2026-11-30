@@ -796,7 +796,15 @@ WHERE attempt_id=:'attempt' AND state='active';
         self.api("PUT",route,{"mode":"legacy"})
         print(json.dumps({"entry":"mcp-rollback","cancelledRunId":run_id,"pending":0}),flush=True)
 
+    def wait_for_drained_route(self, route):
+        def drained():
+            state = self.api("GET", route)
+            return state if state["pendingTasks"] == state["pendingBrowserLeases"] == 0 else None
+
+        return until("Whippet Gateway tasks and browser leases settled", drained, 30)
+
     def drain(self, route, held):
+        self.wait_for_drained_route(route)
         item = self.new_test("GW3 cancellation")
         run_id = self.author(item, "請使用 Playwright 撰寫標題測試。 GW3-CANCEL")
         assert held.wait(30), "synthetic provider did not receive cancellable task"
@@ -807,8 +815,7 @@ WHERE attempt_id=:'attempt' AND state='active';
         assert self.author(blocked, "請驗證標題。", expected=(409,))["error"]["code"] == "agent_gateway_draining"
         self.api("POST", f"/runs/{run_id}/cancel", {}, (200, 202))
         self.done(run_id, "cancelled")
-        drained = self.api("GET", route)
-        assert drained["pendingTasks"] == drained["pendingBrowserLeases"] == 0, drained
+        self.wait_for_drained_route(route)
         self.api("PUT", route, {"mode": "legacy"})
         assert self.gateway("GET", f"/admin/resource-pools/{self.pool_id}")["occupied_slots"] == 0
         after = self.author(blocked, "請驗證合成標題。")

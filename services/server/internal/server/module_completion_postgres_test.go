@@ -9,10 +9,13 @@ import (
 
 func TestM10PostgresModuleAuthorReclaimValidation(t *testing.T) {
 	for _, tool := range []string{"update_module_candidate", "commit_module_candidate"} {
-		t.Run(tool, func(t *testing.T) { testModuleAuthorReclaimValidation(t, tool) })
+		t.Run(tool, func(t *testing.T) { testModuleAuthorReclaimValidation(t, tool, false) })
 	}
+	t.Run("manual_validation_before_automatic", func(t *testing.T) {
+		testModuleAuthorReclaimValidation(t, "commit_module_candidate", true)
+	})
 }
-func testModuleAuthorReclaimValidation(t *testing.T, candidateTool string) {
+func testModuleAuthorReclaimValidation(t *testing.T, candidateTool string, manualFirst bool) {
 	p, ctx := workspaceTestDB(t)
 	if e := p.Migrate(ctx); e != nil {
 		t.Fatal(e)
@@ -103,11 +106,26 @@ func testModuleAuthorReclaimValidation(t *testing.T, candidateTool string) {
 	if countValidation() != 0 {
 		t.Fatal("active worker released")
 	}
+	var manualRunID string
+	if manualFirst {
+		manual, err := p.ValidateDraft(ctx, item.ID, session.ID, d.Revision+1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		manualRunID = manual.ID
+	}
 	if e = p.ReleaseSlots(ctx, "m10-module", nil); e != nil {
 		t.Fatal(e)
 	}
-	if countValidation() != 1 {
-		t.Fatal("reclaimed module not validated")
+	if count := countValidation(); count != 1 {
+		t.Fatalf("reclaimed module has %d validation Runs, want one", count)
+	}
+	if manualFirst {
+		var linked *string
+		e := p.DB.QueryRowContext(ctx, `SELECT validation_run_id FROM module_validation_requests WHERE source_run_id=$1 AND resolved`, a.ID).Scan(&linked)
+		if e != nil || linked == nil || *linked != manualRunID {
+			t.Fatal("automatic request did not retain the existing validation", linked, e)
+		}
 	}
 	if e = p.ReleaseSlots(ctx, "m10-module", nil); e != nil || countValidation() != 1 {
 		t.Fatal("duplicate validation", e)
