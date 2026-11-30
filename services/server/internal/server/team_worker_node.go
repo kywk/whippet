@@ -319,7 +319,7 @@ func (p *Postgres) sendTeamWorkers(ctx context.Context, s *Session, live map[str
 			}
 		}
 		if err := s.peer.Send(NewEnvelope(kind, s.managerID, "", "", payload)); err != nil {
-			s.ready = false
+			s.ready.Store(false)
 			p.nodeConnections.Delete(s.managerID)
 			_ = s.peer.Close()
 			return err

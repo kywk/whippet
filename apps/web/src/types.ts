@@ -462,6 +462,32 @@ export interface WorkspaceRunActivity extends RunActivity {
   testId: string;
 }
 
+export interface WorkspaceNamedRunActivity extends WorkspaceRunActivity {
+  testName: string;
+}
+
+interface WorkspaceActivityRows {
+  testIds: string[];
+  items: WorkspaceRunActivity[];
+}
+
+export interface WorkspaceActivitySnapshot extends WorkspaceActivityRows {
+  nextAfter: string | null;
+  cursor: string | null;
+}
+
+export interface WorkspaceActivityChanges extends WorkspaceActivityRows {
+  completed: WorkspaceNamedRunActivity[];
+  formalChanged: boolean;
+  cursor: string;
+  hasMore: boolean;
+}
+
+export const WORKSPACE_FORMAL_RUN_PAGE_SIZE = 10;
+export interface WorkspaceFormalRunPage extends HistoryPage<WorkspaceNamedRunActivity> {
+  weekly: { total: number; passed: number; unsuccessful: number };
+}
+
 export interface Run extends RunActivity {
   team?: RunTeam;
   feedbackReportUrl?: string;
@@ -482,7 +508,14 @@ export interface HistoryPage<T> {
   nextAfter: string | null;
 }
 
-export type RunSummaryQuery = { after?: string; active?: boolean } | { ids: readonly string[] };
+export type RunHistoryScope = { scope: 'formal' } | { scope: 'editing'; editingSessionId?: string };
+export type RunSummaryQuery = ({ after?: string; active?: boolean } & (RunHistoryScope | { scope?: undefined })) | { ids: readonly string[] };
+
+export function matchesRunHistoryScope(run: RunActivity, scope: RunHistoryScope): boolean {
+  if (scope.scope === 'formal') return !run.kind || run.kind === 'run';
+  return (run.kind === 'author' || run.kind === 'validation') &&
+    (scope.editingSessionId === undefined || run.editingSessionId === scope.editingSessionId);
+}
 
 export interface Draft {
   module?: ModuleMetadata;
@@ -684,6 +717,9 @@ export interface WhippetApi {
   listRuns(testId: string, signal?: AbortSignal): Promise<Run[]>;
   listRunSummaries(testId: string, query: RunSummaryQuery, signal?: AbortSignal): Promise<HistoryPage<Run>>;
   listWorkspaceRunActivity(workspaceId: string, testIds?: readonly string[], signal?: AbortSignal): Promise<WorkspaceRunActivity[]>;
+  getWorkspaceActivitySnapshot(workspaceId: string, after?: string, signal?: AbortSignal): Promise<WorkspaceActivitySnapshot>;
+  getWorkspaceActivityChanges(workspaceId: string, cursor: string, signal?: AbortSignal): Promise<WorkspaceActivityChanges>;
+  listWorkspaceFormalRuns(workspaceId: string, after?: string, signal?: AbortSignal): Promise<WorkspaceFormalRunPage>;
   getRun(runId: string, signal?: AbortSignal, workspaceId?: string): Promise<Run>;
   createTest(workspaceId: string, input: { name?: string; description?: string; kind?: 'test' | 'module' | 'usecase'; slug?: string }, signal?: AbortSignal): Promise<Test>;
   getDraft(testId: string, editingSessionId: string, signal?: AbortSignal): Promise<Draft>;

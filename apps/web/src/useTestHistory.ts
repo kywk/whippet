@@ -1,23 +1,29 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { errorMessage } from './api';
 import { useResource } from './hooks';
-import { isActiveRun, RUN_SUMMARY_BATCH_SIZE } from './types';
-import type { HistoryPage, Run, WhippetApi } from './types';
+import { isActiveRun, matchesRunHistoryScope, RUN_SUMMARY_BATCH_SIZE } from './types';
+import type { HistoryPage, Run, RunHistoryScope, WhippetApi } from './types';
 
-function useHistoryPages<T extends { id: string }>(load: (after: string | undefined, signal: AbortSignal) => Promise<HistoryPage<T>>) {
-  const [state, setState] = useState<HistoryPage<T> & { pending?: 'first' | 'more'; failure?: { message: string; after?: string } }>({
-    items: [], nextAfter: null, pending: 'first',
-  });
+type LoadPage<T> = (after: string | undefined, signal: AbortSignal) => Promise<HistoryPage<T>>;
+
+function useHistoryPages<T extends { id: string }>(load: LoadPage<T> | undefined) {
+  type State = HistoryPage<T> & { source?: LoadPage<T>; pending?: 'first' | 'more'; failure?: { message: string; after?: string } };
+  const [saved, setState] = useState<State>({ items: [], nextAfter: null, pending: 'first', source: load });
+  const state: State = saved.source === load ? saved : { items: [], nextAfter: null, pending: 'first', source: load };
   const pending = useRef<AbortController | undefined>(undefined);
 
   const loadPage = useCallback(async (after?: string) => {
+    if (!load) return;
     if (pending.current && !pending.current.signal.aborted) {
       if (after !== undefined) return;
       pending.current.abort();
     }
     const controller = new AbortController();
     pending.current = controller;
-    setState((current) => ({ ...current, pending: after === undefined ? 'first' : 'more', failure: undefined }));
+    setState((current) => ({
+      ...(current.source === load ? current : { items: [], nextAfter: null, source: load }),
+      pending: after === undefined ? 'first' : 'more', failure: undefined,
+    }));
     try {
       const page = await load(after, controller.signal);
       if (controller.signal.aborted) return;
@@ -25,7 +31,7 @@ function useHistoryPages<T extends { id: string }>(load: (after: string | undefi
         const items = new Map<string, T>();
         if (after !== undefined) for (const entry of current.items) items.set(entry.id, entry);
         for (const entry of page.items) items.set(entry.id, entry);
-        return { items: [...items.values()], nextAfter: page.nextAfter };
+        return { items: [...items.values()], nextAfter: page.nextAfter, source: load };
       });
     } catch (cause) {
       if (!controller.signal.aborted) setState((current) => ({ ...current, pending: undefined, failure: { message: errorMessage(cause), after } }));
@@ -42,7 +48,7 @@ function useHistoryPages<T extends { id: string }>(load: (after: string | undefi
 
   return {
     items: state.items,
-    loading: state.pending === 'first',
+    loading: Boolean(load) && state.pending === 'first',
     loadingMore: state.pending === 'more',
     hasMore: state.nextAfter !== null,
     error: state.failure?.message,
@@ -74,7 +80,7 @@ function regressesStatus(current: Run, next: Run) {
   return current.status === 'cancelling' && isActiveRun(next) && next.status !== 'cancelling';
 }
 
-export function useRunHistory(api: WhippetApi, testId: string) {
+export function useRunHistory(api: WhippetApi, testId: string, editingSessionId?: string, archived = false) {
   const [entries, setEntries] = useState(() => new Map<string, RunEntry>());
   const currentEntries = useRef(entries);
   const sequence = useRef(0);
@@ -102,14 +108,18 @@ export function useRunHistory(api: WhippetApi, testId: string) {
     schedulePoll.current?.();
   }, [testId]);
 
-  const loadPage = useCallback(async (after: string | undefined, signal: AbortSignal) => {
+  const loadPage = useCallback(async (scope: RunHistoryScope, after: string | undefined, signal: AbortSignal) => {
     const startedAt = ++sequence.current;
-    const page = await api.listRunSummaries(testId, { after }, signal);
+    const page = await api.listRunSummaries(testId, { ...scope, after }, signal);
     signal.throwIfAborted();
     mergeRuns(page.items, startedAt);
     return { items: page.items.map(({ id }) => ({ id })), nextAfter: page.nextAfter };
   }, [api, testId, mergeRuns]);
-  const { items, refresh: refreshPage, ...page } = useHistoryPages(loadPage);
+  const editingScope = useMemo<RunHistoryScope>(() => ({ scope: 'editing', editingSessionId }), [editingSessionId]);
+  const loadFormal = useCallback((after: string | undefined, signal: AbortSignal) => loadPage({ scope: 'formal' }, after, signal), [loadPage]);
+  const loadEditing = useCallback((after: string | undefined, signal: AbortSignal) => loadPage(editingScope, after, signal), [loadPage, editingScope]);
+  const { items: formalItems, refresh: refreshFormalPage, ...formalPage } = useHistoryPages(loadFormal);
+  const { items: editingItems, refresh: refreshEditingPage, ...editingPage } = useHistoryPages(editingSessionId !== undefined || archived ? loadEditing : undefined);
 
   const loadIds = useCallback(async (ids: string[], signal: AbortSignal) => {
     const batches: Promise<void>[] = [];
@@ -199,14 +209,23 @@ export function useRunHistory(api: WhippetApi, testId: string) {
     };
   }, [api, testId, revision, loadIds, mergeRuns]);
 
-  const refresh = useCallback(() => { refreshPage(); refreshActive(); }, [refreshPage]);
+  const refreshFormal = useCallback(() => { refreshFormalPage(); refreshActive(); }, [refreshFormalPage]);
+  const refreshEditing = useCallback(() => { refreshEditingPage(); refreshActive(); }, [refreshEditingPage]);
   const addRun = useCallback((run: Run) => { mergeRuns([run], ++sequence.current, true); }, [mergeRuns]);
 
   const allRuns = useMemo(() => [...entries.values()].map(({ run }) => run)
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)), [entries]);
-  const runs = useMemo(() => {
-    const shown = new Set(items.map(({ id }) => id));
-    return allRuns.filter(({ id }) => shown.has(id) || entries.get(id)?.pinned);
-  }, [allRuns, entries, items]);
-  return { ...page, runs, allRuns, pollError, refresh, addRun, loadRelated, polling: visible && allRuns.some(isActiveRun) };
+  const formalRuns = useMemo(() => selectHistoryRuns(allRuns, formalItems, entries, { scope: 'formal' }), [allRuns, entries, formalItems]);
+  const editingRuns = useMemo(() => editingSessionId !== undefined || archived ? selectHistoryRuns(allRuns, editingItems, entries, editingScope) : [],
+    [allRuns, entries, editingItems, editingScope, editingSessionId, archived]);
+  return {
+    formal: { ...formalPage, runs: formalRuns, refresh: refreshFormal },
+    editing: { ...editingPage, runs: editingRuns, refresh: refreshEditing },
+    allRuns, pollError, addRun, loadRelated, polling: visible && allRuns.some(isActiveRun),
+  };
+}
+
+function selectHistoryRuns(runs: Run[], items: { id: string }[], entries: Map<string, RunEntry>, scope: RunHistoryScope) {
+  const shown = new Set(items.map(({ id }) => id));
+  return runs.filter((run) => (shown.has(run.id) || entries.get(run.id)?.pinned) && matchesRunHistoryScope(run, scope));
 }

@@ -119,7 +119,8 @@ func TestM9HistoryHTTP(t *testing.T) {
 	store := &historyHTTPStore{page: HistoryPage{WorkspaceID: NewID(), RunID: NewID(), AttemptID: NewID(), ConversationID: NewID(), MaxSequence: "0", Items: []HistoryItem{}}}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	engine := NewEngine(store, log)
-	session := &Session{managerID: "m9-manager", liveEpoch: NewID(), ready: true, peer: &recordPeer{}}
+	session := &Session{managerID: "m9-manager", liveEpoch: NewID(), peer: &recordPeer{}}
+	session.ready.Store(true)
 	engine.sessions[session.managerID] = session
 	defer engine.Close()
 	handler := NewAPI(store, nil, engine, "synthetic-token", log).Handler(nil)
@@ -155,11 +156,11 @@ func TestM9HistoryHTTP(t *testing.T) {
 	if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" || json.Unmarshal(w.Body.Bytes(), &body) != nil || len(body) != 9 || string(body["items"]) != "[]" || string(body["testId"]) != "null" || string(body["editingSessionId"]) != "null" || string(body["nextCursor"]) != "null" {
 		t.Fatalf("response shape/status: %d %s", w.Code, w.Body.String())
 	}
-	session.ready = false
+	session.ready.Store(false)
 	if w := request(true, true, `{"cursor":null}`); w.Code != 409 || store.calls != 1 {
 		t.Fatal("not-ready control allowed history")
 	}
-	session.ready = true
+	session.ready.Store(true)
 	store.after = func() { session.liveEpoch = NewID() }
 	if w := request(true, true, `{"cursor":null}`); w.Code != 409 || strings.Contains(w.Body.String(), "items") {
 		t.Fatal("response escaped after control epoch changed")

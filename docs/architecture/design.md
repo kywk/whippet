@@ -55,10 +55,22 @@ Server 以固定身分發送 session，持久保存使用者的全站角色與 W
 
 | 讀取目的 | GET 路徑與參數 |
 | --- | --- |
-| 執行歷史 | `/api/tests/{id}/runs?view=summary`。加上 `active=true` 可獨立找出較早入列、仍在進行中的 Run。 |
+| 執行歷史 | `/api/tests/{id}/runs?view=summary`。加上 `scope=formal` 取得正式執行。編輯頁以 `scope=editing&editingSessionId={id}` 讀取指定週期的 AI 撰寫及草稿驗證。封存頁可用 `scope=editing` 跨週期讀取。各範圍獨立使用 `after`。加上 `active=true` 可獨立找出較早入列、仍在進行中的 Run。 |
 | 追蹤已知 Run | `/api/tests/{id}/runs?view=summary&ids={id1},{id2}`，每批最多 100 個 ID；即使 Run 剛進入終態也可取得狀態。此模式單獨使用 `ids`，限同一個測試。完整 Run 仍從 `/api/runs/{runId}` 取得。 |
 | 版本清單 | `/api/tests/{id}/versions?view=summary`。每列含 `previousVersionId`，可跨分頁取得前一版本。 |
 | 腳本與說明 | `/api/tests/{id}/versions/{versionId}` 回傳指定版本的腳本、設定與有效說明。檢視版本差異時才載入要比較的兩版。 |
+
+### Workspace 執行活動
+
+`GET /api/workspaces/{id}/run-activity` 保有原本的 `{items}` 與選填的 `testId` 篩選。Workspace 工作台使用下列讀取模式，每頁預設 25 筆，`limit` 可設為 1 至 100。
+
+| `view` | 分頁與回應 |
+| --- | --- |
+| `summary` | 以測試 ID 的 `after` 分頁，回傳 `{testIds, items, nextAfter, cursor}`。每個測試提供近期正式與完成結果、現行編輯週期進度，以及最近最多 25 個活躍 Run。首頁的 `cursor` 是後續活動更新的起點。 |
+| `changes` | 帶入同 Workspace 的 `cursor`，回傳 `{testIds, items, completed, formalChanged, cursor, hasMore}`。依 `testIds` 替換畫面上的摘要，並以 `completed` 更新未讀與通知。`hasMore` 為真時，繼續讀取同一快照範圍內的下一頁。 |
+| `formal` | 以正式 Run ID 的 `after` 分頁，回傳 `{items, nextAfter, weekly}`。近七日以建立時間統計正式執行總數、通過數與未成功數。通過率的分母是通過或失敗、逾時、中斷的執行。 |
+
+變動游標採 PostgreSQL 交易快照，涵蓋交錯提交的交易。終態位置獨立保存，以便在晚到的附件更新後仍能回報完成事件。舊 Run 可從初始摘要及歷史分頁讀取，也會在後續狀態更新時進入活動 feed。
 
 ## 任務狀態與去重
 

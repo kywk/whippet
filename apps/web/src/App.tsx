@@ -8,7 +8,7 @@ import { BackgroundNotices, Loading, Notice, SurfaceBoundary } from './component
 import { WorkspaceOverview } from './WorkspaceOverview';
 import { TestWorkspace } from './TestWorkspace';
 import { useActivity } from './activity';
-import type { BackgroundCompletion } from './activity';
+import type { BackgroundCompletion, WorkspaceActivityCheckpoints } from './activity';
 import { useLegacyTestTags } from './tags';
 import { MiniTrail } from './trail';
 import { useResource } from './hooks';
@@ -219,6 +219,7 @@ function WorkspaceView({ api, apiBase, mock, user, onLogout, onUserUpdated, onSe
   const [siteRoute, setSiteRoute] = useState(readSiteManagementRoute);
   const [setupTarget, setSetupTarget] = useState<string>();
   const [completions, setCompletions] = useState<BackgroundCompletion[]>([]);
+  const activityCheckpoints = useRef<WorkspaceActivityCheckpoints>(new Map());
   const addCompletions = useCallback((batch: BackgroundCompletion[]) => setCompletions(current => [...current, ...batch]), []);
   const expireCompletion = useCallback((id: string) => setCompletions(current => current.filter(item => item.id !== id)), []);
   const rail = useRailDrawer();
@@ -378,7 +379,7 @@ function WorkspaceView({ api, apiBase, mock, user, onLogout, onUserUpdated, onSe
       workspace={workspace} workspaces={allWorkspaces} overviewTitle={overviewTitle} switchWorkspace={switchWorkspace} openSetup={openSetup} rail={rail}
       surface={visibleSurface} setSurface={setSurface} setupTarget={setupTarget} onDirtyChange={onDirtyChange} confirmNavigation={confirmTestNavigation} confirmReload={confirmNavigation}
       workspaceNotice={workspaceNotice} administration={<>{setupView}{membersView}</>} onOpenSurface={openSurface} onOpenSiteManagement={canOpenSiteManagement ? openSiteManagement : undefined}
-      onBackgroundCompletion={addCompletions} />
+      activityCheckpoints={activityCheckpoints.current} onBackgroundCompletion={addCompletions} />
     <BackgroundNotices completions={completions} onExpire={expireCompletion} />
   </>;
 }
@@ -448,9 +449,10 @@ interface BrowserProps extends Pick<AppProps, 'api' | 'apiBase' | 'mock'>, Editi
   onOpenSiteManagement?: () => void;
   rail: ReturnType<typeof useRailDrawer>;
   onBackgroundCompletion: (batch: BackgroundCompletion[]) => void;
+  activityCheckpoints: WorkspaceActivityCheckpoints;
 }
 
-function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, mock, user, onLogout, switchWorkspace, openSetup, surface, setSurface, setupTarget, onDirtyChange, confirmNavigation, confirmReload, workspaceNotice, administration, onOpenSurface, onOpenSiteManagement, rail, onBackgroundCompletion }: BrowserProps) {
+function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, mock, user, onLogout, switchWorkspace, openSetup, surface, setSurface, setupTarget, onDirtyChange, confirmNavigation, confirmReload, workspaceNotice, administration, onOpenSurface, onOpenSiteManagement, rail, activityCheckpoints, onBackgroundCompletion }: BrowserProps) {
   const { manageTests, manageSettings, manageMembers } = workspace.permissions;
   const loadTests = useCallback((signal: AbortSignal) => manageTests ? api.listTests(workspace.id, signal) : Promise.resolve([]), [api, workspace.id, manageTests]);
   const tests = useResource(loadTests, true);
@@ -535,8 +537,8 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, mock,
   const selectedTestId = selected?.id;
   const viewedTestId = surface === 'tests' ? selectedTestId : undefined;
   const viewedAuthorTestId = viewedTestId && (viewedTestId === visibleConversationTestId || !selected?.activeEditingSession) ? viewedTestId : undefined;
-  const { activity, running, unread, permission, enableNotifications, runHistory } = useActivity(
-    api, workspace.id, allTests, { testId: viewedTestId, authorTestId: viewedAuthorTestId }, user.id, onBackgroundCompletion,
+  const { activity, running, unread, permission, enableNotifications, runsByTest, error: activityError, formalRevision } = useActivity(
+    api, workspace.id, allTests, { testId: viewedTestId, authorTestId: viewedAuthorTestId }, user.id, manageTests, activityCheckpoints, onBackgroundCompletion,
   );
   const reportConversationVisibility = useCallback((visible: boolean) => {
     setVisibleConversationTestId(visible ? selectedTestId : undefined);
@@ -718,7 +720,9 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, mock,
           testsLoading={tests.loading}
           testsError={tests.error}
           onRefreshTests={tests.retry}
-          runHistory={runHistory}
+          api={api}
+          formalRevision={formalRevision}
+          activityError={activityError}
           apiBase={apiBase}
           creating={creating}
           createError={createError}
@@ -767,7 +771,7 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, mock,
               onModeChange={handleModeChange}
               onConversationVisibilityChange={reportConversationVisibility}
               unreadAuthor={selectedInfo?.unreadAuthor}
-              activityRuns={runHistory.runsByTest[selected.id]}
+              activityRuns={runsByTest[selected.id]}
               railCollapsed={railCollapsed}
               onExpandRail={() => toggleRailCollapsed(false)}
               unreadCount={unread}

@@ -48,7 +48,7 @@ func parseHistoryPageQuery(params url.Values) (historyPageQuery, error) {
 func parseRunSummaryQuery(params url.Values) (runSummaryQuery, error) {
 	if params.Has("ids") {
 		ids := strings.SplitN(params.Get("ids"), ",", maxRunSummaryIDs+1)
-		if len(params["ids"]) != 1 || len(ids) > maxRunSummaryIDs || params.Has("limit") || params.Has("after") || params.Has("active") {
+		if len(params["ids"]) != 1 || len(ids) > maxRunSummaryIDs || params.Has("limit") || params.Has("after") || params.Has("active") || params.Has("scope") || params.Has("editingSessionId") {
 			return runSummaryQuery{}, ErrInvalid
 		}
 		for _, id := range ids {
@@ -62,8 +62,16 @@ func parseRunSummaryQuery(params url.Values) (runSummaryQuery, error) {
 	if params.Has("active") && (len(params["active"]) != 1 || active != "true" && active != "false") {
 		return runSummaryQuery{}, ErrInvalid
 	}
+	scope := params.Get("scope")
+	if params.Has("scope") && (len(params["scope"]) != 1 || scope != "formal" && scope != "editing") {
+		return runSummaryQuery{}, ErrInvalid
+	}
+	sessionID := params.Get("editingSessionId")
+	if params.Has("editingSessionId") && (len(params["editingSessionId"]) != 1 || scope != "editing" || !ValidID(sessionID)) {
+		return runSummaryQuery{}, ErrInvalid
+	}
 	page, err := parseHistoryPageQuery(params)
-	return runSummaryQuery{historyPageQuery: page, active: active == "true"}, err
+	return runSummaryQuery{historyPageQuery: page, active: active == "true", scope: scope, editingSessionID: sessionID}, err
 }
 
 func (a *API) runs(w http.ResponseWriter, r *http.Request) {

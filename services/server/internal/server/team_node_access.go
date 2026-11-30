@@ -59,12 +59,18 @@ func (p *Postgres) registerNode(ctx context.Context, principal nodePrincipal, id
 	return p.RegisterManager(ctx, id, capacity)
 }
 
-func (p *Postgres) nodeSessionAuthorized(ctx context.Context, s *Session) (bool, error) {
-	var allowed bool
-	err := p.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM managers WHERE id=$1 AND
- (CASE WHEN $2 THEN legacy_allowed ELSE access_token_id=NULLIF($3,'')::uuid AND access_token_hash IS NOT NULL END))`,
-		s.managerID, s.siteAI.Legacy, s.tokenID).Scan(&allowed)
-	return allowed, err
+func nodeSessionAuthorized(ctx context.Context, q queryDB, s *Session, lock bool) (bool, error) {
+	query := `SELECT id FROM managers WHERE id=$1 AND
+ (CASE WHEN $2 THEN legacy_allowed ELSE access_token_id=NULLIF($3,'')::uuid AND access_token_hash IS NOT NULL END)`
+	if lock {
+		query += ` FOR SHARE`
+	}
+	var id string
+	err := q.QueryRowContext(ctx, query, s.managerID, s.siteAI.Legacy, s.tokenID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 func (p *Postgres) managerTargetAllowed(r *http.Request, node nodePrincipal) bool {

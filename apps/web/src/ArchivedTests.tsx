@@ -42,14 +42,14 @@ export function ArchivedTestDetail({ api, apiBase, archivedTest, onReturn }: { a
   const item = test.data ?? archivedTest;
   const release = usePublishedVersion(api, id, item.publishedVersionId);
   const versions = useVersionHistory(api, id);
-  const history = useRunHistory(api, id);
+  const history = useRunHistory(api, id, undefined, true);
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => { title.current?.focus(); }, []);
 
-  const formalRuns = history.runs.filter((run) => !run.kind || run.kind === 'run');
-  const editingRuns = history.runs.filter((run) => run.kind === 'author' || run.kind === 'validation');
-  const runProps = { api, apiBase, loading: history.loading, loadingMore: history.loadingMore, hasMore: history.hasMore, error: history.error, pollError: history.pollError,
-    polling: history.polling, onRefresh: history.refresh, onRetry: history.retry, onLoadMore: history.loadMore };
+  const runProps = (page: typeof history.formal) => ({
+    api, apiBase, runs: page.runs, loading: page.loading, loadingMore: page.loadingMore, hasMore: page.hasMore, error: page.error, pollError: history.pollError,
+    polling: history.polling, onRefresh: page.refresh, onRetry: page.retry, onLoadMore: page.loadMore,
+  });
 
   return <div className="test-view">
     <header className="test-head">
@@ -63,9 +63,9 @@ export function ArchivedTestDetail({ api, apiBase, archivedTest, onReturn }: { a
       {test.error ? <Notice message={test.error} retry={test.retry} /> : <TestOverview
         test={item} version={release.data} loading={test.loading || release.loading} versionError={release.error} onRefreshVersion={release.retry}
         tags={item.tags ?? []} workspaceTags={[]}
-        runHistory={<><RunHistory {...runProps} group="formal" runs={formalRuns} />
-          {editingRuns.length ? <RunHistory {...runProps} group="editing" runs={editingRuns} /> : null}</>}
-        versionHistory={<VersionHistory api={api} apiBase={apiBase} versions={versions.items} runs={history.runs} publishedVersionId={item.publishedVersionId}
+        runHistory={<><RunHistory {...runProps(history.formal)} group="formal" />
+          {history.editing.loading || history.editing.error || history.editing.runs.length ? <RunHistory {...runProps(history.editing)} group="editing" /> : null}</>}
+        versionHistory={<VersionHistory api={api} apiBase={apiBase} versions={versions.items} runs={history.allRuns} publishedVersionId={item.publishedVersionId}
           loading={versions.loading} loadingMore={versions.loadingMore} hasMore={versions.hasMore} error={versions.error}
           onRefresh={() => { versions.refresh(); release.retry(); }} onRetry={versions.retry} onLoadMore={versions.loadMore} />}
       />}

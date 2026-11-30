@@ -1,12 +1,13 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { Button, EmptyState } from '@agent-gateway/ui';
-import type { useActivity } from './activity';
 import { Loading, Notice, ReportLink, RunStatusBadge } from './components';
+import { useResource } from './hooks';
 import { BookIcon, CheckIcon, ChevronRightIcon, GearIcon, HomeIcon, PlayIcon, PlusIcon, RefreshIcon, ReportIcon } from './icons';
 import { WorkspaceAvailability } from './WorkspaceSettings';
 import { WorkspaceAccountDescriptions } from './WorkspaceTestAccounts';
-import type { Test, WorkspaceDetail, WorkspaceRunActivity } from './types';
+import { WORKSPACE_FORMAL_RUN_PAGE_SIZE } from './types';
+import type { Test, WhippetApi, WorkspaceDetail } from './types';
 import './workspace-overview.css';
 
 interface Props {
@@ -16,7 +17,9 @@ interface Props {
   testsLoading: boolean;
   testsError?: string;
   onRefreshTests: () => void;
-  runHistory: ReturnType<typeof useActivity>['runHistory'];
+  api: WhippetApi;
+  formalRevision: number;
+  activityError?: string;
   apiBase: string;
   creating: boolean;
   createError?: string;
@@ -25,32 +28,42 @@ interface Props {
   onOpenTest: (test: Test) => void;
 }
 
-const weekMs = 7 * 24 * 60 * 60 * 1000;
-const runsPerPage = 10;
+const runsPerPage = WORKSPACE_FORMAL_RUN_PAGE_SIZE;
 const runDate = new Intl.DateTimeFormat('zh-TW', { dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23' });
 const number = new Intl.NumberFormat('zh-TW');
 const scopeLabels = { confirmed: '範圍已確認', unconfirmed: '範圍待確認', revoking: '正在撤回範圍' };
 
-export function WorkspaceOverview({ workspace, titleRef, tests, testsLoading, testsError, onRefreshTests, runHistory, apiBase, creating, createError, onCreate, onSettings, onOpenTest }: Props) {
-  const [runPage, setRunPage] = useState(1);
+export function WorkspaceOverview({ workspace, titleRef, tests, testsLoading, testsError, onRefreshTests, api, formalRevision, activityError, apiBase, creating, createError, onCreate, onSettings, onOpenTest }: Props) {
+  const [pageAfters, setPageAfters] = useState<(string | undefined)[]>([undefined]);
+  const after = pageAfters.at(-1);
+  const canReadRuns = workspace.permissions.manageTests;
+  const loadRuns = useCallback(async (signal: AbortSignal) => canReadRuns ?
+    { after, page: await api.listWorkspaceFormalRuns(workspace.id, after, signal) } : undefined,
+  [api, workspace.id, after, canReadRuns, formalRevision]);
+  const formalRuns = useResource(loadRuns, true);
+  const { retry: refreshRuns } = formalRuns;
+  useEffect(() => {
+    if (!canReadRuns) return;
+    const timer = setInterval(() => { if (!document.hidden) refreshRuns(); }, 60_000);
+    return () => clearInterval(timer);
+  }, [canReadRuns, refreshRuns]);
 
-  const { runsByTest, failedRunLoads, refreshingRuns, refreshRuns } = runHistory;
   const testsReady = !testsLoading && !testsError;
-  const historyFailed = tests.some(test => failedRunLoads.has(test.id));
-  const runsPending = testsLoading || tests.some(test => !runsByTest[test.id] && !failedRunLoads.has(test.id));
-  const runsReady = testsReady && !runsPending && !historyFailed;
+  const { total: weeklyRuns = 0, passed = 0, unsuccessful = 0 } = formalRuns.data?.page.weekly ?? {};
+  const runsReady = Boolean(formalRuns.data) || !canReadRuns;
+  const page = formalRuns.data?.after === after ? formalRuns.data?.page : undefined;
+  const recent = page?.items ?? [];
+  const currentPage = pageAfters.length;
+  const pageStart = (currentPage - 1) * runsPerPage;
   const setupNeeded = workspace.scopeStatus !== 'confirmed';
 
   let cases = 0;
   let publishedCases = 0;
   let modules = 0;
   let publishedModules = 0;
-  let weeklyRuns = 0;
-  let passed = 0;
-  let unsuccessful = 0;
-  const now = Date.now();
-  const recent: { test: Test; run: WorkspaceRunActivity; timestamp: number }[] = [];
+  const testsById = new Map<string, Test>();
   for (const test of tests) {
+    testsById.set(test.id, test);
     if (test.kind === 'module') {
       modules += 1;
       if (test.publishedVersionId) publishedModules += 1;
@@ -58,21 +71,7 @@ export function WorkspaceOverview({ workspace, titleRef, tests, testsLoading, te
       cases += 1;
       if (test.publishedVersionId) publishedCases += 1;
     }
-    for (const run of runsByTest[test.id] ?? []) {
-      if (run.kind && run.kind !== 'run') continue;
-      const timestamp = Date.parse(run.createdAt) || 0;
-      recent.push({ test, run, timestamp });
-      if (timestamp < now - weekMs || timestamp > now) continue;
-      weeklyRuns += 1;
-      if (run.status === 'succeeded') passed += 1;
-      if (run.status === 'failed' || run.status === 'timed_out' || run.status === 'interrupted') unsuccessful += 1;
-    }
   }
-  recent.sort((a, b) => b.timestamp - a.timestamp);
-  const pageCount = Math.max(1, Math.ceil(recent.length / runsPerPage));
-  const currentPage = Math.min(runPage, pageCount);
-  if (runPage !== currentPage) setRunPage(currentPage);
-  const pageStart = (currentPage - 1) * runsPerPage;
   const completed = passed + unsuccessful;
   const passRate = runsReady && completed ? Math.round(passed / completed * 100) : undefined;
 
@@ -92,7 +91,7 @@ export function WorkspaceOverview({ workspace, titleRef, tests, testsLoading, te
 
       {createError ? <Notice message={createError} /> : null}
       {testsError ? <Notice message={`無法載入測試列表。${testsError}`} retry={onRefreshTests} /> : null}
-      <dl className="workspace-metrics" aria-label="Workspace 統計" aria-busy={runsPending}>
+      <dl className="workspace-metrics" aria-label="Workspace 統計" aria-busy={canReadRuns && formalRuns.loading && !runsReady}>
         <Metric label="測試案例" icon={<ReportIcon />} value={testsReady ? number.format(cases) : '—'} detail={testsReady ? `已發佈 ${number.format(publishedCases)} 個` : '測試與 Use Case'} />
         <Metric label="已發佈模組" icon={<BookIcon />} value={testsReady ? number.format(publishedModules) : '—'} detail={testsReady ? `共 ${number.format(modules)} 個模組` : 'Workspace 模組庫'} />
         <Metric label="正式執行" icon={<PlayIcon />} value={runsReady ? number.format(weeklyRuns) : '—'} detail="近 7 天建立的執行" />
@@ -103,26 +102,33 @@ export function WorkspaceOverview({ workspace, titleRef, tests, testsLoading, te
         <section className="workspace-home-panel" aria-labelledby="workspace-recent-title">
           <header className="workspace-home-panel-head">
             <div><h2 id="workspace-recent-title">近期正式執行</h2><p>每頁 {runsPerPage} 筆，最新在前</p></div>
-            <Button compact disabled={testsLoading || Boolean(testsError) || refreshingRuns || !tests.length} onClick={refreshRuns}><RefreshIcon />{refreshingRuns ? '更新中…' : '更新執行紀錄'}</Button>
+            <Button compact disabled={!canReadRuns || formalRuns.loading} onClick={refreshRuns}><RefreshIcon />{formalRuns.loading ? '更新中…' : '更新執行紀錄'}</Button>
           </header>
-          {historyFailed ? <p className="workspace-history-note" role="status">部分執行紀錄更新失敗，請重新整理以補齊統計。</p> : null}
-          {!recent.length && runsPending ? <div className="workspace-home-empty"><Loading text="正在載入執行紀錄…" /></div> : null}
-          {!recent.length && runsReady ? <EmptyState className="workspace-home-empty" icon={<PlayIcon />} heading="h3"
+          {activityError ? <p className="workspace-history-note" role="status">背景活動更新失敗，將自動重試。{activityError}</p> : null}
+          {formalRuns.error ? <Notice message={formalRuns.error} retry={refreshRuns} /> : null}
+          {canReadRuns && !page && formalRuns.loading ? <div className="workspace-home-empty"><Loading text="正在載入執行紀錄…" /></div> : null}
+          {!recent.length && (page || !canReadRuns) ? <EmptyState className="workspace-home-empty" icon={<PlayIcon />} heading="h3"
             title="尚無正式執行紀錄" text="執行已發佈的測試後，結果會出現在這裡。" /> : null}
-          {pageCount > 1 ? <nav className="workspace-run-pages" aria-label="近期正式執行分頁">
-            <p role="status">第 {number.format(currentPage)}／{number.format(pageCount)} 頁 · 共 {number.format(recent.length)} 筆</p>
+          {currentPage > 1 || page?.nextAfter ? <nav className="workspace-run-pages" aria-label="近期正式執行分頁">
+            <p role="status">第 {number.format(currentPage)} 頁</p>
             <div>
-              <button type="button" className="button secondary compact" disabled={currentPage === 1} onClick={() => setRunPage(currentPage - 1)}>上一頁</button>
-              <button type="button" className="button secondary compact" disabled={currentPage === pageCount} onClick={() => setRunPage(currentPage + 1)}>下一頁</button>
+              <button type="button" className="button secondary compact" disabled={currentPage === 1} onClick={() => setPageAfters(pageAfters.slice(0, -1))}>上一頁</button>
+              <button type="button" className="button secondary compact" disabled={!page?.nextAfter} onClick={() => {
+                if (page?.nextAfter) setPageAfters([...pageAfters, page.nextAfter]);
+              }}>下一頁</button>
             </div>
           </nav> : null}
           {recent.length ? <ol className="workspace-recent-list" start={pageStart + 1}>
-            {recent.slice(pageStart, pageStart + runsPerPage).map(({ test, run, timestamp }) => <li key={run.id}>
-              <button type="button" className="workspace-run-test" disabled={creating} onClick={() => onOpenTest(test)}><span>{test.name}</span><ChevronRightIcon /></button>
-              {timestamp ? <time className="workspace-run-time" dateTime={run.createdAt}>{runDate.format(timestamp)}</time> : <span className="workspace-run-time">時間未知</span>}
-              <RunStatusBadge run={run} />
-              <div className="workspace-run-report">{run.reportUrl ? <ReportLink reportUrl={run.reportUrl} apiBase={apiBase} label="報告" /> : null}</div>
-            </li>)}
+            {recent.map((run) => {
+              const test = testsById.get(run.testId);
+              const timestamp = Date.parse(run.createdAt);
+              return <li key={run.id}>
+                {test ? <button type="button" className="workspace-run-test" disabled={creating} onClick={() => onOpenTest(test)}><span>{test.name}</span><ChevronRightIcon /></button> : <span>{run.testName}</span>}
+                {Number.isFinite(timestamp) ? <time className="workspace-run-time" dateTime={run.createdAt}>{runDate.format(timestamp)}</time> : <span className="workspace-run-time">時間未知</span>}
+                <RunStatusBadge run={run} />
+                <div className="workspace-run-report">{run.reportUrl ? <ReportLink reportUrl={run.reportUrl} apiBase={apiBase} label="報告" /> : null}</div>
+              </li>;
+            })}
           </ol> : null}
         </section>
 

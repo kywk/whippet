@@ -336,7 +336,7 @@ func (p *Postgres) sendSiteAIProvisions(ctx context.Context, s *Session, live ma
 			kind, payload = "agent.provision", job
 		}
 		if err := s.peer.Send(NewEnvelope(kind, s.managerID, "", "", payload)); err != nil {
-			s.ready = false
+			s.ready.Store(false)
 			p.nodeConnections.Delete(s.managerID)
 			_ = s.peer.Close()
 			return err

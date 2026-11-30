@@ -447,4 +447,14 @@ func TestTEAM3ManagedCancellationPostgres(t *testing.T) {
 		"state": "stopped", "code": nil, "reclaimed": true})
 	current.heartbeat(t, 1, nil)
 	f.call(t, "POST", stopPath, stopRequest, admin, nil, 200)
+
+	nodePath := "/api/admin/ai/team/nodes/" + current.id
+	var access struct{ AccessTokenID string }
+	teamDecode(t, f.call(t, "GET", nodePath, nil, admin, nil, 200).body, &access)
+	f.call(t, "DELETE", nodePath+"/access", map[string]string{"expectedTokenId": access.AccessTokenID}, admin, nil, 204)
+	teamMust(t, current.conn.SetReadDeadline(time.Now().Add(3*time.Second)))
+	var afterRevocation server.Envelope
+	if err := current.conn.ReadJSON(&afterRevocation); !websocket.IsCloseError(err, websocket.ClosePolicyViolation) || !strings.Contains(err.Error(), "forbidden") {
+		t.Fatalf("expected forbidden for the revoked socket: %v", err)
+	}
 }
