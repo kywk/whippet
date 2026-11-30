@@ -613,6 +613,27 @@ export interface Conversation {
   similarTest?: SimilarTestSuggestion;
 }
 
+export interface ConversationPageMessage extends Omit<Message, 'baseScript' | 'proposedScript'> {
+  sequence: string;
+  hasProposedScript: boolean;
+}
+
+export interface ConversationPage extends Omit<Conversation, 'messages' | 'editingSessionId'> {
+  editingSessionId: string;
+  messages: ConversationPageMessage[];
+  nextCursor: string | null;
+}
+
+export interface ConversationCursor {
+  direction: 'before' | 'after';
+  sequence: string;
+}
+
+export interface ConversationScript {
+  baseScript?: string;
+  resultScript?: string;
+}
+
 export interface SimilarTestSuggestion {
   id: string;
   testId: string;
@@ -732,6 +753,8 @@ export interface WhippetApi {
   getVersionConversation(testId: string, versionId: string, after: string | null, signal?: AbortSignal): Promise<VersionConversationPage>;
   cancelRun(runId: string, signal?: AbortSignal): Promise<Run>;
   getConversation(testId: string, editingSessionId: string, signal?: AbortSignal): Promise<Conversation>;
+  getConversationPage(testId: string, editingSessionId: string, cursor: ConversationCursor | undefined, signal?: AbortSignal): Promise<ConversationPage>;
+  getConversationScript(testId: string, editingSessionId: string, conversationId: string, messageId: string, signal?: AbortSignal): Promise<ConversationScript>;
   sendMessage(testId: string, editingSessionId: string, content: string, revision: number, signal?: AbortSignal): Promise<TestMessageSubmission>;
   decideSimilarTest(testId: string, editingSessionId: string, reviewId: string, revision: number, choice: 'continue' | 'edit', signal?: AbortSignal): Promise<SimilarTestDecision>;
   getWorkspaceSettings(workspaceId: string, signal?: AbortSignal): Promise<WorkspaceSettingsResponse>;

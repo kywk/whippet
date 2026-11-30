@@ -47,7 +47,7 @@ try{for(const [size,width]of [['desktop',1440],['narrow',390]])for(const status 
  else if(path===`/tests/${tid}/draft`)data=draft;
  else if(path===`/tests/${tid}/editing-sessions/${sid}`)data={session:session()};
  else if(path===`/tests/${tid}/editing-sessions`)data={items:[session()]};
- else if(path.endsWith('/conversation'))data={id:'chat',testId:tid,editingSessionId:sid,messages:[]};
+ else if(path.endsWith('/conversation'))data={id:'chat',testId:tid,editingSessionId:sid,messages:[],nextCursor:null};
  else if(path===`/tests/${tid}/runs`){const items=query.get('active')==='true'||(query.has('ids')&&!query.get('ids').split(',').includes(run.id))?[]:[run];data=query.get('view')==='summary'?{items,nextAfter:null}:{items};}
  else if(path===`/runs/${run.id}`)data=run;
  else if(path.endsWith('/artifacts'))data={items:[]};

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { errorMessage } from './api';
-import { validRepairContent } from './plan';
+import { PLAN_ACTIVE_POLL_MS, PLAN_IDLE_POLL_MS, validRepairContent } from './plan';
 import type { StageRetry, StageRetryInput, WhippetApi } from './types';
 
 const reasons: Record<NonNullable<StageRetry['reason']>, string> = {
@@ -10,10 +10,10 @@ const reasons: Record<NonNullable<StageRetry['reason']>, string> = {
   snapshot_mismatch: '來源快照與目前版本不一致', prior_stage_invalid: '前序 Stage 資格已失效', scope_unavailable: '執行範圍尚未就緒',
 };
 interface Props {
-  api: WhippetApi; planId: string; stageId: string; planRevision: number; blocked: boolean;
+  api: WhippetApi; planId: string; stageId: string; planRevision: number; blocked: boolean; visible: boolean;
   onSubmit: (stageId: string, input: StageRetryInput) => Promise<void>;
 }
-export function StageRetryForm({ api, planId, stageId, planRevision, blocked, onSubmit }: Props) {
+export function StageRetryForm({ api, planId, stageId, planRevision, blocked, visible, onSubmit }: Props) {
   const [open, setOpen] = useState(false);
   const [snapshot, setSnapshot] = useState<StageRetry>();
   const [content, setContent] = useState('');
@@ -26,9 +26,10 @@ export function StageRetryForm({ api, planId, stageId, planRevision, blocked, on
   const sending = useRef(false);
   const snapshotKey = useRef('');
   useEffect(() => {
-    if (!open) return;
+    if (!open || !visible || pending) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
+    let waitingForReclaim = false;
     setSnapshot(undefined); setConfirmation(''); setLoading(true);
     async function read() {
       if (sending.current) return;
@@ -36,18 +37,22 @@ export function StageRetryForm({ api, planId, stageId, planRevision, blocked, on
         if (!api.getStageRetry) throw new Error('此連線尚未提供 Stage 重試資格。');
         const next = await api.getStageRetry(planId, stageId, controller.signal);
         if (controller.signal.aborted || sending.current) return;
+        waitingForReclaim = next.reason === 'reclaim_pending';
         const nextKey = JSON.stringify(next);
         if (snapshotKey.current !== nextKey) setConfirmation('');
         snapshotKey.current = nextKey; setSnapshot(next);
       } catch (cause) {
         if (!controller.signal.aborted) { setSnapshot(undefined); setConfirmation(''); setError(`重試資格尚未確認：${errorMessage(cause)}`); }
       } finally {
-        if (!controller.signal.aborted) { setLoading(false); timer = setTimeout(read, 3000); }
+        if (!controller.signal.aborted) {
+          setLoading(false);
+          timer = setTimeout(read, waitingForReclaim ? PLAN_ACTIVE_POLL_MS : PLAN_IDLE_POLL_MS);
+        }
       }
     }
     void read();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [api, planId, stageId, planRevision, open, refresh]);
+  }, [api, planId, stageId, planRevision, open, visible, pending, refresh]);
   const key = JSON.stringify({ snapshot, content });
   const source = snapshot?.source;
   const eligible = snapshot?.eligible && source?.reclaimed && snapshot.planRevision === planRevision;

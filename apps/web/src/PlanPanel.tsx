@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, errorMessage } from './api';
 import { Notice, RunStatusBadge, StatusBadge, SuggestedTags } from './components';
-import { batchPublishReady, editableStage, parseStageEditor } from './plan';
+import { batchPublishReady, editableStage, parseStageEditor, PLAN_ACTIVE_POLL_MS, PLAN_IDLE_POLL_MS } from './plan';
+import { isActiveRun } from './types';
 import type { AuthorEngine, Draft, EditingSession, Plan, PlanSummary, StageRetryInput, Run, Version, WhippetApi } from './types';
 import './platform-preview.css';
 import { StageRetryForm } from './StageRetryForm';
@@ -12,12 +13,16 @@ import { VersionMarkdown } from './VersionMarkdown';
 const planLabels = { draft: '待確認', confirmed: '已暫停，等待繼續確認', running: '逐階段執行中', composed: '已組合，等待驗證／摘要', done: '整批已發佈', stopped: '已停止' };
 const stageLabels = { pending: '等待前一階段', authoring: '作者任務中', validating: '驗證中', ready: '就緒', failed: '失敗' };
 const actionLabels = { reuse: '複用', modify: '修改', create: '新建' };
+function hasPlanActivity(plan: Plan | null | undefined, summary?: PlanSummary | null, validation?: Run, stageRun?: Run) {
+  return plan?.status === 'running' || [summary, validation, stageRun].some((run) => run && isActiveRun(run));
+}
+
 interface Props {
-  api: WhippetApi; testId: string; session: EditingSession; draft: Draft; runs: Run[]; authorEngine: AuthorEngine; blocked: boolean;
+  api: WhippetApi; testId: string; session: EditingSession; draft: Draft; runs: Run[]; authorEngine: AuthorEngine; blocked: boolean; visible: boolean;
   onGuardChange: (guarded: boolean) => void; onRun: (run: Run) => void;
   onPublished: (version: Version) => void; onRefresh: () => void;
 }
-export function PlanPanel({ api, testId, session, draft, runs, authorEngine, blocked, onGuardChange, onRun, onPublished, onRefresh }: Props) {
+export function PlanPanel({ api, testId, session, draft, runs, authorEngine, blocked, visible, onGuardChange, onRun, onPublished, onRefresh }: Props) {
   const [plan, setPlan] = useState<Plan | null>();
   const [summary, setSummary] = useState<PlanSummary | null>();
   const [validation, setValidation] = useState<Run>();
@@ -25,6 +30,7 @@ export function PlanPanel({ api, testId, session, draft, runs, authorEngine, blo
   const [fresh, setFresh] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
+  const [readError, setReadError] = useState<string>();
   const [summaryError, setSummaryError] = useState<string>();
   const [note, setNote] = useState<string>();
   const [pending, setPending] = useState(false);
@@ -34,6 +40,9 @@ export function PlanPanel({ api, testId, session, draft, runs, authorEngine, blo
   const [confirmation, setConfirmation] = useState('');
   const lock = useRef(false);
   const sequence = useRef(0);
+  const refreshNow = useRef<((explicit?: boolean) => void) | undefined>(undefined);
+  const lastReadActive = useRef(false);
+  const activeRuns = runs.filter(isActiveRun).map((run) => `${run.id}:${run.status}`).join(',');
   const mutationController = useRef<AbortController | undefined>(undefined);
   useEffect(() => { onGuardChange(pending || Boolean(editor) || Boolean(splitEditor)); return () => onGuardChange(false); }, [pending, editor, splitEditor, onGuardChange]);
   useEffect(() => () => mutationController.current?.abort(), []);
@@ -47,8 +56,10 @@ export function PlanPanel({ api, testId, session, draft, runs, authorEngine, blo
       if (!api.getPlan) throw new Error('此連線尚未提供 Plan API。');
       const next = await api.getPlan(testId, session.id, signal);
       if (!current()) return;
-      setPlan(next); setFresh(true); setError(undefined);
-      if (explicit) { setConflict(false); setConfirmation(''); setNote('已重新讀取 Server 狀態，請重新檢視後操作；沒有重送任何寫入。'); }
+      let nextSummary: PlanSummary | null | undefined = null;
+      let nextValidation: Run | undefined;
+      let nextStageRun: Run | undefined;
+      const problems: string[] = [];
       if (next) {
         const activeStageRunId = next.stages.find((stage) => stage.status === 'authoring' && stage.authorRunId)?.authorRunId;
         const results = await Promise.allSettled([
@@ -58,95 +69,121 @@ export function PlanPanel({ api, testId, session, draft, runs, authorEngine, blo
         ]);
         if (!current()) return;
         const [summaryResult, validationResult, stageRunResult] = results;
-        if (summaryResult.status === 'fulfilled') { setSummary(summaryResult.value); setSummaryError(undefined); }
-        else { setSummary(undefined); setSummaryError(`批次摘要不可用：${errorMessage(summaryResult.reason)}`); }
-        if (validationResult.status === 'fulfilled' && (!validationResult.value || (validationResult.value.testId === testId && validationResult.value.editingSessionId === session.id))) setValidation(validationResult.value);
-        else { setValidation(undefined); setSummaryError((previous) => `${previous ?? ''} Use Case 驗證結果尚未確認。`); }
+        if (summaryResult.status === 'fulfilled') nextSummary = summaryResult.value;
+        else { nextSummary = undefined; problems.push(`批次摘要不可用：${errorMessage(summaryResult.reason)}`); }
+        if (validationResult.status === 'fulfilled' && (!validationResult.value || (validationResult.value.id === next.validationRunId && validationResult.value.testId === testId && validationResult.value.editingSessionId === session.id))) {
+          nextValidation = validationResult.value;
+        } else problems.push('Use Case 驗證結果尚未確認。');
         const stageRun = stageRunResult.status === 'fulfilled' ? stageRunResult.value : undefined;
-        setActiveStageRun(stageRun?.id === activeStageRunId && stageRun?.kind === 'author' ? stageRun : undefined);
-      } else { setSummary(null); setValidation(undefined); setActiveStageRun(undefined); setSummaryError(undefined); }
-    } catch (cause) { if (current()) { setFresh(false); setError(`Plan 尚未確認可用：${errorMessage(cause)}`); } }
+        if (stageRun?.id === activeStageRunId && stageRun?.kind === 'author') nextStageRun = stageRun;
+      }
+      lastReadActive.current = hasPlanActivity(next, nextSummary, nextValidation, nextStageRun);
+      setPlan(next); setSummary(nextSummary); setValidation(nextValidation); setActiveStageRun(nextStageRun);
+      setSummaryError(problems.length ? problems.join(' ') : undefined);
+      setFresh(true); setReadError(undefined);
+      if (explicit) {
+        setConflict(false); setConfirmation(''); setError(undefined);
+        setNote('已重新讀取 Server 狀態，請重新檢視後操作。');
+      }
+    } catch (cause) { if (current()) { setFresh(false); setReadError(`Plan 尚未確認可用：${errorMessage(cause)}`); } }
     finally { if (current()) setLoading(false); }
   }, [api, testId, session.id]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    async function poll() {
-      await reload(controller.signal);
-      if (!controller.signal.aborted) timer = setTimeout(poll, 3000);
+    if (!visible || pending) { setFresh(false); return; }
+    let request: AbortController | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    async function poll(controller: AbortController, explicit: boolean) {
+      await reload(controller.signal, explicit);
+      if (!controller.signal.aborted) {
+        timer = setTimeout(start, activeRuns || lastReadActive.current ? PLAN_ACTIVE_POLL_MS : PLAN_IDLE_POLL_MS);
+      }
     }
-    void poll();
-    return () => { controller.abort(); clearTimeout(timer); sequence.current++; };
-  }, [reload]);
+    function stop() { request?.abort(); clearTimeout(timer); }
+    function start(explicit = false) {
+      stop();
+      if (document.hidden || lock.current) return;
+      request = new AbortController();
+      void poll(request, explicit);
+    }
+    refreshNow.current = start;
+    start();
+    return () => { refreshNow.current = undefined; stop(); };
+  }, [visible, pending, activeRuns, draft.revision, session.contextRevision, reload]);
 
   const checkpointPaused = plan?.status === 'stopped' && plan.error === 'Module 候選已保存，等待人工續接' && plan.stages.some(stage => stage.status === 'authoring');
   const editable = !plan || plan.status === 'draft' || plan.status === 'stopped' && !checkpointPaused;
-  const disabled = blocked || pending || loading || !fresh || conflict;
+  const disabled = !visible || blocked || pending || loading || !fresh || conflict;
+  const editorStale = Boolean(editor && (editor.planRevision !== (plan?.revision ?? 0) || editor.draftRevision !== draft.revision));
+  const splitStale = Boolean(splitEditor && splitEditor.plan.revision !== plan?.revision);
   const confirmationKey = plan && summary ? JSON.stringify({ plan, summary }) : '';
   const publishReady = !summaryError && batchPublishReady(plan, summary);
   const mayPublish = !disabled && !editor && !splitEditor && publishReady && Boolean(api.publishPlan);
   const validationReady = validation?.status === 'succeeded' && validation.id === plan?.validationRunId;
-  const maySummarize = !disabled && !editor && !splitEditor && plan?.status === 'composed' && plan.stages.every((stage) => stage.status === 'ready') && validationReady && Boolean(api.requestPlanSummary) && !(summary && ['queued', 'dispatched', 'running', 'collecting', 'cancelling'].includes(summary.status));
+  const maySummarize = !disabled && !editor && !splitEditor && plan?.status === 'composed' && plan.stages.every((stage) => stage.status === 'ready') && validationReady && Boolean(api.requestPlanSummary) && !(summary && isActiveRun(summary));
   const summaryRun = summary ? runs.find((run) => run.id === summary.runId && run.kind === 'author' && run.authorMode === 'summary') : undefined;
 
+  function beginMutation() {
+    lock.current = true; sequence.current++;
+    setPending(true); setFresh(false); setConfirmation(''); setError(undefined); setNote(undefined);
+    const controller = new AbortController();
+    mutationController.current = controller;
+    return controller;
+  }
+
+  function finishMutation(controller: AbortController) {
+    lock.current = false;
+    if (!controller.signal.aborted) setPending(false);
+  }
+
   async function retryStage(stageId: string, input: StageRetryInput) {
-    if (lock.current || disabled || editor || splitEditor || !plan || !api.retryStage || !api.getPlan) throw new Error('目前無法重試，請重新確認。');
-    const currentPlan = plan;
-    lock.current = true; sequence.current++; setPending(true); setFresh(false); setConfirmation(''); setError(undefined);
-    const controller = new AbortController(); mutationController.current = controller;
+    if (lock.current || disabled || editor || splitEditor || !plan || !api.retryStage) throw new Error('目前無法重試，請重新確認。');
+    const controller = beginMutation();
     try {
-      const receipt = await api.retryStage(currentPlan.id, stageId, input, controller.signal);
+      const receipt = await api.retryStage(plan.id, stageId, input, controller.signal);
       if (receipt.testId !== testId || receipt.editingSessionId !== session.id) throw new Error('重試回應所屬範圍不符。');
-      // An idempotent receipt may describe an old running Plan. Only a new GET is current state.
-      const current = await api.getPlan(testId, session.id, controller.signal);
       if (controller.signal.aborted) return;
-      setPlan(current); setFresh(true); setSummary(undefined); setValidation(undefined);
-      setNote('Server 已接受修復請求；已重新讀取目前 Plan，不以歷史回應推斷正在執行。');
+      // 冪等回應可能屬於過去的 Plan，寫入完畢後立即以 GET 更新畫面。
+      setNote('Server 已接受修復請求，正在同步目前 Plan。');
       onRefresh();
     } catch (cause) {
       if (!controller.signal.aborted) { setConflict(true); setFresh(false); setError(`${errorMessage(cause)} 重試結果需重新確認；不會自動重送或更新 CAS。`); }
       throw cause;
-    } finally { lock.current = false; if (!controller.signal.aborted) setPending(false); }
+    } finally { finishMutation(controller); }
   }
 
   async function continueStage(stageId: string, run: Run) {
-    if (lock.current || disabled || editor || splitEditor || !plan || !api.continuePlanStage || !api.getPlan || !run.authorPartial?.appliedRevision) return;
-    lock.current = true; sequence.current++; setPending(true); setFresh(false); setError(undefined); setNote(undefined);
-    const controller = new AbortController(); mutationController.current = controller;
+    if (lock.current || disabled || editor || splitEditor || !plan || !api.continuePlanStage || !run.authorPartial?.appliedRevision) return;
+    const controller = beginMutation();
     try {
       const receipt = await api.continuePlanStage(plan.id, stageId, {planRevision: plan.revision, sourceRunId: run.id, moduleRevision: run.authorPartial.appliedRevision, confirmed: true}, controller.signal);
       if (receipt.testId !== testId || receipt.editingSessionId !== session.id) throw new Error('續接回應所屬範圍不符。');
-      const current = await api.getPlan(testId, session.id, controller.signal);
       if (controller.signal.aborted) return;
-      setPlan(current); setFresh(true); setActiveStageRun(undefined);
       setNote('已接受 Stage 續接；沿用已保存候選與原剩餘額度，不重跑前段。'); onRefresh();
     } catch (cause) {
       if (!controller.signal.aborted) { setConflict(true); setFresh(false); setError(`${errorMessage(cause)} 請重新載入並檢視；不會自動重送或替換 CAS，額度不足時需縮小工作範圍。`); }
-    } finally { lock.current = false; if (!controller.signal.aborted) setPending(false); }
+    } finally { finishMutation(controller); }
   }
 
   async function splitStage(stageId: string, input: Parameters<NonNullable<WhippetApi['splitPlanStage']>>[2]) {
-    if (lock.current || disabled || editor || !plan || !api.splitPlanStage || !api.getPlan) throw new Error('目前無法拆分，請重新確認。');
-    lock.current = true; sequence.current++; setPending(true); setFresh(false); setError(undefined); setNote(undefined);
-    const controller = new AbortController(); mutationController.current = controller;
+    if (lock.current || disabled || editor || splitStale || !plan || !api.splitPlanStage) throw new Error('目前無法拆分，請重新確認。');
+    const controller = beginMutation();
     try {
       const receipt = await api.splitPlanStage(plan.id, stageId, input, controller.signal);
       if (receipt.testId !== testId || receipt.editingSessionId !== session.id) throw new Error('拆分回應所屬範圍不符。');
-      const current = await api.getPlan(testId, session.id, controller.signal);
       if (controller.signal.aborted) return;
-      setPlan(current); setFresh(true); setSplitEditor(undefined); setSummary(undefined); setValidation(undefined);
+      setSplitEditor(undefined);
       setNote('已儲存拆分並保留前段成果；尚未開始執行，請檢視各段額度後逐段確認。'); onRefresh();
     } catch (cause) {
       if (!controller.signal.aborted) { setConflict(true); setFresh(false); setError(`${errorMessage(cause)} 拆分結果需重新確認；保留輸入與原 CAS，不會自動重送。`); }
       throw cause;
-    } finally { lock.current = false; if (!controller.signal.aborted) setPending(false); }
+    } finally { finishMutation(controller); }
   }
 
   async function mutate(action: 'save' | 'confirm' | 'cancel' | 'summary' | 'publish', throughStageId?: string) {
     if (lock.current || disabled || splitEditor) return;
     const currentPlan = plan;
-    if (action === 'save' && (!editor || !editable || !api.savePlan)) return;
+    if (action === 'save' && (!editor || editorStale || !editable || !api.savePlan)) return;
     if (action !== 'save' && !currentPlan) return;
     if (action === 'confirm' && (editor || !currentPlan || !['draft', 'confirmed'].includes(currentPlan.status) || !api.confirmPlan || currentPlan.baseRevision !== draft.revision)) return;
     if (action === 'cancel' && (!api.cancelPlan || currentPlan?.status === 'done' || currentPlan?.status === 'stopped')) return;
@@ -157,8 +194,7 @@ export function PlanPanel({ api, testId, session, draft, runs, authorEngine, blo
       try { stageInputs = parseStageEditor(editor!.text); }
       catch (cause) { setError(`Stage 格式未通過本機檢查，尚未送出：${errorMessage(cause)}`); return; }
     }
-    lock.current = true; sequence.current++; setPending(true); setError(undefined); setNote(undefined); setConfirmation('');
-    const controller = new AbortController(); mutationController.current = controller;
+    const controller = beginMutation();
     try {
       if (action === 'publish') {
         const result = await api.publishPlan!(currentPlan!.id, currentPlan!.revision, summary!.runId, controller.signal);
@@ -180,7 +216,7 @@ export function PlanPanel({ api, testId, session, draft, runs, authorEngine, blo
           : await api.cancelPlan!(currentPlan!.id, currentPlan!.revision, controller.signal);
         if (controller.signal.aborted) return;
         if (next.testId !== testId || next.editingSessionId !== session.id) throw new Error('Plan 回應所屬範圍不符。');
-        setPlan(next); setEditor(undefined); setSummary(undefined);
+        setEditor(undefined);
         setNote(`Server 回傳 Plan r${next.revision}：${planLabels[next.status]}。${action === 'cancel' ? '取消後仍須等待 Worker 回收，不表示名額已釋放。' : ''}`);
       }
       onRefresh();
@@ -188,12 +224,13 @@ export function PlanPanel({ api, testId, session, draft, runs, authorEngine, blo
       if (controller.signal.aborted) return;
       setConflict(true); setFresh(false);
       setError(`${errorMessage(cause)} ${cause instanceof ApiError && cause.status === 409 ? '狀態或版本衝突。' : '未確認操作成功，後端可能尚未提供此能力。'}請重新載入並檢視後再決定；不會自動重送或更新 CAS revision。`);
-    } finally { lock.current = false; if (!controller.signal.aborted) setPending(false); }
+    } finally { finishMutation(controller); }
   }
 
   return <section className="plan-panel" aria-label="Use Case Plan 與整批發佈">
-    <header className="platform-heading"><div><h3>測試計畫</h3></div><button className="button secondary compact" disabled={pending} onClick={() => { void reload(new AbortController().signal, true); }}>重新載入</button></header>
-    {error ? <Notice message={error} /> : null}{note ? <p role="status">{note}</p> : null}
+    <header className="platform-heading"><div><h3>測試計畫</h3></div><button className="button secondary compact" disabled={pending || !visible} onClick={() => refreshNow.current?.(true)}>重新載入</button></header>
+    {error ? <Notice message={error} /> : null}{readError ? <Notice message={readError} /> : null}{note ? <p role="status">{note}</p> : null}
+    {activeRuns || hasPlanActivity(plan, summary, validation, activeStageRun) ? <p className="inline-hint">任務會在背景繼續，返回時會同步目前進度。</p> : null}
     {loading && plan === undefined ? <p role="status">正在讀取 Plan…</p> : null}
     {plan === null && fresh ? <p>在對話中描述測試流程，AI 擬定的步驟會顯示在這裡。</p> : null}
     {plan ? <><p className="identifier">{checkpointPaused ? '已暫停，等待候選續接' : planLabels[plan.status]} · Plan r{plan.revision} · 草稿基底 r{plan.baseRevision}</p>
@@ -208,20 +245,22 @@ export function PlanPanel({ api, testId, session, draft, runs, authorEngine, blo
         {checkpointPaused && stage.status === 'authoring' && authorRun?.authorPartial?.reason === 'checkpoint_saved' ? <section className="platform-card" aria-label="Stage 候選續接"><h5>候選已保存，等待人工續接</h5><p className="summary-content">{authorRun.authorPartial.nextStep}</p><p>沿原 Stage、已驗前段與父契約繼續，只使用原剩餘額度；自試通過尚未代表正式驗證或可發佈。</p><button className="button primary" disabled={disabled || Boolean(editor) || Boolean(splitEditor) || !api.continuePlanStage} onClick={() => { void continueStage(stage.id, authorRun); }}>確認續接此 Stage</button><p>Server 已在回收後暫停；送出時仍會重新核對。</p></section> : null}
         {stage.decomposition ? <p>由 {stage.decomposition.sourceStageId} 拆分 · 第 {stage.decomposition.ordinal}／{stage.decomposition.count} 段 · 上限 {stage.decomposition.budget.maxModelRequests} 次模型請求、{stage.decomposition.budget.maxToolCalls} 次工具、{stage.decomposition.budget.maxDurationMs / 1000} 秒。</p> : null}
         {['draft', 'confirmed'].includes(plan.status) && stage.status === 'pending' && stage.action === 'create' && !stage.decomposition ? <button className="button secondary" disabled={disabled || Boolean(editor) || Boolean(splitEditor) || !api.splitPlanStage} onClick={() => setSplitEditor({ plan, index })}>拆分此 Stage 並保留進度</button> : null}
-        {(stage.status === 'failed' || (stage.status === 'ready' && index === plan.stages.length - 1 && plan.status === 'stopped' && Boolean(plan.validationRunId))) && stage.action !== 'reuse' ? <StageRetryForm api={api} planId={plan.id} stageId={stage.id} planRevision={plan.revision} blocked={disabled || Boolean(editor) || Boolean(splitEditor) || plan.status !== 'stopped'} onSubmit={retryStage} /> : null}</li>; })}</ol>
+        {(stage.status === 'failed' || (stage.status === 'ready' && index === plan.stages.length - 1 && plan.status === 'stopped' && Boolean(plan.validationRunId))) && stage.action !== 'reuse' ? <StageRetryForm api={api} planId={plan.id} stageId={stage.id} planRevision={plan.revision} visible={visible} blocked={disabled || Boolean(editor) || Boolean(splitEditor) || plan.status !== 'stopped'} onSubmit={retryStage} /> : null}</li>; })}</ol>
       <div className="action-row"><button className="button primary" disabled={disabled || Boolean(editor) || Boolean(splitEditor) || !['draft', 'confirmed'].includes(plan.status) || plan.baseRevision !== draft.revision || !api.confirmPlan} onClick={() => { void mutate('confirm'); }}>{plan.status === 'confirmed' ? '確認並繼續剩餘 Stage' : '確認 Plan 並開始'}</button>
         <button className="button secondary" disabled={disabled || Boolean(editor) || Boolean(splitEditor) || !['draft', 'confirmed'].includes(plan.status) || plan.baseRevision !== draft.revision || !api.confirmPlan || !plan.stages.some(stage => stage.status === 'pending')} onClick={() => { void mutate('confirm', plan.stages.find(stage => stage.status === 'pending')?.id); }}>確認並只執行下一個 Stage</button>
         <button className="button secondary" disabled={disabled || Boolean(editor) || Boolean(splitEditor) || (plan.status === 'done' || plan.status === 'stopped' && !checkpointPaused) || !api.cancelPlan} onClick={() => { void mutate('cancel'); }}>停止 Plan</button></div>
       {plan.status === 'stopped' ? <p className="inline-hint">{checkpointPaused ? '候選已保存，不會自動續接；可確認沿原剩餘額度繼續，或停止 Plan。' : '已停止，不會自動重跑。失敗 Stage 或整體驗證失敗後的末段可先查詢人工修復資格；修訂整份 Plan 則須儲存後重新確認。'}</p> : null}
       {plan.status === 'draft' && plan.baseRevision !== draft.revision ? <p className="blocked-hint">Plan 基底與目前草稿不同，請重新載入草稿並修訂計畫。</p> : null}
     </> : null}
-    {splitEditor ? <StageSplitForm plan={splitEditor.plan} index={splitEditor.index} disabled={disabled} onSubmit={splitStage} onClose={() => setSplitEditor(undefined)} /> : null}
+    {splitEditor ? <StageSplitForm plan={splitEditor.plan} index={splitEditor.index} disabled={disabled || splitStale} onSubmit={splitStage} onClose={() => setSplitEditor(undefined)} /> : null}
+    {splitStale ? <p className="blocked-hint">Server 的 Plan 已更新。請保留需要的內容，再以目前 Plan 開啟拆分。</p> : null}
     {plan?.stages.some(stage => stage.decomposition) ? <p className="inline-hint">此 Plan 已固定拆分額度，保留各段進度；整份重寫與子段重試不會重新分配額度。可繼續確認未執行且尚未拆分的工作，或停止 Plan。</p> : null}
-    {editable && fresh && !plan?.stages.some(stage => stage.decomposition) ? <div className="plan-editor">{!editor ? <button className="button secondary" disabled={disabled || Boolean(splitEditor) || !api.savePlan} onClick={() => setEditor({ text: JSON.stringify(plan?.stages.map(editableStage) ?? [], null, 2), planRevision: plan?.revision ?? 0, draftRevision: draft.revision })}>{plan ? '修訂 Stage' : '建立 Plan'}</button> : <>
+    {editor || (editable && fresh && !plan?.stages.some(stage => stage.decomposition)) ? <div className="plan-editor">{!editor ? <button className="button secondary" disabled={disabled || Boolean(splitEditor) || !api.savePlan} onClick={() => setEditor({ text: JSON.stringify(plan?.stages.map(editableStage) ?? [], null, 2), planRevision: plan?.revision ?? 0, draftRevision: draft.revision })}>{plan ? '修訂 Stage' : '建立 Plan'}</button> : <>
       <label className="platform-field">Stage JSON（未儲存）<textarea rows={14} value={editor.text} disabled={pending} onChange={(event) => setEditor({ ...editor, text: event.target.value })} /></label>
       <p className="inline-hint">1–32 個線性 Stage；欄位 id、title、action（reuse/modify/create）、args、bind。複用／修改指定 moduleVersionId；新建指定 module（slug/moduleKind/description）。儲存不會開始執行。</p>
       <p className="muted">編輯基底：Plan r{editor.planRevision} / 草稿 r{editor.draftRevision}；重新載入不會替換這份編輯的 CAS 值。</p>
-      <div className="action-row"><button className="button primary" disabled={disabled || Boolean(splitEditor) || !api.savePlan} onClick={() => { void mutate('save'); }}>儲存 Plan</button><button className="button quiet" disabled={pending} onClick={() => setEditor(undefined)}>放棄本機 Plan 編輯</button></div>
+      {editorStale || !editable ? <p className="blocked-hint">Server 的 Plan 或草稿已更新。本機輸入仍保留，請核對目前版本再編輯。</p> : null}
+      <div className="action-row"><button className="button primary" disabled={disabled || editorStale || !editable || Boolean(splitEditor) || !api.savePlan} onClick={() => { void mutate('save'); }}>儲存 Plan</button><button className="button quiet" disabled={pending} onClick={() => setEditor(undefined)}>放棄本機 Plan 編輯</button></div>
     </>}</div> : null}
     {plan ? <section className="platform-card"><h3>整批驗證與摘要</h3>
       {validation ? <RunStatusBadge run={validation} /> : <p>尚未取得 Use Case 真實驗證結果。</p>}
