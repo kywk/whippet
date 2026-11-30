@@ -32,8 +32,13 @@ try{for(const [size,width]of [['desktop',1440],['narrow',390]])for(const status 
  else if(path===`/workspaces/${wid}`||path===`/workspaces/${wid}/settings`)data=workspace;
  else if(path===`/workspaces/${wid}/tests`)data={items:[test()]};
  else if(path===`/workspaces/${wid}/run-activity`){
-   const testIds=new URL(req.url()).searchParams.getAll('testId');
-   data={items:!testIds.length||testIds.includes(tid)?[activity]:[]};
+   const view = query.get('view');
+   const testIds = query.getAll('testId');
+   const items = !testIds.length || testIds.includes(tid) ? [activity] : [];
+   if (view === 'summary') data = { items, testIds: [tid], cursor: 'baseline', nextAfter: null };
+   else if (view === 'changes') data = { items, testIds: [tid], cursor: 'baseline', completed: [], formalChanged: false, hasMore: false };
+   else if (view === 'formal') data = { items: [], nextAfter: null, weekly: { total: 0, passed: 0, unsuccessful: 0 } };
+   else data = { items };
  }
  else if(path===`/tests/${tid}`)data=test();
  else if(path===`/tests/${tid}/versions`)data=query.get('view')==='summary'?{items:published?[versionSummary]:[],nextAfter:null}:{items:published?[version]:[]};
@@ -41,8 +46,8 @@ try{for(const [size,width]of [['desktop',1440],['narrow',390]])for(const status 
  else if(path===`/tests/${tid}/draft`)data=draft;
  else if(path===`/tests/${tid}/editing-sessions/${sid}`)data={session:session()};
  else if(path===`/tests/${tid}/editing-sessions`)data={items:[session()]};
- else if(path.endsWith('/conversation'))data={id:'chat',testId:tid,editingSessionId:sid,messages:[]};
- else if(path===`/tests/${tid}/runs`){const items=query.get('active')==='true'||(query.has('ids')&&!query.get('ids').split(',').includes(run.id))?[]:[run];data=query.get('view')==='summary'?{items,nextAfter:null}:{items};}
+ else if(path.endsWith('/conversation'))data={id:'chat',testId:tid,editingSessionId:sid,messages:[],nextCursor:null};
+ else if(path===`/tests/${tid}/runs`){const items=query.get('scope')==='formal'||query.get('active')==='true'||(query.has('ids')&&!query.get('ids').split(',').includes(run.id))?[]:[run];data=query.get('view')==='summary'?{items,nextAfter:null}:{items};}
  else if(path===`/runs/${run.id}`)data=run;
  else if(path.endsWith('/artifacts'))data={items:[]};
  else if(path===`/tests/${tid}/plan`)data={plan:plan()};

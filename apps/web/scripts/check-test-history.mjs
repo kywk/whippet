@@ -81,17 +81,36 @@ async function fixture(path, method, query, body) {
   if (path === workspacePath) return workspace;
   if (path === `${workspacePath}/tests`) return { items: [test] };
   if (path === `${workspacePath}/archived-tests`) return { items: [archived] };
-  if (path === `${workspacePath}/run-activity`) return { items: testRuns };
+  if (path === `${workspacePath}/run-activity`) {
+    const view = query.get('view');
+    if (view === 'summary') return { items: testRuns, testIds: [testId], cursor: 'baseline', nextAfter: null };
+    if (view === 'changes') return {
+      items: testRuns, testIds: [testId], cursor: 'baseline', completed: [], formalChanged: false, hasMore: false,
+    };
+    if (view === 'formal') return {
+      items: testRuns.filter(run => run.kind === 'run').slice(0, 10).map(run => ({ ...run, testName: test.name })),
+      nextAfter: null, weekly: { total: 0, passed: 0, unsuccessful: 0 },
+    };
+    return { items: testRuns };
+  }
   if (path === `${testPath}/draft`) return draft;
   if (path === `${testPath}/editing-sessions/${sessionId}`) return { session: {
     id: sessionId, testId, workspaceId, status: 'active', sourceVersionId: test.publishedVersionId, sourceVersion: null,
     conversationId: 'chat', conversationSummary: null, contextRevision: 1, draft, summary,
     pendingRunIds: author.status === 'running' ? [author.id] : [], reclaimPending: false, publishedVersionId: null, createdAt: at, closedAt: null,
   } };
-  if (path === `${testPath}/conversation`) return { id: 'chat', testId, editingSessionId: sessionId,
-    activeRunId: author.status === 'running' ? author.id : null, messages: [
-      { id: 'message', role: 'user', content: '保留本回合的草稿', createdAt: at, runId: author.id },
-    ] };
+  if (path === `${testPath}/conversation`) {
+    const message = { id: 'message', role: 'user', content: '保留本回合的草稿', createdAt: at, runId: author.id };
+    const conversation = { id: 'chat', testId, editingSessionId: sessionId, activeRunId: author.status === 'running' ? author.id : null };
+    if (query.get('view') === 'page') {
+      return {
+        ...conversation,
+        messages: query.has('after') ? [] : [{ ...message, sequence: '1', hasProposedScript: false }],
+        nextCursor: null,
+      };
+    }
+    return { ...conversation, messages: [message] };
+  }
   if (path === `/runs/${running.id}/cancel` && method === 'POST') {
     running.status = 'cancelling';
     return running;
@@ -138,9 +157,16 @@ async function fixture(path, method, query, body) {
       return response;
     }
     const active = query.get('active') === 'true';
-    const response = summaries(rows, query, !active ? undefined : ({ status }) => ['running', 'queued', 'cancelling'].includes(status));
-    if (live && !active && query.has('after') && runPageFails) { runPageFails = false; return null; }
-    if (live && !active && !query.has('after') && headGate) {
+    const scope = query.get('scope');
+    const editing = query.get('editingSessionId');
+    const response = summaries(rows, query, run => {
+      if (active) return ['running', 'queued', 'cancelling'].includes(run.status);
+      if (scope === 'formal') return run.kind === 'run';
+      if (scope === 'editing') return run.kind !== 'run' && (!editing || run.editingSessionId === editing);
+      return true;
+    });
+    if (live && scope === 'formal' && query.has('after') && runPageFails) { runPageFails = false; return null; }
+    if (live && scope === 'formal' && !query.has('after') && headGate) {
       const current = headGate; headGate = undefined; current.entered.resolve(); await current.release.promise;
     }
     return response;
