@@ -3,6 +3,7 @@ package agentgateway
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"time"
@@ -19,9 +20,16 @@ type ToolGrant struct {
 	ExpiresAt   time.Time `json:"expires_at"`
 }
 
+// ErrGrantAlreadyConsumed is the v1 consume endpoint's single-use rejection.
+var ErrGrantAlreadyConsumed = errors.New("agent gateway tool grant already consumed")
+
 func (c *Client) ConsumeGrant(ctx context.Context, user, grant string, arguments json.RawMessage) (ToolGrant, error) {
 	var out ToolGrant
 	err := c.call(ctx, user, http.MethodPost, "/tool-grants/"+url.PathEscape(grant)+"/consume", map[string]any{"arguments": arguments}, &out)
+	var response *APIError
+	if errors.As(err, &response) && response.Status == http.StatusConflict && response.Code == "invalid_state" {
+		return ToolGrant{}, ErrGrantAlreadyConsumed
+	}
 	return out, err
 }
 

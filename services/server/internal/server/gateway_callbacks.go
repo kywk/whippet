@@ -108,7 +108,8 @@ func (p *Postgres) authorizeGatewayTool(ctx context.Context, tx *sql.Tx, d *gate
 			grant.UserID == d.actor && grant.TaskID == *d.task && grant.AttemptID == *d.attempt &&
 			grant.ToolID == name && grant.ExpiresAt.After(time.Now())
 	}
-	grant, err := node.Grant(ctx, d.lease(), id, name, args)
+	lease := d.lease()
+	grant, err := node.Grant(ctx, lease, id, name, args)
 	if err != nil || !owns(grant) {
 		return ErrHistoryUnavailable
 	}
@@ -118,7 +119,16 @@ func (p *Postgres) authorizeGatewayTool(ctx context.Context, tx *sql.Tx, d *gate
 		return nil
 	}
 	consumed, err := g.project.ConsumeGrant(ctx, d.actor, grant.ID, args)
-	if err != nil || consumed.ID != grant.ID || !owns(consumed) {
+	switch {
+	case errors.Is(err, agentgateway.ErrGrantAlreadyConsumed):
+		// Consume v1 checks used_at before comparing arguments. Grant rechecks
+		// the lease and policy and returns the same ID only for the same call,
+		// tool and digest. The caller still holds its domain transaction lock.
+		confirmed, err := node.Grant(ctx, lease, id, name, args)
+		if err != nil || confirmed.ID != grant.ID || !confirmed.ExpiresAt.Equal(grant.ExpiresAt) || !owns(confirmed) {
+			return ErrHistoryUnavailable
+		}
+	case err != nil || consumed.ID != grant.ID || !owns(consumed):
 		return ErrHistoryUnavailable
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO gateway_tool_calls(run_id,call_id,tool_id,argument_digest) VALUES($1,$2,$3,$4)`, d.run, id, name, digest)
