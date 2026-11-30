@@ -184,11 +184,16 @@ func TestTeamRoutingUpgradePostgres(t *testing.T) {
 	}
 	for _, c := range cases {
 		var mode, snapshot string
-		if err := p.DB.QueryRowContext(ctx, `SELECT COALESCE(team_mode,''),to_jsonb(r)-'team_mode' FROM runs r WHERE id=$1`, c.id).Scan(&mode, &snapshot); err != nil {
+		var activityUntouched bool
+		if err := p.DB.QueryRowContext(ctx, `SELECT COALESCE(team_mode,''),
+			to_jsonb(r)-ARRAY['team_mode','activity_xid','activity_completion_xid'],
+			activity_xid IS NULL AND activity_completion_xid IS NULL
+			FROM runs r WHERE id=$1`, c.id).Scan(&mode, &snapshot, &activityUntouched); err != nil {
 			t.Fatal(err)
 		}
-		if mode != c.wantMode || snapshot != c.snapshot {
-			t.Fatalf("%s %s %s route = %q, want %q, snapshot preserved = %t", c.status, c.kind, c.engine, mode, c.wantMode, snapshot == c.snapshot)
+		if mode != c.wantMode || snapshot != c.snapshot || !activityUntouched {
+			t.Fatalf("%s %s %s route = %q, want %q, snapshot preserved = %t, activity untouched = %t",
+				c.status, c.kind, c.engine, mode, c.wantMode, snapshot == c.snapshot, activityUntouched)
 		}
 	}
 	var state string

@@ -74,6 +74,10 @@ function serve(path, method, query, body) {
   if (path === `${workspacePath}/tests`) return { items: [chat.resource(), useCase.resource()] };
   if (path === `${workspacePath}/archived-tests`) return { items: [] };
   if (path === `${workspacePath}/run-activity`) {
+    const view = query.get('view');
+    if (view === 'summary') return { items: chat.runs, testIds: [chat.id, useCase.id], cursor: 'baseline', nextAfter: null };
+    if (view === 'changes') return { items: chat.runs, testIds: [chat.id], cursor: 'baseline', completed: [], formalChanged: false, hasMore: false };
+    if (view === 'formal') return { items: [], nextAfter: null, weekly: { total: 0, passed: 0, unsuccessful: 0 } };
     const ids = query.getAll('testId');
     return { items: ids.length && !ids.includes(chat.id) ? [] : chat.runs };
   }
@@ -108,7 +112,10 @@ function serve(path, method, query, body) {
   if (resource === 'versions') return { items: [], nextAfter: null };
   if (resource === 'runs') {
     const ids = query.get('ids')?.split(',');
-    const items = current.runs.filter((run) => (!ids || ids.includes(run.id)) && (query.get('active') !== 'true' || isActive(run)));
+    const editingSession = query.get('editingSessionId');
+    const items = current.runs.filter((run) => query.get('scope') !== 'formal' &&
+      (!editingSession || run.editingSessionId === editingSession) && (!ids || ids.includes(run.id)) &&
+      (query.get('active') !== 'true' || isActive(run)));
     return { items: items.map(({ authorPartial, ...run }) => run), nextAfter: null };
   }
   if (resource === 'conversation') {
