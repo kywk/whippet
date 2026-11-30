@@ -231,6 +231,7 @@ func (p *Postgres) externalGatewayAuthority(ctx context.Context, q queryDB, c ex
 	if !pinned || !allowed {
 		return nil, ErrNotFound
 	}
+	d.allowedTools = c.AllowedTools
 	d.budget = budget
 	return &d, nil
 }
@@ -247,7 +248,7 @@ func (p *Postgres) renewExternalGateway(ctx context.Context, d *gatewayDispatch)
 	}
 	for _, a := range h.Assignments {
 		if a.TaskID == *d.task && a.Lease == d.lease() && !a.CancelRequested &&
-			a.ProjectID == d.project && a.WorkspaceID == d.workspace && a.UserID == d.actor && a.Capability == d.capability() {
+			a.ProjectID == d.project && a.WorkspaceID == d.workspace && a.UserID == d.actor && a.AgentID == d.agentID && a.Capability == d.capability() {
 			return nil
 		}
 	}

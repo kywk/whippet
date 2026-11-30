@@ -26,14 +26,27 @@ var identifier = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$`)
 
 func ValidID(id string) bool { return identifier.MatchString(id) }
 
-// New accepts the Gateway origin or a reverse-proxy prefix, without /v1.
-func New(base, projectKey string) (*Client, error) {
+// deploymentURL accepts HTTPS or a loopback HTTP fixture. Reject embedded
+// credentials, query strings and fragments for both control and model endpoints.
+func deploymentURL(base string) (*url.URL, error) {
 	u, err := url.Parse(base)
-	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.TrimSpace(projectKey) == "" {
+	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
 		return nil, errors.New("invalid agent gateway configuration")
 	}
 	if u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || net.ParseIP(u.Hostname()).IsLoopback())) {
 		return nil, errors.New("agent gateway requires HTTPS or loopback HTTP")
+	}
+	return u, nil
+}
+
+// New accepts the Gateway origin or a reverse-proxy prefix, without /v1.
+func New(base, projectKey string) (*Client, error) {
+	u, err := deploymentURL(base)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(projectKey) == "" {
+		return nil, errors.New("invalid agent gateway configuration")
 	}
 	return &Client{strings.TrimRight(u.String(), "/") + "/v1", projectKey, &http.Client{
 		Timeout:       15 * time.Second,
@@ -43,15 +56,26 @@ func New(base, projectKey string) (*Client, error) {
 
 type Submission struct {
 	WorkspaceID    string          `json:"workspace_id"`
-	Capability     string          `json:"capability"`
+	AgentID        string          `json:"agent_id"`
 	Input          json.RawMessage `json:"input"`
 	IdempotencyKey string          `json:"idempotency_key"`
-	Tools          []string        `json:"tools,omitempty"`
-	ModelID        string          `json:"model_id,omitempty"`
-	ModelRequests  int             `json:"model_requests,omitempty"`
+}
+
+type Agent struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+func (c *Client) Agents(ctx context.Context, user, workspace string) ([]Agent, error) {
+	var result struct {
+		Agents []Agent `json:"agents"`
+	}
+	err := c.call(ctx, user, http.MethodGet, "/agents?workspace_id="+url.QueryEscape(workspace), nil, &result)
+	return result.Agents, err
 }
 
 type Task struct {
+	AgentID     string   `json:"agent_id"`
 	ID          string   `json:"task_id"`
 	ProjectID   string   `json:"project_id"`
 	WorkspaceID string   `json:"workspace_id"`

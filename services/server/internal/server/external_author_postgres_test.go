@@ -35,6 +35,8 @@ func TestGatewayExternalClaimRecoversReservationWithNewRequestID(t *testing.T) {
 				mu.Lock()
 				defer mu.Unlock()
 				switch r.Method + " " + r.URL.Path {
+				case "GET /v1/agents":
+					gatewayFixtureAgents(w)
 				case "POST /v1/tasks":
 					var in agentgateway.Submission
 					if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
@@ -43,7 +45,7 @@ func TestGatewayExternalClaimRecoversReservationWithNewRequestID(t *testing.T) {
 						return
 					}
 					submits++
-					assignment.WorkspaceID, assignment.Capability, assignment.Input = in.WorkspaceID, in.Capability, in.Input
+					assignment.WorkspaceID, assignment.AgentID, assignment.Capability, assignment.Input = in.WorkspaceID, in.AgentID, gatewayExternalCapability, in.Input
 					assignment.UserID = r.Header.Get("X-Gateway-User-ID")
 					writeJSON(w, http.StatusAccepted, map[string]string{"task_id": taskID})
 				case "POST /v1/nodes/" + node + "/claim":

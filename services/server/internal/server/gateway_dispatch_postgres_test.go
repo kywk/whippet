@@ -18,6 +18,15 @@ import (
 	"github.com/whippet/whippet/services/server/internal/agentgateway"
 )
 
+const fixtureAuthorAgent = "fixture-author"
+const fixtureExternalAgent = "fixture-external"
+
+func gatewayFixtureAgents(w http.ResponseWriter) {
+	writeJSON(w, http.StatusOK, map[string]any{"agents": []agentgateway.Agent{
+		{ID: fixtureAuthorAgent, Name: "Author"}, {ID: fixtureExternalAgent, Name: "External"},
+	}})
+}
+
 func TestGatewayAuthorRecoversLostReceipts(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
 	if err := p.Migrate(ctx); err != nil {
@@ -33,7 +42,7 @@ func TestGatewayAuthorRecoversLostReceipts(t *testing.T) {
 		remoteAttempt = "attempt-fixture"
 	)
 	view := agentgateway.Task{
-		ID: taskID, ProjectID: project, UserID: developmentAdmin, Capability: gatewayAuthorCapability,
+		ID: taskID, ProjectID: project, UserID: developmentAdmin, AgentID: fixtureAuthorAgent, Capability: gatewayAuthorCapability,
 		Status: "queued", Attempt: &agentgateway.Attempt{ID: remoteAttempt, NodeID: manager, Version: 1, ExpiresAt: time.Now().Add(time.Minute)},
 	}
 	var original []byte
@@ -41,12 +50,17 @@ func TestGatewayAuthorRecoversLostReceipts(t *testing.T) {
 	var expectedRun string
 	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method + " " + r.URL.Path {
+		case "GET /v1/agents":
+			if r.URL.Query().Get("workspace_id") != view.WorkspaceID || r.Header.Get("X-Gateway-User-ID") != developmentAdmin || r.Header.Get("Authorization") != "Bearer consumer-fixture" {
+				t.Errorf("wrong company Agent discovery identity or workspace")
+			}
+			gatewayFixtureAgents(w)
 		case "POST /v1/tasks":
 			submits++
 			raw, err := io.ReadAll(r.Body)
 			var input agentgateway.Submission
 			if err != nil || json.Unmarshal(raw, &input) != nil || input.IdempotencyKey != expectedRun ||
-				input.WorkspaceID != view.WorkspaceID || r.Header.Get("X-Gateway-User-ID") != developmentAdmin {
+				input.AgentID != fixtureAuthorAgent || input.WorkspaceID != view.WorkspaceID || r.Header.Get("X-Gateway-User-ID") != developmentAdmin {
 				t.Errorf("wrong Gateway scope or idempotency key")
 			}
 			if submits == 1 {
@@ -95,7 +109,13 @@ func TestGatewayAuthorRecoversLostReceipts(t *testing.T) {
 	const prompt = "請整理這個工作區的 Playwright 測試範圍。"
 	actor := platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)}
 	userCtx := context.WithValue(ctx, actorContextKey{}, actor)
-	if _, err := p.changeGatewayRoute(ctx, actor, workspace.ID, "gateway", "test-model"); err != nil {
+	if _, err := p.changeGatewayRoute(ctx, actor, workspace.ID, "gateway", "not-assigned", "", ""); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unassigned company Agent accepted: %v", err)
+	}
+	if route, err := readGatewayRoute(ctx, p.DB, workspace.ID); err != nil || route.Mode != "legacy" {
+		t.Fatalf("failed mapping changed route: %+v %v", route, err)
+	}
+	if _, err := p.changeGatewayRoute(ctx, actor, workspace.ID, "gateway", fixtureAuthorAgent, fixtureExternalAgent, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := p.CreateWorkspaceAuthor(ctx, workspace.ID, prompt, workspace.Revision, 0); !errors.Is(err, errForbidden) {
@@ -127,7 +147,7 @@ func TestGatewayAuthorRecoversLostReceipts(t *testing.T) {
 	view.Status = "running"
 	assignment := agentgateway.Assignment{
 		Lease: agentgateway.Lease{AttemptID: remoteAttempt, Version: 1}, TaskID: taskID, ProjectID: project,
-		WorkspaceID: workspace.ID, UserID: developmentAdmin, Capability: gatewayAuthorCapability,
+		WorkspaceID: workspace.ID, UserID: developmentAdmin, AgentID: fixtureAuthorAgent, Capability: gatewayAuthorCapability,
 		Input: []byte(jsonText(gatewayAuthorInput{RunID: expectedRun})),
 	}
 	wrong := assignment
@@ -145,10 +165,10 @@ func TestGatewayAuthorRecoversLostReceipts(t *testing.T) {
 		t.Fatalf("expected one local dispatch, got %v: %v", len(bound), err)
 	}
 	a := bound[0]
-	if _, err := p.changeGatewayRoute(ctx, actor, workspace.ID, "draining", ""); err != nil {
+	if _, err := p.changeGatewayRoute(ctx, actor, workspace.ID, "draining", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.changeGatewayRoute(ctx, actor, workspace.ID, "legacy", ""); !errors.Is(err, ErrConflict) {
+	if _, err := p.changeGatewayRoute(ctx, actor, workspace.ID, "legacy", "", "", ""); !errors.Is(err, ErrConflict) {
 		t.Fatalf("premature rollback: %v", err)
 	}
 	artifact, err := p.Artifacts.Save(expectedRun, a.AttemptID, "author.json", strings.NewReader(`{"message":"已核對測試範圍。"}`))
@@ -178,7 +198,7 @@ func TestGatewayAuthorRecoversLostReceipts(t *testing.T) {
 	if err := p.DB.QueryRowContext(ctx, `SELECT count(*) FROM messages WHERE run_id=$1 AND role='assistant'`, expectedRun).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("candidate was not applied exactly once: %d, %v", count, err)
 	}
-	if route, err := p.changeGatewayRoute(ctx, actor, workspace.ID, "legacy", ""); err != nil || route.PendingTasks != 0 {
+	if route, err := p.changeGatewayRoute(ctx, actor, workspace.ID, "legacy", "", "", ""); err != nil || route.PendingTasks != 0 {
 		t.Fatalf("reconciled workspace could not roll back: %+v, %v", route, err)
 	}
 }
@@ -198,6 +218,8 @@ func TestGatewayReconcilesCancelledQueuedTasksInBatches(t *testing.T) {
 				mu.Lock()
 				defer mu.Unlock()
 				switch {
+				case r.Method == http.MethodGet && r.URL.Path == "/v1/agents":
+					gatewayFixtureAgents(w)
 				case r.Method == http.MethodPost && r.URL.Path == "/v1/tasks":
 					var in agentgateway.Submission
 					if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
@@ -206,8 +228,12 @@ func TestGatewayReconcilesCancelledQueuedTasksInBatches(t *testing.T) {
 						return
 					}
 					id := "task-" + in.IdempotencyKey
+					capability := gatewayAuthorCapability
+					if in.AgentID == fixtureExternalAgent {
+						capability = gatewayExternalCapability
+					}
 					tasks[id] = agentgateway.Task{ID: id, ProjectID: project, WorkspaceID: in.WorkspaceID,
-						UserID: r.Header.Get("X-Gateway-User-ID"), Capability: in.Capability, Status: "queued"}
+						UserID: r.Header.Get("X-Gateway-User-ID"), AgentID: in.AgentID, Capability: capability, Status: "queued"}
 					writeJSON(w, http.StatusAccepted, map[string]string{"task_id": id})
 				case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/tasks/"):
 					lookups++
@@ -294,7 +320,11 @@ func queueGatewayFixtureAuthor(t *testing.T, p *Postgres, ctx context.Context, e
 		}
 	}
 	actor := platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)}
-	if _, err := p.changeGatewayRoute(ctx, actor, workspace.ID, "gateway", "test-model"); err != nil {
+	author, external := fixtureAuthorAgent, ""
+	if engine == "external" {
+		author, external = "", fixtureExternalAgent
+	}
+	if _, err := p.changeGatewayRoute(ctx, actor, workspace.ID, "gateway", author, external, ""); err != nil {
 		t.Fatal(err)
 	}
 	userCtx := context.WithValue(ctx, actorContextKey{}, actor)
@@ -303,4 +333,96 @@ func queueGatewayFixtureAuthor(t *testing.T, p *Postgres, ctx context.Context, e
 		t.Fatal(err)
 	}
 	return submission.Run
+}
+
+func TestGatewayValidationSnapshotsBrowserAgent(t *testing.T) {
+	p, ctx := workspaceTestDB(t)
+	if err := p.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	w, err := p.CreateWorkspace(ctx, "Browser verification")
+	if err != nil {
+		t.Fatal(err)
+	}
+	actor := platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)}
+	userCtx := context.WithValue(ctx, actorContextKey{}, actor)
+	const browser = "fixture-verify"
+	gateway := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/agents" || r.URL.Query().Get("workspace_id") != w.ID {
+			t.Errorf("unexpected discovery %s", r.URL)
+		}
+		writeJSON(out, http.StatusOK, map[string]any{"agents": []agentgateway.Agent{{ID: browser, Name: "Browser verification"}}})
+	}))
+	defer gateway.Close()
+	if err := p.ConfigureAgentGateway(AgentGatewayConfig{URL: gateway.URL, ProjectID: "fixture", ProjectKey: "consumer", NodeID: "manager", NodeToken: "node", ManagerID: "manager", ModelIDs: []string{"model"}}); err != nil {
+		t.Fatal(err)
+	}
+	test, err := p.CreateTest(ctx, w.ID, "browser", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, _, err := p.StartEditingSession(ctx, test.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft, err := p.SaveDraft(ctx, test.ID, session.ID, session.Draft.Revision, "test('validate', async () => {});")
+	if err != nil {
+		t.Fatal(err)
+	}
+	validate := func(ctx context.Context) Run {
+		t.Helper()
+		run, err := p.ValidateDraft(ctx, test.ID, session.ID, draft.Revision)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return run
+	}
+	local := validate(userCtx)
+	var routed bool
+	if err := p.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM gateway_author_dispatches WHERE run_id=$1)`, local.ID).Scan(&routed); err != nil || routed {
+		t.Fatal("unexpected legacy dispatch", err)
+	}
+	if _, err := p.changeGatewayRoute(ctx, actor, w.ID, "gateway", "", "", browser); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.ValidateDraft(ctx, test.ID, session.ID, draft.Revision); !errors.Is(err, errForbidden) {
+		t.Fatal("missing identity should fail", err)
+	}
+	run := validate(userCtx)
+	var id, key, actorID, inputID string
+	var team bool
+	if err := p.DB.QueryRowContext(ctx, `SELECT g.actor_id,g.submission->>'agent_id',g.submission->>'idempotency_key',g.submission->'input'->>'run_id',r.team_mode IS NOT NULL FROM gateway_author_dispatches g JOIN runs r ON r.id=g.run_id WHERE g.run_id=$1`, run.ID).Scan(&actorID, &id, &key, &inputID, &team); err != nil || id != browser || key != run.ID || inputID != run.ID || actorID != developmentAdmin || team {
+		t.Fatal("browser dispatch lost run or actor", err, id, key, inputID, actorID, team)
+	}
+	token, _, err := p.CreateAgentToken(ctx, w.ID, "Browser validator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tokenRun := validate(context.WithValue(ctx, gatewayTokenActorKey{}, token))
+	var tokenID string
+	if err := p.DB.QueryRowContext(ctx, `SELECT actor_token_id FROM gateway_author_dispatches WHERE run_id=$1 AND actor_id IS NULL`, tokenRun.ID).Scan(&tokenID); err != nil || tokenID != token.ID {
+		t.Fatal("browser token identity lost", err)
+	}
+	// Reconciliation can run as a different user or with no request context.
+	// Verify that an automatic follow-up retains the original author principal.
+	tx, err := p.DB.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	for _, tc := range []struct{ run, user, token string }{{run.ID, developmentAdmin, ""}, {tokenRun.ID, "", token.ID}} {
+		a, err := p.gatewayValidationAdmission(context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentQA, "QA", superAdmin)}), tx, w.ID, validationSource{authorRunID: tc.run})
+		if err != nil || a == nil || a.actor != tc.user || a.token != tc.token {
+			t.Fatalf("original actor lost: %+v %v", a, err)
+		}
+	}
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.changeGatewayRoute(ctx, actor, w.ID, "draining", "", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.ValidateDraft(userCtx, test.ID, session.ID, draft.Revision); !errors.Is(err, errGatewayDraining) {
+		t.Fatal("draining browser dispatch accepted", err)
+	}
 }

@@ -193,7 +193,7 @@ func refreshPlanOutcomes(ctx context.Context, q interface {
 	return err
 }
 
-func composePlan(ctx context.Context, tx *sql.Tx, plan *Plan, d draftState, s EditingSession) (*Plan, error) {
+func (p *Postgres) composePlan(ctx context.Context, tx *sql.Tx, plan *Plan, d draftState, s EditingSession) (*Plan, error) {
 	var origin string
 	if err := tx.QueryRowContext(ctx, `SELECT script_origin FROM plans WHERE id=$1`, plan.ID).Scan(&origin); err != nil {
 		return nil, err
@@ -216,7 +216,7 @@ func composePlan(ctx context.Context, tx *sql.Tx, plan *Plan, d draftState, s Ed
 	if err != nil {
 		return nil, err
 	}
-	run, err := enqueueValidationSnapshot(ctx, tx, d, bundle)
+	run, err := p.enqueueValidationSnapshot(ctx, tx, d, bundle, validationSource{planID: plan.ID})
 	if err != nil {
 		return nil, err
 	}

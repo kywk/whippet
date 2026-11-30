@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -29,9 +30,12 @@ type AgentGatewayConfig struct {
 	NodeID, NodeToken, ManagerID      string
 	ExternalNodeID, ExternalNodeToken string
 	ModelIDs                          []string
+	ModelRoute, DirectModelsJSON      string
 }
 
 type gatewayIntegration struct {
+	direct   *agentgateway.DirectModels
+	leases   directAuthorLeases
 	project  *agentgateway.Client
 	node     *agentgateway.Node
 	external *agentgateway.Node
@@ -39,7 +43,9 @@ type gatewayIntegration struct {
 }
 
 func (p *Postgres) ConfigureAgentGateway(c AgentGatewayConfig) error {
-	if c.URL == "" && c.ProjectID == "" && c.ProjectKey == "" && c.NodeID == "" && c.NodeToken == "" && c.ManagerID == "" && c.ExternalNodeID == "" && c.ExternalNodeToken == "" && len(c.ModelIDs) == 0 {
+	if c.URL == "" && c.ProjectID == "" && c.ProjectKey == "" && c.NodeID == "" && c.NodeToken == "" &&
+		c.ManagerID == "" && c.ExternalNodeID == "" && c.ExternalNodeToken == "" &&
+		len(c.ModelIDs) == 0 && c.ModelRoute == "" && c.DirectModelsJSON == "" {
 		return nil
 	}
 	if !agentgateway.ValidID(c.ProjectID) || c.ManagerID == "" || len(c.ManagerID) > 128 ||
@@ -69,25 +75,52 @@ func (p *Postgres) ConfigureAgentGateway(c AgentGatewayConfig) error {
 			return err
 		}
 	}
-	p.gateway = &gatewayIntegration{project: project, node: node, external: external, config: c}
+	var direct *agentgateway.DirectModels
+	switch c.ModelRoute {
+	case "", "gateway":
+		if c.DirectModelsJSON != "" {
+			return errGatewayUnavailable
+		}
+	case "node_direct":
+		var bindings map[string]agentgateway.DirectBinding
+		dec := json.NewDecoder(strings.NewReader(c.DirectModelsJSON))
+		dec.DisallowUnknownFields()
+		if strictJSONNoDuplicates([]byte(c.DirectModelsJSON)) != nil || dec.Decode(&bindings) != nil || bindings == nil {
+			return errGatewayUnavailable
+		}
+		for id := range bindings {
+			if !slices.Contains(c.ModelIDs, id) {
+				return errGatewayUnavailable
+			}
+		}
+		direct, err = agentgateway.NewDirectModels(bindings, c.ProjectKey, c.NodeToken, c.ExternalNodeToken)
+		if err != nil {
+			return err
+		}
+	default:
+		return errGatewayUnavailable
+	}
+	p.gateway = &gatewayIntegration{direct: direct, project: project, node: node, external: external, config: c}
 	return nil
 }
 
 type gatewayRoute struct {
 	Mode                 string  `json:"mode"`
-	ModelID              *string `json:"modelId"`
+	AuthorAgentID        *string `json:"authorAgentId"`
+	ExternalAgentID      *string `json:"externalAgentId"`
+	BrowserAgentID       *string `json:"browserAgentId"`
 	PendingTasks         int     `json:"pendingTasks"`
 	PendingBrowserLeases int     `json:"pendingBrowserLeases"`
 }
 
 func readGatewayRoute(ctx context.Context, q queryDB, workspace string) (gatewayRoute, error) {
 	var route gatewayRoute
-	err := q.QueryRowContext(ctx, `SELECT gateway_mode,gateway_model_id,
+	err := q.QueryRowContext(ctx, `SELECT gateway_mode,gateway_author_agent_id,gateway_external_agent_id,gateway_browser_agent_id,
 		(SELECT count(*) FROM gateway_author_dispatches WHERE workspace_id=w.id AND settled_at IS NULL),
 		(SELECT count(*) FROM gateway_browser_reservations b JOIN agent_browser_leases l USING(session_id)
 		 WHERE l.workspace_id=w.id AND b.settled_at IS NULL)
 		FROM workspaces w WHERE id=$1`, workspace).
-		Scan(&route.Mode, &route.ModelID, &route.PendingTasks, &route.PendingBrowserLeases)
+		Scan(&route.Mode, &route.AuthorAgentID, &route.ExternalAgentID, &route.BrowserAgentID, &route.PendingTasks, &route.PendingBrowserLeases)
 	return route, dbError(err)
 }
 
@@ -112,14 +145,16 @@ func (a *API) gatewayRouting(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var args struct {
-		Mode    string `json:"mode"`
-		ModelID string `json:"modelId"`
+		Mode            string `json:"mode"`
+		AuthorAgentID   string `json:"authorAgentId"`
+		ExternalAgentID string `json:"externalAgentId"`
+		BrowserAgentID  string `json:"browserAgentId"`
 	}
 	if _, err := readSiteAIBody(w, r, &args); err != nil {
 		a.fail(w, ErrInvalid)
 		return
 	}
-	route, err := p.changeGatewayRoute(ctx, actorFromContext(ctx), workspace, args.Mode, strings.TrimSpace(args.ModelID))
+	route, err := p.changeGatewayRoute(ctx, actorFromContext(ctx), workspace, args.Mode, strings.TrimSpace(args.AuthorAgentID), strings.TrimSpace(args.ExternalAgentID), strings.TrimSpace(args.BrowserAgentID))
 	if err != nil {
 		a.fail(w, err)
 		return
@@ -127,7 +162,7 @@ func (a *API) gatewayRouting(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, route)
 }
 
-func (p *Postgres) changeGatewayRoute(ctx context.Context, actor platformActor, workspace, mode, model string) (gatewayRoute, error) {
+func (p *Postgres) changeGatewayRoute(ctx context.Context, actor platformActor, workspace, mode, author, external, browser string) (gatewayRoute, error) {
 	tx, err := p.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return gatewayRoute{}, err
@@ -145,17 +180,17 @@ func (p *Postgres) changeGatewayRoute(ctx context.Context, actor platformActor, 
 	if err != nil {
 		return current, err
 	}
-	var nextModel *string
+	var nextAuthor, nextExternal, nextBrowser *string
 	switch mode {
 	case "legacy":
-		if model != "" || current.Mode == "gateway" || current.PendingTasks+current.PendingBrowserLeases > 0 {
+		if author != "" || external != "" || browser != "" || current.Mode == "gateway" || current.PendingTasks+current.PendingBrowserLeases > 0 {
 			return current, ErrConflict
 		}
 	case "draining":
-		if model != "" || current.Mode == "legacy" {
+		if author != "" || external != "" || browser != "" || current.Mode == "legacy" {
 			return current, ErrConflict
 		}
-		nextModel = current.ModelID
+		nextAuthor, nextExternal, nextBrowser = current.AuthorAgentID, current.ExternalAgentID, current.BrowserAgentID
 	case "gateway":
 		if err := archive.workError(); err != nil {
 			return current, err
@@ -163,15 +198,45 @@ func (p *Postgres) changeGatewayRoute(ctx context.Context, actor platformActor, 
 		if p.gateway == nil {
 			return current, errGatewayUnavailable
 		}
-		if !slices.Contains(p.gateway.config.ModelIDs, model) {
+		ids := make(map[string]bool)
+		for _, id := range []string{author, external, browser} {
+			if id == "" {
+				continue
+			}
+			if !agentgateway.ValidID(id) || ids[id] {
+				return current, ErrInvalid
+			}
+			ids[id] = true
+		}
+		if len(ids) == 0 {
 			return current, ErrInvalid
 		}
-		nextModel = &model
+		callCtx, cancel := gatewayCallContext(ctx)
+		defer cancel()
+		agents, err := p.gateway.project.Agents(callCtx, actor.user.ID, workspace)
+		if err != nil {
+			return current, errGatewayUnavailable
+		}
+		for _, agent := range agents {
+			delete(ids, agent.ID)
+		}
+		if len(ids) != 0 {
+			return current, ErrNotFound
+		}
+		if browser != "" {
+			nextBrowser = &browser
+		}
+		if author != "" {
+			nextAuthor = &author
+		}
+		if external != "" {
+			nextExternal = &external
+		}
 	default:
 		return current, ErrInvalid
 	}
-	if current.Mode != mode || stringValue(current.ModelID) != stringValue(nextModel) {
-		if _, err = tx.ExecContext(ctx, `UPDATE workspaces SET gateway_mode=$2,gateway_model_id=$3 WHERE id=$1`, workspace, mode, nextModel); err != nil {
+	if current.Mode != mode || stringValue(current.AuthorAgentID) != stringValue(nextAuthor) || stringValue(current.ExternalAgentID) != stringValue(nextExternal) || stringValue(current.BrowserAgentID) != stringValue(nextBrowser) {
+		if _, err = tx.ExecContext(ctx, `UPDATE workspaces SET gateway_mode=$2,gateway_author_agent_id=$3,gateway_external_agent_id=$4,gateway_browser_agent_id=$5 WHERE id=$1`, workspace, mode, nextAuthor, nextExternal, nextBrowser); err != nil {
 			return current, err
 		}
 		entry := platformAudit(actor, "set_gateway_routing", "workspace", workspace, &workspace)
@@ -179,22 +244,22 @@ func (p *Postgres) changeGatewayRoute(ctx context.Context, actor platformActor, 
 			return current, err
 		}
 	}
-	current.Mode, current.ModelID = mode, nextModel
+	current.Mode, current.AuthorAgentID, current.ExternalAgentID, current.BrowserAgentID = mode, nextAuthor, nextExternal, nextBrowser
 	return current, tx.Commit()
 }
 
 type gatewayAdmission struct {
-	model, actor, engine string
-	token                string
+	agentID, actor, engine string
+	token                  string
 }
 
 type gatewayTokenActorKey struct{}
 
 func (p *Postgres) gatewayAuthorAdmission(ctx context.Context, tx *sql.Tx, workspace, engine, actorID, skill string) (*gatewayAdmission, error) {
 	var mode, effectiveEngine string
-	var model *string
-	err := tx.QueryRowContext(ctx, `SELECT gateway_mode,gateway_model_id,author_engine FROM workspaces WHERE id=$1 FOR SHARE`, workspace).
-		Scan(&mode, &model, &effectiveEngine)
+	var authorAgent, externalAgent *string
+	err := tx.QueryRowContext(ctx, `SELECT gateway_mode,gateway_author_agent_id,gateway_external_agent_id,author_engine FROM workspaces WHERE id=$1 FOR SHARE`, workspace).
+		Scan(&mode, &authorAgent, &externalAgent, &effectiveEngine)
 	if err != nil || mode == "legacy" {
 		return nil, dbError(err)
 	}
@@ -215,7 +280,11 @@ func (p *Postgres) gatewayAuthorAdmission(ctx context.Context, tx *sql.Tx, works
 	if mode == "draining" {
 		return nil, errGatewayDraining
 	}
-	if p.gateway == nil || model == nil || !slices.Contains(p.gateway.config.ModelIDs, *model) {
+	agent := authorAgent
+	if effectiveEngine == "external" {
+		agent = externalAgent
+	}
+	if p.gateway == nil || agent == nil || !agentgateway.ValidID(*agent) {
 		return nil, errGatewayUnavailable
 	}
 	if effectiveEngine == "external" && p.gateway.external == nil {
@@ -225,7 +294,7 @@ func (p *Postgres) gatewayAuthorAdmission(ctx context.Context, tx *sql.Tx, works
 		if token.WorkspaceID != workspace || token.TeamWorkerID != "" || effectiveEngine != "external" {
 			return nil, ErrNotFound
 		}
-		return &gatewayAdmission{engine: effectiveEngine, token: token.ID}, nil
+		return &gatewayAdmission{agentID: *agent, engine: effectiveEngine, token: token.ID}, nil
 	}
 	if id := actorFromContext(ctx).user.ID; id != "" {
 		actorID = id
@@ -233,7 +302,7 @@ func (p *Postgres) gatewayAuthorAdmission(ctx context.Context, tx *sql.Tx, works
 	if !agentgateway.ValidID(actorID) {
 		return nil, errForbidden
 	}
-	return &gatewayAdmission{model: *model, actor: actorID, engine: effectiveEngine}, nil
+	return &gatewayAdmission{agentID: *agent, actor: actorID, engine: effectiveEngine}, nil
 }
 
 func (p *Postgres) saveGatewayAuthor(ctx context.Context, tx *sql.Tx, admission *gatewayAdmission, runID, workspace string, input AuthorInput) error {
@@ -243,14 +312,13 @@ func (p *Postgres) saveGatewayAuthor(ctx context.Context, tx *sql.Tx, admission 
 	if input.Budget == nil || admission.engine == "builtin" && !validAuthorRuntime(input.Runtime) {
 		return ErrSkillUnavailable
 	}
+	return p.saveGatewayDispatch(ctx, tx, *admission, runID, workspace)
+}
+
+func (p *Postgres) saveGatewayDispatch(ctx context.Context, tx *sql.Tx, admission gatewayAdmission, runID, workspace string) error {
 	request := agentgateway.Submission{
-		WorkspaceID: workspace, Capability: gatewayAuthorCapability,
+		WorkspaceID: workspace, AgentID: admission.agentID,
 		Input: []byte(jsonText(gatewayAuthorInput{RunID: runID})), IdempotencyKey: runID,
-		Tools: input.AllowedTools, ModelID: admission.model, ModelRequests: input.Budget.MaxModelRequests,
-	}
-	if admission.engine == "external" {
-		request.Capability, request.ModelID, request.ModelRequests = gatewayExternalCapability, "", 0
-		request.Tools = externalTools(input)
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO gateway_author_dispatches(run_id,workspace_id,project_id,actor_id,actor_token_id,submission)
 		VALUES($1,$2,$3,NULLIF($4,''),NULLIF($5,'')::uuid,$6)`, runID, workspace, p.gateway.config.ProjectID, admission.actor, admission.token, jsonText(request))
@@ -285,4 +353,53 @@ func (p *Postgres) runGatewayController(ctx context.Context, engine *Engine, log
 		case <-ctx.Done():
 		}
 	}
+}
+
+// Automatic validation inherits the author or confirmed Plan principal across restarts.
+type validationSource struct {
+	authorRunID, planID string
+}
+
+func (p *Postgres) gatewayValidationAdmission(ctx context.Context, tx *sql.Tx, workspace string, source validationSource) (*gatewayAdmission, error) {
+	var mode string
+	var agent *string
+	if err := tx.QueryRowContext(ctx, `SELECT gateway_mode,gateway_browser_agent_id FROM workspaces WHERE id=$1 FOR SHARE`, workspace).Scan(&mode, &agent); err != nil {
+		return nil, err
+	}
+	if mode == "legacy" || agent == nil {
+		return nil, nil
+	}
+	if mode == "draining" {
+		return nil, errGatewayDraining
+	}
+	if p.gateway == nil {
+		return nil, errGatewayUnavailable
+	}
+	admission := gatewayAdmission{agentID: *agent}
+	var err error
+	switch {
+	case source.authorRunID != "":
+		err = tx.QueryRowContext(ctx, `SELECT COALESCE(actor_id,''),COALESCE(actor_token_id::text,'') FROM gateway_author_dispatches WHERE run_id=$1 AND workspace_id=$2`, source.authorRunID, workspace).Scan(&admission.actor, &admission.token)
+	case source.planID != "":
+		err = tx.QueryRowContext(ctx, `SELECT COALESCE(p.gateway_actor_id,'') FROM plans p JOIN tests t ON t.id=p.test_id WHERE p.id=$1 AND t.workspace_id=$2`, source.planID, workspace).Scan(&admission.actor)
+	default:
+		if token, _ := ctx.Value(gatewayTokenActorKey{}).(AgentToken); token.ID != "" {
+			if token.WorkspaceID != workspace || token.TeamWorkerID != "" {
+				return nil, errForbidden
+			}
+			admission.token = token.ID
+		} else {
+			admission.actor = actorFromContext(ctx).user.ID
+		}
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, errForbidden
+	}
+	if err != nil {
+		return nil, err
+	}
+	if admission.token == "" && !agentgateway.ValidID(admission.actor) {
+		return nil, errForbidden
+	}
+	return &admission, nil
 }

@@ -212,7 +212,7 @@ func (p *Postgres) ValidateDraft(ctx context.Context, testID, sessionID string, 
 	if _, _, err := executionForDraft(ctx, tx, d); err != nil {
 		return Run{}, err
 	}
-	r, err := enqueueValidation(ctx, tx, d)
+	r, err := p.enqueueValidation(ctx, tx, d, validationSource{})
 	if err != nil {
 		return Run{}, err
 	}
@@ -223,7 +223,7 @@ func (p *Postgres) ValidateDraft(ctx context.Context, testID, sessionID string, 
 }
 
 // Reused by author completion; this inserts queued work and never waits for its slot.
-func enqueueValidation(ctx context.Context, tx *sql.Tx, d draftState) (Run, error) {
+func (p *Postgres) enqueueValidation(ctx context.Context, tx *sql.Tx, d draftState, source validationSource) (Run, error) {
 	var kind string
 	if err := tx.QueryRowContext(ctx, `SELECT kind FROM tests WHERE id=$1`, d.TestID).Scan(&kind); err != nil {
 		return Run{}, err
@@ -235,11 +235,11 @@ func enqueueValidation(ctx context.Context, tx *sql.Tx, d draftState) (Run, erro
 	if err != nil {
 		return Run{}, err
 	}
-	return enqueueValidationSnapshot(ctx, tx, d, bundle)
+	return p.enqueueValidationSnapshot(ctx, tx, d, bundle, source)
 }
 
 // Future Compose calls this only after its own Plan/candidate CAS gate.
-func enqueueValidationSnapshot(ctx context.Context, tx *sql.Tx, d draftState, bundle *RunBundle) (Run, error) {
+func (p *Postgres) enqueueValidationSnapshot(ctx context.Context, tx *sql.Tx, d draftState, bundle *RunBundle, source validationSource) (Run, error) {
 	script, hash, origin := d.Script, d.hash, d.ScriptOrigin
 	var files, metadata any
 	var bundleHash *string
@@ -253,11 +253,6 @@ func enqueueValidationSnapshot(ctx context.Context, tx *sql.Tx, d draftState, bu
 		files, metadata, bundleHash = jsonText(bundle.Files), bundle.metadata(), &digest
 		execution.ScriptOrigin = origin
 	}
-	if bundle != nil && bundle.Module != nil {
-		if _, err := reserveModuleVersion(ctx, tx, d, *bundleHash); err != nil {
-			return Run{}, err
-		}
-	}
 	w, err := workspaceForTest(ctx, tx, d.TestID)
 	if err != nil {
 		return Run{}, err
@@ -269,10 +264,24 @@ func enqueueValidationSnapshot(ctx context.Context, tx *sql.Tx, d draftState, bu
 	if err != nil {
 		return Run{}, err
 	}
+	admission, err := p.gatewayValidationAdmission(ctx, tx, w.ID, source)
+	if err != nil {
+		return Run{}, err
+	}
+	if bundle != nil && bundle.Module != nil {
+		if _, err := reserveModuleVersion(ctx, tx, d, *bundleHash); err != nil {
+			return Run{}, err
+		}
+	}
 	id := NewID()
 	if _, err = tx.ExecContext(ctx, `INSERT INTO runs(id,test_id,kind,draft_revision,script_snapshot,script_hash,timeout_ms,workspace_settings,editing_session_id,workspace_id,workspace_context,script_origin,authorization_revision,scope_proposal_id,files_snapshot,bundle_hash,bundle_metadata,team_mode)
- SELECT $1,$2,'validation',$3,$4,$5,$6,$7,$8,workspace_id,$9,$10,$11,$12,$13,$14,$15,whippet_team_route(workspace_id,'validation','builtin') FROM tests WHERE id=$2`, id, d.TestID, d.Revision, script, hash, d.timeoutMS, settingsJSON(d.WorkspaceSettings), d.EditingSessionID, jsonText(d.WorkspaceContext), origin, auth, proposal, files, bundleHash, metadata); err != nil {
+ SELECT $1,$2,'validation',$3,$4,$5,$6,$7,$8,workspace_id,$9,$10,$11,$12,$13,$14,$15,CASE WHEN $16 THEN NULL ELSE whippet_team_route(workspace_id,'validation','builtin') END FROM tests WHERE id=$2`, id, d.TestID, d.Revision, script, hash, d.timeoutMS, settingsJSON(d.WorkspaceSettings), d.EditingSessionID, jsonText(d.WorkspaceContext), origin, auth, proposal, files, bundleHash, metadata, admission != nil); err != nil {
 		return Run{}, err
+	}
+	if admission != nil {
+		if err := p.saveGatewayDispatch(ctx, tx, *admission, id, w.ID); err != nil {
+			return Run{}, err
+		}
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE drafts SET validation_run_id=$2,summary_run_id=NULL,summary_description=NULL,summary_background=NULL,summary_name=NULL,summary_suggested_tags=DEFAULT,updated_at=now() WHERE test_id=$1`, d.TestID, id); err != nil {
 		return Run{}, err

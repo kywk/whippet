@@ -305,7 +305,7 @@ v1 資源池遷移的 Gateway。為 Whippet 建立 Project，以 Whippet 原有 
 資源池、模型與請求額度。為 Whippet Manager 建立專用的 managed node，
 容量比照 `MAX_WORKERS`。同一池中的其他產品各自使用 node 憑證。
 外部 MCP 撰稿使用獨立的 `self_managed` node，配置到同一實體資源池，
-以配合指定接單的 Gateway v1 遷移 `003`。
+並由 Corgi 平台管理者將對應的公司 Agent 分配給 Workspace。使用支援公司 Agent 清單與四欄送件的 Gateway。
 [Gateway HTTP v1](../../../corgi/contracts/http-v1.md)
 
 在 Whippet Server 設定以下環境變數。Project key 和 Gateway node token
@@ -335,7 +335,7 @@ Whippet Super Admin 以 `GET` 或 `PUT /api/admin/workspaces/{id}/agent-gateway`
 
 | JSON body | 效果 |
 | --- | --- |
-| `{"mode":"gateway","modelId":"author-model"}` | 新的受管與外部撰稿 Run 使用 Gateway。Workspace runtime profile 仍選擇 builtin、Vercel 或 Pi。 |
+| `{"mode":"gateway","authorAgentId":"whippet-author","externalAgentId":"whippet-external","browserAgentId":"whippet-browser-verify"}` | 依啟用的撰稿或瀏覽器驗證入口填入至少一個 Workspace 獲配的 Agent ID。新的撰稿 Run 使用 Gateway。Workspace runtime profile 仍選擇 builtin、Vercel 或 Pi。 |
 | `{"mode":"draining"}` | 暫停接受新的撰稿及共用瀏覽器租約。在途 Run 可完成或透過 Whippet 取消。 |
 | `{"mode":"legacy"}` | 待 `pendingTasks` 及 `pendingBrowserLeases` 皆為零後，恢復本機派工。 |
 

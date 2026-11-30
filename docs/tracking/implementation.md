@@ -20,6 +20,8 @@
 
 ## Agent Gateway 拆分
 
+公司 Agent 切換（完成，Codex）：受管撰稿、MCP 外部撰稿與瀏覽器驗證使用 Workspace 獲配的 Agent ID。隔離環境已通過 gateway、node_direct 與 external-only 三組驗收，涵蓋未獲配拒絕、換模同鍵重送與歷史報告回讀。[操作與回切](../guides/agent-gateway-integration.md)
+
 [需求與驗收 A1–A6](../requirements/agent-gateway/spec.md) · [角色與寫入範圍](delegation.md#agent-gateway-拆分)。本表為進度來源，開工時登記實際承接者。第一個跨產品里程碑為兩個 Project 共用一席，各自從宿主發起任務並查詢結果。
 
 | 任務 | 狀態 | 依賴 | 交付與完成條件 |

@@ -318,11 +318,14 @@ func (p *Postgres) completeAuthorWith(ctx context.Context, testID, runID, attemp
 							}
 						}
 						if plan.requestValidation {
-							validation, err := enqueueValidation(ctx, tx, d)
-							if err != nil {
+							validation, err := p.enqueueValidation(ctx, tx, d, validationSource{authorRunID: runID})
+							if errors.Is(err, errGatewayDraining) || errors.Is(err, errForbidden) {
+								plan.message += "\n\n未排入瀏覽器驗證，請由具權限的使用者在工作區恢復派工後執行。"
+							} else if err != nil {
 								return err
+							} else {
+								validationID = &validation.ID
 							}
-							validationID = &validation.ID
 						}
 						newTestNeeded := output.NewTestNeeded && snapshotMatches && (strings.TrimSpace(d.Script) != "" || session.SourceVersionID != nil)
 						if _, err = tx.ExecContext(ctx, `INSERT INTO messages(id,conversation_id,role,content,run_id,base_revision,applied_revision,proposed_script,validation_run_id,new_test_needed)

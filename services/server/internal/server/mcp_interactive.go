@@ -450,7 +450,7 @@ func (p *Postgres) InteractiveValidationRequest(ctx context.Context, token Agent
 		if pending {
 			return map[string]any{"state": "awaiting_reclaim", "runId": nil}, tx.Commit()
 		}
-		run, e := enqueueValidation(ctx, tx, d)
+		run, e := p.enqueueValidation(context.WithValue(ctx, gatewayTokenActorKey{}, token), tx, d, validationSource{})
 		if e != nil {
 			return nil, e
 		}

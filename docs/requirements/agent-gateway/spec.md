@@ -38,10 +38,10 @@ Gateway 使用不透明的工具與能力識別碼。其原始碼、資料表、
 | 操作 | 必要行為 |
 | --- | --- |
 | 管理 Project、Workspace、政策與 key | 管理入口提供建立、檢視、調整政策、核發及撤銷 key；另可配置 Manager、Worker、模型憑證與配額。一般 Project key 無權執行管理操作。 |
-| POST /tasks | 送入 workspace_id、工作能力、輸入與冪等鍵，回 202 與 task_id。同 Project 的相同鍵與內容重送回原任務，內容衝突回 409。 |
+| POST /tasks | 以原使用者送入 workspace_id、agent_id、input 與 idempotency_key，回 202 與 task_id。同 Project 的相同鍵與內容重送回原任務，內容衝突回 409。 |
 | GET /tasks/{id} | 回狀態、更新時間、attempt、等待或失敗原因及授權結果參照。有效身分查詢範圍外資料回 404，失效 key 回 401。 |
 | POST /tasks/{id}/cancel、POST /tasks/{id}/resume | 取消重送可安全重試；續行檢查任務狀態與使用者授權。 |
-| GET /agents?workspace_id=… | 回該範圍的 Agent 識別、能力、模型就緒、線上／忙碌／排空／離線狀態、可用席位與最後心跳。MVP 由消費端輪詢。 |
+| GET /agents?workspace_id=… | 回該 Workspace 已分配且可用的公司 Agent 清單，每筆含 id、name。平台管理者配置模型、計價及節點。 |
 
 ## 前台樣板
 

@@ -181,7 +181,7 @@ func (p *Postgres) advancePlanInTx(ctx context.Context, tx *sql.Tx, plan *Plan, 
 	if _, err := tx.ExecContext(ctx, "SAVEPOINT compose_candidate"); err != nil {
 		return err
 	}
-	composed, err := composePlan(ctx, tx, plan, d, session)
+	composed, err := p.composePlan(ctx, tx, plan, d, session)
 	if err != nil {
 		if _, e := tx.ExecContext(ctx, "ROLLBACK TO SAVEPOINT compose_candidate"); e != nil {
 			return e

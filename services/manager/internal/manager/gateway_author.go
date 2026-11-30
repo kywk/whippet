@@ -33,7 +33,7 @@ type gatewayWorkerRequest struct {
 }
 
 func (c *gatewayWorkerChannel) handle(line string) bool {
-	if !c.r.Gateway {
+	if !c.r.Gateway || c.r.Kind == "run" {
 		return false
 	}
 	var frame gatewayWorkerRequest

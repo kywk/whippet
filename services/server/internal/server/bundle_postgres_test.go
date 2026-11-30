@@ -147,7 +147,7 @@ func TestM10PostgresUseCasePinnedBundleReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err := enqueueValidationSnapshot(ctx, tx, d, bundle)
+	run, err := p.enqueueValidationSnapshot(ctx, tx, d, bundle, validationSource{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +195,7 @@ func TestM10PostgresUseCasePinnedBundleReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = enqueueValidationSnapshot(ctx, tx, d, tainted)
+	_, err = p.enqueueValidationSnapshot(ctx, tx, d, tainted, validationSource{})
 	tx.Rollback()
 	if !errors.Is(err, ErrScopeConfirmation) {
 		t.Fatal("AI dependency bypassed scope", err)

@@ -31,6 +31,7 @@ type Lease struct {
 }
 
 type Assignment struct {
+	AgentID string `json:"agent_id"`
 	Lease
 	TaskID          string          `json:"task_id"`
 	ProjectID       string          `json:"project_id"`
@@ -38,10 +39,18 @@ type Assignment struct {
 	UserID          string          `json:"user_id"`
 	Capability      string          `json:"capability"`
 	Input           json.RawMessage `json:"input"`
+	ExpiresAt       time.Time       `json:"expires_at"`
+	ModelID         string          `json:"model_id"`
+	ModelRoute      string          `json:"model_route"`
 	CancelRequested bool            `json:"cancel_requested"`
 }
 
 type Heartbeat struct {
+	Agent struct {
+		ID    string `json:"node_id"`
+		Kind  string `json:"kind"`
+		Route string `json:"model_route"`
+	} `json:"agent"`
 	Assignments     []Assignment `json:"assignments"`
 	IntervalSeconds int          `json:"heartbeat_interval_seconds"`
 }
@@ -50,6 +59,16 @@ func (n *Node) Register(ctx context.Context, capabilities, models []string, drai
 	var out Heartbeat
 	_, err := n.client.request(ctx, "", http.MethodPost, n.prefix+"/register", map[string]any{
 		"capabilities": capabilities, "ready_model_ids": models, "draining": draining,
+	}, &out)
+	return out, err
+}
+
+// RegisterDirect announces only deployment-bound models within this Project.
+func (n *Node) RegisterDirect(ctx context.Context, capabilities []string, project string, models []string, draining bool) (Heartbeat, error) {
+	var out Heartbeat
+	_, err := n.client.request(ctx, "", http.MethodPost, n.prefix+"/register", map[string]any{
+		"kind": "manager", "model_route": "node_direct", "capabilities": capabilities,
+		"ready_models": map[string][]string{project: append([]string{}, models...)}, "draining": draining,
 	}, &out)
 	return out, err
 }

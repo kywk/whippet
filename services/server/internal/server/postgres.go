@@ -810,6 +810,19 @@ func (p *Postgres) Complete(ctx context.Context, managerID, runID, attemptID str
 		}
 		return nil
 	}
+	if err := saveExecutionResult(ctx, tx, runID, attemptID, result); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if testID != nil {
+		return refreshPlanOutcomes(ctx, p.DB, *testID)
+	}
+	return nil
+}
+
+func saveExecutionResult(ctx context.Context, tx *sql.Tx, runID, attemptID string, result Result) error {
 	if result.Status == "succeeded" {
 		var count int
 		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM artifacts WHERE run_id=$1 AND attempt_id=$2 AND name IN ('report.html','results.json')`, runID, attemptID).Scan(&count); err != nil {
@@ -842,13 +855,63 @@ func (p *Postgres) Complete(ctx context.Context, managerID, runID, attemptID str
         acknowledged_at=COALESCE(acknowledged_at,now()) WHERE id=$1`, runID, result.Status, result.Error); err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
+	return nil
+}
+
+func (p *Postgres) completeGatewayValidation(ctx context.Context, d gatewayDispatch, status string, finish func(*sql.Tx) error) error {
+	tx, err := p.DB.BeginTx(ctx, nil)
+	if err != nil {
 		return err
 	}
-	if testID != nil {
-		return refreshPlanOutcomes(ctx, p.DB, *testID)
+	defer tx.Rollback()
+	current, err := lockAttempt(ctx, tx, stringValue(d.manager), d.run, *d.hostAttempt)
+	if err != nil {
+		return err
 	}
-	return nil
+	if Terminal(current) {
+		// The Manager has already reclaimed this attempt. Keep the terminal
+		// outcome and settle its Corgi receipt in the same transaction.
+		if err := finish(tx); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
+	var payload []byte
+	if err := tx.QueryRowContext(ctx, `SELECT worker_result_payload FROM gateway_author_dispatches
+		WHERE run_id=$1 AND settled_at IS NULL FOR UPDATE`, d.run).Scan(&payload); err != nil {
+		return err
+	}
+	var result Result
+	if err := json.Unmarshal(payload, &result); err != nil {
+		return err
+	}
+	if len(result.LoginVerification) != 0 || !result.Valid() {
+		return ErrInvalid
+	}
+	if status == "succeeded" {
+		allowed, err := gatewayActorAllowed(ctx, tx, d)
+		if err != nil {
+			return err
+		}
+		if !allowed || current == "cancelling" {
+			status = "cancelled"
+		}
+	}
+	if status != result.Status {
+		result = Result{Status: status}
+	}
+	if err := saveExecutionResult(ctx, tx, d.run, *d.hostAttempt, result); err != nil {
+		return err
+	}
+	if err := finish(tx); err != nil {
+		return err
+	}
+	if d.test != nil {
+		if err := refreshPlanOutcomes(ctx, tx, *d.test); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (p *Postgres) ReleaseSlots(ctx context.Context, managerID string, active []ActiveAttempt) error {

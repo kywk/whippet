@@ -17,7 +17,7 @@ import (
 
 const gatewayModelFrameLimit = 1 << 20
 
-func (p *Postgres) gatewayCallback(ctx context.Context, q queryDB, run, attempt, manager string) (*gatewayDispatch, error) {
+func (p *Postgres) gatewayActiveRun(ctx context.Context, q queryDB, run, attempt, manager string) (*gatewayDispatch, error) {
 	d, err := scanGatewayDispatch(q.QueryRowContext(ctx, gatewayDispatchSelect+` WHERE g.run_id=$1`, run))
 	if errors.Is(err, ErrNotFound) {
 		return nil, nil
@@ -28,7 +28,7 @@ func (p *Postgres) gatewayCallback(ctx context.Context, q queryDB, run, attempt,
 	g := p.gateway
 	if g == nil || g.config.ProjectID != d.project || stringValue(d.node) != g.config.NodeID ||
 		stringValue(d.manager) != manager || stringValue(d.hostAttempt) != attempt || d.attempt == nil ||
-		d.version == nil || d.task == nil || d.result != nil || d.status != "dispatched" && d.status != "running" {
+		d.version == nil || d.task == nil || d.remoteCancelling || d.result != nil || d.status != "dispatched" && d.status != "running" {
 		return nil, ErrNotFound
 	}
 	allowed, err := gatewayActorAllowed(ctx, q, d)
@@ -39,9 +39,9 @@ func (p *Postgres) gatewayCallback(ctx context.Context, q queryDB, run, attempt,
 		return nil, ErrNotFound
 	}
 	var a Assignment
-	a.ID, a.Kind, a.WorkspaceID, a.Status = d.run, "author", d.workspace, d.status
+	a.ID, a.Kind, a.WorkspaceID, a.Status = d.run, d.kind, d.workspace, d.status
 	var author, scope []byte
-	if err = q.QueryRowContext(ctx, `SELECT author_payload,workspace_context,scope_proposal_id FROM runs WHERE id=$1`, run).Scan(&author, &scope, &a.scopeProposalID); err != nil {
+	if err = q.QueryRowContext(ctx, `SELECT author_payload,workspace_context,scope_proposal_id,script_origin FROM runs WHERE id=$1`, run).Scan(&author, &scope, &a.scopeProposalID, &a.ScriptOrigin); err != nil {
 		return nil, err
 	}
 	if err = decodeAssignmentAuthor(&a, string(author)); err != nil {
@@ -53,8 +53,19 @@ func (p *Postgres) gatewayCallback(ctx context.Context, q queryDB, run, attempt,
 	if err = p.assignmentAllowed(ctx, q, &a); err != nil {
 		return nil, err
 	}
-	d.budget = a.Author.Budget
+	if a.Author != nil {
+		d.allowedTools = a.Author.AllowedTools
+		d.budget = a.Author.Budget
+	}
 	return &d, nil
+}
+
+func (p *Postgres) gatewayCallback(ctx context.Context, q queryDB, run, attempt, manager string) (*gatewayDispatch, error) {
+	d, err := p.gatewayActiveRun(ctx, q, run, attempt, manager)
+	if d != nil && d.kind != "author" {
+		return nil, ErrNotFound
+	}
+	return d, err
 }
 
 // Use the same digest in both halves of the Gateway grant. Drafts and other
@@ -63,8 +74,7 @@ func (p *Postgres) authorizeGatewayTool(ctx context.Context, tx *sql.Tx, d *gate
 	if d == nil {
 		return nil
 	}
-	var submission agentgateway.Submission
-	if d.budget == nil || !ValidID(id) || !inspectionDigest.MatchString(digest) || json.Unmarshal(d.submission, &submission) != nil || !slices.Contains(submission.Tools, name) {
+	if d.budget == nil || !ValidID(id) || !inspectionDigest.MatchString(digest) || !slices.Contains(d.allowedTools, name) {
 		return ErrHistoryUnavailable
 	}
 	var priorName, priorDigest string
@@ -115,7 +125,7 @@ func (p *Postgres) authorizeGatewayTool(ctx context.Context, tx *sql.Tx, d *gate
 	return err
 }
 
-func validGatewayModelRequest(d *gatewayDispatch, raw json.RawMessage) bool {
+func (d *gatewayDispatch) modelForRequest(raw json.RawMessage) (string, error) {
 	var request struct {
 		Messages  []json.RawMessage `json:"messages"`
 		Stream    *bool             `json:"stream"`
@@ -136,18 +146,17 @@ func validGatewayModelRequest(d *gatewayDispatch, raw json.RawMessage) bool {
 	decoder.DisallowUnknownFields()
 	if d.budget == nil || decoder.Decode(&request) != nil || len(request.Messages) == 0 || request.Stream == nil || *request.Stream || request.Store == nil || *request.Store ||
 		request.Parallel != nil && *request.Parallel || request.MaxTokens < 1 || request.MaxTokens > d.budget.effectiveMaxOutputTokens() {
-		return false
+		return "", ErrInvalid
 	}
-	var submission agentgateway.Submission
-	if json.Unmarshal(d.submission, &submission) != nil {
-		return false
+	if !agentgateway.ValidID(d.modelID) {
+		return "", ErrInvalid
 	}
 	for _, tool := range request.Tools {
-		if tool.Type != "function" || !slices.Contains(submission.Tools, tool.Function.Name) {
-			return false
+		if tool.Type != "function" || !slices.Contains(d.allowedTools, tool.Function.Name) {
+			return "", ErrInvalid
 		}
 	}
-	return true
+	return d.modelID, nil
 }
 
 func (a *API) gatewayWorkerCall(w http.ResponseWriter, r *http.Request) {
@@ -194,14 +203,26 @@ func (a *API) gatewayWorkerCall(w http.ResponseWriter, r *http.Request) {
 	}
 	var result json.RawMessage
 	if operation == "model" {
-		if body.Name != "" || body.Digest != "" || !validGatewayModelRequest(d, body.Request) {
+		modelID, validationErr := d.modelForRequest(body.Request)
+		if body.Name != "" || body.Digest != "" || validationErr != nil {
 			a.fail(w, ErrInvalid)
 			return
 		}
 		// The node path owns credentials, attempt budget and provider URL.
 		modelCtx, cancel := context.WithTimeout(ctx, 75*time.Second)
 		defer cancel()
-		result, err = p.gateway.node.Model(modelCtx, d.lease(), body.RequestID, body.Request)
+		g := p.gateway
+		if g.direct == nil {
+			result, err = g.node.Model(modelCtx, d.lease(), body.RequestID, body.Request)
+		} else {
+			leaseCtx, stop, leaseErr := g.leases.modelContext(modelCtx, d.lease())
+			if leaseErr != nil {
+				a.fail(w, leaseErr)
+				return
+			}
+			defer stop()
+			result, err = g.direct.Model(leaseCtx, g.node, d.lease(), modelID, body.RequestID, body.Request)
+		}
 	} else {
 		if len(body.Request) != 0 || platformServerTool(body.Name) || body.Name == "read_conversation_history" {
 			a.fail(w, ErrInvalid)
@@ -242,6 +263,6 @@ func (a *API) gatewayWorkerCall(w http.ResponseWriter, r *http.Request) {
 // A local authorization callback and a later browser/account lookup each
 // re-evaluate current Workspace membership. Removal closes both paths.
 func (p *Postgres) gatewayCredentialAllowed(ctx context.Context, tx *sql.Tx, run, attempt, manager string) error {
-	_, err := p.gatewayCallback(ctx, tx, run, attempt, manager)
+	_, err := p.gatewayActiveRun(ctx, tx, run, attempt, manager)
 	return err
 }
