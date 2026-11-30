@@ -44,7 +44,25 @@ func healthcheck() error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	return probeReadiness(ctx, env("PORT", "8080"), cert)
+	if err := probeReadiness(ctx, env("PORT", "8080"), cert); err != nil {
+		return err
+	}
+	if os.Getenv("WHIPPET_WEB_ROOT") != "" {
+		addr := net.JoinHostPort("127.0.0.1", env("WHIPPET_WEB_PORT", "80"))
+		req, err := http.NewRequestWithContext(ctx, http.MethodHead, "http://"+addr+"/", nil)
+		if err != nil {
+			return err
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return fmt.Errorf("web readiness returned %s", resp.Status)
+		}
+	}
+	return nil
 }
 
 func probeReadiness(ctx context.Context, port, cert string) error {
@@ -186,7 +204,15 @@ func run(log *slog.Logger) error {
 	go engine.Run(ctx)
 	go store.RunAgentGateway(ctx, engine, log)
 	go liveHub.Run(ctx)
-	serveErr := make(chan error, 1)
+	serveErr := make(chan error, 2)
+	if root := os.Getenv("WHIPPET_WEB_ROOT"); root != "" {
+		web, err := webServer(root, net.JoinHostPort(bindHost, env("WHIPPET_WEB_PORT", "80")))
+		if err != nil {
+			return err
+		}
+		defer web.Close()
+		go func() { serveErr <- web.ListenAndServe() }()
+	}
 	go func() {
 		log.Info("server listening", "port", port)
 		if certFile != "" {

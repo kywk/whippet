@@ -146,7 +146,7 @@ A5 的內建、Vercel、Pi 作者均實際完成 Run；MCP 互動瀏覽器驗證
 
 完成（Codex）。`skills` CLI 可安裝 [whippet-worker](../../skills/whippet-worker/SKILL.md)，由 Workspace Agent Token 經 MCP 接單。參考 Worker 支援反向代理前綴。
 
-隔離 PostgreSQL 與真 HTTP MCP 驗證了 Codex、Claude Code、OpenCode v2 的連線，以及安裝後的工具與資源查核、錯誤 Token／技能雜湊拒絕、領單、心跳、提交與冪等重送。Vercel、Pi 皆通過前綴路由的凍結快照與提交回歸，模型使用合成回應。lab-masa 入口實測回 HTTP 503 `MCP is disabled`，正式環境接單需先啟用 MCP。
+隔離 PostgreSQL 與真 HTTP MCP 驗證了 Codex、Claude Code、OpenCode v2 的連線，以及安裝後的工具與資源查核、錯誤 Token／技能雜湊拒絕、領單、心跳、提交與冪等重送。Vercel、Pi 皆通過前綴路由的凍結快照與提交回歸，模型使用合成回應。MCP 接單前須先啟用服務。
 
 ## 前後端效能盤點（2026-11-20）
 

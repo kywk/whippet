@@ -34,21 +34,7 @@ docker compose --env-file deploy/.env -f deploy/compose.runner.yml -f deploy/com
 
 `deploy/.env` 與 `deploy/.local/` 留在本機，請保留部署 token、穩定的 Manager ID 與 journal；重新啟動不需要重新初始化。
 
-## lab-masa 部署
-
-lab-masa 是內部測試環境。部署套件位於部署工作站的 `deploy/.local/lab-masa/`。該套件的 Compose 固定將 `WHIPPET_ADMIN_TOKEN` 設為空值，即使既有 `.env` 或 shell 中仍有同名設定。登入時直接選擇開發身分，建立 Workspace 請選 **Admin**。此入口允許連線者自行選擇開發身分，限受信任的測試網路使用。[lab-masa Whippet](https://lab-masa.nanshan.com.tw/whippet/)
-
-lab-masa 無法連外。Whippet 的 Web 與 Server、Corgi 的 API 與管理台部署在 lab，兩個服務分別使用共用 PostgreSQL 的 `app_whippet` 與 `app_corgi`。現有 Whippet Manager、AI Worker 與外部模型金鑰位於可連外的部署工作站。[Corgi 管理台](https://lab-masa.nanshan.com.tw/corgi/) · [Corgi 離線部署指南](../corgi/deploy/lab-masa/README.md)
-
-以下指令都在該工作站的 repo 根目錄執行，Runner 使用該機的 Docker 與 `deploy/.env.ai`。
-
-```sh
-bash deploy/.local/lab-masa/deploy.sh deploy
-bash deploy/.local/lab-masa/start-runner.sh start
-bash deploy/.local/lab-masa/smoke.sh
-```
-
-已有符合目前 Git HEAD 的本機部署映像時，可用 `deploy.sh publish` 套用設定。Runner 啟動時會取得部署憑證，`smoke.sh` 用它驗證 HTTPS，並檢查 Admin 和 QA 免 key 登入、Workspace 清單與 Playwright 執行。MCP 與 Agent Token 管理停用。Workspace 訪談由 Server 在派工前透過已連線的本機 Manager 判定意圖，取得允許結果後才建立撰稿任務。
+若由同一個 Server 程序提供 Web，可將前端建置輸出放進應用映像，並以 `WHIPPET_WEB_ROOT` 指定靜態檔案目錄。`WHIPPET_WEB_PORT` 預設為 80；API 仍使用既有的 `PORT` 與 TLS 設定。啟用 Web 後，內建健康檢查會一併檢查首頁與 API readiness。
 
 ## 加入外部 AI Worker
 
