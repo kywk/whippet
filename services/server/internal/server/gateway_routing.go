@@ -198,15 +198,18 @@ func (p *Postgres) changeGatewayRoute(ctx context.Context, actor platformActor, 
 		if p.gateway == nil {
 			return current, errGatewayUnavailable
 		}
-		ids := make(map[string]bool)
-		for _, id := range []string{author, external, browser} {
+		ids := make(map[string]string)
+		for _, route := range []struct{ id, capability string }{
+			{author, gatewayAuthorCapability}, {external, gatewayExternalCapability}, {browser, gatewayBrowserVerifyCapability},
+		} {
+			id := route.id
 			if id == "" {
 				continue
 			}
-			if !agentgateway.ValidID(id) || ids[id] {
+			if !agentgateway.ValidID(id) || ids[id] != "" {
 				return current, ErrInvalid
 			}
-			ids[id] = true
+			ids[id] = route.capability
 		}
 		if len(ids) == 0 {
 			return current, ErrInvalid
@@ -218,6 +221,9 @@ func (p *Postgres) changeGatewayRoute(ctx context.Context, actor platformActor, 
 			return current, errGatewayUnavailable
 		}
 		for _, agent := range agents {
+			if expected := ids[agent.ID]; expected != "" && agent.Capability != "" && agent.Capability != expected {
+				return current, ErrInvalid
+			}
 			delete(ids, agent.ID)
 		}
 		if len(ids) != 0 {
@@ -369,19 +375,18 @@ func (p *Postgres) gatewayValidationAdmission(ctx context.Context, tx *sql.Tx, w
 	if mode == "legacy" || agent == nil {
 		return nil, nil
 	}
-	if mode == "draining" {
-		return nil, errGatewayDraining
-	}
-	if p.gateway == nil {
-		return nil, errGatewayUnavailable
-	}
 	admission := gatewayAdmission{agentID: *agent}
+	gatewaySource := true
 	var err error
 	switch {
 	case source.authorRunID != "":
-		err = tx.QueryRowContext(ctx, `SELECT COALESCE(actor_id,''),COALESCE(actor_token_id::text,'') FROM gateway_author_dispatches WHERE run_id=$1 AND workspace_id=$2`, source.authorRunID, workspace).Scan(&admission.actor, &admission.token)
+		err = tx.QueryRowContext(ctx, `SELECT g.run_id IS NOT NULL,COALESCE(g.actor_id,''),COALESCE(g.actor_token_id::text,'')
+			FROM runs r LEFT JOIN gateway_author_dispatches g ON g.run_id=r.id
+			WHERE r.id=$1 AND r.workspace_id=$2 AND (g.run_id IS NULL OR g.workspace_id=r.workspace_id)`,
+			source.authorRunID, workspace).Scan(&gatewaySource, &admission.actor, &admission.token)
 	case source.planID != "":
-		err = tx.QueryRowContext(ctx, `SELECT COALESCE(p.gateway_actor_id,'') FROM plans p JOIN tests t ON t.id=p.test_id WHERE p.id=$1 AND t.workspace_id=$2`, source.planID, workspace).Scan(&admission.actor)
+		err = tx.QueryRowContext(ctx, `SELECT p.gateway_execution,COALESCE(p.gateway_actor_id,'')
+			FROM plans p JOIN tests t ON t.id=p.test_id WHERE p.id=$1 AND t.workspace_id=$2`, source.planID, workspace).Scan(&gatewaySource, &admission.actor)
 	default:
 		if token, _ := ctx.Value(gatewayTokenActorKey{}).(AgentToken); token.ID != "" {
 			if token.WorkspaceID != workspace || token.TeamWorkerID != "" {
@@ -397,6 +402,15 @@ func (p *Postgres) gatewayValidationAdmission(ctx context.Context, tx *sql.Tx, w
 	}
 	if err != nil {
 		return nil, err
+	}
+	if !gatewaySource {
+		return nil, nil // Existing local work keeps its execution path across cutover.
+	}
+	if mode == "draining" {
+		return nil, errGatewayDraining
+	}
+	if p.gateway == nil {
+		return nil, errGatewayUnavailable
 	}
 	if admission.token == "" && !agentgateway.ValidID(admission.actor) {
 		return nil, errForbidden

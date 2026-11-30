@@ -214,7 +214,8 @@ func (p *Postgres) ContinuePlanStage(ctx context.Context, id, stageID string, re
 	if err = next.constrain(&input); err != nil {
 		return nil, err
 	}
-	run, err := p.enqueueAuthorSnapshot(ctx, tx, md, input, Run{authorizationRevision: auth, scopeProposalID: proposal, AuthorEngine: engine, chainBudget: next})
+	run, err := p.enqueueAuthorSnapshot(ctx, tx, md, input, Run{authorizationRevision: auth, scopeProposalID: proposal,
+		AuthorEngine: engine, chainBudget: next, legacyDispatch: !plan.gatewayExecution})
 	if err != nil {
 		return nil, err
 	}

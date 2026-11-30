@@ -62,8 +62,9 @@ type Submission struct {
 }
 
 type Agent struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Capability string `json:"capability,omitempty"`
 }
 
 func (c *Client) Agents(ctx context.Context, user, workspace string) ([]Agent, error) {
