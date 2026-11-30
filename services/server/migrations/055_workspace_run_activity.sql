@@ -60,6 +60,6 @@ CREATE INDEX runs_activity_author_result_idx ON runs(test_id, (COALESCE(finished
 CREATE INDEX runs_formal_test_history_idx ON runs(test_id, queue_seq DESC) WHERE kind = 'run';
 CREATE INDEX runs_editing_session_history_idx ON runs(test_id, editing_session_id, queue_seq DESC)
     WHERE kind IN ('author','validation');
-CREATE INDEX runs_formal_workspace_history_idx ON runs(workspace_id, queue_seq DESC) WHERE kind = 'run';
-CREATE INDEX runs_formal_workspace_stats_idx ON runs(workspace_id, created_at) WHERE kind = 'run';
+CREATE INDEX runs_formal_workspace_history_idx
+    ON runs(workspace_id, created_at DESC, queue_seq DESC) WHERE kind = 'run';
 CREATE INDEX tests_active_workspace_idx ON tests(workspace_id, id) WHERE deleted_at IS NULL;

@@ -345,6 +345,13 @@ func TestWorkspaceRunActivityPostgres(t *testing.T) {
 			if len(second.Items) != 10 || second.Items[0].ID == page.Items[9].ID || second.Weekly != page.Weekly {
 				t.Fatal("formal history did not seek past the cursor")
 			}
+			previous := page.Items[0].CreatedAt
+			for _, current := range append(page.Items[1:], second.Items...) {
+				if current.CreatedAt.After(previous) {
+					t.Fatal("formal overview history must stay newest by creation time across pages")
+				}
+				previous = current.CreatedAt
+			}
 			t.Logf("%d fixture Runs: legacy=%d B summary=%d B formal=%d B idle=%d B", size, legacy, summaryBytes, formalBytes, changeBytes)
 			return page.Weekly, legacy, summaryBytes, formalBytes
 		}

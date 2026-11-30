@@ -68,7 +68,7 @@ Server 以固定身分發送 session，持久保存使用者的全站角色與 W
 | --- | --- |
 | `summary` | 以測試 ID 的 `after` 分頁，回傳 `{testIds, items, nextAfter, cursor}`。每個測試提供近期正式與完成結果、現行編輯週期進度，以及最近最多 25 個活躍 Run。首頁的 `cursor` 是後續活動更新的起點。 |
 | `changes` | 帶入同 Workspace 的 `cursor`，回傳 `{testIds, items, completed, formalChanged, cursor, hasMore}`。依 `testIds` 替換畫面上的摘要，並以 `completed` 更新未讀與通知。`hasMore` 為真時，繼續讀取同一快照範圍內的下一頁。 |
-| `formal` | 以正式 Run ID 的 `after` 分頁，回傳 `{items, nextAfter, weekly}`。近七日以建立時間統計正式執行總數、通過數與未成功數。通過率的分母是通過或失敗、逾時、中斷的執行。 |
+| `formal` | 以正式 Run ID 的 `after` 分頁，依建立時間由新到舊排列，同時間依排隊序號穩定排序。回傳 `{items, nextAfter, weekly}`。近七日以建立時間統計正式執行總數、通過數與未成功數。通過率的分母是通過或失敗、逾時、中斷的執行。 |
 
 變動游標採 PostgreSQL 交易快照，涵蓋交錯提交的交易。終態位置獨立保存，以便在晚到的附件更新後仍能回報完成事件。舊 Run 可從初始摘要及歷史分頁讀取，也會在後續狀態更新時進入活動 feed。
 

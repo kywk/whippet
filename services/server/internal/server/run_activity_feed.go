@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"time"
 
 	"github.com/lib/pq"
 )
@@ -309,18 +310,19 @@ func (p *Postgres) workspaceFormalRuns(ctx context.Context, workspaceID string, 
 	query := `SELECT ` + runActivityColumns("NULL::jsonb") + `,t.name` + filter
 	args := []any{workspaceID, options.limit + 1}
 	if options.after != "" {
+		var created time.Time
 		var position int64
-		if err := tx.QueryRowContext(ctx, `SELECT queue_seq FROM runs WHERE workspace_id=$1 AND id=$2 AND kind='run' AND test_id IS NOT NULL`,
-			workspaceID, options.after).Scan(&position); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT created_at,queue_seq FROM runs WHERE workspace_id=$1 AND id=$2 AND kind='run' AND test_id IS NOT NULL`,
+			workspaceID, options.after).Scan(&created, &position); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return page, ErrInvalid
 			}
 			return page, err
 		}
-		query += ` AND r.queue_seq<$3`
-		args = append(args, position)
+		query += ` AND (r.created_at,r.queue_seq)<($3,$4)`
+		args = append(args, created, position)
 	}
-	rows, err := tx.QueryContext(ctx, query+` ORDER BY r.queue_seq DESC LIMIT $2`, args...)
+	rows, err := tx.QueryContext(ctx, query+` ORDER BY r.created_at DESC,r.queue_seq DESC LIMIT $2`, args...)
 	if err != nil {
 		return page, err
 	}
