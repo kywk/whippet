@@ -1,7 +1,8 @@
 import { lazy, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { errorMessage } from './api';
 import { formatDate, Loading, Notice, ReportLink, SurfaceBoundary } from './components';
-import type { ActiveEditingSession, Draft, Run, VersionSummary, WhippetApi } from './types';
+import type { ActiveEditingSession, Draft, Run, Version, VersionSummary, WhippetApi } from './types';
 
 const VersionDetails = lazy(() => import('./VersionDetails').then(({ VersionDetails }) => ({ default: VersionDetails })));
 
@@ -25,10 +26,11 @@ interface Props {
   knownDraft?: Draft;
   editorGuarded?: boolean;
   deletesTest?: boolean;
+  renderRunControls?: (version: Version, onSubmitted: () => void) => ReactNode;
 }
 
 export function VersionHistory({ api, apiBase, versions, runs, publishedVersionId, loading, loadingMore, hasMore, error, onRefresh, onRetry, onLoadMore,
-  onEditDraft, onDiscardDraft, activeEditingSession, sessionBusy, knownDraft, editorGuarded, deletesTest }: Props) {
+  onEditDraft, onDiscardDraft, activeEditingSession, sessionBusy, knownDraft, editorGuarded, deletesTest, renderRunControls }: Props) {
   const [viewing, setViewing] = useState<VersionSummary>();
   const versionsById = useMemo(() => new Map(versions.map((version) => [version.id, version])), [versions]);
   const runsById = useMemo(() => new Map(runs.map((run) => [run.id, run])), [runs]);
@@ -64,6 +66,7 @@ export function VersionHistory({ api, apiBase, versions, runs, publishedVersionI
           <div className="version-heading">
             <strong>revision {version.revision}</strong>
             {current ? <span className="chip ok">目前版本</span> : null}
+            {version.hasCustomReport ? <span className="chip neutral">含客製報告設定</span> : null}
             <time className="muted" dateTime={version.createdAt}>{formatDate(version.createdAt)}</time>
           </div>
           <p className="version-log-title">{firstLine || (version.previousVersionId === null ? '首次發佈' : '發佈測試版本')}</p>
@@ -77,11 +80,13 @@ export function VersionHistory({ api, apiBase, versions, runs, publishedVersionI
       })}
     </ol> : null}
     {hasMore ? <div className="history-pagination"><button className="button secondary compact" disabled={loading || loadingMore} onClick={onLoadMore}>{loadingMore ? '載入中…' : '載入更多版本'}</button></div> : null}
-    {viewing ? <VersionDetailsDialog key={viewing.id} api={api} summary={viewing} current={viewing.id === publishedVersionId} onClose={() => setViewing(undefined)} /> : null}
+    {viewing ? <VersionDetailsDialog key={viewing.id} api={api} apiBase={apiBase} summary={viewing} current={viewing.id === publishedVersionId} renderRunControls={renderRunControls} onClose={() => setViewing(undefined)} /> : null}
   </section>;
 }
 
-function VersionDetailsDialog({ api, summary, current, onClose }: { api: WhippetApi; summary: VersionSummary; current: boolean; onClose: () => void }) {
+function VersionDetailsDialog({ api, apiBase, summary, current, renderRunControls, onClose }: {
+  api: WhippetApi; apiBase: string; summary: VersionSummary; current: boolean; renderRunControls?: Props['renderRunControls']; onClose: () => void;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current;
@@ -89,7 +94,8 @@ function VersionDetailsDialog({ api, summary, current, onClose }: { api: Whippet
     return () => dialog?.close();
   }, []);
   function close() {
-    ref.current?.close();
+    if (!ref.current?.open) return;
+    ref.current.close();
     onClose();
   }
 
@@ -101,7 +107,7 @@ function VersionDetailsDialog({ api, summary, current, onClose }: { api: Whippet
     </div>
     <div className="version-details-body">
       <SurfaceBoundary loadingText="正在載入版本明細…">
-        <VersionDetails api={api} summary={summary} />
+        <VersionDetails api={api} apiBase={apiBase} summary={summary} renderRunControls={renderRunControls ? (version) => renderRunControls(version, close) : undefined} />
       </SurfaceBoundary>
     </div>
   </dialog>;

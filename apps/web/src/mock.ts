@@ -110,8 +110,8 @@ test('本機頁面', async ({ page }) => {
     return draft;
   }
 
-  function newRun(testId: string, kind: 'run' | 'validation', script: string, draftRevision?: number): Run {
-    const run: Run = { id: crypto.randomUUID(), testId, kind, draftRevision, status: 'queued', createdAt: new Date().toISOString(), versionId: kind === 'run' ? getTest(testId).publishedVersionId ?? undefined : undefined };
+  function newRun(testId: string, kind: 'run' | 'validation', script: string, draftRevision?: number, versionId?: string): Run {
+    const run: Run = { id: crypto.randomUUID(), testId, kind, draftRevision, status: 'queued', createdAt: new Date().toISOString(), versionId };
     runs.set(run.id, run); snapshots.set(run.id, script);
     return { ...run };
   }
@@ -240,10 +240,14 @@ test('本機頁面', async ({ page }) => {
       test.metadataRevision++;
       return { ...test };
     },
-    async createRun(testId) {
+    async createRun(testId, signal, options) {
+      signal?.throwIfAborted();
       const test = editableTest(testId);
       if (!test.publishedVersionId) throw new ApiError('請先發佈測試。', 'UNPUBLISHED', 409);
-      return newRun(testId, 'run', versions.get(test.publishedVersionId)!.script);
+      const version = versions.get(options?.versionId ?? test.publishedVersionId);
+      if (version?.testId !== testId) throw new ApiError('找不到這個測試的指定版本。', 'NOT_FOUND', 404);
+      if (options?.customReport === true) throw new ApiError('這個版本尚未設定客製報告。', 'custom_report_not_configured', 409);
+      return newRun(testId, 'run', version.script, undefined, version.id);
     },
     async listRuns(testId) {
       getTest(testId);

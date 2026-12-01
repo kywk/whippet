@@ -548,9 +548,11 @@ export interface Version {
   summaryRunId: string | null;
   editingSessionId: string | null;
   scriptOrigin?: ScriptOrigin;
+  hasCustomReport?: boolean;
+  customReportPreviewId?: string;
 }
 
-export interface VersionSummary extends Pick<Version, 'id' | 'testId' | 'revision' | 'createdAt' | 'validationRunId' | 'scriptOrigin' | 'description'> {
+export interface VersionSummary extends Pick<Version, 'id' | 'testId' | 'revision' | 'createdAt' | 'validationRunId' | 'scriptOrigin' | 'description' | 'hasCustomReport'> {
   previousVersionId: string | null;
 }
 
@@ -683,6 +685,7 @@ export interface DraftCustomReportState {
   decision: 'undecided' | 'configure' | 'skip';
   candidate?: CustomReportSettings;
   latestPreviewId?: string;
+  adoptedPreviewId?: string;
 }
 
 export type CustomReportDecision = 'confirm_behavior' | 'configure' | 'skip' | 'discard';
@@ -709,6 +712,12 @@ export interface DraftCustomReportApi {
   decide(testId: string, sessionId: string, input: CustomReportRevision & { action: CustomReportDecision }, signal?: AbortSignal): Promise<DraftCustomReportState>;
   createPreview(testId: string, sessionId: string, input: CustomReportRevision & { requestId: string; sourcePreviewId?: string }, signal?: AbortSignal): Promise<CustomReportPreview>;
   getPreview(testId: string, sessionId: string, previewId: string, signal?: AbortSignal): Promise<CustomReportPreview>;
+  adopt(testId: string, sessionId: string, input: CustomReportRevision & { previewId: string; requestId: string }, signal?: AbortSignal): Promise<DraftCustomReportState>;
+}
+
+export interface PublishedRunOptions {
+  versionId?: string;
+  customReport?: boolean;
 }
 
 export const STATUS_LABELS: Record<RunStatus, string> = {
@@ -795,7 +804,7 @@ export interface WhippetApi {
   archiveTest(testId: string, signal?: AbortSignal): Promise<void>;
   getTest(testId: string, signal?: AbortSignal): Promise<Test>;
   updateTestMetadata(testId: string, patch: TestMetadataPatch, signal?: AbortSignal): Promise<Test>;
-  createRun(testId: string, signal?: AbortSignal): Promise<Run>;
+  createRun(testId: string, signal?: AbortSignal, options?: PublishedRunOptions): Promise<Run>;
   listRuns(testId: string, signal?: AbortSignal): Promise<Run[]>;
   listRunSummaries(testId: string, query: RunSummaryQuery, signal?: AbortSignal): Promise<HistoryPage<Run>>;
   listWorkspaceRunActivity(workspaceId: string, testIds?: readonly string[], signal?: AbortSignal): Promise<WorkspaceRunActivity[]>;

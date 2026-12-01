@@ -63,7 +63,7 @@ export function ArchivedTestDetail({ api, apiBase, archivedTest, onReturn }: { a
       {test.error ? <Notice message={test.error} retry={test.retry} /> : <TestOverview
         test={item} version={release.data} loading={test.loading || release.loading} versionError={release.error} onRefreshVersion={release.retry}
         tags={item.tags ?? []} workspaceTags={[]}
-        runHistory={<><RunHistory {...runProps(history.formal)} group="formal" />
+        runHistory={<><RunHistory {...runProps(history.formal)} group="formal" showReportChoice={(item.kind ?? 'test') === 'test'} />
           {history.editing.loading || history.editing.error || history.editing.runs.length ? <RunHistory {...runProps(history.editing)} group="editing" /> : null}</>}
         versionHistory={<VersionHistory api={api} apiBase={apiBase} versions={versions.items} runs={history.allRuns} publishedVersionId={item.publishedVersionId}
           loading={versions.loading} loadingMore={versions.loadingMore} hasMore={versions.hasMore} error={versions.error}

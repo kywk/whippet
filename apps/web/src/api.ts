@@ -813,6 +813,8 @@ function parseVersion(value: unknown, historical = false): Version {
     suggestedTags: data.suggestedTags == null ? undefined : array(data.suggestedTags, string),
     summaryRunId: optionalString(data.summaryRunId) ?? null, editingSessionId: optionalString(data.editingSessionId) ?? null,
     scriptOrigin: data.scriptOrigin == null ? undefined : choice(data.scriptOrigin, ['ai', 'manual', 'legacy'] as const),
+    hasCustomReport: data.hasCustomReport == null ? undefined : bool(data.hasCustomReport),
+    customReportPreviewId: optionalString(data.customReportPreviewId),
   };
 }
 
@@ -824,6 +826,7 @@ function parseVersionSummary(value: unknown): VersionSummary {
     description: optionalString(data.description) ?? null,
     scriptOrigin: data.scriptOrigin == null ? undefined : choice(data.scriptOrigin, ['ai', 'manual', 'legacy'] as const),
     previousVersionId: nullableString(data.previousVersionId),
+    hasCustomReport: data.hasCustomReport == null ? undefined : bool(data.hasCustomReport),
   };
 }
 
@@ -962,6 +965,7 @@ function parseDraftCustomReport(value: unknown): DraftCustomReportState {
     decision: choice(data.decision, ['undecided', 'configure', 'skip'] as const),
     candidate: data.candidate == null ? undefined : parseCustomReportSettings(data.candidate),
     latestPreviewId: optionalString(data.latestPreviewId),
+    adoptedPreviewId: optionalString(data.adoptedPreviewId),
   };
 }
 
@@ -1500,8 +1504,8 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
       if (test.id !== testId || test.metadataRevision !== patch.metadataRevision + 1) throw new ApiError('測試資訊儲存回應不符。', 'INVALID_RESPONSE');
       return test;
     },
-    async createRun(testId, signal) {
-      return parseRun(await request(`/tests/${id(testId)}/runs`, 'POST', signal));
+    async createRun(testId, signal, options) {
+      return parseRun(await request(`/tests/${id(testId)}/runs`, 'POST', signal, options));
     },
     async listRuns(testId, signal) {
       return items(await request(`/tests/${id(testId)}/runs`, 'GET', signal), parseRun);
@@ -1667,6 +1671,13 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
         const preview = parseCustomReportPreview(await request(`${draftReportPath(testId, sessionId)}/previews/${id(previewId)}`, 'GET', signal, undefined, false, 200));
         if (preview.id !== previewId) throw new ApiError('客製報告預覽與查詢不符。', 'INVALID_RESPONSE');
         return preview;
+      },
+      async adopt(testId, sessionId, input, signal) {
+        const state = parseDraftCustomReport(await request(`${draftReportPath(testId, sessionId)}/adopt`, 'POST', signal, input, false, 200));
+        if (state.draftRevision !== input.revision || state.adoptedPreviewId !== input.previewId) {
+          throw new ApiError('採用結果與指定的草稿或預覽不符。', 'INVALID_RESPONSE');
+        }
+        return state;
       },
     },
     async decideSimilarTest(testId, editingSessionId, reviewId, revision, selection, signal) {
@@ -1834,4 +1845,13 @@ export function resolveReportUrl(reportUrl: string | undefined, apiBase: string,
   } catch {
     return null;
   }
+}
+
+export function resolveCustomReportPreviewUrl(preview: CustomReportPreview, apiBase: string, pageUrl: string): string | null {
+  const href = resolveReportUrl(preview.reportUrl, apiBase, pageUrl);
+  if (!href) return null;
+  const directory = `runs/${encodeURIComponent(preview.evidenceRunId)}/artifacts`;
+  const original = resolveReportUrl(`${directory}/custom-report.html`, apiBase, pageUrl);
+  const rendered = resolveReportUrl(`${directory}/custom-report-preview-${encodeURIComponent(preview.id)}.html`, apiBase, pageUrl);
+  return href === rendered || (!preview.sourcePreviewId && href === original) ? href : null;
 }
