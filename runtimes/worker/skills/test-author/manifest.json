@@ -14,6 +14,9 @@
     "browser_login",
     "browser_login_account",
     "request_validation",
+    "propose_custom_report",
+    "request_custom_report_preview",
+    "read_custom_report_preview",
     "read_skill_reference",
     "record_conversation_memory"
   ],
@@ -31,7 +34,12 @@
     {
       "id": "external-mcp",
       "path": "references/external-mcp.md",
-      "sha256": "0e2adcef1545e8df773753895761df9a9071ff0ad1215a58309705ac7e8a24d5"
+      "sha256": "8968284aaaef35c6007b6bf4c4e88b06e5a66ab7f6ae2a4c3d1190b0d60cf338"
+    },
+    {
+      "id": "custom-report",
+      "path": "references/custom-report.md",
+      "sha256": "3dae95353b1cdf1037fab149f18a695b6da34ed3539d063cfff36bdc8532784c"
     }
   ]
 }

@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { readAIConfig } from '../../worker/dist/ai/config.js';
+import { CUSTOM_REPORT_TOOLS } from '../../worker/dist/author/custom-report.js';
 import { loadToolRegistry, sha256 } from '../../worker/dist/author/registry.js';
 import { call, envelope, text } from '../../worker/dist/author/spike/fixture.js';
 import type { PublicWorkspaceContext } from '../../worker/dist/workspace-context.js';
@@ -131,6 +132,61 @@ test('MCP reference worker forwards the saved test and submits a new test recomm
   assert.equal(result.validationRunId, null);
   assert.deepEqual(f.submissions.map(item => item.output), [output]);
   assert.equal(f.calls.filter(c => c.params?.name === 'task_tool_call').length, 0);
+});
+
+test('CR2 MCP claim forwards report tools under the lease and reports a refused preview', async t => {
+  const f = fixture(t);
+  const { author } = f.task.contextBundle;
+  const previewRequestId = randomUUID(), previewId = randomUUID(), evidenceRunId = randomUUID();
+  const settings = { schemaVersion: 1, items: [] };
+  const customReport = { draftRevision: author.baseRevision, stateRevision: 4, validationReady: true,
+    behaviorConfirmed: true, decision: 'configure', previewRequestId };
+  Object.assign(author, { allowedTools: [...CUSTOM_REPORT_TOOLS], customReport });
+  f.task.contextBundle.toolDefinitions = loadToolRegistry().tools.filter(tool => author.allowedTools.includes(tool.name));
+  const requested = [
+    call('propose_custom_report', 'proposal', { stateRevision: 4, settings }),
+    call('request_custom_report_preview', 'refused', { stateRevision: 4, requestId: randomUUID() }),
+    call('request_custom_report_preview', 'authorized', { stateRevision: 4, requestId: previewRequestId }),
+    call('read_custom_report_preview', 'read', { previewId }),
+  ];
+  const calls: Record<string, unknown>[] = [];
+  let requests = 0;
+  const result = await runOnce({ ...f.options,
+    async mcpFetch(url, init) {
+      const request = strictJSON(String(init?.body));
+      if (request.params?.name !== 'task_tool_call') return f.options.mcpFetch!(url, init);
+      const args = request.params.arguments;
+      assert.deepEqual([args.runId, args.attemptId, args.leaseId], [f.task.runId, f.task.attemptId, f.task.leaseId]);
+      calls.push(args);
+      const denied = args.name === 'request_custom_report_preview' && args.arguments.requestId !== previewRequestId;
+      const preview = { id: previewId, draftRevision: author.baseRevision, evidenceRunId, settings, status: 'ready', runStatus: 'succeeded' };
+      const structuredContent = denied ? { error: 'tool_unavailable' } :
+        args.name === 'propose_custom_report' ? { ...customReport, candidate: settings } : preview;
+      return Response.json({ jsonrpc: '2.0', id: request.id, result: { isError: denied, structuredContent } });
+    },
+    async modelFetch(_url, init) {
+      const body = strictJSON(String(init?.body));
+      if (requests === 0) {
+        assert.deepEqual(body.tools.map((tool: { name: string }) => tool.name).sort(), [...CUSTOM_REPORT_TOOLS].sort());
+        assert.match(body.instructions, /validationReady.*behaviorConfirmed/);
+        assert.match(JSON.stringify(body.input), new RegExp(previewRequestId));
+      }
+      if (requests === 2) assert.match(JSON.stringify(body.input), /tool_unavailable/);
+      if (requests === 4) assert.match(JSON.stringify(body.input), new RegExp(evidenceRunId));
+      return Response.json(envelope([requested[requests++] ?? text('{"message":"預覽已可開啟","requestValidation":false}')]));
+    },
+  });
+  assert.equal(result.state, 'submitted');
+  assert.equal(result.appliedRevision, null);
+  assert.deepEqual(calls.map(args => [args.name, args.arguments]), requested.map(request => [request.name, JSON.parse(request.arguments)]));
+  assert.equal(new Set(calls.map(args => args.callId)).size, 4);
+  assert.equal(f.submissions.length, 1);
+  assert.deepEqual(f.submissions[0].output, { message: '預覽已可開啟', requestValidation: false });
+
+  const stale = fixture(t);
+  Object.assign(stale.task.contextBundle.author, { customReport: { ...customReport, draftRevision: author.baseRevision + 1 } });
+  await assert.rejects(runOnce(stale.options), { code: 'invalid_response' });
+  assert.equal(stale.models(), 0);
 });
 
 const accountLogin = 'browser_login_account';

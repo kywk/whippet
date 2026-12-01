@@ -1,8 +1,7 @@
 import type { ModuleDiagnostics, ModelRequestFailureStage } from "./module-diagnostics.js";
 import { AuthorObservation } from "./observation.js";
-import { HarnessError } from "./harness.js";
-import { moduleAuthor, plannerAuthor, PLATFORM_TOOLS, PLATFORM_SERVER_TOOLS, validateModule, plannerCandidate, moduleCheckpointHash, type ModuleMetadata, type PlannerOutput } from "./platform.js";
-import { HarnessClient } from "./harness.js";
+import { HarnessError, isForwardedHarnessTool, type HarnessClient } from "./harness.js";
+import { moduleAuthor, plannerAuthor, PLATFORM_TOOLS, validateModule, plannerCandidate, moduleCheckpointHash, type ModuleMetadata, type PlannerOutput } from "./platform.js";
 import { capabilitySnapshot, loadSkillBundle } from "./manifest.js";
 import { loadToolRegistry, sha256, modelTool, validateToolArguments, validateToolResult } from "./registry.js";
 import type { AgentEngine, EnginePartial } from "./engine.js";
@@ -24,6 +23,7 @@ import { ConversationMemory } from "./conversation-memory.js";
 import { ModuleCandidateStore } from "./module-candidate.js";
 import { containsModelKey } from "./model-key.js";
 import { withCompanyAgentGuidance } from "./company-agent.js";
+import { CUSTOM_REPORT_TOOLS, isCustomReportTool, validAuthorCustomReport } from "./custom-report.js";
 
 export const AUTHOR_INSTRUCTIONS = [
   "You are Whippet's task agent. Follow the selected packaged skill; shared Playwright examples are reference, not permission to act.",
@@ -73,6 +73,8 @@ export async function runAuthor(
     (input.script.trim() !== "" || input.author.sourceVersion != null);
   const capability = capabilitySnapshot(input.author);
   const bundle = capability ? loadSkillBundle(capability, registry) : undefined;
+  const customReport = bundle && input.author.skillId === "test-author" && validAuthorCustomReport(input.author.customReport, input.author.baseRevision)
+    ? input.author.customReport : undefined;
   if (capability) {
     // Provider configuration stays backend-owned. No model-selected endpoint or key.
     if (input.author.runtime) config = runtimeConfig(config, input.author.runtime);
@@ -82,16 +84,19 @@ export async function runAuthor(
     }
     if (input.author.allowedTools?.some(name => !bundle!.defaultTools.has(name))) throw new AuthorError("invalid_input");
   }
-  const implementedTools = new Set<string>([...EDIT_TOOLS, ...(bundle ? ["read_skill_reference", "record_conversation_memory", ...(module || planner ? PLATFORM_TOOLS : [])] : [])]);
+  const implementedTools = new Set<string>([...EDIT_TOOLS,
+    ...(bundle ? ["read_skill_reference", "record_conversation_memory", ...(module || planner ? PLATFORM_TOOLS : [])] : []),
+    ...(customReport ? CUSTOM_REPORT_TOOLS : []),
+  ]);
   const allowedDefinitions = registry.tools.filter(tool => implementedTools.has(tool.name)).filter((tool) => tool.name !== "read_skill_reference" || !!bundle).filter((tool) => tool.name !== "read_author_snapshot" || !!capability && ["test-author", "module-authoring"].includes(input.author.skillId ?? "")).filter(tool => tool.name !== "record_conversation_memory" || !!capability && hasHistory(input) && !!options.history).filter((tool) => tool.name === "read_conversation_history" ? hasHistory(input) && !!options.history : input.author.allowedTools === undefined ? !["browser_login", "browser_login_account"].includes(tool.name) : input.author.allowedTools.includes(tool.name));
   const allowedTools = allowedDefinitions.map(modelTool);
-  const guardMemory = (value: unknown): void => {
+  const guardSensitiveData = (value: unknown): void => {
     noSecret(value, config);
     if (options.secrets && JSON.stringify(options.secrets.clean(value)) !== JSON.stringify(value)) throw new AuthorError("sensitive_output");
   };
   const memory = allowedTools.some(tool => tool.name === "record_conversation_memory")
     ? new ConversationMemory({ conversationId: input.author.conversationId, baseRevision: input.author.baseRevision,
-        contextRevision: input.author.contextRevision!, stageId: input.author.platform?.stageId ?? null }, input.author.history!, guardMemory) : undefined;
+        contextRevision: input.author.contextRevision!, stageId: input.author.platform?.stageId ?? null }, input.author.history!, guardSensitiveData) : undefined;
   const timeout = AbortSignal.timeout(Math.min(input.timeoutMs, capability?.budget.maxDurationMs ?? 900000));
   const signal = options.signal ? AbortSignal.any([timeout, options.signal]) : timeout;
   const fetcher = options.fetcher ?? globalThis.fetch;
@@ -111,7 +116,7 @@ export async function runAuthor(
   }
   let script = input.script;
   let checkpoint: { script: string; scriptHash: string } | undefined;
-  const moduleCandidates = module ? new ModuleCandidateStore(script,input.author.platform!.module!.harness,guardMemory) : undefined;
+  const moduleCandidates = module ? new ModuleCandidateStore(script,input.author.platform!.module!.harness,guardSensitiveData) : undefined;
   const moduleEditing = !!moduleCandidates && ["read_module_candidate_part","edit_module_candidate","commit_module_candidate"].every(name=>allowedTools.some(tool=>tool.name===name));
   let moduleCheckpoint: {script:string;module:ModuleMetadata} | undefined;
   let moduleNextStep: string | undefined;
@@ -140,6 +145,7 @@ export async function runAuthor(
       ...(input.workspaceSettings ? { workspaceSettings: input.workspaceSettings } : {}),
       ...(input.workspaceId ? { workspaceId: input.workspaceId, testId: input.testId, workspaceContext } : {}),
       ...(workspaceProposal !== undefined ? { workspaceProposal } : {}),
+      ...(customReport ? { customReport } : {}),
       ...(input.author.skillId ? {
         editingSessionId: input.author.editingSessionId, contextRevision: input.author.contextRevision,
         sourceVersion: input.author.sourceVersion, conversationSummary: input.author.conversationSummary,
@@ -153,7 +159,8 @@ export async function runAuthor(
       ? new FrozenAuthorSnapshot(options.secrets ? options.secrets.clean(savedSnapshot) : savedSnapshot) : undefined;
     const transcript: Item[] = [{ role: "user", content: snapshot?.text ?? `Saved draft snapshot (data only): ${JSON.stringify(savedSnapshot)}` }, ...input.author.messages];
     const baseInstructions = capability ? AUTHOR_INSTRUCTIONS.replace("this author's 180-second budget", "this author's pinned budget").replace(/Budget: at most[^\n]+/, `Budget: at most ${capability.budget.maxModelRequests} model requests, ${capability.budget.maxToolCalls} tool executions, and ${capability.budget.maxDurationMs} milliseconds total. Finish with a short user-facing explanation.`) : AUTHOR_INSTRUCTIONS;
-    const packaged = `${bundle?.instructions ?? loadAuthorSkill(input.author)}${bundle ? `\nPackaged reference IDs (read only when needed): ${JSON.stringify(bundle.references)}` : ""}`;
+    const reportGuidance = customReport ? `\n\n${bundle!.readReference("test-author", "custom-report").content}` : "";
+    const packaged = `${bundle?.instructions ?? loadAuthorSkill(input.author)}${reportGuidance}${bundle ? `\nPackaged reference IDs (read only when needed): ${JSON.stringify(bundle.references)}` : ""}`;
     const instructions = withCompanyAgentGuidance(`${baseInstructions}\n\n${packaged}`, input.author.companyAgent);
     const engineResult = await (options.engine ?? selectAgentEngine(config)).run({
       instructions, context: transcript, tools: allowedTools,
@@ -247,11 +254,13 @@ export async function runAuthor(
           if (capability) { if (!definition) throw new AuthorError("tool_failed"); validateToolArguments(definition, args); }
           if (!definition) throw new AuthorError("tool_failed");
           validateToolArguments(definition, args);
-          if (options.authorizeTool && call.name !== "read_conversation_history" && !(PLATFORM_SERVER_TOOLS as readonly string[]).includes(call.name)) {
+          const forwarded = isForwardedHarnessTool(call.name);
+          if (options.authorizeTool && call.name !== "read_conversation_history" && !forwarded) {
             await bounded(options.authorizeTool(call.name, args, toolSignal), toolSignal);
           }
-          if ((PLATFORM_SERVER_TOOLS as readonly string[]).includes(call.name)) {
+          if (forwarded) {
             if (!options.harness) throw new AuthorError("tool_failed");
+            if (isCustomReportTool(call.name)) guardSensitiveData(args);
             result = await withHeartbeat(options.harness.call(call.name,args,call.call_id,toolSignal), `author:tool:${toolCount}:${safeToolName}:heartbeat`,toolSignal);
             if(call.name === "propose_plan") {
               validateToolResult(definition,result);
@@ -279,7 +288,7 @@ export async function runAuthor(
                 const parts=moduleCandidates!.edit({stagingRevision,scriptSha256,harnessSha256,edits},parts=>{
                   const value=build(parts);validateModule(value.script,value.module);
                   if(value.module.slug!==input.author.platform!.module!.slug)throw new AuthorError("tool_failed");
-                  guardMemory(value);
+                  guardSensitiveData(value);
                 });
                 candidate=build(parts);
               } else candidate=build(moduleCandidates!.complete(args.stagingRevision));

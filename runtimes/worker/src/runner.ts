@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { decideResult, type RuntimeSummary, type WorkerResult } from "./result.js";
 import { exportHTMLReport } from "./report-artifacts.js";
 import { CustomReport } from "./custom-report.js";
-import { parseCustomReport, type CustomReportSettings } from "./custom-report-protocol.js";
+import { disabledReportStepModule, parseCustomReport, type CustomReportSettings } from "./custom-report-protocol.js";
 import { exportFailureArtifacts } from "./failure-artifacts.js";
 import { fixtureBridge } from "./live/fixture-bridge.js";
 import { validateWorkspaceSettings, type WorkspaceSettings } from "./workspace.js";
@@ -155,7 +155,7 @@ exports.reportStep = async (page, id, action) => {
   const run = await step;
   return run ? run(page, id, action) : action();
 };
-` : "exports.reportStep = async (_page, _id, action) => action();\n", "utf8");
+` : disabledReportStepModule, "utf8");
   const tsconfigPath = join(taskDir, "tsconfig.json");
   await writeFile(tsconfigPath, JSON.stringify({ compilerOptions: { baseUrl: taskDir, paths: { "@playwright/test": [bridgePath],"whippet/login":[loginShim],"whippet/report":[reportShim], ...(input.files ? { "@lib/*": ["lib/*"] } : {}) } } }), "utf8");
   const summaryPath = join(taskDir, "runtime-summary.json");

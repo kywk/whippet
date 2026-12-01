@@ -17,6 +17,7 @@ import {installLoginPrivacy} from '../login/privacy.js';
 import type { RuntimeSummary } from "../result.js";
 import { installModuleABI, type ModuleABI } from "../module-abi.js";
 import { startTestHarness, TestHarnessError, type TestHarness } from "../test-harness.js";
+import { disabledReportStepModule } from "../custom-report-protocol.js";
 import { boundedRead } from "../live/files.js";
 import { startScopeProxy } from "../scope-proxy.js";
 
@@ -241,10 +242,12 @@ export function explorationBrowser(env: Readonly<Record<string, string | undefin
           `const helper=()=>import(${JSON.stringify(new URL("../login/helper.js", import.meta.url).href)});\nexports.loginAs=async(...args)=>(await helper()).loginAs(...args);\nexports.loginAsAccount=async(...args)=>(await helper()).loginAsAccount(...args);\n`,
           "utf8",
         );
+        const reportShim = join(taskDir, "report.cjs");
+        await writeFile(reportShim, disabledReportStepModule, "utf8");
         const tsconfigPath = join(taskDir, "tsconfig.json");
         await writeFile(
           tsconfigPath,
-          JSON.stringify({ compilerOptions: { baseUrl: taskDir, paths: { "@playwright/test": [bridgePath], "whippet/login": [loginShim], "@lib/*": [join(taskDir,"lib/*")] } } }),
+          JSON.stringify({ compilerOptions: { baseUrl: taskDir, paths: { "@playwright/test": [bridgePath], "whippet/login": [loginShim], "whippet/report": [reportShim], "@lib/*": [join(taskDir,"lib/*")] } } }),
           "utf8",
         );
         const summaryPath = join(taskDir, "runtime-summary.json");
