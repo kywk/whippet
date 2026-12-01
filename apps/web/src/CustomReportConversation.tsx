@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { ApiError, errorMessage, resolveReportUrl } from './api';
+import { ApiError, errorMessage, resolveCustomReportPreviewUrl } from './api';
 import { Notice, ReportLink, StatusBadge } from './components';
 import { useResource } from './hooks';
 import { isActiveRun } from './types';
@@ -19,6 +19,7 @@ interface Props {
   onRefreshRuns: () => void;
   onRefreshEditor: () => void;
   onDiscuss: () => void;
+  onShowPublish: () => void;
 }
 
 const PREVIEW_STATUS: Record<CustomReportPreview['status'], string> = {
@@ -38,24 +39,14 @@ function sameEvidence(candidate: CustomReportSettings, preview: CustomReportSett
   });
 }
 
-function previewHref(preview: CustomReportPreview, apiBase: string) {
-  const pageUrl = window.location.href;
-  const href = resolveReportUrl(preview.reportUrl, apiBase, pageUrl);
-  if (!href) return undefined;
-  const directory = `runs/${encodeURIComponent(preview.evidenceRunId)}/artifacts`;
-  const original = resolveReportUrl(`${directory}/custom-report.html`, apiBase, pageUrl);
-  const rendered = resolveReportUrl(`${directory}/custom-report-preview-${encodeURIComponent(preview.id)}.html`, apiBase, pageUrl);
-  return href === rendered || (!preview.sourcePreviewId && href === original) ? href : undefined;
-}
-
 export function CustomReportConversation({ api, apiBase, testId, sessionId, draftRevision, validationReportUrl, visible, disabled, refreshKey,
-  onWritingChange, onRefreshRuns, onRefreshEditor, onDiscuss }: Props) {
+  onWritingChange, onRefreshRuns, onRefreshEditor, onDiscuss, onShowPublish }: Props) {
   const titleId = useId();
   const title = useRef<HTMLHeadingElement>(null);
   const request = useRef<AbortController | null>(null);
-  const previewRequest = useRef<{ stateRevision: number; sourcePreviewId?: string; id: string } | undefined>(undefined);
+  const lastRequest = useRef<{ action: 'preview' | 'adopt'; stateRevision: number; previewId?: string; id: string } | undefined>(undefined);
   const [writing, setWriting] = useState(false);
-  const [writeError, setWriteError] = useState<{ message: string; previousPreviewId?: string | null }>();
+  const [writeError, setWriteError] = useState<{ message: string; previousPreviewId?: string | null; adoptingPreviewId?: string }>();
   useEffect(() => () => {
     if (request.current) {
       request.current.abort();
@@ -95,24 +86,41 @@ export function CustomReportConversation({ api, apiBase, testId, sessionId, draf
   const sourcePreviewId = evidenceMatches && !currentPreview && !running && preview?.indexUrl ? preview.id : undefined;
   const busy = disabled || writing || stateResult.loading;
   const previewDisabled = busy || running || Boolean(previewId && !preview);
+  const href = currentPreview && !running ? resolveCustomReportPreviewUrl(currentPreview, apiBase, window.location.href) : undefined;
+  const adopted = Boolean(currentPreview && currentPreview.id === state?.adoptedPreviewId);
+  const adoptable = Boolean(state?.validationReady && currentPreview?.status === 'ready' && currentPreview.runStatus === 'succeeded' && href && !adopted);
 
-  async function write(action: CustomReportDecision | 'preview') {
+  function requestIdFor(action: 'preview' | 'adopt', stateRevision: number, previewId?: string) {
+    const previous = lastRequest.current;
+    if (previous?.action === action && previous.stateRevision === stateRevision && previous.previewId === previewId) return previous.id;
+    const id = crypto.randomUUID();
+    lastRequest.current = { action, stateRevision, previewId, id };
+    return id;
+  }
+
+  async function write(action: CustomReportDecision | 'preview' | 'adopt') {
     if (!state || busy || request.current || (action === 'preview' && (!candidate || previewDisabled))) return;
+    if (action === 'adopt' && !adoptable) return;
     const controller = new AbortController();
     request.current = controller;
     setWriting(true); onWritingChange(true); setWriteError(undefined);
     const revision = { revision: state.draftRevision, stateRevision: state.stateRevision };
     try {
       if (action === 'preview') {
-        const previous = previewRequest.current;
-        const requestId = previous?.stateRevision === state.stateRevision && previous.sourcePreviewId === sourcePreviewId
-          ? previous.id : crypto.randomUUID();
-        previewRequest.current = { stateRevision: state.stateRevision, sourcePreviewId, id: requestId };
+        const requestId = requestIdFor(action, state.stateRevision, sourcePreviewId);
         await api.createPreview(testId, sessionId, { ...revision, requestId, sourcePreviewId }, controller.signal);
         if (controller.signal.aborted) return;
         stateResult.retry(); onRefreshRuns();
       } else {
-        const next = await api.decide(testId, sessionId, { ...revision, action }, controller.signal);
+        let next;
+        if (action === 'adopt') {
+          if (!currentPreview) return;
+          const previewId = currentPreview.id;
+          const requestId = requestIdFor(action, state.stateRevision, previewId);
+          next = await api.adopt(testId, sessionId, { ...revision, previewId, requestId }, controller.signal);
+        } else {
+          next = await api.decide(testId, sessionId, { ...revision, action }, controller.signal);
+        }
         if (controller.signal.aborted) return;
         stateResult.updateData((current) => current && current.stateRevision > next.stateRevision ? current : next);
         if (action === 'configure') onDiscuss();
@@ -120,11 +128,16 @@ export function CustomReportConversation({ api, apiBase, testId, sessionId, draf
       }
     } catch (cause) {
       if (!controller.signal.aborted) {
-        const conflict = cause instanceof ApiError && cause.code === 'conflict';
+        const code = cause instanceof ApiError ? cause.code : undefined;
+        const conflict = code === 'conflict' || code === 'custom_report_preview_stale' || code === 'custom_report_preview_incomplete';
         const unknownOutcome = !(cause instanceof ApiError) || cause.status === 0 || cause.status >= 500;
+        const message = code === 'custom_report_preview_stale' ? '這份預覽已過期。請依目前草稿與設定重新製作預覽。'
+          : code === 'custom_report_preview_incomplete' ? '這份預覽的測試或必要取證尚未完成。請檢視結果後重新試跑。'
+          : conflict ? `請檢視重新載入的草稿與取證狀態，再決定是否重試。${errorMessage(cause)}` : errorMessage(cause);
         setWriteError({
-          message: conflict ? `請檢視重新載入的草稿與取證狀態，再決定是否重試。${errorMessage(cause)}` : errorMessage(cause),
+          message,
           previousPreviewId: action === 'preview' && unknownOutcome ? state.latestPreviewId ?? null : undefined,
+          adoptingPreviewId: action === 'adopt' && unknownOutcome ? currentPreview?.id : undefined,
         });
         stateResult.retry();
         if (conflict && previewId) retryPreview();
@@ -138,14 +151,15 @@ export function CustomReportConversation({ api, apiBase, testId, sessionId, draf
 
   if (!visible) return null;
   if (stateResult.error) return <Notice message={stateResult.error} retry={stateResult.retry} retryLabel="重新載入客製報告設定" />;
-  if (!state && stateResult.data) return <Notice message="其他頁面已更新草稿，請重新載入目前的 revision。" retry={onRefreshEditor} retryLabel="重新載入草稿" />;
-  if (!state?.validationReady) return null;
+  if (!state && stateResult.data) return <Notice message={writeError?.message ?? '其他頁面已更新草稿，請重新載入目前的 revision。'} retry={onRefreshEditor} retryLabel="重新載入草稿" />;
+  if (!state?.validationReady) return writeError ? <Notice message={writeError.message} retry={onRefreshEditor} retryLabel="重新載入草稿" /> : null;
 
-  const href = currentPreview && !running ? previewHref(currentPreview, apiBase) : undefined;
+  const showWriteError = writeError && (writeError.previousPreviewId === undefined || writeError.previousPreviewId === (state.latestPreviewId ?? null)) &&
+    (writeError.adoptingPreviewId === undefined || writeError.adoptingPreviewId !== state.adoptedPreviewId);
   return <section className="artifact validation" aria-labelledby={titleId}>
     <div className="artifact-body">
       <h3 id={titleId} ref={title} tabIndex={-1}>{state.behaviorConfirmed ? '客製報告' : '確認腳本行為'}</h3>
-      {writeError && (writeError.previousPreviewId === undefined || writeError.previousPreviewId === (state.latestPreviewId ?? null)) ? <Notice message={writeError.message} /> : null}
+      {showWriteError ? <Notice message={writeError.message} /> : null}
       {!state.behaviorConfirmed ? <>
         <p>請檢視 revision {draftRevision} 的驗證結果，確認腳本行為符合預期。</p>
         <div className="action-row">
@@ -176,8 +190,12 @@ export function CustomReportConversation({ api, apiBase, testId, sessionId, draf
           {!running && currentPreview.reportUrl && !href ? <p role="status">預覽連結無法開啟。</p> : null}
         </> : null}
         {candidate && !currentPreview ? <p>{sourcePreviewId ? '可用同一次試跑的證據更新預覽。' : running ? '上一份預覽仍在試跑。' : '試跑會實際重跑此 revision 的測試，並依上述設定取證。'}</p> : null}
+        {adopted ? <p role="status">已採用這份預覽。請檢視驗證與摘要後確認發佈。</p>
+          : currentPreview && !running && !adoptable ? <p className="inline-hint">測試通過且必要證據齊全時，才可採用預覽。</p> : null}
         <div className="action-row">
-          {candidate && currentPreview?.status !== 'ready' ? <button type="button" className="button primary compact" disabled={previewDisabled} onClick={() => { void write('preview'); }}>{sourcePreviewId ? '更新預覽' : currentPreview && !running ? '重新試跑' : '試跑預覽'}</button> : null}
+          {adopted ? <button type="button" className="button primary compact" disabled={busy} onClick={onShowPublish}>檢視發佈條件</button>
+            : currentPreview && !running ? <button type="button" className="button primary compact" disabled={busy || !adoptable} onClick={() => { void write('adopt'); }}>採用此預覽</button> : null}
+          {candidate && currentPreview?.status !== 'ready' ? <button type="button" className={`button ${currentPreview && !running ? 'secondary' : 'primary'} compact`} disabled={previewDisabled} onClick={() => { void write('preview'); }}>{sourcePreviewId ? '更新預覽' : currentPreview && !running ? '重新試跑' : '試跑預覽'}</button> : null}
           {candidate ? <button type="button" className="button secondary compact" disabled={busy} onClick={onDiscuss}>在對話中調整</button> : null}
           <button type="button" className="button quiet compact" disabled={busy} onClick={() => { void write('discard'); }}>放棄客製報告</button>
         </div>

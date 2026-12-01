@@ -1,13 +1,14 @@
 import { lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, errorMessage } from './api';
 import { ArchiveTestDialog } from './ArchiveTestDialog';
-import { executionCapabilityForScript } from './capabilities';
+import { capabilityReason, executionCapabilityForScript } from './capabilities';
 import { Loading, Notice, SurfaceBoundary } from './components';
 import { ConfirmScriptEditDialog } from './ConfirmScriptEditDialog';
 import { LiveView } from './LiveView';
 import { RunHistory } from './RunHistory';
 import { DiscardSessionDialog } from './DiscardSessionDialog';
-import { BellIcon, PlayIcon, ScriptIcon, SidebarIcon } from './icons';
+import { BellIcon, ScriptIcon, SidebarIcon } from './icons';
+import { ManualRunControls } from './TestActions';
 import { TestOverview } from './TestOverview';
 import { VersionHistory } from './VersionHistory';
 import { useResource } from './hooks';
@@ -74,7 +75,7 @@ export function TestWorkspace({ testId, api, apiBase, initialEditing, editHandof
   const sessionSequence = useRef(0);
   const initialStart = useRef(false);
   const [submitting, setSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState<string>();
+  const [submitError, setSubmitError] = useState<{ versionId: string; message: string }>();
   const [liveSelection, setLiveSelection] = useState<Run>();
   const [liveRequest, setLiveRequest] = useState(0);
   const userChoseMode = useRef<'general' | 'editing' | undefined>(preferredMode);
@@ -301,16 +302,40 @@ export function TestWorkspace({ testId, api, apiBase, initialEditing, editHandof
   function startLive(run: Run) { setLiveSelection(run); setLiveRequest((value) => value + 1); }
   const liveView = liveRun ? <LiveView key={`${liveRun.id}:${liveRequest}`} run={liveRun} apiBase={apiBase} onClose={() => setLiveSelection(undefined)} revealInChat={mode === 'editing'} /> : null;
 
-  async function runTest() {
-    if (submitLock.current || !test.data?.publishedVersionId || !executionAvailable) return;
+  async function runTest(version: Version, customReport?: boolean) {
+    if (submitLock.current || version.testId !== testId || !executionCapabilityForScript(capabilities, version.scriptOrigin)?.available) return false;
     submitLock.current = true; setSubmitting(true); setSubmitError(undefined);
     const controller = new AbortController(); submitController.current = controller;
-    try { const run = await api.createRun(testId, controller.signal); if (!controller.signal.aborted) history.addRun(run); }
-    catch (cause) { if (!controller.signal.aborted) setSubmitError(`${errorMessage(cause)} 若結果不明，請先重新整理正式執行紀錄，確認是否已建立任務再重試。`); }
+    try {
+      const run = await api.createRun(testId, controller.signal, { versionId: version.id, customReport });
+      if (controller.signal.aborted) return false;
+      if (run.testId !== testId || (run.versionId !== undefined && run.versionId !== version.id)) {
+        throw new ApiError('執行回應與選定的測試版本不符。', 'INVALID_RESPONSE');
+      }
+      history.addRun(run);
+      return true;
+    } catch (cause) {
+      if (!controller.signal.aborted) setSubmitError({ versionId: version.id, message: `${errorMessage(cause)} 若結果不明，請先重新整理正式執行紀錄，確認是否已建立任務再重試。` });
+      return false;
+    }
     finally { if (!controller.signal.aborted) setSubmitting(false); submitLock.current = false; }
   }
+
+  function renderVersionRun(version: Version, onSubmitted: () => void) {
+    const capability = executionCapabilityForScript(capabilities, version.scriptOrigin);
+    return <>
+      <ManualRunControls label="執行此版本" hasCustomReport={version.hasCustomReport} disabled={capability?.available !== true || test.data?.archived === true}
+        busy={submitting} reasonId={capability?.available === true ? undefined : 'version-execution-reason'} onRun={async (option) => {
+          const submitted = await runTest(version, option);
+          if (submitted) onSubmitted();
+          return submitted;
+        }} />
+      {capability?.available !== true ? <p id="version-execution-reason" className="blocked-hint">{capabilityReason(capability)}</p> : null}
+      {submitError?.versionId === version.id ? <Notice message={submitError.message} retry={history.formal.refresh} retryLabel="重新整理正式執行紀錄" /> : null}
+    </>;
+  }
   function published(version: Version) {
-    if (test.data) onTestUpdated({ ...test.data, publishedVersionId: version.id });
+    test.updateData((current) => current ? { ...current, publishedVersionId: version.id } : current);
     setSession((current) => current ? { ...current, status: 'published', draft: null, publishedVersionId: version.id } : current);
     setEditorMounted(false); setKnownDraft(undefined); changeMode('general');
   }
@@ -366,7 +391,10 @@ export function TestWorkspace({ testId, api, apiBase, initialEditing, editHandof
         </button>
       </div>
       <div className="test-actions">
-        <button className="button primary" disabled={submitting || !test.data?.publishedVersionId || !executionAvailable} aria-describedby={publishedVersion && !executionAvailable ? 'formal-execution-reason' : undefined} onClick={runTest}><PlayIcon />{submitting ? '送出中…' : '執行正式版本'}</button>
+        <ManualRunControls key={publishedId} label="執行正式版本" hasCustomReport={publishedVersion?.hasCustomReport}
+          disabled={!test.data?.publishedVersionId || !publishedVersion || !executionAvailable} busy={submitting}
+          reasonId={publishedVersion && !executionAvailable ? 'formal-execution-reason' : undefined}
+          onRun={(option) => publishedVersion ? runTest(publishedVersion, option) : Promise.resolve(false)} />
         {mode === 'general' && test.data && !test.data.archived ? <button type="button" className="button secondary test-archive-button" aria-haspopup="dialog" disabled={submitting || sessionBusy}
           onClick={() => setArchiveTarget(test.data)}>封存測試</button> : null}
       </div>
@@ -374,12 +402,13 @@ export function TestWorkspace({ testId, api, apiBase, initialEditing, editHandof
     <div className="test-mode general-mode overview" hidden={mode !== 'general'} role="tabpanel" aria-label="測試概覽" data-mode="general">
       <TestOverview test={test.data} version={publishedVersion} loading={test.loading || release.loading} versionError={release.error} executionCapability={formalCapability} onRefreshVersion={release.retry} tags={tags} workspaceTags={workspaceTags} onSaveMetadata={saveMetadata}
         runHistory={<>
-          {submitError ? <Notice message={submitError} retry={history.formal.refresh} retryLabel="重新整理正式執行紀錄" /> : null}
-          <RunHistory {...runHistoryProps(history.formal)} group="formal" liveView={mode === 'general' ? liveView : null} />
+          {submitError ? <Notice message={submitError.message} retry={history.formal.refresh} retryLabel="重新整理正式執行紀錄" /> : null}
+          <RunHistory {...runHistoryProps(history.formal)} group="formal" showReportChoice={loadedTest.current?.kind === 'test'} liveView={mode === 'general' ? liveView : null} />
         </>}
         versionHistory={<VersionHistory api={api} apiBase={apiBase} versions={versions.items} runs={history.allRuns} publishedVersionId={publishedId}
           loading={versions.loading} loadingMore={versions.loadingMore} hasMore={versions.hasMore} error={versions.error} onRefresh={refreshVersions} onRetry={versions.retry} onLoadMore={versions.loadMore}
-          onEditDraft={requestEdit} onDiscardDraft={() => { void askDiscard(); }} activeEditingSession={activeInfo} sessionBusy={sessionBusy} knownDraft={knownDraft} editorGuarded={editorGuarded} deletesTest={deletesUnpublishedTest} />}
+          onEditDraft={requestEdit} onDiscardDraft={() => { void askDiscard(); }} activeEditingSession={activeInfo} sessionBusy={sessionBusy} knownDraft={knownDraft} editorGuarded={editorGuarded} deletesTest={deletesUnpublishedTest}
+          renderRunControls={loadedTest.current?.kind === 'test' ? renderVersionRun : undefined} />}
       />
     </div>
     {editorMounted ? <div className="test-mode editing-mode" hidden={mode !== 'editing'} role="tabpanel" aria-label="測試編輯模式" data-mode="editing">

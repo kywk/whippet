@@ -1,8 +1,27 @@
 import { useEffect, useRef, useState } from 'react';
 import { errorMessage } from './api';
 import { Notice } from './components';
+import { PlayIcon } from './icons';
 import { isActiveRun } from './types';
 import type { Run, WhippetApi } from './types';
+
+export function ManualRunControls({ label, hasCustomReport, disabled, busy, reasonId, onRun }: {
+  label: string; hasCustomReport?: boolean; disabled: boolean; busy: boolean; reasonId?: string;
+  onRun: (customReport?: boolean) => Promise<boolean>;
+}) {
+  const [customReport, setCustomReport] = useState(true);
+  async function submit() {
+    if (await onRun(hasCustomReport ? customReport : undefined)) setCustomReport(true);
+  }
+  return <div className="manual-run-controls">
+    {hasCustomReport ? <label className="checkbox-label manual-report-checkbox">
+      <input type="checkbox" checked={customReport} disabled={disabled || busy} onChange={(event) => setCustomReport(event.target.checked)} />產出客製報告
+    </label> : null}
+    <button type="button" className="button primary" disabled={disabled || busy} aria-describedby={reasonId} onClick={() => { void submit(); }}>
+      <PlayIcon />{busy ? '送出中…' : label}
+    </button>
+  </div>;
+}
 
 export function CancelRunButton({ api, run, onUpdated }: { api: WhippetApi; run: Run; onUpdated: (run: Run) => void }) {
   const [busy, setBusy] = useState(false);

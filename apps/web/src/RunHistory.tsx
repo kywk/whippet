@@ -16,6 +16,7 @@ interface Props {
   apiBase: string;
   runs: Run[];
   group: 'formal' | 'editing';
+  showReportChoice?: boolean;
   loading: boolean;
   loadingMore: boolean;
   hasMore: boolean;
@@ -30,7 +31,7 @@ interface Props {
   liveView?: ReactNode;
 }
 
-export function RunHistory({ api, apiBase, runs, group, loading, loadingMore, hasMore, error, pollError, polling, onRefresh, onRetry, onLoadMore, onRun, onWatch, liveView }: Props) {
+export function RunHistory({ api, apiBase, runs, group, showReportChoice, loading, loadingMore, hasMore, error, pollError, polling, onRefresh, onRetry, onLoadMore, onRun, onWatch, liveView }: Props) {
   const formal = group === 'formal';
   const latest = runs[0];
   const latestTitle = formal ? '最近一次正式執行' : '最近編輯結果';
@@ -52,6 +53,7 @@ export function RunHistory({ api, apiBase, runs, group, loading, loadingMore, ha
           {latest.agentId ? <span>Agent <code className="identifier">{latest.agentId}</code></span> : null}
           <time dateTime={latest.createdAt}>{formatDate(latest.createdAt)}</time>
           {formal && latest.startedAt ? <span className="latest-duration">{duration(latest)}</span> : null}
+          {showReportChoice && latest.customReportEnabled !== undefined ? <span>{reportChoice(latest)}</span> : null}
           {latest.kind === 'author' ? <span>{latest.authorMode === 'summary' ? '結果見驗收摘要' : '撰寫結果見對話'}</span> : <ReportLink reportUrl={latest.reportUrl} apiBase={apiBase} />}
           <FeedbackReportLink url={latest.feedbackReportUrl} />
         </div>
@@ -67,10 +69,12 @@ export function RunHistory({ api, apiBase, runs, group, loading, loadingMore, ha
     {liveView}
     {runs.length ? <DataTable caption={`${historyTitle}，最新紀錄在前`}>
         <thead><tr><th scope="col">狀態／Run</th>{formal ? null : <th scope="col">種類</th>}<th scope="col">建立時間</th><th scope="col" className="run-duration-col">耗時</th><th scope="col">報告／操作</th></tr></thead>
-        <tbody>{runs.map((run) => <tr key={run.id} data-run-id={run.id}>
+        <tbody>{runs.map((run) => <tr key={run.id} data-run-id={run.id} data-version-id={run.versionId}>
           <td>
             <RunStatusBadge run={run} /><span className="table-run-id identifier mono" title={run.id}>{shortRunId(run.id)}</span>
             <span className="run-origin">{scriptOriginLabel(run.scriptOrigin)}</span>
+            {formal && run.versionId ? <span className="run-origin" title={run.versionId}>版本 <code className="identifier">{shortRunId(run.versionId)}</code></span> : null}
+            {showReportChoice && run.customReportEnabled !== undefined ? <span className="run-origin">{reportChoice(run)}</span> : null}
             {run.kind === 'author' ? <AuthorEngineStatus engine={run.authorEngine ?? 'builtin'} status={run.status} /> : null}
             {run.agentId ? <span className="run-origin" title={run.agentId}>Agent <code className="identifier">{shortRunId(run.agentId)}</code></span> : null}
             <TeamRunFacts team={run.team} />
@@ -116,6 +120,10 @@ function FeedbackReportLink({ url }: { url?: string }) {
 
 function shortRunId(id: string): string {
   return id.length > 16 ? `${id.slice(0, 8)}…` : id;
+}
+
+function reportChoice(run: Run): string {
+  return run.customReportEnabled ? '已啟用客製報告' : '未啟用客製報告';
 }
 
 function duration(run: Run): string {

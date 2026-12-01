@@ -441,7 +441,7 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
         visible={visible} disabled={blocked || Boolean(similarTest)} refreshKey={`${refreshRevision}:${completedKey}`}
         onWritingChange={setReportWriting} onRefreshRuns={onRefreshRuns}
         onRefreshEditor={() => { refreshConversation(); void onRefreshSession().catch(() => undefined); }}
-        onDiscuss={() => document.getElementById('author-message')?.focus()} /> : null}
+        onDiscuss={() => document.getElementById('author-message')?.focus()} onShowPublish={() => onShowTab('publish')} /> : null}
       {liveView}
     </ChatScroll>
     <div className="composer-dock">
