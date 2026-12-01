@@ -35,6 +35,47 @@ v14 指定 Agent 的作者任務由 Manager 啟動 `node dist/author/main.js --m
 
 Playwright 的 global timeout 為 `timeoutMs`，外層 watchdog 額外留 10 秒寫報告；SIGTERM／SIGINT 會停止子程序群組，5 秒後仍未停止就 SIGKILL。最外層容器回收由 Manager 負責。程序被強制終止或磁碟故障時，可能無法產出完整檔案；Manager 依實際存在的證據處理。
 
+## CR1 客製報告
+
+正式執行及驗證 Runner 接收選填的 `customReport`。省略時關閉取證，`reportStep` 仍執行原 callback。`items` 依陣列順序呈現，空陣列會產生只有執行結果的摘要。`versionId` 或 `revision` 由派送提供。
+
+```json
+{
+  "customReport": {
+    "schemaVersion": 1,
+    "items": [
+      { "id": "review", "stepId": "submit-order", "timing": "before", "title": "送出前", "capture": "page" },
+      { "id": "total", "stepId": "submit-order", "timing": "after", "title": "訂單金額", "capture": "element", "target": "#receipt", "highlight": "#total" }
+    ]
+  }
+}
+```
+
+```ts
+import { reportStep } from 'whippet/report';
+
+await reportStep(page, 'submit-order', async () => {
+  await page.getByRole('button', { name: '送出' }).click();
+  await expect(page.locator('#total')).toHaveText('$42');
+});
+```
+
+`stepId` 在同一腳本內使用穩定的唯一值。`before` 在 callback 前取證，`after` 在 callback 成功返回後取證。原有斷言照常拋出，失敗報告顯示 Playwright 在執行時已提供的斷言資料。`page` 使用當下可見的 viewport。`element` 將 `target` 捲動到可見位置後擷取畫面中的元素範圍。`target` 與 `highlight` 使用 `page.locator()` 接受的字串。省略 `capture` 時，該項目記錄取證時機與文案。
+
+| 輸出相對於 `/work/output` | 內容 |
+| --- | --- |
+| `custom-report.html` | `custom-report` 站內報告，圖片使用 `data/` 相對引用。 |
+| `custom-report.json` | `custom-report-index` 證據索引，含本次 Run、attempt、測試結果、步驟與 `items[].artifact`。 |
+| `data/<sha1>.png` | 取證點實際擷取的圖片，框線直接寫入像素。與 Playwright 附件共用額度，既有 Playwright PNG 優先。 |
+| `result.json` | `customReport.status` 獨立記錄 `complete`、`partial` 或 `failed`。 |
+
+Worker image 以 `org.whippet.worker.custom-report=1` 標示能力。下列測試需已安裝 Playwright Chromium。
+
+```sh
+npm run build
+WHIPPET_LOCAL_TEST_FIXTURES=1 WHIPPET_CUSTOM_REPORT_BROWSER_TEST=1 node --test dist/custom-report.test.js
+```
+
 ## 建置與手動 smoke
 
 Worker 依賴已安裝，正式型別檢查與 build 已通過。Docker 映像由總指揮代跑建置，本 Agent 不重複執行；映像結果以 [DELIVERY.md](../../services/manager/DELIVERY.md) 及總指揮回報為準。
