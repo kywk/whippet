@@ -364,6 +364,7 @@ func (p *Postgres) runGatewayController(ctx context.Context, engine *Engine, log
 // Automatic validation inherits the author or confirmed Plan principal across restarts.
 type validationSource struct {
 	authorRunID, planID string
+	reportPreview       *customReportSettings
 }
 
 func (p *Postgres) gatewayValidationAdmission(ctx context.Context, tx *sql.Tx, workspace string, source validationSource) (*gatewayAdmission, error) {

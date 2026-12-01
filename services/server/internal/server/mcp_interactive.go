@@ -201,7 +201,15 @@ func (p *Postgres) InteractiveAuthorStart(ctx context.Context, token AgentToken,
 	if err = tx.QueryRowContext(ctx, `SELECT kind FROM tests WHERE id=$1`, args.TestID).Scan(&kind); err != nil {
 		return nil, err
 	}
-	if kind != "module" && kind != "usecase" {
+	if kind == "test" {
+		report, err := readCustomReportSession(ctx, tx, d)
+		if err != nil {
+			return nil, err
+		}
+		if !report.BehaviorConfirmed || report.Decision != reportConfigure {
+			return nil, ErrConflict
+		}
+	} else if kind != "module" && kind != "usecase" {
 		return nil, ErrConflict
 	}
 	authorCtx := context.WithValue(ctx, gatewayTokenActorKey{}, token)

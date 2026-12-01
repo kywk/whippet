@@ -24,7 +24,8 @@ func addMCPResources(server *mcp.Server, registry *ToolRegistry, api *API, store
 		addMCPResource(server, api, store, "whippet://skill/"+id+"/main", id, files.Main)
 		added = true
 		for _, ref := range manifest.References {
-			if id != "catalog-reuse" && ref.ID != "external-mcp" && !(id == "module-authoring" && ref.ID == "harness") {
+			if id != "catalog-reuse" && ref.ID != "external-mcp" && !(id == "module-authoring" && ref.ID == "harness") &&
+				!(id == "test-author" && ref.ID == "custom-report") {
 				continue
 			}
 			addMCPResource(server, api, store, "whippet://skill/"+id+"/references/"+ref.ID, id+"/"+ref.ID, files.References[ref.ID])

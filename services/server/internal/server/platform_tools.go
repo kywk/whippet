@@ -13,7 +13,11 @@ func platformServerTool(name string) bool {
 	case "catalog_search", "catalog_next_page", "catalog_get", "read_module_draft", "read_usecase_draft", "read_plan", "propose_plan":
 		return true
 	}
-	return false
+	return customReportTool(name)
+}
+
+func customReportTool(name string) bool {
+	return name == "propose_custom_report" || name == "request_custom_report_preview" || name == "read_custom_report_preview"
 }
 
 // Scope and authorization are checked before the persisted retry result. Run
@@ -68,7 +72,12 @@ func (p *Postgres) harnessPlatform(ctx context.Context, run, attempt string, req
 	if validateAuthorPlatform(input, testKind) != nil {
 		return nil, ErrHistoryUnavailable
 	}
-	if input.SkillID != "module-authoring" && input.SkillID != "usecase-planner" {
+	if customReportTool(request.Name) {
+		if testKind != "test" || input.SkillID != "test-author" || input.CustomReport == nil || !input.CustomReport.BehaviorConfirmed ||
+			input.CustomReport.Decision != reportConfigure || input.CustomReport.DraftRevision != draft.Revision {
+			return nil, ErrHistoryUnavailable
+		}
+	} else if input.SkillID != "module-authoring" && input.SkillID != "usecase-planner" {
 		return nil, ErrHistoryUnavailable
 	}
 	if token != nil {
@@ -98,7 +107,7 @@ func (p *Postgres) harnessPlatform(ctx context.Context, run, attempt string, req
 		}
 	}
 	// Plan-owned Module runs cannot outlive or escape their exact Stage binding.
-	if input.Platform.PlanID != nil {
+	if input.Platform != nil && input.Platform.PlanID != nil {
 		plan, e := scanPlan(tx.QueryRowContext(ctx, `SELECT `+planColumns+` FROM plans WHERE id=$1`, *input.Platform.PlanID))
 		if e != nil {
 			return nil, ErrHistoryUnavailable
@@ -172,6 +181,11 @@ func (p *Postgres) harnessPlatform(ctx context.Context, run, attempt string, req
 	}
 	var output any
 	switch request.Name {
+	case "propose_custom_report", "request_custom_report_preview", "read_custom_report_preview":
+		output, err = p.applyCustomReportTool(ctx, tx, draft, input.CustomReport, run, request.Name, canonical)
+		if err != nil {
+			return nil, err
+		}
 	case "read_module_draft":
 		if testKind != "module" {
 			return nil, ErrHistoryUnavailable

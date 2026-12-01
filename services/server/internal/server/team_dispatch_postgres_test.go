@@ -353,7 +353,7 @@ func verifyTeamExternalOffer(t *testing.T, f teamWireFixture, admin *http.Cookie
 	workerHeartbeat(latest)
 	var leased struct{ Task *server.ExternalTask }
 	f.tool(t, token, "task_claim", claim, "", &leased)
-	if leased.Task == nil || leased.Task.RunID != author.Run.ID || leased.Task.ContextBundle.Author.ToolRegistryVersion != "17.0" {
+	if leased.Task == nil || leased.Task.RunID != author.Run.ID || leased.Task.ContextBundle.Author.ToolRegistryVersion != "17.1" {
 		t.Fatal("current registration did not claim the original offer with pinned author context")
 	}
 	task := leased.Task

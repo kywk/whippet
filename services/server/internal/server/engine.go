@@ -843,8 +843,9 @@ func (e *Engine) send(ctx context.Context, s *Session, a Assignment, kind string
 			taskKind = a.Kind
 		}
 		var versionID *string
+		var revision *int
 		if a.CustomReport != nil {
-			versionID = a.VersionID
+			versionID, revision = a.VersionID, a.DraftRevision
 		}
 		payload = struct {
 			Gateway           bool                   `json:"agentGateway,omitempty"`
@@ -865,7 +866,8 @@ func (e *Engine) send(ctx context.Context, s *Session, a Assignment, kind string
 			Team              *TeamAssignment        `json:"team,omitempty"`
 			CustomReport      *customReportSettings  `json:"customReport,omitempty"`
 			VersionID         *string                `json:"versionId,omitempty"`
-		}{a.Gateway, effectiveScriptOrigin(a.ScriptOrigin), a.WorkspaceID, a.TestID, a.WorkspaceContext, taskKind, a.Script, a.Files, a.ModuleABI, a.Retest, a.TimeoutMS, a.Author, a.WorkspaceSettings, a.modelCredential, a.LoginVerification, a.Team, a.CustomReport, versionID}
+			Revision          *int                   `json:"revision,omitempty"`
+		}{a.Gateway, effectiveScriptOrigin(a.ScriptOrigin), a.WorkspaceID, a.TestID, a.WorkspaceContext, taskKind, a.Script, a.Files, a.ModuleABI, a.Retest, a.TimeoutMS, a.Author, a.WorkspaceSettings, a.modelCredential, a.LoginVerification, a.Team, a.CustomReport, versionID, revision}
 	}
 	frame := NewEnvelope(kind, s.managerID, a.ID, a.AttemptID, payload)
 	var err error

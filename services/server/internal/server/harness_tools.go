@@ -130,6 +130,9 @@ func (a *API) harnessTool(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, ErrHistoryUnavailable)
 		return
 	}
+	if request.Name == "request_custom_report_preview" {
+		a.engine.Wake()
+	}
 	writeJSON(w, 200, struct {
 		RunID     string `json:"runId"`
 		AttemptID string `json:"attemptId"`

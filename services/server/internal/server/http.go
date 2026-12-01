@@ -158,6 +158,11 @@ func (a *API) Handler(managerConnect http.Handler) http.Handler {
 	test("GET /api/tests/{id}/draft", a.draft)
 	test("PUT /api/tests/{id}/draft", a.saveDraft)
 	test("POST /api/tests/{id}/draft/validate", a.validateDraft)
+	test("GET "+customReportRoute, a.customReportSessionHTTP("state"))
+	test("PUT "+customReportRoute, a.customReportSessionHTTP("proposal"))
+	test("POST "+customReportRoute+"/decision", a.customReportSessionHTTP("decision"))
+	test("POST "+customReportRoute+"/previews", a.customReportSessionHTTP("preview"))
+	test("GET "+customReportRoute+"/previews/{previewId}", a.customReportSessionHTTP("read_preview"))
 	test("POST /api/tests/{id}/publish", a.publish)
 	test("GET /api/tests/{id}/versions", a.versions)
 	test("GET /api/tests/{id}/versions/{versionId}", a.version)
@@ -452,6 +457,10 @@ func (a *API) artifact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := r.PathValue("name")
+	if previewID, ok := previewArtifactID(name); ok {
+		a.customReportPreviewPage(w, r, id, previewID, name)
+		return
+	}
 	if !validArtifact(name) {
 		writeError(w, 400, "invalid_request", "unsupported artifact name")
 		return
@@ -496,9 +505,7 @@ func (a *API) artifact(w http.ResponseWriter, r *http.Request) {
 		http.ServeContent(w, r, name, time.Time{}, content)
 		return
 	} else if name == customReportHTML {
-		w.Header().Set("Content-Type", artifactContentType(name))
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
+		setCustomReportPageHeaders(w)
 	} else if isScreenshotArtifact(name) {
 		w.Header().Set("Content-Type", "image/png")
 		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
@@ -539,6 +546,8 @@ func (a *API) fail(w http.ResponseWriter, err error) {
 		writeError(w, 409, "workspace_setup_incomplete", "請補齊逐站驗證。")
 	case errors.Is(err, errCustomReportNotConfigured):
 		writeError(w, http.StatusConflict, "custom_report_not_configured", "這個版本尚未設定客製報告。請關閉客製報告後再執行。")
+	case errors.Is(err, errReportGatewayPreview):
+		writeError(w, http.StatusConflict, "custom_report_preview_unavailable", "目前工作區的執行路徑尚未支援客製報告試跑。")
 	case errors.Is(err, ErrAuthorOffTopic):
 		writeError(w, 422, "author_off_topic", "這裡只處理 Playwright 測試、執行結果與測試相關的 Workspace 設定。請描述你要驗證的行為。")
 	case errors.Is(err, ErrAuthorClarification):

@@ -236,6 +236,19 @@ func (p *Postgres) createAuthorInTxForRuntime(ctx context.Context, tx *sql.Tx, d
 	switch testKind {
 	case "test":
 		input.TestName = testName
+		report, err := readCustomReportSession(ctx, tx, d)
+		if err != nil {
+			return AuthorSubmission{}, err
+		}
+		if report.ValidationReady || report.StateRevision != 0 {
+			input.CustomReport = &report
+		}
+		if report.BehaviorConfirmed && report.Decision == reportConfigure {
+			input.AllowedTools = append(input.AllowedTools, "propose_custom_report", "read_custom_report_preview")
+			if report.PreviewRequestID != nil {
+				input.AllowedTools = append(input.AllowedTools, "request_custom_report_preview")
+			}
+		}
 	case "module":
 		input.SkillID = "module-authoring"
 		module := d.Module
@@ -262,7 +275,7 @@ func (p *Postgres) createAuthorInTxForRuntime(ctx context.Context, tx *sql.Tx, d
 		return AuthorSubmission{}, err
 	}
 	// Interactive MCP requests claim a Run immediately. Similar-case decisions belong to the Web conversation.
-	if (testKind == "test" || testKind == "usecase" && engine == "") && !published && session.SourceVersionID == nil {
+	if (testKind == "test" || testKind == "usecase") && engine == "" && !published && session.SourceVersionID == nil {
 		suggestion, err := p.checkNewTestRequest(ctx, tx, session, input.SkillID, input.Messages, chain != nil)
 		if err != nil {
 			return AuthorSubmission{}, err

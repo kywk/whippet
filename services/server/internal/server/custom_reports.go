@@ -13,11 +13,12 @@ import (
 )
 
 const (
-	customReportSchemaVersion = 1
-	customReportHTML          = "custom-report.html"
-	customReportIndex         = "custom-report.json"
-	maxCustomReportItems      = 64
-	maxCustomReportIndexBytes = 1 << 20
+	customReportSchemaVersion     = 1
+	customReportHTML              = "custom-report.html"
+	customReportIndex             = "custom-report.json"
+	maxCustomReportItems          = 64
+	maxCustomReportIndexBytes     = 1 << 20
+	maxCustomReportCandidateBytes = 1000 << 10
 )
 
 var errCustomReportNotConfigured = errors.New("custom report is not configured for this version")
