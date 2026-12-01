@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { SCREENSHOT_LIMITS } from "./report-artifacts.js";
 
+export const disabledReportStepModule = "exports.reportStep = async (_page, _id, action) => action();\n";
+
 const id = z.string().regex(/^[\w.:-]{1,128}$/);
 const selector = z.string().min(1).max(1024);
 const item = z.strictObject({

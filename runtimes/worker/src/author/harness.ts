@@ -5,6 +5,11 @@ import { attemptIO } from "../attempt-io.js";
 import { capabilitySnapshot } from "./manifest.js";
 import { loadToolRegistry, validateToolArguments, validateToolResult, exactObject } from "./registry.js";
 import type { AuthorInput } from "./types.js";
+import { isCustomReportTool } from "./custom-report.js";
+
+export function isForwardedHarnessTool(name: string): boolean {
+  return (PLATFORM_SERVER_TOOLS as readonly string[]).includes(name) || isCustomReportTool(name);
+}
 
 export class HarnessError extends Error { constructor(readonly code: "tool_unavailable" | "catalog_search_invalid_request" = "tool_unavailable") { super(code); } }
 export class HarnessClient {
@@ -38,7 +43,7 @@ export class HarnessClient {
     try {
       const tool = this.registry.tools.find(tool => tool.name === name);
       if (this.closed || this.pending || signal?.aborted || !providerCallId || providerCallId.length > 1024 ||
-          !tool || tool.side !== "server" || name !== "read_conversation_history" && !(PLATFORM_SERVER_TOOLS as readonly string[]).includes(name) || !this.input.author.allowedTools?.includes(name)) throw new HarnessError();
+          !tool || tool.side !== "server" || name !== "read_conversation_history" && !isForwardedHarnessTool(name) || !this.input.author.allowedTools?.includes(name)) throw new HarnessError();
       validateToolArguments(tool, args);
       const fingerprint = JSON.stringify({ name, arguments: args });
       let call = this.calls.get(providerCallId);

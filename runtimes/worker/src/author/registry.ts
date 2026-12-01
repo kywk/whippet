@@ -40,13 +40,18 @@ export function loadToolRegistry(path = process.env.WHIPPET_TOOL_REGISTRY_PATH ?
     return { ...(value as unknown as Omit<ToolRegistry, "sha256">), sha256: sha256(bytes) };
   } catch { throw new AuthorError("invalid_input"); }
 }
+function hasOptionalProperties(schema: JsonSchema): boolean {
+  return Object.entries(schema.properties ?? {}).some(([name, property]) =>
+    !schema.required?.includes(name) || hasOptionalProperties(property)) ||
+    schema.items !== undefined && hasOptionalProperties(schema.items);
+}
+
 export function modelTool(tool: ToolDefinition) {
   // Dynamic object keys and optional union fields cannot use strict Responses mode.
   // Only provider representation drops extension keywords; guard uses original schema.
   const extended = JSON.stringify(tool.inputSchema).includes('"x-max') || JSON.stringify(tool.inputSchema).includes('"oneOf"');
   const parameters = extended ? JSON.parse(JSON.stringify(tool.inputSchema, (key,value) => key.startsWith("x-") ? undefined : value)) as ToolSchema : tool.inputSchema;
-  const optional = Object.keys(tool.inputSchema.properties).some(name => !tool.inputSchema.required.includes(name));
-  let strict = !extended && !optional;
+  let strict = !extended && !hasOptionalProperties(tool.inputSchema);
   if (tool.name === "catalog_search") {
     // This one closed, fully-required object is compatible after local-only
     // extensions are removed. Never infer compatibility for other tools.

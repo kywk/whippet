@@ -13,6 +13,7 @@ import {unconfirmedBrowserScope} from './scope.js';
 import { hasHistory, HistoryClient } from "./history.js";
 import { parseUniqueJSON } from "../strict-json.js";
 import { GatewayAuthorTransport } from "./gateway-transport.js";
+import { isCustomReportTool } from "./custom-report.js";
 
 const workDir = resolve(process.env.WHIPPET_WORK_DIR ?? "/work");
 const outputDir = join(workDir, "output");
@@ -49,7 +50,7 @@ async function main(): Promise<void> {
     if (managedModelKey !== !!input.modelCredential) throw new AuthorError("security_unavailable");
     if (agentGateway !== !!input.agentGateway) throw new AuthorError("security_unavailable");
     if(input.workspaceId)credentials=new CredentialClient(input);
-    if(moduleAuthor(input)||plannerAuthor(input))harness=new HarnessClient(input);
+    if (moduleAuthor(input) || plannerAuthor(input) || input.author.allowedTools?.some(isCustomReportTool)) harness = new HarnessClient(input);
     if(hasHistory(input))history=new HistoryClient(input);
     if (input.agentGateway && input.author.runtime) {
       gateway = new GatewayAuthorTransport(input.attemptId);
