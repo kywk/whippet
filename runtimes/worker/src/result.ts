@@ -1,4 +1,5 @@
 import type { RetestObservation } from "./deployment-retest.js";
+import type { ReportOutcome } from "./custom-report.js";
 
 export type Status = "succeeded" | "failed" | "timed_out" | "cancelled";
 
@@ -8,6 +9,7 @@ export interface WorkerResult {
   assertion?: string;
   targetOrigin?: string;
   retest?: RetestObservation;
+  customReport?: ReportOutcome;
 }
 
 export interface RuntimeSummary {

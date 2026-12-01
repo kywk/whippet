@@ -8,6 +8,8 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { decideResult, type RuntimeSummary, type WorkerResult } from "./result.js";
 import { exportHTMLReport } from "./report-artifacts.js";
+import { CustomReport } from "./custom-report.js";
+import { parseCustomReport, type CustomReportSettings } from "./custom-report-protocol.js";
 import { exportFailureArtifacts } from "./failure-artifacts.js";
 import { fixtureBridge } from "./live/fixture-bridge.js";
 import { validateWorkspaceSettings, type WorkspaceSettings } from "./workspace.js";
@@ -26,12 +28,15 @@ interface Input {
   workspaceId?:string;testId?:string|null;workspaceContext?:WorkspaceContext|null;scriptOrigin?:'ai'|'manual'|'legacy';
   runId: string;
   attemptId: string;
+  versionId?: string;
+  revision?: number;
   script: string;
   files?: RunFile[];
   moduleAbi?: ModuleABI;
   timeoutMs: number;
   workspaceSettings?: WorkspaceSettings;
   retest?: RetestTarget;
+  customReport?: CustomReportSettings;
 }
 
 const workDir = resolve(process.env.WHIPPET_WORK_DIR ?? "/work");
@@ -82,7 +87,13 @@ function validateInput(value: unknown): Input {
     if(bundle.origin!=='manual'&&!input.workspaceContext?.config?.targets.length)throw new Error('scope_confirmation_required');
   }
   if (input.retest !== undefined) validateRetestTarget(input.retest, input.workspaceContext);
-  return {...input,script:bundle.script,files:bundle.files,scriptOrigin:bundle.origin} as Input;
+  const customReport = parseCustomReport(input.customReport);
+  if (customReport && ((input.testId != null && (typeof input.testId !== "string" || !uuid.test(input.testId))) ||
+    (input.versionId !== undefined && (typeof input.versionId !== "string" || !uuid.test(input.versionId))) ||
+    (input.revision !== undefined && (!Number.isSafeInteger(input.revision) || input.revision < 0)))) {
+    throw new Error("invalid_custom_report_context");
+  }
+  return {...input,script:bundle.script,files:bundle.files,scriptOrigin:bundle.origin,customReport} as Input;
 }
 
 async function readJSON(path: string): Promise<unknown> {
@@ -109,7 +120,7 @@ function forwardLine(line: string): void {
   if (line) log(line);
 }
 
-async function execute(input: Input, taskDir: string, harness: TestHarness): Promise<WorkerResult> {
+async function execute(input: Input, taskDir: string, harness: TestHarness, customReport?: CustomReport): Promise<WorkerResult> {
   const packageDir = dirname(require.resolve("@playwright/test/package.json"));
   // Keep the generated spec isolated while making its @playwright/test import
   // resolvable. /work is a bind mount, outside the image's node_modules tree.
@@ -135,8 +146,18 @@ async function execute(input: Input, taskDir: string, harness: TestHarness): Pro
     jpegOnly: harness.networkIsolated,
   }), "utf8");
   const loginShim=join(taskDir,'login.cjs');await writeFile(loginShim,`const helper=()=>import(${JSON.stringify(new URL('./login/helper.js',import.meta.url).href)});\nexports.loginAs=async(...args)=>(await helper()).loginAs(...args);\nexports.loginAsAccount=async(...args)=>(await helper()).loginAsAccount(...args);\n`,'utf8');
+  const reportShim = join(taskDir, "report.cjs");
+  const reportSocket = join(dirname(taskDir), "report.sock");
+  await writeFile(reportShim, input.customReport ? `
+const step = import(${JSON.stringify(new URL("./custom-report-capture.js", import.meta.url).href)})
+  .then(api => api.createReportStep(${JSON.stringify(reportSocket)}, ${JSON.stringify(input.customReport)})).catch(() => undefined);
+exports.reportStep = async (page, id, action) => {
+  const run = await step;
+  return run ? run(page, id, action) : action();
+};
+` : "exports.reportStep = async (_page, _id, action) => action();\n", "utf8");
   const tsconfigPath = join(taskDir, "tsconfig.json");
-  await writeFile(tsconfigPath, JSON.stringify({ compilerOptions: { baseUrl: taskDir, paths: { "@playwright/test": [bridgePath],"whippet/login":[loginShim], ...(input.files ? { "@lib/*": ["lib/*"] } : {}) } } }), "utf8");
+  await writeFile(tsconfigPath, JSON.stringify({ compilerOptions: { baseUrl: taskDir, paths: { "@playwright/test": [bridgePath],"whippet/login":[loginShim],"whippet/report":[reportShim], ...(input.files ? { "@lib/*": ["lib/*"] } : {}) } } }), "utf8");
   const summaryPath = join(taskDir, "runtime-summary.json");
   const htmlDir = join(taskDir, "html");
   const resultsPath = join(taskDir, "results.json");
@@ -168,29 +189,31 @@ async function execute(input: Input, taskDir: string, harness: TestHarness): Pro
   };
   const configPath = join(taskDir, "playwright.config.cjs");
   await writeFile(configPath, `module.exports = ${JSON.stringify(config, null, 2)};\n`, "utf8");
-  if (cancelled) return { status: "cancelled", error: "Worker stopped before Playwright launch" };
-  log(`Executing run ${input.runId}, attempt ${input.attemptId}`);
+  const closeReport = await customReport?.listen(reportSocket, harness.grantAccess);
   let launchError: string | undefined;
   let watchdogExpired = false;
-  child = harness.spawn([join(packageDir, "cli.js"), "test", "--config", configPath], {
-    cwd: taskDir,
-    detached: true,
-    stdio: ["ignore", "pipe", "pipe"],
-  }, {
-    ...mediaEnvironment(process.env), WHIPPET_WORK_DIR: workDir,
-    ...(broker ? { WHIPPET_LOGIN_SOCKET: broker.path } : {}),
-    CI: "1", FORCE_COLOR: "0", PLAYWRIGHT_HTML_OPEN: "never", PLAYWRIGHT_HTML_ATTACHMENTS_BASE_URL: "data/", PLAYWRIGHT_HTML_NO_COPY_PROMPT: "1",
-  });
-  const stdout = child.stdout;
-  const stderr = child.stderr;
-  if (stdout) createInterface({ input: stdout }).on("line", forwardLine);
-  if (stderr) createInterface({ input: stderr }).on("line", (line: string) => log(line));
-  const watchdog = setTimeout(() => {
-    watchdogExpired = true;
-    stopChild();
-  }, input.timeoutMs + 10000);
+  let watchdog: NodeJS.Timeout | undefined;
   let exitCode: number | null;
   try {
+    if (cancelled) return { status: "cancelled", error: "Worker stopped before Playwright launch" };
+    log(`Executing run ${input.runId}, attempt ${input.attemptId}`);
+    child = harness.spawn([join(packageDir, "cli.js"), "test", "--config", configPath], {
+      cwd: taskDir,
+      detached: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    }, {
+      ...mediaEnvironment(process.env), WHIPPET_WORK_DIR: workDir,
+      ...(broker ? { WHIPPET_LOGIN_SOCKET: broker.path } : {}),
+      CI: "1", FORCE_COLOR: "0", PLAYWRIGHT_HTML_OPEN: "never", PLAYWRIGHT_HTML_ATTACHMENTS_BASE_URL: "data/", PLAYWRIGHT_HTML_NO_COPY_PROMPT: "1",
+    });
+    const stdout = child.stdout;
+    const stderr = child.stderr;
+    if (stdout) createInterface({ input: stdout }).on("line", forwardLine);
+    if (stderr) createInterface({ input: stderr }).on("line", (line: string) => log(line));
+    watchdog = setTimeout(() => {
+      watchdogExpired = true;
+      stopChild();
+    }, input.timeoutMs + 10000);
     exitCode = await new Promise<number | null>((done) => {
       child!.once("error", (error: Error) => { launchError = `Cannot launch Playwright: ${error.message}`; });
       child!.once("close", (code: number | null) => done(code));
@@ -199,6 +222,7 @@ async function execute(input: Input, taskDir: string, harness: TestHarness): Pro
     clearTimeout(watchdog);
     if (killTimer) clearTimeout(killTimer);
     child = undefined;
+    await closeReport?.();
     await harness.stopScripts();
   }
   // This is the actual built-in Playwright HTML reporter output. Never create
@@ -206,7 +230,7 @@ async function execute(input: Input, taskDir: string, harness: TestHarness): Pro
   await exportFailureArtifacts(htmlDir, playwrightOutput, outputDir,
     (reason) => log(`Optional failure evidence skipped: ${reason}`));
   if ((await lstat(htmlDir).catch(() => undefined))?.isDirectory() && await regularFile(join(htmlDir, "index.html"))) {
-    await exportHTMLReport(htmlDir, outputDir);
+    await exportHTMLReport(htmlDir, outputDir, customReport && ((sizes) => customReport.reserveScreenshots(sizes)));
   }
   let json: unknown;
   let summary: RuntimeSummary | undefined;
@@ -232,6 +256,7 @@ async function main(): Promise<void> {
   let taskRoot: string | undefined;
   let harness: TestHarness | undefined;
   let deploymentWatch: Awaited<ReturnType<typeof watchDeployment>> | undefined;
+  let customReport: CustomReport | undefined;
   let result: WorkerResult;
   try {
     // Exclusive mkdir prevents stale outputs from making a reused work
@@ -240,6 +265,8 @@ async function main(): Promise<void> {
     const info = await lstat(join(workDir, "input.json"));
     if (!info.isFile() || info.size > MAX_INPUT_BYTES) throw new Error("input.json is not a regular file <=64MiB");
     const input = validateInput(await readJSON(join(workDir, "input.json")));
+    if (input.customReport) customReport = new CustomReport(input, input.customReport, outputDir,
+      (value) => credentials?.secrets.redact(value) ?? value);
     harness = await startTestHarness(input.workspaceContext?.config ?? unconfirmedBrowserScope(), input.retest);
     if (input.workspaceId) {
       credentials = new CredentialClient(input);
@@ -256,7 +283,7 @@ async function main(): Promise<void> {
     if (input.retest) {
       deploymentWatch = await watchDeployment(input.retest);
       if (deploymentWatch.ready) {
-        result = await execute(input, taskDir, harness);
+        result = await execute(input, taskDir, harness, customReport);
         const stable = await deploymentWatch.finish();
         result.retest = deploymentObservation(input.retest,
           stable && harness.networkIsolated && harness.verifiedDeploymentTraffic(), result.retest?.checks);
@@ -265,7 +292,7 @@ async function main(): Promise<void> {
           retest: deploymentObservation(input.retest, false) };
       }
     } else {
-      result = await execute(input, taskDir, harness);
+      result = await execute(input, taskDir, harness, customReport);
     }
   } catch (error) {
     result = { status: cancelled ? "cancelled" : "failed", error: (error instanceof Error ? error.message : String(error)).slice(0, 8192) };
@@ -274,7 +301,19 @@ async function main(): Promise<void> {
   deploymentWatch?.close();
   await harness?.close();
   credentials?.close();if(broker)await broker.close();
-  if(credentials){try{await sanitizeLoginOutputs(outputDir,credentials.secrets,log);}catch{result={status:cancelled?'cancelled':'failed',error:'Credential evidence could not be safely retained'};for(const name of ['report.html','results.json','data'])await rm(join(outputDir,name),{recursive:true,force:true});}}
+  if (credentials) {
+    try {
+      await sanitizeLoginOutputs(outputDir, credentials.secrets, log);
+    } catch {
+      result = { status: cancelled ? "cancelled" : "failed", error: "Credential evidence could not be safely retained" };
+      for (const name of ["report.html", "results.json", "data"]) await rm(join(outputDir, name), { recursive: true, force: true });
+      customReport?.discardScreenshots();
+    }
+  }
+  if (customReport) {
+    result.customReport = await customReport.finish(result);
+    if (result.customReport.status === "failed") log(`Custom report unavailable: ${result.customReport.error}`);
+  }
   // Manager reads this file only after the container stops. Rename still
   // prevents a partially written manifest if the Worker receives SIGKILL.
   const temporary = join(outputDir, ".result.tmp");
