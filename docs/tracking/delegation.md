@@ -296,3 +296,16 @@ t66 UI、t67 session/security、t68 API 均全新 Terra xhigh；parent=t52、rep
 集中驗收發現 Module harness 與 Compose ABI 不合後，由原 owner t63 Server、t62 Manager/Worker 定向修補，未改 QA 原斷言。c40b6e2 已推送；同 R5 資料保留原失敗，UI 續編原稿 formal RED，再由 t6c 修稿 formal GREEN／摘要／UI 發佈新版本，t6d 接續原 Use Case 更新固定版本。無 merge/tag，未操作19287。
 
 本機安裝最終唯讀 QA t6f 為全新 gpt-6.1-terra xhigh，parent=t52、cwd/keep/outlive/no-daemon/YOLO/working 已核；新 tab tbf042c83e594fad91a2f80db903117f52 命名 Whippet M11 Local Final QA，未傳 herdr.tab。實際 MCP 19 工具／Catalog／Module main、harness、external resources 全 PASS；不做寫入，原 Workspace 未確認 scope。
+
+## QA 客製報告分工
+
+批次與狀態統一維護於[實作計畫](implementation.md#qa-客製報告2026-12-01)。CR1 先由整合負責人固定設定、Run 選項、附件與錯誤範例，再讓下列 owner 併行；跨邊界變更先更新同一份契約。
+
+| 負責角色 | 檔案所有權與工作 | 交付給下一位的證據 |
+| --- | --- | --- |
+| 整合 | contracts/、共用架構文件及進度；核對 Worker 能力與舊版相容 | 正常、關閉與部分完成的契約範例及相容性檢查 |
+| Server | services/server/；草稿與版本資料、條件採用、派送、附件授權 | revision 衝突、去重、重啟後查詢、越權及舊資料測試 |
+| 執行 Worker | runtimes/worker/ 的 runner、reporter、取證與附件模組 | 同步驟成功、失敗、取消的真實圖片及證據索引 |
+| Agent | runtimes/worker/ 的 author 與 adapter、runtimes/agent-bridge/；提案、追問與試跑工具接線 | 內建、Pi、Vercel、MCP 互動與接單各自的正常入口操作；共用契約交整合 owner 修改 |
+| Web | apps/web/；對話預覽與採用、手動執行與 Run 詳情 | 從編輯到歷史回看的真實瀏覽器流程及缺漏提示 |
+| QA | scripts/test/ 的黑箱案例；依 R1–R7 驗收 | 每個 Harness 入口記錄允許提案／預覽與拒絕越權或代採用的實際結果、Run ID 與缺口 |

@@ -268,3 +268,5 @@ Worker 的 builtin、Vercel 及 pi 進入同一個 `runAuthor`。pi 使用框架
 2026-11-16 交付保留補強：Module 交付區間至少保留五次模型請求，才能在同一個8次總上限內完成 script、harness、commit、自試修一段及再次 commit；一般 Test／Planner 仍為三次。已驗候選依 guard 完成，不提高總模型／工具／時間預算。
 
 2026-11-16 作者收尾補強：registry 11.3 的 `update_draft` 可附 `message` 與 `nextStep`（各最多2048字元）。成功自試後保留同次修改說明；有 `nextStep` 則保留已驗 partial，不由自試成功或模型最後文字推定整體完成。用完既定請求後輸出守衛持有的 checkpoint、剩餘工作及實際用量；既有 continue 的 session/revision/context CAS 與去重不變。選填工具欄位在供應商使用 non-strict 表示，Worker／Server 仍以原 schema 拒絕 null／未知欄位。Planner 保存提案後回報模型用量與人工確認、執行、驗證、發佈的下一步。
+
+單一 Test 的對話取證、預覽與逐次執行開關見[客製報告資料與執行契約](custom-report.md)。

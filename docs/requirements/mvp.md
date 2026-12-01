@@ -69,3 +69,5 @@
 MVP 驗證方式與開發順序見 [實作計畫](../tracking/implementation.md)。
 
 全站管理後台的角色調整、Workspace 生命週期與 AI 資源管理目標見[後台規格](site-management/spec.md)。
+
+QA 可在腳本驗證後透過對話設計站內報告，詳見[客製測試報告規格](custom-report/spec.md)。
