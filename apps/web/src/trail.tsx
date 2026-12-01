@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { isActiveRun } from './types';
+import { isActiveRun, isCustomReportPreviewRun } from './types';
 import type { Run, RunActivity } from './types';
 import { CheckIcon, CloseIcon } from './icons';
 import { TypingDots } from './chat';
@@ -175,7 +175,7 @@ function stateOf(run: RunActivity | undefined): StageState {
 export function trailFromRuns(runs: RunActivity[], session: { id?: string; draftRevision?: number; latestTurnChangedDraft?: boolean }): TrailSummary {
   const own = runs.filter((run) => !session.id || run.editingSessionId === session.id).sort(byNewest);
   const author = own.find((run) => run.kind === 'author' && run.authorMode !== 'summary');
-  const validation = own.find((run) => run.kind === 'validation' && (session.draftRevision == null || run.draftRevision === session.draftRevision));
+  const validation = own.find((run) => run.kind === 'validation' && !isCustomReportPreviewRun(run) && (session.draftRevision == null || run.draftRevision === session.draftRevision));
   const summary = own.find((run) => run.kind === 'author' && run.authorMode === 'summary' && (!validation || Date.parse(run.createdAt) >= Date.parse(validation.createdAt)));
   if (author?.authorPartial && (!validation || Date.parse(validation.createdAt) <= Date.parse(author.createdAt))) {
     const stages: Stage[] = [
