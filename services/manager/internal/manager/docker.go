@@ -56,6 +56,12 @@ func (d dockerCLI) Execute(ctx context.Context, r record, taskDir string, emit f
 		if err != nil || worker == nil || !worker.running {
 			return execution{ExitCode: -1, Error: "team Worker container not ready"}
 		}
+		if r.CustomReport && worker.image != d.cfg.WorkerImage {
+			_, labels := inspectWorkerImage(createCtx, worker.image)
+			if labels[workerCustomReportLabel] != "1" {
+				return execution{ExitCode: -1, Error: "team Worker image does not support custom reports"}
+			}
+		}
 		d.cfg.WorkerImage = worker.image
 	}
 	create := dockerCommand(createCtx, d.createArgs(r, taskDir)...)
@@ -66,6 +72,22 @@ func (d dockerCLI) Execute(ctx context.Context, r record, taskDir string, emit f
 		return execution{ExitCode: -1, Error: fmt.Sprintf("docker create: %v: %s", err, clip(string(out), 2000))}
 	}
 	return d.attach(ctx, r, emit)
+}
+
+func inspectWorkerImage(ctx context.Context, image string) (string, map[string]string) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	out, err := dockerCommand(ctx, "image", "inspect", "--format", `{{.Id}} {{json .Config.Labels}}`, "--", image).Output()
+	if err != nil {
+		return "", nil
+	}
+	id, raw, _ := strings.Cut(strings.TrimSpace(string(out)), " ")
+	revision, ok := strings.CutPrefix(id, "sha256:")
+	var labels map[string]string
+	if !ok || !workerContentID.MatchString(revision) || json.Unmarshal([]byte(raw), &labels) != nil {
+		return "", nil
+	}
+	return revision, labels
 }
 
 func (d dockerCLI) createArgs(r record, taskDir string) []string {

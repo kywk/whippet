@@ -24,6 +24,12 @@ var authorContextPattern = regexp.MustCompile(`^author:context:compacted:([1-9]|
 const maxAuthorTimeoutMS = 900000
 
 func validDispatch(d Dispatch) error {
+	if len(d.CustomReport) != 0 && (d.Kind != "run" || !validCustomReport(d.CustomReport)) {
+		return errCustomReport
+	}
+	if d.VersionID != "" && (d.Kind != "run" || !uuidPattern.MatchString(d.VersionID)) {
+		return errors.New("invalid dispatch versionId")
+	}
 	if d.Author != nil && d.Author.CompanyAgent != nil && !d.Gateway {
 		return errCapability
 	}
@@ -131,6 +137,9 @@ func validDispatch(d Dispatch) error {
 }
 
 func artifactAllowed(r record, name string) bool {
+	if isCustomReportArtifact(name) {
+		return r.Kind == "run" && r.CustomReport
+	}
 	if r.Kind == workspaceLoginVerificationKind {
 		return false
 	}

@@ -85,7 +85,7 @@ func TestADM14DockerManagedProbeAndAuthor(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer m.Close()
-	m.configureAdmin(ctx)
+	m.configureWorkerCapabilities(ctx)
 	if m.admin == nil || !workerContentID.MatchString(m.admin.WorkerRevision) {
 		t.Fatal("Worker capability inspection did not pin a local image ID")
 	}

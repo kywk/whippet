@@ -56,6 +56,7 @@ type Manager struct {
 	keySession                 *modelKeySession // guarded by connMu
 	team                       teamConnection   // guarded by connMu
 	admin                      *adminCapabilities
+	customReportSchemaVersion  int
 	events                     chan Envelope
 	heartbeatWake              chan struct{} // coalesces reclamation reports between periodic heartbeats
 	liveMu                     sync.Mutex
@@ -169,8 +170,31 @@ func (m *Manager) recoverAttempts(ctx context.Context) {
 	}
 }
 
+func (m *Manager) configureWorkerCapabilities(ctx context.Context) {
+	docker, ok := m.docker.(dockerCLI)
+	if !ok {
+		return
+	}
+	revision, labels := inspectWorkerImage(ctx, docker.cfg.WorkerImage)
+	if strings.HasPrefix(m.cfg.ServerURL, "https://") {
+		m.admin = parseAdminCapabilities(labels["org.whippet.worker.admin"], revision)
+	}
+	if labels[workerCustomReportLabel] == "1" {
+		m.customReportSchemaVersion = customReportSchemaVersion
+	}
+	if m.admin == nil && m.customReportSchemaVersion == 0 {
+		return
+	}
+	// A moved tag cannot substitute an image after its capabilities are advertised.
+	docker.cfg.WorkerImage = "sha256:" + revision
+	m.docker, m.provisionRuntime, m.workerRuntime = docker, docker, docker
+	if runtime, ok := m.sessionsRuntime.(*dockerSessionRuntime); ok {
+		runtime.cfg.WorkerImage = docker.cfg.WorkerImage
+	}
+}
+
 func (m *Manager) Run(ctx context.Context) error {
-	m.configureAdmin(ctx)
+	m.configureWorkerCapabilities(ctx)
 	if m.cfg.TeamNode && m.admin == nil {
 		return errors.New("WHIPPET_TEAM_NODE requires a local Worker image with v14 capabilities")
 	}
@@ -457,12 +481,13 @@ func (m *Manager) hello() Envelope {
 		}
 	}
 	return message(m.cfg.ManagerID, "hello", "", "", struct {
-		GatewayAuthor bool                  `json:"agentGateway,omitempty"`
-		Capacity      int                   `json:"capacity"`
-		Admin         *adminCapabilities    `json:"admin,omitempty"`
-		AuthorIntent  bool                  `json:"authorIntent,omitempty"`
-		Team          *teamNodeCapabilities `json:"team,omitempty"`
-	}{m.cfg.GatewayAuthor, m.cfg.MaxWorkers, m.admin, m.intent != nil, team})
+		GatewayAuthor             bool                  `json:"agentGateway,omitempty"`
+		Capacity                  int                   `json:"capacity"`
+		Admin                     *adminCapabilities    `json:"admin,omitempty"`
+		AuthorIntent              bool                  `json:"authorIntent,omitempty"`
+		Team                      *teamNodeCapabilities `json:"team,omitempty"`
+		CustomReportSchemaVersion int                   `json:"customReportSchemaVersion,omitempty"`
+	}{m.cfg.GatewayAuthor, m.cfg.MaxWorkers, m.admin, m.intent != nil, team, m.customReportSchemaVersion})
 }
 
 func (m *Manager) heartbeatMessage() Envelope {
@@ -539,6 +564,7 @@ func (m *Manager) accept(ctx context.Context, env Envelope) error {
 		teamReconciled = reconciled
 	}
 	m.mu.Lock()
+	customReport := len(dispatch.CustomReport) != 0
 	if existing, found := m.records[env.AttemptID]; found {
 		m.mu.Unlock()
 		if existing.RunID != env.RunID {
@@ -551,7 +577,8 @@ func (m *Manager) accept(ctx context.Context, env Envelope) error {
 			return errTeamWorker
 		}
 		if existing.Gateway != dispatch.Gateway || !sameModelCredential(existing.ModelCredential, dispatch.ModelCredential) ||
-			!sameTeamAssignment(existing.Team, dispatch.Team) || !sameCompanyAuthor(existing.Author, dispatch.Author) {
+			!sameTeamAssignment(existing.Team, dispatch.Team) || !sameCompanyAuthor(existing.Author, dispatch.Author) ||
+			(existing.Kind != "" && existing.CustomReport != customReport) {
 			return errors.New("attemptId belongs to a different dispatch")
 		}
 		if err := m.ackAttempt(existing); err != nil {
@@ -561,6 +588,10 @@ func (m *Manager) accept(ctx context.Context, env Envelope) error {
 			return m.sendResult(existing)
 		}
 		return nil
+	}
+	if customReport && m.customReportSchemaVersion != customReportSchemaVersion {
+		m.mu.Unlock()
+		return errors.New("Worker image does not support custom reports")
 	}
 	var team *teamAttemptBinding
 	if dispatch.Team != nil {
@@ -576,7 +607,7 @@ func (m *Manager) accept(ctx context.Context, env Envelope) error {
 		return errors.New("Worker slot is occupied; MAX_WORKERS reached, including cleanup")
 	}
 	r := record{Gateway: dispatch.Gateway, RunID: env.RunID, AttemptID: env.AttemptID, Phase: "accepted", TimeoutMS: dispatch.TimeoutMS, ResultMessageID: newID(), Kind: dispatch.Kind, Author: dispatch.Author, ScriptOrigin: normalizedScriptOrigin(dispatch.ScriptOrigin),
-		WorkspaceID: dispatch.WorkspaceID, TestID: dispatch.TestID, WorkspaceContext: dispatch.WorkspaceContext, ModelCredential: dispatch.ModelCredential, LoginVerification: dispatch.LoginVerification, Team: team}
+		WorkspaceID: dispatch.WorkspaceID, TestID: dispatch.TestID, WorkspaceContext: dispatch.WorkspaceContext, ModelCredential: dispatch.ModelCredential, LoginVerification: dispatch.LoginVerification, CustomReport: customReport, Team: team}
 	// Recovery tracks this attempt by its pins; only its Worker needs inline content.
 	if r.Author != nil && r.Author.SkillFiles != nil {
 		journalAuthor := *r.Author
@@ -736,9 +767,9 @@ uploads:
 				if diagnostic != nil && name == "author.json" {
 					diagnostic.Manager.Disposition = "UPLOAD_FAILED"
 				}
-				var skipped *skippedEvidenceError
+				var skipped *skippedArtifactError
 				if errors.As(err, &skipped) {
-					slog.Warn("optional failure evidence upload skipped", "attemptId", r.AttemptID, "reason", "http_413")
+					slog.Warn("optional artifact upload skipped", "attemptId", r.AttemptID, "artifact", name, "reason", skipped.reason)
 					kept := make([]string, 0, len(r.Artifacts))
 					for _, saved := range r.Artifacts {
 						if saved != name {
@@ -797,13 +828,14 @@ func (m *Manager) prepare(r record, dispatch Dispatch) error {
 		Gateway:           r.Gateway,
 		LoginVerification: dispatch.LoginVerification,
 		Retest:            dispatch.Retest,
+		CustomReport:      dispatch.CustomReport,
 		Files:             dispatch.Files,
 		ModuleABI:         dispatch.ModuleABI,
 		RunID:             r.RunID, AttemptID: r.AttemptID, Script: dispatch.Script, TimeoutMS: dispatch.TimeoutMS,
 		Kind: dispatch.Kind, Author: dispatch.Author, ScriptOrigin: normalizedScriptOrigin(dispatch.ScriptOrigin),
 		WorkspaceSettings: dispatch.WorkspaceSettings,
 		ModelCredential:   r.ModelCredential,
-		WorkspaceID:       dispatch.WorkspaceID, TestID: dispatch.TestID, WorkspaceContext: dispatch.WorkspaceContext,
+		WorkspaceID:       dispatch.WorkspaceID, TestID: dispatch.TestID, VersionID: dispatch.VersionID, WorkspaceContext: dispatch.WorkspaceContext,
 	}
 	raw, err := json.Marshal(input)
 	if err != nil || len(raw) > maxWorkerInputBytes {

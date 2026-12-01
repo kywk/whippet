@@ -147,7 +147,3 @@ func filterFailureEvidence(taskDir string, names []string) []string {
 	}
 	return filtered
 }
-
-type skippedEvidenceError struct{}
-
-func (*skippedEvidenceError) Error() string { return "optional failure evidence HTTP 413; skipped" }

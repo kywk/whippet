@@ -135,7 +135,7 @@ func TestM6OnlyOptionalHTTP413IsSkippable(t *testing.T) {
 			return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header)}, nil
 		})
 		for _, name := range []string{zip, png, "report.html"} {
-			var skipped *skippedEvidenceError
+			var skipped *skippedArtifactError
 			err := m.upload(ctx, r, name)
 			if errors.As(err, &skipped) != (name == zip && status == 413) {
 				t.Fatalf("incorrect skip for %s status %d", name, status)
@@ -143,7 +143,7 @@ func TestM6OnlyOptionalHTTP413IsSkippable(t *testing.T) {
 		}
 	}
 	m.http.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) { return nil, errors.New("synthetic network failure") })
-	var skipped *skippedEvidenceError
+	var skipped *skippedArtifactError
 	if errors.As(m.upload(ctx, r, zip), &skipped) {
 		t.Fatal("network error was swallowed")
 	}
