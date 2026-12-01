@@ -14,17 +14,30 @@ func moduleAuthor(a *AuthorTask) bool {
 func plannerAuthor(a *AuthorTask) bool {
 	return a != nil && a.SkillID != nil && *a.SkillID == "usecase-planner"
 }
+func customReportTool(name string) bool {
+	switch name {
+	case "propose_custom_report", "request_custom_report_preview", "read_custom_report_preview":
+		return true
+	}
+	return false
+}
 func platformTool(name string) bool {
 	switch name {
 	case "catalog_search", "catalog_next_page", "catalog_get", "read_module_draft", "read_usecase_draft", "read_plan", "propose_plan", "update_module_candidate", "stage_module_candidate_part", "commit_module_candidate", "read_module_candidate_part", "edit_module_candidate", "request_module_validation":
 		return true
 	}
-	return false
+	return customReportTool(name)
 }
 func platformServerTool(name string) bool {
 	return platformTool(name) && name != "update_module_candidate" && name != "stage_module_candidate_part" && name != "commit_module_candidate" && name != "request_module_validation" && name != "read_module_candidate_part" && name != "edit_module_candidate"
 }
 func allowedPlatformTool(a *AuthorTask, name string) bool {
+	if customReportTool(name) {
+		if !testAuthor(a) || a.CustomReport == nil || !a.CustomReport.ValidationReady || !a.CustomReport.BehaviorConfirmed || a.CustomReport.Decision != "configure" {
+			return false
+		}
+		return name != "request_custom_report_preview" || a.CustomReport.PreviewRequestID != nil
+	}
 	if !moduleAuthor(a) && !plannerAuthor(a) {
 		return !platformTool(name)
 	}

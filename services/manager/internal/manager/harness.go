@@ -184,6 +184,10 @@ func (c *toolChannel) handle(line string) bool {
 		c.reply(q, nil)
 		return true
 	}
+	if customReportTool(q.Name) && !validCustomReportToolCall(c.r.Author.CustomReport, q) {
+		c.reply(q, nil)
+		return true
+	}
 	if q.Name == "read_conversation_history" {
 		if json.Unmarshal(q.Arguments, &args) != nil {
 			c.reply(q, nil)
@@ -251,6 +255,19 @@ func (c *toolChannel) handle(line string) bool {
 		c.reply(q, result, errors.Is(err, errCatalogSearchInput))
 	}()
 	return true
+}
+
+func validCustomReportToolCall(snapshot *authorCustomReport, q toolRequest) bool {
+	if snapshot == nil || validateJSONObjectStrings(q.Arguments, func(string) error { return nil }) != nil {
+		return false
+	}
+	if q.Name != "request_custom_report_preview" {
+		return true
+	}
+	var args struct {
+		RequestID string `json:"requestId"`
+	}
+	return snapshot.PreviewRequestID != nil && json.Unmarshal(q.Arguments, &args) == nil && args.RequestID == *snapshot.PreviewRequestID
 }
 
 // JSON null must not silently decode into a Go string zero value.

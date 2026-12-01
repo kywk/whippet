@@ -835,7 +835,7 @@ func (m *Manager) prepare(r record, dispatch Dispatch) error {
 		Kind: dispatch.Kind, Author: dispatch.Author, ScriptOrigin: normalizedScriptOrigin(dispatch.ScriptOrigin),
 		WorkspaceSettings: dispatch.WorkspaceSettings,
 		ModelCredential:   r.ModelCredential,
-		WorkspaceID:       dispatch.WorkspaceID, TestID: dispatch.TestID, VersionID: dispatch.VersionID, WorkspaceContext: dispatch.WorkspaceContext,
+		WorkspaceID:       dispatch.WorkspaceID, TestID: dispatch.TestID, VersionID: dispatch.VersionID, Revision: dispatch.Revision, WorkspaceContext: dispatch.WorkspaceContext,
 	}
 	raw, err := json.Marshal(input)
 	if err != nil || len(raw) > maxWorkerInputBytes {
