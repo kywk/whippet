@@ -1065,11 +1065,11 @@ retry7最終驗收：Plan composed/r18、login/search/order/verify全ready。三
 
 ## QA 客製報告（2026-12-01）
 
-依序交付下列切片。範圍及 R1–R7 見[規格](../requirements/custom-report/spec.md)，資料及執行邊界見[架構](../architecture/custom-report.md)。各批開始時登記實際 owner，通過出口後記錄實際 Run 與檢查結果。
+依序交付下列切片。範圍及 R1–R7 見[規格](../requirements/custom-report/spec.md)，資料及執行邊界見[架構](../architecture/custom-report.md)。CR1 整合基線為 `026ce6e`。Worker Linux Chromium 的 CR1 與 M6 共 8 項通過，Server 定向 PostgreSQL 與 Manager 附件傳輸回歸通過。t186 以真實 PostgreSQL、Server、Manager、Linux Chromium Worker 驗證成功／ready `bc3f839f-8094-412e-a26c-4276796b48ed`、斷言失敗／partial `197c74f0-219f-4771-80ab-ca0488efdfbc`、關閉／succeeded `dfd43dd6-942d-4be6-9eb2-66cdf8734bc9`；確認下載的 220×120 PNG 框線像素、SHA1 與相對連結。
 
 | 批次 | 狀態 | 可驗收的交付成果與出口 |
 | --- | --- | --- |
-| CR1 執行與取證 | 待辦 | 用固定設定實跑單一 Test，從 Run 開啟包含一張已框選欄位截圖的報告。涵蓋設定契約、Worker 能力、Run 快照、附件與站內閱讀；以成功、斷言失敗及關閉取證驗證 R4、R5 的執行語意。 |
-| CR2 對話與預覽 | 待辦 | 接上腳本行為確認、略過、候選設定、試跑及修改。由 QA 在對話完成 R1、R2、R7，核對實際框線位置、試跑次數與對話恢復。 |
+| CR1 執行與取證 | 完成，Herdr t183（Worker）、t184（Server／契約）、t185（Web）、t186（Manager） | 用固定設定實跑單一 Test，從 Run 開啟包含一張已框選欄位截圖的報告。涵蓋設定契約、Worker 能力、Run 快照、附件與站內閱讀；以成功、斷言失敗及關閉取證驗證 R4、R5 的執行語意。 |
+| CR2 對話與預覽 | 進行中，Herdr t183、t184、t185 | 接上腳本行為確認、略過、候選設定、試跑及修改。由 QA 在對話完成 R1、R2、R7，核對實際框線位置、試跑次數與對話恢復。 |
 | CR3 採用與正式執行 | 待辦 | 完成人工採用、同 revision 發佈、手動 Run 開關及歷史回看。以兩個分頁、一個舊版本及同版三次執行驗證 R3、R4、R6。 |
 | CR4 整合驗收 | 待辦 | 補驗取消、上傳失敗、重試、部分證據與五個 Harness 入口。按 R1–R7 留存結果，走通成功與失敗各一條完整操作流程，確認既有報告與發佈回歸。 |
