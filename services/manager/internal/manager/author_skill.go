@@ -14,6 +14,10 @@ import (
 
 var authorToolNames = []string{"read_draft", "read_validation_report", "update_draft", "browser_navigate", "browser_snapshot", "browser_click", "browser_fill", "browser_login", "request_validation", "read_conversation_history"}
 
+func testAuthor(a *AuthorTask) bool {
+	return a != nil && a.SkillID != nil && *a.SkillID == "test-author"
+}
+
 func summaryAuthor(a *AuthorTask) bool {
 	return a != nil && a.SkillID != nil && *a.SkillID == "acceptance-summary"
 }
@@ -59,6 +63,9 @@ func validAuthorMetadataForMode(a *AuthorTask, script *string, mode authorValida
 	registry, err := validCapabilitySnapshotForMode(a, mode)
 	if err != nil {
 		return err
+	}
+	if s := a.CustomReport; s != nil && (registry == nil || !testAuthor(a) || s.DraftRevision != a.BaseRevision || !s.valid() || !s.validCandidate(registry)) {
+		return errCustomReport
 	}
 	if a.CompanyAgent != nil && (registry == nil || !a.CompanyAgent.valid()) {
 		return errCapability

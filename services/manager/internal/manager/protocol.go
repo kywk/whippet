@@ -57,6 +57,7 @@ type Dispatch struct {
 	WorkspaceID       string           `json:"workspaceId,omitempty"`
 	TestID            json.RawMessage  `json:"testId,omitempty"`
 	VersionID         string           `json:"versionId,omitempty"`
+	Revision          *int64           `json:"revision,omitempty"`
 	WorkspaceContext  json.RawMessage  `json:"workspaceContext,omitempty"`
 }
 
@@ -107,6 +108,9 @@ func (d *Dispatch) UnmarshalJSON(data []byte) error {
 		if _, unique := uniqueBudgetFields(data); !unique || keys["customReport"] == nil {
 			return errCustomReport
 		}
+	}
+	if _, present := keys["revision"]; present != (d.Revision != nil) {
+		return errCustomReport
 	}
 	if raw, ok := keys["files"]; ok {
 		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
@@ -178,6 +182,7 @@ type AuthorTask struct {
 	SourceVersion       json.RawMessage           `json:"sourceVersion,omitempty"`
 	ConversationSummary json.RawMessage           `json:"conversationSummary,omitempty"`
 	WorkspaceProposal   json.RawMessage           `json:"workspaceProposal,omitempty"`
+	CustomReport        *authorCustomReport       `json:"customReport,omitempty"`
 	ValidationEvidence  *AuthorValidationEvidence `json:"validationEvidence,omitempty"`
 	History             *HistoryPin               `json:"history,omitempty"`
 }
@@ -223,6 +228,11 @@ func (a *AuthorTask) UnmarshalJSON(data []byte) error {
 	}
 	if len(a.WorkspaceProposal) > 0 && (keys["workspaceProposal"] == nil || !workspaceAuthor(a)) {
 		return errWorkspaceSnapshot
+	}
+	if value, exists := keys["customReport"]; exists || a.CustomReport != nil {
+		if value == nil || a.CustomReport == nil || count != 5 || !testAuthor(a) || a.CustomReport.DraftRevision != a.BaseRevision {
+			return errCustomReport
+		}
 	}
 	for _, name := range []string{"skillId", "skillVersion", "allowedTools", "editingSessionId", "contextRevision", "sourceVersion", "conversationSummary", "validationEvidence", "history"} {
 		if _, exists := keys[name]; exists && (a.SkillID == nil || a.SkillVersion == nil) {
@@ -313,6 +323,7 @@ type WorkerInput struct {
 	WorkspaceID       string           `json:"workspaceId,omitempty"`
 	TestID            json.RawMessage  `json:"testId,omitempty"`
 	VersionID         string           `json:"versionId,omitempty"`
+	Revision          *int64           `json:"revision,omitempty"`
 	WorkspaceContext  json.RawMessage  `json:"workspaceContext,omitempty"`
 }
 
