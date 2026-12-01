@@ -290,7 +290,7 @@ func (p *Postgres) enqueueValidationSnapshot(ctx context.Context, tx *sql.Tx, d 
 }
 
 const versionIdentityColumns = `id,test_id,source_revision,script,created_at,validation_run_id,workspace_settings,`
-const versionSnapshotColumns = `,summary_run_id,editing_session_id,workspace_context,script_origin,COALESCE(module,'null'::jsonb),stages,suggested_tags`
+const versionSnapshotColumns = `,summary_run_id,editing_session_id,workspace_context,script_origin,COALESCE(module,'null'::jsonb),stages,suggested_tags,custom_report`
 const versionColumns = versionIdentityColumns + `description,background_summary` + versionSnapshotColumns
 
 // Version history projects editable notes over the frozen acceptance summary.
@@ -300,7 +300,8 @@ const versionHistoryFrom = ` FROM test_versions v LEFT JOIN test_version_notes n
 func scanVersion(row scanner) (Version, error) {
 	var v Version
 	var settings, context, module, stages, tags []byte
-	err := row.Scan(&v.ID, &v.TestID, &v.Revision, &v.Script, &v.CreatedAt, &v.ValidationRunID, &settings, &v.Description, &v.BackgroundSummary, &v.SummaryRunID, &v.EditingSessionID, &context, &v.ScriptOrigin, &module, &stages, &tags)
+	err := row.Scan(&v.ID, &v.TestID, &v.Revision, &v.Script, &v.CreatedAt, &v.ValidationRunID, &settings, &v.Description, &v.BackgroundSummary, &v.SummaryRunID, &v.EditingSessionID, &context, &v.ScriptOrigin, &module, &stages, &tags, &v.customReport)
+	v.HasCustomReport = len(v.customReport) != 0
 	if err == nil {
 		v.WorkspaceSettings, err = decodeSettings(settings)
 		if err == nil {

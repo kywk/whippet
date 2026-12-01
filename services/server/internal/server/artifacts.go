@@ -41,6 +41,9 @@ func artifactLimit(name string) int64 {
 	if name == "author.json" {
 		return MaxAuthorArtifactBytes
 	}
+	if name == customReportIndex {
+		return maxCustomReportIndexBytes
+	}
 	if isScreenshotArtifact(name) {
 		return MaxScreenshotBytes
 	}
@@ -52,7 +55,7 @@ func artifactLimit(name string) int64 {
 
 func artifactContentType(name string) string {
 	switch {
-	case name == "report.html":
+	case name == "report.html" || name == customReportHTML:
 		return "text/html; charset=utf-8"
 	case isScreenshotArtifact(name):
 		return "image/png"

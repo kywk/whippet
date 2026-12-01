@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
@@ -314,7 +315,12 @@ func (a *API) createRun(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	item, err := a.store.CreateRun(r.Context(), id)
+	options, err := readRunOptions(w, r)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	item, err := a.store.CreateRunWithOptions(r.Context(), id, options)
 	if err != nil {
 		a.fail(w, err)
 		return
@@ -389,14 +395,26 @@ func (a *API) uploadAuthorized(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, limit)
+	var body io.Reader = r.Body
 	var item Artifact
 	var err error
-	if storage, ok := a.artifacts.(interface {
-		saveWithLimit(string, string, string, io.Reader, int64) (Artifact, error)
-	}); ok {
-		item, err = storage.saveWithLimit(id, attemptID, name, r.Body, limit)
-	} else {
-		item, err = a.artifacts.Save(id, attemptID, name, r.Body)
+	var index *customReportIndexMetadata
+	if name == customReportIndex {
+		var raw []byte
+		raw, err = io.ReadAll(body)
+		if err == nil {
+			index, err = decodeCustomReportIndex(raw, id, attemptID)
+			body = bytes.NewReader(raw)
+		}
+	}
+	if err == nil {
+		if storage, ok := a.artifacts.(interface {
+			saveWithLimit(string, string, string, io.Reader, int64) (Artifact, error)
+		}); ok {
+			item, err = storage.saveWithLimit(id, attemptID, name, body, limit)
+		} else {
+			item, err = a.artifacts.Save(id, attemptID, name, body)
+		}
 	}
 	if err != nil {
 		var maxErr *http.MaxBytesError
@@ -407,6 +425,7 @@ func (a *API) uploadAuthorized(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	item.customReportIndex = index
 	if err := a.store.SaveArtifact(r.Context(), item); err != nil {
 		a.fail(w, err)
 		return
@@ -442,7 +461,7 @@ func (a *API) artifact(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
-	if name == "report.html" && a.redirectReport(w, r, id) {
+	if (name == "report.html" || name == customReportHTML) && a.redirectReport(w, r, id, name) {
 		return
 	}
 	f, err := a.artifacts.Open(item.StorageKey)
@@ -476,6 +495,10 @@ func (a *API) artifact(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src data:; connect-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
 		http.ServeContent(w, r, name, time.Time{}, content)
 		return
+	} else if name == customReportHTML {
+		w.Header().Set("Content-Type", artifactContentType(name))
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
 	} else if isScreenshotArtifact(name) {
 		w.Header().Set("Content-Type", "image/png")
 		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
@@ -514,6 +537,8 @@ func (a *API) fail(w http.ResponseWriter, err error) {
 		writeError(w, 409, "scope_confirmation_required", "請先確認 Workspace 的網站範圍。")
 	case errors.Is(err, ErrWorkspaceSetupIncomplete):
 		writeError(w, 409, "workspace_setup_incomplete", "請補齊逐站驗證。")
+	case errors.Is(err, errCustomReportNotConfigured):
+		writeError(w, http.StatusConflict, "custom_report_not_configured", "這個版本尚未設定客製報告。請關閉客製報告後再執行。")
 	case errors.Is(err, ErrAuthorOffTopic):
 		writeError(w, 422, "author_off_topic", "這裡只處理 Playwright 測試、執行結果與測試相關的 Workspace 設定。請描述你要驗證的行為。")
 	case errors.Is(err, ErrAuthorClarification):

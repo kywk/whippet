@@ -190,18 +190,19 @@ func (e *Engine) AttachSiteAI(ctx context.Context, managerID string, capacity in
 }
 
 func (e *Engine) AttachManager(ctx context.Context, managerID string, capacity int, peer Peer, caps *SiteAIManagerCapabilities, secure, authorIntent bool) (*Session, error) {
-	return e.attachNode(ctx, nodePrincipal{Legacy: true}, managerID, capacity, peer, caps, secure, authorIntent, nil)
+	return e.attachNode(ctx, nodePrincipal{Legacy: true}, managerID, peer, ManagerHello{Capacity: capacity, AuthorIntent: authorIntent}, caps, secure, nil)
 }
 
-func (e *Engine) AttachAuthenticatedManager(ctx context.Context, managerID string, capacity int, peer Peer, caps *SiteAIManagerCapabilities, secure, authorIntent bool, operations []string, gatewayAuthor ...bool) (*Session, error) {
+func (e *Engine) AttachAuthenticatedManager(ctx context.Context, managerID string, peer Peer, hello ManagerHello, caps *SiteAIManagerCapabilities, secure bool, operations []string) (*Session, error) {
 	principal := nodeFromContext(ctx)
 	if _, ok := e.store.(*Postgres); !ok && principal.ID == "" && principal.TokenID == "" {
 		principal.Legacy = true
 	}
-	return e.attachNode(ctx, principal, managerID, capacity, peer, caps, secure, authorIntent, operations, gatewayAuthor...)
+	return e.attachNode(ctx, principal, managerID, peer, hello, caps, secure, operations)
 }
 
-func (e *Engine) attachNode(ctx context.Context, principal nodePrincipal, managerID string, capacity int, peer Peer, caps *SiteAIManagerCapabilities, secure, authorIntent bool, operations []string, gatewayAuthor ...bool) (*Session, error) {
+func (e *Engine) attachNode(ctx context.Context, principal nodePrincipal, managerID string, peer Peer, hello ManagerHello, caps *SiteAIManagerCapabilities, secure bool, operations []string) (*Session, error) {
+	capacity := hello.Capacity
 	if len(managerID) == 0 || len(managerID) > 128 || capacity < 1 || capacity > 64 {
 		return nil, fmt.Errorf("%w: hello requires managerId and positive capacity", ErrInvalid)
 	}
@@ -236,7 +237,8 @@ func (e *Engine) attachNode(ctx context.Context, principal nodePrincipal, manage
 		return nil, err
 	}
 	conn.Legacy, conn.TeamOperations = principal.Legacy, operations
-	conn.GatewayAuthor = secure && len(gatewayAuthor) != 0 && gatewayAuthor[0]
+	conn.GatewayAuthor = secure && hello.GatewayAuthor
+	conn.CustomReportSchemaVersion = hello.CustomReportSchemaVersion
 	for _, operation := range operations {
 		conn.TeamProbe = conn.TeamProbe || operation == "supervisor_probe"
 	}
@@ -256,7 +258,7 @@ func (e *Engine) attachNode(ctx context.Context, principal nodePrincipal, manage
 		e.failBrowserCalls(managerID, "unknown_result")
 	}
 	// Even a fresh DB must reconcile the Manager's active journal before dispatch.
-	s := &Session{authorIntent: authorIntent, managerID: managerID, tokenID: principal.TokenID, liveEpoch: conn.Epoch, capacity: capacity,
+	s := &Session{authorIntent: hello.AuthorIntent, managerID: managerID, tokenID: principal.TokenID, liveEpoch: conn.Epoch, capacity: capacity,
 		peer: peer, sent: map[string]time.Time{}, siteAI: conn, done: make(chan struct{}), dispatch: make(chan struct{}, 1), liveCommands: make(chan LiveCommand, 32)}
 	e.mu.Lock()
 	if previous != nil && previous.done != nil {
@@ -824,6 +826,9 @@ func (e *Engine) send(ctx context.Context, s *Session, a Assignment, kind string
 	}
 	var payload any = struct{}{}
 	if kind == "dispatch" {
+		if a.CustomReport != nil && !s.siteAI.supportsCustomReport() {
+			return nil
+		}
 		if a.Gateway && !s.siteAI.GatewayAuthor {
 			return nil
 		}
@@ -836,6 +841,10 @@ func (e *Engine) send(ctx context.Context, s *Session, a Assignment, kind string
 		taskKind := "run"
 		if a.Kind == "author" || a.Kind == workspaceLoginVerificationKind {
 			taskKind = a.Kind
+		}
+		var versionID *string
+		if a.CustomReport != nil {
+			versionID = a.VersionID
 		}
 		payload = struct {
 			Gateway           bool                   `json:"agentGateway,omitempty"`
@@ -854,7 +863,9 @@ func (e *Engine) send(ctx context.Context, s *Session, a Assignment, kind string
 			ModelCredential   *siteAIModelCredential `json:"modelCredential,omitempty"`
 			LoginVerification *LoginVerification     `json:"loginVerification,omitempty"`
 			Team              *TeamAssignment        `json:"team,omitempty"`
-		}{a.Gateway, effectiveScriptOrigin(a.ScriptOrigin), a.WorkspaceID, a.TestID, a.WorkspaceContext, taskKind, a.Script, a.Files, a.ModuleABI, a.Retest, a.TimeoutMS, a.Author, a.WorkspaceSettings, a.modelCredential, a.LoginVerification, a.Team}
+			CustomReport      *customReportSettings  `json:"customReport,omitempty"`
+			VersionID         *string                `json:"versionId,omitempty"`
+		}{a.Gateway, effectiveScriptOrigin(a.ScriptOrigin), a.WorkspaceID, a.TestID, a.WorkspaceContext, taskKind, a.Script, a.Files, a.ModuleABI, a.Retest, a.TimeoutMS, a.Author, a.WorkspaceSettings, a.modelCredential, a.LoginVerification, a.Team, a.CustomReport, versionID}
 	}
 	frame := NewEnvelope(kind, s.managerID, a.ID, a.AttemptID, payload)
 	var err error

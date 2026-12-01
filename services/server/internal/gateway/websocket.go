@@ -65,13 +65,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err := conn.ReadJSON(&hello); err != nil {
 		return
 	}
-	var payload struct {
-		Capacity      int             `json:"capacity"`
-		AuthorIntent  bool            `json:"authorIntent"`
-		GatewayAuthor bool            `json:"agentGateway"`
-		Admin         json.RawMessage `json:"admin"`
-		Team          json.RawMessage `json:"team"`
-	}
+	var payload server.ManagerHello
 	if server.ValidateEnvelope(hello) != nil || hello.Type != "hello" || json.Unmarshal(hello.Payload, &payload) != nil {
 		g.reject(conn, "invalid hello")
 		return
@@ -91,7 +85,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-	session, err := g.Engine.AttachAuthenticatedManager(ctx, hello.ManagerID, payload.Capacity, &peer{conn: conn}, caps, r.TLS != nil, payload.AuthorIntent, operations, payload.GatewayAuthor)
+	session, err := g.Engine.AttachAuthenticatedManager(ctx, hello.ManagerID, &peer{conn: conn}, payload, caps, r.TLS != nil, operations)
 	cancel()
 	if err != nil {
 		g.Log.Warn("manager hello rejected", "managerId", hello.ManagerID, "error", err)

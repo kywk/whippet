@@ -74,19 +74,24 @@ func parseSiteAIManagerHeartbeat(raw json.RawMessage, capacity int) (siteAIManag
 }
 
 type siteAIConnectionView struct {
-	GatewayAuthor     bool
-	ManagerID         string
-	Epoch             string
-	Nonce             string
-	Capabilities      *SiteAIManagerCapabilities
-	LastHeartbeat     time.Time
-	FreeSlots         *int
-	ReportedOccupancy int
-	TeamProbe         bool
-	TeamReconciled    bool
-	Legacy            bool
-	TeamOperations    []string
-	TeamWorkers       map[string]teamWorkerInventory
+	CustomReportSchemaVersion int
+	GatewayAuthor             bool
+	ManagerID                 string
+	Epoch                     string
+	Nonce                     string
+	Capabilities              *SiteAIManagerCapabilities
+	LastHeartbeat             time.Time
+	FreeSlots                 *int
+	ReportedOccupancy         int
+	TeamProbe                 bool
+	TeamReconciled            bool
+	Legacy                    bool
+	TeamOperations            []string
+	TeamWorkers               map[string]teamWorkerInventory
+}
+
+func (v siteAIConnectionView) supportsCustomReport() bool {
+	return v.CustomReportSchemaVersion == customReportSchemaVersion
 }
 
 func (p *Postgres) nodeConnection(id string) siteAIConnectionView {

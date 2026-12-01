@@ -75,10 +75,11 @@ func (p *Postgres) dispatchTeamRun(ctx context.Context, principal teamSupervisor
 		return teamRunReply{}, ErrNotFound
 	}
 	var runKind, status string
+	var customReportEnabled bool
 	var teamMode, skill, engine *string
-	err = tx.QueryRowContext(ctx, `SELECT kind,status,team_mode,author_payload->>'skillId',author_payload->'runtime'->>'engine'
+	err = tx.QueryRowContext(ctx, `SELECT kind,status,team_mode,author_payload->>'skillId',author_payload->'runtime'->>'engine',custom_report IS NOT NULL
 	 FROM runs WHERE id=$1 AND workspace_id=$2 AND NOT EXISTS(SELECT FROM gateway_author_dispatches g WHERE g.run_id=runs.id)
-	 FOR UPDATE`, request.RunID, w.WorkspaceID).Scan(&runKind, &status, &teamMode, &skill, &engine)
+	 FOR UPDATE`, request.RunID, w.WorkspaceID).Scan(&runKind, &status, &teamMode, &skill, &engine, &customReportEnabled)
 	if err != nil {
 		return teamRunReply{}, dbError(err)
 	}
@@ -104,6 +105,9 @@ func (p *Postgres) dispatchTeamRun(ctx context.Context, principal teamSupervisor
 		return teamRunReply{}, ErrConflict
 	}
 	if *teamMode != w.Origin.Kind {
+		return teamRunReply{}, errSiteAIUnsupported
+	}
+	if customReportEnabled && (node.ID == "" || !conn.supportsCustomReport()) {
 		return teamRunReply{}, errSiteAIUnsupported
 	}
 	if runKind == "author" {
