@@ -161,7 +161,7 @@ test("M9 model cursor accepts JSON null and exact literal null while rejecting e
 import { readFileSync } from "node:fs";
 import { loadToolRegistry, sha256 } from "./registry.js";
 import { HarnessClient } from "./harness.js";
-import { MAX_ATTEMPT_FRAME, MAX_TOOL_FRAME, MAX_MODULE_TOOL_FRAME } from "../attempt-io.js";
+import { MAX_ATTEMPT_FRAME, MAX_MODULE_TOOL_FRAME } from "../attempt-io.js";
 
 function v10Task(): AuthorInput {
   const input = task();

@@ -6,7 +6,6 @@ import { builtinEngine, type EngineRun } from "../engine.js";
 import { AuthorError, type AuthorInput, type AuthorOutput } from "../types.js";
 import { runAuthor } from "../loop.js";
 import { loadToolRegistry, sha256 } from "../registry.js";
-import { KnownSecrets } from "../../login/client.js";
 import { readAIConfig, AIError } from "../../ai/config.js";
 import { buildResponsesRequest } from "../../ai/responses.js";
 import { modelCapacity } from "../../ai/capacity.js";

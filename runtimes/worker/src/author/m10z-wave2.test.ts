@@ -14,7 +14,6 @@ const config=readAIConfig({WHIPPET_AI_ENABLED:'true',OPENCODE_API_KEY:'synthetic
 const metadata={slug:'search',moduleKind:'step' as const,exportName:'search',signature:'',inputs:'',returns:'',preconditions:'',postconditions:''};
 const script='export function search(){return 1}';
 const harness="import {test,expect} from '@playwright/test';import {search} from '@lib/search';test('intent',()=>{expect(search()).toBe(1)});";
-const final={message:'已完成候選'};
 
 function task(skill:'module-authoring'|'test-author'):AuthorInput{
  const dir=join(defaultSkillsPath,skill),raw=readFileSync(join(dir,'manifest.json'));
