@@ -769,6 +769,9 @@ function parseRun(value: unknown): Run {
     ...(data.agentId === undefined ? {} : { agentId: string(data.agentId) }),
     ...(data.team == null ? {} : { team: parseRunTeam(data.team, workspaceId) }),
     versionId: optionalString(data.versionId), feedbackReportUrl: optionalString(data.feedbackReportUrl),
+    customReportEnabled: data.customReportEnabled == null ? undefined : bool(data.customReportEnabled),
+    customReportUrl: optionalString(data.customReportUrl),
+    customReportStatus: optionalString(data.customReportStatus),
     workspaceSettings: data.workspaceSettings == null ? undefined : parseWorkspaceSnapshot(data.workspaceSettings),
     scriptOrigin: data.scriptOrigin == null ? undefined : choice(data.scriptOrigin, ['ai', 'manual', 'legacy'] as const),
     authorPartial: data.authorPartial == null ? undefined : parseAuthorPartial(data.authorPartial),
@@ -931,7 +934,7 @@ function parseRunArtifact(value: unknown): RunArtifact {
   if (typeof data.size !== 'number' || !Number.isSafeInteger(data.size) || data.size < 0) {
     throw new ApiError('附件大小格式不符。', 'INVALID_RESPONSE');
   }
-  return { name: string(data.name), size: data.size, contentType: string(data.contentType), url: string(data.url) };
+  return { name: string(data.name), kind: optionalString(data.kind), size: data.size, contentType: string(data.contentType), url: string(data.url) };
 }
 
 function items<T>(value: unknown, parse: (item: unknown) => T): T[] {

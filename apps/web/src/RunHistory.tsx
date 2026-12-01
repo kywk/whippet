@@ -87,7 +87,7 @@ export function RunHistory({ api, apiBase, runs, group, loading, loadingMore, ha
             {run.kind === 'author' ? <span className="muted col-nowrap">{run.authorMode === 'summary' ? '結果見驗收摘要' : '撰寫結果見對話'}</span> : <>
               <ReportLink reportUrl={run.reportUrl} apiBase={apiBase} />
               <FeedbackReportLink url={run.feedbackReportUrl} />
-              {isBadStatus(run.status) ? <RunArtifacts api={api} apiBase={apiBase} runId={run.id} /> : null}
+              <RunArtifacts api={api} apiBase={apiBase} run={run} />
             </>}
             {isActiveRun(run) ? <>
               {onWatch && canWatchRun(run) ? <button className="button secondary compact" aria-label={`開始監看 Run ${run.id}`} onClick={() => onWatch(run)}>開始監看</button> : null}

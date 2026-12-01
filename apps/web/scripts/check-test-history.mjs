@@ -22,6 +22,15 @@ function run(owner, number, age, fields = {}) {
 
 const running = run(testId, 100, 1, { status: 'running' });
 const recentRuns = Array.from({ length: 26 }, (_, index) => run(testId, index + 101, index + 2));
+const [reportRun, partialReportRun, unavailableReportRun, disabledReportRun] = recentRuns;
+const artifactPath = (id) => `/runs/${id}/artifacts`;
+const reportPath = (id) => `/api${artifactPath(id)}/custom-report.html`;
+Object.assign(reportRun, { customReportEnabled: true, customReportStatus: 'ready', customReportUrl: reportPath(reportRun.id), reportUrl: '/mock-report.html' });
+Object.assign(partialReportRun, { status: 'failed', customReportEnabled: true, customReportStatus: 'partial', customReportUrl: reportPath(partialReportRun.id) });
+Object.assign(unavailableReportRun, { customReportEnabled: true, customReportStatus: 'unavailable' });
+Object.assign(disabledReportRun, { customReportEnabled: false, reportUrl: '/mock-report.html' });
+const reportArtifact = (id) => ({ name: 'custom-report.html', kind: 'custom-report', size: 30, contentType: 'text/html; charset=utf-8', url: reportPath(id) });
+const traceName = `data/${'a'.repeat(40)}.zip`;
 const olderActive = Array.from({ length: 100 }, (_, index) => run(testId, index + 200, index + 50, { status: 'running' }));
 const author = run(testId, 300, 151, { editingSessionId: sessionId, kind: 'author', authorMode: 'edit', authorEngine: 'builtin', status: 'running', draftRevision: 7,
   progressEvents: ['author:tool:1:read_draft:started'] });
@@ -69,6 +78,7 @@ page.setDefaultTimeout(10_000);
 const calls = [], errors = [];
 let previousFails = true, runPageFails = true;
 let signedIn = false;
+let partialReportAccess = 'allowed';
 let batchGate, headGate;
 page.on('pageerror', (error) => errors.push(error.message));
 
@@ -125,6 +135,16 @@ async function fixture(path, method, query, body) {
   if (path === `/runs/${author.id}`) return { ...author, authorPartial: {
     reason: 'budget_exhausted', nextStep: '補齊剩餘斷言', appliedRevision: draft.revision, checkpoint: { scriptHash: 'a'.repeat(64), selfTestPassed: true },
   } };
+  if (path === artifactPath(reportRun.id)) return { items: [
+    { name: 'custom-report.json', kind: 'custom-report-index', size: 30, contentType: 'application/json', url: `/api${path}/custom-report.json` },
+    reportArtifact(reportRun.id),
+  ] };
+  if (path === artifactPath(partialReportRun.id)) return { items: [
+    partialReportAccess === 'wrong-mime' ? { ...reportArtifact(partialReportRun.id), contentType: 'application/json' }
+      : reportArtifact(partialReportAccess === 'wrong-run' ? reportRun.id : partialReportRun.id),
+    { name: traceName, size: 40, contentType: 'application/zip', url: `/api${path}/${traceName}` },
+  ] };
+  if (path === artifactPath(unavailableReportRun.id)) return { items: [] };
 
   const [, scope, owner, resource, recordId] = path.split('/');
   assert.ok(scope === 'tests' && (owner === testId || owner === archivedId), path);
@@ -174,12 +194,21 @@ async function fixture(path, method, query, body) {
   throw new Error(`Unhandled fixture request ${method} ${path}`);
 }
 
-await page.route('**/api/**', async (route) => {
+await page.context().route('**/api/**', async (route) => {
   const { pathname, searchParams: query } = new URL(route.request().url());
   const method = route.request().method(), path = pathname.slice(4);
   calls.push({ path, method, query });
   if (path === '/me' && !signedIn) {
     await route.fulfill({ status: 401, json: { error: { message: '請先登入' } } });
+    return;
+  }
+  if (pathname === reportPath(partialReportRun.id) && partialReportAccess === 'allowed') {
+    await route.fulfill({ contentType: 'text/html; charset=utf-8',
+      body: '<!doctype html><html lang="zh-Hant"><title>客製報告</title><h1>客製報告</h1><p>已保存送出前的證據</p><p>後續步驟未執行</p></html>' });
+    return;
+  }
+  if (path === artifactPath(partialReportRun.id) && partialReportAccess === 'denied') {
+    await route.fulfill({ status: 404, json: { error: { message: '查無此 Run' } } });
     return;
   }
   let data;
@@ -266,6 +295,45 @@ try {
   await row(uuid(500)).waitFor();
   assert.deepEqual(calls.filter(({ path }) => path.startsWith('/runs/') && !path.endsWith('/cancel')).map(({ path }) => path), [`/runs/${validation.id}`]);
 
+  const reportToggle = row(reportRun.id).getByRole('button', { name: '查看客製報告' });
+  await reportToggle.press('Enter');
+  assert.equal(await reportToggle.getAttribute('aria-expanded'), 'true');
+  const customLink = row(reportRun.id).getByRole('link', { name: '開啟客製報告（新分頁）' });
+  assert.equal(await customLink.getAttribute('href'), `http://127.0.0.1:5187${reportPath(reportRun.id)}`);
+  assert.equal(await customLink.getAttribute('rel'), 'noopener noreferrer');
+  await row(reportRun.id).getByRole('link', { name: '開啟報告（新分頁）' }).waitFor();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const partialRow = row(partialReportRun.id);
+  await partialRow.getByRole('button', { name: '查看報告與附件' }).click();
+  await partialRow.getByText('客製報告的證據不完整。').waitFor();
+  const popup = page.waitForEvent('popup');
+  await partialRow.getByRole('link', { name: '開啟客製報告（新分頁）' }).click();
+  const openedReport = await popup;
+  await openedReport.getByText('已保存送出前的證據').waitFor();
+  await openedReport.getByText('後續步驟未執行').waitFor();
+  await openedReport.close();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await partialRow.getByRole('link', { name: `下載 ${traceName.slice(5)}` }).waitFor();
+  for (const badMetadata of ['wrong-run', 'wrong-mime']) {
+    partialReportAccess = badMetadata;
+    await partialRow.getByRole('button', { name: '重新載入附件' }).click();
+    await partialRow.getByText('客製報告附件無法開啟。').waitFor();
+    assert.equal(await partialRow.getByRole('link', { name: /開啟客製報告/ }).count(), 0);
+  }
+  partialReportAccess = 'denied';
+  await partialRow.getByRole('button', { name: '重新載入附件' }).click();
+  await partialRow.getByText(/查無此 Run/).waitFor();
+  assert.equal(await partialRow.getByRole('link', { name: /開啟客製報告|下載 / }).count(), 0);
+
+  const unavailableRow = row(unavailableReportRun.id);
+  await unavailableRow.getByRole('button', { name: '查看客製報告' }).click();
+  await unavailableRow.getByText('客製報告未能產生。').waitFor();
+  await unavailableRow.getByText('通過', { exact: true }).waitFor();
+  const disabledRow = row(disabledReportRun.id);
+  await disabledRow.getByRole('link', { name: '開啟報告（新分頁）' }).waitFor();
+  assert.equal(await disabledRow.getByRole('button', { name: '查看客製報告' }).count(), 0);
+
   await page.getByRole('tab', { name: /調整測試腳本/ }).click();
   await page.getByRole('button', { name: '繼續調整', exact: true }).click();
   await page.getByRole('list', { name: 'AI 執行與分析步驟' }).getByText('正在讀取目前草稿內容…', { exact: true }).waitFor();
@@ -289,7 +357,7 @@ try {
   await history.getByRole('button', { name: '檢視版本 revision 1', exact: true }).click();
   await page.getByRole('dialog').getByText('這是第一個已發佈版本。').waitFor();
   assert.deepEqual(errors, []);
-  console.log('PASS test history: cursor retries, cross-page diff, reports, 100-ID batches, hide/resume, stale reads, draft progress/continuation, archived history.');
+  console.log('PASS test history: cursor retries, cross-page diff, scoped custom reports and partial artifacts, 100-ID batches, hide/resume, stale reads, draft progress/continuation, archived history.');
 } catch (error) {
   if (errors.length) console.error('Fixture errors:', errors);
   throw error;

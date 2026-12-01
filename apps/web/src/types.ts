@@ -491,6 +491,9 @@ export interface WorkspaceFormalRunPage extends HistoryPage<WorkspaceNamedRunAct
 export interface Run extends RunActivity {
   team?: RunTeam;
   feedbackReportUrl?: string;
+  customReportEnabled?: boolean;
+  customReportUrl?: string;
+  customReportStatus?: string;
   workspaceId?: string;
   agentId?: string;
   error?: string;
@@ -650,6 +653,7 @@ export type SimilarTestDecision = { run: Run; test?: never } | { run?: never; te
 
 export interface RunArtifact {
   name: string;
+  kind?: string;
   size: number;
   contentType: string;
   url: string;
