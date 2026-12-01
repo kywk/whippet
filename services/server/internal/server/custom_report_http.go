@@ -49,6 +49,20 @@ func (a *API) customReportSessionHTTP(operation string) http.HandlerFunc {
 			return
 		}
 		ctx := r.Context()
+		if operation == "adopt" {
+			var args customReportAdoptRequest
+			if err := decodeCustomReportBody(w, r, &args); err != nil {
+				a.fail(w, err)
+				return
+			}
+			state, err := p.adoptCustomReport(ctx, id, sessionID, args)
+			if err != nil {
+				a.fail(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, state)
+			return
+		}
 		if operation == "read_preview" {
 			previewID := r.PathValue("previewId")
 			if !ValidID(previewID) {

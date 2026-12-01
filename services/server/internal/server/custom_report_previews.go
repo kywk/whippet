@@ -30,7 +30,9 @@ type customReportPreview struct {
 	CreatedAt       time.Time             `json:"createdAt"`
 	validationRunID string
 	captureHash     string
+	displayHash     string
 	indexStatus     string
+	attemptID       *string
 }
 
 func previewArtifactID(name string) (string, bool) {
@@ -41,8 +43,8 @@ func previewArtifactID(name string) (string, bool) {
 	return id, ValidID(id)
 }
 
-const customReportPreviewSelect = `SELECT p.id,p.draft_revision,p.validation_run_id,p.evidence_run_id,p.source_preview_id,p.settings,p.capture_hash,
- p.created_at,r.status,
+const customReportPreviewSelect = `SELECT p.id,p.draft_revision,p.validation_run_id,p.evidence_run_id,p.source_preview_id,p.settings,p.capture_hash,p.display_hash,
+ p.created_at,r.status,r.attempt_id,
  EXISTS(SELECT FROM artifacts a WHERE a.run_id=r.id AND a.attempt_id=r.attempt_id AND a.name='` + customReportHTML + `'),` + runCustomReportIndexStatus + `
  FROM custom_report_previews p JOIN runs r
  ON r.id=p.evidence_run_id AND r.editing_session_id=p.editing_session_id AND r.draft_revision=p.draft_revision AND r.custom_report IS NOT NULL`
@@ -52,7 +54,7 @@ func scanCustomReportPreview(row scanner) (customReportPreview, error) {
 	var raw []byte
 	var hasHTML bool
 	err := row.Scan(&preview.ID, &preview.DraftRevision, &preview.validationRunID, &preview.EvidenceRunID, &preview.SourcePreviewID,
-		&raw, &preview.captureHash, &preview.CreatedAt, &preview.RunStatus, &hasHTML, &preview.indexStatus)
+		&raw, &preview.captureHash, &preview.displayHash, &preview.CreatedAt, &preview.RunStatus, &preview.attemptID, &hasHTML, &preview.indexStatus)
 	if err != nil {
 		return preview, dbError(err)
 	}
@@ -116,6 +118,9 @@ func (p *Postgres) createCustomReportPreview(ctx context.Context, tx *sql.Tx, dr
 	if err := p.checkCustomReportValidation(ctx, tx, draft); err != nil {
 		return customReportPreview{}, err
 	}
+	if err := checkCustomReportSteps(draft.Script, state.Candidate); err != nil {
+		return customReportPreview{}, err
+	}
 	digest := customReportCaptureHash(state.Candidate)
 	var evidenceRunID string
 	if req.SourcePreviewID == nil {
@@ -142,7 +147,7 @@ func (p *Postgres) createCustomReportPreview(ctx context.Context, tx *sql.Tx, dr
 		draft.ValidationRunID, evidenceRunID, req.SourcePreviewID, settings, digest, scriptHash(settings)); err != nil {
 		return customReportPreview{}, err
 	}
-	state.LatestPreviewID, state.PreviewRequestID = &id, nil
+	state.LatestPreviewID, state.PreviewRequestID, state.AdoptedPreviewID = &id, nil, nil
 	if err := saveCustomReportSession(ctx, tx, draft, &state); err != nil {
 		return customReportPreview{}, err
 	}

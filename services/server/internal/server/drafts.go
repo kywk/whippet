@@ -299,7 +299,7 @@ func (p *Postgres) enqueueValidationSnapshot(ctx context.Context, tx *sql.Tx, d 
 }
 
 const versionIdentityColumns = `id,test_id,source_revision,script,created_at,validation_run_id,workspace_settings,`
-const versionSnapshotColumns = `,summary_run_id,editing_session_id,workspace_context,script_origin,COALESCE(module,'null'::jsonb),stages,suggested_tags,custom_report`
+const versionSnapshotColumns = `,summary_run_id,editing_session_id,workspace_context,script_origin,COALESCE(module,'null'::jsonb),stages,suggested_tags,custom_report,custom_report_preview_id`
 const versionColumns = versionIdentityColumns + `description,background_summary` + versionSnapshotColumns
 
 // Version history projects editable notes over the frozen acceptance summary.
@@ -309,7 +309,7 @@ const versionHistoryFrom = ` FROM test_versions v LEFT JOIN test_version_notes n
 func scanVersion(row scanner) (Version, error) {
 	var v Version
 	var settings, context, module, stages, tags []byte
-	err := row.Scan(&v.ID, &v.TestID, &v.Revision, &v.Script, &v.CreatedAt, &v.ValidationRunID, &settings, &v.Description, &v.BackgroundSummary, &v.SummaryRunID, &v.EditingSessionID, &context, &v.ScriptOrigin, &module, &stages, &tags, &v.customReport)
+	err := row.Scan(&v.ID, &v.TestID, &v.Revision, &v.Script, &v.CreatedAt, &v.ValidationRunID, &settings, &v.Description, &v.BackgroundSummary, &v.SummaryRunID, &v.EditingSessionID, &context, &v.ScriptOrigin, &module, &stages, &tags, &v.customReport, &v.CustomReportPreviewID)
 	v.HasCustomReport = len(v.customReport) != 0
 	if err == nil {
 		v.WorkspaceSettings, err = decodeSettings(settings)
@@ -423,10 +423,14 @@ func (p *Postgres) Publish(ctx context.Context, testID, sessionID string, revisi
 		}
 		return published, tx.Commit()
 	}
+	report, reportPreviewID, err := p.customReportForPublication(ctx, tx, d)
+	if err != nil {
+		return Version{}, err
+	}
 	published, err := scanVersion(tx.QueryRowContext(ctx, `INSERT INTO test_versions
- (id,test_id,version,source_revision,script,script_hash,timeout_ms,validation_run_id,workspace_settings,description,background_summary,summary_run_id,editing_session_id,workspace_context,script_origin,suggested_tags)
- SELECT $1,$2,COALESCE(MAX(version),0)+1,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15 FROM test_versions WHERE test_id=$2 RETURNING `+versionColumns,
-		NewID(), testID, d.Revision, d.Script, d.hash, d.timeoutMS, proof.id, settingsJSON(d.WorkspaceSettings), output.Description, output.BackgroundSummary, summaryID, sessionID, jsonText(d.WorkspaceContext), d.ScriptOrigin, tagArrayJSON(output.SuggestedTags)))
+ (id,test_id,version,source_revision,script,script_hash,timeout_ms,validation_run_id,workspace_settings,description,background_summary,summary_run_id,editing_session_id,workspace_context,script_origin,suggested_tags,custom_report,custom_report_preview_id)
+ SELECT $1,$2,COALESCE(MAX(version),0)+1,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17 FROM test_versions WHERE test_id=$2 RETURNING `+versionColumns,
+		NewID(), testID, d.Revision, d.Script, d.hash, d.timeoutMS, proof.id, settingsJSON(d.WorkspaceSettings), output.Description, output.BackgroundSummary, summaryID, sessionID, jsonText(d.WorkspaceContext), d.ScriptOrigin, tagArrayJSON(output.SuggestedTags), report, reportPreviewID))
 	if err != nil {
 		return Version{}, err
 	}

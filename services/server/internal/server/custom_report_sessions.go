@@ -28,6 +28,7 @@ type customReportSession struct {
 	Decision          string                `json:"decision"`
 	Candidate         *customReportSettings `json:"candidate,omitempty"`
 	LatestPreviewID   *string               `json:"latestPreviewId,omitempty"`
+	AdoptedPreviewID  *string               `json:"adoptedPreviewId,omitempty"`
 	PreviewRequestID  *string               `json:"previewRequestId,omitempty"`
 }
 
@@ -50,10 +51,10 @@ func readCustomReportSession(ctx context.Context, q queryDB, d draftState) (cust
 	var revision int
 	var decision, validation string
 	var raw []byte
-	var preview, request *string
-	err := q.QueryRowContext(ctx, `SELECT state_revision,draft_revision,validation_run_id,decision,candidate,latest_preview_id,preview_request_id
+	var preview, adopted, request *string
+	err := q.QueryRowContext(ctx, `SELECT state_revision,draft_revision,validation_run_id,decision,candidate,latest_preview_id,adopted_preview_id,preview_request_id
  FROM custom_report_sessions WHERE editing_session_id=$1`, d.EditingSessionID).
-		Scan(&state.StateRevision, &revision, &validation, &decision, &raw, &preview, &request)
+		Scan(&state.StateRevision, &revision, &validation, &decision, &raw, &preview, &adopted, &request)
 	if errors.Is(err, sql.ErrNoRows) {
 		return state, nil
 	}
@@ -63,6 +64,7 @@ func readCustomReportSession(ctx context.Context, q queryDB, d draftState) (cust
 	if state.ValidationReady && revision == d.Revision && validation == stringValue(d.ValidationRunID) {
 		state.BehaviorConfirmed, state.Decision = true, decision
 		state.LatestPreviewID, state.PreviewRequestID = preview, request
+		state.AdoptedPreviewID = adopted
 		state.Candidate, err = decodeCustomReport(raw)
 	}
 	return state, err
@@ -99,11 +101,12 @@ func saveCustomReportSession(ctx context.Context, tx *sql.Tx, d draftState, stat
 		candidate = jsonText(state.Candidate)
 	}
 	state.StateRevision++
-	_, err := tx.ExecContext(ctx, `INSERT INTO custom_report_sessions(editing_session_id,state_revision,draft_revision,validation_run_id,decision,candidate,latest_preview_id,preview_request_id)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(editing_session_id) DO UPDATE SET
+	_, err := tx.ExecContext(ctx, `INSERT INTO custom_report_sessions(editing_session_id,state_revision,draft_revision,validation_run_id,decision,candidate,latest_preview_id,preview_request_id,adopted_preview_id)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(editing_session_id) DO UPDATE SET
  state_revision=EXCLUDED.state_revision,draft_revision=EXCLUDED.draft_revision,validation_run_id=EXCLUDED.validation_run_id,
- decision=EXCLUDED.decision,candidate=EXCLUDED.candidate,latest_preview_id=EXCLUDED.latest_preview_id,preview_request_id=EXCLUDED.preview_request_id`,
-		d.EditingSessionID, state.StateRevision, d.Revision, d.ValidationRunID, state.Decision, candidate, state.LatestPreviewID, state.PreviewRequestID)
+ decision=EXCLUDED.decision,candidate=EXCLUDED.candidate,latest_preview_id=EXCLUDED.latest_preview_id,preview_request_id=EXCLUDED.preview_request_id,
+ adopted_preview_id=EXCLUDED.adopted_preview_id`,
+		d.EditingSessionID, state.StateRevision, d.Revision, d.ValidationRunID, state.Decision, candidate, state.LatestPreviewID, state.PreviewRequestID, state.AdoptedPreviewID)
 	return err
 }
 
@@ -142,9 +145,23 @@ func (p *Postgres) decideCustomReport(ctx context.Context, tx *sql.Tx, draft dra
 			return state, fmt.Errorf("%w: confirm the current draft behavior first", ErrConflict)
 		}
 		if args.Action == "configure" {
+			if state.Candidate == nil {
+				var raw []byte
+				err := tx.QueryRowContext(ctx, `SELECT v.custom_report FROM editing_sessions e
+ LEFT JOIN test_versions v ON v.id=e.source_version_id AND v.test_id=e.test_id
+ WHERE e.id=$1`, draft.EditingSessionID).Scan(&raw)
+				if err != nil {
+					return state, err
+				}
+				state.Candidate, err = decodeCustomReport(raw)
+				if err != nil {
+					return state, err
+				}
+			}
 			state.Decision = reportConfigure
 		} else {
 			state.Decision, state.Candidate, state.LatestPreviewID = reportSkip, nil, nil
+			state.AdoptedPreviewID = nil
 		}
 		state.PreviewRequestID = nil
 	case "authorize_preview":
@@ -191,6 +208,9 @@ func proposeCustomReport(ctx context.Context, tx *sql.Tx, draft draftState, stat
 	}
 	if err := checkCustomReportSteps(draft.Script, candidate); err != nil {
 		return state, err
+	}
+	if jsonText(state.Candidate) != jsonText(candidate) {
+		state.AdoptedPreviewID = nil
 	}
 	state.Candidate = candidate
 	state.PreviewRequestID = nil

@@ -164,9 +164,16 @@ func (f cr2Fixture) upload(t *testing.T, frame Envelope, name string, contents [
 func (f cr2Fixture) succeed(t *testing.T, frame Envelope) {
 	t.Helper()
 	f.upload(t, frame, "report.html", []byte("<!doctype html><h1>Validation passed</h1>"))
-	f.upload(t, frame, "results.json", []byte("{}"))
+	f.upload(t, frame, "results.json", []byte(`{"stats":{"expected":1,"unexpected":0,"flaky":0,"skipped":0,"duration":10},"errors":[]}`))
 	cr2Must(t, f.engine.Handle(f.ctx, f.session, NewEnvelope("result", cr2ManagerID, frame.RunID, frame.AttemptID, Result{Status: "succeeded"})))
 	cr2Must(t, f.engine.Handle(f.ctx, f.session, NewEnvelope("heartbeat", cr2ManagerID, "", "", map[string]any{"active": []ActiveAttempt{}})))
+}
+
+func reportFixturePNG(t *testing.T) (string, []byte) {
+	t.Helper()
+	png, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8g4AAAAASUVORK5CYII=")
+	cr2Must(t, err)
+	return fmt.Sprintf("data/%x.png", sha1.Sum(png)), png
 }
 
 func (f cr2Fixture) validate(t *testing.T) string {
@@ -245,9 +252,7 @@ func TestCustomReportPreviewPostgres(t *testing.T) {
 	if payload.Kind != "run" || payload.Revision != f.draft.Revision || payload.VersionID != nil || payload.CustomReport == nil {
 		t.Fatal("draft preview dispatch lost its Worker input", string(dispatch.Payload))
 	}
-	png, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8g4AAAAASUVORK5CYII=")
-	cr2Must(t, err)
-	pngName := fmt.Sprintf("data/%x.png", sha1.Sum(png))
+	pngName, png := reportFixturePNG(t)
 	index := map[string]any{"schemaVersion": 1, "status": "complete", "runId": dispatch.RunID, "attemptId": dispatch.AttemptID,
 		"items": []map[string]any{{"id": "before", "status": "complete"}, {"id": "total", "status": "complete", "artifact": pngName}},
 		"steps": []map[string]any{{"stepId": "submit", "status": "succeeded", "assertion": map[string]any{"expected": "42", "actual": "42"}}}}
