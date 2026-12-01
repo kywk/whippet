@@ -10,10 +10,11 @@ import (
 )
 
 // accepted -> running -> collecting -> complete. complete implies container
-// removal and successful upload of all available v1 artifacts.
+// removal and collection of the attempt's artifacts.
 type record struct {
 	Gateway              bool                `json:"agentGateway,omitempty"`
 	LoginVerification    json.RawMessage     `json:"loginVerification,omitempty"`
+	CustomReport         bool                `json:"customReport,omitempty"`
 	CredentialsUsed      bool                `json:"credentialsUsed,omitempty"`
 	CredentialsSanitized bool                `json:"credentialsSanitized,omitempty"`
 	ScriptOrigin         string              `json:"scriptOrigin,omitempty"`
@@ -172,6 +173,9 @@ func loadRecords(workDir string) (map[string]record, error) {
 		}
 		if r.Kind != "" && r.Kind != "run" && r.Kind != "author" && r.Kind != workspaceLoginVerificationKind {
 			return nil, fmt.Errorf("invalid journal kind: %s", entry.Name())
+		}
+		if r.CustomReport && r.Kind != "run" {
+			return nil, errCustomReport
 		}
 		resultValid := r.Result != nil && r.Result.valid()
 		if r.OutcomeUnknown {

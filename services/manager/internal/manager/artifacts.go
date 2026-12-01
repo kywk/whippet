@@ -18,7 +18,7 @@ import (
 func openArtifact(taskDir, name string, authors ...*AuthorTask) (*os.File, error) {
 	shot := screenshotPattern.MatchString(name)
 	evidence := evidencePattern.MatchString(name)
-	if name != "report.html" && name != "results.json" && name != "result.json" && name != "author.json" && !shot && !evidence {
+	if name != "report.html" && name != "results.json" && name != "result.json" && name != "author.json" && !shot && !evidence && !isCustomReportArtifact(name) {
 		return nil, errors.New("unsupported artifact name")
 	}
 	// OpenRoot rejects symlinks escaping the output directory. A Worker must not
@@ -62,6 +62,9 @@ func openArtifact(taskDir, name string, authors ...*AuthorTask) (*os.File, error
 	}
 	if evidence {
 		limit = evidenceLimit(name)
+	}
+	if name == customReportIndex {
+		limit = maxCustomReportIndexBytes
 	}
 	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > limit {
 		f.Close()
@@ -162,12 +165,19 @@ func collectResult(taskDir string, outcome execution) (Result, []string) {
 	return result, artifacts
 }
 
+type skippedArtifactError struct{ reason string }
+
+func (e *skippedArtifactError) Error() string { return "optional artifact skipped: " + e.reason }
+
 func (m *Manager) upload(ctx context.Context, r record, name string) error {
 	if !artifactAllowed(r, name) {
 		return errors.New("artifact is not allowed for this task kind")
 	}
 	f, err := openArtifact(m.taskDir(r), name, r.Author)
 	if err != nil {
+		if isCustomReportArtifact(name) {
+			return &skippedArtifactError{reason: "invalid_file"}
+		}
 		return err
 	}
 	defer f.Close()
@@ -183,7 +193,7 @@ func (m *Manager) upload(ctx context.Context, r record, name string) error {
 	req.ContentLength = info.Size()
 	req.Header.Set("Authorization", "Bearer "+m.cfg.Token)
 	req.Header.Set("X-Attempt-Id", r.AttemptID)
-	if name == "report.html" {
+	if name == "report.html" || name == customReportHTML {
 		req.Header.Set("Content-Type", "text/html; charset=utf-8")
 	} else if screenshotPattern.MatchString(name) {
 		req.Header.Set("Content-Type", "image/png")
@@ -200,8 +210,10 @@ func (m *Manager) upload(ctx context.Context, r record, name string) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		if evidencePattern.MatchString(name) && resp.StatusCode == http.StatusRequestEntityTooLarge {
-			return &skippedEvidenceError{}
+		status := resp.StatusCode
+		if evidencePattern.MatchString(name) && status == http.StatusRequestEntityTooLarge ||
+			isCustomReportArtifact(name) && status >= 400 && status < 500 && status != http.StatusRequestTimeout && status != http.StatusTooManyRequests {
+			return &skippedArtifactError{reason: fmt.Sprintf("http_%d", status)}
 		}
 		// Do not log arbitrary response bodies, which can echo credentials.
 		return fmt.Errorf("upload %s: HTTP %d", name, resp.StatusCode)
@@ -215,7 +227,16 @@ func collectAttemptResult(r record, taskDir string, outcome execution, observati
 		return collectLoginVerification(r, taskDir, outcome), nil
 	}
 	if r.Kind != "author" {
-		return collectResult(taskDir, outcome)
+		result, artifacts := collectResult(taskDir, outcome)
+		if r.CustomReport && (!r.CredentialsUsed || finalizedCustomReport(taskDir)) {
+			for _, name := range []string{customReportHTML, customReportIndex} {
+				if f, err := openArtifact(taskDir, name); err == nil {
+					f.Close()
+					artifacts = append(artifacts, name)
+				}
+			}
+		}
+		return result, artifacts
 	}
 	var diagnostic *m109Diagnostic
 	if len(observations) > 0 {

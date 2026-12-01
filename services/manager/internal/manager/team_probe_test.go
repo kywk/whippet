@@ -162,7 +162,7 @@ func TestTeam16SupervisorProbeThroughWSS(t *testing.T) {
 	defer m.Close()
 	var docker provisionRuntime
 	if image != "" {
-		m.configureAdmin(ctx)
+		m.configureWorkerCapabilities(ctx)
 		if m.admin == nil {
 			t.Fatal("unable to inspect the synthetic Worker image")
 		}

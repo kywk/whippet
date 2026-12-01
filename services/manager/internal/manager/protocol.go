@@ -44,6 +44,7 @@ type Dispatch struct {
 	Team              *teamAssignment  `json:"team,omitempty"`
 	LoginVerification json.RawMessage  `json:"loginVerification,omitempty"`
 	Retest            json.RawMessage  `json:"retest,omitempty"`
+	CustomReport      json.RawMessage  `json:"customReport,omitempty"`
 	Files             []RunFile        `json:"files,omitempty"`
 	ModuleABI         *ModuleABI       `json:"moduleAbi,omitempty"`
 	ScriptOrigin      string           `json:"scriptOrigin,omitempty"`
@@ -55,6 +56,7 @@ type Dispatch struct {
 	WorkspaceSettings json.RawMessage  `json:"workspaceSettings,omitempty"`
 	WorkspaceID       string           `json:"workspaceId,omitempty"`
 	TestID            json.RawMessage  `json:"testId,omitempty"`
+	VersionID         string           `json:"versionId,omitempty"`
 	WorkspaceContext  json.RawMessage  `json:"workspaceContext,omitempty"`
 }
 
@@ -99,6 +101,11 @@ func (d *Dispatch) UnmarshalJSON(data []byte) error {
 	if _, exists := keys["modelCredential"]; exists || d.ModelCredential != nil {
 		if _, unique := uniqueBudgetFields(data); !unique || !exists || d.ModelCredential == nil {
 			return errModelKey
+		}
+	}
+	if len(d.CustomReport) != 0 {
+		if _, unique := uniqueBudgetFields(data); !unique || keys["customReport"] == nil {
+			return errCustomReport
 		}
 	}
 	if raw, ok := keys["files"]; ok {
@@ -291,6 +298,7 @@ type WorkerInput struct {
 	Gateway           bool             `json:"agentGateway,omitempty"`
 	LoginVerification json.RawMessage  `json:"loginVerification,omitempty"`
 	Retest            json.RawMessage  `json:"retest,omitempty"`
+	CustomReport      json.RawMessage  `json:"customReport,omitempty"`
 	Files             []RunFile        `json:"files,omitempty"`
 	ModuleABI         *ModuleABI       `json:"moduleAbi,omitempty"`
 	ScriptOrigin      string           `json:"scriptOrigin,omitempty"`
@@ -304,6 +312,7 @@ type WorkerInput struct {
 	WorkspaceSettings json.RawMessage  `json:"workspaceSettings,omitempty"`
 	WorkspaceID       string           `json:"workspaceId,omitempty"`
 	TestID            json.RawMessage  `json:"testId,omitempty"`
+	VersionID         string           `json:"versionId,omitempty"`
 	WorkspaceContext  json.RawMessage  `json:"workspaceContext,omitempty"`
 }
 

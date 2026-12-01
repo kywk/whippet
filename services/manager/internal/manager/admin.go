@@ -6,8 +6,6 @@ import (
 	"errors"
 	"regexp"
 	"slices"
-	"strings"
-	"time"
 
 	"golang.org/x/net/websocket"
 )
@@ -56,41 +54,13 @@ func exactAdminFields(raw json.RawMessage, keys ...string) bool {
 	return true
 }
 
-func inspectWorkerCapabilities(ctx context.Context, image string) *adminCapabilities {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	out, err := dockerCommand(ctx, "image", "inspect", "--format", `{{.Id}} {{index .Config.Labels "org.whippet.worker.admin"}}`, "--", image).Output()
-	if err != nil {
-		return nil
-	}
-	id, label, _ := strings.Cut(strings.TrimSpace(string(out)), " ")
-	revision, ok := strings.CutPrefix(id, "sha256:")
+func parseAdminCapabilities(label, revision string) *adminCapabilities {
 	var caps workerCapabilities
-	if !ok || !workerContentID.MatchString(revision) || len(label) > 2048 || !exactAdminFields(json.RawMessage(label), "version", "engines", "skills") ||
+	if len(label) > 2048 || !exactAdminFields(json.RawMessage(label), "version", "engines", "skills") ||
 		json.Unmarshal([]byte(label), &caps) != nil || !validWorkerCapabilities(caps) {
 		return nil
 	}
 	return &adminCapabilities{workerCapabilities: caps, WorkerRevision: revision}
-}
-
-func (m *Manager) configureAdmin(ctx context.Context) {
-	if !strings.HasPrefix(m.cfg.ServerURL, "https://") {
-		return
-	}
-	docker, ok := m.docker.(dockerCLI)
-	if !ok {
-		return
-	}
-	m.admin = inspectWorkerCapabilities(ctx, docker.cfg.WorkerImage)
-	if m.admin == nil {
-		return
-	}
-	// A moved tag cannot change the image behind the advertised revision.
-	docker.cfg.WorkerImage = "sha256:" + m.admin.WorkerRevision
-	m.docker, m.provisionRuntime, m.workerRuntime = docker, docker, docker
-	if runtime, ok := m.sessionsRuntime.(*dockerSessionRuntime); ok {
-		runtime.cfg.WorkerImage = docker.cfg.WorkerImage
-	}
 }
 
 type modelKeySession struct {
