@@ -163,6 +163,7 @@ func (a *API) Handler(managerConnect http.Handler) http.Handler {
 	test("POST "+customReportRoute+"/decision", a.customReportSessionHTTP("decision"))
 	test("POST "+customReportRoute+"/previews", a.customReportSessionHTTP("preview"))
 	test("GET "+customReportRoute+"/previews/{previewId}", a.customReportSessionHTTP("read_preview"))
+	test("POST "+customReportRoute+"/adopt", a.customReportSessionHTTP("adopt"))
 	test("POST /api/tests/{id}/publish", a.publish)
 	test("GET /api/tests/{id}/versions", a.versions)
 	test("GET /api/tests/{id}/versions/{versionId}", a.version)
@@ -548,6 +549,10 @@ func (a *API) fail(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "custom_report_not_configured", "這個版本尚未設定客製報告。請關閉客製報告後再執行。")
 	case errors.Is(err, errReportGatewayPreview):
 		writeError(w, http.StatusConflict, "custom_report_preview_unavailable", "目前工作區的執行路徑尚未支援客製報告試跑。")
+	case errors.Is(err, errCustomReportPreviewStale):
+		writeError(w, http.StatusConflict, "custom_report_preview_stale", "草稿或客製報告設定已變更。請重新預覽後再採用。")
+	case errors.Is(err, errCustomReportPreviewIncomplete):
+		writeError(w, http.StatusConflict, "custom_report_preview_incomplete", "請先確認試跑成功，且必要取證皆已保存。")
 	case errors.Is(err, ErrAuthorOffTopic):
 		writeError(w, 422, "author_off_topic", "這裡只處理 Playwright 測試、執行結果與測試相關的 Workspace 設定。請描述你要驗證的行為。")
 	case errors.Is(err, ErrAuthorClarification):

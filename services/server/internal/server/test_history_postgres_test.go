@@ -255,7 +255,7 @@ func TestHistoryHTTPPostgres(t *testing.T) {
 		item := page.Items[0]
 		if page.NextAfter == nil || item["previousVersionId"] != previous || item["validationRunId"] != validation ||
 			item["testId"] != testID || item["description"] != "覆寫說明" || item["scriptOrigin"] != "manual" ||
-			item["revision"] != float64(2) || item["createdAt"] != "2026-11-28T10:00:00Z" || len(item) != 8 {
+			item["revision"] != float64(2) || item["createdAt"] != "2026-11-28T10:00:00Z" || item["hasCustomReport"] != false || len(item) != 9 {
 			t.Fatalf("unexpected version summary: %v", item)
 		}
 		older := readList(t, versionsPath+summary+"&limit=2&after="+*page.NextAfter, true)

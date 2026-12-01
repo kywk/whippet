@@ -109,24 +109,25 @@ type Draft struct {
 }
 
 type Version struct {
-	customReport      []byte
-	HasCustomReport   bool               `json:"hasCustomReport"`
-	Module            *Module            `json:"module,omitempty"`
-	Stages            []Stage            `json:"stages,omitempty"`
-	ScriptOrigin      string             `json:"scriptOrigin"`
-	WorkspaceContext  *WorkspaceContext  `json:"workspaceContext,omitempty"`
-	Description       *string            `json:"description"`
-	BackgroundSummary *string            `json:"backgroundSummary"`
-	SuggestedTags     []string           `json:"suggestedTags,omitempty"`
-	SummaryRunID      *string            `json:"summaryRunId"`
-	EditingSessionID  *string            `json:"editingSessionId"`
-	ID                string             `json:"id"`
-	TestID            string             `json:"testId"`
-	Revision          int                `json:"revision"`
-	Script            string             `json:"script"`
-	CreatedAt         time.Time          `json:"createdAt"`
-	ValidationRunID   *string            `json:"validationRunId"`
-	WorkspaceSettings *WorkspaceSettings `json:"workspaceSettings,omitempty"`
+	customReport          []byte
+	HasCustomReport       bool               `json:"hasCustomReport"`
+	CustomReportPreviewID *string            `json:"customReportPreviewId,omitempty"`
+	Module                *Module            `json:"module,omitempty"`
+	Stages                []Stage            `json:"stages,omitempty"`
+	ScriptOrigin          string             `json:"scriptOrigin"`
+	WorkspaceContext      *WorkspaceContext  `json:"workspaceContext,omitempty"`
+	Description           *string            `json:"description"`
+	BackgroundSummary     *string            `json:"backgroundSummary"`
+	SuggestedTags         []string           `json:"suggestedTags,omitempty"`
+	SummaryRunID          *string            `json:"summaryRunId"`
+	EditingSessionID      *string            `json:"editingSessionId"`
+	ID                    string             `json:"id"`
+	TestID                string             `json:"testId"`
+	Revision              int                `json:"revision"`
+	Script                string             `json:"script"`
+	CreatedAt             time.Time          `json:"createdAt"`
+	ValidationRunID       *string            `json:"validationRunId"`
+	WorkspaceSettings     *WorkspaceSettings `json:"workspaceSettings,omitempty"`
 }
 
 // Run, Draft and Version are public status views. Dispatch serializes the

@@ -100,6 +100,8 @@ Run 歷史由 `GET /api/tests/{testId}/runs?view=summary&scope=editing&editingSe
 
 Registry 17.1 的工具透過既有 Manager HTTPS callback 或 MCP `task_tool_call` 執行。MCP 互動入口從 `author_start` 取得任務，接單入口從 `task_claim` 取得任務。Builtin、Vercel 與 pi 走相同受管 Harness。工具回執沿用相應入口的 Run、attempt 與 call ID，所產生的預覽也可使用上述 REST 與同一 `evidenceRunId` 查核。
 
+單一 Test 以 `author_start` 進入客製報告時，草稿須由 AI 產生，Workspace 的網站範圍須已確認。使用同 Workspace 的 Agent Token、目前編輯週期、草稿 revision 及 contextRevision。`author_start` 為本次互動使用外部作者，Workspace 可維持既有作者引擎設定。
+
 | 工具 | 參數 | 結果 |
 | --- | --- | --- |
 | `propose_custom_report` | `{stateRevision,settings}` | 完整狀態 |
@@ -108,6 +110,8 @@ Registry 17.1 的工具透過既有 Manager HTTPS callback 或 MCP `task_tool_ca
 
 AuthorInput 的 `customReport` 與 QA 狀態物件同形。Server 會核對目前 Workspace、編輯週期與版本，以及快照所允許的工具。試跑同時需要凍結的 QA 授權與仍有效的候選設定。參考指引為 `whippet://skill/test-author/references/custom-report`。
 
-### CR3 採用介面約定
+## CR3 採用、發佈與繼承
 
-QA 使用 `POST /adopt`，帶入 `{revision,stateRevision,previewId,requestId}`。成功回 `200` 及含 `adoptedPreviewId` 的完整狀態。Server 在同次交易確認 QA 身分、目前草稿、當前候選設定、最新預覽、正式驗證成功、證據 Run 測試成功和取證齊全。過期回 `409 custom_report_preview_stale`；測試或必要取證未完成回 `409 custom_report_preview_incomplete`。同一 Session、QA 與 `requestId` 的原請求重送回原採用回執，內容變更回 `409 conflict`。一般發布操作將仍有效的採用設定與來源預覽固定至新版本。
+QA 以平台登入 Session 使用上述前綴的 `POST /adopt`，帶入 `{revision,stateRevision,previewId,requestId}`。成功回 `200`，以及含 `adoptedPreviewId` 的完整狀態。Server 在同次交易確認 QA 身分、目前草稿、當前候選設定、最新預覽、正式驗證成功、證據 Run 測試成功和必要取證齊全。過期回 `409 custom_report_preview_stale`，測試或取證未完成回 `409 custom_report_preview_incomplete`。同一 Session、QA 與 `requestId` 的原請求重送回原採用回執，發佈結束後仍可重送。相同 ID 搭配不同參數回 `409 conflict`。
+
+既有 `POST /api/tests/{testId}/publish` 將有效採用設定與來源預覽一併固定到新版本。版本詳情可用 `customReportPreviewId` 辨認採用來源。新編輯週期沿用來源版本的設定，正常驗證成功及 QA 確認後選 `configure` 即會帶入候選設定。新草稿有自己的驗證、預覽及採用記錄。選擇 `skip` 或 `discard` 後可按原流程發佈一般版本。

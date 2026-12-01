@@ -241,6 +241,7 @@ func (p *Postgres) createAuthorInTxForRuntime(ctx context.Context, tx *sql.Tx, d
 			return AuthorSubmission{}, err
 		}
 		if report.ValidationReady || report.StateRevision != 0 {
+			report.AdoptedPreviewID = nil
 			input.CustomReport = &report
 		}
 		if report.BehaviorConfirmed && report.Decision == reportConfigure {
