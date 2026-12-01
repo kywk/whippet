@@ -37,6 +37,6 @@ Read [launch](references/launch.md) for the RPG session boundary.
 
 ```sh
 mkdir -p ~/.config/herdr-core/templates
-cp skills/herdr-qa-opencode/assets/whippet-qa.md ~/.config/herdr-core/templates/whippet-qa.md
+cp .agents/skills/herdr-qa-opencode/assets/whippet-qa.md ~/.config/herdr-core/templates/whippet-qa.md
 hc templates
 ```

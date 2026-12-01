@@ -2,7 +2,7 @@
 
 [主規範](../AGENTS.md)
 
-## 本輪文件骨架
+## 專案文件
 
 ```text
 ./
@@ -24,10 +24,12 @@
 
 本輪另填入規格、架構、實作計畫與分工文件，並建立 CLAUDE.md 入口。完整文件入口見主規範。
 
-## 隨實作建立的程式目錄
+## 程式與技能目錄
 
 | 路徑 | 用途 |
 | --- | --- |
+| .agents/skills/ | 專案開發與 QA 派工技能 |
+| skills/ | Whippet 產品提供的技能 |
 | apps/web/ | React SPA |
 | services/server/ | Go API、資料層、排程與連線管理 |
 | services/manager/ | Go Worker 生命週期與 Docker 管理 |
@@ -36,5 +38,3 @@
 | runtimes/agent-bridge/ | M12 參考外部 Worker（MCP 接單客戶端） |
 | scripts/test/golden/ | M10 起的黃金任務集，供各階段完整驗證與引擎比較 |
 | deploy/ | Compose、映像與設定範本 |
-
-上述程式目錄是預定位置，本輪不產生空程式框架。docs/research、guides、devlog、handoff 有實際內容時才加檔案。

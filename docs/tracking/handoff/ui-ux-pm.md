@@ -10,7 +10,7 @@
 - 當前PM t3v為獨立根parent=null、crew=1，effective gpt-6-astra/low已核實。t36及錯誤舊鏈t3q/t3r不恢復。
 - 新對話若取代PM須--no-parent；新owner/QA須全新對話、parent接當前PM、crew=1，明確cwd=/Users/kywk/kywk/project/whippet，--keep --outlive-parent。
 - 同space=spc410627697c591af2a35cc533b8f1ad8、tab=whippet-ui-ux-20261112。RPG session沿parent鏈決定，非僅tab相同。
-- 開發Codex gpt-6.1-sol/xhigh；QA標準opencode run --model opencode-go/muse-spark-1.3-contributor#xhigh，禁mini。按需讀skills/herdr-qa-opencode；核對hc get與實際模型metadata。
+- 開發Codex gpt-6.1-sol/xhigh；QA標準opencode run --model opencode-go/muse-spark-1.3-contributor#xhigh，禁mini。按需讀.agents/skills/herdr-qa-opencode；核對hc get與實際模型metadata。
 
 ## 本輪owner與變更
 
