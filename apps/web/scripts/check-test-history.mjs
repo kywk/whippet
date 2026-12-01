@@ -211,6 +211,10 @@ await page.context().route('**/api/**', async (route) => {
     await route.fulfill({ status: 404, json: { error: { message: '查無此 Run' } } });
     return;
   }
+  if (path === `/tests/${testId}/editing-sessions/${sessionId}/custom-report`) {
+    await route.fulfill({ status: 404, json: { error: { message: '尚未提供客製報告設定' } } });
+    return;
+  }
   let data;
   try { data = await fixture(path, method, query, route.request().postDataJSON()); } catch (error) { errors.push(error.message); }
   await route.fulfill(data ? { json: data, status: method === 'POST' && path.endsWith('/runs') ? 202 : 200 }

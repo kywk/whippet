@@ -8,6 +8,7 @@ import type { RunTeam, TeamAccess, TeamNode, TeamRouting, TeamWorker } from './a
 import type { HistoryPage, RunActivity, SimilarTestSuggestion, VersionConversationMessage, VersionSummary, WorkspaceAgentRuntime, WorkspaceMember, WorkspaceNamedRunActivity, WorkspaceRunActivity } from './types';
 import type { ConversationCursor, ConversationPage, ConversationPageMessage } from './types';
 import type { WorkspaceAccountCredentials, WorkspaceProposalCredentialInput, WorkspaceProposalCredentialVersion } from './types';
+import type { CustomReportPreview, CustomReportSettings, DraftCustomReportState } from './types';
 import type { AgentToken, AgentToolAudit, AuthorEngine, BrowserSession, StageRetry, ModuleMetadata, Plan, PlanStage, PlanSummary, StageArgument, JsonValue, AuthorPartial, CatalogItem, AcceptanceSummary, ActiveEditingSession, Conversation, DevUser, Draft, EditingSession, Message, Run, RunArtifact, RunStatus, Test, Version, WhippetApi, WorkspaceCapabilities, WorkspaceCapability, WorkspaceConfig, WorkspaceConversationData, WorkspaceDetail, WorkspaceProposal, WorkspaceRoleRef, WorkspaceSettingsResponse, WorkspaceSettingsSnapshot } from './types';
 
 export class ApiError extends Error {
@@ -726,6 +727,7 @@ function parseRunActivityFields(data: Record<string, unknown>): Omit<RunActivity
     createdAt: string(data.createdAt), startedAt: optionalString(data.startedAt),
     finishedAt: optionalString(data.finishedAt),
     reportUrl: optionalString(data.reportUrl),
+    customReportEnabled: data.customReportEnabled == null ? undefined : bool(data.customReportEnabled),
     kind: data.kind as RunActivity['kind'],
     draftRevision: data.draftRevision == null ? undefined : revision(data.draftRevision),
     editingSessionId: optionalString(data.editingSessionId) ?? null,
@@ -769,7 +771,6 @@ function parseRun(value: unknown): Run {
     ...(data.agentId === undefined ? {} : { agentId: string(data.agentId) }),
     ...(data.team == null ? {} : { team: parseRunTeam(data.team, workspaceId) }),
     versionId: optionalString(data.versionId), feedbackReportUrl: optionalString(data.feedbackReportUrl),
-    customReportEnabled: data.customReportEnabled == null ? undefined : bool(data.customReportEnabled),
     customReportUrl: optionalString(data.customReportUrl),
     customReportStatus: optionalString(data.customReportStatus),
     workspaceSettings: data.workspaceSettings == null ? undefined : parseWorkspaceSnapshot(data.workspaceSettings),
@@ -937,6 +938,44 @@ function parseRunArtifact(value: unknown): RunArtifact {
   return { name: string(data.name), kind: optionalString(data.kind), size: data.size, contentType: string(data.contentType), url: string(data.url) };
 }
 
+function parseCustomReportSettings(value: unknown): CustomReportSettings {
+  const data = record(value);
+  if (data.schemaVersion !== 1) throw new ApiError('客製報告設定版本不符。', 'INVALID_RESPONSE');
+  const entries = array(data.items, (value) => {
+    const item = record(value);
+    return {
+      id: string(item.id), stepId: string(item.stepId), title: string(item.title), description: optionalString(item.description),
+      timing: choice(item.timing, ['before', 'after'] as const),
+      capture: item.capture == null ? undefined : choice(item.capture, ['page', 'element'] as const),
+      target: optionalString(item.target), highlight: optionalString(item.highlight),
+    };
+  });
+  if (new Set(entries.map(({ id }) => id)).size !== entries.length) throw new ApiError('客製報告取證項目重複。', 'INVALID_RESPONSE');
+  return { schemaVersion: 1, items: entries };
+}
+
+function parseDraftCustomReport(value: unknown): DraftCustomReportState {
+  const data = record(value);
+  return {
+    draftRevision: revision(data.draftRevision), stateRevision: revision(data.stateRevision),
+    validationReady: bool(data.validationReady), behaviorConfirmed: bool(data.behaviorConfirmed),
+    decision: choice(data.decision, ['undecided', 'configure', 'skip'] as const),
+    candidate: data.candidate == null ? undefined : parseCustomReportSettings(data.candidate),
+    latestPreviewId: optionalString(data.latestPreviewId),
+  };
+}
+
+function parseCustomReportPreview(value: unknown): CustomReportPreview {
+  const data = record(value);
+  return {
+    id: string(data.id), draftRevision: revision(data.draftRevision), evidenceRunId: string(data.evidenceRunId),
+    settings: parseCustomReportSettings(data.settings),
+    status: choice(data.status, ['pending', 'ready', 'partial', 'unavailable'] as const),
+    runStatus: parseStatus(data.runStatus), reportUrl: optionalString(data.reportUrl),
+    indexUrl: optionalString(data.indexUrl), sourcePreviewId: optionalString(data.sourcePreviewId),
+  };
+}
+
 function items<T>(value: unknown, parse: (item: unknown) => T): T[] {
   const data = record(value);
   if (!Array.isArray(data.items)) throw new ApiError('API 列表格式不符。', 'INVALID_RESPONSE');
@@ -1044,6 +1083,7 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
   }
 
   const id = encodeURIComponent;
+  const draftReportPath = (testId: string, sessionId: string) => `/tests/${id(testId)}/editing-sessions/${id(sessionId)}/custom-report`;
   const aiPath = '/admin/ai';
   const teamPath = `${aiPath}/team`;
   const supervisorsPath = `${teamPath}/supervisors`;
@@ -1608,6 +1648,26 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
       const conversationId = string(data.conversationId);
       return data.similarTest == null ? { conversationId, run: parseRun(data.run) }
         : { conversationId, similarTest: parseSimilarTest(data.similarTest, testId) };
+    },
+    draftCustomReport: {
+      async getState(testId, sessionId, signal) {
+        return parseDraftCustomReport(await request(draftReportPath(testId, sessionId), 'GET', signal, undefined, false, 200));
+      },
+      async decide(testId, sessionId, input, signal) {
+        const state = parseDraftCustomReport(await request(`${draftReportPath(testId, sessionId)}/decision`, 'POST', signal, input, false, 200));
+        if (state.draftRevision !== input.revision) throw new ApiError('客製報告設定與目前草稿不符。', 'INVALID_RESPONSE');
+        return state;
+      },
+      async createPreview(testId, sessionId, input, signal) {
+        const preview = parseCustomReportPreview(await request(`${draftReportPath(testId, sessionId)}/previews`, 'POST', signal, input, false, 202));
+        if (preview.draftRevision !== input.revision) throw new ApiError('客製報告預覽與目前草稿不符。', 'INVALID_RESPONSE');
+        return preview;
+      },
+      async getPreview(testId, sessionId, previewId, signal) {
+        const preview = parseCustomReportPreview(await request(`${draftReportPath(testId, sessionId)}/previews/${id(previewId)}`, 'GET', signal, undefined, false, 200));
+        if (preview.id !== previewId) throw new ApiError('客製報告預覽與查詢不符。', 'INVALID_RESPONSE');
+        return preview;
+      },
     },
     async decideSimilarTest(testId, editingSessionId, reviewId, revision, selection, signal) {
       const data = record(await request(`/tests/${id(testId)}/editing-sessions/${id(editingSessionId)}/similar-test`, 'POST', signal,

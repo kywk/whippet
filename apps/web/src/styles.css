@@ -459,6 +459,8 @@ p { line-height: 1.7; }
 .artifact-meta .add { color: var(--ok); font-family: var(--font-mono); font-weight: 600; }
 .artifact-meta .del { color: var(--bad); font-family: var(--font-mono); font-weight: 600; }
 .artifact-body { padding: 12px 14px; display: grid; gap: 8px; }
+.report-evidence-list { margin: 0; padding-inline-start: 1.4em; overflow-wrap: anywhere; }
+.report-evidence-list li + li { margin-block-start: 8px; }
 .artifact-note { padding: 12px 14px; color: var(--muted); font-size: .82rem; }
 .artifact-foot {
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;

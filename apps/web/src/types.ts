@@ -447,6 +447,7 @@ export interface RunActivity {
   startedAt?: string;
   finishedAt?: string;
   reportUrl?: string;
+  customReportEnabled?: boolean;
   kind?: 'run' | 'validation' | 'author' | 'workspace_login_verification';
   draftRevision?: number;
   editingSessionId?: string | null;
@@ -491,7 +492,6 @@ export interface WorkspaceFormalRunPage extends HistoryPage<WorkspaceNamedRunAct
 export interface Run extends RunActivity {
   team?: RunTeam;
   feedbackReportUrl?: string;
-  customReportEnabled?: boolean;
   customReportUrl?: string;
   customReportStatus?: string;
   workspaceId?: string;
@@ -659,6 +659,58 @@ export interface RunArtifact {
   url: string;
 }
 
+export interface CustomReportItem {
+  id: string;
+  stepId: string;
+  timing: 'before' | 'after';
+  title: string;
+  description?: string;
+  capture?: 'page' | 'element';
+  target?: string;
+  highlight?: string;
+}
+
+export interface CustomReportSettings {
+  schemaVersion: 1;
+  items: CustomReportItem[];
+}
+
+export interface DraftCustomReportState {
+  draftRevision: number;
+  stateRevision: number;
+  validationReady: boolean;
+  behaviorConfirmed: boolean;
+  decision: 'undecided' | 'configure' | 'skip';
+  candidate?: CustomReportSettings;
+  latestPreviewId?: string;
+}
+
+export type CustomReportDecision = 'confirm_behavior' | 'configure' | 'skip' | 'discard';
+
+export interface CustomReportPreview {
+  id: string;
+  draftRevision: number;
+  evidenceRunId: string;
+  settings: CustomReportSettings;
+  status: 'pending' | 'ready' | 'partial' | 'unavailable';
+  runStatus: RunStatus;
+  reportUrl?: string;
+  indexUrl?: string;
+  sourcePreviewId?: string;
+}
+
+interface CustomReportRevision {
+  revision: number;
+  stateRevision: number;
+}
+
+export interface DraftCustomReportApi {
+  getState(testId: string, sessionId: string, signal?: AbortSignal): Promise<DraftCustomReportState>;
+  decide(testId: string, sessionId: string, input: CustomReportRevision & { action: CustomReportDecision }, signal?: AbortSignal): Promise<DraftCustomReportState>;
+  createPreview(testId: string, sessionId: string, input: CustomReportRevision & { requestId: string; sourcePreviewId?: string }, signal?: AbortSignal): Promise<CustomReportPreview>;
+  getPreview(testId: string, sessionId: string, previewId: string, signal?: AbortSignal): Promise<CustomReportPreview>;
+}
+
 export const STATUS_LABELS: Record<RunStatus, string> = {
   queued: '排隊中',
   dispatched: '已派送',
@@ -674,6 +726,10 @@ export const STATUS_LABELS: Record<RunStatus, string> = {
 
 export function isActiveRun(run: Pick<RunActivity, 'status'>): boolean {
   return ['queued', 'dispatched', 'running', 'collecting', 'cancelling'].includes(run.status);
+}
+
+export function isCustomReportPreviewRun(run: Pick<RunActivity, 'kind' | 'customReportEnabled'>): boolean {
+  return run.kind === 'validation' && run.customReportEnabled === true;
 }
 
 export function canWatchRun(run: Run): boolean {
@@ -733,6 +789,7 @@ export interface WhippetApi {
   aiAdmin?: AiAdminApi;
   aiSupervisors?: AiSupervisorApi;
   aiTeam?: AiTeamApi;
+  draftCustomReport?: DraftCustomReportApi;
   listTests(workspaceId: string, signal?: AbortSignal): Promise<Test[]>;
   listArchivedTests(workspaceId: string, signal?: AbortSignal): Promise<Test[]>;
   archiveTest(testId: string, signal?: AbortSignal): Promise<void>;

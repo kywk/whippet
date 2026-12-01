@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { ApiError, errorMessage } from './api';
 import { Loading, Notice, ReportLink, RunProblem, RunStatusBadge } from './components';
 import { AssistantTurn, ChatScroll, Composer, UserTurn, useStoredText } from './chat';
+import { CustomReportConversation } from './CustomReportConversation';
 import { avatarForSession } from './assistantAvatar';
 import type { AssistantAvatar } from './assistantAvatar';
 import { collapseDiff, diffLines, diffStat } from './diff';
@@ -81,6 +82,7 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
   const [refreshing, setRefreshing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [synchronizing, setSynchronizing] = useState(false);
+  const [reportWriting, setReportWriting] = useState(false);
   const [loadError, setLoadError] = useState<string>();
   const [submitError, setSubmitError] = useState<string>();
   const [syncError, setSyncError] = useState<string>();
@@ -95,7 +97,7 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
   const submitLock = useRef(false);
   const submitController = useRef<AbortController | null>(null);
   // 只保護「請求正在送達」：未送出的文字已自動保存，AI 任務在背景進行，兩者都不需要綁住畫面。
-  const composerGuarded = submitting || synchronizing;
+  const composerGuarded = submitting || synchronizing || reportWriting;
   useEffect(() => { onGuardChange(composerGuarded); return () => onGuardChange(false); }, [composerGuarded, onGuardChange]);
   useEffect(() => () => submitController.current?.abort(), []);
   useEffect(() => {
@@ -167,7 +169,7 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
 
   const loading = !conversation && !loadError;
   const similarTest = conversation?.similarTest;
-  const blocked = loading || refreshing || synchronizing || submitting || authorActive || draftDirty || draftBusy || !conversation || Boolean(loadError || syncError);
+  const blocked = loading || refreshing || composerGuarded || authorActive || draftDirty || draftBusy || !conversation || Boolean(loadError || syncError);
   const reason = authorActive ? 'AI 正在處理這一輪。可以先輸入下一則，完成後再送出；離開此頁也不會中斷。'
     : draftDirty ? '有未儲存的腳本修改，請先到「腳本」儲存，再送出訊息。'
       : draftBusy ? '正在處理草稿操作、同步或 revision 衝突，完成後即可送出。'
@@ -356,6 +358,7 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
   }
 
   const conversationId = conversation?.id;
+  const reportApi = testKind === 'test' && draft.validationStatus === 'succeeded' && draft.validationRunId && !draftDirty ? api.draftCustomReport : undefined;
   const loadScript = useCallback((messageId: string, signal: AbortSignal) => {
     if (!conversationId) throw new ApiError('對話尚未載入。', 'INVALID_RESPONSE');
     return api.getConversationScript(testId, editingSessionId, conversationId, messageId, signal);
@@ -368,7 +371,7 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
       {lastAuthor ? <AuthorEngineStatus engine={lastAuthor.authorEngine ?? 'builtin'} status={lastAuthor.status} /> : null}
       <span className="chat-bar-spacer" />
       {!planMode ? <button className="button quiet compact" disabled={draftBusy || submitting || synchronizing} onClick={onOpenManual}><ScriptIcon />工程師手動修改</button> : null}
-      <button className="rail-icon-button light small" aria-label="重新整理對話" title="重新整理對話" disabled={refreshing || submitting || synchronizing} onClick={refreshConversation}><RefreshIcon /></button>
+      <button className="rail-icon-button light small" aria-label="重新整理對話" title="重新整理對話" disabled={refreshing || composerGuarded} onClick={refreshConversation}><RefreshIcon /></button>
       {onToggleSide ? <button className={`button ${sideOpen ? 'quiet' : 'secondary'} compact side-toggle${!sideOpen ? ' is-closed' : ''}`} aria-expanded={Boolean(sideOpen)} title={sideOpen ? '收合右側面板' : '展開右側面板'} onClick={onToggleSide}><PanelIcon />{sideOpen ? '收合面板' : '展開右側欄'}{publishReady ? <span className="tab-dot ok" aria-hidden="true" /> : null}</button> : null}
     </div>
     <ChatScroll watch={scrollWatch} label="對話訊息">
@@ -433,11 +436,17 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
       </div> : null}
       {planMode && !authorActive && trackedRun ? <RunProblem run={trackedRun} /> : null}
       {!pendingTurn && (!showTrail || !trail.running) && watchAction ? <div className="pending-actions">{watchAction}</div> : null}
+      {reportApi ? <CustomReportConversation key={`${editingSessionId}:${draft.revision}:${draft.validationRunId}`} api={reportApi}
+        apiBase={apiBase} testId={testId} sessionId={editingSessionId} draftRevision={draft.revision} validationReportUrl={draft.reportUrl}
+        visible={visible} disabled={blocked || Boolean(similarTest)} refreshKey={`${refreshRevision}:${completedKey}`}
+        onWritingChange={setReportWriting} onRefreshRuns={onRefreshRuns}
+        onRefreshEditor={() => { refreshConversation(); void onRefreshSession().catch(() => undefined); }}
+        onDiscuss={() => document.getElementById('author-message')?.focus()} /> : null}
       {liveView}
     </ChatScroll>
     <div className="composer-dock">
       {submitError ? <Notice message={submitError} /> : null}
-      <Composer id="author-message" label="測試需求或修改訊息" value={content} onChange={setContent} onSubmit={() => { void send(); }} placeholder={messages.length ? '與 AI 討論驗證步驟、確認選擇器，或請 AI 排查修正草稿…' : '描述要驗證的 Playwright 測試流程與預期結果…'} sending={submitting} canSend={!blocked && !similarTest} reason={reason ?? (note && !content ? note : undefined)} helper={`僅處理 Playwright 驗測腳本討論 · 使用已儲存 revision ${draft.revision} · Enter 送出`} />
+      <Composer id="author-message" label="測試需求或修改訊息" value={content} onChange={setContent} onSubmit={() => { void send(); }} placeholder={messages.length ? '與 AI 討論驗證步驟、確認選擇器，或請 AI 排查修正草稿…' : '描述要驗證的 Playwright 測試流程與預期結果…'} sending={submitting} canSend={!blocked && !similarTest} reason={reason ?? (note && !content ? note : undefined)} helper={`Playwright 驗測對話 · 使用已儲存 revision ${draft.revision} · Enter 送出`} />
       {publishReady ? <p className="dock-hint">驗證與摘要已就緒；繼續送出訊息若修改草稿，將使目前的驗證與摘要失效。</p> : null}
     </div>
   </div>;

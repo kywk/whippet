@@ -4,7 +4,7 @@ import { Loading, Notice, StatusBadge as SharedStatusBadge } from '@agent-gatewa
 import type { BackgroundCompletion } from './activity';
 import { resolveReportUrl } from './api';
 import { BellIcon } from './icons';
-import { STATUS_LABELS } from './types';
+import { isCustomReportPreviewRun, STATUS_LABELS } from './types';
 import type { Run, RunActivity, RunStatus } from './types';
 
 export { Loading, Notice };
@@ -76,17 +76,19 @@ export function RunStatusBadge({ run }: { run: RunActivity }) {
 }
 
 export function runKindLabel(run: Run): string {
-  return run.kind === 'author' ? run.authorMode === 'workspace' ? 'Workspace 訪談' : run.authorMode === 'summary' ? '驗收摘要' : 'AI 撰寫' : run.kind === 'validation' ? `草稿驗證 · r${run.draftRevision ?? '—'}` : '正式執行';
+  if (run.kind === 'author') return run.authorMode === 'workspace' ? 'Workspace 訪談' : run.authorMode === 'summary' ? '驗收摘要' : 'AI 撰寫';
+  if (run.kind === 'validation') return `${isCustomReportPreviewRun(run) ? '客製報告試跑' : '草稿驗證'} · r${run.draftRevision ?? '—'}`;
+  return '正式執行';
 }
 
-export function RunProblem({ run }: { run: Pick<Run, 'id' | 'status' | 'kind' | 'authorMode' | 'reportUrl'> }) {
+export function RunProblem({ run }: { run: Pick<Run, 'id' | 'status' | 'kind' | 'authorMode' | 'reportUrl' | 'customReportEnabled'> }) {
   const outcome = run.status === 'failed' ? '未完成'
     : run.status === 'timed_out' ? '逾時'
       : run.status === 'interrupted' ? '中斷'
         : run.status === 'cancelled' ? '已取消' : undefined;
   if (!outcome) return null;
 
-  let task = run.kind === 'validation' ? '草稿驗證' : '測試執行';
+  let task = isCustomReportPreviewRun(run) ? '客製報告試跑' : run.kind === 'validation' ? '草稿驗證' : '測試執行';
   let next = run.reportUrl
     ? '請查看報告，確認哪個步驟出了問題。'
     : '請確認測試網站可開啟，再試一次。';
