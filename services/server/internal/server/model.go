@@ -78,6 +78,9 @@ type Run struct {
 	FinishedAt            *time.Time         `json:"finishedAt,omitempty"`
 	Error                 string             `json:"error,omitempty"`
 	ReportURL             string             `json:"reportUrl,omitempty"`
+	CustomReportEnabled   bool               `json:"customReportEnabled"`
+	CustomReportURL       string             `json:"customReportUrl,omitempty"`
+	CustomReportStatus    string             `json:"customReportStatus,omitempty"`
 	FeedbackReportURL     string             `json:"feedbackReportUrl,omitempty"`
 	Kind                  string             `json:"kind"`
 	DraftRevision         *int               `json:"draftRevision,omitempty"`
@@ -106,6 +109,8 @@ type Draft struct {
 }
 
 type Version struct {
+	customReport      []byte
+	HasCustomReport   bool               `json:"hasCustomReport"`
 	Module            *Module            `json:"module,omitempty"`
 	Stages            []Stage            `json:"stages,omitempty"`
 	ScriptOrigin      string             `json:"scriptOrigin"`
@@ -245,6 +250,7 @@ type Assignment struct {
 	Retest            *retestTarget
 	Files             []RunFile
 	ModuleABI         *ModuleABI
+	CustomReport      *customReportSettings
 	Run
 	ManagerID string
 	AttemptID string
@@ -350,17 +356,28 @@ func NewEnvelope(kind, managerID, runID, attemptID string, payload any) Envelope
 	return Envelope{1, NewID(), kind, managerID, runID, attemptID, data}
 }
 
+type ManagerHello struct {
+	Capacity                  int             `json:"capacity"`
+	AuthorIntent              bool            `json:"authorIntent"`
+	GatewayAuthor             bool            `json:"agentGateway"`
+	CustomReportSchemaVersion int             `json:"customReportSchemaVersion"`
+	Admin                     json.RawMessage `json:"admin"`
+	Team                      json.RawMessage `json:"team"`
+}
+
 type Artifact struct {
-	RunID      string
-	AttemptID  string
-	Name       string
-	StorageKey string
-	Size       int64
-	SHA256     string
+	RunID             string
+	AttemptID         string
+	Name              string
+	StorageKey        string
+	Size              int64
+	SHA256            string
+	customReportIndex *customReportIndexMetadata
 }
 
 type ArtifactInfo struct {
 	Name        string `json:"name"`
+	Kind        string `json:"kind,omitempty"`
 	Size        int64  `json:"size"`
 	ContentType string `json:"contentType"`
 	URL         string `json:"url"`
@@ -401,7 +418,7 @@ type Store interface {
 	DiscardEditingSession(context.Context, string, string, int) (EditingSession, error)
 	ReplaceDraftWithNewTest(context.Context, string, string, int, string) (TestReplacement, error)
 	CreateSummary(context.Context, string, string, int, string) (Run, error)
-	CreateRun(context.Context, string) (Run, error)
+	CreateRunWithOptions(context.Context, string, RunOptions) (Run, error)
 	Runs(context.Context, string) ([]Run, error)
 	RunSummaries(context.Context, string, runSummaryQuery) (historyPage[Run], error)
 	Run(context.Context, string) (Run, error)
@@ -441,7 +458,7 @@ func ValidID(id string) bool {
 }
 
 func validArtifact(name string) bool {
-	return name == "report.html" || name == "results.json" || name == "author.json" || isScreenshotArtifact(name) || isEvidenceArtifact(name)
+	return name == "report.html" || name == "results.json" || name == "author.json" || customReportArtifactKind(name) != "" || isScreenshotArtifact(name) || isEvidenceArtifact(name)
 }
 
 var screenshotNamePattern = regexp.MustCompile(`^data/[0-9a-f]{40}[.]png$`)

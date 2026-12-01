@@ -59,7 +59,7 @@ func (s *adminSessions) readReportGrant(value, runID string, now time.Time) (adm
 // Opaque report documents cannot send SameSite cookies on their relative PNG
 // requests. Moving the report beneath a short-lived, Run-bound path keeps the
 // HTML and its relative references intact without relaxing the report sandbox.
-func (a *API) redirectReport(w http.ResponseWriter, r *http.Request, runID string) bool {
+func (a *API) redirectReport(w http.ResponseWriter, r *http.Request, runID, name string) bool {
 	cookie, presented := adminCookie(r)
 	if !presented || r.Method != http.MethodGet || r.PathValue("reportGrant") != "" {
 		return false
@@ -70,14 +70,14 @@ func (a *API) redirectReport(w http.ResponseWriter, r *http.Request, runID strin
 		return true
 	}
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	http.Redirect(w, r, "/api/runs/"+runID+"/report-view/"+proof+"/report.html", http.StatusTemporaryRedirect)
+	http.Redirect(w, r, "/api/runs/"+runID+"/report-view/"+proof+"/"+name, http.StatusTemporaryRedirect)
 	return true
 }
 
 func (a *API) reportView(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	if r.PathValue("name") == "report.html" {
+	if name := r.PathValue("name"); name == "report.html" || name == customReportHTML {
 		a.workspaceAPI(workspaceByRun, useTests, a.reportViewPage)(w, r)
 		return
 	}
@@ -89,7 +89,7 @@ func (a *API) reportViewPage(w http.ResponseWriter, r *http.Request) {
 	runID := r.PathValue("id")
 	_, originHash, valid := a.adminSessions.readReportGrant(r.PathValue("reportGrant"), runID, time.Now())
 	if presented && r.Method == http.MethodGet && (!valid || sha256.Sum256([]byte(sessionCookie)) != originHash) {
-		http.Redirect(w, r, "/api/runs/"+runID+"/artifacts/report.html", http.StatusTemporaryRedirect)
+		http.Redirect(w, r, "/api/runs/"+runID+"/artifacts/"+r.PathValue("name"), http.StatusTemporaryRedirect)
 		return
 	}
 	a.artifact(w, r)

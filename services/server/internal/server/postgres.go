@@ -146,6 +146,12 @@ func readTest(ctx context.Context, q queryDB, id string) (Test, error) {
 const runReportURL = `CASE WHEN EXISTS(SELECT 1 FROM artifacts a WHERE a.run_id=r.id AND a.attempt_id=r.attempt_id AND a.name='report.html')
     THEN '/api/runs/' || r.id::text || '/artifacts/report.html' ELSE '' END`
 
+const runCustomReportIndexStatus = `COALESCE((SELECT CASE WHEN a.custom_report_index_complete AND NOT EXISTS (
+    SELECT FROM unnest(a.custom_report_index_pngs) AS referenced(name)
+    WHERE NOT EXISTS (SELECT FROM artifacts png WHERE png.run_id=r.id AND png.attempt_id=r.attempt_id AND png.name=referenced.name)
+    ) THEN 'complete' ELSE 'partial' END FROM artifacts a
+    WHERE r.custom_report IS NOT NULL AND a.run_id=r.id AND a.attempt_id=r.attempt_id AND a.name='` + customReportIndex + `'),'')`
+
 const runAuthorMode = `CASE WHEN r.kind='author' THEN CASE WHEN r.author_payload->>'skillId'='acceptance-summary' THEN 'summary' WHEN r.author_payload->>'skillId'='workspace-author' THEN 'workspace' ELSE 'edit' END ELSE '' END`
 
 const archiveProgressEventID = "server:workspace_archiving"
@@ -162,7 +168,10 @@ const runAuthorRepliedOnly = `CASE WHEN r.kind='author' AND r.status='succeeded'
 const runSummaryColumns = `r.id,r.test_id,r.status,r.created_at,r.started_at,r.finished_at,r.error,` + runReportURL + `,
     r.kind,r.draft_revision,r.version_id,r.editing_session_id,r.workspace_id,` + runAuthorMode + `,
     r.script_origin,r.author_engine,` + runAuthorRepliedOnly + `,COALESCE((SELECT l.report_url FROM inspection_report_links l WHERE l.run_id=r.id AND l.attempt_id=r.attempt_id),''),
-    (SELECT b.agent_id FROM site_ai_run_bindings b WHERE b.run_id=r.id),whippet_team_run_view(r.id,r.team_mode)`
+    (SELECT b.agent_id FROM site_ai_run_bindings b WHERE b.run_id=r.id),whippet_team_run_view(r.id,r.team_mode),
+    r.custom_report IS NOT NULL,
+    r.custom_report IS NOT NULL AND EXISTS(SELECT FROM artifacts a WHERE a.run_id=r.id AND a.attempt_id=r.attempt_id AND a.name='` + customReportHTML + `'),
+	` + runCustomReportIndexStatus
 
 const runColumns = runSummaryColumns + `,r.workspace_settings,r.workspace_context,r.authorization_revision,r.scope_proposal_id,
     CASE WHEN r.attempt_id IS NOT NULL THEN ` + runProgressEvents + ` ELSE '[]'::jsonb END,
@@ -170,13 +179,17 @@ const runColumns = runSummaryColumns + `,r.workspace_settings,r.workspace_contex
 
 func scanRunFields(row scanner, r *Run, extra ...any) error {
 	var team []byte
+	var reportHTML bool
+	var reportIndex string
 	fields := []any{&r.ID, &r.TestID, &r.Status, &r.CreatedAt, &r.StartedAt, &r.FinishedAt, &r.Error, &r.ReportURL,
 		&r.Kind, &r.DraftRevision, &r.VersionID, &r.EditingSessionID, &r.WorkspaceID, &r.AuthorMode,
-		&r.ScriptOrigin, &r.AuthorEngine, &r.AuthorRepliedOnly, &r.FeedbackReportURL, &r.AgentID, &team}
+		&r.ScriptOrigin, &r.AuthorEngine, &r.AuthorRepliedOnly, &r.FeedbackReportURL, &r.AgentID, &team,
+		&r.CustomReportEnabled, &reportHTML, &reportIndex}
 	if err := row.Scan(append(fields, extra...)...); err != nil {
 		return dbError(err)
 	}
 	r.CreatedAt = r.CreatedAt.UTC()
+	r.setCustomReportStatus(reportHTML, reportIndex)
 	if team != nil {
 		return json.Unmarshal(team, &r.Team)
 	}
@@ -204,10 +217,21 @@ func scanRun(row scanner) (Run, error) {
 }
 
 func (p *Postgres) CreateRun(ctx context.Context, testID string) (Run, error) {
-	return p.createRun(ctx, testID, nil)
+	return p.CreateRunWithOptions(ctx, testID, RunOptions{})
 }
 
 func (p *Postgres) createRun(ctx context.Context, testID string, extension publishedRunExtension) (Run, error) {
+	return p.createPublishedRun(ctx, testID, RunOptions{}, extension)
+}
+
+func (p *Postgres) CreateRunWithOptions(ctx context.Context, testID string, options RunOptions) (Run, error) {
+	return p.createPublishedRun(ctx, testID, options, nil)
+}
+
+func (p *Postgres) createPublishedRun(ctx context.Context, testID string, options RunOptions, extension publishedRunExtension) (Run, error) {
+	if options.VersionID != "" && !ValidID(options.VersionID) {
+		return Run{}, ErrInvalid
+	}
 	tx, err := p.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return Run{}, err
@@ -229,12 +253,36 @@ func (p *Postgres) createRun(ctx context.Context, testID string, extension publi
 	if err != nil {
 		return Run{}, err
 	}
-	v, err := scanVersion(tx.QueryRowContext(ctx, `SELECT `+versionColumns+` FROM test_versions WHERE id=(SELECT published_version_id FROM tests WHERE id=$1)`, testID))
+	v, err := scanVersion(tx.QueryRowContext(ctx, `SELECT `+versionColumns+` FROM test_versions WHERE test_id=$1
+ AND id=COALESCE(NULLIF($2,'')::uuid,(SELECT published_version_id FROM tests WHERE id=$1))`, testID, options.VersionID))
 	if err != nil {
-		if err == ErrNotFound {
+		if err == ErrNotFound && options.VersionID == "" {
 			return Run{}, ErrConflict
 		}
 		return Run{}, err
+	}
+	var customReport any
+	if extension == nil {
+		enabled := v.HasCustomReport
+		if options.CustomReport != nil {
+			enabled = *options.CustomReport
+		}
+		if enabled {
+			if !v.HasCustomReport {
+				return Run{}, errCustomReportNotConfigured
+			}
+			var testKind string
+			if err := tx.QueryRowContext(ctx, `SELECT kind FROM tests WHERE id=$1`, testID).Scan(&testKind); err != nil {
+				return Run{}, err
+			}
+			if testKind != "test" {
+				return Run{}, errCustomReportNotConfigured
+			}
+			if _, err := decodeCustomReport(v.customReport); err != nil {
+				return Run{}, err
+			}
+			customReport = string(v.customReport)
+		}
 	}
 	d := draftState{Draft: Draft{TestID: v.TestID, Revision: v.Revision, Script: v.Script, EditingSessionID: stringValue(v.EditingSessionID), ValidationRunID: v.ValidationRunID, Module: v.Module, Stages: v.Stages, WorkspaceSettings: v.WorkspaceSettings, WorkspaceContext: v.WorkspaceContext, ScriptOrigin: v.ScriptOrigin}, hash: scriptHash(v.Script), timeoutMS: v.WorkspaceSettings.TimeoutMS}
 	bundle, err := bundleForDraft(ctx, tx, d)
@@ -272,8 +320,8 @@ func (p *Postgres) createRun(ctx context.Context, testID string, extension publi
 		return Run{}, err
 	}
 	id := NewID()
-	if _, err = tx.ExecContext(ctx, `INSERT INTO runs(id,test_id,workspace_id,version_id,script_snapshot,script_hash,timeout_ms,workspace_settings,workspace_context,script_origin,authorization_revision,scope_proposal_id,files_snapshot,bundle_hash,bundle_metadata,team_mode)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,CASE WHEN $16 THEN whippet_team_route($3,'run','builtin') END)`, id, testID, w.ID, v.ID, script, scriptHash(script), v.WorkspaceSettings.TimeoutMS, settingsJSON(v.WorkspaceSettings), jsonText(snapshot), origin, auth, proposal, files, bundleHash, metadata, extension == nil); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO runs(id,test_id,workspace_id,version_id,script_snapshot,script_hash,timeout_ms,workspace_settings,workspace_context,script_origin,authorization_revision,scope_proposal_id,files_snapshot,bundle_hash,bundle_metadata,team_mode,custom_report)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,CASE WHEN $16 THEN whippet_team_route($3,'run','builtin') END,$17)`, id, testID, w.ID, v.ID, script, scriptHash(script), v.WorkspaceSettings.TimeoutMS, settingsJSON(v.WorkspaceSettings), jsonText(snapshot), origin, auth, proposal, files, bundleHash, metadata, extension == nil, customReport); err != nil {
 		return Run{}, err
 	}
 	if extension != nil {
@@ -444,7 +492,8 @@ func (p *Postgres) AssignmentStates(ctx context.Context, managerID string) ([]as
 }
 
 const assignmentPayloadSelect = `SELECT r.id,r.status,r.attempt_id,r.script_snapshot,r.timeout_ms,r.acknowledged_at IS NOT NULL,r.kind,COALESCE(r.author_payload::text,''),r.workspace_settings,r.workspace_id,r.test_id,r.workspace_context,r.script_origin,r.authorization_revision,r.scope_proposal_id,r.files_snapshot,r.bundle_hash,r.bundle_metadata,w.archive_status,b.agent_id,b.secret_version,g.run_id IS NOT NULL,g.author_snapshot,
- CASE WHEN td.id IS NOT NULL THEN jsonb_build_object('supervisorId',td.supervisor_id,'workerId',td.worker_id,'workspaceId',td.workspace_id,'assignmentVersion',td.assignment_version) END
+ CASE WHEN td.id IS NOT NULL THEN jsonb_build_object('supervisorId',td.supervisor_id,'workerId',td.worker_id,'workspaceId',td.workspace_id,'assignmentVersion',td.assignment_version) END,
+ r.version_id,r.custom_report
         FROM runs r JOIN workspaces w ON w.id=r.workspace_id LEFT JOIN site_ai_run_bindings b ON b.run_id=r.id
         LEFT JOIN gateway_author_dispatches g ON g.run_id=r.id AND g.workspace_id=r.workspace_id
         LEFT JOIN team_dispatches td ON td.run_id=r.id AND td.attempt_id=r.attempt_id
@@ -500,10 +549,10 @@ func (p *Postgres) Assignments(ctx context.Context, managerID string) ([]Assignm
 func scanAssignmentPayload(row interface{ Scan(...any) error }, managerID string) (Assignment, error) {
 	a := Assignment{ManagerID: managerID}
 	var authorPayload string
-	var settings, scope, files, metadata, gatewayAuthor, team []byte
+	var settings, scope, files, metadata, gatewayAuthor, team, customReport []byte
 	var bundleHash *string
 	var secretVersion *int
-	if err := row.Scan(&a.ID, &a.Status, &a.AttemptID, &a.Script, &a.TimeoutMS, &a.Acked, &a.Kind, &authorPayload, &settings, &a.WorkspaceID, &a.TestID, &scope, &a.ScriptOrigin, &a.authorizationRevision, &a.scopeProposalID, &files, &bundleHash, &metadata, &a.archiveStatus, &a.AgentID, &secretVersion, &a.Gateway, &gatewayAuthor, &team); err != nil {
+	if err := row.Scan(&a.ID, &a.Status, &a.AttemptID, &a.Script, &a.TimeoutMS, &a.Acked, &a.Kind, &authorPayload, &settings, &a.WorkspaceID, &a.TestID, &scope, &a.ScriptOrigin, &a.authorizationRevision, &a.scopeProposalID, &files, &bundleHash, &metadata, &a.archiveStatus, &a.AgentID, &secretVersion, &a.Gateway, &gatewayAuthor, &team, &a.VersionID, &customReport); err != nil {
 		return a, err
 	}
 	if team != nil {
@@ -513,6 +562,11 @@ func scanAssignmentPayload(row interface{ Scan(...any) error }, managerID string
 	}
 	siteAIAssignmentCredential(&a, secretVersion)
 	var err error
+	a.CustomReport, err = decodeCustomReport(customReport)
+	if err != nil {
+		return a, err
+	}
+	a.CustomReportEnabled = a.CustomReport != nil
 	a.WorkspaceSettings, err = decodeSettings(settings)
 	if err != nil {
 		return a, err
@@ -618,30 +672,36 @@ func (p *Postgres) Claim(ctx context.Context, managerID string, capacity int) (*
 func (p *Postgres) claimManagedRun(ctx context.Context, tx *sql.Tx, managerID string, workspaces pq.StringArray, conn siteAIConnectionView, runID *string) (*Assignment, bool, error) {
 	a := Assignment{ManagerID: managerID, AttemptID: NewID()}
 	var authorPayload string
-	var settings, context, files, metadata []byte
+	var settings, context, files, metadata, customReport []byte
 	var bundleHash *string
 	var secretVersion *int
 	var advertised SiteAIManagerCapabilities
 	if conn.Capabilities != nil {
 		advertised = *conn.Capabilities
 	}
-	err := tx.QueryRowContext(ctx, `SELECT r.id,r.script_snapshot,r.timeout_ms,r.kind,COALESCE(r.author_payload::text,''),r.workspace_settings,r.workspace_id,r.test_id,r.workspace_context,r.script_origin,r.authorization_revision,r.scope_proposal_id,r.files_snapshot,r.bundle_hash,r.bundle_metadata,b.agent_id,b.secret_version
+	err := tx.QueryRowContext(ctx, `SELECT r.id,r.script_snapshot,r.timeout_ms,r.kind,COALESCE(r.author_payload::text,''),r.workspace_settings,r.workspace_id,r.test_id,r.workspace_context,r.script_origin,r.authorization_revision,r.scope_proposal_id,r.files_snapshot,r.bundle_hash,r.bundle_metadata,b.agent_id,b.secret_version,r.version_id,r.custom_report
         FROM runs r LEFT JOIN site_ai_run_bindings b ON b.run_id=r.id LEFT JOIN site_ai_agents ag ON ag.id=b.agent_id
         WHERE r.status='queued' AND r.author_engine='builtin' AND r.workspace_id=ANY($1::uuid[])
         AND NOT EXISTS(SELECT FROM gateway_author_dispatches g WHERE g.run_id=r.id)
         AND (CASE WHEN $8::uuid IS NULL THEN r.team_mode IS NULL ELSE r.id=$8 AND r.team_mode='managed' END)
         AND (r.kind<>'workspace_login_verification' OR $7)
+		AND (r.custom_report IS NULL OR $9)
         AND (b.run_id IS NULL OR ($2 AND ag.status='ready' AND ag.key_configured AND ag.key_version=b.secret_version
           AND ag.verified_manager_id=$3 AND ag.verified_worker_revision=$4 AND ag.engine=ANY($5::text[])
           AND r.author_payload->>'skillId'=ANY(ag.verified_skills) AND r.author_payload->>'skillId'=ANY($6::text[])))
         ORDER BY r.queue_seq FOR UPDATE OF r SKIP LOCKED LIMIT 1`, workspaces, conn.online(time.Now()) && conn.Nonce != "", managerID, advertised.WorkerRevision,
-		pq.Array(advertised.Engines), pq.Array(advertised.Skills), p.readyForWorkspaceLogin(), runID).Scan(&a.ID, &a.Script, &a.TimeoutMS, &a.Kind, &authorPayload, &settings, &a.WorkspaceID, &a.TestID, &context, &a.ScriptOrigin, &a.authorizationRevision, &a.scopeProposalID, &files, &bundleHash, &metadata, &a.AgentID, &secretVersion)
+		pq.Array(advertised.Engines), pq.Array(advertised.Skills), p.readyForWorkspaceLogin(), runID, conn.supportsCustomReport()).Scan(&a.ID, &a.Script, &a.TimeoutMS, &a.Kind, &authorPayload, &settings, &a.WorkspaceID, &a.TestID, &context, &a.ScriptOrigin, &a.authorizationRevision, &a.scopeProposalID, &files, &bundleHash, &metadata, &a.AgentID, &secretVersion, &a.VersionID, &customReport)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, false, nil
 	}
 	if err != nil {
 		return nil, false, err
 	}
+	a.CustomReport, err = decodeCustomReport(customReport)
+	if err != nil {
+		return nil, false, err
+	}
+	a.CustomReportEnabled = a.CustomReport != nil
 	siteAIAssignmentCredential(&a, secretVersion)
 	a.WorkspaceSettings, err = decodeSettings(settings)
 	if err == nil {
@@ -957,7 +1017,8 @@ func (p *Postgres) releaseSlots(ctx context.Context, managerID string, active []
 func (p *Postgres) UploadAllowed(ctx context.Context, runID, attemptID, name string) error {
 	var status, kind string
 	var mode *string
-	err := p.DB.QueryRowContext(ctx, `SELECT status,kind,team_mode FROM runs WHERE id=$1 AND attempt_id=$2`, runID, attemptID).Scan(&status, &kind, &mode)
+	var customReportEnabled bool
+	err := p.DB.QueryRowContext(ctx, `SELECT status,kind,team_mode,custom_report IS NOT NULL FROM runs WHERE id=$1 AND attempt_id=$2`, runID, attemptID).Scan(&status, &kind, &mode, &customReportEnabled)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrConflict
@@ -967,7 +1028,7 @@ func (p *Postgres) UploadAllowed(ctx context.Context, runID, attemptID, name str
 	if Terminal(status) || mode != nil && status == "cancelling" {
 		return fmt.Errorf("%w: run is terminal", ErrConflict)
 	}
-	if !artifactAllowed(kind, name) {
+	if !runArtifactAllowed(kind, name, customReportEnabled) {
 		return fmt.Errorf("%w: artifact name does not match run kind", ErrInvalid)
 	}
 	return nil
@@ -981,7 +1042,8 @@ func (p *Postgres) SaveArtifact(ctx context.Context, a Artifact) error {
 	defer tx.Rollback()
 	var status, kind, primary string
 	var mode *string
-	if err := tx.QueryRowContext(ctx, `SELECT status,kind,COALESCE(author_payload->>'skillId',''),team_mode FROM runs WHERE id=$1 AND attempt_id=$2 FOR UPDATE`, a.RunID, a.AttemptID).Scan(&status, &kind, &primary, &mode); err != nil {
+	var customReportEnabled bool
+	if err := tx.QueryRowContext(ctx, `SELECT status,kind,COALESCE(author_payload->>'skillId',''),team_mode,custom_report IS NOT NULL FROM runs WHERE id=$1 AND attempt_id=$2 FOR UPDATE`, a.RunID, a.AttemptID).Scan(&status, &kind, &primary, &mode, &customReportEnabled); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrConflict
 		}
@@ -990,8 +1052,15 @@ func (p *Postgres) SaveArtifact(ctx context.Context, a Artifact) error {
 	if Terminal(status) || mode != nil && status == "cancelling" {
 		return ErrConflict
 	}
-	if !artifactAllowed(kind, a.Name) || a.Size < 0 || a.Size > runArtifactLimit(a.Name, kind, primary) {
+	if !runArtifactAllowed(kind, a.Name, customReportEnabled) || a.Size < 0 || a.Size > runArtifactLimit(a.Name, kind, primary) {
 		return fmt.Errorf("%w: invalid artifact for run kind", ErrInvalid)
+	}
+	var complete, pngs any
+	if a.Name == customReportIndex {
+		if a.customReportIndex == nil {
+			return fmt.Errorf("%w: custom report index requires validated metadata", ErrInvalid)
+		}
+		complete, pngs = a.customReportIndex.complete, pq.Array(a.customReportIndex.pngs)
 	}
 	if isScreenshotArtifact(a.Name) {
 		// The Run row remains locked, serializing the quota check with all uploads.
@@ -1015,10 +1084,10 @@ func (p *Postgres) SaveArtifact(ctx context.Context, a Artifact) error {
 			return err
 		}
 	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO artifacts(run_id,name,attempt_id,storage_key,size_bytes,sha256)
-        VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT (run_id,name) DO UPDATE SET uploaded_at=artifacts.uploaded_at
+	res, err := tx.ExecContext(ctx, `INSERT INTO artifacts(run_id,name,attempt_id,storage_key,size_bytes,sha256,custom_report_index_complete,custom_report_index_pngs)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (run_id,name) DO UPDATE SET uploaded_at=artifacts.uploaded_at
         WHERE artifacts.attempt_id=EXCLUDED.attempt_id AND artifacts.sha256=EXCLUDED.sha256`,
-		a.RunID, a.Name, a.AttemptID, a.StorageKey, a.Size, a.SHA256)
+		a.RunID, a.Name, a.AttemptID, a.StorageKey, a.Size, a.SHA256, complete, pngs)
 	if err := affected(res, err); err != nil {
 		return err
 	}
@@ -1031,10 +1100,14 @@ func (p *Postgres) SaveArtifact(ctx context.Context, a Artifact) error {
 func (p *Postgres) Artifact(ctx context.Context, runID, name string) (Artifact, error) {
 	a := Artifact{RunID: runID, Name: name}
 	var kind string
-	if err := p.DB.QueryRowContext(ctx, `SELECT kind FROM runs WHERE id=$1`, runID).Scan(&kind); err != nil {
+	var customReportEnabled bool
+	if err := p.DB.QueryRowContext(ctx, `SELECT kind,custom_report IS NOT NULL FROM runs WHERE id=$1`, runID).Scan(&kind, &customReportEnabled); err != nil {
 		return a, dbError(err)
 	}
-	if !artifactAllowed(kind, name) {
+	if !runArtifactAllowed(kind, name, customReportEnabled) {
+		if customReportArtifactKind(name) != "" {
+			return a, ErrNotFound
+		}
 		return a, fmt.Errorf("%w: artifact name does not match run kind", ErrInvalid)
 	}
 	err := p.DB.QueryRowContext(ctx, `SELECT a.attempt_id,a.storage_key,a.size_bytes,a.sha256 FROM artifacts a
@@ -1046,7 +1119,7 @@ func (p *Postgres) Artifact(ctx context.Context, runID, name string) (Artifact, 
 func (p *Postgres) ListArtifacts(ctx context.Context, runID string) ([]ArtifactInfo, error) {
 	// LEFT JOIN distinguishes an unknown Run from a known Run with no saved
 	// attachments, and never returns another attempt's metadata or storage paths.
-	rows, err := p.DB.QueryContext(ctx, `SELECT r.kind,a.name,a.size_bytes FROM runs r
+	rows, err := p.DB.QueryContext(ctx, `SELECT r.kind,r.custom_report IS NOT NULL,a.name,a.size_bytes FROM runs r
         LEFT JOIN artifacts a ON a.run_id=r.id AND a.attempt_id=r.attempt_id
         WHERE r.id=$1 ORDER BY a.name`, runID)
 	if err != nil {
@@ -1058,13 +1131,14 @@ func (p *Postgres) ListArtifacts(ctx context.Context, runID string) ([]ArtifactI
 	for rows.Next() {
 		found = true
 		var kind string
+		var customReportEnabled bool
 		var name sql.NullString
 		var size sql.NullInt64
-		if err := rows.Scan(&kind, &name, &size); err != nil {
+		if err := rows.Scan(&kind, &customReportEnabled, &name, &size); err != nil {
 			return nil, err
 		}
-		if name.Valid && artifactAllowed(kind, name.String) {
-			items = append(items, ArtifactInfo{Name: name.String, Size: size.Int64, ContentType: artifactContentType(name.String),
+		if name.Valid && runArtifactAllowed(kind, name.String, customReportEnabled) {
+			items = append(items, ArtifactInfo{Name: name.String, Kind: customReportArtifactKind(name.String), Size: size.Int64, ContentType: artifactContentType(name.String),
 				URL: "/api/runs/" + runID + "/artifacts/" + name.String})
 		}
 	}

@@ -187,7 +187,7 @@ func TestADM3ManagedKeyPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.session, err = f.engine.attachNode(f.ctx, node, node.ID, 2, f.peer, caps, true, false, nil)
+	f.session, err = f.engine.attachNode(f.ctx, node, node.ID, f.peer, ManagerHello{Capacity: 2}, caps, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +199,7 @@ func TestADM3ManagedKeyPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	otherSession, err := f.engine.attachNode(f.ctx, other, other.ID, 2, &recordPeer{}, caps, true, false, nil)
+	otherSession, err := f.engine.attachNode(f.ctx, other, other.ID, &recordPeer{}, ManagerHello{Capacity: 2}, caps, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

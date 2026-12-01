@@ -37,6 +37,7 @@ type versionSummary struct {
 	ScriptOrigin      string    `json:"scriptOrigin"`
 	Description       *string   `json:"description"`
 	PreviousVersionID *string   `json:"previousVersionId"`
+	HasCustomReport   bool      `json:"hasCustomReport"`
 }
 
 func (p *Postgres) requireHistoryTest(ctx context.Context, testID string) error {
@@ -131,7 +132,7 @@ func (p *Postgres) VersionSummaries(ctx context.Context, testID string, options 
 	if err := p.requireHistoryTest(ctx, testID); err != nil {
 		return page, err
 	}
-	query := `SELECT v.id,v.test_id,v.source_revision,v.created_at,v.validation_run_id,v.script_origin,
+	query := `SELECT v.id,v.test_id,v.source_revision,v.created_at,v.validation_run_id,v.script_origin,v.custom_report IS NOT NULL,
         rtrim(split_part(COALESCE(n.description_override,v.description),E'\n',1),E'\r'),
         (SELECT prior.id FROM test_versions prior WHERE prior.test_id=v.test_id AND prior.version < v.version
          ORDER BY prior.version DESC LIMIT 1)` + versionHistoryFrom + ` WHERE v.test_id=$1`
@@ -156,7 +157,7 @@ func (p *Postgres) VersionSummaries(ctx context.Context, testID string, options 
 			break
 		}
 		var item versionSummary
-		if err := rows.Scan(&item.ID, &item.TestID, &item.Revision, &item.CreatedAt, &item.ValidationRunID, &item.ScriptOrigin, &item.Description, &item.PreviousVersionID); err != nil {
+		if err := rows.Scan(&item.ID, &item.TestID, &item.Revision, &item.CreatedAt, &item.ValidationRunID, &item.ScriptOrigin, &item.HasCustomReport, &item.Description, &item.PreviousVersionID); err != nil {
 			return page, err
 		}
 		item.CreatedAt = item.CreatedAt.UTC()
