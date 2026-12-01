@@ -191,7 +191,8 @@ func externalToolMCPResult(receipt externalToolReceipt, name string, limit int) 
 
 func (a *API) executeExternalTool(ctx context.Context, p *Postgres, token AgentToken, c externalClaim, tool ToolDefinition, callID string, canonical []byte) externalToolReceipt {
 	switch tool.Name {
-	case "read_module_draft", "read_usecase_draft", "read_plan", "catalog_search", "catalog_next_page", "catalog_get", "propose_plan":
+	case "read_module_draft", "read_usecase_draft", "read_plan", "catalog_search", "catalog_next_page", "catalog_get", "propose_plan",
+		"propose_custom_report", "request_custom_report_preview", "read_custom_report_preview":
 		registry, err := loadToolRegistry()
 		if err != nil {
 			return externalToolReceipt{Error: "tool_unavailable"}
@@ -203,6 +204,9 @@ func (a *API) executeExternalTool(ctx context.Context, p *Postgres, token AgentT
 		raw, err := json.Marshal(value)
 		if err != nil {
 			return externalToolReceipt{Error: "tool_unavailable"}
+		}
+		if tool.Name == "request_custom_report_preview" && a.engine != nil {
+			a.engine.Wake()
 		}
 		return externalToolReceipt{Value: raw}
 	case "read_draft":

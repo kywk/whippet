@@ -493,7 +493,7 @@ func (p *Postgres) AssignmentStates(ctx context.Context, managerID string) ([]as
 
 const assignmentPayloadSelect = `SELECT r.id,r.status,r.attempt_id,r.script_snapshot,r.timeout_ms,r.acknowledged_at IS NOT NULL,r.kind,COALESCE(r.author_payload::text,''),r.workspace_settings,r.workspace_id,r.test_id,r.workspace_context,r.script_origin,r.authorization_revision,r.scope_proposal_id,r.files_snapshot,r.bundle_hash,r.bundle_metadata,w.archive_status,b.agent_id,b.secret_version,g.run_id IS NOT NULL,g.author_snapshot,
  CASE WHEN td.id IS NOT NULL THEN jsonb_build_object('supervisorId',td.supervisor_id,'workerId',td.worker_id,'workspaceId',td.workspace_id,'assignmentVersion',td.assignment_version) END,
- r.version_id,r.custom_report
+ r.version_id,r.draft_revision,r.custom_report
         FROM runs r JOIN workspaces w ON w.id=r.workspace_id LEFT JOIN site_ai_run_bindings b ON b.run_id=r.id
         LEFT JOIN gateway_author_dispatches g ON g.run_id=r.id AND g.workspace_id=r.workspace_id
         LEFT JOIN team_dispatches td ON td.run_id=r.id AND td.attempt_id=r.attempt_id
@@ -552,7 +552,7 @@ func scanAssignmentPayload(row interface{ Scan(...any) error }, managerID string
 	var settings, scope, files, metadata, gatewayAuthor, team, customReport []byte
 	var bundleHash *string
 	var secretVersion *int
-	if err := row.Scan(&a.ID, &a.Status, &a.AttemptID, &a.Script, &a.TimeoutMS, &a.Acked, &a.Kind, &authorPayload, &settings, &a.WorkspaceID, &a.TestID, &scope, &a.ScriptOrigin, &a.authorizationRevision, &a.scopeProposalID, &files, &bundleHash, &metadata, &a.archiveStatus, &a.AgentID, &secretVersion, &a.Gateway, &gatewayAuthor, &team, &a.VersionID, &customReport); err != nil {
+	if err := row.Scan(&a.ID, &a.Status, &a.AttemptID, &a.Script, &a.TimeoutMS, &a.Acked, &a.Kind, &authorPayload, &settings, &a.WorkspaceID, &a.TestID, &scope, &a.ScriptOrigin, &a.authorizationRevision, &a.scopeProposalID, &files, &bundleHash, &metadata, &a.archiveStatus, &a.AgentID, &secretVersion, &a.Gateway, &gatewayAuthor, &team, &a.VersionID, &a.DraftRevision, &customReport); err != nil {
 		return a, err
 	}
 	if team != nil {
@@ -679,7 +679,7 @@ func (p *Postgres) claimManagedRun(ctx context.Context, tx *sql.Tx, managerID st
 	if conn.Capabilities != nil {
 		advertised = *conn.Capabilities
 	}
-	err := tx.QueryRowContext(ctx, `SELECT r.id,r.script_snapshot,r.timeout_ms,r.kind,COALESCE(r.author_payload::text,''),r.workspace_settings,r.workspace_id,r.test_id,r.workspace_context,r.script_origin,r.authorization_revision,r.scope_proposal_id,r.files_snapshot,r.bundle_hash,r.bundle_metadata,b.agent_id,b.secret_version,r.version_id,r.custom_report
+	err := tx.QueryRowContext(ctx, `SELECT r.id,r.script_snapshot,r.timeout_ms,r.kind,COALESCE(r.author_payload::text,''),r.workspace_settings,r.workspace_id,r.test_id,r.workspace_context,r.script_origin,r.authorization_revision,r.scope_proposal_id,r.files_snapshot,r.bundle_hash,r.bundle_metadata,b.agent_id,b.secret_version,r.version_id,r.draft_revision,r.custom_report
         FROM runs r LEFT JOIN site_ai_run_bindings b ON b.run_id=r.id LEFT JOIN site_ai_agents ag ON ag.id=b.agent_id
         WHERE r.status='queued' AND r.author_engine='builtin' AND r.workspace_id=ANY($1::uuid[])
         AND NOT EXISTS(SELECT FROM gateway_author_dispatches g WHERE g.run_id=r.id)
@@ -690,7 +690,7 @@ func (p *Postgres) claimManagedRun(ctx context.Context, tx *sql.Tx, managerID st
           AND ag.verified_manager_id=$3 AND ag.verified_worker_revision=$4 AND ag.engine=ANY($5::text[])
           AND r.author_payload->>'skillId'=ANY(ag.verified_skills) AND r.author_payload->>'skillId'=ANY($6::text[])))
         ORDER BY r.queue_seq FOR UPDATE OF r SKIP LOCKED LIMIT 1`, workspaces, conn.online(time.Now()) && conn.Nonce != "", managerID, advertised.WorkerRevision,
-		pq.Array(advertised.Engines), pq.Array(advertised.Skills), p.readyForWorkspaceLogin(), runID, conn.supportsCustomReport()).Scan(&a.ID, &a.Script, &a.TimeoutMS, &a.Kind, &authorPayload, &settings, &a.WorkspaceID, &a.TestID, &context, &a.ScriptOrigin, &a.authorizationRevision, &a.scopeProposalID, &files, &bundleHash, &metadata, &a.AgentID, &secretVersion, &a.VersionID, &customReport)
+		pq.Array(advertised.Engines), pq.Array(advertised.Skills), p.readyForWorkspaceLogin(), runID, conn.supportsCustomReport()).Scan(&a.ID, &a.Script, &a.TimeoutMS, &a.Kind, &authorPayload, &settings, &a.WorkspaceID, &a.TestID, &context, &a.ScriptOrigin, &a.authorizationRevision, &a.scopeProposalID, &files, &bundleHash, &metadata, &a.AgentID, &secretVersion, &a.VersionID, &a.DraftRevision, &customReport)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, false, nil
 	}

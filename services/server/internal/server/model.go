@@ -194,6 +194,7 @@ type ChatMessage struct {
 type AuthorInput struct {
 	workspaceProposalPresent bool
 	CompanyAgent             *CompanyAuthorSettings      `json:"companyAgent,omitempty"`
+	CustomReport             *customReportSession        `json:"customReport,omitempty"`
 	WorkspaceProposal        *WorkspaceInterviewProposal `json:"workspaceProposal,omitempty"`
 	SkillFiles               SkillFileSnapshot           `json:"skillFiles,omitempty"`
 	ModuleSummary            *ModuleSummarySnapshot      `json:"moduleSummary,omitempty"`

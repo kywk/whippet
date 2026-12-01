@@ -77,7 +77,9 @@ func (a *API) redirectReport(w http.ResponseWriter, r *http.Request, runID, name
 func (a *API) reportView(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	if name := r.PathValue("name"); name == "report.html" || name == customReportHTML {
+	name := r.PathValue("name")
+	_, preview := previewArtifactID(name)
+	if name == "report.html" || name == customReportHTML || preview {
 		a.workspaceAPI(workspaceByRun, useTests, a.reportViewPage)(w, r)
 		return
 	}
