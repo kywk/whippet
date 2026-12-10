@@ -129,7 +129,7 @@ func startGatewayFixtureSession(t *testing.T, p *Postgres, ctx context.Context, 
 	done := make(chan error, 1)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	go func() {
-		done <- (&gatewayController{store: p, external: external}).runSession(ctx, log, nil)
+		done <- fixtureCorgiController(p, external).runSession(ctx, log, nil)
 	}()
 	t.Cleanup(func() {
 		stop()
@@ -139,17 +139,14 @@ func startGatewayFixtureSession(t *testing.T, p *Postgres, ctx context.Context, 
 	})
 	if external {
 		waitGatewayFixture(t, func() bool {
-			session := &p.gateway.externalSession
-			session.mu.Lock()
-			defer session.mu.Unlock()
-			return session.ready
+			return p.Corgi.ExternalReady()
 		})
 	}
 }
 
 func configureTestAuthorTarget(t *testing.T, p *Postgres, ctx context.Context, workspace, engine string) error {
 	t.Helper()
-	if p.gateway == nil {
+	if !p.Corgi.Configured() {
 		upstream := httptest.NewServer(authorTestGateway(t, p))
 		t.Cleanup(upstream.Close)
 		err := p.ConfigureAgentGateway(AgentGatewayConfig{URL: upstream.URL, NodeID: "managed", NodeToken: "managed-token", ManagerID: "managed",
@@ -164,18 +161,15 @@ func configureTestAuthorTarget(t *testing.T, p *Postgres, ctx context.Context, w
 		author, external = "", fixtureExternalAgent
 	}
 	args := gatewayFixtureRoute(workspace, "fixture-project-key", author, external, fixtureBrowserAgent)
-	args.fields = make(map[string]json.RawMessage)
+	args.Fields = make(map[string]json.RawMessage)
 	if author == "" {
-		args.fields["authorTarget"] = json.RawMessage("null")
+		args.Fields["authorTarget"] = json.RawMessage("null")
 	} else {
-		args.fields["externalTarget"] = json.RawMessage("null")
+		args.Fields["externalTarget"] = json.RawMessage("null")
 	}
 	_, err := p.changeGatewayRoute(ctx, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)}, workspace, args)
 	if err == nil && engine == "external" {
-		session := &p.gateway.externalSession
-		session.mu.Lock()
-		ready := session.ready
-		session.mu.Unlock()
+		ready := p.Corgi.ExternalReady()
 		if !ready {
 			startGatewayFixtureSession(t, p, ctx, true)
 		}
@@ -191,10 +185,10 @@ func claimFixtureAssignment(ctx context.Context, p *Postgres, manager string, ca
 
 func claimFixtureHarness(ctx context.Context, p *Postgres, manager string, capacity int, harness string) (*Assignment, error) {
 	local, err := p.Claim(ctx, manager, capacity)
-	if err != nil || local != nil || p.gateway == nil {
+	if err != nil || local != nil || !p.Corgi.Configured() {
 		return local, err
 	}
-	d, err := scanGatewayDispatch(p.DB.QueryRowContext(ctx, gatewayDispatchSelect+` WHERE r.status='queued' AND g.settled_at IS NULL AND g.capability<>'whippet.author.external' ORDER BY r.queue_seq LIMIT 1`))
+	d, err := queuedFixtureDispatch(ctx, p.DB)
 	if errors.Is(err, ErrNotFound) {
 		return nil, nil
 	}
@@ -205,7 +199,7 @@ func claimFixtureHarness(ctx context.Context, p *Postgres, manager string, capac
 	if _, err = p.DB.ExecContext(ctx, `UPDATE gateway_author_dispatches SET task_id=$2,submit_started=true WHERE run_id=$1`, d.run, task); err != nil {
 		return nil, err
 	}
-	p.gateway.config.ManagerID = manager
+	p.Corgi.SetManagerID(manager)
 	conn := p.Nodes.Connection(manager)
 	conn.ManagerID, conn.GatewayAuthor, conn.LastHeartbeat = manager, true, time.Now()
 	p.Nodes.PublishHeartbeat(conn)
@@ -213,9 +207,9 @@ func claimFixtureHarness(ctx context.Context, p *Postgres, manager string, capac
 		Lease: agentgateway.Lease{AttemptID: NewID(), Version: 1}, TaskID: task, ProjectID: d.corgiProject,
 		WorkspaceID: d.corgiWorkspace, UserID: d.actor, AgentID: d.target.ID, Capability: d.capability(),
 		Input: []byte(jsonText(gatewayAuthorInput{RunID: d.run})), ExpiresAt: time.Now().Add(time.Minute),
-		ModelID: "fixture-model", ModelRoute: "gateway", Harness: harness, Tools: d.allowedTools,
+		ModelID: "fixture-model", ModelRoute: "gateway", Harness: harness, Tools: nil,
 	}
-	if err := (&gatewayController{store: p}).bind(ctx, assignment); err != nil {
+	if err := fixtureCorgiController(p, false).bind(ctx, assignment); err != nil {
 		return nil, err
 	}
 	items, err := p.Assignments(ctx, manager)
@@ -235,7 +229,7 @@ func completeFixtureAssignment(ctx context.Context, p *Postgres, manager, run, a
 }
 
 func settleFixtureResult(ctx context.Context, p *Postgres, run, status string) error {
-	d, err := scanGatewayDispatch(p.DB.QueryRowContext(ctx, gatewayDispatchSelect+` WHERE g.run_id=$1 AND g.settled_at IS NULL`, run))
+	d, err := readFixtureDispatch(ctx, p.DB, run, true)
 	if errors.Is(err, ErrNotFound) || errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -303,7 +297,7 @@ func authorTestGateway(t *testing.T, p *Postgres) http.Handler {
 			http.Error(w, "invalid submission", 400)
 			return
 		}
-		d, err := scanGatewayDispatch(p.DB.QueryRowContext(r.Context(), gatewayDispatchSelect+` WHERE g.run_id=$1`, req.IdempotencyKey))
+		d, err := readFixtureDispatch(r.Context(), p.DB, req.IdempotencyKey, false)
 		if err != nil {
 			http.NotFound(w, r)
 			return
@@ -380,7 +374,7 @@ func authorTestGateway(t *testing.T, p *Postgres) http.Handler {
 			http.Error(w, "invalid grant", 400)
 			return
 		}
-		d, err := scanGatewayDispatch(p.DB.QueryRowContext(r.Context(), gatewayDispatchSelect+` WHERE g.gateway_attempt_id=$1`, r.PathValue("attempt")))
+		d, err := attemptFixtureDispatch(r.Context(), p.DB, r.PathValue("attempt"))
 		if err != nil {
 			http.NotFound(w, r)
 			return
@@ -416,12 +410,12 @@ func enableSeedAuthorGateway(t *testing.T, ctx context.Context, p *Postgres) con
 
 func runFixtureBrowserLeases(t *testing.T, ctx context.Context, p *Postgres, manager string, engine *Engine) {
 	t.Helper()
-	p.gateway.config.ManagerID = manager
+	p.Corgi.SetManagerID(manager)
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		p.runGatewayBrowsers(ctx, engine, slog.Default())
+		p.Corgi.RunBrowsers(ctx, p.CorgiRuntime(engine), slog.Default())
 	}()
 	t.Cleanup(func() { cancel(); <-done })
 }

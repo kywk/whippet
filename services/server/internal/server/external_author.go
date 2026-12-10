@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/whippet/whippet/services/server/internal/corgi"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
@@ -250,9 +251,8 @@ func (p *Postgres) ClaimExternalAuthor(ctx context.Context, token AgentToken, re
 	}
 	if err == nil {
 		// A node heartbeat may bind the remote lease before the MCP caller retries.
-		var unreported bool
-		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM gateway_external_requests x JOIN gateway_author_dispatches g USING(run_id)
-			WHERE x.run_id=$1 AND x.token_id=$2 AND x.claim_receipt_request_id IS NULL AND g.actor_token_id IS NULL AND g.settled_at IS NULL)`, c.RunID, token.ID).Scan(&unreported); err != nil {
+		unreported, err := corgi.HasUnreportedExternalClaim(ctx, tx, c.RunID, token.ID)
+		if err != nil {
 			return nil, err
 		}
 		if !unreported {
@@ -260,12 +260,7 @@ func (p *Postgres) ClaimExternalAuthor(ctx context.Context, token AgentToken, re
 		}
 		return p.replayExternalAuthorClaim(ctx, tx, c, status, requestID)
 	}
-	var runID, reservedRequestID string
-	err = tx.QueryRowContext(ctx, `SELECT x.run_id,x.request_id FROM gateway_external_requests x
-		JOIN gateway_author_dispatches g USING(run_id) JOIN runs r ON r.id=x.run_id
-		WHERE x.token_id=$1 AND g.workspace_id=$3 AND g.settled_at IS NULL
-		 AND (x.request_id=$2 OR (r.status='queued' AND g.actor_token_id IS NULL))
-		ORDER BY (x.request_id=$2) DESC,r.queue_seq LIMIT 1`, token.ID, requestID, token.WorkspaceID).Scan(&runID, &reservedRequestID)
+	runID, reservedRequestID, err := corgi.FindExternalReservation(ctx, tx, token.ID, requestID, token.WorkspaceID)
 	if err == nil {
 		if err = tx.Commit(); err != nil {
 			return nil, err
@@ -275,36 +270,23 @@ func (p *Postgres) ClaimExternalAuthor(ctx context.Context, token AgentToken, re
 	if !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
-	if pending, err := externalGatewayClaimPending(ctx, tx, token.ID); err != nil || pending {
+	if pending, err := corgi.ExternalClaimPending(ctx, tx, token.ID); err != nil || pending {
 		if err != nil {
 			return nil, err
 		}
 		return nil, tx.Commit()
 	}
-	config, err := readGatewayWorkspaceConfig(ctx, tx, token.WorkspaceID, nil)
-	if errors.Is(err, ErrNotFound) || p.gateway == nil || p.gateway.external == nil {
-		return nil, errGatewayUnavailable
-	}
-	if err != nil {
+	if err = p.Corgi.RequireTarget(ctx, tx, token.WorkspaceID, true); err != nil {
 		return nil, err
 	}
-	if config.ExternalTarget == nil {
-		return nil, errGatewayUnavailable
-	}
-	err = tx.QueryRowContext(ctx, `SELECT r.id FROM runs r
- JOIN gateway_author_dispatches g ON g.run_id=r.id
- WHERE r.workspace_id=$1 AND r.kind='author' AND EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=r.id AND route.capability='whippet.author.external') AND r.status='queued'
- AND (g.actor_token_id IS NULL OR g.actor_token_id=$2)
- AND NOT EXISTS(SELECT FROM gateway_external_requests x WHERE x.run_id=r.id)
- AND r.author_payload->>'skillId' IN ('test-author','acceptance-summary','module-authoring','usecase-planner','workspace-author')
- ORDER BY r.queue_seq FOR UPDATE OF r SKIP LOCKED LIMIT 1`, token.WorkspaceID, token.ID).Scan(&runID)
+	runID, err = corgi.LockNextExternalRun(ctx, tx, token.WorkspaceID, token.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, tx.Commit()
 	}
 	if err != nil {
 		return nil, err
 	}
-	if err = p.reserveExternalGateway(ctx, tx, runID, token.ID, requestID); err != nil {
+	if err = corgi.ReserveExternal(ctx, tx, runID, token.ID, requestID); err != nil {
 		return nil, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -330,7 +312,7 @@ func (p *Postgres) replayExternalAuthorClaim(ctx context.Context, tx *sql.Tx, c 
 			return nil, err
 		}
 		if d != nil {
-			if err := recordExternalGatewayClaimReceipt(ctx, tx, c.RunID, c.TokenID, requestID); err != nil {
+			if err := corgi.RecordExternalClaimReceipt(ctx, tx, c.RunID, c.TokenID, requestID); err != nil {
 				return nil, err
 			}
 		}
@@ -585,8 +567,8 @@ func (p *Postgres) SubmitExternalAuthor(ctx context.Context, token AgentToken, r
 	if !ValidID(submitID) {
 		return ExternalSubmitResult{}, ErrInvalid
 	}
-	var gateway bool
-	if err := p.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM gateway_author_dispatches WHERE run_id=$1 AND workspace_id=$2)`, runID, token.WorkspaceID).Scan(&gateway); err != nil {
+	gateway, err := corgi.HasDispatch(ctx, p.DB, runID, token.WorkspaceID)
+	if err != nil {
 		return ExternalSubmitResult{}, err
 	}
 	if gateway {
@@ -623,16 +605,8 @@ func (p *Postgres) completeExternalAuthor(ctx context.Context, token AgentToken,
 			return "", e
 		}
 		if gateway {
-			d, e := scanGatewayDispatch(tx.QueryRowContext(ctx, gatewayDispatchSelect+` WHERE g.run_id=$1 AND g.settled_at IS NULL`, runID))
-			if e != nil {
+			if e := corgi.CheckDispatchActor(ctx, tx, runID); e != nil {
 				return "", e
-			}
-			allowed, e := gatewayActorAllowed(ctx, tx, d)
-			if e != nil {
-				return "", e
-			}
-			if !allowed {
-				return "", ErrNotFound
 			}
 		}
 		if c.BrowserSessionID != nil {
@@ -659,7 +633,7 @@ func (p *Postgres) completeExternalAuthor(ctx context.Context, token AgentToken,
 		result.ValidationRunID = validation
 		_, e = tx.ExecContext(ctx, `UPDATE external_author_claims SET state='submitted',submit_id=$2,submit_hash=$3,result=$4 WHERE run_id=$1 AND state='active'`, runID, submitID, hash[:], jsonText(result))
 		if e == nil && gateway {
-			return p.finishExternalGatewayInTx(ctx, tx, runID)
+			return p.Corgi.FinishExternalInTx(ctx, tx, runID)
 		}
 		return e
 	}

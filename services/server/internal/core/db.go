@@ -7,10 +7,12 @@ import (
 )
 
 var (
-	ErrNotFound  = errors.New("resource not found")
-	ErrConflict  = errors.New("state conflict")
-	ErrInvalid   = errors.New("invalid input")
-	ErrForbidden = errors.New("權限不足")
+	ErrNotFound           = errors.New("resource not found")
+	ErrConflict           = errors.New("state conflict")
+	ErrInvalid            = errors.New("invalid input")
+	ErrForbidden          = errors.New("權限不足")
+	ErrSkillUnavailable   = errors.New("skill_unavailable")
+	ErrHistoryUnavailable = errors.New("history_unavailable")
 )
 
 type Scanner interface{ Scan(...any) error }

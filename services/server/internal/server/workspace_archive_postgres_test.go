@@ -219,7 +219,7 @@ func TestADM1WorkspaceArchivePostgres(t *testing.T) {
 					}
 				}
 			}
-			f.store.gateway.config.ManagerID = f.session.ManagerID()
+			f.store.Corgi.SetManagerID(f.session.ManagerID())
 			lease := f.lease()
 			session, author := f.enqueueAuthor()
 			claimArgs := map[string]string{"requestId": NewID()}

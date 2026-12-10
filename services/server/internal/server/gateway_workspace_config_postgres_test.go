@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/lib/pq"
+	"github.com/whippet/whippet/services/server/internal/corgi"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
@@ -86,7 +87,7 @@ func TestGatewayWorkspaceConfigCacheAndRotation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	withoutVault := (&Postgres{DB: p.DB}).WithWorkspace(workspacedomain.Config{})
+	withoutVault := (&Postgres{DB: p.DB}).WithWorkspace(workspacedomain.Config{}).WithCorgi()
 	if _, err := withoutVault.SaveGatewayWorkspaceConfig(ctx, admWorkspaceID, GatewayWorkspaceConfigUpdate{ProjectKey: &rotatedKeys[0]}); !errors.Is(err, ErrSecretsUnavailable) {
 		t.Fatal("rotation succeeded without SecretVault", err)
 	}
@@ -216,11 +217,11 @@ func TestGatewayWorkspaceConfigScopeAndHealth(t *testing.T) {
 	if err != nil || updated.CorgiProjectID != changed.CorgiProjectID || updated.KeyVersion != 3 {
 		t.Fatalf("scope update after drain failed: %+v, %v", updated, err)
 	}
-	var sealed gatewayWorkspaceKey
-	if _, err := readGatewayWorkspaceConfig(ctx, p.DB, admWorkspaceID, &sealed); err != nil {
+	sealed, err := corgi.ReadSealedProjectKey(ctx, p.DB, admWorkspaceID)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if opened, err := sealed.open(p.SecretVault(), updated); err != nil || opened != key {
+	if opened, err := sealed.Open(p.SecretVault(), updated); err != nil || opened != key {
 		t.Fatal("key was not resealed under the new scope", err)
 	}
 }

@@ -189,7 +189,7 @@ func TestGatewayWorkspaceGovernanceBackoff(t *testing.T) {
 			}
 			a, b := workspace("alpha"), workspace("beta")
 			existing := queueCutoverValidation(t, p, userCtx, a)
-			control := gatewayController{store: p}
+			control := fixtureCorgiController(p, false)
 			if err := control.reconcile(ctx, existing.ID); err != nil {
 				t.Fatal(err)
 			}
@@ -248,11 +248,11 @@ func TestGatewayWorkspaceGovernanceBackoff(t *testing.T) {
 			// Advance this fixture's persisted backoff and reconnect with the same Vault.
 			gatewayConfigExec(t, ctx, p.DB, `UPDATE gateway_author_dispatches SET retry_after=now()-interval '1 second' WHERE run_id=$1`, blockedRun.ID)
 			gatewayConfigExec(t, ctx, p.DB, `UPDATE workspace_gateway_configs SET last_health_checked_at=now()-interval '61 seconds' WHERE workspace_id=$1`, a)
-			restarted := (&Postgres{DB: p.DB, Nodes: newFixtureNodeService(p)}).WithAccess(p.Service, p.accessRoles, p.accessTokens, p.accessAudits).WithWorkspace(workspacedomain.Config{Secrets: p.SecretVault()})
+			restarted := (&Postgres{DB: p.DB, Nodes: newFixtureNodeService(p)}).WithAccess(p.Service, p.accessRoles, p.accessTokens, p.accessAudits).WithWorkspace(workspacedomain.Config{Secrets: p.SecretVault()}).WithCorgi()
 			if err := restarted.ConfigureAgentGateway(cfg); err != nil {
 				t.Fatal(err)
 			}
-			if err := (&gatewayController{store: restarted}).reconcile(ctx, blockedRun.ID); err != nil {
+			if err := fixtureCorgiController(restarted, false).reconcile(ctx, blockedRun.ID); err != nil {
 				t.Fatal(err)
 			}
 			mu.Lock()
@@ -316,7 +316,7 @@ func TestGatewayGroupRebindsOnlyNotSentAttempt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	controller := gatewayController{store: p}
+	controller := fixtureCorgiController(p, false)
 	if err = controller.reconcile(ctx, run.Run.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -355,7 +355,7 @@ func TestGatewayGroupRebindsOnlyNotSentAttempt(t *testing.T) {
 	if err = controller.bind(ctx, second); err != nil {
 		t.Fatal(err)
 	}
-	d, err := scanGatewayDispatch(p.DB.QueryRowContext(ctx, gatewayDispatchSelect+` WHERE g.run_id=$1`, run.Run.ID))
+	d, err := readFixtureDispatch(ctx, p.DB, run.Run.ID, false)
 	if err != nil || d.assignedAgent != second.AgentID || d.modelID != second.ModelID || d.hostAttempt == nil {
 		t.Fatalf("replacement receipt did not bind the second member: %+v (%v)", d, err)
 	}

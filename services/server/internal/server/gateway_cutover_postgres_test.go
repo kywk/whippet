@@ -111,7 +111,7 @@ func TestGatewayMismatchedCapabilityDrains(t *testing.T) {
 			} else {
 				run = queueCutoverValidation(t, p, userCtx, w.ID)
 			}
-			control := gatewayController{store: p, external: external}
+			control := fixtureCorgiController(p, external)
 			if err := control.reconcile(ctx, run.ID); err != nil {
 				t.Fatal(err)
 			}
@@ -172,7 +172,7 @@ func TestGatewayMismatchedCapabilityDrains(t *testing.T) {
 				stale.Version--
 				task.Attempt = &stale
 				mu.Unlock()
-				restarted := gatewayController{store: p, external: external}
+				restarted := fixtureCorgiController(p, external)
 				if err := restarted.reconcile(ctx, run.ID); !errors.Is(err, ErrNotFound) {
 					t.Fatal("accepted cancellation for the wrong attempt version", err)
 				}

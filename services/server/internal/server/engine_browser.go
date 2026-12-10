@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/whippet/whippet/services/server/internal/corgi"
 	"github.com/whippet/whippet/services/server/internal/node"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
@@ -18,10 +19,10 @@ func (e *Engine) workspaceBrowserEndpoint(ctx context.Context, workspace string)
 	if !ok {
 		return e.BrowserEndpoint()
 	}
-	if p.gateway == nil {
+	if !p.Corgi.Configured() {
 		return "", "", false
 	}
-	manager, err := p.Nodes.DispatchState(ctx, p.DB, p.gateway.config.ManagerID, false)
+	manager, err := p.Nodes.DispatchState(ctx, p.DB, p.Corgi.ManagerID(), false)
 	if err != nil || !manager.Allows(workspace) {
 		return "", "", false
 	}
@@ -45,7 +46,7 @@ func (e *Engine) SendBrowserOpen(ctx context.Context, lease BrowserLease) error 
 			if current.Reclaimed || current.State != "opening" {
 				return nil, nil
 			}
-			if ready, err := gatewayBrowserReady(ctx, p.DB, current.SessionID); err != nil || !ready {
+			if ready, err := corgi.BrowserReady(ctx, p.DB, current.SessionID); err != nil || !ready {
 				return nil, err // The Gateway reservation is reconciled before opening.
 			}
 		}

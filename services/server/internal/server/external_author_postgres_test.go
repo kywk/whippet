@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/whippet/whippet/services/server/internal/agentgateway"
+	"github.com/whippet/whippet/services/server/internal/corgi"
 	"github.com/whippet/whippet/services/server/internal/node"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
@@ -175,14 +176,14 @@ func TestGatewayExternalClaimRecoversReservationWithNewRequestID(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer tx.Rollback()
-				if err := p.reserveExternalGateway(ctx, tx, run.ID, token.ID, originalID); err != nil {
+				if err := corgi.ReserveExternal(ctx, tx, run.ID, token.ID, originalID); err != nil {
 					t.Fatal(err)
 				}
 				if err := tx.Commit(); err != nil {
 					t.Fatal(err)
 				}
 			}
-			restarted := (&Postgres{DB: p.DB, Nodes: newFixtureNodeService(p), AuthorIntent: p.AuthorIntent}).WithTestcase().WithAccess(p.Service, p.accessRoles, p.accessTokens, p.accessAudits).WithWorkspace(workspacedomain.Config{Secrets: p.SecretVault()})
+			restarted := (&Postgres{DB: p.DB, Nodes: newFixtureNodeService(p), AuthorIntent: p.AuthorIntent}).WithTestcase().WithAccess(p.Service, p.accessRoles, p.accessTokens, p.accessAudits).WithWorkspace(workspacedomain.Config{Secrets: p.SecretVault()}).WithCorgi()
 			if err := restarted.ConfigureAgentGateway(config); err != nil {
 				t.Fatal(err)
 			}
@@ -423,7 +424,7 @@ func TestM11ExternalAuthorClaimAndImmutableSnapshot(t *testing.T) {
 	if err = p.ExpireExternalClaims(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := (&gatewayController{store: p}).reconcile(ctx, task.RunID); err != nil {
+	if err := fixtureCorgiController(p, false).reconcile(ctx, task.RunID); err != nil {
 		t.Fatal(err)
 	}
 	run, err := p.Run(ctx, task.RunID)

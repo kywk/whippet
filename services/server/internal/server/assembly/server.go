@@ -56,7 +56,7 @@ func Run(cfg Config, log *slog.Logger) error {
 	audits := audit.Store{}
 	store.WithAccess(access.NewService(db, store, store, audits), roles, access.TokenStateStore{}, audits)
 	store.Nodes = node.NewService(db, roles, audits, workspace.LockActiveManagementWorkspace)
-	if err := store.ConfigureAgentGateway(cfg.AgentGateway); err != nil {
+	if err := store.WithCorgi().Corgi.Configure(cfg.AgentGateway); err != nil {
 		return err
 	}
 	vault, err := cfg.LoadSecretVault()
@@ -109,7 +109,7 @@ func Run(cfg Config, log *slog.Logger) error {
 	gatewayDone := make(chan struct{})
 	go func() {
 		defer close(gatewayDone)
-		store.RunAgentGateway(ctx, engine, log)
+		store.Corgi.Run(ctx, store.CorgiRuntime(engine), log)
 	}()
 	defer func() {
 		stop()

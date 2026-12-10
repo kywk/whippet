@@ -9,13 +9,14 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/whippet/whippet/services/server/internal/core"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 const historyPageBytes = 8192
 const historyPageItems = 6
 
-var ErrHistoryUnavailable = errors.New("history_unavailable")
+var ErrHistoryUnavailable = core.ErrHistoryUnavailable
 
 // This nonsecret bound is part of the existing immutable author payload.
 type AuthorHistory struct {

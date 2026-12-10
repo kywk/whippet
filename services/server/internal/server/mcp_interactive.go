@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/whippet/whippet/services/server/internal/corgi"
 	"github.com/whippet/whippet/services/server/internal/testcase"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
@@ -181,7 +182,7 @@ func (p *Postgres) InteractiveAuthorStart(ctx context.Context, token AgentToken,
 	if active {
 		return nil, ErrConflict
 	}
-	if pending, err := externalGatewayClaimPending(ctx, tx, token.ID); err != nil || pending {
+	if pending, err := corgi.ExternalClaimPending(ctx, tx, token.ID); err != nil || pending {
 		if err != nil {
 			return nil, err
 		}
@@ -210,7 +211,7 @@ func (p *Postgres) InteractiveAuthorStart(ctx context.Context, token AgentToken,
 	if err != nil {
 		return nil, err
 	}
-	if err := p.reserveExternalGateway(ctx, tx, submission.Run.ID, token.ID, args.RequestID); err != nil {
+	if err := corgi.ReserveExternal(ctx, tx, submission.Run.ID, token.ID, args.RequestID); err != nil {
 		return nil, err
 	}
 	result := pendingInteractiveAuthor{submission.Run.ID}
@@ -260,9 +261,8 @@ func (p *Postgres) replayInteractiveAuthorStart(ctx context.Context, tx *sql.Tx,
 	}
 	c, err := scanExternalClaim(tx.QueryRowContext(ctx, `SELECT `+externalClaimColumns+` FROM external_author_claims WHERE run_id=$1 AND token_id=$2 AND workspace_id=$3`, saved.RunID, token.ID, token.WorkspaceID))
 	if errors.Is(err, ErrNotFound) {
-		var exists bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM gateway_external_requests x JOIN gateway_author_dispatches g ON g.run_id=x.run_id
-		 WHERE x.run_id=$1 AND x.token_id=$2 AND g.settled_at IS NULL)`, saved.RunID, token.ID).Scan(&exists); err != nil {
+		exists, err := corgi.HasActiveExternalReservation(ctx, tx, saved.RunID, token.ID)
+		if err != nil {
 			return nil, err
 		}
 		if exists {

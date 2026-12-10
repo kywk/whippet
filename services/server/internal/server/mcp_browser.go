@@ -70,11 +70,9 @@ func (a *API) callMCPBrowser(ctx context.Context, p *Postgres, tool ToolDefiniti
 		if err := workspace.Management.State.WorkError(); err != nil {
 			return mcpWorkspaceWorkError(err)
 		}
-		config, err := readGatewayWorkspaceConfig(ctx, p.DB, token.WorkspaceID, nil)
-		if errors.Is(err, ErrNotFound) || p.gateway == nil || err == nil && config.BrowserTarget == nil {
-			return mcpWorkspaceWorkError(errGatewayUnavailable)
-		}
-		if err != nil {
+		if err := p.Corgi.RequireTarget(ctx, p.DB, token.WorkspaceID, false); errors.Is(err, errGatewayUnavailable) {
+			return mcpWorkspaceWorkError(err)
+		} else if err != nil {
 			return mcpToolFailure(ctx)
 		}
 		managerID, epoch, ready := a.engine.workspaceBrowserEndpoint(ctx, token.WorkspaceID)

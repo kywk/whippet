@@ -181,7 +181,7 @@ func (f cr2Fixture) succeed(t *testing.T, frame Envelope) {
 func (f cr2Fixture) finish(t *testing.T, frame Envelope) {
 	t.Helper()
 	cr2Must(t, f.engine.Handle(f.ctx, f.session, NewEnvelope("result", cr2ManagerID, frame.RunID, frame.AttemptID, Result{Status: "succeeded"})))
-	d, err := scanGatewayDispatch(f.store.DB.QueryRowContext(f.ctx, gatewayDispatchSelect+` WHERE g.run_id=$1`, frame.RunID))
+	d, err := readFixtureDispatch(f.ctx, f.store.DB, frame.RunID, false)
 	if err == nil {
 		cr2Must(t, f.store.settleGatewayDispatch(f.ctx, d, "succeeded"))
 	} else if !errors.Is(err, ErrNotFound) {

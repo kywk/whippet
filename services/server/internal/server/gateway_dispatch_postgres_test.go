@@ -109,7 +109,7 @@ func TestGatewayAuthorRecoversLostReceipts(t *testing.T) {
 	if _, err := p.changeGatewayRoute(ctx, actor, workspace.ID, gatewayFixtureRoute(project, "consumer-fixture", "not-assigned", "", "")); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unassigned company Agent accepted: %v", err)
 	}
-	if route, err := readGatewayRoute(ctx, p.DB, workspace.ID); err != nil || route.KeyConfigured {
+	if route, err := p.ReadCorgiRoute(ctx, workspace.ID); err != nil || route.KeyConfigured {
 		t.Fatalf("failed mapping changed route: %+v %v", route, err)
 	}
 	if _, err := p.changeGatewayRoute(ctx, actor, workspace.ID, gatewayFixtureRoute(project, "consumer-fixture", fixtureAuthorAgent, fixtureExternalAgent, "")); err != nil {
@@ -133,7 +133,7 @@ func TestGatewayAuthorRecoversLostReceipts(t *testing.T) {
 		ManagerID: manager, GatewayAuthor: true, LastHeartbeat: time.Now(),
 	})
 
-	worker := gatewayController{store: p}
+	worker := fixtureCorgiController(p, false)
 	if err := worker.reconcile(ctx, expectedRun); err == nil {
 		t.Fatal("expected uncertain submit")
 	}
@@ -141,7 +141,7 @@ func TestGatewayAuthorRecoversLostReceipts(t *testing.T) {
 		WHERE run_id=$1 AND retry_after-checked_at=interval '2 seconds'`, expectedRun); err != nil {
 		t.Fatal(err)
 	}
-	restarted := gatewayController{store: p}
+	restarted := fixtureCorgiController(p, false)
 	if err := restarted.reconcile(ctx, expectedRun); err != nil || submits != 2 {
 		t.Fatalf("submit was not recovered: %v calls=%d", err, submits)
 	}
@@ -190,7 +190,7 @@ func TestGatewayAuthorRecoversLostReceipts(t *testing.T) {
 	if err := restarted.reconcile(ctx, expectedRun); err == nil {
 		t.Fatal("expected uncertain finish")
 	}
-	restarted = gatewayController{store: p}
+	restarted = fixtureCorgiController(p, false)
 	if err := restarted.reconcile(ctx, expectedRun); err != nil || finishes != 1 {
 		t.Fatalf("finish was not recovered: %v calls=%d", err, finishes)
 	}
@@ -251,7 +251,7 @@ func TestGatewayReconcilesCancelledQueuedTasksInBatches(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			control := gatewayController{store: p, external: engine == "external"}
+			control := fixtureCorgiController(p, engine == "external")
 			const total = 10
 			var runs []Run
 			for i := 0; i < total; i++ {
@@ -407,7 +407,7 @@ func TestGatewayValidationSnapshotsBrowserAgent(t *testing.T) {
 	}
 	defer tx.Rollback()
 	for _, tc := range []struct{ run, user, token string }{{run.ID, developmentAdmin, ""}, {tokenRun.ID, "", token.ID}} {
-		a, err := p.gatewayValidationAdmission(withActor(ctx, platformActor{user: presentUser(developmentQA, "QA", superAdmin)}), tx, w.ID, validationSource{authorRunID: tc.run})
+		a, err := fixtureValidationAdmission(p, withActor(ctx, platformActor{user: presentUser(developmentQA, "QA", superAdmin)}), tx, w.ID, validationSource{authorRunID: tc.run})
 		if err != nil || a == nil || a.actor != tc.user || a.token != tc.token {
 			t.Fatalf("original actor lost: %+v %v", a, err)
 		}
