@@ -37,7 +37,7 @@ Owner：<角色>；可修改：<寫入範圍，取自上表>。
 
 ## Corgi 單軌串接與消費端治理
 
-以下保留開發期間的分工。三個波次均已完成，結案結果見[實作計畫](implementation.md#corgi-單軌串接與消費端治理)，部署試行見 [PM 交接](../requirements/corgi-single-track/pm-prompt.md)。
+以下保留開發期間的分工。三個波次均已完成，結案結果見[實作計畫](implementation.md#corgi-單軌串接與消費端治理)，部署試行見 PM 交接。
 
 | 負責角色 | 任務與寫入範圍 | 交接成果與最小驗證 |
 | --- | --- | --- |

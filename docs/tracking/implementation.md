@@ -22,7 +22,7 @@
 
 ## Corgi 單軌串接與消費端治理
 
-[需求與驗收 A1–A6](../requirements/corgi-single-track/spec.md) · [契約介面 v1](../../contracts/corgi-single-track-v1.md) · [分工任務](delegation.md#corgi-單軌串接與消費端治理) · [維運作業手冊](../guides/corgi-operations-runbook.md) · [給 Corgi 的消費端建議](handoff/corgi-consumer-feedback.md)。本表為唯一進度來源，開工時登記實際承接者。
+[需求與驗收 A1–A6](../requirements/corgi-single-track/spec.md) · [契約介面 v1](../../contracts/corgi-single-track-v1.md) · [分工任務](delegation.md#corgi-單軌串接與消費端治理) · [維運作業手冊](../guides/corgi-operations-runbook.md) · 給 Corgi 的消費端建議。本表為唯一進度來源，開工時登記實際承接者。
 
 | 任務 | 狀態 | 依賴 | 交付與完成條件 |
 | --- | --- | --- | --- |
@@ -33,7 +33,7 @@
 | CST-4 單軌 Smoke 腳本更新（Ticket 04） | 腳本完成（2026-12-10，Herdr `cst-t04` GPT-6.2-Sol max，`ab7ddb2`）；實跑併入 CST-5 | CST-0 | 重寫 `scripts/test/gateway-whippet-smoke.py` 對接單軌 Corgi 管理 API（雙 Project、雙人覆核發布、Group 換模、Key 熱輪替、401 暫停恢復、三引擎、Playwright、MCP 與排空回切），移除 `--node-direct-image`。合併後 `py_compile` 與 `--help` 通過。 |
 | CST-5 端到端整合驗收、文件回填與合併（Ticket 05） | 完成（2026-12-10） | CST-3、CST-4 | Corgi `7f273b2` 真實 [A1–A6 smoke](../guides/agent-gateway-integration.md#2026-12-10-單軌實測結果) 通過（`7dcf2e7`）。修正 migration 057 新增欄位的歷史快照斷言（`72540b8`）後，完整 PostgreSQL integration/race 通過。已合併至本機 develop 並完成清理。 |
 
-開發與整合驗收已結案。測試 Workspace 的部署與驗證步驟見 [PM 試行交接](../requirements/corgi-single-track/pm-prompt.md)。
+開發與整合驗收已結案。測試 Workspace 的部署與驗證步驟見 PM 試行交接。
 
 ## 現行能力摘要
 

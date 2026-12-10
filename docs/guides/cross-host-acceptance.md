@@ -11,7 +11,7 @@ A3 以已發佈測試確認 Linux Server 能對 Mac Manager 派工，並透過�
 | 觀看端 | 以 Chromium 或 Chrome 開啟正式網頁入口。驗 A4 時，觀看端與 Mac Worker 位於不同 NAT 網路，例如觀看端在網路 A、Mac 在網路 B。 |
 | TURN | A4 另需已授權的 TURN 服務。觀看端與 Mac Docker 內的 Worker 均能抵達 TURN 的監聽端點與中繼位址／埠。使用可驗證媒體經 TURN 的隔離網路，避免可用的直連路徑優先被 ICE 選中。 |
 
-以兩台主機的 OS／架構、Docker daemon 架構及網路代稱記錄拓樸。從同一份凍結來源準備 Web、Server、Manager 與 Worker，記錄完整 Git commit、來源摘要（如有）及各映像 ID。若採用同源建置入口，沿用其產物識別紀錄。下方指令以兩端同一 commit 的乾淨 checkout 與專用 Docker daemon 為例，建置會使用 Compose 定義的映像標籤。也可預載對應映像後直接啟動。Linux 另須備妥 Compose 指定的 `postgres:16.11-bookworm` 映像。兩端都使用已授權的 Docker context、建置來源和依賴。[WLA-4 建置指南](../../scripts/test/wla4-acceptance.md)
+以兩台主機的 OS／架構、Docker daemon 架構及網路代稱記錄拓樸。從同一份凍結來源準備 Web、Server、Manager 與 Worker，記錄完整 Git commit、來源摘要（如有）及各映像 ID。若採用同源建置入口，沿用其產物識別紀錄。下方指令以兩端同一 commit 的乾淨 checkout 與專用 Docker daemon 為例，建置會使用 Compose 定義的映像標籤。也可預載對應映像後直接啟動。Linux 另須備妥 Compose 指定的 `postgres:16.11-bookworm` 映像。兩端都使用已授權的 Docker context、建置來源和依賴。WLA-4 建置指南
 
 ## Linux Server
 

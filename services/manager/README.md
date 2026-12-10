@@ -1,8 +1,8 @@
 # Whippet Manager（M1／M2／M3）
 
-最新 M8 A：Manager 接受平面 `workspaceId`／`testId:null`／`workspaceContext` 的 `workspace-author@1` 訪談，保留 null 與非機密背景到 input／journal；嚴格提案輸出，不提供 browser/live。`test-author` 可只讀稿／已存驗證摘要／更新候選，但不可 request_validation。新版正式 run 或需 browser／validation 的 author 在 B 未就緒時明確拒絕 `security_unavailable`，不退回舊 bridge。舊無 M8 欄位的任務保持相容。最新產物、檢查與限制見 [DELIVERY](DELIVERY.md)；不以 A 交付宣稱 M8 完成。
+最新 M8 A：Manager 接受平面 `workspaceId`／`testId:null`／`workspaceContext` 的 `workspace-author@1` 訪談，保留 null 與非機密背景到 input／journal；嚴格提案輸出，不提供 browser/live。`test-author` 可只讀稿／已存驗證摘要／更新候選，但不可 request_validation。新版正式 run 或需 browser／validation 的 author 在 B 未就緒時明確拒絕 `security_unavailable`，不退回舊 bridge。舊無 M8 欄位的任務保持相容。最新產物、檢查與限制見 DELIVERY；不以 A 交付宣稱 M8 完成。
 
-Go Manager 主動連線 Server，以一次性 Docker Worker 執行 TypeScript spec 或 author 工具迴圈；run／validation／author 共用 MAX_WORKERS 上限。WS／HTTP 欄位依 [MVP v1](../../contracts/mvp-v1.md)、[M2](../../contracts/mvp-v2.md) 與 [M3 契約](../../contracts/mvp-v3.md)。本目錄只負責 runtime；FIFO 排隊、Server、種子測試及 Compose 由各自 owner 維護。
+Go Manager 主動連線 Server，以一次性 Docker Worker 執行 TypeScript spec 或 author 工具迴圈；run／validation／author 共用 MAX_WORKERS 上限。WS／HTTP 欄位依 [MVP v1](../../contracts/whippet-v1.md)、[M2](../../contracts/whippet-v1.md) 與 [M3 契約](../../contracts/whippet-v1.md)。本目錄只負責 runtime；FIFO 排隊、Server、種子測試及 Compose 由各自 owner 維護。
 
 ## 設定
 
@@ -22,7 +22,7 @@ Go Manager 主動連線 Server，以一次性 Docker Worker 執行 TypeScript sp
 
 部署技能同步功能時，先排空 author 任務，更新各執行節點的 Worker 映像與 Manager，再更新 Server。Manager 以 `WORKER_IMAGE` 指定的本機映像啟動容器。生效後，技能內容的調整由 Server 在新 Run 固定並派送。工具註冊表或程式碼更新仍需一起部署相容的映像與服務。
 
-下列為整合時的操作方式。Worker 依賴與正式 TypeScript build 已完成，lockfile 已保留；Dockerfile 使用 `npm ci`。Worker 映像由總指揮代跑建置，詳細狀態見 [DELIVERY.md](DELIVERY.md)。本 Agent 不重試相同 Docker build。
+下列為整合時的操作方式。Worker 依賴與正式 TypeScript build 已完成，lockfile 已保留；Dockerfile 使用 `npm ci`。Worker 映像由總指揮代跑建置，詳細狀態見 DELIVERY.md。本 Agent 不重試相同 Docker build。
 
 從 repo 根目錄建置，build context 各限於服務目錄：
 
@@ -84,9 +84,9 @@ Manager 重啟會先處理未完成 journal，停止未確認回收的舊容器�
 
 Run、瀏覽器租約與配置探測共用 `MAX_WORKERS`。`heartbeat.admin` 回報可用名額和未回收的 `operationId`。暫停、指派與排空由 Server 決定新工作資格，現有工作依原 Run 或租約完成或取消。探測結果可先回 `reclaimed:false`，Docker 確認移除且 journal 寫入成功才回 `true`。Manager 重啟時以原 `operationId` 回收並重播，重送沿用已保存的狀態。
 
-代管作者與探測從當前 WSS 世代取得解析憑證所需的 nonce。Manager 透過 HTTPS 解析已固定的 Agent 與 Key 版本，再透過該容器的 stdin 傳遞 Key。部署用模型設定仍適用於舊作者任務。詳細欄位見 [v14 契約](../../contracts/mvp-v14.md#adm-3-agent-建立與選用)。
+代管作者與探測從當前 WSS 世代取得解析憑證所需的 nonce。Manager 透過 HTTPS 解析已固定的 Agent 與 Key 版本，再透過該容器的 stdin 傳遞 Key。部署用模型設定仍適用於舊作者任務。詳細欄位見 [v14 契約](../../contracts/whippet-v1.md)。
 
-v16 團隊節點使用全站後台核發的節點 Bearer 作為 `MANAGER_TOKEN`，以核發時的節點 ID 作為 `MANAGER_ID`，並設定 `WHIPPET_TEAM_NODE=true`。以 HTTPS 連線並使用支援 v14 能力標籤的本機 Worker 映像。啟動後的 Worker 持有一席。正式派工以相同映像啟動隔離的測試容器，沿用既有腳本、附件與結果流程。團隊父容器的 Docker 標籤 `whippet.team.worker.role` 為 `parent`，任務容器為 `attempt`。只有 `supervisor_probe` 能力的節點可沿用原本的設定。[v16 契約](../../contracts/mvp-v16.md#共用實體名額與-wss)
+v16 團隊節點使用全站後台核發的節點 Bearer 作為 `MANAGER_TOKEN`，以核發時的節點 ID 作為 `MANAGER_ID`，並設定 `WHIPPET_TEAM_NODE=true`。以 HTTPS 連線並使用支援 v14 能力標籤的本機 Worker 映像。啟動後的 Worker 持有一席。正式派工以相同映像啟動隔離的測試容器，沿用既有腳本、附件與結果流程。團隊父容器的 Docker 標籤 `whippet.team.worker.role` 為 `parent`，任務容器為 `attempt`。只有 `supervisor_probe` 能力的節點可沿用原本的設定。[v16 契約](../../contracts/whippet-v1.md)
 
 專用節點宣告 `launch` 與 `stop`。WSS 重連後，先盤點在途 attempt 與 Worker 程序，再依原識別重播終態或回收紀錄。取消指定 attempt 會移除其子容器。停止 Worker 程序時，等子容器與父容器都已回收，再釋放該 Worker 的名額。
 
@@ -116,7 +116,7 @@ go test ./...
 go build ./cmd/manager
 ```
 
-測試以假的容器 driver 與記憶體 HTTP transport 驗證去重、回收前不釋放名額、附件順序及拒絕假成功。這些 fixture 不代表真實 Docker／Playwright 已驗證。實際檢查與環境限制見 [DELIVERY.md](DELIVERY.md)。
+測試以假的容器 driver 與記憶體 HTTP transport 驗證去重、回收前不釋放名額、附件順序及拒絕假成功。這些 fixture 不代表真實 Docker／Playwright 已驗證。實際檢查與環境限制見 DELIVERY.md。
 
 本次沿用 hello／heartbeat／terminal replay 與 journal 對帳，不新增獨立 reconcile envelope；尚無 journal 淘汰或公開多租戶沙箱。一般測試 spec 在無 AI key 的容器中執行 Node.js；author 只提供固定工具。M3 的真實模型／瀏覽器／Server 套用與續接驗證由總指揮整合，實際狀態見 DELIVERY。
 
@@ -128,11 +128,11 @@ Manager 主動開啟 `/api/manager/runs/:runId/live?attemptId=...&viewerId=...` 
 
 每任務 `/work/live` 是內部檔案接縫：control.json 以原子 rename 寫入，5 秒續租、有效 30 秒；Worker 狀態與最新 frame 每 100 ms 讀取。檔案讀取用 os.Root、regular file／大小限制，state 最大 192 KiB、SDP 最大 128 KiB、JPEG 最大 1 MiB；只接受目前 viewer／mode，過時狀態不轉送。JPEG 只保留最新一張，慢連線不累積佇列。WS 中斷、live.stop 或 Worker 結束會撤銷租約；影像狀態不改 Run result 或名額回收規則。
 
-Worker／helper 不接收 Manager token，不開 Worker 公開埠。TURN 設定由 Server 的 `WHIPPET_LIVE_ICE_SERVERS` 傳入，不在 Manager 新增憑證設定。完整流程見 [Worker README](../../runtimes/worker/README.md) 與 [M4 契約](../../contracts/mvp-v4.md)。本輪 Go build／Linux arm64 交叉編譯通過，TestLive focused race 由總指揮代跑通過；UI／跨網整合狀態見 DELIVERY。
+Worker／helper 不接收 Manager token，不開 Worker 公開埠。TURN 設定由 Server 的 `WHIPPET_LIVE_ICE_SERVERS` 傳入，不在 Manager 新增憑證設定。完整流程見 [Worker README](../../runtimes/worker/README.md) 與 [M4 契約](../../contracts/whippet-v1.md)。本輪 Go build／Linux arm64 交叉編譯通過，TestLive focused race 由總指揮代跑通過；UI／跨網整合狀態見 DELIVERY。
 
 ## M5 Workspace 快照
 
-dispatch 可帶頂層 `workspaceSettings:{revision,sites,defaultTestUrl,timeoutMs}`，run 與 author 皆原樣傳入 Worker input；Manager 驗證 v5 的欄位／大小／HTTP(S)／無 userinfo 規則，不讀取目前 Workspace、不注入 env。不接受 secrets／未知設定欄位，錯誤不回顯資料；缺欄位的舊 dispatch／input 相容。Worker 以非空 defaultTestUrl 設 runner baseURL，author 以固定資料上下文使用，仍維持最多 180000 ms。journal 不因設定改成重跑機制，cancel／回收／名額沿用原規則。產物與最小固定 fixture 命令見 [DELIVERY](DELIVERY.md)。
+dispatch 可帶頂層 `workspaceSettings:{revision,sites,defaultTestUrl,timeoutMs}`，run 與 author 皆原樣傳入 Worker input；Manager 驗證 v5 的欄位／大小／HTTP(S)／無 userinfo 規則，不讀取目前 Workspace、不注入 env。不接受 secrets／未知設定欄位，錯誤不回顯資料；缺欄位的舊 dispatch／input 相容。Worker 以非空 defaultTestUrl 設 runner baseURL，author 以固定資料上下文使用，仍維持最多 180000 ms。journal 不因設定改成重跑機制，cancel／回收／名額沿用原規則。產物與最小固定 fixture 命令見 DELIVERY。
 
 ## M6 可選失敗證據
 

@@ -28,9 +28,9 @@ docker compose --env-file deploy/.env -f deploy/compose.runner.yml -f deploy/com
 
 首次建置需要取得 Docker 基底映像與鎖定依賴。
 
-開啟 **http://localhost:18080**，以預選的 **QA User** 登入，選擇「固定頁面：成功範例」並執行。要管理角色、Workspace 或 MCP Token，請在登入前切換身分。Server readiness 為 **http://localhost:18081/readyz**。Web／Server 綁定 `127.0.0.1`，PostgreSQL 留在 Compose 網路。[角色與權限](contracts/mvp-v13.md)
+開啟 **http://localhost:18080**，以預選的 **QA User** 登入，選擇「固定頁面：成功範例」並執行。要管理角色、Workspace 或 MCP Token，請在登入前切換身分。Server readiness 為 **http://localhost:18081/readyz**。Web／Server 綁定 `127.0.0.1`，PostgreSQL 留在 Compose 網路。[角色與權限](contracts/whippet-v1.md)
 
-「固定頁面：斷言失敗範例」會刻意產生 `failed`，用於確認失敗狀態與報告；兩份腳本都使用本地 `page.setContent`，不依賴外網。完整檢查、持久化、停止與獨立 runner 設定見 [本機 M1 操作指南](docs/guides/local-m1.md)。
+「固定頁面：斷言失敗範例」會刻意產生 `failed`，用於確認失敗狀態與報告；兩份腳本都使用本地 `page.setContent`，不依賴外網。完整檢查、持久化、停止與獨立 runner 設定見 本機 M1 操作指南。
 
 `deploy/.env` 與 `deploy/.local/` 留在本機，請保留部署 token、穩定的 Manager ID 與 journal；重新啟動不需要重新初始化。
 
@@ -54,7 +54,7 @@ npx skills add kywk/whippet --skill whippet-worker
 
 ## 管理 AI 主管與團隊
 
-Super Admin 可在「全站管理 → AI Manager」設定多位主管與模型、登錄執行節點、指派 Worker，並管理接單與取消。主管用專用 MCP 憑證及 `whippet-manager` Skill 上線與派工。[團隊設定、升級與驗收指南](docs/guides/agent-team.md)
+Super Admin 可在「全站管理 → AI Manager」設定多位主管與模型、登錄執行節點、指派 Worker，並管理接單與取消。主管用專用 MCP 憑證及 `whippet-manager` Skill 上線與派工。團隊設定、升級與驗收指南
 
 ## 設定與證據
 
@@ -67,17 +67,17 @@ Super Admin 可在「全站管理 → AI Manager」設定多位主管與模型�
 - [MVP 範圍](docs/requirements/mvp.md)
 - [架構](docs/architecture/design.md)
 - [Agent 分工](docs/tracking/delegation.md)
-- [M1 共用契約](contracts/mvp-v1.md)
-- [M2 草稿、驗證與發佈](docs/guides/m2-drafts.md)
-- [OpenCode Go Muse AI Worker 設定](docs/guides/opencode-go.md)
-- [M3 AI 對話編輯與 Runner 設定](docs/guides/m3-authoring.md)
+- [M1 共用契約](contracts/whippet-v1.md)
+- M2 草稿、驗證與發佈
+- OpenCode Go Muse AI Worker 設定
+- M3 AI 對話編輯與 Runner 設定
 - [即時監看與備援](docs/guides/live-view.md)
-- [Workspace 設定契約](contracts/mvp-v5.md)
-- [失敗證據附件契約](contracts/mvp-v6.md)
+- [Workspace 設定契約](contracts/whippet-v1.md)
+- [失敗證據附件契約](contracts/whippet-v1.md)
 - [對話工作區與多 Workspace 需求](docs/requirements/ai-workspace.md)
-- [編輯週期與摘要契約](contracts/mvp-v7.md)
-- [Workspace、登入與敏感監看契約](contracts/mvp-v8.md)
-- [有界歷史檢索契約](contracts/mvp-v9.md)
+- [編輯週期與摘要契約](contracts/whippet-v1.md)
+- [Workspace、登入與敏感監看契約](contracts/whippet-v1.md)
+- [有界歷史檢索契約](contracts/whippet-v1.md)
 - [CodeGraph 索引與 main commit hook](scripts/codegraph/README.md)
 
 Server／Manager 使用 Go，Worker 使用 Node.js／TypeScript 與 Playwright，前端使用 React SPA，資料庫為 PostgreSQL。
