@@ -27,7 +27,7 @@ export function VersionDetails({ api, apiBase, summary, renderRunControls }: { a
         {version.workspaceSettings ? <p>版本固定設定 {version.workspaceSettings.revision} · 執行逾時 {version.workspaceSettings.timeoutMs.toLocaleString('zh-TW')} 毫秒</p> : null}
         {version.hasCustomReport ? <p>含客製報告設定</p> : null}
       </div>
-      {api.draftCustomReport && version.editingSessionId && version.customReportPreviewId ? <VersionCustomReport api={api.draftCustomReport}
+      {version.editingSessionId && version.customReportPreviewId ? <VersionCustomReport api={api.draftCustomReport}
         apiBase={apiBase} testId={version.testId} sessionId={version.editingSessionId} previewId={version.customReportPreviewId} revision={version.revision} /> : null}
       {renderRunControls?.(version)}
       {version.scriptOrigin === 'ai' && version.editingSessionId ? <VersionConversation api={api} testId={version.testId} versionId={version.id} /> : null}

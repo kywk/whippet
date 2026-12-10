@@ -117,7 +117,7 @@ async function useFixture(route) {
   if (path === `${testPath}/draft`) return respond(draft());
   if (path === `${testPath}/draft/validate` && method === 'POST') {
     assert.deepEqual(body, { editingSessionId: sessionId, revision: draftRevision });
-    validation = addRun({ reportUrl: '/mock-report.html' });
+    validation = addRun({ reportUrl: '/fixtures/playwright-report.html' });
     state.validationReady = true;
     return respond(validation, 202);
   }
@@ -178,6 +178,7 @@ async function useFixture(route) {
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 page.setDefaultTimeout(12_000);
 page.on('pageerror', (error) => errors.push(error.message));
+await page.context().route('**/fixtures/playwright-report.html', route => route.fulfill({ contentType: 'text/html', body: '<title>Playwright report</title>' }));
 await page.context().route('**/api/**', async (route) => {
   try { await useFixture(route); }
   catch (error) { errors.push(error.message); await route.fulfill({ status: 500, json: { error: { message: error.message } } }); }

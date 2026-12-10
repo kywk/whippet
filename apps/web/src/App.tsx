@@ -27,7 +27,6 @@ const ArchivedTestDetail = lazy(() => import('./ArchivedTests').then(({ Archived
 interface AppProps {
   api: WhippetApi;
   apiBase: string;
-  mock: boolean;
 }
 
 interface EditingGuard {
@@ -38,7 +37,7 @@ interface EditingGuard {
 type Surface = 'overview' | 'tests' | 'settings' | 'catalog' | 'members' | 'archive';
 type NavigationSurface = Exclude<Surface, 'tests' | 'settings'>;
 
-export function App({ api, apiBase, mock }: AppProps) {
+export function App({ api, apiBase }: AppProps) {
   const [user, setUser] = useState<DevUser | null>();
   const [identity, setIdentity] = useState<string>(DEFAULT_DEV_USER);
   const [loggingIn, setLoggingIn] = useState(false);
@@ -72,12 +71,12 @@ export function App({ api, apiBase, mock }: AppProps) {
     loginLock.current = true;
     setLoggingIn(true);
     setLoginError(undefined);
-    api.setAdminToken?.(adminKeyInput);
+    api.setAdminToken(adminKeyInput);
     try { setUser(await api.login(identity)); setAdminKeyInput(''); }
     catch (error) {
       setLoginError(error instanceof ApiError && error.status === 401 ? '管理 gate 已啟用：請輸入正確的管理 key 再登入。' : errorMessage(error));
     }
-    finally { api.setAdminToken?.(''); setLoggingIn(false); loginLock.current = false; }
+    finally { api.setAdminToken(''); setLoggingIn(false); loginLock.current = false; }
   }
 
   const sessionChanged = useCallback(() => {
@@ -94,10 +93,10 @@ export function App({ api, apiBase, mock }: AppProps) {
     setUser(null);
     setIdentity(DEFAULT_DEV_USER);
     setAdminKeyInput('');
-    api.setAdminToken?.('');
+    api.setAdminToken('');
     setLoginError(undefined);
     setLoggingOut(true);
-    try { await api.logout?.(); }
+    try { await api.logout(); }
     catch (error) { setLoginError(`登出請求未確認：${errorMessage(error)} 請關閉此分頁並確認 Server session 已失效。`); }
     finally { setLoggingOut(false); }
   }
@@ -124,25 +123,24 @@ export function App({ api, apiBase, mock }: AppProps) {
                   {DEV_IDENTITIES.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
                 </select>
               </div>
-              {!mock ? <label className="settings-field">管理 key（管理 gate 啟用時必填）
+              <label className="settings-field">管理 key（管理 gate 啟用時必填）
                 <input className="text-input" type="password" value={adminKeyInput} onChange={(event) => setAdminKeyInput(event.target.value)} autoComplete="off" spellCheck={false} disabled={loggingIn || loggingOut} />
-              </label> : null}
+              </label>
               <button type="submit" className="button primary login-button" disabled={loggingIn || loggingOut}>
                 {loggingOut ? '登出中…' : loggingIn ? '登入中…' : '登入'}<ArrowRightIcon />
               </button>
             </form>
             {loginError ? <Notice message={loginError} /> : null}
             <p className="fine-print">開發身分供開發與驗收使用。</p>
-            {mock ? <p className="mock-note" role="status">示範模式：使用本機 mock 資料，不會啟動 Playwright；重新整理後資料會清除。</p> : null}
           </section>
         </main>
-      ) : <WorkspaceView key={user.id} api={api} apiBase={apiBase} mock={mock} user={user} onUserUpdated={updateUser} onSessionChanged={sessionChanged}
+      ) : <WorkspaceView key={user.id} api={api} apiBase={apiBase} user={user} onUserUpdated={updateUser} onSessionChanged={sessionChanged}
         onLogout={() => { void logout(); }} onDirtyChange={onDirtyChange} confirmNavigation={confirmNavigation} onSettingsDirtyChange={onSettingsDirtyChange} confirmTestNavigation={confirmTestNavigation} />}
     </>
   );
 }
 
-interface ViewProps extends Pick<AppProps, 'api' | 'apiBase' | 'mock'>, EditingGuard {
+interface ViewProps extends Pick<AppProps, 'api' | 'apiBase'>, EditingGuard {
   user: DevUser; onLogout: () => void;
   onUserUpdated: (user: DevUser) => void; onSessionChanged: () => void;
   onSettingsDirtyChange: (dirty: boolean) => void; confirmTestNavigation: () => boolean;
@@ -180,7 +178,7 @@ function recoverWorkspacesOnError(current: WorkspaceDetail[] | undefined, error:
   });
 }
 
-function WorkspaceView({ api, apiBase, mock, user, onLogout, onUserUpdated, onSessionChanged, onDirtyChange, confirmNavigation, onSettingsDirtyChange, confirmTestNavigation }: ViewProps) {
+function WorkspaceView({ api, apiBase, user, onLogout, onUserUpdated, onSessionChanged, onDirtyChange, confirmNavigation, onSettingsDirtyChange, confirmTestNavigation }: ViewProps) {
   const recheckIdentity = useRef(false);
   const loadWorkspaces = useCallback(async (signal: AbortSignal) => {
     function handleError(error: unknown) {
@@ -346,7 +344,7 @@ function WorkspaceView({ api, apiBase, mock, user, onLogout, onUserUpdated, onSe
 
   if (siteRoute) return <main id="main" className="site-management" tabIndex={-1}>
     <SurfaceBoundary loadingText="正在開啟全站管理…" confirmReload={confirmNavigation}>
-      <SiteManagement api={api} apiBase={apiBase} user={user} mock={mock} route={siteRoute} workspaces={workspaces}
+      <SiteManagement api={api} apiBase={apiBase} user={user} route={siteRoute} workspaces={workspaces}
         onNavigate={navigateSiteManagement} onLogout={onLogout} onCreated={addWorkspace} onAccessChanged={refreshAccess}
         onOpenWorkspace={(id) => { setSelectedId(id); setSurface('overview'); navigateSiteManagement(); }} />
     </SurfaceBoundary>
@@ -380,7 +378,6 @@ function WorkspaceView({ api, apiBase, mock, user, onLogout, onUserUpdated, onSe
       </nav>
       <main id="main" className="main-pane" tabIndex={-1} inert={rail.open}>
         <div className="mobile-bar"><button type="button" ref={rail.trigger} className="button quiet compact" aria-expanded={rail.open} aria-controls="app-rail" onClick={rail.show}><MenuIcon />選單</button><span>{user.name}</span></div>
-        {mock ? <div className="mock-banner" role="status">示範模式：使用本機 mock 資料，不會啟動 Playwright；重新整理後資料會清除。</div> : null}
         {workspaces.loading ? <Loading text="正在載入 Workspace…" /> : null}
         {workspaceNotice}
         {setupView}
@@ -391,7 +388,7 @@ function WorkspaceView({ api, apiBase, mock, user, onLogout, onUserUpdated, onSe
     </AppFrame>;
   }
   return <>
-    <TestBrowser key={workspace.id} api={api} apiBase={apiBase} mock={mock} user={user} onLogout={onLogout}
+    <TestBrowser key={workspace.id} api={api} apiBase={apiBase} user={user} onLogout={onLogout}
       workspace={workspace} workspaces={allWorkspaces} overviewTitle={overviewTitle} switchWorkspace={switchWorkspace} openSetup={openSetup} rail={rail}
       surface={visibleSurface} setSurface={setSurface} setupTarget={setupTarget} onDirtyChange={onDirtyChange} confirmNavigation={confirmTestNavigation} confirmReload={confirmNavigation}
       workspaceNotice={workspaceNotice} administration={<>{setupView}{membersView}</>} onOpenSurface={openSurface} onOpenSiteManagement={canOpenSiteManagement ? openSiteManagement : undefined}
@@ -455,7 +452,7 @@ function RailTools({ user, onLogout, panel, children }: { user: DevUser; onLogou
   </>;
 }
 
-interface BrowserProps extends Pick<AppProps, 'api' | 'apiBase' | 'mock'>, EditingGuard {
+interface BrowserProps extends Pick<AppProps, 'api' | 'apiBase'>, EditingGuard {
   user: DevUser; onLogout: () => void; workspace: WorkspaceDetail; workspaces: WorkspaceDetail[];
   overviewTitle: RefObject<HTMLHeadingElement | null>;
   switchWorkspace: (id: string) => void; openSetup: (create?: boolean) => void;
@@ -468,7 +465,7 @@ interface BrowserProps extends Pick<AppProps, 'api' | 'apiBase' | 'mock'>, Editi
   activityCheckpoints: WorkspaceActivityCheckpoints;
 }
 
-function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, mock, user, onLogout, switchWorkspace, openSetup, surface, setSurface, setupTarget, onDirtyChange, confirmNavigation, confirmReload, workspaceNotice, administration, onOpenSurface, onOpenSiteManagement, rail, activityCheckpoints, onBackgroundCompletion }: BrowserProps) {
+function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, user, onLogout, switchWorkspace, openSetup, surface, setSurface, setupTarget, onDirtyChange, confirmNavigation, confirmReload, workspaceNotice, administration, onOpenSurface, onOpenSiteManagement, rail, activityCheckpoints, onBackgroundCompletion }: BrowserProps) {
   const { manageTests, manageSettings, manageMembers } = workspace.permissions;
   const loadTests = useCallback((signal: AbortSignal) => manageTests ? api.listTests(workspace.id, signal) : Promise.resolve([]), [api, workspace.id, manageTests]);
   const tests = useResource(loadTests, true);
@@ -726,7 +723,6 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, mock,
             <span className="muted">{workspace.name}</span>
           </div>
         ) : null}
-        {mock ? <div className="mock-banner" role="status">示範模式：使用本機 mock 資料，不會啟動 Playwright；重新整理後資料會清除。</div> : null}
         {workspaceNotice}
         {administration}
         {showOverview ? <WorkspaceOverview

@@ -765,28 +765,27 @@ export const SUPERVISOR_REASON_LABELS = {
 };
 
 export interface WhippetApi {
-  setAdminToken?: (token: string) => void;
-  logout?: (signal?: AbortSignal) => Promise<void>;
-  listAgentTokens?: (workspaceId: string, signal?: AbortSignal) => Promise<AgentToken[]>;
-  listBrowserSessions?: (workspaceId: string, signal?: AbortSignal) => Promise<BrowserSession[]>;
-  createAgentToken?: (workspaceId: string, name: string, signal?: AbortSignal) => Promise<{ token: string; agentToken: AgentToken }>;
-  revokeAgentToken?: (workspaceId: string, tokenId: string, signal?: AbortSignal) => Promise<void>;
-  listAgentToolAudit?: (workspaceId: string, before?: string, signal?: AbortSignal) => Promise<{ items: AgentToolAudit[]; nextCursor: string | null }>;
-  getPlan?: (testId: string, editingSessionId: string, signal?: AbortSignal) => Promise<Plan | null>;
-  savePlan?: (testId: string, input: { editingSessionId: string; revision: number; planRevision: number; stages: PlanStageInput[] }, signal?: AbortSignal) => Promise<Plan>;
-  getStageRetry?: (planId: string, stageId: string, signal?: AbortSignal) => Promise<StageRetry>;
-  continuePlanStage?: (planId: string, stageId: string, input: {planRevision: number; sourceRunId: string; moduleRevision: number; confirmed: true}, signal?: AbortSignal) => Promise<Plan>;
-  retryStage?: (planId: string, stageId: string, input: StageRetryInput, signal?: AbortSignal) => Promise<Plan>;
-  splitPlanStage?: (planId: string, stageId: string, input: { planRevision: number; confirmed: true; stages: PlanStageInput[] }, signal?: AbortSignal) => Promise<Plan>;
-  confirmPlan?: (planId: string, planRevision: number, signal?: AbortSignal, throughStageId?: string) => Promise<Plan>;
-  cancelPlan?: (planId: string, planRevision: number, signal?: AbortSignal) => Promise<Plan>;
-  getPlanSummary?: (planId: string, signal?: AbortSignal) => Promise<PlanSummary | null>;
-  requestPlanSummary?: (planId: string, planRevision: number, validationRunId: string, signal?: AbortSignal) => Promise<Run>;
-  publishPlan?: (planId: string, planRevision: number, summaryRunId: string, signal?: AbortSignal) => Promise<{ usecaseVersion: Version; moduleVersions: Version[] }>;
+  setAdminToken: (token: string) => void;
+  logout: (signal?: AbortSignal) => Promise<void>;
+  listAgentTokens: (workspaceId: string, signal?: AbortSignal) => Promise<AgentToken[]>;
+  listBrowserSessions: (workspaceId: string, signal?: AbortSignal) => Promise<BrowserSession[]>;
+  createAgentToken: (workspaceId: string, name: string, signal?: AbortSignal) => Promise<{ token: string; agentToken: AgentToken }>;
+  revokeAgentToken: (workspaceId: string, tokenId: string, signal?: AbortSignal) => Promise<void>;
+  listAgentToolAudit: (workspaceId: string, before?: string, signal?: AbortSignal) => Promise<{ items: AgentToolAudit[]; nextCursor: string | null }>;
+  getPlan: (testId: string, editingSessionId: string, signal?: AbortSignal) => Promise<Plan | null>;
+  savePlan: (testId: string, input: { editingSessionId: string; revision: number; planRevision: number; stages: PlanStageInput[] }, signal?: AbortSignal) => Promise<Plan>;
+  getStageRetry: (planId: string, stageId: string, signal?: AbortSignal) => Promise<StageRetry>;
+  continuePlanStage: (planId: string, stageId: string, input: {planRevision: number; sourceRunId: string; moduleRevision: number; confirmed: true}, signal?: AbortSignal) => Promise<Plan>;
+  retryStage: (planId: string, stageId: string, input: StageRetryInput, signal?: AbortSignal) => Promise<Plan>;
+  splitPlanStage: (planId: string, stageId: string, input: { planRevision: number; confirmed: true; stages: PlanStageInput[] }, signal?: AbortSignal) => Promise<Plan>;
+  confirmPlan: (planId: string, planRevision: number, signal?: AbortSignal, throughStageId?: string) => Promise<Plan>;
+  cancelPlan: (planId: string, planRevision: number, signal?: AbortSignal) => Promise<Plan>;
+  getPlanSummary: (planId: string, signal?: AbortSignal) => Promise<PlanSummary | null>;
+  requestPlanSummary: (planId: string, planRevision: number, validationRunId: string, signal?: AbortSignal) => Promise<Run>;
+  publishPlan: (planId: string, planRevision: number, summaryRunId: string, signal?: AbortSignal) => Promise<{ usecaseVersion: Version; moduleVersions: Version[] }>;
 
-  // Optional: older/mock adapters must report unavailable, never fabricate results.
-  listCatalog?: (workspaceId: string, signal?: AbortSignal) => Promise<CatalogItem[]>;
-  continueAuthor?: (runId: string, editingSessionId: string, revision: number, signal?: AbortSignal) => Promise<{ run: Run; conversationId: string }>;
+  listCatalog: (workspaceId: string, signal?: AbortSignal) => Promise<CatalogItem[]>;
+  continueAuthor: (runId: string, editingSessionId: string, revision: number, signal?: AbortSignal) => Promise<{ run: Run; conversationId: string }>;
   login(userId: string, signal?: AbortSignal): Promise<DevUser>;
   getMe(signal?: AbortSignal): Promise<DevUser>;
   listUsers(signal?: AbortSignal): Promise<DevUser[]>;
@@ -794,11 +793,11 @@ export interface WhippetApi {
   listMembers(workspaceId: string, signal?: AbortSignal): Promise<WorkspaceMember[]>;
   updateMember(workspaceId: string, userId: string, role: WorkspaceMemberRole, signal?: AbortSignal): Promise<WorkspaceMember>;
   listWorkspaces(signal?: AbortSignal): Promise<WorkspaceDetail[]>;
-  adminWorkspaces?: ManagedWorkspaceApi;
+  adminWorkspaces: ManagedWorkspaceApi;
   aiAdmin?: AiAdminApi;
   aiSupervisors?: AiSupervisorApi;
   aiTeam?: AiTeamApi;
-  draftCustomReport?: DraftCustomReportApi;
+  draftCustomReport: DraftCustomReportApi;
   listTests(workspaceId: string, signal?: AbortSignal): Promise<Test[]>;
   listArchivedTests(workspaceId: string, signal?: AbortSignal): Promise<Test[]>;
   archiveTest(testId: string, signal?: AbortSignal): Promise<void>;

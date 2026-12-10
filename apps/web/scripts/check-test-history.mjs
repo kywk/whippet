@@ -25,16 +25,16 @@ const recentRuns = Array.from({ length: 26 }, (_, index) => run(testId, index + 
 const [reportRun, partialReportRun, unavailableReportRun, disabledReportRun] = recentRuns;
 const artifactPath = (id) => `/runs/${id}/artifacts`;
 const reportPath = (id) => `/api${artifactPath(id)}/custom-report.html`;
-Object.assign(reportRun, { customReportEnabled: true, customReportStatus: 'ready', customReportUrl: reportPath(reportRun.id), reportUrl: '/mock-report.html' });
+Object.assign(reportRun, { customReportEnabled: true, customReportStatus: 'ready', customReportUrl: reportPath(reportRun.id), reportUrl: '/fixtures/playwright-report.html' });
 Object.assign(partialReportRun, { status: 'failed', customReportEnabled: true, customReportStatus: 'partial', customReportUrl: reportPath(partialReportRun.id) });
 Object.assign(unavailableReportRun, { customReportEnabled: true, customReportStatus: 'unavailable' });
-Object.assign(disabledReportRun, { customReportEnabled: false, reportUrl: '/mock-report.html' });
+Object.assign(disabledReportRun, { customReportEnabled: false, reportUrl: '/fixtures/playwright-report.html' });
 const reportArtifact = (id) => ({ name: 'custom-report.html', kind: 'custom-report', size: 30, contentType: 'text/html; charset=utf-8', url: reportPath(id) });
 const traceName = `data/${'a'.repeat(40)}.zip`;
 const olderActive = Array.from({ length: 100 }, (_, index) => run(testId, index + 200, index + 50, { status: 'running' }));
 const author = run(testId, 300, 151, { editingSessionId: sessionId, kind: 'author', authorMode: 'edit', authorEngine: 'builtin', status: 'running', draftRevision: 7,
   progressEvents: ['author:tool:1:read_draft:started'] });
-const validation = run(testId, 301, 152, { editingSessionId: sessionId, kind: 'validation', draftRevision: 7, reportUrl: '/mock-report.html' });
+const validation = run(testId, 301, 152, { editingSessionId: sessionId, kind: 'validation', draftRevision: 7, reportUrl: '/fixtures/playwright-report.html' });
 const summaryRun = run(testId, 302, 153, { editingSessionId: sessionId, kind: 'author', authorMode: 'summary', draftRevision: 7 });
 const archivedPartial = run(archivedId, 400, 0, { kind: 'author', authorPartialReason: 'budget_exhausted' });
 const archivedRuns = [archivedPartial, ...Array.from({ length: 26 }, (_, index) => run(archivedId, index + 401, index + 1))];
@@ -194,6 +194,7 @@ async function fixture(path, method, query, body) {
   throw new Error(`Unhandled fixture request ${method} ${path}`);
 }
 
+await page.context().route('**/fixtures/playwright-report.html', route => route.fulfill({ contentType: 'text/html', body: '<title>Playwright report</title>' }));
 await page.context().route('**/api/**', async (route) => {
   const { pathname, searchParams: query } = new URL(route.request().url());
   const method = route.request().method(), path = pathname.slice(4);
@@ -242,7 +243,7 @@ try {
   assert.equal(await history.locator('li[data-version-id]').count(), 26);
   const report = history.locator(`[data-version-id="${testVersions[24].id}"]`);
   await report.getByRole('button', { name: '載入驗證報告' }).click();
-  assert.equal(await report.getByRole('link', { name: /查看版本驗證報告/ }).getAttribute('href'), 'http://127.0.0.1:5187/mock-report.html');
+  assert.equal(await report.getByRole('link', { name: /查看版本驗證報告/ }).getAttribute('href'), 'http://127.0.0.1:5187/fixtures/playwright-report.html');
 
   const formal = page.locator('section[aria-labelledby="formal-history-title"]');
   const row = (id) => formal.locator(`[data-run-id="${id}"]`);
@@ -278,7 +279,7 @@ try {
   await setHidden(true);
   const beforeHidden = calls.filter(({ path }) => path === `/tests/${testId}/runs`).length;
   const finishing = olderActive[0];
-  Object.assign(finishing, { status: 'succeeded', reportUrl: '/mock-report.html' });
+  Object.assign(finishing, { status: 'succeeded', reportUrl: '/fixtures/playwright-report.html' });
   running.status = 'cancelled';
   await page.waitForTimeout(2250);
   assert.equal(calls.filter(({ path }) => path === `/tests/${testId}/runs`).length, beforeHidden);

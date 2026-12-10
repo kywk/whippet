@@ -34,7 +34,6 @@ export function StageRetryForm({ api, planId, stageId, planRevision, blocked, vi
     async function read() {
       if (sending.current) return;
       try {
-        if (!api.getStageRetry) throw new Error('此連線尚未提供 Stage 重試資格。');
         const next = await api.getStageRetry(planId, stageId, controller.signal);
         if (controller.signal.aborted || sending.current) return;
         waitingForReclaim = next.reason === 'reclaim_pending';
@@ -56,7 +55,7 @@ export function StageRetryForm({ api, planId, stageId, planRevision, blocked, vi
   const key = JSON.stringify({ snapshot, content });
   const source = snapshot?.source;
   const eligible = snapshot?.eligible && source?.reclaimed && snapshot.planRevision === planRevision;
-  const disabled = blocked || pending || loading || locked || !eligible || !api.retryStage;
+  const disabled = blocked || pending || loading || locked || !eligible;
   async function submit() {
     if (sending.current || disabled || !source || !validRepairContent(content) || confirmation !== key) return;
     sending.current = true; setPending(true); setConfirmation(''); setError(undefined);
