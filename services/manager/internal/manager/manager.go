@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -32,10 +31,6 @@ type Manager struct {
 	mu                         sync.Mutex // records and admission
 	records                    map[string]record
 	attemptSlots               slotIndex
-	provisions                 map[string]provisionRecord
-	provisionSlots             slotIndex
-	provisionControls          map[string]context.CancelFunc
-	provisionRuntime           provisionRuntime
 	controls                   map[string]context.CancelFunc // execution only; collection uses service context
 	sessions                   map[string]sessionRecord
 	sessionSlots               slotIndex
@@ -84,15 +79,9 @@ func New(cfg Config) (*Manager, error) {
 		lock.Close()
 		return nil, err
 	}
-	provisions, err := loadProvisions(cfg.WorkDir)
-	if err != nil {
-		lock.Close()
-		return nil, err
-	}
 	m := &Manager{
 		cfg: cfg, intent: loadIntentProvider(), http: newHTTPClientWithTLS(tlsConfig), tlsConfig: tlsConfig, lock: lock,
 		records: records, controls: make(map[string]context.CancelFunc),
-		provisions: provisions, provisionControls: make(map[string]context.CancelFunc),
 		sessions: sessions, sessionControls: make(map[string]context.CancelFunc),
 		sessionWorking: make(map[string]*sessionWorkingState), sessionIdleTimeout: 10 * time.Minute,
 		events: make(chan Envelope, 64), heartbeatWake: make(chan struct{}, 1), secrets: make(map[string][]string),
@@ -105,16 +94,11 @@ func New(cfg Config) (*Manager, error) {
 	for id, r := range sessions {
 		m.sessionSlots.update(id, !r.Reclaimed)
 	}
-	m.provisionSlots = make(slotIndex)
-	for id, r := range provisions {
-		m.provisionSlots.update(id, r.holdsSlot())
-	}
 	if m109Enabled() {
 		m.transport = newManagerTransportDiagnostic(cfg.WorkDir)
 	}
-	docker := dockerCLI{cfg: cfg, client: m.http, remember: m.rememberCredentials, resolveModelKey: m.resolveModelKey,
-		rememberModelKey: func(r record, key string) error { return m.rememberAttemptSecrets(r, key) }}
-	m.docker, m.provisionRuntime = docker, docker
+	docker := dockerCLI{cfg: cfg, client: m.http, remember: m.rememberCredentials}
+	m.docker = docker
 	sessionRuntime := newDockerSessionRuntime(cfg)
 	sessionRuntime.client = m.http
 	sessionRuntime.credential = m.handleSessionCredential
@@ -153,7 +137,7 @@ func (m *Manager) configureWorkerCapabilities(ctx context.Context) {
 	}
 	// A moved tag cannot substitute an image after its capabilities are advertised.
 	docker.cfg.WorkerImage = "sha256:" + revision
-	m.docker, m.provisionRuntime = docker, docker
+	m.docker = docker
 	if runtime, ok := m.sessionsRuntime.(*dockerSessionRuntime); ok {
 		runtime.cfg.WorkerImage = docker.cfg.WorkerImage
 	}
@@ -163,7 +147,6 @@ func (m *Manager) Run(ctx context.Context) error {
 	m.configureWorkerCapabilities(ctx)
 	m.recoverAttempts(ctx)
 	m.recoverSessions(ctx)
-	m.recoverProvisions(ctx)
 	eventsDone := make(chan struct{})
 	go func() {
 		defer close(eventsDone)
@@ -195,14 +178,6 @@ func (m *Manager) Run(ctx context.Context) error {
 }
 
 func (m *Manager) session(ctx context.Context) error {
-	if m.admin != nil {
-		m.mu.Lock()
-		awaitingRecovery := len(m.provisionSlots) > m.cfg.MaxWorkers
-		m.mu.Unlock()
-		if awaitingRecovery {
-			return errors.New("waiting for provision recovery after capacity reduction")
-		}
-	}
 	connectionAttempt := m.transport.connection("DIAL_START")
 	wsURL := "ws" + strings.TrimPrefix(m.cfg.ServerURL, "http") + "/api/manager/connect"
 	cfg, err := websocket.NewConfig(wsURL, m.cfg.ServerURL)
@@ -291,25 +266,11 @@ func (m *Manager) session(ctx context.Context) error {
 		}
 		switch env.Type {
 		case "heartbeat_ack":
-			first := m.currentKeySession() == nil
 			if err := m.acceptAdminAck(connectionCtx, conn, env.Payload); err != nil {
 				return err
 			}
-			if first && m.currentKeySession() != nil {
-				if err := m.replayProvisionResults(); err != nil {
-					return err
-				}
-			}
 		case "agent.intent":
 			m.handleIntent(connectionCtx, conn, intentSlots, env)
-		case "agent.provision":
-			if err := m.acceptProvision(ctx, connectionCtx, env); err != nil {
-				slog.Warn("agent provision rejected")
-			}
-		case "agent.provision_cancel":
-			if err := m.cancelProvision(ctx, env); err != nil {
-				slog.Warn("agent provision cancellation rejected")
-			}
 		case "dispatch":
 			if err := m.accept(ctx, env); err != nil {
 				slog.Warn("dispatch not acknowledged", "runId", env.RunID, "error", err)
@@ -368,9 +329,6 @@ func (m *Manager) send(env Envelope) error {
 	if m.conn == nil {
 		return errors.New("Manager is offline")
 	}
-	if env.Type == "agent.provision_result" && (m.keySession == nil || m.keySession.ctx.Err() != nil) {
-		return errors.New("Manager admin session unavailable")
-	}
 	err := writeManagerEnvelope(m.conn, env)
 	if err != nil {
 		m.conn.Close()
@@ -416,15 +374,7 @@ func (m *Manager) heartbeatMessage() Envelope {
 	}
 	payload := map[string]any{"active": active, "sessions": sessions}
 	if m.admin != nil {
-		ids := make([]string, 0, len(m.provisionSlots))
-		for id := range m.provisionSlots {
-			ids = append(ids, id)
-		}
-		slices.Sort(ids)
-		payload["admin"] = struct {
-			FreeSlots          int      `json:"freeSlots"`
-			ActiveProvisionIDs []string `json:"activeProvisionIds"`
-		}{max(0, m.cfg.MaxWorkers-m.occupiedSlotsLocked()), ids}
+		payload["admin"] = map[string]int{"freeSlots": m.freeSlotsLocked()}
 	}
 	m.mu.Unlock()
 	return message(m.cfg.ManagerID, "heartbeat", "", "", payload)
@@ -451,9 +401,6 @@ func (m *Manager) accept(ctx context.Context, env Envelope) error {
 	if dispatch.Gateway && !m.cfg.GatewayAuthor {
 		return errCapability
 	}
-	if dispatch.ModelCredential != nil && !m.supportsManagedDispatch(dispatch) {
-		return errModelKey
-	}
 	m.mu.Lock()
 	customReport := len(dispatch.CustomReport) != 0
 	if existing, found := m.records[env.AttemptID]; found {
@@ -461,7 +408,7 @@ func (m *Manager) accept(ctx context.Context, env Envelope) error {
 		if existing.RunID != env.RunID {
 			return errors.New("attemptId belongs to a different dispatch")
 		}
-		if existing.Gateway != dispatch.Gateway || !sameModelCredential(existing.ModelCredential, dispatch.ModelCredential) ||
+		if existing.Gateway != dispatch.Gateway ||
 			!sameCompanyAuthor(existing.Author, dispatch.Author) ||
 			(existing.Kind != "" && existing.CustomReport != customReport) {
 			return errors.New("attemptId belongs to a different dispatch")
@@ -483,7 +430,7 @@ func (m *Manager) accept(ctx context.Context, env Envelope) error {
 		return errors.New("Worker slot is occupied; MAX_WORKERS reached, including cleanup")
 	}
 	r := record{Gateway: dispatch.Gateway, RunID: env.RunID, AttemptID: env.AttemptID, Phase: "accepted", TimeoutMS: dispatch.TimeoutMS, ResultMessageID: newID(), Kind: dispatch.Kind, Author: dispatch.Author, ScriptOrigin: normalizedScriptOrigin(dispatch.ScriptOrigin),
-		WorkspaceID: dispatch.WorkspaceID, TestID: dispatch.TestID, WorkspaceContext: dispatch.WorkspaceContext, ModelCredential: dispatch.ModelCredential, LoginVerification: dispatch.LoginVerification, CustomReport: customReport}
+		WorkspaceID: dispatch.WorkspaceID, TestID: dispatch.TestID, WorkspaceContext: dispatch.WorkspaceContext, LoginVerification: dispatch.LoginVerification, CustomReport: customReport}
 	// Recovery tracks this attempt by its pins; only its Worker needs inline content.
 	if r.Author != nil && r.Author.SkillFiles != nil {
 		journalAuthor := *r.Author
@@ -699,7 +646,6 @@ func (m *Manager) prepare(r record, dispatch Dispatch) error {
 		RunID:             r.RunID, AttemptID: r.AttemptID, Script: dispatch.Script, TimeoutMS: dispatch.TimeoutMS,
 		Kind: dispatch.Kind, Author: dispatch.Author, ScriptOrigin: normalizedScriptOrigin(dispatch.ScriptOrigin),
 		WorkspaceSettings: dispatch.WorkspaceSettings,
-		ModelCredential:   r.ModelCredential,
 		WorkspaceID:       dispatch.WorkspaceID, TestID: dispatch.TestID, VersionID: dispatch.VersionID, Revision: dispatch.Revision, WorkspaceContext: dispatch.WorkspaceContext,
 	}
 	raw, err := json.Marshal(input)

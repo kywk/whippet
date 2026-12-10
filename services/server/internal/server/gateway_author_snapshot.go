@@ -177,7 +177,7 @@ func decodeGatewayAuthorSnapshot(input *AuthorInput, raw []byte) error {
 	return applyGatewayAuthorSnapshot(input, &snapshot)
 }
 
-func rejectGatewayAuthor(ctx context.Context, q siteAIExecer, run, reason string) error {
+func rejectGatewayAuthor(ctx context.Context, q managementExecer, run, reason string) error {
 	_, err := q.ExecContext(ctx, `UPDATE runs SET status='cancelling',error=$2
 		WHERE id=$1 AND status IN ('queued','dispatched','running','collecting')`, run, reason)
 	return err

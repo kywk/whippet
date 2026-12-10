@@ -49,7 +49,6 @@ export function RunHistory({ api, apiBase, runs, group, showReportChoice, loadin
           <RunStatusBadge run={latest} />
           {formal ? null : <span>{runKindLabel(latest)}</span>}
           {latest.kind === 'author' ? <AuthorEngineStatus engine={latest.authorEngine ?? 'builtin'} status={latest.status} /> : null}
-          {latest.agentId ? <span>Agent <code className="identifier">{latest.agentId}</code></span> : null}
           <time dateTime={latest.createdAt}>{formatDate(latest.createdAt)}</time>
           {formal && latest.startedAt ? <span className="latest-duration">{duration(latest)}</span> : null}
           {showReportChoice && latest.customReportEnabled !== undefined ? <span>{reportChoice(latest)}</span> : null}
@@ -74,7 +73,6 @@ export function RunHistory({ api, apiBase, runs, group, showReportChoice, loadin
             {formal && run.versionId ? <span className="run-origin" title={run.versionId}>版本 <code className="identifier">{shortRunId(run.versionId)}</code></span> : null}
             {showReportChoice && run.customReportEnabled !== undefined ? <span className="run-origin">{reportChoice(run)}</span> : null}
             {run.kind === 'author' ? <AuthorEngineStatus engine={run.authorEngine ?? 'builtin'} status={run.status} /> : null}
-            {run.agentId ? <span className="run-origin" title={run.agentId}>Agent <code className="identifier">{shortRunId(run.agentId)}</code></span> : null}
             {isBadStatus(run.status) ? <details className="error-details">
               <summary>查看處理建議</summary>
               <RunProblem run={run} />

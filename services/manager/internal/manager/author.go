@@ -39,12 +39,9 @@ func validDispatch(d Dispatch) error {
 	if d.Gateway {
 		author := d.Kind == "author" && d.Author != nil && validRuntimeSnapshot(d.Author.Runtime)
 		browserRun := d.Kind == "run" && d.Author == nil && uuidPattern.MatchString(d.WorkspaceID)
-		if (!author && !browserRun) || d.ModelCredential != nil {
+		if !author && !browserRun {
 			return errCapability
 		}
-	}
-	if d.ModelCredential != nil && (!d.ModelCredential.valid() || d.Kind != "author" || d.Author == nil || !validRuntimeSnapshot(d.Author.Runtime) || !uuidPattern.MatchString(d.WorkspaceID)) {
-		return errModelKey
 	}
 	if d.Author != nil && !validPlatform(d.Author.Platform, d.Author, d.Script) {
 		return errCapability

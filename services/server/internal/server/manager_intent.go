@@ -74,7 +74,7 @@ func (b *managerIntentBroker) request(ctx context.Context, instructions string, 
 	sort.Slice(sessions, func(i, j int) bool { return sessions[i].managerID < sessions[j].managerID })
 	var s *Session
 	for _, candidate := range sessions {
-		manager, err := readSiteAIManager(ctx, scope.tx, candidate.managerID, false)
+		manager, err := readNodeDispatchState(ctx, scope.tx, candidate.managerID, false)
 		if err == nil && manager.allows(scope.workspaceID) {
 			s = candidate
 			break
@@ -132,7 +132,7 @@ func (e *Engine) HandleIntentResult(s *Session, m Envelope) error {
 		ID    string `json:"requestId"`
 		Reply string `json:"reply"`
 	}
-	if len(m.Payload) > 512 || decodeSiteAIJSON(m.Payload, &result) != nil || !ValidID(result.ID) || result.Reply == "" || len(result.Reply) > 64 {
+	if len(m.Payload) > 512 || decodeManagementJSON(m.Payload, &result) != nil || !ValidID(result.ID) || result.Reply == "" || len(result.Reply) > 64 {
 		return ErrInvalid
 	}
 	b := &e.intents

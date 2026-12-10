@@ -1,4 +1,4 @@
-import type { AiAdminApi } from './aiAdminTypes';
+import type { ManagerApi } from './managerTypes';
 
 export const SITE_ROLES = ['none', 'site_admin', 'superadmin'] as const;
 export const WORKSPACE_MEMBER_ROLES = ['none', 'qa', 'workspace_admin'] as const;
@@ -15,7 +15,7 @@ export interface DevUser {
     manageSuperAdmins: boolean;
     manageSiteWorkspaces: boolean;
     manageSiteRoles: boolean;
-    manageAIResources: boolean;
+    manageExecutionNodes: boolean;
   };
 }
 
@@ -67,7 +67,6 @@ export interface ArchiveImpact {
   externalClaims: number;
   browserLeases: number;
   unreleasedRunSlots: number;
-  provisionJobs: number;
 }
 
 export interface ManagedWorkspace {
@@ -492,7 +491,6 @@ export interface Run extends RunActivity {
   customReportUrl?: string;
   customReportStatus?: string;
   workspaceId?: string;
-  agentId?: string;
   error?: string;
   versionId?: string;
   workspaceSettings?: WorkspaceSettingsSnapshot;
@@ -772,7 +770,7 @@ export interface WhippetApi {
   updateMember(workspaceId: string, userId: string, role: WorkspaceMemberRole, signal?: AbortSignal): Promise<WorkspaceMember>;
   listWorkspaces(signal?: AbortSignal): Promise<WorkspaceDetail[]>;
   adminWorkspaces: ManagedWorkspaceApi;
-  aiAdmin?: AiAdminApi;
+  managers?: ManagerApi;
   draftCustomReport: DraftCustomReportApi;
   listTests(workspaceId: string, signal?: AbortSignal): Promise<Test[]>;
   listArchivedTests(workspaceId: string, signal?: AbortSignal): Promise<Test[]>;

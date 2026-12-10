@@ -16,7 +16,6 @@ var ErrProposalRequired = errors.New("proposal_required")
 
 type SecretVault struct {
 	aead             cipher.AEAD
-	siteAIRequestKey [32]byte
 }
 type credentialValues struct {
 	Username string `json:"username"`
@@ -41,7 +40,7 @@ func NewSecretVault(encoded string) (*SecretVault, error) {
 	if err != nil {
 		return nil, ErrSecretsUnavailable
 	}
-	return &SecretVault{aead: aead, siteAIRequestKey: siteAIRequestKey(key)}, nil
+	return &SecretVault{aead: aead}, nil
 }
 func secretAAD(workspace, role, ref string, version int) []byte {
 	return []byte(fmt.Sprintf("whippet-secret-v1:%s:%s:%s:%d", workspace, role, ref, version))

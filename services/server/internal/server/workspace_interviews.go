@@ -155,17 +155,8 @@ func (p *Postgres) CreateWorkspaceAuthor(ctx context.Context, id, content string
 	if err != nil {
 		return AuthorSubmission{}, err
 	}
-	var selected *siteAIRunBinding
-	if admission == nil || admission.engine == "external" {
-		selected, err = p.bindSiteAIAuthor(ctx, tx, id, &input, Run{})
-		if err != nil {
-			return AuthorSubmission{}, err
-		}
-	}
 	engine := w.AuthorEngine
-	if selected != nil {
-		engine = selected.engine()
-	} else if err = snapshotRuntime(ctx, tx, id, &input); err != nil {
+	if err = snapshotRuntime(ctx, tx, id, &input); err != nil {
 		return AuthorSubmission{}, err
 	}
 	if admission != nil {
@@ -174,9 +165,6 @@ func (p *Postgres) CreateWorkspaceAuthor(ctx context.Context, id, content string
 	runID := NewID()
 	if _, err = tx.ExecContext(ctx, `INSERT INTO runs(id,workspace_id,test_id,kind,script_snapshot,script_hash,timeout_ms,author_payload,workspace_settings,workspace_context,script_origin,authorization_revision,scope_proposal_id,author_engine,author_intent_checked)
  VALUES($1,$2,NULL,'author','',$3,$4,$5,$6,$7,'legacy',$8,$9,$10,true)`, runID, id, scriptHash(""), input.Budget.MaxDurationMS, jsonText(input), settingsJSON(&w.WorkspaceSettings), jsonText(snapshot), authorization, scopeProposal, engine); err != nil {
-		return AuthorSubmission{}, err
-	}
-	if err = saveSiteAIRunBinding(ctx, tx, id, runID, selected); err != nil {
 		return AuthorSubmission{}, err
 	}
 	if admission != nil {

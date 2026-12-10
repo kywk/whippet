@@ -84,7 +84,6 @@ type workspaceArchiveImpact struct {
 	ExternalClaims     int `json:"externalClaims"`
 	BrowserLeases      int `json:"browserLeases"`
 	UnreleasedRunSlots int `json:"unreleasedRunSlots"`
-	ProvisionJobs      int `json:"provisionJobs"`
 }
 
 type managedWorkspace struct {
@@ -141,8 +140,7 @@ func readManagedWorkspace(ctx context.Context, q queryDB, id string, role siteRo
 	impact := &item.Impact
 	row := q.QueryRowContext(ctx, `SELECT `+workspaceSummaryColumns+`,r.queued,r.active,
  (SELECT count(*) FROM external_author_claims WHERE workspace_id=w.id AND state='active'),
- (SELECT count(*) FROM agent_browser_leases WHERE workspace_id=w.id AND NOT reclaimed),r.unreleased,
- (SELECT count(*) FROM site_ai_provisions WHERE workspace_id=w.id AND NOT reclaimed)
+ (SELECT count(*) FROM agent_browser_leases WHERE workspace_id=w.id AND NOT reclaimed),r.unreleased
  FROM workspaces w CROSS JOIN LATERAL (
   SELECT count(*) FILTER (WHERE status='queued') AS queued,
          count(*) FILTER (WHERE `+workspaceBusyRun+`) AS active,
@@ -150,7 +148,7 @@ func readManagedWorkspace(ctx context.Context, q queryDB, id string, role siteRo
   FROM runs WHERE workspace_id=w.id AND `+workspaceUnfinishedRun+`
  ) r WHERE w.id=$1`, id)
 	var err error
-	item.Workspace, err = scanWorkspaceSummary(row, role, &impact.QueuedRuns, &impact.ActiveRuns, &impact.ExternalClaims, &impact.BrowserLeases, &impact.UnreleasedRunSlots, &impact.ProvisionJobs)
+	item.Workspace, err = scanWorkspaceSummary(row, role, &impact.QueuedRuns, &impact.ActiveRuns, &impact.ExternalClaims, &impact.BrowserLeases, &impact.UnreleasedRunSlots)
 	return item, err
 }
 
@@ -262,9 +260,6 @@ func (p *Postgres) archiveWorkspace(ctx context.Context, actor platformActor, id
 }
 
 func cancelWorkspaceWork(ctx context.Context, tx *sql.Tx, id string, cancelActive bool) error {
-	if err := cancelSiteAIProvisions(ctx, tx, "workspace_id", id, cancelActive); err != nil {
-		return err
-	}
 	if cancelActive {
 		// External tools, heartbeats and submissions lock the claim before the Run.
 		if _, err := tx.ExecContext(ctx, `UPDATE external_author_claims c SET state='cancelled' FROM runs r

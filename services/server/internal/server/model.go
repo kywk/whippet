@@ -57,7 +57,6 @@ type Test struct {
 }
 
 type Run struct {
-	AgentID               *string  `json:"agentId,omitempty"`
 	chainBudget           *authorChainBudget
 	gatewayActor          string
 	legacyDispatch        bool
@@ -246,7 +245,6 @@ func Terminal(status string) bool {
 type Assignment struct {
 	Gateway           bool
 	LoginVerification *LoginVerification
-	modelCredential   *siteAIModelCredential
 	archiveStatus     workspaceArchiveStatus
 	Retest            *retestTarget
 	Files             []RunFile

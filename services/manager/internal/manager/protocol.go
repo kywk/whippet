@@ -36,7 +36,6 @@ type Dispatch struct {
 	Script            string           `json:"script"`
 	TimeoutMS         int64            `json:"timeoutMs"`
 	Author            *AuthorTask      `json:"author,omitempty"`
-	ModelCredential   *modelCredential `json:"modelCredential,omitempty"`
 	WorkspaceSettings json.RawMessage  `json:"workspaceSettings,omitempty"`
 	WorkspaceID       string           `json:"workspaceId,omitempty"`
 	TestID            json.RawMessage  `json:"testId,omitempty"`
@@ -75,11 +74,6 @@ func (d *Dispatch) UnmarshalJSON(data []byte) error {
 		}
 	} else if len(d.LoginVerification) > 0 {
 		return errWorkspaceSnapshot
-	}
-	if _, exists := keys["modelCredential"]; exists || d.ModelCredential != nil {
-		if _, unique := uniqueBudgetFields(data); !unique || !exists || d.ModelCredential == nil {
-			return errModelKey
-		}
 	}
 	if len(d.CustomReport) != 0 {
 		if _, unique := uniqueBudgetFields(data); !unique || keys["customReport"] == nil {
@@ -295,7 +289,6 @@ type WorkerInput struct {
 	TimeoutMS         int64            `json:"timeoutMs"`
 	Kind              string           `json:"kind,omitempty"`
 	Author            *AuthorTask      `json:"author,omitempty"`
-	ModelCredential   *modelCredential `json:"modelCredential,omitempty"`
 	WorkspaceSettings json.RawMessage  `json:"workspaceSettings,omitempty"`
 	WorkspaceID       string           `json:"workspaceId,omitempty"`
 	TestID            json.RawMessage  `json:"testId,omitempty"`

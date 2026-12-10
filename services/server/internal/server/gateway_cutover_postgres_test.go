@@ -122,7 +122,7 @@ func TestGatewayMismatchedCapabilityDrains(t *testing.T) {
 			if err := p.RegisterManager(ctx, "managed", 1); err != nil {
 				t.Fatal(err)
 			}
-			p.nodeConnections.Store("managed", siteAIConnectionView{ManagerID: "managed", GatewayAuthor: true, LastHeartbeat: time.Now()})
+			p.nodeConnections.Store("managed", nodeConnectionView{ManagerID: "managed", GatewayAuthor: true, LastHeartbeat: time.Now()})
 			if node == "managed" {
 				a := agentgateway.Assignment{Lease: agentgateway.Lease{AttemptID: attemptID, Version: 2},
 					TaskID: taskID, ProjectID: project, WorkspaceID: fixtureCorgiWorkspace, UserID: developmentAdmin,

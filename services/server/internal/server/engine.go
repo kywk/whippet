@@ -30,7 +30,7 @@ type Session struct {
 	peer         Peer
 	ready        atomic.Bool
 	sent         map[string]time.Time
-	siteAI       siteAIConnectionView
+	node         nodeConnectionView
 	authorIntent bool
 
 	worker       sync.Once
@@ -182,18 +182,18 @@ func (e *Engine) runNode(ctx context.Context, s *Session) {
 }
 
 func (e *Engine) Attach(ctx context.Context, managerID string, capacity int, peer Peer) (*Session, error) {
-	return e.AttachSiteAI(ctx, managerID, capacity, peer, nil, false)
+	return e.AttachNode(ctx, managerID, capacity, peer, nil, false)
 }
 
-func (e *Engine) AttachSiteAI(ctx context.Context, managerID string, capacity int, peer Peer, caps *SiteAIManagerCapabilities, secure bool) (*Session, error) {
+func (e *Engine) AttachNode(ctx context.Context, managerID string, capacity int, peer Peer, caps *NodeCapabilities, secure bool) (*Session, error) {
 	return e.AttachManager(ctx, managerID, capacity, peer, caps, secure, false)
 }
 
-func (e *Engine) AttachManager(ctx context.Context, managerID string, capacity int, peer Peer, caps *SiteAIManagerCapabilities, secure, authorIntent bool) (*Session, error) {
+func (e *Engine) AttachManager(ctx context.Context, managerID string, capacity int, peer Peer, caps *NodeCapabilities, secure, authorIntent bool) (*Session, error) {
 	return e.attachNode(ctx, nodePrincipal{Legacy: true}, managerID, peer, ManagerHello{Capacity: capacity, AuthorIntent: authorIntent}, caps, secure)
 }
 
-func (e *Engine) AttachAuthenticatedManager(ctx context.Context, managerID string, peer Peer, hello ManagerHello, caps *SiteAIManagerCapabilities, secure bool) (*Session, error) {
+func (e *Engine) AttachAuthenticatedManager(ctx context.Context, managerID string, peer Peer, hello ManagerHello, caps *NodeCapabilities, secure bool) (*Session, error) {
 	principal := nodeFromContext(ctx)
 	if _, ok := e.store.(*Postgres); !ok && principal.ID == "" && principal.TokenID == "" {
 		principal.Legacy = true
@@ -201,7 +201,7 @@ func (e *Engine) AttachAuthenticatedManager(ctx context.Context, managerID strin
 	return e.attachNode(ctx, principal, managerID, peer, hello, caps, secure)
 }
 
-func (e *Engine) attachNode(ctx context.Context, principal nodePrincipal, managerID string, peer Peer, hello ManagerHello, caps *SiteAIManagerCapabilities, secure bool) (*Session, error) {
+func (e *Engine) attachNode(ctx context.Context, principal nodePrincipal, managerID string, peer Peer, hello ManagerHello, caps *NodeCapabilities, secure bool) (*Session, error) {
 	capacity := hello.Capacity
 	if len(managerID) == 0 || len(managerID) > 128 || capacity < 1 || capacity > 64 {
 		return nil, fmt.Errorf("%w: hello requires managerId and positive capacity", ErrInvalid)
@@ -226,7 +226,7 @@ func (e *Engine) attachNode(ctx context.Context, principal nodePrincipal, manage
 	if previous = e.nodeSession(managerID); previous != nil {
 		e.invalidateNodeSession(previous)
 	}
-	conn, err := newSiteAIConnection(managerID, caps, secure)
+	conn, err := newNodeConnection(managerID, caps, secure)
 	if err != nil {
 		return nil, err
 	}
@@ -237,9 +237,6 @@ func (e *Engine) attachNode(ctx context.Context, principal nodePrincipal, manage
 		if previous == nil {
 			p.nodeConnections.Delete(managerID)
 		}
-		if err := p.reconcileSiteAIProvisions(ctx, managerID, conn.Epoch); err != nil {
-			return nil, err
-		}
 		if err := p.MarkBrowserLeaseReclaimPending(ctx, managerID); err != nil {
 			return nil, err
 		}
@@ -247,7 +244,7 @@ func (e *Engine) attachNode(ctx context.Context, principal nodePrincipal, manage
 	}
 	// Even a fresh DB must reconcile the Manager's active journal before dispatch.
 	s := &Session{authorIntent: hello.AuthorIntent, managerID: managerID, tokenID: principal.TokenID, liveEpoch: conn.Epoch, capacity: capacity,
-		peer: peer, sent: map[string]time.Time{}, siteAI: conn, done: make(chan struct{}), dispatch: make(chan struct{}, 1), liveCommands: make(chan LiveCommand, 32)}
+		peer: peer, sent: map[string]time.Time{}, node: conn, done: make(chan struct{}), dispatch: make(chan struct{}, 1), liveCommands: make(chan LiveCommand, 32)}
 	e.mu.Lock()
 	if previous != nil && previous.done != nil {
 		close(previous.done)
@@ -322,7 +319,7 @@ func (e *Engine) nodeSession(id string) *Session {
 	var fallback *Session
 	for _, s := range e.orderedNodeSessions() {
 		if s.ready.Load() {
-			if s.siteAI.Legacy {
+			if s.node.Legacy {
 				return s
 			}
 			if fallback == nil {
@@ -398,10 +395,10 @@ func (e *Engine) Handle(ctx context.Context, s *Session, m Envelope) error {
 		if err := json.Unmarshal(m.Payload, &payload); err != nil || payload.Active == nil {
 			return fmt.Errorf("%w: heartbeat requires active array", ErrInvalid)
 		}
-		var admin siteAIManagerHeartbeat
-		if s.siteAI.Capabilities != nil {
+		var admin nodeHeartbeat
+		if s.node.Capabilities != nil {
 			var err error
-			admin, err = parseSiteAIManagerHeartbeat(payload.Admin, s.capacity)
+			admin, err = parseNodeHeartbeat(payload.Admin, s.capacity)
 			if err != nil {
 				return err
 			}
@@ -443,11 +440,6 @@ func (e *Engine) Handle(ctx context.Context, s *Session, m Envelope) error {
 		}
 		reportedOccupancy := len(*payload.Active)
 		if p, ok := e.store.(*Postgres); ok {
-			provisionCount, err := p.checkSiteAIProvisionHeartbeat(ctx, s, admin.ActiveProvisionIDs)
-			if err != nil {
-				return err
-			}
-			reportedOccupancy += provisionCount
 			reportedLeases := make(map[string]bool, len(payload.Sessions))
 			for _, reported := range payload.Sessions {
 				if !ValidID(reported.SessionID) || !ValidID(reported.LeaseID) ||
@@ -470,32 +462,20 @@ func (e *Engine) Handle(ctx context.Context, s *Session, m Envelope) error {
 				return err
 			}
 		}
-		if err := s.peer.Send(NewEnvelope("heartbeat_ack", s.managerID, "", "", s.siteAI.acknowledgement())); err != nil {
+		if err := s.peer.Send(NewEnvelope("heartbeat_ack", s.managerID, "", "", s.node.acknowledgement())); err != nil {
 			s.ready.Store(false)
 			_ = s.peer.Close()
 			return err
 		}
-		s.siteAI.LastHeartbeat, s.siteAI.FreeSlots = time.Now().UTC(), admin.FreeSlots
-		s.siteAI.ReportedOccupancy = reportedOccupancy
+		s.node.LastHeartbeat, s.node.FreeSlots = time.Now().UTC(), admin.FreeSlots
+		s.node.ReportedOccupancy = reportedOccupancy
 		if p, ok := e.store.(*Postgres); ok {
-			view := s.siteAI
+			view := s.node
 			p.nodeConnections.Store(s.managerID, view)
 		}
 		s.ready.Store(true)
 		if s.authorIntent {
 			e.intents.activate(s)
-		}
-		e.Wake()
-		return nil
-	}
-	if m.Type == "agent.provision_result" {
-		p, ok := e.store.(*Postgres)
-		var report siteAIProvisionResult
-		if !ok || s.siteAI.Nonce == "" || !s.ready.Load() || m.RunID != "" || m.AttemptID != "" || decodeSiteAIJSON(m.Payload, &report) != nil {
-			return ErrInvalid
-		}
-		if err := p.finishSiteAIProvision(ctx, s.siteAI, report); err != nil && !errors.Is(err, ErrNotFound) {
-			return err
 		}
 		e.Wake()
 		return nil
@@ -565,10 +545,7 @@ func (e *Engine) maintain(ctx context.Context) error {
 		if err := p.ExpireExternalClaims(ctx); err != nil {
 			return err
 		}
-		if err := p.expireSiteAIProvisions(ctx); err != nil {
-			return err
-		}
-		if err := p.finalizeSiteAIManager(ctx); err != nil {
+		if err := p.finalizeManagementManager(ctx); err != nil {
 			return err
 		}
 		if err := p.finalizeWorkspaceArchives(ctx); err != nil {
@@ -622,11 +599,6 @@ func (e *Engine) tickNode(ctx context.Context, s *Session) error {
 			}
 		} else if a.Status == "dispatched" && !a.Acked {
 			liveCommands["dispatch:"+a.AttemptID] = true
-		}
-	}
-	if p, ok := e.store.(*Postgres); ok {
-		if err := p.sendSiteAIProvisions(ctx, s, liveCommands); err != nil {
-			return err
 		}
 	}
 	for key := range s.sent {
@@ -689,13 +661,10 @@ func (e *Engine) send(ctx context.Context, s *Session, a Assignment, kind string
 	}
 	var payload any = struct{}{}
 	if kind == "dispatch" {
-		if a.CustomReport != nil && !s.siteAI.supportsCustomReport() {
+		if a.CustomReport != nil && !s.node.supportsCustomReport() {
 			return nil
 		}
-		if a.Gateway && !s.siteAI.GatewayAuthor {
-			return nil
-		}
-		if a.modelCredential != nil && (a.Author == nil || a.Author.Runtime == nil || !s.siteAI.supports(a.Author.Runtime.Engine)) {
+		if a.Gateway && !s.node.GatewayAuthor {
 			return nil
 		}
 		taskKind := "run"
@@ -721,12 +690,11 @@ func (e *Engine) send(ctx context.Context, s *Session, a Assignment, kind string
 			TimeoutMS         int                    `json:"timeoutMs"`
 			Author            *AuthorInput           `json:"author,omitempty"`
 			WorkspaceSettings *WorkspaceSettings     `json:"workspaceSettings,omitempty"`
-			ModelCredential   *siteAIModelCredential `json:"modelCredential,omitempty"`
 			LoginVerification *LoginVerification     `json:"loginVerification,omitempty"`
 			CustomReport      *customReportSettings  `json:"customReport,omitempty"`
 			VersionID         *string                `json:"versionId,omitempty"`
 			Revision          *int                   `json:"revision,omitempty"`
-		}{a.Gateway, effectiveScriptOrigin(a.ScriptOrigin), a.WorkspaceID, a.TestID, a.WorkspaceContext, taskKind, a.Script, a.Files, a.ModuleABI, a.Retest, a.TimeoutMS, a.Author, a.WorkspaceSettings, a.modelCredential, a.LoginVerification, a.CustomReport, versionID, revision}
+		}{a.Gateway, effectiveScriptOrigin(a.ScriptOrigin), a.WorkspaceID, a.TestID, a.WorkspaceContext, taskKind, a.Script, a.Files, a.ModuleABI, a.Retest, a.TimeoutMS, a.Author, a.WorkspaceSettings, a.LoginVerification, a.CustomReport, versionID, revision}
 	}
 	frame := NewEnvelope(kind, s.managerID, a.ID, a.AttemptID, payload)
 	err := s.peer.Send(frame)

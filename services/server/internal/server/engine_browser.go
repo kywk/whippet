@@ -28,16 +28,16 @@ func (e *Engine) workspaceBrowserEndpoint(ctx context.Context, workspace string)
 	if !ok {
 		return e.BrowserEndpoint()
 	}
-	var fallback siteAIConnectionView
+	var fallback nodeConnectionView
 	for _, conn := range p.activeNodeConnections() {
-		manager, err := readSiteAIManager(ctx, p.DB, conn.ManagerID, false)
+		manager, err := readNodeDispatchState(ctx, p.DB, conn.ManagerID, false)
 		if err != nil || !manager.allows(workspace) || !conn.online(time.Now()) {
 			continue
 		}
 		if fallback.ManagerID == "" {
 			fallback = conn
 		}
-		used, err := siteAIManagerOccupancy(ctx, p.DB, conn.ManagerID)
+		used, err := nodeOccupancy(ctx, p.DB, conn.ManagerID)
 		if err == nil && conn.available(manager.Capacity, used) > 0 {
 			return conn.ManagerID, conn.Epoch, true
 		}
@@ -56,7 +56,7 @@ func (e *Engine) externalBrowserEndpoint(ctx context.Context, p *Postgres, claim
 	if p.gateway == nil {
 		return "", "", false
 	}
-	manager, err := readSiteAIManager(ctx, p.DB, p.gateway.config.ManagerID, false)
+	manager, err := readNodeDispatchState(ctx, p.DB, p.gateway.config.ManagerID, false)
 	if err != nil || !manager.allows(claim.WorkspaceID) {
 		return "", "", false
 	}

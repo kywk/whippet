@@ -33,6 +33,12 @@ HTTP 使用 /api，MCP 使用 Streamable HTTP /mcp，Manager WSS 使用 protocol
 | `POST /api/admin/workspaces/{id}/archive` | 全站管理角色。`{revision,mode:"drain"\|"cancel"}`。提交後 `202 ManagedWorkspace` 表示 `archiving`，已清空則 `200 ManagedWorkspace` 表示 `archived`。 |
 | `POST /api/admin/workspaces/{id}/restore` | 全站管理角色。`{revision}` → `200 ManagedWorkspace`。`archived` 轉 `active`，清空三個封存欄位。`archiving` 回 `409 workspace_archiving`。 |
 
+### 受管 Manager
+
+Super Admin 使用 `GET /api/admin/managers` 查詢連線、最近心跳、容量、占用與 Workspace 指派。清單回傳 `{items,nextAfter}`，以 `after`、`limit` 分頁。以清單的 `id` 查詢 `GET /api/admin/managers/{id}` 可取得執行中的嘗試與瀏覽器租約。
+
+`POST /api/admin/managers/{id}/actions/{action}` 接受目前的 `revision`。支援 `assign`、`pause_dispatch`、`resume_dispatch`、`drain_remove`。`assign` 另帶 `workspaceIds`，傳入非空陣列指定 Workspace，或傳入 `null` 指派所有使用中的 Workspace。成功回傳更新後的節點，等待排空時回 202，版本過期回 409。
+
 ## Run 與編輯週期
 
 GET /workspaces/:id/tests 回 {items:[{id,workspaceId,name,description,publishedVersionId}]}；GET /tests/:id 回同一 Test。

@@ -10,7 +10,7 @@ import type { ArchiveImpact, ManagedWorkspace, ManagedWorkspaceApi, WorkspaceArc
 const stateLabels = { active: '使用中', archiving: '封存中', archived: '已封存' };
 const impactLabels = {
   queuedRuns: '排隊工作', activeRuns: '執行中工作', externalClaims: '外部接單', browserLeases: '瀏覽器租約',
-  unreleasedRunSlots: '未釋放的執行名額', provisionJobs: 'Agent 配置工作',
+  unreleasedRunSlots: '未釋放的執行名額',
 } satisfies Record<keyof ArchiveImpact, string>;
 const impactKeys = Object.keys(impactLabels) as (keyof ArchiveImpact)[];
 
