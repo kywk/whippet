@@ -304,13 +304,6 @@
       "accountId": "35000000-0000-4000-8000-000000000002",
       "targetOrigin": "https://support.example"
     },
-    "wrongSiteError": { "isError": true, "structuredContent": { "error": "tool_unavailable" } },
-    "legacyLoginArgs": {
-      "roleId": "35000000-0000-4000-8000-000000000001",
-      "usernameSelector": "#username",
-      "passwordSelector": "#password",
-      "submitSelector": "#sign-in"
-    },
-    "legacyResolvedAccountId": "35000000-0000-4000-8000-000000000001"
+    "wrongSiteError": { "isError": true, "structuredContent": { "error": "tool_unavailable" } }
   }
 }

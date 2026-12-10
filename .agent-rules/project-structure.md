@@ -15,10 +15,7 @@
 │   ├── architecture/  # 模組、資料與通訊設計
 │   ├── guides/  # 操作與部署指南
 │   ├── requirements/  # 需求與 MVP 範圍
-│   ├── research/  # 後續選型證據
-│   └── tracking/  # 專案追蹤主目錄（日誌、交接）
-│       ├── devlog/  # 開發過程與必要驗證紀錄
-│       └── handoff/  # 目前狀態與接續事項
+│   └── tracking/  # 實作與分工計畫
 └── AGENTS.md  # Whippet 精簡主規範與按需閱讀索引
 ```
 
@@ -34,7 +31,7 @@
 | services/server/ | Go API、資料層、排程與連線管理 |
 | services/manager/ | Go Worker 生命週期與 Docker 管理 |
 | runtimes/worker/ | Node.js Agent 與 Playwright 執行 |
-| contracts/ | 版本化 HTTP／WS／Worker 訊息格式與範例；`contracts/tools/` 為工具註冊表單一來源（M10） |
-| runtimes/agent-bridge/ | M12 參考外部 Worker（MCP 接單客戶端） |
+| contracts/ | 版本化 HTTP／WS／Worker 訊息格式與範例；`contracts/tools/` 為工具註冊表單一來源 |
+| runtimes/agent-bridge/ | 參考外部 Worker（MCP 接單客戶端） |
 | scripts/test/golden/ | M10 起的黃金任務集，供各階段完整驗證與引擎比較 |
 | deploy/ | Compose、映像與設定範本 |

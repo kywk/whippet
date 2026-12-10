@@ -35,6 +35,5 @@ QA 建立或調整 Workspace 背景時，可針對每個目標站台決定本次
 | A3 失敗與重試 | 密碼錯誤或需要 MFA 時顯示對應原因，重開仍可接續。修正帳密表單設定後可重驗；舊 attempt 的晚到成功不可覆寫新結果。 |
 | A4 管理 | 管理員可編輯兩個同角色帳號的用途，一般成員寫入遭拒。改說明後新任務讀到新值；輪替一組帳密只使相關證據失效。 |
 | A5 選用與隔離 | 建立訂單與驗證其他會員不可見的腳本選用兩個指定帳號。逐入口驗證授權放行、未授權帳號或錯站拒絕、無適用帳號時回報缺項，以及合成帳密未出現在模型輸入與輸出產物。 |
-| A6 相容 | 舊 Workspace 可開啟修改，既有角色引用仍指向原帳號。缺少逐站證據的提案須補驗才能套用，過期 revision 不能覆蓋已確認設定。 |
 
-[Workspace 對話規格](../ai-workspace.md) · [共用 Harness](../usecase-agent-platform.md#agent-harness) · [既有登入契約](../../../contracts/mvp-v8.md) · [實作計畫](../../tracking/implementation.md#workspace-逐站登入驗證與測試帳號) · [分工任務](../../tracking/delegation.md#workspace-逐站登入驗證與測試帳號)
+[Workspace 對話規格](../ai-workspace.md) · [共用 Harness](../usecase-agent-platform.md#agent-harness) · [既有登入契約](../../../contracts/whippet-v1.md)

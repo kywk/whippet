@@ -1,8 +1,6 @@
 # Use Case 與 Agent 平台化規格
 
-2026-11-13 使用者已同意方向；本文件定義目標行為，不表示已實作。進度只在 [實作計畫](../tracking/implementation.md) 維護；技術設計見 [架構設計](../architecture/design.md) 的「M10–M12」章節。既有 [AI 對話工作區規格](ai-workspace.md) 的範圍、機密、人工發佈與 Workspace 隔離規則全部沿用。
-
-多位 AI 主管、主管 MCP 與 Worker 的派工授權見[團隊管理規格](agent-team/spec.md)。
+2026-11-13 使用者已同意方向；本文件定義目標行為，不表示已實作。進度只在 [實作計畫](../tracking/implementation.md) 維護；技術設計見 [架構設計](../architecture/design.md)。既有 [AI 對話工作區規格](ai-workspace.md) 的範圍、機密、人工發佈與 Workspace 隔離規則全部沿用。
 
 ## 目標
 
@@ -14,20 +12,6 @@
 - 內建 Agent、MCP 互動／接單與第三方框架共用 Whippet 的權限與結果檢查。Server 核對對話意圖、任務和 Workspace 綁定、工具額度、租約、腳本來源與發佈資格。Worker 核對模型和工具輸入、機密、執行預算、網站範圍及自試證據。網頁、報告和工具文字均為資料。
 - 第三方框架可使用 Worker 的 Agent adapter，或透過 MCP 接入。受管 adapter 使用 Whippet 的模型傳輸、工具執行與取消機制。自管 MCP 客戶端的本機工具、模型用量及憑證由操作者管理，平台工具與候選稿仍受相同的授權與驗證。
 - MCP 可獨立租用 Workspace 瀏覽器。接單模式的瀏覽器則固定於該次 author Run 的網站和角色快照，通過最新授權檢查後才派送。候選稿需經 Whippet 正式驗證與人工發佈。
-
-## 三階段與分支
-
-| 階段 | 分支 | 交付 | 收尾條件 |
-| --- | --- | --- | --- |
-| 一：引擎與 Use Case | `main` | 自研引擎補強（G1–G6）、模組庫、Catalog、Plan → Stage → Compose | 階段一完整驗證通過，標記 `phase1-verified` |
-| 二：MCP | `feat/mcp`（自 `phase1-verified` 分出） | MCP 端點、Agent Token、瀏覽器租用 session、互動模式與接單模式 | 階段二完整驗證通過後 merge 回 `main`，標記 `phase2-verified` |
-| 三：Agent Adapter | `feat/agent-adapter`（自 `phase2-verified` 分出） | 開源 LLM 迴圈 adapter、多供應商設定、參考外部 Worker | 階段三完整驗證通過後 merge 回 `main`，標記 `phase3-verified` |
-
-2026-11-14 使用者決策覆蓋階段二的開發順序：直接以已推送 `ded0364` 的 `feat/mcp` 開始 M11。M10.Z 缺口保留，未建立 `phase1-verified`；這項授權不等於階段驗收通過，也不授權自動 merge、push 或 tag。
-
-- 分支是短期階段分支，不長期並行。分支期間 `main` 只收 hotfix，hotfix 同步 merge 進活躍分支。
-- 階段三的引擎選型 spike 可在階段二期間於拋棄式分支先做，只產出結論，不合併程式。
-- 推送與歷史改寫依使用者另行指示。
 
 ## 名詞
 
@@ -83,21 +67,14 @@
 - Server 提供 MCP Streamable HTTP 端點。每個 Agent Token 只屬於一個 Workspace，由 Superadmin 在 UI 建立與撤銷；明文只顯示一次，撤銷立即生效，並有速率限制。
 - MCP 工具由 G4 註冊表產生，與內建引擎是同一份定義；skill 以 MCP prompts 或 resources 提供。
 - **互動模式**：開發者用自己的 Agent 連線，搜尋 Catalog、建立 Module 與 Use Case 草稿、提出 Plan、要求驗證、讀取報告、租用瀏覽器 session 探索。寫入一律成為草稿，`scriptOrigin` 設為 `"ai"`（套用 AI 來源的網站範圍規則），Token 識別另記於稽核欄位；發佈只能由人在 UI 確認。
-- **接單模式**：Workspace 設定 `authorEngine = builtin | external`。設為 external 時，UI 對話產生的 author 任務由外部 Agent 以 `task_claim` 領取。領取時拿到與內建引擎相同的 context bundle（skill、背景、允許工具、預算）；工具呼叫綁定這次 attempt；最後以 `task_submit` 交回結果，交回內容用同一套 parser 驗證。租約要有心跳；逾時、取消或交回失效都要正確收斂，不重複寫入。
+- **接單模式**：命中 Corgi 的 externalTarget 時，UI 對話產生的 author 任務由外部 Agent 以 `task_claim` 領取。領取時拿到與內建引擎相同的 context bundle（skill、背景、允許工具、預算）；工具呼叫綁定這次 attempt；最後以 `task_submit` 交回結果，交回內容用同一套 parser 驗證。租約要有心跳；逾時、取消或交回失效都要正確收斂，不重複寫入。
 - **瀏覽器租用 session**：Worker 以 `session` 模式啟動，佔用既有容量名額，閒置 10 分鐘或總時長 30 分鐘回收，回收完成才釋放名額。沿用範圍守衛、登入工具（只傳 roleId）與 LiveView。
 - **安全邊界**：Whippet 無法控制外部 Agent 本機上的環境，因此只保證 Whippet 這一側：外部 Agent 拿不到模型金鑰、憑證明文、Manager token 或其他 Workspace 的資源；所有寫入都要經過驗證與人工發佈；每次工具呼叫都寫入稽核紀錄。
 
-## 階段三：Agent Adapter
+## Agent Adapter
 
-- 以 2 天 spike 比較 pi-agent-core＋pi-ai（首選）與 Vercel AI SDK（備選）。符合任一淘汰條件就出局：無法在每次送出模型請求前套用機密遮蔽；會自動載入檔案系統上的設定、skill 或 extension；接不上目前使用的 Responses endpoint；取消後 1 秒內無法停止。
-- 勝出的引擎在 Worker 內實作 Engine 介面，使用同一份工具註冊表，不帶入任何內建 fs、shell、eval 或 fetch 工具。
-- Server 可依 Workspace 或 skill 指定 engine、provider、model；金鑰只放在後端環境。預設維持內建引擎，黃金任務比較達標才切換預設。
-- 提供參考外部 Worker：用同一個開源引擎當 MCP 接單模式的客戶端，證明任何 Agent 都能依同一協定接入。
+受管 Worker 依 Corgi Assignment 的 companyAgent.harness 執行 builtin、Vercel 或 Pi，三者共用 Harness 與工具註冊表。外部 agent-bridge 經 MCP 接單。
 
 ## 不包含
 
 條件與迴圈 Stage、Module 互相依賴、跨 Workspace 共用、Use Case 平行執行、MCP 自動發佈、外部 Agent 本機環境的沙箱、RBAC。
-
-## 各階段完整驗證
-
-驗證清單見 [實作計畫](../tracking/implementation.md) 各階段的 Z 項。開發期間只做受影響模組的必要檢查；完整驗證集中在每個階段收尾時執行一次，有新改動才重跑相關項目。

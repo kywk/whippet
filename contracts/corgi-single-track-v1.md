@@ -1,6 +1,6 @@
 # Corgi 單軌串接介面契約 v1
 
-本契約固定 Whippet 對接 Corgi 單軌（`../corgi` `7f273b2`）的資料庫增量、管理 API、消費端／節點端傳輸邊界與錯誤處理規則，供 Server、整合測試與維運手冊共用。[需求規格](../docs/requirements/corgi-single-track/spec.md) · [實作計畫](../docs/tracking/implementation.md#corgi-單軌串接與消費端治理)
+本契約固定 Whippet 對接 Corgi 單軌（`../corgi` `7f273b2`）的資料儲存、管理 API、消費端／節點端傳輸邊界與錯誤處理規則，供 Server、整合測試與維運手冊共用。[需求規格](../docs/requirements/corgi-single-track/spec.md) · [實作計畫](../docs/tracking/implementation.md#corgi-單軌串接與消費端治理)
 
 ---
 
@@ -14,52 +14,12 @@
 | `WHIPPET_AGENT_GATEWAY_EXTERNAL_PROVIDER_ID` / `_EXTERNAL_MODEL_ID` | 啟用外部節點時必填 | 外部 Worker 在 `worker_pools` 宣告的 MCP AI Manager Provider 與模型，對應已發布外部 Agent 的綁定 |
 | `WHIPPET_AGENT_GATEWAY_MANAGER_ID` | 保留 | 綁定的本機 Whippet Manager ID |
 | `WHIPPET_AGENT_GATEWAY_MODEL_IDS` | 保留 | 受管節點宣告的 `ready_model_ids`（逗號分隔） |
-| `WHIPPET_AGENT_GATEWAY_PROJECT_ID` | **移除** | 改由各 Workspace 在 DB 獨立設定 `corgiProjectId` |
-| `WHIPPET_AGENT_GATEWAY_PROJECT_KEY` | **移除** | 改由各 Workspace 透過管理 API 寫入並由 `SecretVault` 加密保存 |
-| `WHIPPET_AGENT_GATEWAY_MODEL_ROUTE` | **移除** | 移除 `node_direct`，受管節點固定走 `gateway` 路由 |
-| `WHIPPET_AGENT_GATEWAY_DIRECT_MODELS` | **移除** | 不再於 Whippet Server 持有供應商直連綁定與憑證 |
 
 ---
 
-## 二、資料庫遷移契約（`060_gateway_single_track.sql`）
+## 資料儲存
 
-遷移執行前必須先檢查：
-- `SELECT count(*) FROM gateway_author_dispatches WHERE settled_at IS NULL` 必須為 `0`。
-- `SELECT count(*) FROM gateway_browser_reservations WHERE settled_at IS NULL` 必須為 `0`。
-- 若任一不為 `0`，以 `RAISE EXCEPTION` 中止遷移。
-
-### 新增資料表 `workspace_gateway_configs`
-
-| 欄位 | 型別 | 約束與說明 |
-| --- | --- | --- |
-| `workspace_id` | `UUID PRIMARY KEY` | `REFERENCES workspaces(id) ON DELETE CASCADE` |
-| `corgi_workspace_id` | `TEXT NOT NULL` | Corgi Workspace ID（符合 `^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$`） |
-| `corgi_project_id` | `TEXT NOT NULL` | Corgi Project ID |
-| `key_version` | `INTEGER NOT NULL DEFAULT 1` | 每次更新 Key 遞增 1，參與 AES-GCM AAD 與 Client 快取失效 |
-| `key_nonce` | `BYTEA NOT NULL` | `SecretVault` AES-GCM nonce |
-| `key_ciphertext` | `BYTEA NOT NULL` | `SecretVault` 加密後的 Corgi Project Key |
-| `key_expires_at` | `TIMESTAMPTZ` | 選填，維運記錄的 Key 到期日 |
-| `author_target_type` / `author_target_id` | `TEXT` | 兩欄同為 NULL 或同為非空；`type IN ('agent','group')` |
-| `external_target_type` / `external_target_id` | `TEXT` | 同上 |
-| `browser_target_type` / `browser_target_id` | `TEXT` | 同上 |
-| `last_health_error_code` | `TEXT` | 最近一次治理／認證錯誤碼（成功時清空為 NULL） |
-| `last_health_checked_at` | `TIMESTAMPTZ` | 最近一次健康檢查或錯誤更新時間 |
-| `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | 最後更新時間 |
-
-> `SecretVault` AAD 格式：`whippet:corgi-project-key:<workspace_id>:<corgi_workspace_id>:<corgi_project_id>:<key_version>`。
-
-### 現有資料表增量
-
-- **`gateway_author_dispatches`**：
-  - 新增 `corgi_workspace_id TEXT NOT NULL DEFAULT ''`、`corgi_project_id TEXT NOT NULL DEFAULT ''`。
-  - 新增 `target_type TEXT NOT NULL DEFAULT 'agent'`、`target_id TEXT NOT NULL DEFAULT ''`。
-  - 新增 `assigned_agent_id TEXT`（Group 派工實際選中的成員 Agent ID）。
-  - 新增 `last_gateway_status TEXT`、`last_reason_code TEXT`、`retry_after TIMESTAMPTZ`。
-- **`gateway_browser_reservations`**：
-  - 新增 `corgi_workspace_id TEXT NOT NULL DEFAULT ''`、`corgi_project_id TEXT NOT NULL DEFAULT ''`、`retry_after TIMESTAMPTZ`。
-- **`workspaces`**：保留 `gateway_mode`（`legacy` / `draining` / `gateway`）；原有 `gateway_author_agent_id`、`gateway_external_agent_id`、`gateway_browser_agent_id` 遷移時清空（歷史查詢以 `workspace_gateway_configs` 為準）。
-
----
+資料表與約束以 Flyway baseline `V1__schema.sql` 為準。Project Key 以 SecretVault 加密，AAD 綁定 Workspace、Corgi Workspace、Project 及 Key 版本。輪替遞增版本並使快取失效。
 
 ## 三、Whippet Super Admin 管理 API
 
@@ -69,7 +29,6 @@
 
 ```json
 {
-  "mode": "gateway",
   "corgiWorkspaceId": "whippet",
   "corgiProjectId": "whippet-ws-alpha",
   "keyConfigured": true,
@@ -79,9 +38,7 @@
   "externalTarget": { "type": "agent", "id": "whippet-external" },
   "browserTarget": { "type": "agent", "id": "whippet-browser-verify" },
   "lastHealthErrorCode": null,
-  "lastHealthCheckedAt": "2026-12-10T08:00:00Z",
-  "pendingTasks": 0,
-  "pendingBrowserLeases": 0
+  "lastHealthCheckedAt": "2026-12-10T08:00:00Z"
 }
 ```
 
@@ -89,7 +46,6 @@
 
 ```json
 {
-  "mode": "gateway",
   "corgiWorkspaceId": "whippet",
   "corgiProjectId": "whippet-ws-alpha",
   "projectKey": "gw_project_example_once",
@@ -102,11 +58,10 @@
 
 ### `PUT` 請求（免停機熱輪替 Key）
 
-當 Workspace 已處於 `mode: "gateway"`，僅更新 Key（其餘欄位省略即沿用現值）：
+Workspace 已完成設定時，僅更新 Key（其餘欄位省略即沿用現值）：
 
 ```json
 {
-  "mode": "gateway",
   "projectKey": "gw_project_rotated_once",
   "keyExpiresAt": "2027-04-15T00:00:00Z"
 }
@@ -116,13 +71,12 @@
 
 | 條件 | HTTP 回應 |
 | --- | --- |
-| `mode: "gateway"` 但 Server 未啟用 Gateway 節點組態 | `503`（`errGatewayUnavailable`） |
-| 首次設為 `gateway` 缺少 `corgiWorkspaceId`、`corgiProjectId`、`projectKey` 或三個 target 皆空 | `400`（`ErrInvalid`） |
+| Server 未啟用 Gateway 節點組態 | `503`（`errGatewayUnavailable`） |
+| 首次設定 缺少 `corgiWorkspaceId`、`corgiProjectId`、`projectKey` 或三個 target 皆空 | `400`（`ErrInvalid`） |
 | `target.type` 非 `agent`／`group`，或同一 `(type, id)` 重複用於不同入口 | `400`（`ErrInvalid`） |
-| 已有 `pendingTasks + pendingBrowserLeases > 0` 時嘗試變更 `corgiWorkspaceId` 或 `corgiProjectId` | `409`（`ErrConflict`） |
+| 有未結清的工作或租約 時嘗試變更 `corgiWorkspaceId` 或 `corgiProjectId` | `409`（`ErrConflict`） |
 | 以（新或既有）Project Key 呼叫 Corgi `GET /v1/targets` 失敗（401／403／網路錯誤） | `503`（`errGatewayUnavailable`） |
 | 任一指定 `target` 不存在於 Corgi `GET /v1/targets` 清單中（或 `publication_revision == 0`） | `404`（`ErrNotFound`） |
-| 從 `gateway` 直接切 `legacy`（未先 `draining`），或 `draining` 下仍有在途計數切 `legacy` | `409`（`ErrConflict`） |
 
 ---
 
@@ -137,7 +91,7 @@
 | 查詢任務 | `GET /v1/tasks/{id}` | 無 | `200 {"task": Task, "dispatch"?: DispatchTrace}` |
 | 取消任務 | `POST /v1/tasks/{id}/cancel` | `{}` | `200 Task`（平鋪） |
 | 取得資源租約 | `POST /v1/resources/leases` | `{"node_id":"...","idempotency_key":"<session_id>"}` | `201 ResourceLease` |
-| 續期／釋放租約 | `POST /v1/resources/leases/{id}/renew`、`/release` | 同舊版 | `200 ResourceLease` |
+| 續期／釋放租約 | `POST /v1/resources/leases/{id}/renew`、`/release` | 依租約 ID 操作 | `200 ResourceLease` |
 | 核銷工具授權 | `POST /v1/tool-grants/{id}/consume` | `{"arguments":{"whippet_arguments_sha256":"..."}}` | `200 ToolGrant` |
 
 > 所有消費端請求必帶 `Authorization: Bearer <workspace_project_key>` 與 `X-Gateway-User-ID: <actor_id>`。
