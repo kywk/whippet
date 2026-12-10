@@ -155,7 +155,7 @@ func (p *Postgres) changeGatewayRoute(ctx context.Context, actor platformActor, 
 		return gatewayRoute{}, err
 	}
 	defer tx.Rollback()
-	if err = lockManagementSuperAdmin(ctx, tx, actor); err != nil {
+	if err = p.accessRoles.RequireSuperAdmin(ctx, tx, actor.identity()); err != nil {
 		return gatewayRoute{}, err
 	}
 	// Serialize cutover with dispatch admission and browser reservations.
@@ -268,7 +268,7 @@ func (p *Postgres) changeGatewayRoute(ctx context.Context, actor platformActor, 
 	}
 	if configUpdate {
 		entry := platformAudit(actor, "set_gateway_routing", "workspace", workspace, &workspace)
-		if err = entry.record(ctx, tx, "succeeded", nil); err != nil {
+		if err = p.accessAudits.Append(ctx, tx, entry, "succeeded", nil); err != nil {
 			return current, err
 		}
 	}

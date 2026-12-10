@@ -296,7 +296,7 @@ func (p *Postgres) assignmentAllowed(ctx context.Context, q queryDB, a *Assignme
 		if err != nil {
 			return err
 		}
-		if _, err = activeWorkspaceLogin(ctx, q, w, proposal, a.ID, saved.Login, saved.Actor); err != nil {
+		if _, err = p.activeWorkspaceLogin(ctx, q, w, proposal, a.ID, saved.Login, saved.Actor); err != nil {
 			if workspaceLoginInactive(err) {
 				return ErrScopeConfirmation
 			}

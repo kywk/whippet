@@ -91,7 +91,7 @@ func (p *Postgres) CreateWorkspaceAuthor(ctx context.Context, id, content string
 		return AuthorSubmission{}, err
 	}
 	defer tx.Rollback()
-	w, pid, err := lockWorkspaceSettings(ctx, tx, id)
+	w, pid, err := p.lockWorkspaceSettings(ctx, tx, id)
 	if err != nil {
 		return AuthorSubmission{}, err
 	}
@@ -338,7 +338,7 @@ func (p *Postgres) ActWorkspaceProposal(ctx context.Context, id, proposalID, act
 		return Workspace{}, WorkspaceProposal{}, err
 	}
 	defer tx.Rollback()
-	w, pid, err := lockWorkspaceSettings(ctx, tx, id)
+	w, pid, err := p.lockWorkspaceSettings(ctx, tx, id)
 	if err != nil {
 		return w, WorkspaceProposal{}, err
 	}

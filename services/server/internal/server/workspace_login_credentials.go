@@ -145,7 +145,7 @@ func (p *Postgres) changeProposalCredentials(ctx context.Context, workspace, pro
 		return result, err
 	}
 	defer tx.Rollback()
-	w, current, err := lockWorkspaceSettings(ctx, tx, workspace)
+	w, current, err := p.lockWorkspaceSettings(ctx, tx, workspace)
 	if err != nil {
 		return result, err
 	}

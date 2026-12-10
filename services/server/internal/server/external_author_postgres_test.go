@@ -181,7 +181,7 @@ func TestGatewayExternalClaimRecoversReservationWithNewRequestID(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			restarted := &Postgres{DB: p.DB, Nodes: NewNodeService(p.DB), AuthorIntent: p.AuthorIntent, Secrets: p.Secrets}
+			restarted := (&Postgres{DB: p.DB, Nodes: newFixtureNodeService(p), AuthorIntent: p.AuthorIntent, Secrets: p.Secrets}).WithAccess(p.Service, p.accessRoles, p.accessTokens, p.accessAudits)
 			if err := restarted.ConfigureAgentGateway(config); err != nil {
 				t.Fatal(err)
 			}

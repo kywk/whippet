@@ -234,9 +234,7 @@ func (p *Postgres) ClaimExternalAuthor(ctx context.Context, token AgentToken, re
 	if err != nil {
 		return nil, err
 	}
-	var workspace string
-	var revoked sql.NullTime
-	if err = tx.QueryRowContext(ctx, `SELECT workspace_id,revoked_at FROM agent_tokens WHERE id=$1 FOR UPDATE`, token.ID).Scan(&workspace, &revoked); err != nil || workspace != token.WorkspaceID || revoked.Valid {
+	if err = p.accessTokens.LockActiveAgentToken(ctx, tx, token.ID, token.WorkspaceID); err != nil {
 		return nil, ErrNotFound
 	}
 	if status == workspaceArchived {
@@ -442,8 +440,7 @@ func (p *Postgres) claimExternalRunInTx(ctx context.Context, tx *sql.Tx, token A
 }
 
 func (p *Postgres) lockExternalClaim(ctx context.Context, tx *sql.Tx, token AgentToken, runID, attemptID, leaseID string) (externalClaim, error) {
-	var revoked sql.NullTime
-	if err := tx.QueryRowContext(ctx, `SELECT revoked_at FROM agent_tokens WHERE id=$1 AND workspace_id=$2 FOR SHARE`, token.ID, token.WorkspaceID).Scan(&revoked); err != nil || revoked.Valid {
+	if err := p.accessTokens.LockScopedAgentToken(ctx, tx, token, false); err != nil {
 		return externalClaim{}, ErrNotFound
 	}
 	c, err := scanExternalClaim(tx.QueryRowContext(ctx, `SELECT `+externalClaimColumns+` FROM external_author_claims WHERE run_id=$1 AND attempt_id=$2 AND lease_id=$3 AND token_id=$4 AND workspace_id=$5 FOR UPDATE`, runID, attemptID, leaseID, token.ID, token.WorkspaceID))

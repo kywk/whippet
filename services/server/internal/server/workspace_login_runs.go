@@ -37,7 +37,7 @@ func (p *Postgres) queueWorkspaceLogin(ctx context.Context, workspace, proposalI
 		return Run{}, err
 	}
 	defer tx.Rollback()
-	w, current, err := lockWorkspaceSettings(ctx, tx, workspace)
+	w, current, err := p.lockWorkspaceSettings(ctx, tx, workspace)
 	if err != nil {
 		return Run{}, err
 	}
@@ -144,21 +144,21 @@ func (p *Postgres) queueWorkspaceLogin(ctx context.Context, workspace, proposalI
 	return run, tx.Commit()
 }
 
-func loginRequesterAllowed(ctx context.Context, q queryDB, workspace string, actor platformActor) error {
+func (p *Postgres) loginRequesterAllowed(ctx context.Context, q queryDB, workspace string, actor platformActor) error {
 	if actor.bootstrap {
 		return nil
 	}
-	var role siteRole
-	if err := q.QueryRowContext(ctx, `SELECT site_role FROM platform_users WHERE id=$1`, actor.user.ID).Scan(&role); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+	role, err := p.accessRoles.ReadSiteRole(ctx, q, actor.user.ID)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
 			return errForbidden
 		}
 		return err
 	}
-	if role.admin() {
+	if isSiteAdmin(role) {
 		return nil
 	}
-	member, err := readMemberRole(ctx, q, workspace, actor.user.ID)
+	member, err := p.accessRoles.ReadMemberRole(ctx, q, workspace, actor.user.ID)
 	if err != nil {
 		return err
 	}
@@ -168,11 +168,11 @@ func loginRequesterAllowed(ctx context.Context, q queryDB, workspace string, act
 	return nil
 }
 
-func activeWorkspaceLogin(ctx context.Context, q queryDB, w Workspace, currentID *string, runID string, login *LoginVerification, actor platformActor) (WorkspaceProposal, error) {
+func (p *Postgres) activeWorkspaceLogin(ctx context.Context, q queryDB, w Workspace, currentID *string, runID string, login *LoginVerification, actor platformActor) (WorkspaceProposal, error) {
 	if login == nil || currentID == nil || *currentID != login.ProposalID || w.ScopeStatus == "revoking" {
 		return WorkspaceProposal{}, ErrScopeConfirmation
 	}
-	if err := loginRequesterAllowed(ctx, q, w.ID, actor); err != nil {
+	if err := p.loginRequesterAllowed(ctx, q, w.ID, actor); err != nil {
 		return WorkspaceProposal{}, err
 	}
 	proposal, err := readProposal(ctx, q, w.ID, *currentID, false)
@@ -308,7 +308,7 @@ func (p *Postgres) completeWorkspaceLogin(ctx context.Context, workspace, manage
 		return err
 	}
 	if saved.Actor.user.ID != "" {
-		if _, err := lockActorSiteRole(ctx, tx, saved.Actor); err != nil && !errors.Is(err, ErrNotFound) {
+		if _, err := p.accessRoles.LockActorSiteRole(ctx, tx, saved.Actor.identity()); err != nil && !errors.Is(err, ErrNotFound) {
 			return err
 		}
 	}
@@ -340,7 +340,7 @@ func (p *Postgres) completeWorkspaceLogin(ctx context.Context, workspace, manage
 		resolved = resolved || binding == resolvedBinding(attemptID, saved.Login.Binding)
 	}
 	final, reason := loginResultDisposition(incoming, saved.Login.Binding.TargetOrigin, resolved)
-	proposal, activeErr := activeWorkspaceLogin(ctx, tx, w, currentID, runID, saved.Login, saved.Actor)
+	proposal, activeErr := p.activeWorkspaceLogin(ctx, tx, w, currentID, runID, saved.Login, saved.Actor)
 	if activeErr != nil && !workspaceLoginInactive(activeErr) {
 		return activeErr
 	}

@@ -17,15 +17,6 @@ type interactiveOperation struct {
 	Hash      [32]byte
 }
 
-func lockInteractiveToken(ctx context.Context, tx *sql.Tx, token AgentToken) error {
-	var workspace string
-	var revoked sql.NullTime
-	if err := tx.QueryRowContext(ctx, `SELECT workspace_id,revoked_at FROM agent_tokens WHERE id=$1 FOR UPDATE`, token.ID).Scan(&workspace, &revoked); err != nil || workspace != token.WorkspaceID || revoked.Valid {
-		return ErrNotFound
-	}
-	return nil
-}
-
 func requireInteractiveWorkspace(ctx context.Context, tx *sql.Tx, workspace string) error {
 	var active bool
 	if err := tx.QueryRowContext(ctx, `SELECT lifecycle='active' AND scope_status='confirmed' AND canonical_config IS NOT NULL FROM workspaces WHERE id=$1 FOR SHARE`, workspace).Scan(&active); err != nil {
@@ -95,7 +86,7 @@ func (p *Postgres) InteractiveDraftCreate(ctx context.Context, token AgentToken,
 	if err != nil {
 		return nil, err
 	}
-	if err = lockInteractiveToken(ctx, tx, token); err != nil {
+	if err = p.accessTokens.LockActiveAgentToken(ctx, tx, token.ID, token.WorkspaceID); err != nil {
 		return nil, err
 	}
 	if prior, e := priorInteractiveOperation(ctx, tx, token, op); e != nil {
@@ -150,7 +141,7 @@ func (p *Postgres) InteractiveAuthorStart(ctx context.Context, token AgentToken,
 	if prior, e := priorInteractiveOperation(ctx, tx, token, op); e != nil {
 		return nil, e
 	} else if prior != nil {
-		if err = lockInteractiveToken(ctx, tx, token); err != nil {
+		if err = p.accessTokens.LockActiveAgentToken(ctx, tx, token.ID, token.WorkspaceID); err != nil {
 			return nil, err
 		}
 		result, e := p.replayInteractiveAuthorStart(ctx, tx, token, prior)
@@ -166,7 +157,7 @@ func (p *Postgres) InteractiveAuthorStart(ctx context.Context, token AgentToken,
 	if err != nil {
 		return nil, err
 	}
-	if err = lockInteractiveToken(ctx, tx, token); err != nil {
+	if err = p.accessTokens.LockActiveAgentToken(ctx, tx, token.ID, token.WorkspaceID); err != nil {
 		return nil, err
 	}
 	if prior, e := priorInteractiveOperation(ctx, tx, token, op); e != nil {
@@ -367,7 +358,7 @@ func (p *Postgres) InteractiveValidationRequest(ctx context.Context, token Agent
 	if prior, e := priorInteractiveOperation(ctx, tx, token, op); e != nil {
 		return nil, e
 	} else if prior != nil {
-		if err = lockInteractiveToken(ctx, tx, token); err != nil {
+		if err = p.accessTokens.LockActiveAgentToken(ctx, tx, token.ID, token.WorkspaceID); err != nil {
 			return nil, err
 		}
 		if err = requireInteractiveWorkspace(ctx, tx, token.WorkspaceID); err != nil {
@@ -385,7 +376,7 @@ func (p *Postgres) InteractiveValidationRequest(ctx context.Context, token Agent
 	if err != nil {
 		return nil, err
 	}
-	if err = lockInteractiveToken(ctx, tx, token); err != nil {
+	if err = p.accessTokens.LockActiveAgentToken(ctx, tx, token.ID, token.WorkspaceID); err != nil {
 		return nil, err
 	}
 	if prior, e := priorInteractiveOperation(ctx, tx, token, op); e != nil {

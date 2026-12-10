@@ -6,20 +6,32 @@ import (
 	"sync"
 
 	"github.com/lib/pq"
+	"github.com/whippet/whippet/services/server/internal/access/audit"
+	"github.com/whippet/whippet/services/server/internal/core"
 )
 
 type store struct {
 	db *sql.DB
 }
 
-type Service struct {
-	store       store
-	connections sync.Map
-	management  ManagementPolicy
+type managementRoles interface {
+	RequireSuperAdmin(context.Context, *sql.Tx, core.Actor) error
 }
 
-func NewService(db *sql.DB, management ManagementPolicy) *Service {
-	return &Service{store: store{db: db}, management: management}
+type managementAudits interface {
+	Append(context.Context, core.Execer, audit.Entry, string, *string) error
+}
+
+type Service struct {
+	store               store
+	connections         sync.Map
+	roles               managementRoles
+	audits              managementAudits
+	lockActiveWorkspace func(context.Context, *sql.Tx, string) error
+}
+
+func NewService(db *sql.DB, roles managementRoles, audits managementAudits, lockActiveWorkspace func(context.Context, *sql.Tx, string) error) *Service {
+	return &Service{store: store{db: db}, roles: roles, audits: audits, lockActiveWorkspace: lockActiveWorkspace}
 }
 
 // Claim serializes local and Corgi seat reservations on the Manager row.

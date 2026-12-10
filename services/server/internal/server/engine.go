@@ -2,13 +2,11 @@ package server
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"log/slog"
 	"time"
 
-	"github.com/whippet/whippet/services/server/internal/core"
 	"github.com/whippet/whippet/services/server/internal/node"
 )
 
@@ -28,22 +26,6 @@ type Engine struct {
 	store   Store
 	log     *slog.Logger
 	intents managerIntentBroker
-}
-
-func NewNodeService(db *sql.DB) *node.Service { return node.NewService(db, nodeManagementPolicy{}) }
-
-type nodeManagementPolicy struct{}
-
-func (nodeManagementPolicy) LockSuperAdmin(ctx context.Context, tx *sql.Tx) error {
-	return lockManagementSuperAdmin(ctx, tx, actorFromContext(ctx))
-}
-
-func (nodeManagementPolicy) LockActiveWorkspace(ctx context.Context, tx *sql.Tx, id string) error {
-	return activeManagementWorkspace(ctx, tx, id)
-}
-
-func (nodeManagementPolicy) Audit(ctx context.Context, exec core.Execer, action, id, outcome string, code *string) error {
-	return platformAudit(actorFromContext(ctx), action, "manager", id, nil).record(ctx, exec, outcome, code)
 }
 
 func NewEngine(store Store, log *slog.Logger) *Engine {

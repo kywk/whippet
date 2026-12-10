@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/lib/pq"
+	"github.com/whippet/whippet/services/server/internal/access/audit"
 	"github.com/whippet/whippet/services/server/internal/core"
 )
 
@@ -225,12 +226,12 @@ func (s *Service) ChangeManager(ctx context.Context, id, action string, revision
 		return err
 	}
 	defer tx.Rollback()
-	if err = s.management.LockSuperAdmin(ctx, tx); err != nil {
+	if err = s.roles.RequireSuperAdmin(ctx, tx, core.ActorFromContext(ctx)); err != nil {
 		return err
 	}
 	if action == "assign" {
 		for _, workspace := range workspaces {
-			if err = s.management.LockActiveWorkspace(ctx, tx, workspace); err != nil {
+			if err = s.lockActiveWorkspace(ctx, tx, workspace); err != nil {
 				return err
 			}
 		}
@@ -277,7 +278,7 @@ func (s *Service) ChangeManager(ctx context.Context, id, action string, revision
  WHERE id=$1`, id, state, pq.Array(assigned)); err != nil {
 			return err
 		}
-		if err = s.management.Audit(ctx, tx, action, id, "succeeded", nil); err != nil {
+		if err = s.auditManagement(ctx, tx, core.ActorFromContext(ctx), action, id, "succeeded", nil); err != nil {
 			return err
 		}
 	}
@@ -319,7 +320,7 @@ func (s *Service) finalizeDrainingNode(ctx context.Context, id string) error {
  WHERE id=$1`, id); err != nil {
 		return err
 	}
-	if err = s.management.Audit(core.WithActor(ctx, core.Actor{}), tx, "drain_remove", id, "succeeded", nil); err != nil {
+	if err = s.auditManagement(ctx, tx, core.Actor{}, "drain_remove", id, "succeeded", nil); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -343,12 +344,6 @@ type ResourcePage struct {
 	NextAfter *string    `json:"nextAfter"`
 }
 
-type ManagementPolicy interface {
-	LockSuperAdmin(context.Context, *sql.Tx) error
-	LockActiveWorkspace(context.Context, *sql.Tx, string) error
-	Audit(context.Context, core.Execer, string, string, string, *string) error
-}
-
 const (
 	ErrManagementStale  core.ManagementError = "stale_revision"
 	ErrManagementBusy   core.ManagementError = "resource_busy"
@@ -361,5 +356,9 @@ func (s *Service) Resource(ctx context.Context, resourceID string) (Resource, er
 }
 
 func (s *Service) AuditDenied(ctx context.Context, resourceID, outcome, code string) error {
-	return s.management.Audit(ctx, s.store.db, "resource_action", resourceID, outcome, &code)
+	return s.auditManagement(ctx, s.store.db, core.ActorFromContext(ctx), "resource_action", resourceID, outcome, &code)
+}
+
+func (s *Service) auditManagement(ctx context.Context, exec core.Execer, actor core.Actor, action, id, outcome string, code *string) error {
+	return s.audits.Append(ctx, exec, audit.ForActor(actor, action, managementManager, id, nil), outcome, code)
 }

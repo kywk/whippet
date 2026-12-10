@@ -16,7 +16,10 @@ import (
 	"time"
 
 	_ "github.com/lib/pq"
+	"github.com/whippet/whippet/services/server/internal/access"
+	"github.com/whippet/whippet/services/server/internal/access/audit"
 	"github.com/whippet/whippet/services/server/internal/gateway"
+	"github.com/whippet/whippet/services/server/internal/node"
 	"github.com/whippet/whippet/services/server/internal/server"
 )
 
@@ -47,8 +50,12 @@ func Run(cfg Config, log *slog.Logger) error {
 	db.SetMaxOpenConns(10)
 	db.SetMaxIdleConns(5)
 	db.SetConnMaxLifetime(30 * time.Minute)
-	store := &server.Postgres{DB: db, Nodes: server.NewNodeService(db), CredentialTLS: cfg.TLSConfig != nil,
+	store := &server.Postgres{DB: db, CredentialTLS: cfg.TLSConfig != nil,
 		WorkspaceLoginEnabled: cfg.WorkspaceLoginEnabled}
+	roles := access.RoleStore{}
+	audits := audit.Store{}
+	store.WithAccess(access.NewService(db, store, store, audits), roles, access.TokenStateStore{}, audits)
+	store.Nodes = node.NewService(db, roles, audits, server.LockActiveManagementWorkspace)
 	if err := store.ConfigureAgentGateway(cfg.AgentGateway); err != nil {
 		return err
 	}

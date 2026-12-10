@@ -14,6 +14,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/whippet/whippet/services/server/internal/access"
+	"github.com/whippet/whippet/services/server/internal/access/audit"
+	"github.com/whippet/whippet/services/server/internal/node"
 )
 
 var templateName string
@@ -124,7 +128,15 @@ func WorkspaceTestDB(t *testing.T) (*Postgres, context.Context) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	return &Postgres{DB: db, Nodes: NewNodeService(db), AuthorIntent: allowFixtureAuthorIntent}, ctx
+	store := &Postgres{DB: db, AuthorIntent: allowFixtureAuthorIntent}
+	audits := audit.Store{}
+	store.WithAccess(access.NewService(db, store, store, audits), access.RoleStore{}, access.TokenStateStore{}, audits)
+	store.Nodes = newFixtureNodeService(store)
+	return store, ctx
+}
+
+func newFixtureNodeService(store *Postgres) *node.Service {
+	return node.NewService(store.DB, store.accessRoles, store.accessAudits, LockActiveManagementWorkspace)
 }
 
 func workspaceTestDB(t *testing.T) (*Postgres, context.Context) {

@@ -37,17 +37,6 @@ const (
 	managementUnavailable = "disabled"
 )
 
-func lockManagementSuperAdmin(ctx context.Context, tx *sql.Tx, actor platformActor) error {
-	role, err := lockActorSiteRole(ctx, tx, actor)
-	if err != nil {
-		return err
-	}
-	if role != superAdmin {
-		return errForbidden
-	}
-	return nil
-}
-
 func managementWorkspaceStatus(ctx context.Context, q queryDB, workspaceID string, lock bool) (state, mode string, err error) {
 	query := `SELECT archive_status,COALESCE(archive_mode,'') FROM workspaces WHERE id=$1`
 	if lock {
@@ -70,30 +59,12 @@ func managementWorkspaceError(state string) error {
 	}
 }
 
-func activeManagementWorkspace(ctx context.Context, tx *sql.Tx, workspaceID string) error {
+func LockActiveManagementWorkspace(ctx context.Context, tx *sql.Tx, workspaceID string) error {
 	state, _, err := managementWorkspaceStatus(ctx, tx, workspaceID, true)
 	if err != nil {
 		return err
 	}
 	return managementWorkspaceError(state)
-}
-
-func managementActorKind(actor platformActor) string {
-	if actor.bootstrap {
-		return "bootstrap"
-	}
-	return "user"
-}
-
-func recordManagementAudit(ctx context.Context, q managementExecer, kind, actor, action, targetType, target string, workspace, requestID *string, result string, code *string) error {
-	return (managementAudit{actorKind: kind, actorID: actor, action: action, target: targetType, targetID: target,
-		workspace: workspace, requestID: requestID}).record(ctx, q, result, code)
-}
-
-func recordManagementAction(ctx context.Context, q managementExecer, actor platformActor, action, targetType, target string, workspace, requestID *string) error {
-	entry := platformAudit(actor, action, targetType, target, workspace)
-	entry.requestID = requestID
-	return entry.record(ctx, q, "succeeded", nil)
 }
 
 func managementRequestDigest(value any, key []byte) ([]byte, error) {

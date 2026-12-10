@@ -41,29 +41,12 @@ func stringPointer(value string) *string { return core.StringPointer(value) }
 func stringValue(value *string) string   { return core.StringValue(value) }
 
 func withActor(ctx context.Context, actor platformActor) context.Context {
-	user := actor.user
-	return core.WithActor(ctx, core.Actor{
-		User: core.PlatformUser{
-			ID:          user.ID,
-			Name:        user.Name,
-			Role:        core.SiteRole(user.Role),
-			Permissions: core.SitePermissions(user.Permissions),
-		},
-		Bootstrap: actor.bootstrap,
-	})
+	return core.WithActor(ctx, actor.identity())
 }
 
 func actorFromContext(ctx context.Context) platformActor {
 	actor := core.ActorFromContext(ctx)
-	return platformActor{
-		user: platformUser{
-			ID:          actor.User.ID,
-			Name:        actor.User.Name,
-			Role:        siteRole(actor.User.Role),
-			Permissions: sitePermissions(actor.User.Permissions),
-		},
-		bootstrap: actor.Bootstrap,
-	}
+	return platformActor{user: actor.User, bootstrap: actor.Bootstrap}
 }
 
 type workspaceAccess = core.WorkspaceAccess
@@ -76,11 +59,15 @@ const (
 )
 
 func withWorkspaceGrant(ctx context.Context, grant workspaceGrant) context.Context {
-	return core.WithWorkspaceGrant(ctx, core.WorkspaceGrant{
+	return core.WithWorkspaceGrant(ctx, grant.identity())
+}
+
+func (grant workspaceGrant) identity() core.WorkspaceGrant {
+	return core.WorkspaceGrant{
 		WorkspaceID: grant.workspaceID,
 		Operation:   grant.operation,
-		Permissions: core.WorkspacePermissions(grant.permissions),
-	})
+		Permissions: grant.permissions,
+	}
 }
 
 func workspaceGrantFromContext(ctx context.Context) workspaceGrant {

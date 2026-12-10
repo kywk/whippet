@@ -96,9 +96,7 @@ func (p *Postgres) lockBrowserCredentialLease(ctx context.Context, tx *sql.Tx, m
 	if err != nil {
 		return w, BrowserLease{}, nil, err
 	}
-	var tokenWorkspace string
-	var revoked sql.NullTime
-	if err := tx.QueryRowContext(ctx, `SELECT workspace_id,revoked_at FROM agent_tokens WHERE id=$1 FOR UPDATE`, tokenID).Scan(&tokenWorkspace, &revoked); err != nil || revoked.Valid || tokenWorkspace != workspaceID {
+	if err := p.accessTokens.LockActiveAgentToken(ctx, tx, tokenID, workspaceID); err != nil {
 		return w, BrowserLease{}, nil, ErrCredentialUnavailable
 	}
 	w, err = fillWorkspace(ctx, tx, w, proposalID, true, p.CredentialTLS)
