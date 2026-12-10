@@ -16,7 +16,7 @@ func TestStageSplitBudgetConservation(t *testing.T) {
 			requests += p.MaxModelRequests
 			tools += p.MaxToolCalls
 			duration += p.MaxDurationMS
-			if p.MaxModelRequests < 3 || p.MaxToolCalls < 3 || p.effectiveMaxOutputTokens() != 16384 {
+			if p.MaxModelRequests < 3 || p.MaxToolCalls < 3 || p.EffectiveMaxOutputTokens() != 16384 {
 				t.Fatal("unusable/inflated allocation")
 			}
 		}

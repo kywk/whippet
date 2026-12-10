@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/whippet/whippet/services/server/internal/author"
 	"github.com/whippet/whippet/services/server/internal/corgi"
 	"github.com/whippet/whippet/services/server/internal/testcase"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
@@ -207,7 +208,7 @@ func (p *Postgres) InteractiveAuthorStart(ctx context.Context, token AgentToken,
 		return nil, ErrConflict
 	}
 	authorCtx := withGatewayToken(ctx, token)
-	submission, err := p.createAuthorInTxForEngine(authorCtx, tx, d, session, args.Instruction, "external")
+	submission, err := p.CreateAuthorInTxForEngine(authorCtx, tx, d, session, args.Instruction, "external")
 	if err != nil {
 		return nil, err
 	}
@@ -232,7 +233,7 @@ func (p *Postgres) finishInteractiveAuthorStart(ctx context.Context, tx *sql.Tx,
 		return nil, err
 	}
 	if pending, ok := result.(pendingInteractiveAuthor); ok {
-		task, err := p.claimExternalGateway(ctx, token, request, pending.run)
+		task, err := p.ClaimExternalGateway(ctx, token, request, pending.run)
 		if err != nil {
 			return nil, err
 		}
@@ -259,7 +260,7 @@ func (p *Postgres) replayInteractiveAuthorStart(ctx context.Context, tx *sql.Tx,
 	if saved.AuthorizationRevision != currentRevision {
 		return nil, ErrConflict
 	}
-	c, err := scanExternalClaim(tx.QueryRowContext(ctx, `SELECT `+externalClaimColumns+` FROM external_author_claims WHERE run_id=$1 AND token_id=$2 AND workspace_id=$3`, saved.RunID, token.ID, token.WorkspaceID))
+	c, err := author.ReadScopedExternalClaim(ctx, tx, saved.RunID, token.ID, token.WorkspaceID)
 	if errors.Is(err, ErrNotFound) {
 		exists, err := corgi.HasActiveExternalReservation(ctx, tx, saved.RunID, token.ID)
 		if err != nil {
@@ -273,15 +274,15 @@ func (p *Postgres) replayInteractiveAuthorStart(ctx context.Context, tx *sql.Tx,
 		return nil, err
 	}
 	if c.State == "active" {
-		d, err := p.externalGatewayAuthority(ctx, tx, c, nil)
+		d, err := p.ExternalGatewayAuthority(ctx, tx, c, nil)
 		if err != nil {
 			return nil, err
 		}
-		if err = p.renewExternalGateway(ctx, d); err != nil {
+		if err = p.Corgi.RenewExternal(ctx, d); err != nil {
 			return nil, err
 		}
 	}
-	task, err := p.externalTask(ctx, tx, c)
+	task, err := p.ExternalTask(ctx, tx, c)
 	if err != nil {
 		return nil, err
 	}

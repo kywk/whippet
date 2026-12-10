@@ -24,7 +24,7 @@ func TestModuleEditorSnapshotAndRemainingBudget(t *testing.T) {
 		if platformServerTool(name) || slices.Contains(externalTools(input), name) {
 			t.Fatal("local editor exposed to MCP/server")
 		}
-		tool, ok := registry.tool(name)
+		tool, ok := registry.Tool(name)
 		if !ok || tool.Side != "worker" {
 			t.Fatal("not registered locally")
 		}
@@ -32,10 +32,10 @@ func TestModuleEditorSnapshotAndRemainingBudget(t *testing.T) {
 	chain := authorChainBudget{RootRunID: NewID(), Ordinal: 2, MaxRuns: 3, Limit: *input.Budget, Spent: AuthorUsage{7, 11, 1}}
 	legacy := input
 	legacy.AllowedTools = []string{"stage_module_candidate_part", "commit_module_candidate"}
-	if err := chain.constrain(&legacy); !errors.Is(err, ErrContinuationBudget) {
+	if err := chain.Constrain(&legacy); !errors.Is(err, ErrContinuationBudget) {
 		t.Fatal("legacy staging cannot finish in one slot", err)
 	}
-	if err := chain.constrain(&input); err != nil || input.Budget.MaxModelRequests != 1 || input.Budget.MaxToolCalls != 1 || effectiveOutputTokens(input.Budget) != 16384 {
+	if err := chain.Constrain(&input); err != nil || input.Budget.MaxModelRequests != 1 || input.Budget.MaxToolCalls != 1 || effectiveOutputTokens(input.Budget) != 16384 {
 		t.Fatal("editor did not preserve one-slot allocation", err)
 	}
 }

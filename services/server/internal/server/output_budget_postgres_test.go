@@ -25,7 +25,7 @@ func TestM109OutputBudgetRetrySnapshot(t *testing.T) {
 	if err := json.Unmarshal([]byte(before), &old); err != nil {
 		t.Fatal(err)
 	}
-	if old.Budget.MaxOutputTokens != nil || old.Budget.effectiveMaxOutputTokens() != 8192 {
+	if old.Budget.MaxOutputTokens != nil || old.Budget.EffectiveMaxOutputTokens() != 8192 {
 		t.Fatal("not legacy fixture")
 	}
 	setOutputBudget(t, root, "module-authoring", 16384)
@@ -38,7 +38,7 @@ func TestM109OutputBudgetRetrySnapshot(t *testing.T) {
 	if err := json.Unmarshal([]byte(read(newID)), &fresh); err != nil {
 		t.Fatal(err)
 	}
-	if fresh.Budget.effectiveMaxOutputTokens() != 16384 || fresh.Skills[0].ManifestSHA256 == old.Skills[0].ManifestSHA256 || fresh.SkillVersion != old.SkillVersion {
+	if fresh.Budget.EffectiveMaxOutputTokens() != 16384 || fresh.Skills[0].ManifestSHA256 == old.Skills[0].ManifestSHA256 || fresh.SkillVersion != old.SkillVersion {
 		t.Fatal("new snapshot cap/pin")
 	}
 	if fresh.Budget.MaxModelRequests != old.Budget.MaxModelRequests || fresh.Budget.MaxToolCalls != old.Budget.MaxToolCalls || fresh.Budget.MaxDurationMS != old.Budget.MaxDurationMS {
@@ -72,7 +72,7 @@ func TestM109OutputBudgetRetrySnapshot(t *testing.T) {
 		t.Fatal("retry count", count, err)
 	}
 	assignment, err := claimFixtureAssignment(ctx, p, "retry-manager", 1)
-	if err != nil || assignment == nil || assignment.ID != newID || assignment.Author.Budget.effectiveMaxOutputTokens() != 16384 {
+	if err != nil || assignment == nil || assignment.ID != newID || assignment.Author.Budget.EffectiveMaxOutputTokens() != 16384 {
 		t.Fatal("dispatch", err)
 	}
 	if read(source) != before {

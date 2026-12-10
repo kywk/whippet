@@ -26,7 +26,7 @@ func TestM11ExternalTaskDefinitionsUsePinnedRegistryAndIntersection(t *testing.T
 		t.Fatalf("unexpected external tool intersection: %v, %d definitions", allowed, len(definitions))
 	}
 	for i, name := range allowed {
-		original, ok := registry.tool(name)
+		original, ok := registry.Tool(name)
 		if !ok || !reflect.DeepEqual(definitions[i], original) {
 			t.Fatalf("definition %d differs from registry tool %s", i, name)
 		}

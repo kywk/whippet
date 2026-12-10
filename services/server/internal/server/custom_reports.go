@@ -31,22 +31,6 @@ type RunOptions struct {
 	CustomReport *bool  `json:"customReport"`
 }
 
-type customReportSettings struct {
-	SchemaVersion int                `json:"schemaVersion"`
-	Items         []customReportItem `json:"items"`
-}
-
-type customReportItem struct {
-	ID          string `json:"id"`
-	StepID      string `json:"stepId"`
-	Timing      string `json:"timing"`
-	Title       string `json:"title"`
-	Description string `json:"description,omitempty"`
-	Capture     string `json:"capture,omitempty"`
-	Target      string `json:"target,omitempty"`
-	Highlight   string `json:"highlight,omitempty"`
-}
-
 func readRunOptions(w http.ResponseWriter, r *http.Request) (RunOptions, error) {
 	var options RunOptions
 	if r.Body == nil || r.Body == http.NoBody {

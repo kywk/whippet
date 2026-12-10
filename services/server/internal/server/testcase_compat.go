@@ -3,13 +3,10 @@ package server
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
-	"errors"
-	"fmt"
 
+	"github.com/whippet/whippet/services/server/internal/author"
 	"github.com/whippet/whippet/services/server/internal/core"
 	"github.com/whippet/whippet/services/server/internal/testcase"
-
 	"github.com/whippet/whippet/services/server/internal/workspace"
 )
 
@@ -70,41 +67,17 @@ func (testcaseWorkspace) RequireActiveWorkspace(ctx context.Context, tx *sql.Tx,
 
 type testcaseAuthor struct{ store *Postgres }
 
-func (testcaseAuthor) ReplacementPrompt(ctx context.Context, tx *sql.Tx, session EditingSession, replyID string, revision int) (string, error) {
-	var prompt string
-	var flag bool
-	err := tx.QueryRowContext(ctx, `SELECT requested.content,reply.new_test_needed
- FROM messages reply JOIN messages requested ON requested.conversation_id=reply.conversation_id
-  AND requested.run_id=reply.run_id AND requested.role='user'
- WHERE reply.id=$1 AND reply.conversation_id=$2 AND reply.role='assistant' AND reply.base_revision=$3
-  AND reply.applied_revision IS NULL AND reply.proposed_script IS NULL AND reply.validation_run_id IS NULL
-  AND reply.sequence=(SELECT MAX(sequence) FROM messages WHERE conversation_id=$2)`,
-		replyID, session.ConversationID, revision).Scan(&prompt, &flag)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && !flag) {
-		return "", fmt.Errorf("%w: the recommendation no longer matches the conversation", ErrConflict)
-	}
-	if err != nil {
-		return "", err
-	}
-	return prompt, validateUserMessage(prompt)
-}
-
-func (testcaseAuthor) CreateEditingConversation(ctx context.Context, tx *sql.Tx, testID, sessionID, conversationID string) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO conversations(id,test_id,editing_session_id,workspace_id) SELECT $1,id,$3,workspace_id FROM tests WHERE id=$2`, conversationID, testID, sessionID)
-	return err
-}
-
 func (a testcaseAuthor) StartReplacementAuthor(ctx context.Context, tx *sql.Tx, draft draftState, session EditingSession, prompt string) error {
-	_, err := a.store.createAuthorInTx(ctx, tx, draft, session, prompt)
+	_, err := a.store.CreateAuthorInTx(ctx, tx, draft, session, prompt)
 	return err
 }
 
-func (testcaseAuthor) ReadEditingSummary(ctx context.Context, q queryDB, session EditingSession, draft draftState) (*EditingSummary, error) {
-	return readEditingSummary(ctx, q, session, draft)
+func (a testcaseAuthor) ReadEditingSummary(ctx context.Context, q queryDB, session EditingSession, draft draftState) (*EditingSummary, error) {
+	return a.store.ReadEditingSummary(ctx, q, session, draft)
 }
 
-func (testcaseAuthor) AcceptedSummary(ctx context.Context, tx *sql.Tx, session EditingSession, draft draftState, id string, proof validationEvidence) (testcase.PublicationSummary, error) {
-	output, err := acceptedSummary(ctx, tx, session, draft, id, proof)
+func (a testcaseAuthor) AcceptedSummary(ctx context.Context, tx *sql.Tx, session EditingSession, draft draftState, id string, proof validationEvidence) (testcase.PublicationSummary, error) {
+	output, err := a.store.AcceptedSummary(ctx, tx, session, draft, id, proof)
 	return testcase.PublicationSummary{
 		Description: output.Description, BackgroundSummary: output.BackgroundSummary,
 		Name: output.Name, SuggestedTags: output.SuggestedTags,
@@ -116,25 +89,10 @@ func (p *Postgres) modulePublicationEvidence(ctx context.Context, tx *sql.Tx, d 
 	return hash, err
 }
 
+var validateModuleArguments = author.ValidateModuleArguments
+
 func validateModule(m *Module, slug string) error {
 	return testcase.ValidateModule(m, slug, validateModuleArguments)
-}
-
-func validateModuleArguments(m *Module) error {
-	registry, err := loadToolRegistry()
-	if err != nil {
-		return ErrSkillUnavailable
-	}
-	tool, ok := registry.tool("update_module_candidate")
-	if !ok {
-		return ErrInvalid
-	}
-	raw, err := json.Marshal(map[string]any{"script": "", "module": m})
-	if err != nil {
-		return ErrInvalid
-	}
-	_, err = validateToolArguments(tool, raw)
-	return err
 }
 
 func readPinnedModule(ctx context.Context, q queryDB, workspace, test, version, plan string) (testcase.PinnedModule, error) {
@@ -185,4 +143,12 @@ func summaryTargetKind(ctx context.Context, q queryDB, id string) (string, error
 
 func checkPublication(revision int, confirmed bool, draft draftState, proof validationEvidence) error {
 	return testcase.CheckPublication(revision, confirmed, draft, proof)
+}
+
+func (testcaseAuthor) ReplacementPrompt(ctx context.Context, tx *sql.Tx, session EditingSession, replyID string, revision int) (string, error) {
+	return author.ReplacementPrompt(ctx, tx, session, replyID, revision)
+}
+
+func (testcaseAuthor) CreateEditingConversation(ctx context.Context, tx *sql.Tx, testID, sessionID, conversationID string) error {
+	return author.CreateEditingConversation(ctx, tx, testID, sessionID, conversationID)
 }

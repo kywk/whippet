@@ -221,7 +221,7 @@ func TestADM1WorkspaceArchivePostgres(t *testing.T) {
 			}
 			f.store.Corgi.SetManagerID(f.session.ManagerID())
 			lease := f.lease()
-			session, author := f.enqueueAuthor()
+			session, author := f.EnqueueAuthor()
 			claimArgs := map[string]string{"requestId": NewID()}
 			var claim struct{ Task ExternalTask }
 			f.decode(f.mcp("task_claim", claimArgs, ""), &claim)
@@ -350,7 +350,7 @@ func TestADM1ArchiveClaimRacePostgres(t *testing.T) {
 	}
 	f.ctx = withActor(f.ctx, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 	managed := f.enqueueRun()
-	_, author := f.enqueueAuthor()
+	_, author := f.EnqueueAuthor()
 	actor := platformActor{user: presentUser("dev-site-admin", "Site Manager", siteAdmin)}
 	start := make(chan struct{})
 	claimResult := make(chan error, 1)

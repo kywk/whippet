@@ -35,7 +35,7 @@ func (a *API) conversation(w http.ResponseWriter, r *http.Request) {
 		var page conversationPageQuery
 		page, err = parseConversationPageQuery(query)
 		if err == nil {
-			result, err = store.conversationPage(r.Context(), id, sessionID, page)
+			result, err = store.ConversationPage(r.Context(), id, sessionID, page)
 		}
 	case "script":
 		messageID := query.Get("messageId")
@@ -43,7 +43,7 @@ func (a *API) conversation(w http.ResponseWriter, r *http.Request) {
 			a.fail(w, ErrInvalid)
 			return
 		}
-		result, err = store.conversationScript(r.Context(), id, sessionID, messageID)
+		result, err = store.ConversationScript(r.Context(), id, sessionID, messageID)
 	default:
 		err = ErrInvalid
 	}
@@ -66,7 +66,7 @@ func parseConversationPageQuery(query url.Values) (conversationPageQuery, error)
 		if err != nil || (direction == "before" && cursor == 0) {
 			return conversationPageQuery{}, ErrInvalid
 		}
-		return conversationPageQuery{direction: direction, cursor: cursor}, nil
+		return conversationPageQuery{Direction: direction, Cursor: cursor}, nil
 	}
 	return conversationPageQuery{}, nil
 }

@@ -68,7 +68,7 @@ func (a *API) callMCPTask(ctx context.Context, p *Postgres, tool ToolDefinition,
 		if json.Unmarshal(canonical, &args) != nil || !validExternalIDs(args.RunID, args.AttemptID, args.LeaseID) || !ValidID(args.SubmitID) {
 			return mcpToolError()
 		}
-		if _, err := p.validateExternalAuthorSubmission(ctx, token, args.RunID, args.Output); err != nil {
+		if _, err := p.ValidateExternalAuthorSubmission(ctx, token, args.RunID, args.Output); err != nil {
 			return mcpToolError()
 		}
 		// A task-owned anonymous browser is closed before the formal validation can run.
@@ -124,7 +124,7 @@ func (a *API) callExternalTool(ctx context.Context, p *Postgres, token AgentToke
 	if err != nil {
 		return mcpToolFailure(ctx)
 	}
-	nested, ok := registry.tool(name)
+	nested, ok := registry.Tool(name)
 	if !ok {
 		return mcpToolDenial(name)
 	}
@@ -190,14 +190,14 @@ func (a *API) executeExternalTool(ctx context.Context, p *Postgres, token AgentT
 		}
 		return externalToolReceipt{Value: raw}
 	case "read_draft":
-		task, err := p.externalTask(ctx, p.DB, c)
+		task, err := p.ExternalTask(ctx, p.DB, c)
 		if err != nil {
 			return externalToolReceipt{Error: "tool_unavailable"}
 		}
 		raw, _ := json.Marshal(map[string]any{"script": task.ContextBundle.Script, "baseRevision": task.ContextBundle.Author.BaseRevision})
 		return externalToolReceipt{Value: raw}
 	case "read_author_snapshot":
-		task, err := p.externalTask(ctx, p.DB, c)
+		task, err := p.ExternalTask(ctx, p.DB, c)
 		if err != nil {
 			return externalToolReceipt{Error: "tool_unavailable"}
 		}
@@ -208,7 +208,7 @@ func (a *API) executeExternalTool(ctx context.Context, p *Postgres, token AgentT
 		raw, _ := json.Marshal(page)
 		return externalToolReceipt{Value: raw}
 	case "read_validation_report":
-		task, err := p.externalTask(ctx, p.DB, c)
+		task, err := p.ExternalTask(ctx, p.DB, c)
 		if err != nil {
 			return externalToolReceipt{Error: "tool_unavailable"}
 		}

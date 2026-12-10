@@ -118,11 +118,11 @@ func (p *Postgres) openBrowserLease(ctx context.Context, token AgentToken, reque
 		}
 		snapshot = workspacedomain.ScopeContext(w)
 	} else {
-		current, err := p.lockExternalClaim(ctx, tx, token, author.RunID, author.AttemptID, author.LeaseID)
+		current, err := p.LockExternalClaim(ctx, tx, token, author.RunID, author.AttemptID, author.LeaseID)
 		if err != nil {
 			return BrowserLease{}, false, err
 		}
-		if err = p.externalLive(ctx, tx, current); err != nil {
+		if err = p.ExternalLive(ctx, tx, current); err != nil {
 			return BrowserLease{}, false, err
 		}
 		snapshot, err = externalBrowserSnapshot(ctx, tx, w, token.ID, current.RunID, current.BrowserSessionID)
@@ -353,7 +353,7 @@ func (lease BrowserLease) accountToolPinned() bool {
 	if err != nil || registry.Version != lease.RegistryVersion || registry.SHA256 != lease.RegistrySHA256 {
 		return false
 	}
-	tool, ok := registry.tool(browserLoginAccountTool)
+	tool, ok := registry.Tool(browserLoginAccountTool)
 	return ok && mcpToolConnected(tool)
 }
 

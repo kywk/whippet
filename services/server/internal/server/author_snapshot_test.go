@@ -71,7 +71,7 @@ func TestM12AuthorSnapshotToolPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tool, ok := registry.tool("read_author_snapshot")
+	tool, ok := registry.Tool("read_author_snapshot")
 	if !ok || tool.Side != "worker" || tool.Effect != "read" {
 		t.Fatal("snapshot tool missing")
 	}

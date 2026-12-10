@@ -7,6 +7,8 @@ import (
 	"errors"
 	"sort"
 	"unicode/utf8"
+
+	"github.com/whippet/whippet/services/server/internal/author"
 )
 
 const stageCheckpointPause = "Module 候選已保存，等待人工續接"
@@ -192,7 +194,7 @@ func (p *Postgres) ContinuePlanStage(ctx context.Context, id, stageID string, re
 	if len(input.Messages) > 12 || chars > 32000 {
 		return nil, ErrConflict
 	} // Never truncate approved goals.
-	auth, proposal, err := p.prepareAuthor(ctx, tx, md, &input)
+	auth, proposal, err := p.PrepareAuthor(ctx, tx, md, &input)
 	if err != nil {
 		return nil, err
 	}
@@ -211,11 +213,11 @@ func (p *Postgres) ContinuePlanStage(ctx context.Context, id, stageID string, re
 		}
 	}
 	input.AllowedTools = tools
-	if err = next.constrain(&input); err != nil {
+	if err = next.Constrain(&input); err != nil {
 		return nil, err
 	}
-	run, err := p.enqueueAuthorSnapshot(ctx, tx, md, input, Run{authorizationRevision: auth, scopeProposalID: proposal,
-		AuthorEngine: engine, chainBudget: next})
+	run, err := p.EnqueueAuthorSnapshot(ctx, tx, md, input, author.EnqueueBinding{AuthorizationRevision: auth, ScopeProposalID: proposal,
+		ChainBudget: next})
 	if err != nil {
 		return nil, err
 	}

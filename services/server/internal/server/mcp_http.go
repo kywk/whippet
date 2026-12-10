@@ -75,11 +75,11 @@ func (a *API) newMCPHandler() http.Handler {
 		})
 	}
 	exposed := append([]string(nil), mcpExposedTools...)
-	if tool, found := registry.tool(browserLoginAccountTool); p.ReadyForWorkspaceLogin() && found && mcpToolConnected(tool) {
+	if tool, found := registry.Tool(browserLoginAccountTool); p.ReadyForWorkspaceLogin() && found && mcpToolConnected(tool) {
 		exposed = append(exposed, tool.Name)
 	}
 	for _, name := range exposed {
-		tool, found := registry.tool(name)
+		tool, found := registry.Tool(name)
 		if !found || !mcpToolConnected(tool) {
 			return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				writeError(w, http.StatusServiceUnavailable, "disabled", "MCP unavailable")
@@ -129,7 +129,7 @@ func (a *API) newMCPHandler() http.Handler {
 		}
 	})
 	for _, name := range exposed {
-		tool, found := registry.tool(name)
+		tool, found := registry.Tool(name)
 		if !found {
 			continue
 		}

@@ -181,7 +181,7 @@ func TestStageSplitPostgresPreservesPrefixAndResumes(t *testing.T) {
 			}
 		}
 		a := finishSplitStage(t, p, ctx, run, false)
-		if a.Author.Budget.MaxModelRequests != 4 || a.Author.Budget.MaxToolCalls != 6 || a.Author.Budget.MaxDurationMS != 90000 || a.Author.Budget.effectiveMaxOutputTokens() != 16384 || a.Author.Runtime.BaseURL != "https://opencode.ai/inference/go/openai/v1" {
+		if a.Author.Budget.MaxModelRequests != 4 || a.Author.Budget.MaxToolCalls != 6 || a.Author.Budget.MaxDurationMS != 90000 || a.Author.Budget.EffectiveMaxOutputTokens() != 16384 || a.Author.Runtime.BaseURL != "https://opencode.ai/inference/go/openai/v1" {
 			t.Fatal("inflated/drifted child allocation")
 		}
 		if !strings.Contains(jsonText(a.Author.Messages), "preserve every assertion") || !strings.Contains(jsonText(a.Author.Messages), "order evidence") {

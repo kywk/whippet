@@ -52,7 +52,7 @@ func testModuleAuthorReclaimValidation(t *testing.T, candidateTool string, manua
 	input.ConversationID = s.ConversationID
 	input.BaseRevision = d.Revision
 	input.ContextRevision = s.ContextRevision
-	run, e := p.enqueueAuthorSnapshot(ctx, tx, d, input)
+	run, e := p.EnqueueAuthorSnapshot(ctx, tx, d, input)
 	if e != nil {
 		t.Fatal(e)
 	}

@@ -28,7 +28,7 @@ func TestM12ContinuationUsageStrictAndSharedCeiling(t *testing.T) {
 	}
 	higher := 16384
 	child := AuthorInput{Budget: &AuthorBudget{MaxModelRequests: 8, MaxToolCalls: 12, MaxDurationMS: 180000, MaxOutputTokens: &higher}}
-	if err = next.constrain(&child); err != nil || child.Budget.MaxModelRequests != 6 || child.Budget.MaxToolCalls != 9 || child.Budget.MaxDurationMS != 179000 || effectiveOutputTokens(child.Budget) != 8192 {
+	if err = next.Constrain(&child); err != nil || child.Budget.MaxModelRequests != 6 || child.Budget.MaxToolCalls != 9 || child.Budget.MaxDurationMS != 179000 || effectiveOutputTokens(child.Budget) != 8192 {
 		t.Fatal("continuation grew or reset budget", err)
 	}
 	for _, usage := range []*AuthorUsage{nil, {8, 0, 1}, {0, 0, 180000}} {

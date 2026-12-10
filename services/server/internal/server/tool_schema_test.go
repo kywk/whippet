@@ -39,7 +39,7 @@ func TestM10RegistrySchemaGuard(t *testing.T) {
 		}{"propose_plan", strings.Replace(stage, "ARGS", a.args, 1), a.valid})
 	}
 	for _, tt := range tests {
-		tool, _ := r.tool(tt.name)
+		tool, _ := r.Tool(tt.name)
 		_, err := validateToolArguments(tool, []byte(tt.raw))
 		if (err == nil) != tt.valid {
 			t.Errorf("%s valid=%v: %v", tt.name, tt.valid, err)

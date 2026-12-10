@@ -201,7 +201,7 @@ func m10HistoryFixture(t *testing.T, p *Postgres, ctx context.Context, modelRequ
 	if len(modelRequests) > 0 {
 		input.Budget.MaxModelRequests = modelRequests[0]
 	}
-	run, err := p.enqueueAuthorSnapshot(ctx, tx, d, input)
+	run, err := p.EnqueueAuthorSnapshot(ctx, tx, d, input)
 	if err != nil {
 		t.Fatal(err)
 	}

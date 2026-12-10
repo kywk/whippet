@@ -10,6 +10,7 @@ import (
 	"github.com/lib/pq"
 	"github.com/whippet/whippet/services/server/db"
 	"github.com/whippet/whippet/services/server/internal/access"
+	"github.com/whippet/whippet/services/server/internal/author"
 	"github.com/whippet/whippet/services/server/internal/core"
 	"github.com/whippet/whippet/services/server/internal/corgi"
 	"github.com/whippet/whippet/services/server/internal/node"
@@ -21,6 +22,7 @@ type Postgres struct {
 	*access.Service
 	*WorkspaceService
 	*TestcaseService
+	*AuthorService
 	accessRoles   workspaceRoleStore
 	accessTokens  tokenStateStore
 	accessAudits  transactionAuditAppender
@@ -525,7 +527,7 @@ func (p *Postgres) claimManagedRun(ctx context.Context, tx *sql.Tx, managerID st
 			return nil, false, err
 		}
 	}
-	if allowed, err := p.checkQueuedAuthorIntent(intentContext(ctx, tx, a.WorkspaceID), tx, a.ID, a.Author); err != nil {
+	if allowed, err := p.CheckQueuedAuthorIntent(intentContext(ctx, tx, a.WorkspaceID), tx, a.ID, a.Author); err != nil {
 		return nil, false, err
 	} else if !allowed {
 		return nil, true, nil
@@ -541,17 +543,12 @@ func decodeAssignmentAuthor(a *Assignment, payload string) error {
 	if a.Kind != "author" {
 		return nil
 	}
-	var input AuthorInput
-	if json.Unmarshal([]byte(payload), &input) != nil || !ValidID(input.ConversationID) || input.BaseRevision < 1 {
-		return fmt.Errorf("invalid author input snapshot")
+
+	input, err := author.DecodeAssignment(payload)
+	if err != nil {
+		return err
 	}
-	if !validSkillFiles(input) {
-		return fmt.Errorf("invalid author skill files snapshot")
-	}
-	if input.Budget != nil && (!validPrimaryBudget(*input.Budget, input.SkillID) || (input.Budget.effectiveMaxOutputTokens() > 8192 && (len(input.Skills) == 0 || input.Skills[0].ID != "module-authoring"))) {
-		return fmt.Errorf("invalid author budget snapshot")
-	}
-	a.Author = &input
+	a.Author = input
 	return nil
 }
 

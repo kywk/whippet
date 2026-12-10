@@ -328,7 +328,7 @@ func verifyWorkspaceAccountMCP(t *testing.T, ctx context.Context, p *Postgres, e
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := registry.tool(browserLoginAccountTool); !ok {
+	if _, ok := registry.Tool(browserLoginAccountTool); !ok {
 		t.Log("set WHIPPET_TOOL_REGISTRY_PATH to registry 17.0 for account tool coverage")
 		return
 	}

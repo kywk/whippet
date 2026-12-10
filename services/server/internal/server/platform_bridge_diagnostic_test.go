@@ -28,7 +28,7 @@ func bridgeRequestClass(raw []byte, registry *ToolRegistry) (string, string) {
 	if !ValidID(q.CallID) {
 		return name, "CALL_ID"
 	}
-	tool, ok := registry.tool(q.Name)
+	tool, ok := registry.Tool(q.Name)
 	if !ok || tool.Side != "server" {
 		return name, "TOOL"
 	}

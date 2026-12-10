@@ -208,7 +208,7 @@ func (p *Postgres) inspectStageRetry(ctx context.Context, tx *sql.Tx, plan *Plan
 		}
 	}
 	probe := editingAuthorInput(ms, md, "module-authoring", nil)
-	if _, _, err = p.prepareAuthor(ctx, tx, md, &probe); err != nil {
+	if _, _, err = p.PrepareAuthor(ctx, tx, md, &probe); err != nil {
 		if errors.Is(err, ErrScopeConfirmation) || errors.Is(err, ErrConflict) {
 			return retryReason(r, "scope_unavailable"), nil
 		}

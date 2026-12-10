@@ -134,7 +134,7 @@ func WorkspaceTestDB(t *testing.T) (*Postgres, context.Context) {
 	store.WithAccess(access.NewService(db, store, store, audits), access.RoleStore{}, access.TokenStateStore{}, audits)
 	store.Nodes = newFixtureNodeService(store)
 	store.WithWorkspace(workspacedomain.Config{})
-	return store.WithCorgi(), ctx
+	return store.WithCorgi().WithAuthor(), ctx
 }
 
 func newFixtureNodeService(store *Postgres) *node.Service {
