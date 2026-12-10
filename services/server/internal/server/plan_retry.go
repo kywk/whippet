@@ -247,7 +247,7 @@ func (p *Postgres) retryPriorStage(ctx context.Context, tx *sql.Tx, plan *Plan, 
 	if err != nil || snap.BundleHash != hash {
 		return ErrConflict
 	}
-	proof, err := p.readValidationProof(ctx, tx, d, false)
+	proof, err := p.ReadValidationProof(ctx, tx, d, false)
 	if err != nil {
 		return err
 	}

@@ -73,10 +73,10 @@ func TestM10PostgresModuleHarnessBundleGate(t *testing.T) {
 	if err := checkPublication(d.Revision, true, d, proof); err != nil {
 		t.Fatal("matching bundle gate rejected", err)
 	}
-	copy := *proof.ExpectedBundle.(testcaseBundle).RunBundle
+	copy := *proof.ExpectedBundle.(*RunBundle)
 	copy.Files = append([]RunFile{}, copy.Files...)
 	copy.Files[0].Content += "\n"
-	proof.ExpectedBundle = asTestcaseBundle(&copy)
+	proof.ExpectedBundle = &copy
 	if err := checkPublication(d.Revision, true, d, proof); !errors.Is(err, ErrConflict) {
 		t.Fatal("bundle content mismatch passed", err)
 	}
@@ -189,7 +189,7 @@ func TestM10PostgresUseCasePinnedBundleReplay(t *testing.T) {
 	}
 	d.Stages[0].ModuleVersionID = ai
 	tainted, err := bundleForDraft(ctx, p.DB, d)
-	if err != nil || tainted.origin() != "ai" {
+	if err != nil || tainted.Origin() != "ai" {
 		t.Fatal("dependency source lost", err)
 	}
 	tx, err = p.DB.BeginTx(ctx, nil)

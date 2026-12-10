@@ -85,7 +85,7 @@ func finishSplitStage(t *testing.T, p *Postgres, ctx context.Context, run string
 		if err != nil {
 			t.Fatal(err)
 		}
-		p.Artifacts = files
+		p.WithRun(files)
 	}
 	meta := *a.Author.Platform.Module
 	meta.ExportName = "prepare"

@@ -50,7 +50,7 @@ func TestPostgresWorkspaceSettingsSnapshots(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		p.Artifacts = files
+		p.WithRun(files)
 		started, _, err := p.StartEditingSession(ctx, tests[0].ID)
 		if err != nil {
 			t.Fatal(err)

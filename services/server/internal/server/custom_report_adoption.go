@@ -127,7 +127,7 @@ func (p *Postgres) checkCustomReportEvidence(ctx context.Context, tx *sql.Tx, pr
 		return errCustomReportPreviewIncomplete
 	}
 	attempt := *preview.attemptID
-	raw, err := p.readArtifactBytes(ctx, tx, preview.EvidenceRunID, attempt, customReportIndex, maxCustomReportIndexBytes)
+	raw, err := p.ReadArtifactBytes(ctx, tx, preview.EvidenceRunID, attempt, customReportIndex, maxCustomReportIndexBytes)
 	if err != nil {
 		return errCustomReportPreviewIncomplete
 	}
@@ -163,7 +163,7 @@ func (p *Postgres) checkCustomReportEvidence(ctx context.Context, tx *sql.Tx, pr
 		var size sql.NullInt64
 		err := tx.QueryRowContext(ctx, `SELECT storage_key,size_bytes FROM artifacts
  WHERE run_id=$1 AND attempt_id=$2 AND name=$3`, preview.EvidenceRunID, attempt, proof.Artifact).Scan(&key, &size)
-		if errors.Is(err, sql.ErrNoRows) || err == nil && !p.reportReady(key, size) {
+		if errors.Is(err, sql.ErrNoRows) || err == nil && !p.ReportReady(key, size) {
 			return errCustomReportPreviewIncomplete
 		}
 		if err != nil {

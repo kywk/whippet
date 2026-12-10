@@ -53,7 +53,7 @@ func runM10ModuleSummary(t *testing.T, mode string, bridge func(*testing.T, *Pos
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.Artifacts = files
+	p.WithRun(files)
 	for name, data := range map[string]string{"report.html": "<html>synthetic Module verification</html>", "results.json": `{"stats":{"expected":1,"unexpected":0,"flaky":0,"skipped":0,"duration":1},"errors":[]}`} {
 		artifact, e := files.Save(a.ID, a.AttemptID, name, strings.NewReader(data))
 		if e != nil {

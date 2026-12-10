@@ -162,7 +162,7 @@ func insertArchiveFixtureVersion(t *testing.T, ctx context.Context, p *Postgres,
 	if err != nil {
 		t.Fatal(err)
 	}
-	hash, err := bundle.hash()
+	hash, err := bundle.Hash()
 	if err != nil {
 		t.Fatal(err)
 	}

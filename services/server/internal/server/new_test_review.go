@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/whippet/whippet/services/server/internal/run"
 	"github.com/whippet/whippet/services/server/internal/testcase"
 )
 
@@ -215,7 +216,7 @@ func (p *Postgres) DecideSimilarTest(ctx context.Context, testID, sessionID, rev
 		return result, ErrConflict
 	}
 	if review.RunID != nil && choice == "continue" {
-		run, err := scanRun(tx.QueryRowContext(ctx, `SELECT `+runColumns+` FROM runs r WHERE r.id=$1 AND r.editing_session_id=$2`, *review.RunID, session.ID))
+		run, err := run.ReadForEditingSession(ctx, tx, *review.RunID, session.ID)
 		if err != nil {
 			return result, err
 		}

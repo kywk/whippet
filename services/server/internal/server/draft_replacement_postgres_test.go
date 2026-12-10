@@ -22,7 +22,7 @@ func checkDraftReplacement(t *testing.T, published bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.Artifacts = files
+	p.WithRun(files)
 	h := m7DBHarness{t, p, ctx, files}
 	if err := p.RegisterManager(ctx, "m7-test", 1); err != nil {
 		t.Fatal(err)

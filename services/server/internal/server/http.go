@@ -1,13 +1,11 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -17,6 +15,7 @@ import (
 
 	"github.com/whippet/whippet/services/server/internal/access"
 	"github.com/whippet/whippet/services/server/internal/node"
+	"github.com/whippet/whippet/services/server/internal/run"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
@@ -25,7 +24,20 @@ type managerAuthorization interface {
 	TargetAllowed(context.Context, string, string, node.Principal) bool
 }
 
+type runAPI interface {
+	CreateRunWithOptions(context.Context, string, RunOptions) (Run, error)
+	Runs(context.Context, string) ([]Run, error)
+	RunSummaries(context.Context, string, runSummaryQuery) (run.HistoryPage[Run], error)
+	Run(context.Context, string) (Run, error)
+	Cancel(context.Context, string) (Run, error)
+	UploadAllowed(context.Context, string, string, string) error
+	SaveArtifact(context.Context, Artifact) error
+	Artifact(context.Context, string, string) (Artifact, error)
+	ListArtifacts(context.Context, string) ([]ArtifactInfo, error)
+}
+
 type API struct {
+	runService    runAPI
 	nodes         nodeManagement
 	managerAuth   managerAuthorization
 	store         Store
@@ -46,11 +58,16 @@ type API struct {
 
 func NewAPI(store Store, artifacts ArtifactStorage, engine *Engine, token string, log *slog.Logger) *API {
 	a := &API{
-		store: store, artifacts: artifacts, engine: engine, token: token, log: log,
+		store: store, runService: store, artifacts: artifacts, engine: engine, token: token, log: log,
 		adminSessions: access.NewSessions(), agentLimiter: newAgentRateLimiter(),
 	}
-	if p, ok := store.(*Postgres); ok && p.Nodes != nil {
-		a.nodes, a.managerAuth = p.Nodes, p.Nodes
+	if p, ok := store.(*Postgres); ok {
+		if p.RunService != nil {
+			a.runService = p.RunService
+		}
+		if p.Nodes != nil {
+			a.nodes, a.managerAuth = p.Nodes, p.Nodes
+		}
 	}
 	return a
 }
@@ -332,7 +349,7 @@ func (a *API) createRun(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
-	item, err := a.store.CreateRunWithOptions(r.Context(), id, options)
+	item, err := a.runService.CreateRunWithOptions(r.Context(), id, options)
 	if err != nil {
 		a.fail(w, err)
 		return
@@ -346,7 +363,7 @@ func (a *API) run(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	item, err := a.store.Run(r.Context(), id)
+	item, err := a.runService.Run(r.Context(), id)
 	if err != nil {
 		a.fail(w, err)
 		return
@@ -359,7 +376,7 @@ func (a *API) cancel(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	item, err := a.store.Cancel(r.Context(), id)
+	item, err := a.runService.Cancel(r.Context(), id)
 	if err != nil {
 		a.failManagement(w, r, actorFromContext(r.Context()), err)
 		return
@@ -387,7 +404,7 @@ func (a *API) uploadAuthorized(w http.ResponseWriter, r *http.Request) {
 	}
 	limit := artifactLimit(name)
 	if name == "author.json" {
-		if resolver, ok := a.store.(interface {
+		if resolver, ok := a.runService.(interface {
 			AuthorArtifactLimit(context.Context, string, string) (int64, error)
 		}); ok {
 			var err error
@@ -402,32 +419,12 @@ func (a *API) uploadAuthorized(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 413, "artifact_too_large", fmt.Sprintf("artifact exceeds %d MiB", limit>>20))
 		return
 	}
-	if err := a.store.UploadAllowed(r.Context(), id, attemptID, name); err != nil {
+	if err := a.runService.UploadAllowed(r.Context(), id, attemptID, name); err != nil {
 		a.fail(w, err)
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, limit)
-	var body io.Reader = r.Body
-	var item Artifact
-	var err error
-	var index *customReportIndexMetadata
-	if name == customReportIndex {
-		var raw []byte
-		raw, err = io.ReadAll(body)
-		if err == nil {
-			index, err = decodeCustomReportIndex(raw, id, attemptID)
-			body = bytes.NewReader(raw)
-		}
-	}
-	if err == nil {
-		if storage, ok := a.artifacts.(interface {
-			saveWithLimit(string, string, string, io.Reader, int64) (Artifact, error)
-		}); ok {
-			item, err = storage.saveWithLimit(id, attemptID, name, body, limit)
-		} else {
-			item, err = a.artifacts.Save(id, attemptID, name, body)
-		}
-	}
+	item, err := run.SaveUpload(a.artifacts, id, attemptID, name, r.Body, limit)
 	if err != nil {
 		var maxErr *http.MaxBytesError
 		if errors.As(err, &maxErr) {
@@ -437,8 +434,7 @@ func (a *API) uploadAuthorized(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	item.customReportIndex = index
-	if err := a.store.SaveArtifact(r.Context(), item); err != nil {
+	if err := a.runService.SaveArtifact(r.Context(), item); err != nil {
 		a.fail(w, err)
 		return
 	}
@@ -450,7 +446,7 @@ func (a *API) listArtifacts(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	items, err := a.store.ListArtifacts(r.Context(), id)
+	items, err := a.runService.ListArtifacts(r.Context(), id)
 	if err != nil {
 		a.fail(w, err)
 		return
@@ -472,7 +468,7 @@ func (a *API) artifact(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "invalid_request", "unsupported artifact name")
 		return
 	}
-	item, err := a.store.Artifact(r.Context(), id, name)
+	item, err := a.runService.Artifact(r.Context(), id, name)
 	if err != nil {
 		a.fail(w, err)
 		return

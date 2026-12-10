@@ -24,10 +24,11 @@ func TestM8WorkspaceSliceA(t *testing.T) {
 	if err != nil || len(legacy) != 1 || legacy[0].Lifecycle != "needs_confirmation" || legacy[0].Settings != nil || legacy[0].ScopeStatus != "unconfirmed" {
 		t.Fatalf("legacy confirmation: %+v %v", legacy, err)
 	}
-	p.Artifacts, err = NewLocalArtifacts(t.TempDir())
+	files, err := NewLocalArtifacts(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
+	p.WithRun(files)
 	vault, err := NewSecretVault(base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{23}, 32)))
 	if err != nil {
 		t.Fatal(err)

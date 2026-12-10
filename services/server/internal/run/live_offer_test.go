@@ -1,9 +1,11 @@
-package server
+package run
 
 import (
 	"context"
 	"encoding/json"
 	"testing"
+
+	"github.com/whippet/whippet/services/server/internal/core"
 )
 
 func liveOfferFixture(t *testing.T) (*LiveHub, *LiveSession, *LiveEndpoint) {
@@ -34,7 +36,7 @@ func noLiveMessages(t *testing.T, endpoint *LiveEndpoint) {
 
 func TestLiveOfferMatchingAndMismatchedAnswer(t *testing.T) {
 	hub, s, media := liveOfferFixture(t)
-	id := NewID()
+	id := core.NewID()
 	if err := hub.MediaMessage(s, media, LiveMessage{Type: "offer", OfferID: id, SDP: "synthetic-offer"}); err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +49,7 @@ func TestLiveOfferMatchingAndMismatchedAnswer(t *testing.T) {
 	if err != nil || json.Unmarshal(data, &decoded) != nil || decoded.OfferID != id {
 		t.Fatal("offer ID wire round trip")
 	}
-	for _, bad := range []string{NewID(), ""} {
+	for _, bad := range []string{core.NewID(), ""} {
 		if err := hub.ViewerMessage(s, LiveMessage{Type: "answer", OfferID: bad, SDP: "stale-answer"}); err != nil {
 			t.Fatal("stale answer disconnected viewer", err)
 		}
@@ -64,7 +66,7 @@ func TestLiveOfferMatchingAndMismatchedAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	noLiveMessages(t, media)
-	next := NewID()
+	next := core.NewID()
 	if err := hub.MediaMessage(s, media, LiveMessage{Type: "offer", OfferID: next, SDP: "new-offer"}); err != nil {
 		t.Fatal(err)
 	}
@@ -83,12 +85,12 @@ func TestLiveOfferMatchingAndMismatchedAnswer(t *testing.T) {
 
 func TestLiveOfferSensitivePauseInvalidatesAndResumeKeepsNewOffer(t *testing.T) {
 	hub, s, media := liveOfferFixture(t)
-	old := NewID()
+	old := core.NewID()
 	if err := hub.MediaMessage(s, media, LiveMessage{Type: "offer", OfferID: old, SDP: "old-offer"}); err != nil {
 		t.Fatal(err)
 	}
 	<-s.Viewer.Messages
-	if err := hub.MediaMessage(s, media, LiveMessage{Type: "state", ViewerID: NewID(), State: "waiting", Transport: "webrtc", Reason: "sensitive_input"}); err != nil {
+	if err := hub.MediaMessage(s, media, LiveMessage{Type: "state", ViewerID: core.NewID(), State: "waiting", Transport: "webrtc", Reason: "sensitive_input"}); err != nil {
 		t.Fatal(err)
 	}
 	pause := <-s.Viewer.Messages
@@ -99,15 +101,15 @@ func TestLiveOfferSensitivePauseInvalidatesAndResumeKeepsNewOffer(t *testing.T) 
 		t.Fatal(err)
 	}
 	noLiveMessages(t, media)
-	if err := hub.MediaMessage(s, media, LiveMessage{Type: "offer", OfferID: NewID(), SDP: "premature-offer"}); err != nil {
+	if err := hub.MediaMessage(s, media, LiveMessage{Type: "offer", OfferID: core.NewID(), SDP: "premature-offer"}); err != nil {
 		t.Fatal(err)
 	}
 	noLiveMessages(t, s.Viewer)
-	if err := hub.MediaMessage(s, media, LiveMessage{Type: "state", ViewerID: NewID(), State: "waiting", Transport: "webrtc", Reason: "sensitive_input_complete"}); err != nil {
+	if err := hub.MediaMessage(s, media, LiveMessage{Type: "state", ViewerID: core.NewID(), State: "waiting", Transport: "webrtc", Reason: "sensitive_input_complete"}); err != nil {
 		t.Fatal(err)
 	}
 	// Resume and offer share one FIFO; no new RPC or channel can reorder them.
-	next := NewID()
+	next := core.NewID()
 	if err := hub.MediaMessage(s, media, LiveMessage{Type: "offer", OfferID: next, SDP: "resumed-offer"}); err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +139,7 @@ func TestLiveOfferSensitivePauseInvalidatesAndResumeKeepsNewOffer(t *testing.T) 
 
 func TestLiveOfferModeChangeRejectsLateAnswer(t *testing.T) {
 	hub, s, media := liveOfferFixture(t)
-	id := NewID()
+	id := core.NewID()
 	if err := hub.MediaMessage(s, media, LiveMessage{Type: "offer", OfferID: id, SDP: "offer"}); err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +164,7 @@ func TestLiveOfferModeChangeRejectsLateAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	noLiveMessages(t, s.Viewer)
-	if err := hub.MediaMessage(s, media, LiveMessage{Type: "offer", OfferID: NewID(), SDP: "fresh"}); err != nil {
+	if err := hub.MediaMessage(s, media, LiveMessage{Type: "offer", OfferID: core.NewID(), SDP: "fresh"}); err != nil {
 		t.Fatal(err)
 	}
 	if (<-s.Viewer.Messages).OfferID == id {
@@ -179,7 +181,7 @@ func TestLiveOfferRequiresUUID(t *testing.T) {
 	if err := hub.MediaMessage(s, media, LiveMessage{Type: "offer", OfferID: "invalid", SDP: "offer"}); err == nil {
 		t.Fatal("non-UUID offer accepted")
 	}
-	id := NewID()
+	id := core.NewID()
 	if err := hub.MediaMessage(s, media, LiveMessage{Type: "offer", OfferID: id, SDP: "modern-offer"}); err != nil {
 		t.Fatal(err)
 	}

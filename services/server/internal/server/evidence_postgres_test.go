@@ -32,7 +32,7 @@ func TestPostgresEvidenceArtifacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.Artifacts = files
+	p.WithRun(files)
 	for _, tc := range []struct {
 		body []byte
 		ext  string

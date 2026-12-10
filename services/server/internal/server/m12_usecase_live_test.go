@@ -73,7 +73,7 @@ func TestM12RepresentativeUseCaseFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.Artifacts = files
+	p.WithRun(files)
 	if err = p.RegisterManager(ctx, "m12-representative", 1); err != nil {
 		t.Fatal(err)
 	}

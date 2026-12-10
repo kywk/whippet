@@ -81,16 +81,16 @@ func TestPublicationReportMustExistOnDisk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &Postgres{Artifacts: files}
+	p := (&Postgres{}).WithRun(files)
 	key := sql.NullString{String: a.StorageKey, Valid: true}
 	size := sql.NullInt64{Int64: a.Size, Valid: true}
-	if !p.reportReady(key, size) {
+	if !p.ReportReady(key, size) {
 		t.Fatal("saved readable report rejected")
 	}
-	if p.reportReady(sql.NullString{}, size) || p.reportReady(key, sql.NullInt64{}) ||
-		p.reportReady(key, sql.NullInt64{Valid: true}) ||
-		p.reportReady(key, sql.NullInt64{Int64: a.Size + 1, Valid: true}) ||
-		p.reportReady(sql.NullString{String: "missing-report", Valid: true}, size) {
+	if p.ReportReady(sql.NullString{}, size) || p.ReportReady(key, sql.NullInt64{}) ||
+		p.ReportReady(key, sql.NullInt64{Valid: true}) ||
+		p.ReportReady(key, sql.NullInt64{Int64: a.Size + 1, Valid: true}) ||
+		p.ReportReady(sql.NullString{String: "missing-report", Valid: true}, size) {
 		t.Fatal("metadata without a matching non-empty physical report accepted")
 	}
 }

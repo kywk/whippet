@@ -6,9 +6,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 	"io"
 	"unicode/utf8"
+
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 type workspaceAuthorOutput struct {
@@ -113,7 +114,7 @@ func (p *Postgres) CreateWorkspaceAuthor(ctx context.Context, id, content string
 	if err = p.RecordInterviewRequest(ctx, tx, w, c, content, runID); err != nil {
 		return AuthorSubmission{}, err
 	}
-	run, err := scanRun(tx.QueryRowContext(ctx, `SELECT `+runColumns+` FROM runs r WHERE r.id=$1`, runID))
+	run, err := readRunInTx(ctx, tx, runID)
 	if err != nil {
 		return AuthorSubmission{}, err
 	}
@@ -174,7 +175,7 @@ func (p *Postgres) completeWorkspaceAuthorWith(ctx context.Context, workspaceID,
 		} else {
 			data, outputErr := externalOutput, error(nil)
 			if data == nil {
-				data, outputErr = p.readArtifactBytes(ctx, tx, runID, attemptID, "author.json", MaxAuthorArtifactBytes)
+				data, outputErr = p.ReadArtifactBytes(ctx, tx, runID, attemptID, "author.json", MaxAuthorArtifactBytes)
 			}
 			var output workspaceAuthorOutput
 			if outputErr == nil {

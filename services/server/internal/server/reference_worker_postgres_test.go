@@ -38,7 +38,7 @@ func runM12ReferenceWorkerFlow(t *testing.T, frozen bool, engine string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.Artifacts = files
+	p.WithRun(files)
 	w, err := p.CreateWorkspace(ctx, "M12 reference worker")
 	if err != nil {
 		t.Fatal(err)

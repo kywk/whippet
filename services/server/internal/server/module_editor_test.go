@@ -29,7 +29,7 @@ func TestModuleEditorSnapshotAndRemainingBudget(t *testing.T) {
 			t.Fatal("not registered locally")
 		}
 	}
-	chain := authorChainBudget{RootRunID: NewID(), Ordinal: 2, MaxRuns: 3, Limit: *input.Budget, Spent: AuthorUsage{7, 11, 1}}
+	chain := authorChainBudget{RootRunID: NewID(), Ordinal: 2, MaxRuns: 3, Limit: *input.Budget, Spent: AuthorUsage{ModelRequests: 7, ToolCalls: 11, DurationMS: 1}}
 	legacy := input
 	legacy.AllowedTools = []string{"stage_module_candidate_part", "commit_module_candidate"}
 	if err := chain.constrain(&legacy); !errors.Is(err, ErrContinuationBudget) {

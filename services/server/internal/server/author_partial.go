@@ -9,22 +9,6 @@ import (
 	"net/http"
 )
 
-type AuthorCheckpoint struct {
-	ScriptHash     string  `json:"scriptHash"`
-	ModuleHash     *string `json:"moduleHash,omitempty"`
-	SelfTestPassed bool    `json:"selfTestPassed"`
-}
-type AuthorPartialOutput struct {
-	Reason     string            `json:"reason"`
-	NextStep   string            `json:"nextStep"`
-	Checkpoint *AuthorCheckpoint `json:"checkpoint,omitempty"`
-	Usage      *AuthorUsage      `json:"usage,omitempty"`
-}
-type AuthorPartial struct {
-	AuthorPartialOutput
-	AppliedRevision *int `json:"appliedRevision,omitempty"`
-}
-
 func validateAuthorPartial(out authorOutput, raw []byte) error {
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(raw, &fields) != nil {
@@ -152,7 +136,7 @@ func (p *Postgres) ContinueAuthor(ctx context.Context, sourceID, sessionID strin
 		if priorSession != sessionID || priorRevision != revision {
 			return AuthorSubmission{}, ErrConflict
 		}
-		run, err := scanRun(tx.QueryRowContext(ctx, `SELECT `+runColumns+` FROM runs r WHERE r.id=$1`, priorRun))
+		run, err := readRunInTx(ctx, tx, priorRun)
 		if err != nil {
 			return AuthorSubmission{}, err
 		}

@@ -115,7 +115,7 @@ func TestM10PostgresPlanConfirmCancelAndLateResult(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.Artifacts = files
+	p.WithRun(files)
 	for name, body := range map[string]string{"report.html": "<html>synthetic state test</html>", "results.json": "{}"} {
 		artifact, err := files.Save(a.ID, a.AttemptID, name, strings.NewReader(body))
 		if err != nil {

@@ -1,4 +1,4 @@
-package server
+package run
 
 import (
 	"bytes"
@@ -16,7 +16,7 @@ var reportDoctype = regexp.MustCompile(`(?i)<!doctype[^>]*>`)
 
 // reportContent adapts the HTTP representation, preserving the saved artifact bytes.
 // The upload limit bounds buffering; the compatibility script must precede report JS.
-func reportContent(source io.Reader) (*bytes.Reader, error) {
+func ReportContent(source io.Reader) (*bytes.Reader, error) {
 	body, err := io.ReadAll(io.LimitReader(source, MaxArtifactBytes+1))
 	if err != nil {
 		return nil, err

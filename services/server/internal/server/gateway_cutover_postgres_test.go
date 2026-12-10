@@ -254,7 +254,7 @@ func newCutoverHarness(t *testing.T, p *Postgres, ctx context.Context) m7DBHarne
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.Artifacts = files
+	p.WithRun(files)
 	if err = p.RegisterManager(ctx, "m7-test", 1); err != nil {
 		t.Fatal(err)
 	}

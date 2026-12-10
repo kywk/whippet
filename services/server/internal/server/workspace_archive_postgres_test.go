@@ -48,7 +48,7 @@ func newArchiveFixture(t *testing.T) *archiveFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.Artifacts = files
+	p.WithRun(files)
 	token, secret, err := p.CreateAgentToken(ctx, admWorkspaceID, "archive fixture")
 	if err != nil {
 		t.Fatal(err)

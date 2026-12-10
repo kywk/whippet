@@ -1,40 +1,15 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"io"
 	"slices"
 )
 
 var ErrContinuationBudget = errors.New("continuation_budget_exhausted")
 var ErrContinuationUsage = errors.New("continuation_usage_unavailable")
-
-// Worker-owned counters, never model-reported tokens or a monetary invoice.
-// A missing receipt consumes the entire allocation; it cannot mint new credit.
-type AuthorUsage struct {
-	ModelRequests int `json:"modelRequests"`
-	ToolCalls     int `json:"toolCalls"`
-	DurationMS    int `json:"durationMs"`
-}
-
-func (u *AuthorUsage) UnmarshalJSON(raw []byte) error {
-	if strictJSONNoDuplicates(raw) != nil || !requiredJSONFields(raw, "modelRequests", "toolCalls", "durationMs") {
-		return ErrInvalid
-	}
-	type plain AuthorUsage
-	var value plain
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.DisallowUnknownFields()
-	if d.Decode(&value) != nil || d.Decode(new(any)) != io.EOF || value.ModelRequests < 0 || value.ToolCalls < 0 || value.DurationMS < 0 {
-		return ErrInvalid
-	}
-	*u = AuthorUsage(value)
-	return nil
-}
 
 func validAuthorUsage(u *AuthorUsage, budget *AuthorBudget) bool {
 	return u != nil && budget != nil && u.ModelRequests >= 0 && u.ModelRequests <= budget.MaxModelRequests &&
@@ -72,7 +47,7 @@ func nextAuthorChainBudget(c authorChainBudget, input AuthorInput, usage *Author
 	if b.MaxModelRequests > remaining.MaxModelRequests || b.MaxToolCalls > remaining.MaxToolCalls || b.MaxDurationMS > remaining.MaxDurationMS || effectiveOutputTokens(b) > effectiveOutputTokens(&c.Limit) {
 		return nil, ErrContinuationUsage
 	}
-	charged := AuthorUsage{b.MaxModelRequests, b.MaxToolCalls, b.MaxDurationMS}
+	charged := AuthorUsage{ModelRequests: b.MaxModelRequests, ToolCalls: b.MaxToolCalls, DurationMS: b.MaxDurationMS}
 	if usage != nil {
 		if !validAuthorUsage(usage, b) {
 			return nil, ErrContinuationUsage

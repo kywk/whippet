@@ -45,7 +45,7 @@ func (p *Postgres) gatewayActiveRun(ctx context.Context, q queryDB, run, attempt
 	var a Assignment
 	a.ID, a.Kind, a.WorkspaceID, a.Status = d.run, d.kind, d.workspace, d.status
 	var author, scope []byte
-	if err = q.QueryRowContext(ctx, `SELECT author_payload,workspace_context,scope_proposal_id,script_origin FROM runs WHERE id=$1`, run).Scan(&author, &scope, &a.scopeProposalID, &a.ScriptOrigin); err != nil {
+	if err = q.QueryRowContext(ctx, `SELECT author_payload,workspace_context,scope_proposal_id,script_origin FROM runs WHERE id=$1`, run).Scan(&author, &scope, &a.ScopeProposalID, &a.ScriptOrigin); err != nil {
 		return nil, err
 	}
 	if err = decodeAssignmentAuthor(&a, string(author)); err != nil {
@@ -78,7 +78,7 @@ func (p *Postgres) authorizeGatewayTool(ctx context.Context, tx *sql.Tx, d *gate
 	if d == nil {
 		return nil
 	}
-	if d.budget == nil || !ValidID(id) || !inspectionDigest.MatchString(digest) || !slices.Contains(d.allowedTools, name) {
+	if d.budget == nil || !ValidID(id) || !sha256Hex(digest) || !slices.Contains(d.allowedTools, name) {
 		return ErrHistoryUnavailable
 	}
 	var priorName, priorDigest string

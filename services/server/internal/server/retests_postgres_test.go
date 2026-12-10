@@ -5,6 +5,7 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	rundomain "github.com/whippet/whippet/services/server/internal/run"
 	"io"
 	"log/slog"
 	"net/http/httptest"
@@ -21,7 +22,7 @@ func TestDeploymentRetestBinding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.Artifacts = files
+	p.WithRun(files)
 	workspace, err := p.CreateWorkspace(ctx, "deployment fixture")
 	if err != nil {
 		t.Fatal(err)
@@ -67,7 +68,7 @@ func TestDeploymentRetestBinding(t *testing.T) {
 		DeploymentProofPath: "/.well-known/deployment.json", FeedbackOrigin: "https://feedback.example",
 		BridgeTokenHash: scriptHash(bridge), ScheduleTokenHash: scriptHash(scheduler), Tests: []inspectionTest{approved}}
 	cfg := &InspectionConfig{Sources: []inspectionSource{source}}
-	if !cfg.valid() {
+	if !cfg.Valid() {
 		t.Fatal("invalid retest fixture config")
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -147,7 +148,7 @@ func TestDeploymentRetestBinding(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		result := Result{Status: status, Retest: &retestObservation{deployment, artifact, verified, checks}}
+		result := Result{Status: status, Retest: &retestObservation{DeploymentID: deployment, ArtifactRevision: artifact, Verified: verified, Checks: checks}}
 		if err = p.Complete(ctx, manager, a.ID, NewID(), result); !errors.Is(err, ErrConflict) {
 			t.Fatal("unknown attempt supplied retest proof", err)
 		}
@@ -160,7 +161,7 @@ func TestDeploymentRetestBinding(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	checks := approved.checks()
+	checks := approved.Checks()
 	finish(first, "deploy-a", "succeeded", true, map[string]string{checks["blank"]: "passed", checks["trim"]: "passed"})
 	finish(second, "deploy-b", "succeeded", true, map[string]string{checks["trim"]: "passed"})
 	finish(third, "deploy-c", "failed", true, map[string]string{checks["blank"]: "failed"})
@@ -173,12 +174,12 @@ func TestDeploymentRetestBinding(t *testing.T) {
 		{third, "deploy-c", "assertion_failed", "failed", "skipped", true},
 		{fourth, "deploy-d", "cancelled", "skipped", "skipped", false},
 	} {
-		var data deploymentRetestRun
+		var data rundomain.RetestResult
 		call("GET", route+"/"+run.id, bridge, "", 200, &data)
 		if data.Purpose != "deployment_retest" || data.RunID != run.id || data.Environment != "qa" ||
 			data.DeploymentID != run.deployment || data.ArtifactRevision != artifact || data.VersionID != version ||
 			data.Outcome != run.outcome || len(data.Checks) != 2 ||
-			data.Checks[0] != (retestCheckResult{"blank", run.blank}) || data.Checks[1] != (retestCheckResult{"trim", run.trim}) ||
+			data.Checks[0] != (rundomain.RetestCheckResult{CheckKey: "blank", Status: run.blank}) || data.Checks[1] != (rundomain.RetestCheckResult{CheckKey: "trim", Status: run.trim}) ||
 			(data.ReportURL != "") != run.report || data.FinishedAt.IsZero() {
 			t.Fatalf("unexpected result: %+v", data)
 		}
@@ -189,7 +190,7 @@ func TestDeploymentRetestBinding(t *testing.T) {
 			t.Fatalf("missing actual attempt: %+v", data)
 		}
 	}
-	var inspection inspectionPage
+	var inspection rundomain.InspectionPage
 	call("GET", "/api/inspections/workspaces/"+workspace.ID+"/runs", bridge, "", 200, &inspection)
 	if len(inspection.Items) != 0 {
 		t.Fatal("retests must never enter the inspection feed")

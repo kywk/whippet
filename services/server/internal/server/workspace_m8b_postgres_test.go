@@ -21,7 +21,7 @@ func TestM8BServerLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.Artifacts = files
+	p.WithRun(files)
 	vault, err := NewSecretVault(base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{37}, 32)))
 	if err != nil {
 		t.Fatal(err)
@@ -215,7 +215,7 @@ func TestM8BServerLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	a = claim(exploring.Run.ID)
-	if !hasBrowserTools(a.Author) || a.WorkspaceContext.Config == nil || a.scopeProposalID == nil || *a.scopeProposalID != proposal.ID {
+	if !hasBrowserTools(a.Author) || a.WorkspaceContext.Config == nil || a.ScopeProposalID == nil || *a.ScopeProposalID != proposal.ID {
 		t.Fatal("confirmed candidate not fixed into author snapshot")
 	}
 	live, err := p.LiveTarget(ctx, a.ID)

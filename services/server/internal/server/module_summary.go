@@ -1,8 +1,9 @@
 package server
 
 import (
-	"context"
 	"encoding/json"
+
+	"github.com/whippet/whippet/services/server/internal/run"
 )
 
 type ModuleSummarySnapshot struct {
@@ -18,8 +19,7 @@ func moduleSummarySnapshot(d draftState) (*ModuleSummarySnapshot, error) {
 		return nil, ErrInvalid
 	}
 	origin := d.ScriptOrigin
-	bundle := RunBundle{SchemaVersion: 1, Module: d.Module, Files: []RunFile{{Path: "tests/test.spec.ts", Content: d.Module.Harness, Origin: origin}, {Path: "lib/" + d.Module.Slug + ".ts", Content: d.Script, Origin: origin}}}
-	hash, err := bundle.hash()
+	hash, err := run.ModuleBundleHash(d.Module, d.Script, origin, validateModuleArguments)
 	if err != nil {
 		return nil, err
 	}
@@ -42,8 +42,4 @@ func moduleSummaryMatches(d draftState, input AuthorInput) bool {
 		return false
 	}
 	return jsonText(expected) == jsonText(input.ModuleSummary)
-}
-func runReclaimed(ctx context.Context, q queryDB, id string) bool {
-	var released bool
-	return q.QueryRowContext(ctx, `SELECT slot_released FROM runs WHERE id=$1`, id).Scan(&released) == nil && released
 }

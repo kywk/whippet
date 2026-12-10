@@ -166,7 +166,7 @@ func newGatewayGrantFixture(t *testing.T, node string, version int64, scope agen
 		}
 		if r.PathValue("node") != node || r.PathValue("attempt") != scope.AttemptID || r.Header.Get("Authorization") != "Bearer fixture-node-key" ||
 			json.NewDecoder(r.Body).Decode(&input) != nil || input.Version != version || !ValidID(input.CallID) ||
-			len(input.Arguments) != 1 || !inspectionDigest.MatchString(input.Arguments["whippet_arguments_sha256"]) {
+			len(input.Arguments) != 1 || !sha256Hex(input.Arguments["whippet_arguments_sha256"]) {
 			t.Error("unexpected grant request scope")
 			reject(out, http.StatusNotFound, "not_found")
 			return

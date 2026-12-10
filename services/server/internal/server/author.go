@@ -15,7 +15,6 @@ import (
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
-const MaxAuthorArtifactBytes int64 = 13 << 20
 const authorFailureMessage = "AI authoring failed. The saved conversation and draft are preserved; you can retry."
 
 type authorOutput struct {
@@ -117,7 +116,7 @@ func authorResultDisposition(currentStatus, priorReported string, incoming Resul
 }
 
 func (p *Postgres) readAuthorOutput(ctx context.Context, tx *sql.Tx, runID, attemptID string) (authorOutput, error) {
-	data, err := p.readArtifactBytes(ctx, tx, runID, attemptID, "author.json", MaxAuthorArtifactBytes)
+	data, err := p.ReadArtifactBytes(ctx, tx, runID, attemptID, "author.json", MaxAuthorArtifactBytes)
 	if err != nil {
 		return authorOutput{}, err
 	}
@@ -218,7 +217,7 @@ func (p *Postgres) completeAuthorWith(ctx context.Context, testID, runID, attemp
 				} else if input.SkillID == "acceptance-summary" {
 					data, outputErr := externalOutput, error(nil)
 					if data == nil {
-						data, outputErr = p.readArtifactBytes(ctx, tx, runID, attemptID, "author.json", MaxAuthorArtifactBytes)
+						data, outputErr = p.ReadArtifactBytes(ctx, tx, runID, attemptID, "author.json", MaxAuthorArtifactBytes)
 					}
 					var out summaryOutput
 					if outputErr == nil {

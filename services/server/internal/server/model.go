@@ -3,54 +3,10 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"regexp"
 	"time"
 
 	"github.com/whippet/whippet/services/server/internal/testcase"
-	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
-
-type Run struct {
-	chainBudget           *authorChainBudget
-	gatewayActor          string
-	AuthorEngine          string         `json:"authorEngine"`
-	AuthorPartial         *AuthorPartial `json:"authorPartial,omitempty"`
-	AuthorPartialReason   string         `json:"authorPartialReason,omitempty"`
-	ScriptOrigin          string         `json:"scriptOrigin"`
-	authorizationRevision *int64
-	scopeProposalID       *string
-	WorkspaceID           string             `json:"workspaceId"`
-	ID                    string             `json:"id"`
-	TestID                *string            `json:"testId"`
-	WorkspaceContext      *WorkspaceContext  `json:"workspaceContext,omitempty"`
-	Status                string             `json:"status"`
-	CreatedAt             time.Time          `json:"createdAt"`
-	StartedAt             *time.Time         `json:"startedAt,omitempty"`
-	FinishedAt            *time.Time         `json:"finishedAt,omitempty"`
-	Error                 string             `json:"error,omitempty"`
-	GatewayReasonCode     string             `json:"gatewayReasonCode,omitempty"`
-	ReportURL             string             `json:"reportUrl,omitempty"`
-	CustomReportEnabled   bool               `json:"customReportEnabled"`
-	CustomReportURL       string             `json:"customReportUrl,omitempty"`
-	CustomReportStatus    string             `json:"customReportStatus,omitempty"`
-	FeedbackReportURL     string             `json:"feedbackReportUrl,omitempty"`
-	Kind                  string             `json:"kind"`
-	DraftRevision         *int               `json:"draftRevision,omitempty"`
-	VersionID             *string            `json:"versionId,omitempty"`
-	WorkspaceSettings     *WorkspaceSettings `json:"workspaceSettings,omitempty"`
-	EditingSessionID      *string            `json:"editingSessionId"`
-	AuthorMode            string             `json:"authorMode,omitempty"`
-	AuthorRepliedOnly     bool               `json:"authorRepliedOnly,omitempty"`
-	ProgressEvents        []string           `json:"progressEvents,omitempty"`
-}
-
-// Run, Draft and Version are public status views. Dispatch serializes the
-// immutable WorkspaceContext directly for the trusted Manager.
-func (r Run) MarshalJSON() ([]byte, error) {
-	type publicRun Run
-	r.WorkspaceContext = workspacedomain.PublicAccountContext(r.WorkspaceContext)
-	return json.Marshal(publicRun(r))
-}
 
 type Conversation struct {
 	EditingSessionID string                 `json:"editingSessionId"`
@@ -171,38 +127,6 @@ func (a *AuthorInput) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-type Result struct {
-	LoginVerification json.RawMessage `json:"loginVerification,omitempty"`
-	loginShapeInvalid bool
-	Retest            *retestObservation `json:"retest,omitempty"`
-	TargetOrigin      string             `json:"targetOrigin,omitempty"`
-	Assertion         string             `json:"assertion,omitempty"`
-	Status            string             `json:"status"`
-	Error             string             `json:"error,omitempty"`
-}
-
-func (r Result) Valid() bool {
-	return r.Status == "succeeded" || r.Status == "failed" || r.Status == "timed_out" || r.Status == "cancelled"
-}
-
-type Artifact struct {
-	RunID             string
-	AttemptID         string
-	Name              string
-	StorageKey        string
-	Size              int64
-	SHA256            string
-	customReportIndex *customReportIndexMetadata
-}
-
-type ArtifactInfo struct {
-	Name        string `json:"name"`
-	Kind        string `json:"kind,omitempty"`
-	Size        int64  `json:"size"`
-	ContentType string `json:"contentType"`
-	URL         string `json:"url"`
-}
-
 // Store is the persistent business boundary; PostgreSQL owns queue order and attempts.
 type Store interface {
 	Ping(context.Context) error
@@ -238,12 +162,8 @@ type Store interface {
 	DiscardEditingSession(context.Context, string, string, int) (EditingSession, error)
 	ReplaceDraftWithNewTest(context.Context, string, string, int, string) (TestReplacement, error)
 	CreateSummary(context.Context, string, string, int, string) (Run, error)
-	CreateRunWithOptions(context.Context, string, RunOptions) (Run, error)
-	Runs(context.Context, string) ([]Run, error)
-	RunSummaries(context.Context, string, runSummaryQuery) (historyPage[Run], error)
-	Run(context.Context, string) (Run, error)
+	runAPI
 	LiveTarget(context.Context, string) (LiveTarget, error)
-	Cancel(context.Context, string) (Run, error)
 	RegisterManager(context.Context, string, int) error
 	AssignmentStates(context.Context, string) ([]assignmentState, error)
 	DispatchAssignment(context.Context, string, assignmentState) (*Assignment, error)
@@ -252,25 +172,4 @@ type Store interface {
 	AddEvent(context.Context, string, string, string, Event) error
 	Complete(context.Context, string, string, string, Result) error
 	ReleaseSlots(context.Context, string, []ActiveAttempt) error
-	UploadAllowed(context.Context, string, string, string) error
-	SaveArtifact(context.Context, Artifact) error
-	Artifact(context.Context, string, string) (Artifact, error)
-	ListArtifacts(context.Context, string) ([]ArtifactInfo, error)
-}
-
-func validArtifact(name string) bool {
-	return name == "report.html" || name == "results.json" || name == "author.json" || customReportArtifactKind(name) != "" || isScreenshotArtifact(name) || isEvidenceArtifact(name)
-}
-
-var screenshotNamePattern = regexp.MustCompile(`^data/[0-9a-f]{40}[.]png$`)
-var evidenceNamePattern = regexp.MustCompile(`^data/[0-9a-f]{40}[.](zip|md)$`)
-
-func isScreenshotArtifact(name string) bool { return screenshotNamePattern.MatchString(name) }
-func isEvidenceArtifact(name string) bool   { return evidenceNamePattern.MatchString(name) }
-
-func artifactAllowed(kind, name string) bool {
-	if kind == "author" {
-		return name == "author.json"
-	}
-	return (kind == "run" || kind == "validation") && (name == "report.html" || name == "results.json" || isScreenshotArtifact(name) || isEvidenceArtifact(name))
 }

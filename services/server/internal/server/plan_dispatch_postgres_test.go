@@ -133,7 +133,7 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *Po
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.Artifacts = files
+	p.WithRun(files)
 	meta := *input.Platform.Module
 	meta.ExportName = "prepare"
 	meta.Harness = strings.ReplaceAll(m10BundleSpec, "@lib/setup", "@lib/"+meta.Slug)
@@ -180,7 +180,7 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *Po
 		t.Fatal("candidate binding mutable")
 	}
 	if mode == "create_takeover" {
-		takeover := (&Postgres{DB: p.DB, gateway: p.gateway, Artifacts: p.Artifacts}).WithTestcase().WithWorkspace(workspacedomain.Config{Secrets: p.SecretVault()})
+		takeover := (&Postgres{DB: p.DB, gateway: p.gateway}).WithRun(p.Artifacts).WithTestcase().WithWorkspace(workspacedomain.Config{Secrets: p.SecretVault()})
 		if err = takeover.recoverPlanWork(ctx, &planRecoveryCursor{}); err != nil {
 			t.Fatal(err)
 		}

@@ -489,7 +489,7 @@ func (p *Postgres) InteractiveValidationReport(ctx context.Context, token AgentT
 	}
 	var report any
 	if Terminal(status) && attempt != "" {
-		data, e := p.readArtifactBytes(ctx, tx, args.RunID, attempt, "results.json", 1<<20)
+		data, e := p.ReadArtifactBytes(ctx, tx, args.RunID, attempt, "results.json", 1<<20)
 		if e == nil {
 			var body struct {
 				Stats  *ValidationStats  `json:"stats"`
