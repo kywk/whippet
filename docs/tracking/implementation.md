@@ -17,8 +17,8 @@
 | STC-6 前端 API 收斂（Ticket 06） | 完成（2026-12-11，Herdr Codex GPT-6.2-Astra low `stc-06`，`279e40b`；Chrome 主流程留待 STC-10） | STC-5 | `WhippetApi` 全部必填，刪除 mock；Chrome 主流程通過。 |
 | STC-7 腳本、部署與 Worker 清理（Ticket 07） | 完成（2026-12-11，Herdr Codex GPT-6.2-Astra low `stc-07`，`3fb9267`；其餘里程碑腳本於整合時刪除 `ac88f8d`） | STC-2（與 STC-3 並行） | 刪除里程碑腳本與 spike；smoke 改寫為新規格。 |
 | STC-11 相容殘留清除（Ticket 11） | 完成（`stc-11a` `f33ce11`、`stc-11b` `24ad80a`、`stc-11c` `59d6d1f`） | STC-3–7 | `scriptOrigin` 只剩 ai/manual、Live offer 必帶 ID、刪除舊提案形狀與舊標籤等相容分支。 |
-| STC-8 領域拆分草案（Ticket 08） | 草案完成，待使用者確認（Herdr Codex GPT-6.2-Astra low `stc-08`，`b49d81d`） | STC-3–7 | 草案寫入架構文件，**須使用者確認**。 |
-| STC-9 依領域拆分 Server（Ticket 09） | 待辦 | STC-8 確認 | 確認後細分子任務；每領域一次提交，整合測試全綠。 |
+| STC-8 領域拆分草案（Ticket 08） | 完成（`b49d81d`，補充 `10afa3b`；使用者 2026-12-11 確認） | STC-3–7 | 草案見 `docs/architecture/server-modules-draft.md`。 |
+| STC-9 依領域拆分 Server（Ticket 09 → 12–24） | 進行中（Herdr Codex GPT-6.2-Sol ultra） | STC-8 | 波次：A 12 → B 13∥14 → C 15 → D 16∥19 → E 17∥20∥21 → F 18∥22∥23 → G 24；每波合併後跑整合測試。 |
 | STC-10 端到端驗收與合併（Ticket 10） | 待辦 | STC-9 | 真實 Corgi 上 R1–R8 通過，合併至本機 `develop`，不 push。 |
 
 第 1 波整合（`b0a3640`）：Server 建置與 vet、Worker、Web 通過；Server 整合測試只有 8 個團隊測試因 `contracts/testdata/agent-team.json` 已刪除而失敗，Manager 的 v16 團隊 fixture 測試同因，兩者都由 STC-5 刪除；agent-bridge 測試仍引用已刪除的 Worker spike fixture，交 STC-5 修正。
