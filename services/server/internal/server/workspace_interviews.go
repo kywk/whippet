@@ -181,8 +181,6 @@ func (p *Postgres) CreateWorkspaceAuthor(ctx context.Context, id, content string
 	}
 	if admission != nil {
 		err = p.saveGatewayAuthor(ctx, tx, admission, runID, id, input)
-	} else {
-		err = setQueuedTeamAuthorRoute(ctx, tx, runID, selected)
 	}
 	if err != nil {
 		return AuthorSubmission{}, err
@@ -280,11 +278,6 @@ func (p *Postgres) completeWorkspaceAuthorWith(ctx context.Context, workspaceID,
 	status, err := lock(tx)
 	if err != nil {
 		return err
-	}
-	if handled, err := finishManagedTeamCancellation(ctx, tx, runID, attemptID, status, incoming); err != nil {
-		return err
-	} else if handled {
-		return tx.Commit()
 	}
 	var reported sql.NullString
 	var raw, frozenScope []byte

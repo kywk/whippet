@@ -3,6 +3,7 @@
 package server
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -178,28 +179,30 @@ func TestADM3ManagedKeyPostgres(t *testing.T) {
 		t.Fatal("retry did not resolve the rotated Key")
 	}
 	probe(retried, "succeeded", nil, true)
-	var access struct{ Access teamSupervisorAccess }
-	f.decode(f.platform("POST", teamNodePath+"/manager-test/access", jsonText(map[string]any{
-		"requestId": NewID(), "expectedTokenId": nil,
-	}), 201).Body.Bytes(), &access)
-	managerBearer = access.Access.Token
+	managerBearer = "0123456789abcdef0123456789abcdef0123456789a"
+	digest := sha256.Sum256([]byte(managerBearer))
+	if _, err := f.store.DB.ExecContext(f.ctx, `UPDATE managers SET legacy_allowed=false,access_token_id=$1,access_token_hash=$2 WHERE id='manager-test'`, NewID(), digest[:]); err != nil {
+		t.Fatal(err)
+	}
 	node, err := f.store.authorizeNode(f.ctx, managerBearer, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.session, err = f.engine.attachNode(f.ctx, node, node.ID, f.peer, ManagerHello{Capacity: 2}, caps, true, nil)
+	f.session, err = f.engine.attachNode(f.ctx, node, node.ID, f.peer, ManagerHello{Capacity: 2}, caps, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	heartbeat(2)
-	f.decode(f.platform("POST", teamNodePath, jsonText(map[string]any{
-		"requestId": NewID(), "nodeId": "another-node", "workspaceIds": []string{admWorkspaceID},
-	}), 201).Body.Bytes(), &access)
-	other, err := f.store.authorizeNode(f.ctx, access.Access.Token, false)
+	otherBearer := "0123456789abcdef0123456789abcdef0123456789b"
+	digest = sha256.Sum256([]byte(otherBearer))
+	if _, err := f.store.DB.ExecContext(f.ctx, `INSERT INTO managers(id,access_token_id,access_token_hash,dispatch_workspace_ids) VALUES ('another-node',$1,$2,ARRAY[$3::uuid])`, NewID(), digest[:], admWorkspaceID); err != nil {
+		t.Fatal(err)
+	}
+	other, err := f.store.authorizeNode(f.ctx, otherBearer, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	otherSession, err := f.engine.attachNode(f.ctx, other, other.ID, &recordPeer{}, ManagerHello{Capacity: 2}, caps, true, nil)
+	otherSession, err := f.engine.attachNode(f.ctx, other, other.ID, &recordPeer{}, ManagerHello{Capacity: 2}, caps, true)
 	if err != nil {
 		t.Fatal(err)
 	}

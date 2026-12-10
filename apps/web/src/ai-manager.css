@@ -31,39 +31,11 @@
 .ai-section-link[aria-current] { background: var(--rail); color: var(--rail-ink); }
 .ai-list-toolbar { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 8px 16px; }
 .ai-list-toolbar > span { padding-block: 8px; font-variant-numeric: tabular-nums; }
-.ai-team-list > li { align-items: flex-start; }
-.ai-team-list > li > .ai-row-info { flex: 1 1 360px; gap: 4px; }
-.ai-team-list .ai-meta { margin-block-start: 8px; }
-.ai-team-run-list { display: grid; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
-.ai-team-run-list > li { display: grid; justify-items: start; gap: 4px; padding-block: 8px; border-top: 1px solid var(--line); }
-.ai-team-run-list .button { min-height: 44px; }
 .ai-actions { flex-wrap: wrap; }
 .ai-actions .button, .ai-fit { min-height: 44px; }
 .ai-fit { justify-self: start; }
 .ai-panel { padding: 16px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); overflow-wrap: anywhere; }
 .ai-panel p { max-width: 72ch; }
-.ai-supervisor-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
-  align-items: start;
-  gap: 12px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.ai-supervisor-workspaces {
-  display: grid;
-  gap: 12px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.ai-supervisor-workspaces > li {
-  display: grid;
-  gap: 8px;
-  padding-block-start: 12px;
-  border-top: 1px solid var(--line);
-}
 .ai-row-info { min-width: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
 .ai-row-info p { color: var(--muted); font-size: .84rem; }
 .ai-row-info .identifier { font-size: .78rem; }

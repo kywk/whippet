@@ -108,11 +108,7 @@ func (a *API) registerSiteAIRoutes(mux *http.ServeMux) {
 				return
 			}
 			if actor.user.Role != superAdmin {
-				if strings.HasPrefix(r.URL.Path, "/api/admin/ai/team/") {
-					a.failTeamAdmin(w, r, actor, errForbidden)
-				} else {
-					a.failSiteAI(w, r, actor, errForbidden)
-				}
+				a.failSiteAI(w, r, actor, errForbidden)
 				return
 			}
 			p, ok := a.store.(*Postgres)
@@ -136,10 +132,7 @@ func (a *API) registerSiteAIRoutes(mux *http.ServeMux) {
 	handle("DELETE /api/admin/ai/agents/{agentId}/model-key", a.siteAIChangeKey)
 	handle("GET /api/admin/ai/workspaces/{id}/agent-routing", a.siteAIRouting)
 	handle("PATCH /api/admin/ai/workspaces/{id}/agent-routing", a.siteAIRouting)
-	a.registerTeamSupervisorRoutes(handle)
-	a.registerTeamDispatchRoutes(handle)
 	mux.Handle("POST /api/manager/agent-keys/resolve", boundedRequest(a.ManagerAuth(http.HandlerFunc(a.siteAIResolveKey))))
-	mux.Handle("POST /api/manager/supervisor-keys/resolve", boundedRequest(a.ManagerAuth(http.HandlerFunc(a.teamResolveSupervisorKey))))
 }
 
 func (a *API) failSiteAI(w http.ResponseWriter, r *http.Request, actor platformActor, err error) {

@@ -246,12 +246,6 @@ func (p *Postgres) ExpireExternalClaims(ctx context.Context) error {
 		return err
 	}
 	for _, v := range list {
-		if v.TeamWorkerID != nil {
-			if err = finishTeamExternalAttempt(ctx, tx, v, false, "timed_out", "system", "server", "lease_expired"); err != nil {
-				return err
-			}
-			continue
-		}
 		if _, err = tx.ExecContext(ctx, `UPDATE external_author_claims SET state='timed_out' WHERE run_id=$1 AND state='active'`, v.RunID); err != nil {
 			return err
 		}
@@ -276,9 +270,7 @@ func (p *Postgres) RecoverExternalClaims(ctx context.Context) error {
 		return err
 	}
 	defer tx.Rollback()
-	// A team lease survives Server restart and is reconciled by its original
-	// Worker or the regular lease expiry transaction.
-	const legacyClaims = ` FROM external_author_claims c JOIN runs r ON r.id=c.run_id WHERE c.state='active' AND r.team_mode IS NULL
+	const legacyClaims = ` FROM external_author_claims c JOIN runs r ON r.id=c.run_id WHERE c.state='active'
 	AND NOT EXISTS(SELECT FROM gateway_author_dispatches g WHERE g.run_id=r.id)`
 	if _, err = tx.ExecContext(ctx, `UPDATE external_author_tool_calls t SET state='unknown' WHERE t.state='sent'
 		AND EXISTS (SELECT FROM gateway_author_dispatches g WHERE g.run_id=t.run_id AND g.settled_at IS NULL)`); err != nil {
@@ -299,21 +291,6 @@ func (p *Postgres) RecoverExternalClaims(ctx context.Context) error {
 }
 
 func (p *Postgres) RevokeExternalClaims(ctx context.Context, tx *sql.Tx, tokenID string) error {
-	var worker *string
-	if err := tx.QueryRowContext(ctx, `SELECT team_worker_id FROM agent_tokens WHERE id=$1`, tokenID).Scan(&worker); err != nil {
-		return dbError(err)
-	}
-	if worker != nil {
-		claim, err := scanExternalClaim(tx.QueryRowContext(ctx, `SELECT `+externalClaimColumns+` FROM external_author_claims
- WHERE token_id=$1 AND state='active' FOR UPDATE`, tokenID))
-		if errors.Is(err, ErrNotFound) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		return finishTeamExternalAttempt(ctx, tx, claim, false, "revoked", "system", "server", "revoke_access")
-	}
 	_, err := tx.ExecContext(ctx, `WITH revoked AS (
  UPDATE external_author_claims SET state='revoked' WHERE token_id=$1 AND state='active' RETURNING run_id
 ) UPDATE runs SET status=CASE WHEN EXISTS(SELECT FROM gateway_author_dispatches g WHERE g.run_id=runs.id) THEN 'cancelling' ELSE 'cancelled' END,

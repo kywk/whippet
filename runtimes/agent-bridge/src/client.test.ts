@@ -8,12 +8,19 @@ import { randomUUID } from 'node:crypto';
 import { readAIConfig } from '../../worker/dist/ai/config.js';
 import { CUSTOM_REPORT_TOOLS } from '../../worker/dist/author/custom-report.js';
 import { loadToolRegistry, sha256 } from '../../worker/dist/author/registry.js';
-import { call, envelope, text } from '../../worker/dist/author/spike/fixture.js';
 import type { PublicWorkspaceContext } from '../../worker/dist/workspace-context.js';
 import { BridgeError, strictJSON } from './safety.js';
 import { MCPClient, mcpURL } from './transport.js';
 import { PrivateState, readToken } from './state.js';
 import { runOnce, type Options } from './client.js';
+
+type Wire = Record<string, any>;
+const call = (name: string, id: string, args: unknown = {}) => ({ type: "function_call", id: `fc_${id}`, call_id: id, name, arguments: JSON.stringify(args), status: "completed" });
+const text = (value = '{"message":"完成"}') => ({ type: "message", id: "msg_fixture", role: "assistant", status: "completed", content: [{ type: "output_text", text: value, annotations: [] }] });
+function envelope(output: Wire[], extra: Wire = {}): Wire {
+  return { id: "resp_fixture", object: "response", created_at: 1, status: "completed", model: "muse-spark-1.3-contributor", output,
+    usage: { input_tokens: 20, output_tokens: 10, total_tokens: 30, input_tokens_details: { cached_tokens: 0 }, output_tokens_details: { reasoning_tokens: 0 } }, ...extra };
+}
 
 const token = 'synthetic-agent-token', key = 'synthetic-model-secret';
 const config = readAIConfig({ WHIPPET_AI_ENABLED: 'true', WHIPPET_AI_ENGINE: 'vercel', OPENCODE_API_KEY: key, WHIPPET_AI_API_KEY: 'synthetic-inactive-secret' });

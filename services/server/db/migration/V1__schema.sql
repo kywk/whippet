@@ -168,75 +168,6 @@ SET default_tablespace = '';
 
 SET default_table_access_method = heap;
 
-CREATE TABLE public.team_dispatches (
-    id uuid NOT NULL,
-    run_id uuid NOT NULL,
-    workspace_id uuid NOT NULL,
-    supervisor_id uuid NOT NULL,
-    worker_id uuid NOT NULL,
-    assignment_version integer NOT NULL,
-    registration_id uuid NOT NULL,
-    heartbeat_sequence integer NOT NULL,
-    supervisor_config_version integer NOT NULL,
-    mode text NOT NULL,
-    state text NOT NULL,
-    offer_expires_at timestamp with time zone,
-    attempt_id uuid,
-    node_id text,
-    lease_id uuid,
-    created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
-    cancel_request_id uuid,
-    cancel_requested_at timestamp with time zone,
-    cancel_resolved_at timestamp with time zone,
-    reason text,
-    CONSTRAINT team_dispatches_assignment_version_check CHECK ((assignment_version > 0)),
-    CONSTRAINT team_dispatches_check CHECK (((state = 'offered'::text) = (offer_expires_at IS NOT NULL))),
-    CONSTRAINT team_dispatches_check1 CHECK (((state = ANY (ARRAY['active'::text, 'done'::text])) = (attempt_id IS NOT NULL))),
-    CONSTRAINT team_dispatches_check2 CHECK (((mode = 'managed'::text) = (node_id IS NOT NULL))),
-    CONSTRAINT team_dispatches_check3 CHECK ((((mode = 'external'::text) AND (attempt_id IS NOT NULL)) = (lease_id IS NOT NULL))),
-    CONSTRAINT team_dispatches_check4 CHECK (((cancel_request_id IS NULL) = (cancel_requested_at IS NULL))),
-    CONSTRAINT team_dispatches_check5 CHECK (((cancel_requested_at IS NULL) OR (attempt_id IS NOT NULL))),
-    CONSTRAINT team_dispatches_check6 CHECK (((cancel_resolved_at IS NULL) OR (cancel_requested_at IS NOT NULL))),
-    CONSTRAINT team_dispatches_mode_check CHECK ((mode = ANY (ARRAY['managed'::text, 'external'::text]))),
-    CONSTRAINT team_dispatches_reason_check CHECK ((reason = 'outcome_unknown'::text)),
-    CONSTRAINT team_dispatches_state_check CHECK ((state = ANY (ARRAY['offered'::text, 'active'::text, 'done'::text, 'withdrawn'::text])))
-);
-
-CREATE FUNCTION public.whippet_team_dispatch_view(d public.team_dispatches, route text) RETURNS jsonb
-    LANGUAGE sql STABLE
-    AS $$
- SELECT jsonb_build_object(
- 'mode',route,'dispatchId',d.id,
- 'offerExpiresAt',CASE WHEN d.state='offered' AND d.offer_expires_at>now() THEN d.offer_expires_at END,
- 'attempt',CASE WHEN d.attempt_id IS NOT NULL THEN jsonb_build_object(
-   'attemptId',d.attempt_id,'supervisorId',d.supervisor_id,'workerId',d.worker_id,'workspaceId',d.workspace_id,
-   'assignmentVersion',d.assignment_version,'nodeId',d.node_id,'leaseId',d.lease_id) END,
- 'reclaimed',CASE WHEN d.attempt_id IS NOT NULL THEN d.state='done' END,
- 'cancellation',CASE WHEN d.cancel_request_id IS NOT NULL THEN jsonb_build_object(
-   'requestId',d.cancel_request_id,'state',CASE WHEN d.cancel_resolved_at IS NULL THEN 'requested' ELSE 'resolved' END,
-   'requestedAt',d.cancel_requested_at,'resolvedAt',d.cancel_resolved_at) END,
- 'reason',CASE WHEN d.cancel_requested_at IS NOT NULL AND d.cancel_resolved_at IS NULL THEN 'cancel_requested' ELSE d.reason END)
-$$;
-
-CREATE FUNCTION public.whippet_team_route(ws uuid, run_kind text, author_engine text) RETURNS text
-    LANGUAGE sql STABLE
-    AS $_$
- SELECT CASE WHEN $2=ANY(w.team_run_kinds) THEN
-   CASE WHEN $2='author' AND $3='external' THEN 'external' ELSE 'managed' END
- END
- FROM workspaces w WHERE w.id=$1
-$_$;
-
-CREATE FUNCTION public.whippet_team_run_view(rid uuid, route text) RETURNS jsonb
-    LANGUAGE sql STABLE STRICT
-    AS $$
- SELECT whippet_team_dispatch_view(item.d,route)
- FROM (SELECT 1) seed LEFT JOIN LATERAL (
-  SELECT d FROM team_dispatches d WHERE d.run_id=rid AND (d.state IN ('active','done') OR d.state='offered' AND d.offer_expires_at>now())
-  ORDER BY d.created_at DESC,d.id DESC LIMIT 1
- ) item ON true
-$$;
-
 CREATE TABLE public.agent_browser_calls (
     session_id uuid NOT NULL,
     call_id uuid NOT NULL,
@@ -301,9 +232,7 @@ CREATE TABLE public.agent_tokens (
     interactive_at timestamp with time zone,
     claim_at timestamp with time zone,
     issued_agent_id uuid,
-    team_worker_id uuid,
     CONSTRAINT agent_tokens_check CHECK (((successor_id IS NULL) OR ((revoked_at IS NOT NULL) AND (successor_id <> id)))),
-    CONSTRAINT agent_tokens_check1 CHECK (((team_worker_id IS NULL) OR (issued_agent_id IS NULL))),
     CONSTRAINT agent_tokens_control_revision_check CHECK ((control_revision > 0)),
     CONSTRAINT agent_tokens_name_check CHECK (((char_length(name) >= 1) AND (char_length(name) <= 100)))
 );
@@ -891,7 +820,6 @@ CREATE TABLE public.runs (
     login_attempt_deadline timestamp with time zone,
     login_result_receipt bytea,
     resolved_account_bindings jsonb DEFAULT '[]'::jsonb NOT NULL,
-    team_mode text,
     activity_xid xid8,
     activity_completion_xid xid8,
     custom_report jsonb,
@@ -907,7 +835,6 @@ CREATE TABLE public.runs (
     CONSTRAINT runs_resolved_role_ids_check CHECK ((cardinality(resolved_role_ids) <= 10)),
     CONSTRAINT runs_script_origin_check CHECK ((script_origin = ANY (ARRAY['ai'::text, 'manual'::text, 'legacy'::text]))),
     CONSTRAINT runs_status_check CHECK ((status = ANY (ARRAY['queued'::text, 'dispatched'::text, 'running'::text, 'collecting'::text, 'succeeded'::text, 'failed'::text, 'cancelling'::text, 'cancelled'::text, 'timed_out'::text, 'interrupted'::text]))),
-    CONSTRAINT runs_team_mode_check CHECK ((team_mode = ANY (ARRAY['managed'::text, 'external'::text]))),
     CONSTRAINT runs_timeout_ms_check CHECK ((timeout_ms > 0))
 );
 
@@ -1038,14 +965,8 @@ CREATE TABLE public.site_management_audit (
     code text,
     request_id uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    team_supervisor_id uuid,
-    team_worker_id uuid,
-    team_run_id uuid,
-    team_attempt_id uuid,
-    team_assignment_version integer,
-    CONSTRAINT site_management_audit_actor_kind_check CHECK ((actor_kind = ANY (ARRAY['user'::text, 'bootstrap'::text, 'manager'::text, 'agent_token'::text, 'system'::text, 'supervisor'::text, 'node'::text, 'worker'::text]))),
-    CONSTRAINT site_management_audit_outcome_check CHECK ((outcome = ANY (ARRAY['succeeded'::text, 'accepted'::text, 'denied'::text, 'failed'::text]))),
-    CONSTRAINT site_management_audit_team_assignment_version_check CHECK ((team_assignment_version > 0))
+    CONSTRAINT site_management_audit_actor_kind_check CHECK ((actor_kind = ANY (ARRAY['user'::text, 'bootstrap'::text, 'manager'::text, 'agent_token'::text, 'system'::text, 'node'::text]))),
+    CONSTRAINT site_management_audit_outcome_check CHECK ((outcome = ANY (ARRAY['succeeded'::text, 'accepted'::text, 'denied'::text, 'failed'::text])))
 );
 
 ALTER TABLE public.site_management_audit ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
@@ -1055,143 +976,6 @@ ALTER TABLE public.site_management_audit ALTER COLUMN id ADD GENERATED ALWAYS AS
     NO MINVALUE
     NO MAXVALUE
     CACHE 1
-);
-
-CREATE TABLE public.team_requests (
-    actor_kind text NOT NULL,
-    actor_id text NOT NULL,
-    workspace_scope text NOT NULL,
-    operation text NOT NULL,
-    request_id uuid NOT NULL,
-    fingerprint bytea NOT NULL,
-    target_id text NOT NULL
-);
-
-CREATE TABLE public.team_supervisor_probes (
-    id uuid NOT NULL,
-    supervisor_id uuid NOT NULL,
-    workspace_id uuid NOT NULL,
-    registration_id uuid NOT NULL,
-    config_version integer NOT NULL,
-    node_id text,
-    node_epoch uuid,
-    worker_revision text,
-    secret_version integer,
-    runtime jsonb,
-    state text NOT NULL,
-    reason text,
-    deadline_at timestamp with time zone NOT NULL,
-    created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
-    verified_at timestamp with time zone,
-    reclaimed boolean NOT NULL,
-    key_resolved boolean DEFAULT false NOT NULL,
-    result_status text,
-    result_code text,
-    CONSTRAINT team_supervisor_probes_check CHECK (((node_id IS NOT NULL) OR reclaimed)),
-    CONSTRAINT team_supervisor_probes_check1 CHECK ((((node_id IS NULL) = (node_epoch IS NULL)) AND ((node_id IS NULL) = (worker_revision IS NULL)) AND ((node_id IS NULL) = (secret_version IS NULL)) AND ((node_id IS NULL) = (runtime IS NULL)))),
-    CONSTRAINT team_supervisor_probes_check2 CHECK (((state = 'passed'::text) = (verified_at IS NOT NULL))),
-    CONSTRAINT team_supervisor_probes_config_version_check CHECK ((config_version > 0)),
-    CONSTRAINT team_supervisor_probes_state_check CHECK ((state = ANY (ARRAY['pending'::text, 'running'::text, 'passed'::text, 'failed'::text, 'cancelled'::text, 'timed_out'::text])))
-);
-
-CREATE TABLE public.team_supervisor_registrations (
-    supervisor_id uuid NOT NULL,
-    workspace_id uuid NOT NULL,
-    connection_id uuid NOT NULL,
-    capabilities jsonb NOT NULL,
-    last_seen_at timestamp with time zone NOT NULL,
-    expires_at timestamp with time zone NOT NULL,
-    free_starts integer,
-    free_tasks integer,
-    credential_id uuid NOT NULL,
-    heartbeat_sequence integer DEFAULT 0 NOT NULL,
-    heartbeat_receipt jsonb,
-    CONSTRAINT team_supervisor_registrations_check CHECK (((heartbeat_sequence = 0) = (heartbeat_receipt IS NULL))),
-    CONSTRAINT team_supervisor_registrations_free_starts_check CHECK ((free_starts >= 0)),
-    CONSTRAINT team_supervisor_registrations_free_tasks_check CHECK ((free_tasks >= 0)),
-    CONSTRAINT team_supervisor_registrations_heartbeat_sequence_check CHECK ((heartbeat_sequence >= 0))
-);
-
-CREATE TABLE public.team_supervisor_workspaces (
-    supervisor_id uuid NOT NULL,
-    workspace_id uuid NOT NULL,
-    credential_id uuid,
-    credential_hash bytea,
-    granted boolean DEFAULT true NOT NULL,
-    CONSTRAINT team_supervisor_workspaces_check CHECK (((credential_hash IS NULL) OR ((credential_id IS NOT NULL) AND granted)))
-);
-
-CREATE TABLE public.team_supervisors (
-    id uuid NOT NULL,
-    name text NOT NULL,
-    model_source text NOT NULL,
-    provider text,
-    model text,
-    config_version integer DEFAULT 1 NOT NULL,
-    key_version integer DEFAULT 0 NOT NULL,
-    key_nonce bytea,
-    key_ciphertext bytea,
-    enabled boolean DEFAULT true NOT NULL,
-    revision integer DEFAULT 1 NOT NULL,
-    operations text[] DEFAULT '{}'::text[] NOT NULL,
-    max_workers integer DEFAULT 0 NOT NULL,
-    max_launches integer DEFAULT 0 NOT NULL,
-    engine text,
-    profile_id text,
-    probe_node_id text,
-    CONSTRAINT team_supervisors_check CHECK (((key_nonce IS NULL) = (key_ciphertext IS NULL))),
-    CONSTRAINT team_supervisors_check1 CHECK (((key_ciphertext IS NULL) OR ((model_source = 'managed'::text) AND (key_version > 0)))),
-    CONSTRAINT team_supervisors_check2 CHECK (((max_launches >= 0) AND (max_launches <= max_workers))),
-    CONSTRAINT team_supervisors_config_version_check CHECK ((config_version > 0)),
-    CONSTRAINT team_supervisors_key_version_check CHECK ((key_version >= 0)),
-    CONSTRAINT team_supervisors_max_workers_check CHECK (((max_workers >= 0) AND (max_workers <= 100))),
-    CONSTRAINT team_supervisors_model_source_check CHECK ((model_source = ANY (ARRAY['managed'::text, 'self_managed'::text]))),
-    CONSTRAINT team_supervisors_revision_check CHECK ((revision > 0))
-);
-
-CREATE TABLE public.team_worker_registrations (
-    worker_id uuid NOT NULL,
-    token_id uuid NOT NULL,
-    registration_id uuid NOT NULL,
-    capabilities jsonb NOT NULL,
-    expires_at timestamp with time zone NOT NULL,
-    sequence integer DEFAULT 0 NOT NULL,
-    reconciled boolean DEFAULT false NOT NULL,
-    heartbeat_fingerprint bytea,
-    heartbeat_receipt jsonb,
-    cancel_attempt_id uuid,
-    CONSTRAINT team_worker_registrations_check CHECK ((((sequence = 0) = (heartbeat_fingerprint IS NULL)) AND ((sequence = 0) = (heartbeat_receipt IS NULL)))),
-    CONSTRAINT team_worker_registrations_sequence_check CHECK ((sequence >= 0))
-);
-
-CREATE TABLE public.team_workers (
-    id uuid NOT NULL,
-    workspace_id uuid NOT NULL,
-    name text NOT NULL,
-    supervisor_id uuid,
-    assignment_version integer DEFAULT 1 NOT NULL,
-    accepting boolean DEFAULT true NOT NULL,
-    token_id uuid,
-    node_id text,
-    launch_id uuid,
-    created_by_supervisor_id uuid,
-    launch_engine text,
-    launch_deadline timestamp with time zone,
-    launch_sent boolean DEFAULT false NOT NULL,
-    launch_epoch uuid,
-    launch_registration_id uuid,
-    launch_sequence integer,
-    process_state text,
-    process_reason text,
-    process_reclaimed boolean DEFAULT false NOT NULL,
-    last_activity_at timestamp with time zone,
-    stop_request_id uuid,
-    stop_supervisor_id uuid,
-    stop_assignment_version integer,
-    CONSTRAINT team_workers_assignment_version_check CHECK ((assignment_version > 0)),
-    CONSTRAINT team_workers_check CHECK ((((node_id IS NULL) = (launch_id IS NULL)) AND ((node_id IS NULL) = (process_state IS NULL)) AND ((node_id IS NULL) = (created_by_supervisor_id IS NULL)) AND ((node_id IS NULL) = (launch_engine IS NULL)) AND ((node_id IS NULL) = (launch_deadline IS NULL)) AND ((node_id IS NULL) OR (token_id IS NULL)))),
-    CONSTRAINT team_workers_process_state_check CHECK ((process_state = ANY (ARRAY['starting'::text, 'ready'::text, 'stopping'::text, 'failed'::text, 'stopped'::text]))),
-    CONSTRAINT team_workers_stop_assignment_version_check CHECK ((stop_assignment_version > 0))
 );
 
 CREATE TABLE public.test_version_notes (
@@ -1351,8 +1135,6 @@ CREATE TABLE public.workspaces (
     archived_at timestamp with time zone,
     agent_routing_revision integer DEFAULT 1 NOT NULL,
     login_state jsonb DEFAULT '{}'::jsonb NOT NULL,
-    team_routing_revision integer DEFAULT 1 NOT NULL,
-    team_run_kinds text[] DEFAULT '{}'::text[] NOT NULL,
     gateway_mode text DEFAULT 'legacy'::text NOT NULL,
     CONSTRAINT workspace_archive_fields CHECK ((((archive_status = 'active'::text) AND (archive_mode IS NULL) AND (archive_started_at IS NULL) AND (archived_at IS NULL)) OR ((archive_status = 'archiving'::text) AND (archive_mode IS NOT NULL) AND (archive_started_at IS NOT NULL) AND (archived_at IS NULL)) OR ((archive_status = 'archived'::text) AND (archive_mode IS NOT NULL) AND (archive_started_at IS NOT NULL) AND (archived_at IS NOT NULL)))),
     CONSTRAINT workspaces_agent_routing_revision_check CHECK ((agent_routing_revision > 0)),
@@ -1362,9 +1144,7 @@ CREATE TABLE public.workspaces (
     CONSTRAINT workspaces_gateway_mode_check CHECK ((gateway_mode = ANY (ARRAY['legacy'::text, 'gateway'::text, 'draining'::text]))),
     CONSTRAINT workspaces_lifecycle_check CHECK ((lifecycle = ANY (ARRAY['draft'::text, 'needs_confirmation'::text, 'active'::text]))),
     CONSTRAINT workspaces_management_revision_check CHECK ((management_revision > 0)),
-    CONSTRAINT workspaces_scope_status_check CHECK ((scope_status = ANY (ARRAY['unconfirmed'::text, 'confirmed'::text, 'revoking'::text]))),
-    CONSTRAINT workspaces_team_routing_revision_check CHECK ((team_routing_revision > 0)),
-    CONSTRAINT workspaces_team_run_kinds_check CHECK ((team_run_kinds <@ ARRAY['run'::text, 'validation'::text, 'author'::text]))
+    CONSTRAINT workspaces_scope_status_check CHECK ((scope_status = ANY (ARRAY['unconfirmed'::text, 'confirmed'::text, 'revoking'::text])))
 );
 
 ALTER TABLE ONLY public.plan_candidates ALTER COLUMN sequence SET DEFAULT nextval('public.plan_candidates_sequence_seq'::regclass);
@@ -1675,57 +1455,6 @@ ALTER TABLE ONLY public.site_ai_run_bindings
 ALTER TABLE ONLY public.site_management_audit
     ADD CONSTRAINT site_management_audit_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY public.team_dispatches
-    ADD CONSTRAINT team_dispatches_attempt_id_key UNIQUE (attempt_id);
-
-ALTER TABLE ONLY public.team_dispatches
-    ADD CONSTRAINT team_dispatches_lease_id_key UNIQUE (lease_id);
-
-ALTER TABLE ONLY public.team_dispatches
-    ADD CONSTRAINT team_dispatches_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY public.team_requests
-    ADD CONSTRAINT team_requests_pkey PRIMARY KEY (actor_kind, actor_id, workspace_scope, operation, request_id);
-
-ALTER TABLE ONLY public.team_supervisor_probes
-    ADD CONSTRAINT team_supervisor_probes_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY public.team_supervisor_registrations
-    ADD CONSTRAINT team_supervisor_registrations_connection_id_key UNIQUE (connection_id);
-
-ALTER TABLE ONLY public.team_supervisor_registrations
-    ADD CONSTRAINT team_supervisor_registrations_pkey PRIMARY KEY (workspace_id, supervisor_id);
-
-ALTER TABLE ONLY public.team_supervisor_workspaces
-    ADD CONSTRAINT team_supervisor_workspaces_credential_hash_key UNIQUE (credential_hash);
-
-ALTER TABLE ONLY public.team_supervisor_workspaces
-    ADD CONSTRAINT team_supervisor_workspaces_credential_id_key UNIQUE (credential_id);
-
-ALTER TABLE ONLY public.team_supervisor_workspaces
-    ADD CONSTRAINT team_supervisor_workspaces_pkey PRIMARY KEY (workspace_id, supervisor_id);
-
-ALTER TABLE ONLY public.team_supervisors
-    ADD CONSTRAINT team_supervisors_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY public.team_worker_registrations
-    ADD CONSTRAINT team_worker_registrations_pkey PRIMARY KEY (worker_id);
-
-ALTER TABLE ONLY public.team_worker_registrations
-    ADD CONSTRAINT team_worker_registrations_registration_id_key UNIQUE (registration_id);
-
-ALTER TABLE ONLY public.team_workers
-    ADD CONSTRAINT team_workers_id_workspace_id_key UNIQUE (id, workspace_id);
-
-ALTER TABLE ONLY public.team_workers
-    ADD CONSTRAINT team_workers_launch_id_key UNIQUE (launch_id);
-
-ALTER TABLE ONLY public.team_workers
-    ADD CONSTRAINT team_workers_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY public.team_workers
-    ADD CONSTRAINT team_workers_token_id_key UNIQUE (token_id);
-
 ALTER TABLE ONLY public.test_version_notes
     ADD CONSTRAINT test_version_notes_pkey PRIMARY KEY (version_id);
 
@@ -1861,26 +1590,6 @@ CREATE INDEX site_ai_run_bindings_by_agent ON public.site_ai_run_bindings USING 
 
 CREATE INDEX site_ai_run_bindings_by_token ON public.site_ai_run_bindings USING btree (token_id) WHERE (token_id IS NOT NULL);
 
-CREATE INDEX team_dispatch_history ON public.team_dispatches USING btree (run_id, created_at DESC);
-
-CREATE INDEX team_node_worker_slots ON public.team_workers USING btree (node_id) WHERE ((node_id IS NOT NULL) AND (NOT process_reclaimed));
-
-CREATE UNIQUE INDEX team_one_live_dispatch_per_run ON public.team_dispatches USING btree (run_id) WHERE (state = ANY (ARRAY['offered'::text, 'active'::text]));
-
-CREATE UNIQUE INDEX team_one_live_dispatch_per_worker ON public.team_dispatches USING btree (worker_id) WHERE (state = ANY (ARRAY['offered'::text, 'active'::text]));
-
-CREATE UNIQUE INDEX team_one_live_probe ON public.team_supervisor_probes USING btree (workspace_id, supervisor_id, registration_id, config_version) WHERE (state = ANY (ARRAY['pending'::text, 'running'::text]));
-
-CREATE INDEX team_runs_queue ON public.runs USING btree (workspace_id, id) WHERE ((team_mode IS NOT NULL) AND (status = 'queued'::text));
-
-CREATE INDEX team_supervisor_probe_history ON public.team_supervisor_probes USING btree (workspace_id, supervisor_id, registration_id, config_version, created_at DESC, id DESC);
-
-CREATE INDEX team_supervisor_probe_node_occupancy ON public.team_supervisor_probes USING btree (node_id) WHERE (NOT reclaimed);
-
-CREATE INDEX team_supervisor_probe_workspace_occupancy ON public.team_supervisor_probes USING btree (workspace_id) WHERE (NOT reclaimed);
-
-CREATE INDEX team_workers_workspace_supervisor ON public.team_workers USING btree (workspace_id, supervisor_id, id);
-
 CREATE INDEX tests_active_workspace_idx ON public.tests USING btree (workspace_id, id) WHERE (deleted_at IS NULL);
 
 CREATE INDEX tests_archived_workspace_idx ON public.tests USING btree (workspace_id, id) WHERE (archived_at IS NOT NULL);
@@ -1979,9 +1688,6 @@ ALTER TABLE ONLY public.agent_tokens
 
 ALTER TABLE ONLY public.agent_tokens
     ADD CONSTRAINT agent_tokens_successor_id_fkey FOREIGN KEY (successor_id) REFERENCES public.agent_tokens(id);
-
-ALTER TABLE ONLY public.agent_tokens
-    ADD CONSTRAINT agent_tokens_team_worker_id_workspace_id_fkey FOREIGN KEY (team_worker_id, workspace_id) REFERENCES public.team_workers(id, workspace_id);
 
 ALTER TABLE ONLY public.agent_tokens
     ADD CONSTRAINT agent_tokens_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES public.workspaces(id);
@@ -2345,54 +2051,6 @@ ALTER TABLE ONLY public.site_ai_run_bindings
 
 ALTER TABLE ONLY public.site_ai_run_bindings
     ADD CONSTRAINT site_ai_run_bindings_token_id_workspace_id_fkey FOREIGN KEY (token_id, workspace_id) REFERENCES public.agent_tokens(id, workspace_id);
-
-ALTER TABLE ONLY public.team_dispatches
-    ADD CONSTRAINT team_dispatches_node_id_fkey FOREIGN KEY (node_id) REFERENCES public.managers(id);
-
-ALTER TABLE ONLY public.team_dispatches
-    ADD CONSTRAINT team_dispatches_run_id_fkey FOREIGN KEY (run_id) REFERENCES public.runs(id);
-
-ALTER TABLE ONLY public.team_dispatches
-    ADD CONSTRAINT team_dispatches_supervisor_id_fkey FOREIGN KEY (supervisor_id) REFERENCES public.team_supervisors(id);
-
-ALTER TABLE ONLY public.team_dispatches
-    ADD CONSTRAINT team_dispatches_worker_id_workspace_id_fkey FOREIGN KEY (worker_id, workspace_id) REFERENCES public.team_workers(id, workspace_id);
-
-ALTER TABLE ONLY public.team_supervisor_probes
-    ADD CONSTRAINT team_supervisor_probes_node_id_fkey FOREIGN KEY (node_id) REFERENCES public.managers(id);
-
-ALTER TABLE ONLY public.team_supervisor_probes
-    ADD CONSTRAINT team_supervisor_probes_workspace_id_supervisor_id_fkey FOREIGN KEY (workspace_id, supervisor_id) REFERENCES public.team_supervisor_workspaces(workspace_id, supervisor_id);
-
-ALTER TABLE ONLY public.team_supervisor_registrations
-    ADD CONSTRAINT team_supervisor_registrations_workspace_id_supervisor_id_fkey FOREIGN KEY (workspace_id, supervisor_id) REFERENCES public.team_supervisor_workspaces(workspace_id, supervisor_id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY public.team_supervisor_workspaces
-    ADD CONSTRAINT team_supervisor_workspaces_supervisor_id_fkey FOREIGN KEY (supervisor_id) REFERENCES public.team_supervisors(id);
-
-ALTER TABLE ONLY public.team_supervisor_workspaces
-    ADD CONSTRAINT team_supervisor_workspaces_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES public.workspaces(id);
-
-ALTER TABLE ONLY public.team_worker_registrations
-    ADD CONSTRAINT team_worker_registrations_token_id_fkey FOREIGN KEY (token_id) REFERENCES public.agent_tokens(id);
-
-ALTER TABLE ONLY public.team_worker_registrations
-    ADD CONSTRAINT team_worker_registrations_worker_id_fkey FOREIGN KEY (worker_id) REFERENCES public.team_workers(id);
-
-ALTER TABLE ONLY public.team_workers
-    ADD CONSTRAINT team_workers_created_by_supervisor_id_fkey FOREIGN KEY (created_by_supervisor_id) REFERENCES public.team_supervisors(id);
-
-ALTER TABLE ONLY public.team_workers
-    ADD CONSTRAINT team_workers_node_id_fkey FOREIGN KEY (node_id) REFERENCES public.managers(id);
-
-ALTER TABLE ONLY public.team_workers
-    ADD CONSTRAINT team_workers_supervisor_id_fkey FOREIGN KEY (supervisor_id) REFERENCES public.team_supervisors(id);
-
-ALTER TABLE ONLY public.team_workers
-    ADD CONSTRAINT team_workers_token_id_workspace_id_fkey FOREIGN KEY (token_id, workspace_id) REFERENCES public.agent_tokens(id, workspace_id);
-
-ALTER TABLE ONLY public.team_workers
-    ADD CONSTRAINT team_workers_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES public.workspaces(id);
 
 ALTER TABLE ONLY public.test_version_notes
     ADD CONSTRAINT test_version_notes_version_id_fkey FOREIGN KEY (version_id) REFERENCES public.test_versions(id);

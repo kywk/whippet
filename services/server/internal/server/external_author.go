@@ -54,7 +54,6 @@ type ExternalSubmitResult struct {
 type externalClaim struct {
 	RunID, AttemptID, LeaseID, TokenID, WorkspaceID, State string
 	ExpiresAt, DeadlineAt                                  time.Time
-	TeamWorkerID                                           *string
 	ContextRevision                                        int64
 	AllowedTools                                           []string
 	BrowserSessionID                                       *string
@@ -63,13 +62,12 @@ type externalClaim struct {
 	Result                                                 []byte
 }
 
-const externalClaimColumns = `run_id,attempt_id,lease_id,token_id,workspace_id,state,expires_at,deadline_at,context_revision,allowed_tools,browser_session_id,submit_id,submit_hash,result,
- (SELECT worker_id FROM team_dispatches d WHERE d.attempt_id=external_author_claims.attempt_id AND d.mode='external')`
+const externalClaimColumns = `run_id,attempt_id,lease_id,token_id,workspace_id,state,expires_at,deadline_at,context_revision,allowed_tools,browser_session_id,submit_id,submit_hash,result`
 
 func scanExternalClaim(row scanner) (externalClaim, error) {
 	var c externalClaim
 	var tools, result []byte
-	err := row.Scan(&c.RunID, &c.AttemptID, &c.LeaseID, &c.TokenID, &c.WorkspaceID, &c.State, &c.ExpiresAt, &c.DeadlineAt, &c.ContextRevision, &tools, &c.BrowserSessionID, &c.SubmitID, &c.SubmitHash, &result, &c.TeamWorkerID)
+	err := row.Scan(&c.RunID, &c.AttemptID, &c.LeaseID, &c.TokenID, &c.WorkspaceID, &c.State, &c.ExpiresAt, &c.DeadlineAt, &c.ContextRevision, &tools, &c.BrowserSessionID, &c.SubmitID, &c.SubmitHash, &result)
 	if err != nil {
 		return c, dbError(err)
 	}
@@ -227,9 +225,6 @@ func (p *Postgres) ClaimExternalAuthor(ctx context.Context, token AgentToken, re
 	if !ValidID(requestID) {
 		return nil, ErrInvalid
 	}
-	if token.TeamWorkerID != "" {
-		return p.claimTeamExternalAuthor(ctx, token, requestID)
-	}
 	tx, err := p.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -304,7 +299,7 @@ func (p *Postgres) ClaimExternalAuthor(ctx context.Context, token AgentToken, re
 	var gateway bool
 	err = tx.QueryRowContext(ctx, `SELECT r.id,r.author_payload,g.run_id IS NOT NULL FROM runs r LEFT JOIN site_ai_run_bindings b ON b.run_id=r.id
  LEFT JOIN gateway_author_dispatches g ON g.run_id=r.id
- WHERE r.workspace_id=$1 AND r.kind='author' AND r.author_engine='external' AND r.status='queued' AND r.team_mode IS NULL
+ WHERE r.workspace_id=$1 AND r.kind='author' AND r.author_engine='external' AND r.status='queued'
  AND (g.actor_token_id IS NULL OR g.actor_token_id=$4)
  AND NOT EXISTS(SELECT FROM gateway_external_requests x WHERE x.run_id=r.id)
  AND r.author_payload->>'skillId' IN ('test-author','acceptance-summary','module-authoring','usecase-planner','workspace-author')
@@ -368,17 +363,8 @@ func (p *Postgres) claimExternalRunInTx(ctx context.Context, tx *sql.Tx, token A
 	if json.Unmarshal(raw, &input) != nil || input.Budget == nil || (input.EditingSessionID == "" && input.SkillID != "workspace-author") {
 		return nil, ErrInvalid
 	}
-	if token.TeamWorkerID == "" {
-		var teamMode *string
-		if err := tx.QueryRowContext(ctx, `SELECT team_mode FROM runs WHERE id=$1 AND workspace_id=$2`, runID, token.WorkspaceID).Scan(&teamMode); err != nil {
-			return nil, dbError(err)
-		}
-		if teamMode != nil {
-			return nil, errSiteAIAction
-		}
-		if err := verifySiteAIMCPClaimBinding(ctx, tx, token, runID, input.SkillID); err != nil {
-			return nil, err
-		}
+	if err := verifySiteAIMCPClaimBinding(ctx, tx, token, runID, input.SkillID); err != nil {
+		return nil, err
 	}
 	contextRevision := input.ContextRevision
 	maxDuration := input.Budget.MaxDurationMS
@@ -472,32 +458,17 @@ func (p *Postgres) lockExternalClaim(ctx context.Context, tx *sql.Tx, token Agen
 	if err != nil {
 		return c, err
 	}
-	if stringValue(c.TeamWorkerID) != token.TeamWorkerID {
-		return c, ErrNotFound
-	}
 	return c, nil
 }
 
 func (p *Postgres) externalLive(ctx context.Context, tx *sql.Tx, c externalClaim, committedGatewayCandidate ...bool) error {
 	acceptedCandidate := len(committedGatewayCandidate) > 0 && committedGatewayCandidate[0]
 	if c.State != "active" || !acceptedCandidate && (!time.Now().Before(c.ExpiresAt) || !time.Now().Before(c.DeadlineAt)) {
-		if c.TeamWorkerID != nil {
-			return errTeamStaleAttempt
-		}
 		return ErrConflict
 	}
 	var raw []byte
-	var current string
-	if err := tx.QueryRowContext(ctx, `SELECT author_payload,status FROM runs WHERE id=$1 AND workspace_id=$2`, c.RunID, c.WorkspaceID).Scan(&raw, &current); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT author_payload FROM runs WHERE id=$1 AND workspace_id=$2`, c.RunID, c.WorkspaceID).Scan(&raw); err != nil {
 		return dbError(err)
-	}
-	if c.TeamWorkerID != nil {
-		if current == "cancelling" {
-			return errTeamCancelRequested
-		}
-		if current != "running" {
-			return errTeamStaleAttempt
-		}
 	}
 	var input AuthorInput
 	if json.Unmarshal(raw, &input) != nil {
@@ -653,7 +624,6 @@ func (p *Postgres) completeExternalAuthor(ctx context.Context, token AgentToken,
 		return ExternalSubmitResult{}, err
 	}
 	var result ExternalSubmitResult
-	var submittedClaim externalClaim
 	lock := func(tx *sql.Tx) (string, error) {
 		c, e := p.lockExternalClaim(ctx, tx, token, runID, attemptID, leaseID)
 		if e != nil {
@@ -661,12 +631,6 @@ func (p *Postgres) completeExternalAuthor(ctx context.Context, token AgentToken,
 		}
 		if c.State == "submitted" {
 			if c.SubmitID == nil || *c.SubmitID != submitID || len(c.SubmitHash) != len(hash) || !equalBytes(c.SubmitHash, hash[:]) {
-				if c.TeamWorkerID != nil {
-					if stringValue(c.SubmitID) == submitID {
-						return "", errSiteAIIdempotency
-					}
-					return "", errTeamStaleAttempt
-				}
 				return "", ErrConflict
 			}
 			if json.Unmarshal(c.Result, &result) != nil {
@@ -697,7 +661,6 @@ func (p *Postgres) completeExternalAuthor(ctx context.Context, token AgentToken,
 				return "", ErrConflict
 			}
 		}
-		submittedClaim = c
 		return "running", nil
 	}
 	finish := func(tx *sql.Tx) error {
@@ -717,16 +680,7 @@ func (p *Postgres) completeExternalAuthor(ctx context.Context, token AgentToken,
 		if e == nil && gateway {
 			return p.finishExternalGatewayInTx(ctx, tx, runID)
 		}
-		if e != nil || submittedClaim.TeamWorkerID == nil {
-			return e
-		}
-		dispatch, e := lookupTeamExternalAttempt(ctx, tx, submittedClaim)
-		if e != nil {
-			return e
-		}
-		entry := managementAudit{actorKind: "worker", actorID: dispatch.WorkerID, action: "task_submit", target: "worker", targetID: dispatch.WorkerID,
-			workspace: &dispatch.WorkspaceID, requestID: &submitID, team: dispatch.auditRefs()}
-		return entry.record(ctx, tx, "succeeded", nil)
+		return e
 	}
 	if testID == "" {
 		err = p.completeWorkspaceAuthorWith(ctx, token.WorkspaceID, runID, attemptID, Result{Status: "succeeded"}, lock, raw, finish)

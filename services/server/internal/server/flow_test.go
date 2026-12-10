@@ -253,7 +253,7 @@ func (s *flowStore) AssignmentStates(ctx context.Context, managerID string) ([]a
 	states := make([]assignmentState, 0, len(assignments))
 	for _, a := range assignments {
 		states = append(states, assignmentState{ActiveAttempt: ActiveAttempt{RunID: a.ID, AttemptID: a.AttemptID},
-			Status: a.Status, Acked: a.Acked, Managed: a.Team != nil})
+			Status: a.Status, Acked: a.Acked})
 	}
 	return states, err
 }

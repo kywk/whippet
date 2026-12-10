@@ -39,7 +39,7 @@ func validDispatch(d Dispatch) error {
 	if d.Gateway {
 		author := d.Kind == "author" && d.Author != nil && validRuntimeSnapshot(d.Author.Runtime)
 		browserRun := d.Kind == "run" && d.Author == nil && uuidPattern.MatchString(d.WorkspaceID)
-		if (!author && !browserRun) || d.ModelCredential != nil || d.Team != nil {
+		if (!author && !browserRun) || d.ModelCredential != nil {
 			return errCapability
 		}
 	}

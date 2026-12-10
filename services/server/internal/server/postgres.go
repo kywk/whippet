@@ -143,7 +143,7 @@ const runAuthorRepliedOnly = `CASE WHEN r.kind='author' AND r.status='succeeded'
 const runSummaryColumns = `r.id,r.test_id,r.status,r.created_at,r.started_at,r.finished_at,r.error,` + runReportURL + `,
     r.kind,r.draft_revision,r.version_id,r.editing_session_id,r.workspace_id,` + runAuthorMode + `,
     r.script_origin,r.author_engine,` + runAuthorRepliedOnly + `,COALESCE((SELECT l.report_url FROM inspection_report_links l WHERE l.run_id=r.id AND l.attempt_id=r.attempt_id),''),
-    (SELECT b.agent_id FROM site_ai_run_bindings b WHERE b.run_id=r.id),whippet_team_run_view(r.id,r.team_mode),
+    (SELECT b.agent_id FROM site_ai_run_bindings b WHERE b.run_id=r.id),
     r.custom_report IS NOT NULL,
     r.custom_report IS NOT NULL AND EXISTS(SELECT FROM artifacts a WHERE a.run_id=r.id AND a.attempt_id=r.attempt_id AND a.name='` + customReportHTML + `'),
 	` + runCustomReportIndexStatus + `,
@@ -154,21 +154,17 @@ const runColumns = runSummaryColumns + `,r.workspace_settings,r.workspace_contex
     COALESCE(r.author_partial,'null'::jsonb)`
 
 func scanRunFields(row scanner, r *Run, extra ...any) error {
-	var team []byte
 	var reportHTML bool
 	var reportIndex string
 	fields := []any{&r.ID, &r.TestID, &r.Status, &r.CreatedAt, &r.StartedAt, &r.FinishedAt, &r.Error, &r.ReportURL,
 		&r.Kind, &r.DraftRevision, &r.VersionID, &r.EditingSessionID, &r.WorkspaceID, &r.AuthorMode,
-		&r.ScriptOrigin, &r.AuthorEngine, &r.AuthorRepliedOnly, &r.FeedbackReportURL, &r.AgentID, &team,
+		&r.ScriptOrigin, &r.AuthorEngine, &r.AuthorRepliedOnly, &r.FeedbackReportURL, &r.AgentID,
 		&r.CustomReportEnabled, &reportHTML, &reportIndex, &r.GatewayReasonCode}
 	if err := row.Scan(append(fields, extra...)...); err != nil {
 		return dbError(err)
 	}
 	r.CreatedAt = r.CreatedAt.UTC()
 	r.setCustomReportStatus(reportHTML, reportIndex)
-	if team != nil {
-		return json.Unmarshal(team, &r.Team)
-	}
 	return nil
 }
 
@@ -296,8 +292,8 @@ func (p *Postgres) createPublishedRun(ctx context.Context, testID string, option
 		return Run{}, err
 	}
 	id := NewID()
-	if _, err = tx.ExecContext(ctx, `INSERT INTO runs(id,test_id,workspace_id,version_id,script_snapshot,script_hash,timeout_ms,workspace_settings,workspace_context,script_origin,authorization_revision,scope_proposal_id,files_snapshot,bundle_hash,bundle_metadata,team_mode,custom_report)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,CASE WHEN $16 THEN whippet_team_route($3,'run','builtin') END,$17)`, id, testID, w.ID, v.ID, script, scriptHash(script), v.WorkspaceSettings.TimeoutMS, settingsJSON(v.WorkspaceSettings), jsonText(snapshot), origin, auth, proposal, files, bundleHash, metadata, extension == nil, customReport); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO runs(id,test_id,workspace_id,version_id,script_snapshot,script_hash,timeout_ms,workspace_settings,workspace_context,script_origin,authorization_revision,scope_proposal_id,files_snapshot,bundle_hash,bundle_metadata,custom_report)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`, id, testID, w.ID, v.ID, script, scriptHash(script), v.WorkspaceSettings.TimeoutMS, settingsJSON(v.WorkspaceSettings), jsonText(snapshot), origin, auth, proposal, files, bundleHash, metadata, customReport); err != nil {
 		return Run{}, err
 	}
 	if extension != nil {
@@ -346,9 +342,8 @@ func (p *Postgres) Cancel(ctx context.Context, id string) (Run, error) {
 	}
 	defer tx.Rollback()
 	var workspace, kind string
-	var teamMode *string
 	var gateway bool
-	if err := tx.QueryRowContext(ctx, `SELECT workspace_id,kind,team_mode,EXISTS(SELECT FROM gateway_author_dispatches WHERE run_id=runs.id) FROM runs WHERE id=$1`, id).Scan(&workspace, &kind, &teamMode, &gateway); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT workspace_id,kind,EXISTS(SELECT FROM gateway_author_dispatches WHERE run_id=runs.id) FROM runs WHERE id=$1`, id).Scan(&workspace, &kind, &gateway); err != nil {
 		return Run{}, dbError(err)
 	}
 	if err := authorizeWorkspace(ctx, workspace); err != nil {
@@ -360,13 +355,6 @@ func (p *Postgres) Cancel(ctx context.Context, id string) (Run, error) {
 		}
 	} else if _, err := lockWorkspaceWorkStatus(ctx, tx, workspace); err != nil {
 		return Run{}, err
-	}
-	if teamMode != nil {
-		run, err := p.cancelTeamRunInTx(ctx, tx, id, workspace)
-		if err != nil {
-			return run, err
-		}
-		return run, tx.Commit()
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE external_author_claims SET state='cancelled' WHERE run_id=$1 AND state='active'`, id); err != nil {
 		return Run{}, err
@@ -414,7 +402,6 @@ func (p *Postgres) AssignmentStates(ctx context.Context, managerID string) ([]as
 	}
 	// Read only the frozen scope and tool names needed to reauthorize in-flight work.
 	rows, err := p.DB.QueryContext(ctx, `SELECT r.id,r.attempt_id,r.status,r.acknowledged_at IS NOT NULL,
- EXISTS(SELECT FROM team_dispatches d WHERE d.run_id=r.id AND d.attempt_id=r.attempt_id),
  r.kind,r.workspace_id,r.script_origin,r.scope_proposal_id,
  CASE WHEN r.status IN ('dispatched','running','collecting') THEN r.workspace_context END,
  CASE WHEN r.kind='author' AND r.status IN ('dispatched','running','collecting') THEN r.author_payload->'allowedTools' END
@@ -432,7 +419,7 @@ func (p *Postgres) AssignmentStates(ctx context.Context, managerID string) ([]as
 	var checks []scopeCheck
 	for rows.Next() {
 		var c scopeCheck
-		if err := rows.Scan(&c.state.RunID, &c.state.AttemptID, &c.state.Status, &c.state.Acked, &c.state.Managed,
+		if err := rows.Scan(&c.state.RunID, &c.state.AttemptID, &c.state.Status, &c.state.Acked,
 			&c.kind, &c.workspaceID, &c.origin, &c.proposalID, &c.workspaceContext, &c.tools); err != nil {
 			return nil, err
 		}
@@ -468,11 +455,9 @@ func (p *Postgres) AssignmentStates(ctx context.Context, managerID string) ([]as
 }
 
 const assignmentPayloadSelect = `SELECT r.id,r.status,r.attempt_id,r.script_snapshot,r.timeout_ms,r.acknowledged_at IS NOT NULL,r.kind,COALESCE(r.author_payload::text,''),r.workspace_settings,r.workspace_id,r.test_id,r.workspace_context,r.script_origin,r.authorization_revision,r.scope_proposal_id,r.files_snapshot,r.bundle_hash,r.bundle_metadata,w.archive_status,b.agent_id,b.secret_version,g.run_id IS NOT NULL,g.author_snapshot,
- CASE WHEN td.id IS NOT NULL THEN jsonb_build_object('supervisorId',td.supervisor_id,'workerId',td.worker_id,'workspaceId',td.workspace_id,'assignmentVersion',td.assignment_version) END,
  r.version_id,r.draft_revision,r.custom_report
         FROM runs r JOIN workspaces w ON w.id=r.workspace_id LEFT JOIN site_ai_run_bindings b ON b.run_id=r.id
         LEFT JOIN gateway_author_dispatches g ON g.run_id=r.id AND g.workspace_id=r.workspace_id
-        LEFT JOIN team_dispatches td ON td.run_id=r.id AND td.attempt_id=r.attempt_id
         WHERE r.manager_id=$1 AND NOT r.slot_released`
 
 func (p *Postgres) DispatchAssignment(ctx context.Context, managerID string, state assignmentState) (*Assignment, error) {
@@ -525,16 +510,11 @@ func (p *Postgres) Assignments(ctx context.Context, managerID string) ([]Assignm
 func scanAssignmentPayload(row interface{ Scan(...any) error }, managerID string) (Assignment, error) {
 	a := Assignment{ManagerID: managerID}
 	var authorPayload string
-	var settings, scope, files, metadata, gatewayAuthor, team, customReport []byte
+	var settings, scope, files, metadata, gatewayAuthor, customReport []byte
 	var bundleHash *string
 	var secretVersion *int
-	if err := row.Scan(&a.ID, &a.Status, &a.AttemptID, &a.Script, &a.TimeoutMS, &a.Acked, &a.Kind, &authorPayload, &settings, &a.WorkspaceID, &a.TestID, &scope, &a.ScriptOrigin, &a.authorizationRevision, &a.scopeProposalID, &files, &bundleHash, &metadata, &a.archiveStatus, &a.AgentID, &secretVersion, &a.Gateway, &gatewayAuthor, &team, &a.VersionID, &a.DraftRevision, &customReport); err != nil {
+	if err := row.Scan(&a.ID, &a.Status, &a.AttemptID, &a.Script, &a.TimeoutMS, &a.Acked, &a.Kind, &authorPayload, &settings, &a.WorkspaceID, &a.TestID, &scope, &a.ScriptOrigin, &a.authorizationRevision, &a.scopeProposalID, &files, &bundleHash, &metadata, &a.archiveStatus, &a.AgentID, &secretVersion, &a.Gateway, &gatewayAuthor, &a.VersionID, &a.DraftRevision, &customReport); err != nil {
 		return a, err
-	}
-	if team != nil {
-		if err := json.Unmarshal(team, &a.Team); err != nil {
-			return a, err
-		}
 	}
 	siteAIAssignmentCredential(&a, secretVersion)
 	var err error
@@ -607,7 +587,7 @@ func (p *Postgres) Claim(ctx context.Context, managerID string, capacity int) (*
 	var workspaces pq.StringArray
 	if err := tx.QueryRowContext(ctx, `SELECT ARRAY(
  SELECT w.id::text FROM workspaces w WHERE w.archive_status='active'
- AND EXISTS (SELECT FROM runs r WHERE r.workspace_id=w.id AND r.status='queued' AND r.author_engine='builtin' AND r.team_mode IS NULL
+ AND EXISTS (SELECT FROM runs r WHERE r.workspace_id=w.id AND r.status='queued' AND r.author_engine='builtin'
  AND NOT EXISTS(SELECT FROM gateway_author_dispatches g WHERE g.run_id=r.id))
  ORDER BY w.id FOR SHARE OF w SKIP LOCKED
 )`).Scan(&workspaces); err != nil {
@@ -635,7 +615,7 @@ func (p *Postgres) Claim(ctx context.Context, managerID string, capacity int) (*
 		return nil, nil
 	}
 	for {
-		assignment, retry, err := p.claimManagedRun(ctx, tx, managerID, assigned, conn, nil)
+		assignment, retry, err := p.claimManagedRun(ctx, tx, managerID, assigned, conn)
 		if err != nil {
 			return nil, err
 		}
@@ -645,7 +625,7 @@ func (p *Postgres) Claim(ctx context.Context, managerID string, capacity int) (*
 	}
 }
 
-func (p *Postgres) claimManagedRun(ctx context.Context, tx *sql.Tx, managerID string, workspaces pq.StringArray, conn siteAIConnectionView, runID *string) (*Assignment, bool, error) {
+func (p *Postgres) claimManagedRun(ctx context.Context, tx *sql.Tx, managerID string, workspaces pq.StringArray, conn siteAIConnectionView) (*Assignment, bool, error) {
 	a := Assignment{ManagerID: managerID, AttemptID: NewID()}
 	var authorPayload string
 	var settings, context, files, metadata, customReport []byte
@@ -659,14 +639,13 @@ func (p *Postgres) claimManagedRun(ctx context.Context, tx *sql.Tx, managerID st
         FROM runs r LEFT JOIN site_ai_run_bindings b ON b.run_id=r.id LEFT JOIN site_ai_agents ag ON ag.id=b.agent_id
         WHERE r.status='queued' AND r.author_engine='builtin' AND r.workspace_id=ANY($1::uuid[])
         AND NOT EXISTS(SELECT FROM gateway_author_dispatches g WHERE g.run_id=r.id)
-        AND (CASE WHEN $8::uuid IS NULL THEN r.team_mode IS NULL ELSE r.id=$8 AND r.team_mode='managed' END)
         AND (r.kind<>'workspace_login_verification' OR $7)
-		AND (r.custom_report IS NULL OR $9)
+		AND (r.custom_report IS NULL OR $8)
         AND (b.run_id IS NULL OR ($2 AND ag.status='ready' AND ag.key_configured AND ag.key_version=b.secret_version
           AND ag.verified_manager_id=$3 AND ag.verified_worker_revision=$4 AND ag.engine=ANY($5::text[])
           AND r.author_payload->>'skillId'=ANY(ag.verified_skills) AND r.author_payload->>'skillId'=ANY($6::text[])))
         ORDER BY r.queue_seq FOR UPDATE OF r SKIP LOCKED LIMIT 1`, workspaces, conn.online(time.Now()) && conn.Nonce != "", managerID, advertised.WorkerRevision,
-		pq.Array(advertised.Engines), pq.Array(advertised.Skills), p.readyForWorkspaceLogin(), runID, conn.supportsCustomReport()).Scan(&a.ID, &a.Script, &a.TimeoutMS, &a.Kind, &authorPayload, &settings, &a.WorkspaceID, &a.TestID, &context, &a.ScriptOrigin, &a.authorizationRevision, &a.scopeProposalID, &files, &bundleHash, &metadata, &a.AgentID, &secretVersion, &a.VersionID, &a.DraftRevision, &customReport)
+		pq.Array(advertised.Engines), pq.Array(advertised.Skills), p.readyForWorkspaceLogin(), conn.supportsCustomReport()).Scan(&a.ID, &a.Script, &a.TimeoutMS, &a.Kind, &authorPayload, &settings, &a.WorkspaceID, &a.TestID, &context, &a.ScriptOrigin, &a.authorizationRevision, &a.scopeProposalID, &files, &bundleHash, &metadata, &a.AgentID, &secretVersion, &a.VersionID, &a.DraftRevision, &customReport)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, false, nil
 	}
@@ -838,11 +817,6 @@ func (p *Postgres) Complete(ctx context.Context, managerID, runID, attemptID str
 	if err != nil {
 		return err
 	}
-	if handled, err := finishManagedTeamCancellation(ctx, tx, runID, attemptID, status, result); err != nil {
-		return err
-	} else if handled {
-		return tx.Commit()
-	}
 	if Terminal(status) {
 		if status != result.Status {
 			return fmt.Errorf("%w: terminal result is immutable", ErrConflict)
@@ -973,8 +947,7 @@ func (p *Postgres) releaseSlots(ctx context.Context, managerID string, active []
 	// Only terminal runs absent from the authoritative active list can free a slot.
 	query := `WITH reclaimed AS (UPDATE runs SET slot_released=true WHERE manager_id=$1 AND NOT slot_released
         AND status IN ('succeeded','failed','cancelled','timed_out','interrupted')
-		AND NOT EXISTS(SELECT FROM gateway_author_dispatches g WHERE g.run_id=runs.id AND g.settled_at IS NULL)
-        AND NOT EXISTS(SELECT FROM team_dispatches d WHERE d.attempt_id=runs.attempt_id AND d.reason='outcome_unknown')`
+		AND NOT EXISTS(SELECT FROM gateway_author_dispatches g WHERE g.run_id=runs.id AND g.settled_at IS NULL)`
 	args := []any{managerID}
 	for _, a := range active {
 		args = append(args, a.RunID, a.AttemptID)
@@ -992,16 +965,15 @@ func (p *Postgres) releaseSlots(ctx context.Context, managerID string, active []
 
 func (p *Postgres) UploadAllowed(ctx context.Context, runID, attemptID, name string) error {
 	var status, kind string
-	var mode *string
 	var customReportEnabled bool
-	err := p.DB.QueryRowContext(ctx, `SELECT status,kind,team_mode,custom_report IS NOT NULL FROM runs WHERE id=$1 AND attempt_id=$2`, runID, attemptID).Scan(&status, &kind, &mode, &customReportEnabled)
+	err := p.DB.QueryRowContext(ctx, `SELECT status,kind,custom_report IS NOT NULL FROM runs WHERE id=$1 AND attempt_id=$2`, runID, attemptID).Scan(&status, &kind, &customReportEnabled)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrConflict
 		}
 		return err
 	}
-	if Terminal(status) || mode != nil && status == "cancelling" {
+	if Terminal(status) {
 		return fmt.Errorf("%w: run is terminal", ErrConflict)
 	}
 	if !runArtifactAllowed(kind, name, customReportEnabled) {
@@ -1017,15 +989,14 @@ func (p *Postgres) SaveArtifact(ctx context.Context, a Artifact) error {
 	}
 	defer tx.Rollback()
 	var status, kind, primary string
-	var mode *string
 	var customReportEnabled bool
-	if err := tx.QueryRowContext(ctx, `SELECT status,kind,COALESCE(author_payload->>'skillId',''),team_mode,custom_report IS NOT NULL FROM runs WHERE id=$1 AND attempt_id=$2 FOR UPDATE`, a.RunID, a.AttemptID).Scan(&status, &kind, &primary, &mode, &customReportEnabled); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT status,kind,COALESCE(author_payload->>'skillId',''),custom_report IS NOT NULL FROM runs WHERE id=$1 AND attempt_id=$2 FOR UPDATE`, a.RunID, a.AttemptID).Scan(&status, &kind, &primary, &customReportEnabled); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrConflict
 		}
 		return err
 	}
-	if Terminal(status) || mode != nil && status == "cancelling" {
+	if Terminal(status) {
 		return ErrConflict
 	}
 	if !runArtifactAllowed(kind, a.Name, customReportEnabled) || a.Size < 0 || a.Size > runArtifactLimit(a.Name, kind, primary) {

@@ -75,9 +75,6 @@ func (a *API) newMCPHandler() http.Handler {
 			})
 		}
 	}
-	teamRegistry, _ := loadTeamToolRegistry()
-	teamSDK := a.newTeamMCPHandler(p, teamRegistry)
-	workerSDK := a.newTeamWorkerMCPHandler(p, teamRegistry, registry)
 	server := mcp.NewServer(&mcp.Implementation{Name: "whippet", Version: "0.11"}, nil)
 	server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, request mcp.Request) (mcp.Result, error) {
@@ -98,14 +95,6 @@ func (a *API) newMCPHandler() http.Handler {
 				}
 			}
 			if name == "unknown" {
-				if params, ok := request.GetParams().(*mcp.CallToolParamsRaw); ok && teamRegistry != nil {
-					if _, known := teamRegistry.tool(params.Name); known {
-						if auditErr := p.RecordAgentToolAudit(ctx, auth.token, "unknown", "denied"); auditErr != nil {
-							return nil, ErrHistoryUnavailable
-						}
-						return mcpErrorCode("tool_unavailable"), nil
-					}
-				}
 				if auditErr := p.RecordAgentToolAudit(ctx, auth.token, name, "denied"); auditErr != nil {
 					return nil, ErrHistoryUnavailable
 				}
@@ -175,10 +164,6 @@ func (a *API) newMCPHandler() http.Handler {
 		}
 		token, err := p.AuthorizeAgentToken(r.Context(), secret)
 		if err != nil {
-			if supervisor, authErr := p.authorizeTeamSupervisor(r.Context(), secret); authErr == nil {
-				a.serveTeamMCP(w, r, p, teamSDK, supervisor)
-				return
-			}
 			writeError(w, http.StatusUnauthorized, "unauthorized", "Agent bearer token required")
 			return
 		}
@@ -198,20 +183,12 @@ func (a *API) newMCPHandler() http.Handler {
 				writeError(w, http.StatusRequestEntityTooLarge, "request_too_large", "MCP request exceeds limit")
 				return
 			}
-			if token.TeamWorkerID == "" && serveSiteAIMCP(w, r, p, token, body) {
+			if serveSiteAIMCP(w, r, p, token, body) {
 				return
 			}
 			r.Body = io.NopCloser(bytes.NewReader(body))
 		}
 		ctx := context.WithValue(r.Context(), agentAuthContextKey{}, agentAuthContext{secret: secret, token: token})
-		if token.TeamWorkerID != "" {
-			if workerSDK == nil {
-				writeError(w, http.StatusServiceUnavailable, "disabled", "Team MCP unavailable")
-				return
-			}
-			workerSDK.ServeHTTP(w, r.WithContext(ctx))
-			return
-		}
 		sdk.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
@@ -292,17 +269,7 @@ func (a *API) callMCPTool(ctx context.Context, p *Postgres, tool ToolDefinition,
 		return a.callMCPBrowser(ctx, p, tool, token, req, canonical), nil
 	}
 	if strings.HasPrefix(tool.Name, "task_") {
-		result := a.callMCPTask(ctx, p, tool, token, canonical)
-		if token.TeamWorkerID != "" && result.IsError {
-			code := "tool_unavailable"
-			if body, ok := result.StructuredContent.(map[string]any); ok {
-				if fixed, ok := body["error"].(string); ok {
-					code = fixed
-				}
-			}
-			a.recordTeamWorkerDenial(ctx, p, token, tool.Name, code, teamAuditDetails(canonical))
-		}
-		return result, nil
+		return a.callMCPTask(ctx, p, tool, token, canonical), nil
 	}
 	if tool.Name == "draft_create" || tool.Name == "draft_get" || tool.Name == "author_start" || tool.Name == "validation_request" || tool.Name == "validation_report" {
 		return a.callMCPInteractive(ctx, p, tool, token, canonical), nil

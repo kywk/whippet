@@ -16,7 +16,6 @@ import { WorkspaceAgentRuntime } from './WorkspaceAgentRuntime';
 import { WorkspaceBrowserSessions } from './WorkspaceBrowserSessions';
 import { AuthorEngineSettings } from './AuthorEngineSettings';
 import { AuthorEngineStatus } from './AuthorEngineStatus';
-import { TeamRunFacts } from './TeamRunFacts';
 import { isActiveRun } from './types';
 import { ArrowRightIcon, CloseIcon, EyeIcon, PanelIcon, RefreshIcon } from './icons';
 import type { AuthorEngine, Run, WhippetApi, WorkspaceConversationData, WorkspaceDetail, WorkspaceProposal } from './types';
@@ -314,7 +313,6 @@ function WorkspaceInterview({ api, apiBase, workspace, active, onReturn, onDirty
             </header>
             <div className="artifact-body">
               {run && isBadStatus(run.status) ? <RunProblem run={run} /> : <p className="run-id">Run <span className="identifier">{trackedId}</span></p>}
-              {run?.id === trackedId ? <TeamRunFacts team={run.team} /> : null}
               <p className="inline-hint">訪談完成不代表已探索網站或執行測試；具瀏覽器工具的 Workspace 任務才提供唯讀監看。</p>
             </div>
             <footer className="artifact-foot">

@@ -12,21 +12,20 @@ import (
 )
 
 type AgentToken struct {
-	TeamWorkerID string     `json:"-"`
-	ID           string     `json:"id"`
-	WorkspaceID  string     `json:"workspaceId"`
-	Name         string     `json:"name"`
-	CreatedAt    time.Time  `json:"createdAt"`
-	RevokedAt    *time.Time `json:"revokedAt"`
-	LastUsedAt   *time.Time `json:"lastUsedAt"`
+	ID          string     `json:"id"`
+	WorkspaceID string     `json:"workspaceId"`
+	Name        string     `json:"name"`
+	CreatedAt   time.Time  `json:"createdAt"`
+	RevokedAt   *time.Time `json:"revokedAt"`
+	LastUsedAt  *time.Time `json:"lastUsedAt"`
 }
 
-const agentTokenColumns = `id,workspace_id,name,created_at,revoked_at,last_used_at,COALESCE(team_worker_id::text,'')`
+const agentTokenColumns = `id,workspace_id,name,created_at,revoked_at,last_used_at`
 
 func scanAgentToken(row scanner) (AgentToken, error) {
 	var item AgentToken
 	var revoked, used sql.NullTime
-	err := row.Scan(&item.ID, &item.WorkspaceID, &item.Name, &item.CreatedAt, &revoked, &used, &item.TeamWorkerID)
+	err := row.Scan(&item.ID, &item.WorkspaceID, &item.Name, &item.CreatedAt, &revoked, &used)
 	if err != nil {
 		return AgentToken{}, dbError(err)
 	}
@@ -105,7 +104,7 @@ func (p *Postgres) AgentTokens(ctx context.Context, workspace string) ([]AgentTo
 	if !exists {
 		return nil, ErrNotFound
 	}
-	rows, err := p.DB.QueryContext(ctx, `SELECT `+agentTokenColumns+` FROM agent_tokens WHERE workspace_id=$1 AND team_worker_id IS NULL ORDER BY created_at DESC,id DESC`, workspace)
+	rows, err := p.DB.QueryContext(ctx, `SELECT `+agentTokenColumns+` FROM agent_tokens WHERE workspace_id=$1 ORDER BY created_at DESC,id DESC`, workspace)
 	if err != nil {
 		return nil, err
 	}
@@ -141,9 +140,6 @@ func (p *Postgres) RevokeAgentToken(ctx context.Context, workspace, id string) e
 		return err
 	}
 	if item.WorkspaceID != workspace {
-		return ErrNotFound
-	}
-	if item.WorkerID != nil {
 		return ErrNotFound
 	}
 	if !item.Revoked {

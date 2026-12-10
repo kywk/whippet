@@ -85,7 +85,6 @@ type workspaceArchiveImpact struct {
 	BrowserLeases      int `json:"browserLeases"`
 	UnreleasedRunSlots int `json:"unreleasedRunSlots"`
 	ProvisionJobs      int `json:"provisionJobs"`
-	TeamWorkers        int `json:"teamWorkers,omitempty"`
 }
 
 type managedWorkspace struct {
@@ -143,9 +142,7 @@ func readManagedWorkspace(ctx context.Context, q queryDB, id string, role siteRo
 	row := q.QueryRowContext(ctx, `SELECT `+workspaceSummaryColumns+`,r.queued,r.active,
  (SELECT count(*) FROM external_author_claims WHERE workspace_id=w.id AND state='active'),
  (SELECT count(*) FROM agent_browser_leases WHERE workspace_id=w.id AND NOT reclaimed),r.unreleased,
- (SELECT count(*) FROM site_ai_provisions WHERE workspace_id=w.id AND NOT reclaimed) +
- (SELECT count(*) FROM team_supervisor_probes WHERE workspace_id=w.id AND NOT reclaimed),
- (SELECT count(*) FROM team_workers WHERE workspace_id=w.id AND node_id IS NOT NULL AND NOT process_reclaimed)
+ (SELECT count(*) FROM site_ai_provisions WHERE workspace_id=w.id AND NOT reclaimed)
  FROM workspaces w CROSS JOIN LATERAL (
   SELECT count(*) FILTER (WHERE status='queued') AS queued,
          count(*) FILTER (WHERE `+workspaceBusyRun+`) AS active,
@@ -153,7 +150,7 @@ func readManagedWorkspace(ctx context.Context, q queryDB, id string, role siteRo
   FROM runs WHERE workspace_id=w.id AND `+workspaceUnfinishedRun+`
  ) r WHERE w.id=$1`, id)
 	var err error
-	item.Workspace, err = scanWorkspaceSummary(row, role, &impact.QueuedRuns, &impact.ActiveRuns, &impact.ExternalClaims, &impact.BrowserLeases, &impact.UnreleasedRunSlots, &impact.ProvisionJobs, &impact.TeamWorkers)
+	item.Workspace, err = scanWorkspaceSummary(row, role, &impact.QueuedRuns, &impact.ActiveRuns, &impact.ExternalClaims, &impact.BrowserLeases, &impact.UnreleasedRunSlots, &impact.ProvisionJobs)
 	return item, err
 }
 
@@ -268,16 +265,10 @@ func cancelWorkspaceWork(ctx context.Context, tx *sql.Tx, id string, cancelActiv
 	if err := cancelSiteAIProvisions(ctx, tx, "workspace_id", id, cancelActive); err != nil {
 		return err
 	}
-	if err := cancelTeamProbes(ctx, tx, "workspace_archiving", `workspace_id=$2 AND ($3 OR state='pending' OR node_id IS NULL)`, id, cancelActive); err != nil {
-		return err
-	}
 	if cancelActive {
-		if err := requestWorkspaceTeamCancellations(ctx, tx, id, nil); err != nil {
-			return err
-		}
 		// External tools, heartbeats and submissions lock the claim before the Run.
 		if _, err := tx.ExecContext(ctx, `UPDATE external_author_claims c SET state='cancelled' FROM runs r
- WHERE c.workspace_id=$1 AND c.state='active' AND r.id=c.run_id AND r.team_mode IS NULL`, id); err != nil {
+ WHERE c.workspace_id=$1 AND c.state='active' AND r.id=c.run_id`, id); err != nil {
 			return err
 		}
 	}
@@ -285,7 +276,7 @@ func cancelWorkspaceWork(ctx context.Context, tx *sql.Tx, id string, cancelActiv
  status=CASE WHEN status='queued' OR author_engine='external' THEN 'cancelled' ELSE 'cancelling' END,
  finished_at=CASE WHEN status='queued' OR author_engine='external' THEN now() ELSE finished_at END,
  error='workspace_archiving'
- WHERE workspace_id=$1 AND (status='queued' OR ($2 AND team_mode IS NULL AND `+workspaceBusyRun+`))`, id, cancelActive); err != nil {
+ WHERE workspace_id=$1 AND (status='queued' OR ($2 AND `+workspaceBusyRun+`))`, id, cancelActive); err != nil {
 		return err
 	}
 	if cancelActive {

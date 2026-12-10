@@ -15,12 +15,6 @@ type managementAudit struct {
 	targetID  string
 	workspace *string
 	requestID *string
-	team      teamAuditRefs
-}
-
-type teamAuditRefs struct {
-	supervisor, worker, run, attempt *string
-	version                          *int
 }
 
 func platformAudit(actor platformActor, action, target, targetID string, workspace *string) managementAudit {
@@ -36,10 +30,8 @@ func platformAudit(actor platformActor, action, target, targetID string, workspa
 func (entry managementAudit) record(ctx context.Context, exec interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 }, outcome string, code *string) error {
-	_, err := exec.ExecContext(ctx, `INSERT INTO site_management_audit(actor_kind,actor_id,action,target_type,target_id,workspace_id,outcome,code,request_id,
- team_supervisor_id,team_worker_id,team_run_id,team_attempt_id,team_assignment_version)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`, entry.actorKind, entry.actorID, entry.action, entry.target, entry.targetID,
-		entry.workspace, outcome, code, entry.requestID, entry.team.supervisor, entry.team.worker, entry.team.run, entry.team.attempt, entry.team.version)
+	_, err := exec.ExecContext(ctx, `INSERT INTO site_management_audit(actor_kind,actor_id,action,target_type,target_id,workspace_id,outcome,code,request_id)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, entry.actorKind, entry.actorID, entry.action, entry.target, entry.targetID, entry.workspace, outcome, code, entry.requestID)
 	return err
 }
 

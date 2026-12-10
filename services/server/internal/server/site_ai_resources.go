@@ -101,13 +101,9 @@ func (m siteAIManagerState) allows(workspace string) bool {
 func siteAIManagerOccupancy(ctx context.Context, q queryDB, id string) (int, error) {
 	var occupied int
 	err := q.QueryRowContext(ctx, `SELECT
- (SELECT count(*) FROM runs WHERE manager_id=$1 AND NOT slot_released AND team_mode IS NULL) +
+ (SELECT count(*) FROM runs WHERE manager_id=$1 AND NOT slot_released) +
  (SELECT count(*) FROM agent_browser_leases WHERE manager_id=$1 AND NOT reclaimed) +
- (SELECT count(*) FROM site_ai_provisions WHERE manager_id=$1 AND NOT reclaimed) +
- (SELECT count(*) FROM team_supervisor_probes WHERE node_id=$1 AND NOT reclaimed) +
- (SELECT count(*) FROM team_workers w WHERE w.node_id=$1 AND (NOT w.process_reclaimed OR EXISTS(
-  SELECT FROM team_dispatches d JOIN runs r ON r.id=d.run_id AND r.attempt_id=d.attempt_id
-  WHERE d.worker_id=w.id AND d.state='active' AND NOT r.slot_released)))`, id).Scan(&occupied)
+ (SELECT count(*) FROM site_ai_provisions WHERE manager_id=$1 AND NOT reclaimed)`, id).Scan(&occupied)
 	return occupied, err
 }
 
@@ -118,7 +114,7 @@ func (p *Postgres) siteAIResources(ctx context.Context, after string, limit int)
 	}
 	defer tx.Rollback()
 	rows, err := tx.QueryContext(ctx, `SELECT resource_id FROM (
- SELECT 'manager:'||id AS resource_id FROM managers UNION ALL SELECT 'mcp:'||id::text FROM agent_tokens WHERE team_worker_id IS NULL
+ SELECT 'manager:'||id AS resource_id FROM managers UNION ALL SELECT 'mcp:'||id::text FROM agent_tokens
  ) inventory WHERE resource_id COLLATE "C">$1 ORDER BY resource_id COLLATE "C" LIMIT $2`, after, limit+1)
 	if err != nil {
 		return siteAIPage[siteAIResource]{}, err
@@ -234,7 +230,7 @@ func loadSiteAITokenResource(ctx context.Context, q queryDB, item *siteAIResourc
  t.claim_paused,t.successor_id,w.archive_status,a.id,a.status,g.engine,g.skills,g.expires_at
  FROM agent_tokens t JOIN workspaces w ON w.id=t.workspace_id
  LEFT JOIN site_ai_agents a ON a.id=t.issued_agent_id LEFT JOIN site_ai_mcp_registrations g ON g.token_id=t.id
- WHERE t.id=$1 AND t.team_worker_id IS NULL`, id).
+ WHERE t.id=$1`, id).
 		Scan(&workspace, &item.Name, &item.Revision, &revoked, &item.LastActivityAt, &item.InteractiveAt, &item.ClaimAt,
 			&paused, &successor, &state, &item.AgentID, &agentStatus, &engine, &skills, &expires)
 	if err != nil {
@@ -416,7 +412,7 @@ func (p *Postgres) finalizeSiteAIManager(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	ids, err := scanTeamIDs(rows)
+	ids, err := scanResourceIDs(rows)
 	if err != nil {
 		return err
 	}
@@ -450,4 +446,17 @@ func (p *Postgres) finalizeDrainingNode(ctx context.Context, id string) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+func scanResourceIDs(rows *sql.Rows) ([]string, error) {
+	defer rows.Close()
+	ids := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }

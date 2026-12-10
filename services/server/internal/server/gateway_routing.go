@@ -361,7 +361,7 @@ func (p *Postgres) gatewayAuthorAdmission(ctx context.Context, tx *sql.Tx, works
 	}
 	admission := &gatewayAdmission{scope: config.GatewayWorkspaceRouting, target: agentgateway.Target(*target), engine: effectiveEngine}
 	if token, _ := ctx.Value(gatewayTokenActorKey{}).(AgentToken); token.ID != "" {
-		if token.WorkspaceID != workspace || token.TeamWorkerID != "" || effectiveEngine != "external" {
+		if token.WorkspaceID != workspace || effectiveEngine != "external" {
 			return nil, ErrNotFound
 		}
 		admission.token = token.ID
@@ -455,7 +455,7 @@ func (p *Postgres) gatewayValidationAdmission(ctx context.Context, tx *sql.Tx, w
 			FROM plans p JOIN tests t ON t.id=p.test_id WHERE p.id=$1 AND t.workspace_id=$2`, source.planID, workspace).Scan(&gatewaySource, &admission.actor)
 	default:
 		if token, _ := ctx.Value(gatewayTokenActorKey{}).(AgentToken); token.ID != "" {
-			if token.WorkspaceID != workspace || token.TeamWorkerID != "" {
+			if token.WorkspaceID != workspace {
 				return nil, errForbidden
 			}
 			admission.token = token.ID

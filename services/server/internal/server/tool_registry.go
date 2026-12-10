@@ -115,17 +115,9 @@ func repositoryFile(parts ...string) string {
 	return filepath.Join(append([]string{filepath.Dir(file), "../../../.."}, parts...)...)
 }
 func loadToolRegistry() (*ToolRegistry, error) {
-	return loadNamedToolRegistry("WHIPPET_TOOL_REGISTRY_PATH", "registry.json")
-}
-
-func loadTeamToolRegistry() (*ToolRegistry, error) {
-	return loadNamedToolRegistry("WHIPPET_TEAM_TOOL_REGISTRY_PATH", "team-registry.json")
-}
-
-func loadNamedToolRegistry(env, filename string) (*ToolRegistry, error) {
-	path := os.Getenv(env)
+	path := os.Getenv("WHIPPET_TOOL_REGISTRY_PATH")
 	if path == "" {
-		path = repositoryFile("contracts", "tools", filename)
+		path = repositoryFile("contracts", "tools", "registry.json")
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {

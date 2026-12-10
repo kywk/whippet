@@ -140,8 +140,6 @@ func (p *Postgres) enqueueAuthorSnapshot(ctx context.Context, tx *sql.Tx, d draf
 	}
 	if admission != nil {
 		err = p.saveGatewayAuthor(ctx, tx, admission, id, workspace, input)
-	} else {
-		err = setQueuedTeamAuthorRoute(ctx, tx, id, selected)
 	}
 	if err != nil {
 		return Run{}, err
