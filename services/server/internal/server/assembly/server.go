@@ -66,6 +66,7 @@ func Run(cfg Config, log *slog.Logger) error {
 	store.WithWorkspace(workspace.Config{
 		Secrets: vault, CredentialTLS: cfg.TLSConfig != nil, WorkspaceLoginEnabled: cfg.WorkspaceLoginEnabled,
 	})
+	store.WithBrowser()
 	startupCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if err := store.Ping(startupCtx); err != nil {

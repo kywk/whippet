@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/whippet/whippet/services/server/internal/browser"
 	"github.com/whippet/whippet/services/server/internal/corgi"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
@@ -610,9 +611,8 @@ func (p *Postgres) completeExternalAuthor(ctx context.Context, token AgentToken,
 			}
 		}
 		if c.BrowserSessionID != nil {
-			var reclaimed bool
-			e = tx.QueryRowContext(ctx, `SELECT reclaimed FROM agent_browser_leases WHERE session_id=$1`, *c.BrowserSessionID).Scan(&reclaimed)
-			if e != nil || !reclaimed {
+			reclaimed, err := (browser.LifecycleStore{}).IsReclaimed(ctx, tx, *c.BrowserSessionID)
+			if err != nil || !reclaimed {
 				return "", ErrConflict
 			}
 		}

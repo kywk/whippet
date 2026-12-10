@@ -35,11 +35,6 @@ func readExternalCandidate(ctx context.Context, q core.QueryDB, run string) (str
 	return submit, output, err
 }
 
-func closeExternalBrowserLeases(ctx context.Context, q core.Execer, run string) error {
-	_, err := q.ExecContext(ctx, `UPDATE agent_browser_leases SET state='closing' WHERE author_run_id=$1 AND NOT reclaimed AND state IN ('opening','ready')`, run)
-	return err
-}
-
 func externalGatewayToolsDrained(ctx context.Context, q core.QueryDB, run string) (bool, error) {
 	var ready bool
 	err := q.QueryRowContext(ctx, `SELECT NOT EXISTS(SELECT FROM external_author_tool_calls WHERE run_id=$1 AND state='sent')

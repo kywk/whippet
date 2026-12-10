@@ -3,9 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"time"
 
-	"github.com/whippet/whippet/services/server/internal/corgi"
 	"github.com/whippet/whippet/services/server/internal/node"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
@@ -19,35 +17,21 @@ func (e *Engine) workspaceBrowserEndpoint(ctx context.Context, workspace string)
 	if !ok {
 		return e.BrowserEndpoint()
 	}
-	if !p.Corgi.Configured() {
-		return "", "", false
-	}
-	manager, err := p.Nodes.DispatchState(ctx, p.DB, p.Corgi.ManagerID(), false)
-	if err != nil || !manager.Allows(workspace) {
-		return "", "", false
-	}
-	conn := p.Nodes.Connection(manager.ID)
-	return manager.ID, conn.Epoch, conn.GatewayAuthor && conn.Online(time.Now())
+	return p.BrowserService.WorkspaceBrowserEndpoint(ctx, workspace)
 }
 
-func (e *Engine) externalBrowserEndpoint(ctx context.Context, p *Postgres, claim externalClaim) (string, string, bool) {
-	return e.workspaceBrowserEndpoint(ctx, claim.WorkspaceID)
-}
+const browserIdleTimeoutMS = 600000
+const browserMaxLifetimeMS = 1800000
+
+var browserAllowedTools = []string{"browser_navigate", "browser_snapshot", "browser_click", "browser_fill", "browser_login"}
 
 func (e *Engine) SendBrowserOpen(ctx context.Context, lease BrowserLease) error {
 	return e.Engine.SendBrowserOpen(ctx, browserLeaseBinding(lease), func(ctx context.Context) (any, error) {
 		if p, ok := e.store.(*Postgres); ok {
-			current, err := p.BrowserLeaseBySession(ctx, lease.SessionID)
-			if err != nil {
-				return nil, err
-			}
 			// A close can overtake an admitted lease before its open is sent.
 			// The node lock prevents opening it after the close frame is sent.
-			if current.Reclaimed || current.State != "opening" {
-				return nil, nil
-			}
-			if ready, err := corgi.BrowserReady(ctx, p.DB, current.SessionID); err != nil || !ready {
-				return nil, err // The Gateway reservation is reconciled before opening.
+			if ready, err := p.OpenPending(ctx, lease.SessionID); err != nil || !ready {
+				return nil, err
 			}
 		}
 		allowed := browserAllowedTools
@@ -55,7 +39,7 @@ func (e *Engine) SendBrowserOpen(ctx context.Context, lease BrowserLease) error 
 		if err != nil {
 			return nil, err
 		}
-		if snapshot != nil && len(snapshot.AccountBindings) != 0 && lease.accountToolPinned() {
+		if snapshot != nil && len(snapshot.AccountBindings) != 0 && browserAccountToolPinned(lease) {
 			allowed = append(append([]string(nil), allowed...), browserLoginAccountTool)
 		}
 		payload := struct {
@@ -72,6 +56,11 @@ func (e *Engine) SendBrowserOpen(ctx context.Context, lease BrowserLease) error 
 			lease.RegistryVersion, lease.RegistrySHA256, browserIdleTimeoutMS, browserMaxLifetimeMS}
 		return payload, nil
 	})
+}
+
+func browserAccountToolPinned(lease BrowserLease) bool {
+	pin, err := loadBrowserRegistryPin()
+	return err == nil && pin.MatchesAccountTool(lease)
 }
 
 func (e *Engine) SendBrowserCall(lease BrowserLease, callID, name string, args json.RawMessage) (*node.BrowserCall, error) {

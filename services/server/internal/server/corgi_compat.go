@@ -8,6 +8,7 @@ import (
 	"log/slog"
 
 	"github.com/whippet/whippet/services/server/internal/agentgateway"
+	"github.com/whippet/whippet/services/server/internal/browser"
 	"github.com/whippet/whippet/services/server/internal/core"
 	"github.com/whippet/whippet/services/server/internal/corgi"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
@@ -41,6 +42,7 @@ type validationSource struct {
 
 func (p *Postgres) WithCorgi() *Postgres {
 	p.Corgi = corgi.NewService(p.DB, corgi.Dependencies{
+		Browser: browser.LifecycleStore{},
 		LockWorkspace: func(ctx context.Context, tx *sql.Tx, workspace string) error {
 			_, err := workspacedomain.LockWorkStatus(ctx, tx, workspace)
 			return err
@@ -115,14 +117,6 @@ func (p *Postgres) gatewayValidationAdmission(ctx context.Context, tx *sql.Tx, w
 
 func (p *Postgres) saveGatewayDispatch(ctx context.Context, tx *sql.Tx, admission gatewayAdmission, run, workspace string) error {
 	return p.Corgi.SaveDispatch(ctx, tx, admission, run, workspace)
-}
-
-func (p *Postgres) saveGatewayBrowser(ctx context.Context, tx *sql.Tx, lease BrowserLease) error {
-	return p.Corgi.ReserveBrowser(ctx, tx, lease.SessionID, lease.WorkspaceID, lease.ManagerID, lease.AuthorRunID)
-}
-
-func (p *Postgres) gatewayBrowserAction(ctx context.Context, lease BrowserLease) error {
-	return p.Corgi.RenewBrowser(ctx, lease.SessionID, lease.WorkspaceID, lease.TokenID)
 }
 
 func (p *Postgres) stageGatewayWorkerResult(ctx context.Context, manager, run, attempt string, result Result) (bool, error) {

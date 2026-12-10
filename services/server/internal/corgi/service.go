@@ -30,7 +30,14 @@ type nodes interface {
 	Occupancy(context.Context, core.QueryDB, string) (int, error)
 }
 
+type browserLifecycle interface {
+	ReclaimUnopened(context.Context, core.Execer, string) error
+	StopOpeningOrReady(context.Context, core.Execer, string) error
+	CloseForAuthorRun(context.Context, core.Execer, string) error
+}
+
 type Dependencies struct {
+	Browser                browserLifecycle
 	LockWorkspace          func(context.Context, *sql.Tx, string) error
 	RequireActiveWorkspace func(context.Context, *sql.Tx, string) error
 	Roles                  roles
@@ -49,6 +56,7 @@ type Runtime struct {
 }
 
 type Service struct {
+	browser                browserLifecycle
 	lockWorkspace          func(context.Context, *sql.Tx, string) error
 	requireActiveWorkspace func(context.Context, *sql.Tx, string) error
 	db                     *sql.DB
@@ -65,7 +73,7 @@ type Service struct {
 func NewService(db *sql.DB, deps Dependencies) *Service {
 	return &Service{
 		db: db, lockWorkspace: deps.LockWorkspace, requireActiveWorkspace: deps.RequireActiveWorkspace, roles: deps.Roles, tokens: deps.Tokens, audits: deps.Audits,
-		nodes: deps.Nodes, vault: deps.Vault, author: deps.Author, runs: deps.Runs,
+		nodes: deps.Nodes, browser: deps.Browser, vault: deps.Vault, author: deps.Author, runs: deps.Runs,
 	}
 }
 

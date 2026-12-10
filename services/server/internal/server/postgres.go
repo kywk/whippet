@@ -10,6 +10,7 @@ import (
 	"github.com/lib/pq"
 	"github.com/whippet/whippet/services/server/db"
 	"github.com/whippet/whippet/services/server/internal/access"
+	"github.com/whippet/whippet/services/server/internal/browser"
 	"github.com/whippet/whippet/services/server/internal/core"
 	"github.com/whippet/whippet/services/server/internal/corgi"
 	"github.com/whippet/whippet/services/server/internal/node"
@@ -21,6 +22,7 @@ type Postgres struct {
 	*access.Service
 	*WorkspaceService
 	*TestcaseService
+	*BrowserService
 	accessRoles   workspaceRoleStore
 	accessTokens  tokenStateStore
 	accessAudits  transactionAuditAppender
@@ -296,8 +298,7 @@ func (p *Postgres) Cancel(ctx context.Context, id string) (Run, error) {
 	if err != nil {
 		return Run{}, err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE agent_browser_leases SET state='closing'
- WHERE author_run_id=$1 AND NOT reclaimed AND state IN ('opening','ready')`, id); err != nil {
+	if err := (browser.LifecycleStore{}).CloseForAuthorRun(ctx, tx, id); err != nil {
 		return Run{}, err
 	}
 	if count, err := changed.RowsAffected(); err != nil {
