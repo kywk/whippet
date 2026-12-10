@@ -35,9 +35,7 @@ func snapshotHistory(p *Postgres, ctx context.Context, manager, run, attempt str
 // M9 tests checked HTTP and persistence separately, missing this call-site seam.
 func TestM9HistoryRealHandlerCancelledFixture(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	w, err := p.CreateWorkspace(ctx, "handler fixture")
 	if err != nil {
 		t.Fatal(err)
@@ -131,9 +129,7 @@ func historyInsert(t *testing.T, p *Postgres, ctx context.Context, conversation,
 
 func TestM9HistoryOwnersAndCutoff(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	w, err := p.CreateWorkspace(ctx, "M9 history")
 	if err != nil {
 		t.Fatal(err)
@@ -295,9 +291,7 @@ func TestM9HistoryOwnersAndCutoff(t *testing.T) {
 
 func TestM9WorkspaceHistoryAndLegacyDenial(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	w, err := p.CreateWorkspace(ctx, "M9 workspace history")
 	if err != nil {
 		t.Fatal(err)
@@ -383,9 +377,7 @@ func TestM9WorkspaceHistoryAndLegacyDenial(t *testing.T) {
 
 func TestM9SettingsResumeAndRevocation(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	files, err := NewLocalArtifacts(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

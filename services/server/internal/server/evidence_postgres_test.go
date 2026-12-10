@@ -14,9 +14,7 @@ func TestPostgresEvidenceArtifacts(t *testing.T) {
 	// Explicit TEST_DATABASE_URL and a random, disposable schema, shared with
 	// the M5 test helper. Never fall back to the running service database.
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	manualSeedVersions(t, p, ctx)
 	const testID = "10000000-0000-4000-8000-000000000001"
 	run, err := p.CreateRun(ctx, testID)

@@ -4,14 +4,12 @@ package server_test
 
 import (
 	"context"
-	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -58,40 +56,11 @@ type fixtureHTTPReply struct {
 
 func newTeamWireFixture(t *testing.T) teamWireFixture {
 	t.Helper()
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("set TEST_DATABASE_URL to an isolated PostgreSQL test database")
-	}
-	base, err := url.Parse(dsn)
-	if err != nil || (base.Scheme != "postgres" && base.Scheme != "postgresql") {
-		t.Fatal("invalid dedicated PostgreSQL URL")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	t.Cleanup(cancel)
-	root, err := sql.Open("postgres", dsn)
-	teamMust(t, err)
-	t.Cleanup(func() { root.Close() })
-	schema := "whippet_team1_" + strings.ReplaceAll(server.NewID(), "-", "")
-	_, err = root.ExecContext(ctx, "CREATE SCHEMA "+schema)
-	teamMust(t, err)
-	t.Cleanup(func() {
-		cleanup, done := context.WithTimeout(context.Background(), 5*time.Second)
-		defer done()
-		_, err := root.ExecContext(cleanup, "DROP SCHEMA "+schema+" CASCADE")
-		if err != nil {
-			t.Error("failed to remove the isolated TEAM-1 schema")
-		}
-	})
-	q := base.Query()
-	q.Set("search_path", schema)
-	base.RawQuery = q.Encode()
-	db, err := sql.Open("postgres", base.String())
-	teamMust(t, err)
-	t.Cleanup(func() { db.Close() })
+	fixture, ctx := server.WorkspaceTestDB(t)
+	db := fixture.DB
 	vault, err := server.NewSecretVault(base64.StdEncoding.EncodeToString(make([]byte, 32)))
 	teamMust(t, err)
 	store := &server.Postgres{DB: db, Secrets: vault}
-	teamMust(t, store.Migrate(ctx))
 
 	contract, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "contracts", "testdata", "agent-team.json"))
 	teamMust(t, err)

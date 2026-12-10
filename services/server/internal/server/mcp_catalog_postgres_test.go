@@ -17,9 +17,7 @@ import (
 
 func TestM11MCPRegistryReadScopeAndRevocation(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	a, err := p.CreateWorkspace(ctx, "M11 catalog A")
 	if err != nil {
 		t.Fatal(err)
@@ -237,9 +235,7 @@ func m11PublishedModule(t *testing.T, p *Postgres, ctx context.Context, workspac
 
 func TestM11MCPRateLimitUsesTokenBucket(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	w, err := p.CreateWorkspace(ctx, "rate fixture")
 	if err != nil {
 		t.Fatal(err)
@@ -273,9 +269,7 @@ func TestM11MCPRateLimitUsesTokenBucket(t *testing.T) {
 
 func TestM11MCPCatalogDBFailureCannotReturnSuccessNull(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	w, err := p.CreateWorkspace(ctx, "query failure fixture")
 	if err != nil {
 		t.Fatal(err)
@@ -308,9 +302,7 @@ func TestM11MCPCatalogDBFailureCannotReturnSuccessNull(t *testing.T) {
 
 func TestM11MCPRejectsDuplicateAndOversizedRawArguments(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	w, err := p.CreateWorkspace(ctx, "argument boundary fixture")
 	if err != nil {
 		t.Fatal(err)

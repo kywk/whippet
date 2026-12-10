@@ -10,9 +10,7 @@ import (
 
 func TestM10PostgresModuleHarnessBundleGate(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	w, err := p.CreateWorkspace(ctx, "harness")
 	if err != nil {
 		t.Fatal(err)
@@ -100,9 +98,7 @@ func TestM10PostgresModuleHarnessBundleGate(t *testing.T) {
 }
 func TestM10PostgresUseCasePinnedBundleReplay(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	w, err := p.CreateWorkspace(ctx, "pinned")
 	if err != nil {
 		t.Fatal(err)

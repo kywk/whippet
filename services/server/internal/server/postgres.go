@@ -6,13 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sort"
-	"strings"
+
 	"sync"
 	"time"
 
 	"github.com/lib/pq"
-	"github.com/whippet/whippet/services/server/migrations"
+	"github.com/whippet/whippet/services/server/db"
 )
 
 type Postgres struct {
@@ -27,47 +26,23 @@ type Postgres struct {
 	gateway               *gatewayIntegration
 }
 
-// Migrate serializes startup migrations and records each file in the same transaction.
-func (p *Postgres) Migrate(ctx context.Context) error {
-	tx, err := p.DB.BeginTx(ctx, nil)
+func (p *Postgres) CheckSchemaVersion(ctx context.Context) error {
+	expected := db.ExpectedVersion()
+	var actual sql.NullString
+	var failed bool
+	err := p.DB.QueryRowContext(ctx, `SELECT
+ (SELECT version FROM public.flyway_schema_history WHERE version IS NOT NULL ORDER BY installed_rank DESC LIMIT 1),
+ EXISTS (SELECT FROM public.flyway_schema_history WHERE NOT success)`).Scan(&actual, &failed)
 	if err != nil {
-		return err
+		return fmt.Errorf("schema version: expected %s, actual unavailable: %w", expected, err)
 	}
-	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(81742601)`); err != nil {
-		return err
+	if !actual.Valid {
+		return fmt.Errorf("schema version: expected %s, actual none", expected)
 	}
-	if _, err = tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())`); err != nil {
-		return err
+	if actual.String != expected || failed {
+		return fmt.Errorf("schema version: expected %s, actual %s (failed migration: %t)", expected, actual.String, failed)
 	}
-	entries, err := migrations.Files.ReadDir(".")
-	if err != nil {
-		return err
-	}
-	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
-	for _, entry := range entries {
-		if !strings.HasSuffix(entry.Name(), ".sql") {
-			continue
-		}
-		var applied bool
-		if err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE name=$1)`, entry.Name()).Scan(&applied); err != nil {
-			return err
-		}
-		if applied {
-			continue
-		}
-		body, readErr := migrations.Files.ReadFile(entry.Name())
-		if readErr != nil {
-			return readErr
-		}
-		if _, err = tx.ExecContext(ctx, string(body)); err != nil {
-			return fmt.Errorf("migration %s: %w", entry.Name(), err)
-		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO schema_migrations(name) VALUES ($1)`, entry.Name()); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
+	return nil
 }
 
 func (p *Postgres) Ping(ctx context.Context) error { return p.DB.PingContext(ctx) }

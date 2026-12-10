@@ -212,9 +212,7 @@ func TestGatewayReconcilesCancelledQueuedTasksInBatches(t *testing.T) {
 	for _, engine := range []string{"builtin", "external"} {
 		t.Run(engine, func(t *testing.T) {
 			p, ctx := workspaceTestDB(t)
-			if err := p.Migrate(ctx); err != nil {
-				t.Fatal(err)
-			}
+
 			const project = "whippet-fixture"
 			var mu sync.Mutex
 			tasks := make(map[string]agentgateway.Task)
@@ -348,9 +346,7 @@ func gatewayFixtureAuthorWorkspace(t *testing.T, p *Postgres, ctx context.Contex
 
 func TestGatewayValidationSnapshotsBrowserAgent(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	w, err := p.CreateWorkspace(ctx, "Browser verification")
 	if err != nil {
 		t.Fatal(err)

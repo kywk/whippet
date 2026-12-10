@@ -14,9 +14,7 @@ import (
 
 func TestWLA1WorkspaceProposalHTTP(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	files, err := NewLocalArtifacts(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

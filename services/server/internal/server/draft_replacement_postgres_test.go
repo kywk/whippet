@@ -15,9 +15,7 @@ func TestReplaceDraftWithNewTest(t *testing.T) {
 func checkDraftReplacement(t *testing.T, published bool) {
 	t.Helper()
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	manualSeedVersions(t, p, ctx)
 	files, err := NewLocalArtifacts(t.TempDir())
 	if err != nil {

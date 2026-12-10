@@ -16,12 +16,7 @@ import (
 // helper creates/drops one random schema and has no service-DB fallback.
 func TestM8WorkspaceSliceA(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	legacy, err := p.Workspaces(ctx)
 	if err != nil || len(legacy) != 1 || legacy[0].Lifecycle != "needs_confirmation" || legacy[0].Settings != nil || legacy[0].ScopeStatus != "unconfirmed" {
 		t.Fatalf("legacy confirmation: %+v %v", legacy, err)

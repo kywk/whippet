@@ -10,9 +10,7 @@ import (
 func TestM10PostgresNormalAuthorSnapshots(t *testing.T) {
 	m10SkillRoot(t)
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	w, err := p.CreateWorkspace(ctx, "snapshot")
 	if err != nil {
 		t.Fatal(err)

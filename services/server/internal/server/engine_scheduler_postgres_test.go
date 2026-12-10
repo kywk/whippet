@@ -15,9 +15,7 @@ import (
 
 func TestTeamDispatchFenceSurvivesTickCancellation(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	manualSeedVersions(t, p, ctx)
 	run, err := p.CreateRun(ctx, "10000000-0000-4000-8000-000000000002")
 	if err != nil {

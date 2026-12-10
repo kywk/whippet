@@ -13,9 +13,7 @@ import (
 
 func TestInspectionTerminalFeedAndLink(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	files, err := NewLocalArtifacts(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -211,9 +209,7 @@ func TestInspectionTerminalFeedAndLink(t *testing.T) {
 // exercises the separate QA publication boundary with saved validation evidence.
 func TestInspectionQAPublicationGuard(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	manualSeedVersions(t, p, ctx)
 	files, err := NewLocalArtifacts(t.TempDir())
 	if err != nil {

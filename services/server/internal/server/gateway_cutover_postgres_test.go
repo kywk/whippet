@@ -22,9 +22,7 @@ func TestGatewayMismatchedCapabilityDrains(t *testing.T) {
 	for _, node := range []string{"managed", "other-node", ""} {
 		t.Run("node="+node, func(t *testing.T) {
 			p, ctx := workspaceTestDB(t)
-			if err := p.Migrate(ctx); err != nil {
-				t.Fatal(err)
-			}
+
 			w, err := p.CreateWorkspace(ctx, "Mismatched browser Agent")
 			if err != nil {
 				t.Fatal(err)
@@ -254,9 +252,7 @@ func enableFixtureBrowserGateway(t *testing.T, p *Postgres, ctx context.Context,
 
 func TestLegacyAuthorValidationContinuesThroughGatewayCutover(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	w, err := p.CreateWorkspace(ctx, "Legacy author")
 	if err != nil {
 		t.Fatal(err)
@@ -377,54 +373,6 @@ func TestLegacyPlanValidationContinuesThroughGatewayCutover(t *testing.T) {
 	}
 	h.complete(composed, "cancelled")
 	h.release()
-}
-
-func TestGatewayPlanExecutionMigration(t *testing.T) {
-	p, ctx, item, edit, stage := m10PlanFixture(t)
-	confirm := func(item Test, edit EditingSession, ctx context.Context) *Plan {
-		t.Helper()
-		plan, err := p.SavePlan(ctx, item.ID, edit.ID, edit.Draft.Revision, 0, []PlanStageInput{stage})
-		if err != nil {
-			t.Fatal(err)
-		}
-		plan, err = p.ConfirmPlan(ctx, plan.ID, plan.Revision)
-		if err != nil || plan.Status != "composed" || plan.ValidationRunID == nil {
-			t.Fatalf("expected composed Plan: %+v (%v)", plan, err)
-		}
-		return plan
-	}
-	legacy := confirm(item, edit, ctx)
-	actor := platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)}
-	enableFixtureBrowserGateway(t, p, ctx, item.WorkspaceID, actor)
-	remoteTest, err := p.CreatePlatformTest(ctx, item.WorkspaceID, "Gateway Plan", "", "usecase", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	remoteEdit, _, err := p.StartEditingSession(ctx, remoteTest.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	remote := confirm(remoteTest, remoteEdit, context.WithValue(ctx, actorContextKey{}, actor))
-	// Restore the 053 schema around the existing execution receipts.
-	if _, err = p.DB.ExecContext(ctx, `ALTER TABLE plans DROP COLUMN gateway_execution;
-		ALTER TABLE gateway_author_dispatches DROP COLUMN rejected_capability;
-		DELETE FROM schema_migrations WHERE name='054_gateway_route_reconciliation.sql'`); err != nil {
-		t.Fatal(err)
-	}
-	if err = p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct {
-		plan  *Plan
-		actor string
-	}{{legacy, ""}, {remote, developmentAdmin}} {
-		var viaGateway bool
-		var actorID string
-		if err := p.DB.QueryRowContext(ctx, `SELECT gateway_execution,COALESCE(gateway_actor_id,'') FROM plans WHERE id=$1`, tc.plan.ID).
-			Scan(&viaGateway, &actorID); err != nil || viaGateway != (tc.actor != "") || actorID != tc.actor {
-			t.Fatalf("migration changed execution source or assigned a principal: gateway=%t, actor=%q (%v)", viaGateway, actorID, err)
-		}
-	}
 }
 
 func confirmCutoverFixtureScope(t *testing.T, p *Postgres, ctx context.Context, workspace string) {

@@ -26,9 +26,7 @@ type m10PartialFixture struct {
 func setupM10Partial(t *testing.T) m10PartialFixture {
 	t.Helper()
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	files, err := NewLocalArtifacts(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

@@ -4,70 +4,17 @@ package server
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
 	"errors"
-	"net/url"
-	"os"
 	"strings"
 	"testing"
-	"time"
-
-	"github.com/whippet/whippet/services/server/migrations"
 )
-
-// Only the explicitly supplied test database is used. Each case owns a new
-// random schema; cleanup cannot affect public or another test's schema.
-func workspaceTestDB(t *testing.T) (*Postgres, context.Context) {
-	t.Helper()
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("set TEST_DATABASE_URL to an isolated PostgreSQL test database")
-	}
-	u, err := url.Parse(dsn)
-	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") {
-		t.Fatal("TEST_DATABASE_URL must be a PostgreSQL URL")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	t.Cleanup(cancel)
-	admin, err := sql.Open("postgres", dsn)
-	if err != nil {
-		t.Fatal("open isolated test database")
-	}
-	t.Cleanup(func() { admin.Close() })
-	schema := "whippet_m5_" + strings.ReplaceAll(NewID(), "-", "")
-	if _, err := admin.ExecContext(ctx, `CREATE SCHEMA `+schema); err != nil {
-		t.Fatal("create isolated test schema")
-	}
-	t.Cleanup(func() {
-		cleanup, done := context.WithTimeout(context.Background(), 5*time.Second)
-		defer done()
-		if _, err := admin.ExecContext(cleanup, `DROP SCHEMA `+schema+` CASCADE`); err != nil {
-			t.Error("remove isolated test schema")
-		}
-	})
-	query := u.Query()
-	query.Set("search_path", schema)
-	u.RawQuery = query.Encode()
-	db, err := sql.Open("postgres", u.String())
-	if err != nil {
-		t.Fatal("open isolated test schema")
-	}
-	t.Cleanup(func() { db.Close() })
-	return &Postgres{DB: db, AuthorIntent: allowFixtureAuthorIntent}, ctx
-}
 
 func allowFixtureAuthorIntent(context.Context, string, []ChatMessage) error { return nil }
 
 func TestPostgresWorkspaceSettingsSnapshots(t *testing.T) {
 	t.Run("fresh_001_to_006_and_settings_transaction", func(t *testing.T) {
 		p, ctx := workspaceTestDB(t)
-		if err := p.Migrate(ctx); err != nil {
-			t.Fatal(err)
-		}
-		if err := p.Migrate(ctx); err != nil {
-			t.Fatalf("idempotent migration: %v", err)
-		}
+
 		manualSeedVersions(t, p, ctx)
 		workspaces, err := p.Workspaces(ctx)
 		if err != nil || len(workspaces) != 1 {
@@ -279,86 +226,4 @@ func TestPostgresWorkspaceSettingsSnapshots(t *testing.T) {
 		}
 	})
 
-	t.Run("upgrade_005_non_default_timeouts_and_immutability", func(t *testing.T) {
-		p, ctx := workspaceTestDB(t)
-		tx, err := p.DB.BeginTx(ctx, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer tx.Rollback()
-		if _, err := tx.ExecContext(ctx, `CREATE TABLE schema_migrations(name text PRIMARY KEY,applied_at timestamptz NOT NULL DEFAULT now())`); err != nil {
-			t.Fatal(err)
-		}
-		for _, name := range []string{"001_initial.sql", "002_seed.sql", "003_drafts_and_publication.sql", "004_conversations_and_author.sql", "005_report_screenshots.sql"} {
-			body, err := migrations.Files.ReadFile(name)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := tx.ExecContext(ctx, string(body)); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations(name) VALUES($1)`, name); err != nil {
-				t.Fatal(err)
-			}
-		}
-		const testID = "10000000-0000-4000-8000-000000000001"
-		versionID, runID, authorID := NewID(), NewID(), NewID()
-		const script = "legacy script must not change"
-		if _, err := tx.ExecContext(ctx, `INSERT INTO test_versions(id,test_id,version,script,timeout_ms) VALUES($1,$2,2,$3,12345)`, versionID, testID, script); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO draft_revisions(test_id,revision,script,script_hash,timeout_ms) VALUES($1,1,$2,$3,23456)`, testID, script, scriptHash(script)); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO drafts(test_id,current_revision) VALUES($1,1)`, testID); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO runs(id,test_id,version_id,script_snapshot,timeout_ms) VALUES($1,$2,$3,$4,34567)`, runID, testID, versionID, script); err != nil {
-			t.Fatal(err)
-		}
-		payload, _ := json.Marshal(AuthorInput{ConversationID: NewID(), BaseRevision: 1, Messages: []ChatMessage{{Role: "user", Content: "legacy author"}}})
-		if _, err := tx.ExecContext(ctx, `INSERT INTO runs(id,test_id,kind,draft_revision,script_snapshot,script_hash,timeout_ms,author_payload)
-		    VALUES($1,$2,'author',1,$3,$4,180000,$5)`, authorID, testID, script, scriptHash(script), string(payload)); err != nil {
-			t.Fatal(err)
-		}
-		if err := tx.Commit(); err != nil {
-			t.Fatal(err)
-		}
-		if err := p.Migrate(ctx); err != nil {
-			t.Fatal(err)
-		}
-		for _, tc := range []struct {
-			table, idColumn, id      string
-			timeout, settingsTimeout int
-		}{
-			{"test_versions", "id", versionID, 12345, 12345},
-			{"draft_revisions", "test_id", testID, 23456, 23456},
-			{"runs", "id", runID, 34567, 34567},
-			{"runs", "id", authorID, 180000, 23456},
-		} {
-			var timeout int
-			var raw []byte
-			if err := p.DB.QueryRowContext(ctx, `SELECT timeout_ms,workspace_settings FROM `+tc.table+` WHERE `+tc.idColumn+`=$1`, tc.id).Scan(&timeout, &raw); err != nil {
-				t.Fatal(err)
-			}
-			settings, err := decodeSettings(raw)
-			if err != nil || timeout != tc.timeout || settings.TimeoutMS != tc.settingsTimeout || settings.Revision != 1 || len(settings.Sites) != 0 || settings.DefaultTestURL != "" {
-				t.Fatalf("%s historical timeout changed: timeout=%d settings=%+v err=%v", tc.table, timeout, settings, err)
-			}
-			if _, err := p.DB.ExecContext(ctx, `UPDATE `+tc.table+` SET workspace_settings=jsonb_set(workspace_settings,'{timeoutMs}','999') WHERE `+tc.idColumn+`=$1`, tc.id); err == nil {
-				t.Fatalf("%s settings snapshot is mutable after upgrade", tc.table)
-			}
-		}
-		for _, tc := range []struct{ table, idColumn, scriptColumn, id string }{
-			{"test_versions", "id", "script", versionID}, {"draft_revisions", "test_id", "script", testID}, {"runs", "id", "script_snapshot", runID},
-		} {
-			var saved string
-			if err := p.DB.QueryRowContext(ctx, `SELECT `+tc.scriptColumn+` FROM `+tc.table+` WHERE `+tc.idColumn+`=$1`, tc.id).Scan(&saved); err != nil || saved != script {
-				t.Fatalf("%s historical script changed: %v", tc.table, err)
-			}
-			if _, err := p.DB.ExecContext(ctx, `UPDATE `+tc.table+` SET `+tc.scriptColumn+`='overwritten' WHERE `+tc.idColumn+`=$1`, tc.id); err == nil {
-				t.Fatalf("%s script protection lost after upgrade", tc.table)
-			}
-		}
-	})
 }

@@ -25,7 +25,7 @@ func TestCustomReportRunsPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	check(p.Migrate(ctx))
+
 	manualSeedVersions(t, p, ctx)
 	const testID = "10000000-0000-4000-8000-000000000001"
 	const manager = "report-node"

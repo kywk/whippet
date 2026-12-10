@@ -19,9 +19,7 @@ import (
 
 func TestM106ModuleServerBridge(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	w, err := p.CreateWorkspace(ctx, "Module bridge")
 	if err != nil {
 		t.Fatal(err)

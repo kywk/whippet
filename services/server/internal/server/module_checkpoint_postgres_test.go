@@ -29,9 +29,7 @@ func setupModuleCheckpoint(t *testing.T, engine string) moduleCheckpointFixture 
 	m10SkillRoot(t)
 	cleanRuntimeEnv(t)
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	w, err := p.CreateWorkspace(ctx, "module checkpoint")
 	if err != nil {
 		t.Fatal(err)

@@ -18,50 +18,6 @@ import (
 	"github.com/lib/pq"
 )
 
-func TestMigration060DrainAndUpgrade(t *testing.T) {
-	p, ctx := workspaceTestDB(t)
-	tx, err := p.DB.BeginTx(ctx, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback()
-	applyTeamMigrationsBefore(t, ctx, tx, "060")
-	if err := tx.Commit(); err != nil {
-		t.Fatal(err)
-	}
-	gatewayConfigExec(t, ctx, p.DB, `UPDATE workspaces SET gateway_mode='gateway',
-		gateway_author_agent_id='old-author',gateway_external_agent_id='old-external',gateway_browser_agent_id='old-browser' WHERE id=$1`, admWorkspaceID)
-
-	assertBlocked := func(kind string) {
-		t.Helper()
-		err := p.Migrate(ctx)
-		if err == nil || !strings.Contains(err.Error(), "060_gateway_single_track.sql") || !strings.Contains(err.Error(), "drain Corgi tasks and browser leases") {
-			t.Fatalf("%s did not block migration 060: %v", kind, err)
-		}
-		gatewayConfigAssertSQL(t, ctx, p.DB, `SELECT to_regclass('workspace_gateway_configs') IS NULL
-			AND NOT EXISTS (SELECT FROM schema_migrations WHERE name='060_gateway_single_track.sql')`)
-	}
-	run := addGatewayConfigDispatch(t, p, ctx, admWorkspaceID)
-	assertBlocked("unsettled dispatch")
-	gatewayConfigExec(t, ctx, p.DB, `UPDATE gateway_author_dispatches SET settled_at=now() WHERE run_id=$1`, run)
-	session := addGatewayConfigBrowser(t, p, ctx, admWorkspaceID)
-	assertBlocked("unsettled browser reservation")
-	gatewayConfigExec(t, ctx, p.DB, `UPDATE gateway_browser_reservations SET settled_at=now() WHERE session_id=$1`, session)
-
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal("migration 060 after drain", err)
-	}
-	gatewayConfigAssertSQL(t, ctx, p.DB, `SELECT gateway_mode='gateway' AND gateway_author_agent_id IS NULL
-		AND gateway_external_agent_id IS NULL AND gateway_browser_agent_id IS NULL FROM workspaces WHERE id=$1`, admWorkspaceID)
-	gatewayConfigAssertSQL(t, ctx, p.DB, `SELECT project_id='legacy-project' AND settled_at IS NOT NULL
-		AND corgi_workspace_id='' AND corgi_project_id='' AND target_type='agent' AND target_id=''
-		AND assigned_agent_id IS NULL AND last_gateway_status IS NULL AND last_reason_code IS NULL AND retry_after IS NULL
-		FROM gateway_author_dispatches WHERE run_id=$1`, run)
-	gatewayConfigAssertSQL(t, ctx, p.DB, `SELECT project_id='legacy-project' AND settled_at IS NOT NULL
-		AND corgi_workspace_id='' AND corgi_project_id='' AND retry_after IS NULL
-		FROM gateway_browser_reservations WHERE session_id=$1`, session)
-}
-
 func TestGatewayWorkspaceConfigCacheAndRotation(t *testing.T) {
 	p, ctx := gatewayConfigTestDB(t)
 	other, err := p.CreateWorkspace(ctx, "Other Gateway workspace")
@@ -294,9 +250,7 @@ func TestGatewayWorkspaceConfigTargetConstraints(t *testing.T) {
 func gatewayConfigTestDB(t *testing.T) (*Postgres, context.Context) {
 	t.Helper()
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	var err error
 	p.Secrets, err = NewSecretVault(base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x42}, 32)))
 	if err != nil {
@@ -318,8 +272,8 @@ func addGatewayConfigDispatch(t *testing.T, p *Postgres, ctx context.Context, wo
 	run := NewID()
 	gatewayConfigExec(t, ctx, p.DB, `INSERT INTO runs(id,workspace_id,kind,script_snapshot,timeout_ms,workspace_settings,author_payload)
 		VALUES($1,$2,'author','',60000,'{}','{"skillId":"workspace-author","skillVersion":"1"}')`, run, workspace)
-	gatewayConfigExec(t, ctx, p.DB, `INSERT INTO gateway_author_dispatches(run_id,workspace_id,project_id,actor_id,submission)
-		VALUES($1,$2,'legacy-project',$3,'{}')`, run, workspace, developmentAdmin)
+	gatewayConfigExec(t, ctx, p.DB, `INSERT INTO gateway_author_dispatches(run_id,workspace_id,project_id,actor_id,submission,corgi_workspace_id,corgi_project_id,target_id)
+		VALUES($1,$2,'legacy-project',$3,'{}','fixture-workspace','legacy-project','fixture-target')`, run, workspace, developmentAdmin)
 	return run
 }
 
@@ -332,8 +286,8 @@ func addGatewayConfigBrowser(t *testing.T, p *Postgres, ctx context.Context, wor
 	gatewayConfigExec(t, ctx, p.DB, `INSERT INTO agent_browser_leases(session_id,lease_id,request_id,token_id,workspace_id,
 		manager_id,manager_epoch,registry_version,registry_sha256,workspace_context,authorization_revision,state,deadline_at)
 		VALUES($1,$2,$3,$4,$5,$6,$7,'fixture','fixture','{}',0,'opening',now()+interval '1 hour')`, session, NewID(), NewID(), token, workspace, manager, NewID())
-	gatewayConfigExec(t, ctx, p.DB, `INSERT INTO gateway_browser_reservations(session_id,project_id,node_id)
-		VALUES($1,'legacy-project',$2)`, session, manager)
+	gatewayConfigExec(t, ctx, p.DB, `INSERT INTO gateway_browser_reservations(session_id,project_id,node_id,corgi_workspace_id,corgi_project_id)
+		VALUES($1,'legacy-project',$2,'fixture-workspace','legacy-project')`, session, manager)
 	return session
 }
 
