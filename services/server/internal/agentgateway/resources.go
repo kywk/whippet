@@ -44,10 +44,10 @@ type ResourceLease struct {
 	ExpiresAt   time.Time `json:"expires_at"`
 }
 
-func (c *Client) AcquireResource(ctx context.Context, user, workspace, node, key string) (ResourceLease, error) {
+func (c *Client) AcquireResource(ctx context.Context, user, node, key string) (ResourceLease, error) {
 	var out ResourceLease
 	err := c.call(ctx, user, http.MethodPost, "/resources/leases", map[string]string{
-		"workspace_id": workspace, "node_id": node, "idempotency_key": key,
+		"node_id": node, "idempotency_key": key,
 	}, &out)
 	return out, err
 }
