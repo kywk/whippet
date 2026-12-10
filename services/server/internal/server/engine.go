@@ -190,24 +190,21 @@ func (e *Engine) AttachSiteAI(ctx context.Context, managerID string, capacity in
 }
 
 func (e *Engine) AttachManager(ctx context.Context, managerID string, capacity int, peer Peer, caps *SiteAIManagerCapabilities, secure, authorIntent bool) (*Session, error) {
-	return e.attachNode(ctx, nodePrincipal{Legacy: true}, managerID, peer, ManagerHello{Capacity: capacity, AuthorIntent: authorIntent}, caps, secure, nil)
+	return e.attachNode(ctx, nodePrincipal{Legacy: true}, managerID, peer, ManagerHello{Capacity: capacity, AuthorIntent: authorIntent}, caps, secure)
 }
 
-func (e *Engine) AttachAuthenticatedManager(ctx context.Context, managerID string, peer Peer, hello ManagerHello, caps *SiteAIManagerCapabilities, secure bool, operations []string) (*Session, error) {
+func (e *Engine) AttachAuthenticatedManager(ctx context.Context, managerID string, peer Peer, hello ManagerHello, caps *SiteAIManagerCapabilities, secure bool) (*Session, error) {
 	principal := nodeFromContext(ctx)
 	if _, ok := e.store.(*Postgres); !ok && principal.ID == "" && principal.TokenID == "" {
 		principal.Legacy = true
 	}
-	return e.attachNode(ctx, principal, managerID, peer, hello, caps, secure, operations)
+	return e.attachNode(ctx, principal, managerID, peer, hello, caps, secure)
 }
 
-func (e *Engine) attachNode(ctx context.Context, principal nodePrincipal, managerID string, peer Peer, hello ManagerHello, caps *SiteAIManagerCapabilities, secure bool, operations []string) (*Session, error) {
+func (e *Engine) attachNode(ctx context.Context, principal nodePrincipal, managerID string, peer Peer, hello ManagerHello, caps *SiteAIManagerCapabilities, secure bool) (*Session, error) {
 	capacity := hello.Capacity
 	if len(managerID) == 0 || len(managerID) > 128 || capacity < 1 || capacity > 64 {
 		return nil, fmt.Errorf("%w: hello requires managerId and positive capacity", ErrInvalid)
-	}
-	if len(operations) != 0 && (caps == nil || !secure) {
-		return nil, errTeamNodeForbidden
 	}
 	unlock := e.lockNode(managerID)
 	var previous *Session
@@ -224,32 +221,23 @@ func (e *Engine) attachNode(ctx context.Context, principal nodePrincipal, manage
 		err = e.store.RegisterManager(ctx, managerID, capacity)
 	}
 	if err != nil {
-		if len(operations) != 0 && errors.Is(err, ErrConflict) {
-			return nil, errTeamNodeForbidden
-		}
 		return nil, err
 	}
 	if previous = e.nodeSession(managerID); previous != nil {
-		e.invalidateNodeSession(previous, errTeamNodeStale)
+		e.invalidateNodeSession(previous)
 	}
 	conn, err := newSiteAIConnection(managerID, caps, secure)
 	if err != nil {
 		return nil, err
 	}
-	conn.Legacy, conn.TeamOperations = principal.Legacy, operations
+	conn.Legacy = principal.Legacy
 	conn.GatewayAuthor = secure && hello.GatewayAuthor
 	conn.CustomReportSchemaVersion = hello.CustomReportSchemaVersion
-	for _, operation := range operations {
-		conn.TeamProbe = conn.TeamProbe || operation == "supervisor_probe"
-	}
 	if p, ok := e.store.(*Postgres); ok {
 		if previous == nil {
 			p.nodeConnections.Delete(managerID)
 		}
 		if err := p.reconcileSiteAIProvisions(ctx, managerID, conn.Epoch); err != nil {
-			return nil, err
-		}
-		if err := cancelTeamProbes(ctx, p.DB, "verification_required", `node_id=$2 AND node_epoch<>$3`, managerID, conn.Epoch); err != nil {
 			return nil, err
 		}
 		if err := p.MarkBrowserLeaseReclaimPending(ctx, managerID); err != nil {
@@ -303,26 +291,14 @@ func (e *Engine) Close() {
 	}
 }
 
-func (e *Engine) disconnectNode(id, token string) {
-	unlock := e.lockNode(id)
-	defer unlock()
-	s := e.nodeSession(id)
-	if s != nil && s.tokenID == token && !s.revoked {
-		e.invalidateNodeSession(s, errTeamNodeForbidden)
-	}
-}
-
 // The caller holds the node lock and s is still the registered session.
-func (e *Engine) invalidateNodeSession(s *Session, reason error) {
+func (e *Engine) invalidateNodeSession(s *Session) {
 	s.ready.Store(false)
 	s.revoked = true
 	if p, ok := e.store.(*Postgres); ok {
 		p.nodeConnections.Delete(s.managerID)
 	}
 	e.intents.clear(s)
-	if policy, ok := s.peer.(interface{ ClosePolicy(string) }); ok && len(s.siteAI.TeamOperations) != 0 {
-		policy.ClosePolicy(TeamManagerCloseReason(reason))
-	}
 	_ = s.peer.Close()
 }
 
@@ -398,12 +374,6 @@ func (e *Engine) Handle(ctx context.Context, s *Session, m Envelope) error {
 	}
 	stale := s.revoked || e.nodeSession(s.managerID) != s
 	if stale || m.ManagerID != s.managerID {
-		if len(s.siteAI.TeamOperations) != 0 {
-			if stale {
-				return errTeamNodeStale
-			}
-			return errTeamNodeForbidden
-		}
 		return ErrConflict
 	}
 	if postgres != nil {
@@ -412,30 +382,23 @@ func (e *Engine) Handle(ctx context.Context, s *Session, m Envelope) error {
 			return err
 		}
 		if !allowed {
-			return errTeamNodeForbidden
+			return errForbidden
 		}
 	}
 	if m.Type == "heartbeat" {
 		var payload struct {
 			Active   *[]ActiveAttempt `json:"active"`
 			Admin    json.RawMessage  `json:"admin"`
-			Team     json.RawMessage  `json:"team"`
 			Sessions []struct {
 				SessionID string `json:"sessionId"`
 				LeaseID   string `json:"leaseId"`
 				State     string `json:"state"`
 			} `json:"sessions"`
 		}
-		decode := json.Unmarshal
-		if len(s.siteAI.TeamOperations) != 0 {
-			decode = decodeSiteAIJSON
-		}
-		if err := decode(m.Payload, &payload); err != nil || payload.Active == nil {
+		if err := json.Unmarshal(m.Payload, &payload); err != nil || payload.Active == nil {
 			return fmt.Errorf("%w: heartbeat requires active array", ErrInvalid)
 		}
 		var admin siteAIManagerHeartbeat
-		var inventory teamNodeInventory
-		var teamReconciled bool
 		if s.siteAI.Capabilities != nil {
 			var err error
 			admin, err = parseSiteAIManagerHeartbeat(payload.Admin, s.capacity)
@@ -443,15 +406,6 @@ func (e *Engine) Handle(ctx context.Context, s *Session, m Envelope) error {
 				return err
 			}
 		} else if len(payload.Admin) != 0 {
-			return ErrInvalid
-		}
-		if len(s.siteAI.TeamOperations) != 0 {
-			var err error
-			inventory, err = parseTeamManagerHeartbeat(payload.Team, s.capacity)
-			if err != nil {
-				return err
-			}
-		} else if len(payload.Team) != 0 {
 			return ErrInvalid
 		}
 		known, err := e.store.AssignmentStates(ctx, s.managerID)
@@ -487,45 +441,13 @@ func (e *Engine) Handle(ctx context.Context, s *Session, m Envelope) error {
 		if err != nil {
 			return err
 		}
-		reportedOccupancy := 0
-		for _, active := range *payload.Active {
-			if !index[active].Managed {
-				reportedOccupancy++
-			}
-		}
+		reportedOccupancy := len(*payload.Active)
 		if p, ok := e.store.(*Postgres); ok {
 			provisionCount, err := p.checkSiteAIProvisionHeartbeat(ctx, s, admin.ActiveProvisionIDs)
 			if err != nil {
 				return err
 			}
 			reportedOccupancy += provisionCount
-			if len(s.siteAI.TeamOperations) != 0 {
-				var probeCount int
-				probeCount, teamReconciled, err = p.checkTeamProbeInventory(ctx, s.siteAI, inventory.ActiveProbeIDs)
-				if err != nil {
-					return err
-				}
-				workers, complete, err := p.checkTeamWorkerInventory(ctx, s, inventory.Workers)
-				if err != nil {
-					return err
-				}
-				s.siteAI.TeamWorkers = workers
-				teamReconciled = teamReconciled && complete
-				if s.siteAI.supportsTeamWorkers() {
-					clean, err := p.teamAttemptCleanupReconciled(ctx, s.managerID)
-					if err != nil {
-						return err
-					}
-					teamReconciled = teamReconciled && clean
-					for key, assignment := range index {
-						if assignment.Managed && (assignment.Status == "cancelling" ||
-							(assignment.Acked && !seen[key] && !Terminal(assignment.Status))) {
-							teamReconciled = false
-						}
-					}
-				}
-				reportedOccupancy += probeCount + len(workers)
-			}
 			reportedLeases := make(map[string]bool, len(payload.Sessions))
 			for _, reported := range payload.Sessions {
 				if !ValidID(reported.SessionID) || !ValidID(reported.LeaseID) ||
@@ -548,7 +470,6 @@ func (e *Engine) Handle(ctx context.Context, s *Session, m Envelope) error {
 				return err
 			}
 		}
-		s.siteAI.TeamReconciled = teamReconciled
 		if err := s.peer.Send(NewEnvelope("heartbeat_ack", s.managerID, "", "", s.siteAI.acknowledgement())); err != nil {
 			s.ready.Store(false)
 			_ = s.peer.Close()
@@ -563,32 +484,6 @@ func (e *Engine) Handle(ctx context.Context, s *Session, m Envelope) error {
 		s.ready.Store(true)
 		if s.authorIntent {
 			e.intents.activate(s)
-		}
-		e.Wake()
-		return nil
-	}
-	if m.Type == "team.worker_state" {
-		p, ok := e.store.(*Postgres)
-		var report teamWorkerStateReport
-		if !ok || !s.ready.Load() || m.RunID != "" || m.AttemptID != "" || decodeSiteAIJSON(m.Payload, &report) != nil ||
-			!teamFrameHasFields(m.Payload, "workerId", "launchId", "state", "code", "reclaimed") {
-			return ErrInvalid
-		}
-		if err := p.finishTeamWorkerLaunch(ctx, s, report); err != nil {
-			return err
-		}
-		e.Wake()
-		return nil
-	}
-	if m.Type == "team.supervisor_probe_result" {
-		p, ok := e.store.(*Postgres)
-		var report teamManagedProbeResult
-		if !ok || !s.siteAI.TeamProbe || !s.ready.Load() || m.RunID != "" || m.AttemptID != "" ||
-			decodeSiteAIJSON(m.Payload, &report) != nil || !teamFrameHasFields(m.Payload, "probeId", "status", "code", "reclaimed") {
-			return ErrInvalid
-		}
-		if err := p.finishManagedTeamProbe(ctx, s.siteAI, report); err != nil {
-			return err
 		}
 		e.Wake()
 		return nil
@@ -633,19 +528,6 @@ func (e *Engine) Handle(ctx context.Context, s *Session, m Envelope) error {
 		if err == nil {
 			endedRun = m.RunID
 		}
-	case "team.attempt_reconciled":
-		p, ok := e.store.(*Postgres)
-		if !ok || !s.ready.Load() || !s.siteAI.supportsTeamWorkers() {
-			return errTeamNodeForbidden
-		}
-		var report teamAttemptReconciliation
-		if decodeSiteAIJSON(m.Payload, &report) != nil || !teamFrameHasFields(m.Payload, "state", "reclaimed") {
-			return ErrInvalid
-		}
-		err = p.reconcileManagedTeamAttempt(ctx, s.managerID, m.RunID, m.AttemptID, report)
-		if err == nil {
-			endedRun = m.RunID
-		}
 	default:
 		return fmt.Errorf("%w: unsupported manager message type", ErrInvalid)
 	}
@@ -686,12 +568,6 @@ func (e *Engine) maintain(ctx context.Context) error {
 		if err := p.expireSiteAIProvisions(ctx); err != nil {
 			return err
 		}
-		if err := p.expireTeamProbes(ctx); err != nil {
-			return err
-		}
-		if err := p.sweepTeamDispatch(ctx); err != nil {
-			return err
-		}
 		if err := p.finalizeSiteAIManager(ctx); err != nil {
 			return err
 		}
@@ -722,7 +598,7 @@ func (e *Engine) tickCurrentNode(ctx context.Context, s *Session) error {
 			return err
 		}
 		if !allowed {
-			e.invalidateNodeSession(s, errTeamNodeForbidden)
+			e.invalidateNodeSession(s)
 			return nil
 		}
 	}
@@ -741,7 +617,7 @@ func (e *Engine) tickNode(ctx context.Context, s *Session) error {
 	for _, a := range assignments {
 		if a.Status == "cancelling" {
 			liveCommands["cancel:"+a.AttemptID] = true
-			if !a.Managed && !a.Acked {
+			if !a.Acked {
 				liveCommands["dispatch:"+a.AttemptID] = true
 			}
 		} else if a.Status == "dispatched" && !a.Acked {
@@ -750,12 +626,6 @@ func (e *Engine) tickNode(ctx context.Context, s *Session) error {
 	}
 	if p, ok := e.store.(*Postgres); ok {
 		if err := p.sendSiteAIProvisions(ctx, s, liveCommands); err != nil {
-			return err
-		}
-		if err := p.sendTeamProbes(ctx, s, liveCommands); err != nil {
-			return err
-		}
-		if err := p.sendTeamWorkers(ctx, s, liveCommands); err != nil {
 			return err
 		}
 	}
@@ -768,15 +638,13 @@ func (e *Engine) tickNode(ctx context.Context, s *Session) error {
 		switch {
 		case a.Status == "cancelling":
 			// A lost dispatch must not leave an unknown cancel permanently occupying a slot.
-			if !a.Managed && !a.Acked {
+			if !a.Acked {
 				if err := e.replayDispatch(ctx, s, a); err != nil {
 					return err
 				}
 			}
-			if !a.Managed || s.siteAI.supportsTeamWorkers() {
-				if err := e.send(ctx, s, Assignment{Run: Run{ID: a.RunID}, AttemptID: a.AttemptID}, "cancel"); err != nil {
-					return err
-				}
+			if err := e.send(ctx, s, Assignment{Run: Run{ID: a.RunID}, AttemptID: a.AttemptID}, "cancel"); err != nil {
+				return err
 			}
 		case a.Status == "dispatched" && !a.Acked:
 			if err := e.replayDispatch(ctx, s, a); err != nil {
@@ -784,7 +652,6 @@ func (e *Engine) tickNode(ctx context.Context, s *Session) error {
 			}
 		}
 	}
-	// Claim accounts for outstanding legacy and Team reservations in the shared pool.
 	for i := 0; i < s.capacity; i++ {
 		a, err := e.store.Claim(ctx, s.managerID, s.capacity)
 		if err != nil || a == nil {
@@ -800,8 +667,7 @@ func (e *Engine) tickNode(ctx context.Context, s *Session) error {
 const dispatchRetryInterval = 5 * time.Second
 
 func (e *Engine) replayDispatch(ctx context.Context, s *Session, state assignmentState) error {
-	if time.Since(s.sent["dispatch:"+state.AttemptID]) < dispatchRetryInterval ||
-		(state.Managed && (!s.siteAI.supportsTeamWorkers() || !s.siteAI.TeamReconciled)) {
+	if time.Since(s.sent["dispatch:"+state.AttemptID]) < dispatchRetryInterval {
 		return nil
 	}
 	a, err := e.store.DispatchAssignment(ctx, s.managerID, state)
@@ -821,18 +687,12 @@ func (e *Engine) send(ctx context.Context, s *Session, a Assignment, kind string
 	if time.Since(s.sent[key]) < dispatchRetryInterval {
 		return nil
 	}
-	if a.Team != nil && !s.siteAI.supportsTeamWorkers() {
-		return nil
-	}
 	var payload any = struct{}{}
 	if kind == "dispatch" {
 		if a.CustomReport != nil && !s.siteAI.supportsCustomReport() {
 			return nil
 		}
 		if a.Gateway && !s.siteAI.GatewayAuthor {
-			return nil
-		}
-		if a.Team != nil && (!s.siteAI.TeamReconciled || s.siteAI.TeamWorkers[a.Team.WorkerID].State != "ready") {
 			return nil
 		}
 		if a.modelCredential != nil && (a.Author == nil || a.Author.Runtime == nil || !s.siteAI.supports(a.Author.Runtime.Engine)) {
@@ -863,29 +723,15 @@ func (e *Engine) send(ctx context.Context, s *Session, a Assignment, kind string
 			WorkspaceSettings *WorkspaceSettings     `json:"workspaceSettings,omitempty"`
 			ModelCredential   *siteAIModelCredential `json:"modelCredential,omitempty"`
 			LoginVerification *LoginVerification     `json:"loginVerification,omitempty"`
-			Team              *TeamAssignment        `json:"team,omitempty"`
 			CustomReport      *customReportSettings  `json:"customReport,omitempty"`
 			VersionID         *string                `json:"versionId,omitempty"`
 			Revision          *int                   `json:"revision,omitempty"`
-		}{a.Gateway, effectiveScriptOrigin(a.ScriptOrigin), a.WorkspaceID, a.TestID, a.WorkspaceContext, taskKind, a.Script, a.Files, a.ModuleABI, a.Retest, a.TimeoutMS, a.Author, a.WorkspaceSettings, a.modelCredential, a.LoginVerification, a.Team, a.CustomReport, versionID, revision}
+		}{a.Gateway, effectiveScriptOrigin(a.ScriptOrigin), a.WorkspaceID, a.TestID, a.WorkspaceContext, taskKind, a.Script, a.Files, a.ModuleABI, a.Retest, a.TimeoutMS, a.Author, a.WorkspaceSettings, a.modelCredential, a.LoginVerification, a.CustomReport, versionID, revision}
 	}
 	frame := NewEnvelope(kind, s.managerID, a.ID, a.AttemptID, payload)
-	var err error
-	if p, ok := e.store.(*Postgres); ok && a.Team != nil && kind == "dispatch" {
-		var sent bool
-		sent, err = p.sendCurrentTeamDispatch(ctx, s, a, frame)
-		if err == nil && !sent {
-			return nil
-		}
-	} else {
-		err = s.peer.Send(frame)
-	}
+	err := s.peer.Send(frame)
 	if err != nil {
 		// The committed attempt is preserved, including when the write outcome is unknown.
-		if errors.Is(err, errTeamNodeForbidden) {
-			e.invalidateNodeSession(s, errTeamNodeForbidden)
-			return err
-		}
 		s.ready.Store(false)
 		if p, ok := e.store.(*Postgres); ok {
 			p.nodeConnections.Delete(s.managerID)

@@ -4,104 +4,10 @@ package server
 
 import (
 	"context"
-	"errors"
 	"log/slog"
-	"sync"
 	"testing"
 	"time"
-
-	"github.com/lib/pq"
 )
-
-func TestTeamDispatchFenceSurvivesTickCancellation(t *testing.T) {
-	p, ctx := workspaceTestDB(t)
-
-	manualSeedVersions(t, p, ctx)
-	run, err := p.CreateRun(ctx, "10000000-0000-4000-8000-000000000002")
-	if err != nil {
-		t.Fatal(err)
-	}
-	actor := platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)}
-	const node = "team-dispatch-fence-fixture"
-	_, access, err := p.createTeamNode(ctx, actor, createTeamNodeRequest{NodeID: node, WorkspaceIDs: []string{run.WorkspaceID}, RequestID: NewID()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	supervisor, worker, attempt := NewID(), NewID(), NewID()
-	exec := func(query string, args ...any) {
-		t.Helper()
-		if _, err := p.DB.ExecContext(ctx, query, args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	exec(`INSERT INTO team_supervisors (id,name,model_source) VALUES($1,'fixture','self_managed')`, supervisor)
-	exec(`INSERT INTO team_workers (id,workspace_id,name,supervisor_id,node_id,launch_id,created_by_supervisor_id,launch_engine,launch_deadline,process_state)
- VALUES($1,$2,'fixture',$3,$4,$5,$3,'builtin',clock_timestamp()+interval '1 minute','ready')`, worker, run.WorkspaceID, supervisor, node, NewID())
-	exec(`UPDATE runs SET team_mode='managed',status='dispatched',manager_id=$2,attempt_id=$3 WHERE id=$1`, run.ID, node, attempt)
-	exec(`INSERT INTO team_dispatches (id,run_id,workspace_id,supervisor_id,worker_id,assignment_version,registration_id,heartbeat_sequence,
- supervisor_config_version,mode,state,attempt_id,node_id) VALUES($1,$2,$3,$4,$5,1,$6,1,1,'managed','active',$7,$8)`,
-		NewID(), run.ID, run.WorkspaceID, supervisor, worker, NewID(), attempt, node)
-
-	started, released, done := make(chan struct{}, 1), make(chan struct{}), make(chan struct{})
-	var releaseOnce sync.Once
-	release := func() { releaseOnce.Do(func() { close(released) }) }
-	session := &Session{managerID: node, tokenID: access.TokenID, peer: isolationPeer(func(Envelope) error {
-		started <- struct{}{}
-		<-released
-		return nil
-	})}
-	assignment := Assignment{Run: run, ManagerID: node, AttemptID: attempt}
-	frame := NewEnvelope("dispatch", node, run.ID, attempt, struct{}{})
-	writeCtx, cancel := context.WithCancel(ctx)
-	var sent bool
-	var sendErr error
-	go func() {
-		defer close(done)
-		sent, sendErr = p.sendCurrentTeamDispatch(writeCtx, session, assignment, frame)
-	}()
-	defer func() {
-		cancel()
-		release()
-		<-done
-	}()
-	select {
-	case <-started:
-	case <-done:
-		t.Fatalf("dispatch exited before the write: %v", sendErr)
-	case <-ctx.Done():
-		t.Fatal("dispatch did not reach the writer")
-	}
-	cancel()
-	assertLocked := func(query, id string) {
-		t.Helper()
-		var found string
-		err := p.DB.QueryRowContext(ctx, query, id).Scan(&found)
-		var pgErr *pq.Error
-		if !errors.As(err, &pgErr) || pgErr.Code != "55P03" {
-			t.Fatalf("write lost its database fence after tick cancellation: %v", err)
-		}
-	}
-	assertLocked(`SELECT id FROM managers WHERE id=$1 FOR UPDATE NOWAIT`, node)
-	assertLocked(`SELECT id FROM runs WHERE id=$1 FOR UPDATE NOWAIT`, run.ID)
-	release()
-	<-done
-	if !sent || sendErr != nil {
-		t.Fatalf("write did not finish: sent=%v err=%v", sent, sendErr)
-	}
-
-	if cancelled, err := p.Cancel(ctx, run.ID); err != nil || cancelled.Status != "cancelling" {
-		t.Fatalf("cancel after write: status=%s err=%v", cancelled.Status, err)
-	}
-	if sent, err := p.sendCurrentTeamDispatch(ctx, session, assignment, frame); err != nil || sent {
-		t.Fatalf("cancelled attempt could be dispatched: sent=%v err=%v", sent, err)
-	}
-	if _, _, err := p.changeTeamNodeAccess(ctx, actor, node, teamAccessRequest{Expected: &access.TokenID}, true); err != nil {
-		t.Fatal(err)
-	}
-	if sent, err := p.sendCurrentTeamDispatch(ctx, session, assignment, frame); !errors.Is(err, errTeamNodeForbidden) || sent {
-		t.Fatalf("revoked node could still dispatch: sent=%v err=%v", sent, err)
-	}
-}
 
 func TestEngineAcknowledgedRunSkipsBundleReplay(t *testing.T) {
 	p, ctx, item, editing, stage := m10PlanFixture(t)

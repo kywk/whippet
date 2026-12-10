@@ -281,8 +281,8 @@ func (p *Postgres) enqueueValidationSnapshot(ctx context.Context, tx *sql.Tx, d 
 	if source.reportPreview != nil {
 		customReport = jsonText(source.reportPreview)
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO runs(id,test_id,kind,draft_revision,script_snapshot,script_hash,timeout_ms,workspace_settings,editing_session_id,workspace_id,workspace_context,script_origin,authorization_revision,scope_proposal_id,files_snapshot,bundle_hash,bundle_metadata,team_mode,custom_report)
- SELECT $1,$2,'validation',$3,$4,$5,$6,$7,$8,workspace_id,$9,$10,$11,$12,$13,$14,$15,CASE WHEN $16 THEN NULL ELSE whippet_team_route(workspace_id,'validation','builtin') END,$17 FROM tests WHERE id=$2`, id, d.TestID, d.Revision, script, hash, d.timeoutMS, settingsJSON(d.WorkspaceSettings), d.EditingSessionID, jsonText(d.WorkspaceContext), origin, auth, proposal, files, bundleHash, metadata, admission != nil, customReport); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO runs(id,test_id,kind,draft_revision,script_snapshot,script_hash,timeout_ms,workspace_settings,editing_session_id,workspace_id,workspace_context,script_origin,authorization_revision,scope_proposal_id,files_snapshot,bundle_hash,bundle_metadata,custom_report)
+ SELECT $1,$2,'validation',$3,$4,$5,$6,$7,$8,workspace_id,$9,$10,$11,$12,$13,$14,$15,$16 FROM tests WHERE id=$2`, id, d.TestID, d.Revision, script, hash, d.timeoutMS, settingsJSON(d.WorkspaceSettings), d.EditingSessionID, jsonText(d.WorkspaceContext), origin, auth, proposal, files, bundleHash, metadata, customReport); err != nil {
 		return Run{}, err
 	}
 	if admission != nil {

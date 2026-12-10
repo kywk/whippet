@@ -398,9 +398,8 @@ func TestGatewayValidationSnapshotsBrowserAgent(t *testing.T) {
 	}
 	run := validate(userCtx)
 	var id, key, actorID, inputID string
-	var team bool
-	if err := p.DB.QueryRowContext(ctx, `SELECT g.actor_id,g.submission->'target'->>'id',g.submission->>'idempotency_key',g.submission->'input'->>'run_id',r.team_mode IS NOT NULL FROM gateway_author_dispatches g JOIN runs r ON r.id=g.run_id WHERE g.run_id=$1`, run.ID).Scan(&actorID, &id, &key, &inputID, &team); err != nil || id != browser || key != run.ID || inputID != run.ID || actorID != developmentAdmin || team {
-		t.Fatal("browser dispatch lost run or actor", err, id, key, inputID, actorID, team)
+	if err := p.DB.QueryRowContext(ctx, `SELECT g.actor_id,g.submission->'target'->>'id',g.submission->>'idempotency_key',g.submission->'input'->>'run_id' FROM gateway_author_dispatches g JOIN runs r ON r.id=g.run_id WHERE g.run_id=$1`, run.ID).Scan(&actorID, &id, &key, &inputID); err != nil || id != browser || key != run.ID || inputID != run.ID || actorID != developmentAdmin {
+		t.Fatal("browser dispatch lost run or actor", err, id, key, inputID, actorID)
 	}
 	token, _, err := p.CreateAgentToken(ctx, w.ID, "Browser validator")
 	if err != nil {

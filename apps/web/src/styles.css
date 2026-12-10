@@ -919,4 +919,3 @@ td time { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .module-create .button { margin: 4px 4px 4px 0; }
 .module-create { max-height: 48vh; overflow-y: auto; flex-shrink: 0; }
 .module-create input, .module-create textarea { color: #172348; background: #fff; }
-.team-run-facts { display: grid; gap: 2px; font-size: .8rem; color: var(--muted); overflow-wrap: anywhere; }

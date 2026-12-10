@@ -82,7 +82,7 @@ func newCR2Fixture(t *testing.T) cr2Fixture {
 	node := context.WithValue(ctx, nodePrincipalKey{}, nodePrincipal{Legacy: true})
 	session, err := engine.AttachAuthenticatedManager(node, cr2ManagerID, peer, ManagerHello{
 		Capacity: 8, CustomReportSchemaVersion: 1,
-	}, nil, true, nil)
+	}, nil, true)
 	cr2Must(t, err)
 	cr2Must(t, engine.Handle(ctx, session, NewEnvelope("heartbeat", cr2ManagerID, "", "", map[string]any{"active": []ActiveAttempt{}})))
 	return cr2Fixture{ctx, p, NewAPI(p, files, engine, cr2ManagerToken, log).WithAdminAccess(fixtureAdminKey, fixtureOrigin).Handler(nil),

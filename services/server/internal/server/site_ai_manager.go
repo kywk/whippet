@@ -83,11 +83,7 @@ type siteAIConnectionView struct {
 	LastHeartbeat             time.Time
 	FreeSlots                 *int
 	ReportedOccupancy         int
-	TeamProbe                 bool
-	TeamReconciled            bool
 	Legacy                    bool
-	TeamOperations            []string
-	TeamWorkers               map[string]teamWorkerInventory
 }
 
 func (v siteAIConnectionView) supportsCustomReport() bool {
@@ -145,9 +141,6 @@ func (v siteAIConnectionView) acknowledgement() any {
 		return struct{}{}
 	}
 	ack := map[string]any{"admin": map[string]string{"connectionNonce": v.Nonce}}
-	if len(v.TeamOperations) != 0 {
-		ack["team"] = map[string]any{"version": 1, "connectionId": v.Epoch, "reconciled": v.TeamReconciled}
-	}
 	return ack
 }
 
@@ -159,9 +152,6 @@ func (v siteAIConnectionView) supports(engine string) bool {
 	return v.Nonce != "" && v.Capabilities != nil && slices.Contains(v.Capabilities.Engines, engine)
 }
 
-func (v siteAIConnectionView) acceptsTeamProbe(engine string, now time.Time) bool {
-	return v.TeamProbe && v.TeamReconciled && v.FreeSlots != nil && v.online(now) && v.supports(engine)
-}
 
 func (v siteAIConnectionView) available(capacity, occupied int) int {
 	available := max(0, capacity-occupied)

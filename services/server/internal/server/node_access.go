@@ -2,13 +2,11 @@ package server
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
 	"errors"
 	"net/http"
-	"strings"
 )
 
 type nodePrincipal struct {
@@ -48,13 +46,13 @@ func (p *Postgres) authorizeNode(ctx context.Context, secret string, legacy bool
 func (p *Postgres) registerNode(ctx context.Context, principal nodePrincipal, id string, capacity int) error {
 	if !principal.Legacy {
 		if id != principal.ID || principal.TokenID == "" {
-			return errTeamNodeForbidden
+			return errForbidden
 		}
 		return affected(p.DB.ExecContext(ctx, `UPDATE managers SET capacity=$3,last_seen_at=now()
  WHERE id=$1 AND access_token_id=$2 AND access_token_hash IS NOT NULL`, id, principal.TokenID, capacity))
 	}
 	if principal.ID != "" && principal.ID != id {
-		return errTeamNodeForbidden
+		return errForbidden
 	}
 	return p.RegisterManager(ctx, id, capacity)
 }
@@ -90,19 +88,4 @@ func (p *Postgres) managerTargetAllowed(r *http.Request, node nodePrincipal) boo
 		return true
 	}
 	return target == nil || *target == node.ID
-}
-
-func mintTeamBearer() (teamSupervisorAccess, []byte, error) {
-	var raw [32]byte
-	if _, err := rand.Read(raw[:]); err != nil {
-		return teamSupervisorAccess{}, nil, err
-	}
-	secret := base64.RawURLEncoding.EncodeToString(raw[:])
-	clear(raw[:])
-	digest := sha256.Sum256([]byte(secret))
-	return teamSupervisorAccess{TokenID: NewID(), Token: secret}, digest[:], nil
-}
-
-func sameTeamToken(current *string, expected *string) bool {
-	return stringValue(current) == strings.ToLower(stringValue(expected))
 }

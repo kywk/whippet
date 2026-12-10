@@ -1,5 +1,4 @@
 import { ApiError } from './api';
-import { createMockAiSupervisors } from './aiSupervisorMock';
 import { DEFAULT_DEV_USER, DEV_IDENTITIES } from './access';
 import { DEFAULT_WORKSPACE_MANAGEMENT, HISTORY_PAGE_SIZE, isActiveRun, matchesRunHistoryScope, RUN_SUMMARY_BATCH_SIZE, WORKSPACE_FORMAL_RUN_PAGE_SIZE } from './types';
 import type { DevUser, Draft, HistoryPage, Run, SiteRole, Test, Version, VersionSummary, WhippetApi, WorkspaceDetail, WorkspaceMemberRole, WorkspaceRunActivity } from './types';
@@ -27,7 +26,7 @@ export function createMockApi(): WhippetApi {
     return {
       id: identity.id, name: identity.name, role,
       permissions: { createWorkspace: role !== 'none', manageUsers: role !== 'none', manageSuperAdmins: role === 'superadmin',
-        manageSiteWorkspaces: false, manageSiteRoles: role === 'superadmin', manageAIResources: role === 'superadmin' },
+        manageSiteWorkspaces: false, manageSiteRoles: role === 'superadmin', manageAIResources: false },
     };
   }
 
@@ -173,7 +172,6 @@ test('本機頁面', async ({ page }) => {
   const namedActivity = (run: WorkspaceRunActivity) => ({ ...run, testName: getTest(run.testId).name });
 
   return {
-    aiSupervisors: createMockAiSupervisors(workspace.id, () => user(currentUserId).permissions.manageAIResources),
     async login(userId) {
       const next = user(userId);
       currentUserId = next.id;

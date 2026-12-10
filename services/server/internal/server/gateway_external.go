@@ -45,7 +45,7 @@ func recordExternalGatewayClaimReceipt(ctx context.Context, q siteAIExecer, run,
 
 func (p *Postgres) claimExternalGateway(ctx context.Context, token AgentToken, request, run string) (*ExternalTask, error) {
 	g := p.gateway
-	if g == nil || g.external == nil || token.TeamWorkerID != "" {
+	if g == nil || g.external == nil {
 		return nil, errGatewayUnavailable
 	}
 	ctx, cancel := gatewayCallContext(ctx)
@@ -98,7 +98,7 @@ func (p *Postgres) claimExternalGateway(ctx context.Context, token AgentToken, r
 		return nil, err
 	}
 	var tokenActive bool
-	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM agent_tokens WHERE id=$1 AND workspace_id=$2 AND revoked_at IS NULL AND team_worker_id IS NULL)`, token.ID, d.workspace).Scan(&tokenActive); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM agent_tokens WHERE id=$1 AND workspace_id=$2 AND revoked_at IS NULL)`, token.ID, d.workspace).Scan(&tokenActive); err != nil {
 		return nil, err
 	}
 	if !tokenActive {
@@ -197,7 +197,7 @@ func (p *Postgres) bindExternalGatewayRun(ctx context.Context, d gatewayDispatch
 	if err != nil {
 		return err
 	}
-	if token.RevokedAt != nil || token.TeamWorkerID != "" || d.actorToken != nil && *d.actorToken != token.ID {
+	if token.RevokedAt != nil || d.actorToken != nil && *d.actorToken != token.ID {
 		return ErrNotFound
 	}
 	var status string
@@ -239,7 +239,7 @@ func (p *Postgres) externalGatewayAuthority(ctx context.Context, q queryDB, c ex
 	if p.gateway == nil || p.gateway.external == nil ||
 		d.engine != "external" || d.workspace != c.WorkspaceID || stringValue(d.hostAttempt) != c.AttemptID ||
 		stringValue(d.node) != p.gateway.config.ExternalNodeID || d.attempt == nil || d.task == nil ||
-		d.remoteCancelling || d.status != "running" || d.result != nil || c.TeamWorkerID != nil {
+		d.remoteCancelling || d.status != "running" || d.result != nil {
 		return nil, ErrConflict
 	}
 	var pinned bool

@@ -57,7 +57,6 @@ type Test struct {
 }
 
 type Run struct {
-	Team                  *runTeam `json:"team,omitempty"`
 	AgentID               *string  `json:"agentId,omitempty"`
 	chainBudget           *authorChainBudget
 	gatewayActor          string
@@ -246,7 +245,6 @@ func Terminal(status string) bool {
 
 type Assignment struct {
 	Gateway           bool
-	Team              *TeamAssignment
 	LoginVerification *LoginVerification
 	modelCredential   *siteAIModelCredential
 	archiveStatus     workspaceArchiveStatus
@@ -267,7 +265,6 @@ type assignmentState struct {
 	ActiveAttempt
 	Status  string
 	Acked   bool
-	Managed bool
 }
 
 type ModuleABI struct {
@@ -365,7 +362,6 @@ type ManagerHello struct {
 	GatewayAuthor             bool            `json:"agentGateway"`
 	CustomReportSchemaVersion int             `json:"customReportSchemaVersion"`
 	Admin                     json.RawMessage `json:"admin"`
-	Team                      json.RawMessage `json:"team"`
 }
 
 type Artifact struct {

@@ -129,7 +129,7 @@ func gatewayActorAllowed(ctx context.Context, q queryDB, d gatewayDispatch) (boo
 	if d.actorToken != nil {
 		var allowed bool
 		err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM agent_tokens t JOIN workspaces w ON w.id=t.workspace_id
-			WHERE t.id=$1 AND w.id=$2 AND t.revoked_at IS NULL AND t.team_worker_id IS NULL AND w.archive_status='active')`, *d.actorToken, d.workspace).Scan(&allowed)
+			WHERE t.id=$1 AND w.id=$2 AND t.revoked_at IS NULL AND w.archive_status='active')`, *d.actorToken, d.workspace).Scan(&allowed)
 		return allowed, err
 	}
 	var site siteRole

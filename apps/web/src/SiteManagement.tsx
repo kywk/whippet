@@ -28,6 +28,7 @@ interface Props {
 
 const workspaceListRoute = { page: 'workspaces' } as const;
 const rolesRoute = { page: 'roles' } as const;
+const aiRoute = { page: 'ai', route: { view: 'resources' } } as const;
 const AiManager = lazy(() => import('./AiManager').then(({ AiManager }) => ({ default: AiManager })));
 
 function followLink(event: MouseEvent<HTMLAnchorElement>, navigate: () => void) {
@@ -39,7 +40,6 @@ function followLink(event: MouseEvent<HTMLAnchorElement>, navigate: () => void) 
 export function SiteManagement({ api, apiBase, user, mock, route, workspaces, onNavigate, onLogout, onCreated, onAccessChanged, onOpenWorkspace }: Props) {
   const { manageSiteWorkspaces: workspaceAccess, manageSiteRoles: rolesAccess, manageAIResources: aiAccess } = user.permissions;
   const adminApi = api.adminWorkspaces;
-  const aiRoute = { page: 'ai', route: { view: !api.aiAdmin && api.aiSupervisors ? 'supervisors' : 'resources' } } as const;
   const allowed = route.page === 'ai' ? aiAccess : route.page === 'roles' ? rolesAccess : workspaceAccess && (route.page !== 'create' || user.permissions.createWorkspace);
   let content: ReactNode;
 
@@ -49,8 +49,8 @@ export function SiteManagement({ api, apiBase, user, mock, route, workspaces, on
         : route.page === 'create' && workspaceAccess ? '目前登入的身分無法建立 Workspace。' : '目前登入的身分沒有全站 Workspace 管理權限。'} />
     </section>;
   } else if (route.page === 'ai') {
-    content = api.aiAdmin || api.aiSupervisors ? <SurfaceBoundary loadingText="正在開啟 AI Manager…">
-      <AiManager api={api.aiAdmin} supervisors={api.aiSupervisors} team={api.aiTeam} runApi={api} apiBase={apiBase} route={route.route} workspaces={workspaces} onAccessChanged={onAccessChanged}
+    content = api.aiAdmin ? <SurfaceBoundary loadingText="正在開啟 AI Manager…">
+      <AiManager api={api.aiAdmin} apiBase={apiBase} route={route.route} workspaces={workspaces} onAccessChanged={onAccessChanged}
         onNavigate={(next) => onNavigate({ page: 'ai', route: next })} />
     </SurfaceBoundary> : <section className="access-view"><ManagementHeading>AI Manager</ManagementHeading><Notice message="目前無法連線至 AI 管理介面。" /></section>;
   } else if (route.page === 'roles') {

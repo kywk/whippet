@@ -35,7 +35,7 @@ type admProbeFixture struct {
 	release chan struct{}
 }
 
-func (f *admProbeFixture) Probe(context.Context, provisionRecord, string, func(context.Context) (string, error)) probeOutcome {
+func (f *admProbeFixture) Probe(context.Context, provisionRequest, string) probeOutcome {
 	f.starts.Add(1)
 	return probeOutcome{Status: "succeeded"}
 }
@@ -338,9 +338,13 @@ func TestADM14WorkerArgsAndKeyChannelAreAttemptScoped(t *testing.T) {
 	defer writer.Close()
 	secret := "attempt-fixture-key"
 	var requests atomic.Int32
-	c := modelKeyChannel{ctx: ctx, input: writer, credential: p.credential(),
-		resolve: func(context.Context) (string, error) {
+	c := modelKeyChannel{ctx: ctx, input: writer, workspaceID: p.WorkspaceID,
+		request: modelKeyRequest{modelCredential: p.credential(), Purpose: "probe", OperationID: p.OperationID},
+		resolve: func(_ context.Context, req modelKeyRequest, workspace string) (string, error) {
 			requests.Add(1)
+			if workspace != p.WorkspaceID || req.OperationID != p.OperationID || req.modelCredential != p.credential() {
+				return "", errModelKey
+			}
 			return secret, nil
 		},
 	}

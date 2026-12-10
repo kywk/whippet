@@ -36,7 +36,7 @@ func TestWLAWorkspaceLoginPostgres(t *testing.T) {
 	defer engine.Close()
 	peer := &browserTestPeer{messages: make(chan Envelope, 20)}
 	caps := &SiteAIManagerCapabilities{Version: 1, Engines: []string{"builtin"}, Skills: []string{"test-author"}, WorkerRevision: strings.Repeat("a", 64)}
-	session, err := engine.attachNode(ctx, nodePrincipal{Legacy: true}, "m7-test", peer, ManagerHello{Capacity: 2}, caps, true, []string{"supervisor_probe"})
+	session, err := engine.attachNode(ctx, nodePrincipal{Legacy: true}, "m7-test", peer, ManagerHello{Capacity: 2}, caps, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,6 @@ func TestWLAWorkspaceLoginPostgres(t *testing.T) {
 		payload := map[string]any{
 			"active": []ActiveAttempt{},
 			"admin":  map[string]any{"freeSlots": 2, "activeProvisionIds": []string{}},
-			"team":   map[string]any{"workers": []teamWorkerInventory{}, "activeProbeIds": []string{}},
 		}
 		if err := engine.Handle(ctx, session, NewEnvelope("heartbeat", "m7-test", "", "", payload)); err != nil {
 			t.Fatal(err)
@@ -221,7 +220,7 @@ func TestWLAWorkspaceLoginPostgres(t *testing.T) {
 	}
 	var replacementState Run
 	read(call("GET", "/api/runs/"+replacement.ID, nil, 200), &replacementState)
-	if replacementState.Status != "dispatched" || replacementState.Team != nil {
+	if replacementState.Status != "dispatched" {
 		t.Fatalf("replacement login Run should use the spare legacy seat, got %s", replacementState.Status)
 	}
 	if occupied, err := siteAIManagerOccupancy(ctx, p.DB, "m7-test"); err != nil || occupied != 2 {

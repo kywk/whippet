@@ -112,7 +112,7 @@ func TestCustomReportRunsPostgres(t *testing.T) {
 		nodeCtx := context.WithValue(ctx, nodePrincipalKey{}, nodePrincipal{Legacy: true})
 		session, err := engine.AttachAuthenticatedManager(nodeCtx, manager, peer, ManagerHello{
 			Capacity: 4, CustomReportSchemaVersion: version,
-		}, nil, false, nil)
+		}, nil, false)
 		check(err)
 		check(engine.Handle(ctx, session, NewEnvelope("heartbeat", manager, "", "", map[string]any{"active": []ActiveAttempt{}})))
 		check(engine.Tick(ctx))
