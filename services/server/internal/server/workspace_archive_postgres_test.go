@@ -173,7 +173,7 @@ func (f *archiveFixture) lease() BrowserLease {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	lease, _, err := f.store.OpenBrowserLease(f.ctx, f.token, NewID(), f.session.ManagerID(), f.session.Epoch(), registry, workspace)
+	lease, _, err := f.store.OpenBrowserLease(f.ctx, f.token, NewID(), f.session.ManagerID(), f.session.Epoch(), registry.browserPin(), workspace)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -219,7 +219,7 @@ func TestADM1WorkspaceArchivePostgres(t *testing.T) {
 					}
 				}
 			}
-			f.store.gateway.config.ManagerID = f.session.ManagerID()
+			f.store.Corgi.SetManagerID(f.session.ManagerID())
 			lease := f.lease()
 			session, author := f.enqueueAuthor()
 			claimArgs := map[string]string{"requestId": NewID()}

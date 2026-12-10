@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 
+	"github.com/whippet/whippet/services/server/internal/browser"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
@@ -93,7 +94,7 @@ func (p *Postgres) ReserveExternalToolCall(ctx context.Context, token AgentToken
 		if err != nil {
 			return c, empty, false, err
 		}
-		snapshot, err := externalBrowserSnapshot(ctx, tx, w, token.ID, runID, c.BrowserSessionID)
+		snapshot, err := browser.ExternalBrowserSnapshot(ctx, tx, w, token.ID, runID, c.BrowserSessionID)
 		if err != nil {
 			return c, empty, false, ErrCredentialUnavailable
 		}
@@ -258,7 +259,7 @@ func (p *Postgres) ExpireExternalClaims(ctx context.Context) error {
 			return err
 		}
 		if v.BrowserSessionID != nil {
-			if _, err = tx.ExecContext(ctx, `UPDATE agent_browser_leases SET state='closing' WHERE session_id=$1 AND NOT reclaimed`, *v.BrowserSessionID); err != nil {
+			if err = (browser.LifecycleStore{}).CloseUnreclaimed(ctx, tx, *v.BrowserSessionID); err != nil {
 				return err
 			}
 		}

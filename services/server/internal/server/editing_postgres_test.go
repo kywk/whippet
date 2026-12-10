@@ -268,7 +268,7 @@ func TestM7EditingLifecycle(t *testing.T) {
 	if _, err = p.Cancel(ctx, edit.Run.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := (&gatewayController{store: p}).reconcile(ctx, edit.Run.ID); err != nil {
+	if err := fixtureCorgiController(p, false).reconcile(ctx, edit.Run.ID); err != nil {
 		t.Fatal(err)
 	}
 	done, err := p.DiscardEditingSession(ctx, testID, next.ID, next.Draft.Revision)
@@ -316,7 +316,7 @@ func TestM7EditingLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.release()
-	restarted := (&Postgres{DB: p.DB}).WithRun(files).WithTestcase().WithWorkspace(workspacedomain.Config{})
+	restarted := (&Postgres{DB: p.DB}).WithRun(files).WithTestcase().WithWorkspace(workspacedomain.Config{}).WithCorgi()
 	if err = restarted.FinalizeDiscardingSessions(ctx); err != nil {
 		t.Fatal(err)
 	}

@@ -157,7 +157,7 @@ func testM11InteractiveMCPAuthorAndWaitingPlan(t *testing.T, selection string) {
 		if err := json.Unmarshal(assignment.Input, &input); err != nil {
 			t.Fatal(err)
 		}
-		controller := gatewayController{store: p, external: true}
+		controller := fixtureCorgiController(p, true)
 		if err := controller.reconcile(ctx, input.RunID); err != nil {
 			t.Fatal(err)
 		}

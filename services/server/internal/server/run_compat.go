@@ -5,6 +5,7 @@ import (
 	"database/sql"
 
 	"github.com/whippet/whippet/services/server/internal/access/audit"
+	"github.com/whippet/whippet/services/server/internal/browser"
 	"github.com/whippet/whippet/services/server/internal/core"
 	"github.com/whippet/whippet/services/server/internal/run"
 	"github.com/whippet/whippet/services/server/internal/testcase"
@@ -122,9 +123,7 @@ func (runHooks) CancelExternalClaim(ctx context.Context, tx *sql.Tx, id string) 
 }
 
 func (runHooks) CloseRunBrowserLeases(ctx context.Context, tx *sql.Tx, id string) error {
-	_, err := tx.ExecContext(ctx, `UPDATE agent_browser_leases SET state='closing'
- WHERE author_run_id=$1 AND NOT reclaimed AND state IN ('opening','ready')`, id)
-	return err
+	return (browser.LifecycleStore{}).CloseForAuthorRun(ctx, tx, id)
 }
 
 func (h runHooks) Append(ctx context.Context, exec managementExecer, entry audit.Entry, outcome string, code *string) error {

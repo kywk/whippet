@@ -10,6 +10,7 @@ import (
 	"github.com/lib/pq"
 	"github.com/whippet/whippet/services/server/db"
 	"github.com/whippet/whippet/services/server/internal/access"
+	"github.com/whippet/whippet/services/server/internal/corgi"
 	"github.com/whippet/whippet/services/server/internal/node"
 	"github.com/whippet/whippet/services/server/internal/run"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
@@ -19,6 +20,7 @@ type Postgres struct {
 	*access.Service
 	*WorkspaceService
 	*TestcaseService
+	*BrowserService
 	accessRoles   workspaceRoleStore
 	accessTokens  tokenStateStore
 	accessAudits  transactionAuditAppender
@@ -28,7 +30,7 @@ type Postgres struct {
 	*RunService
 	Artifacts ArtifactStorage
 	Nodes     *node.Service
-	gateway   *gatewayIntegration
+	Corgi     *corgi.Service
 }
 
 func (p *Postgres) CheckSchemaVersion(ctx context.Context) error {
@@ -289,20 +291,6 @@ func decodeAssignmentAuthor(a *Assignment, payload string) error {
 	}
 	a.Author = &input
 	return nil
-}
-
-func (p *Postgres) completeGatewayValidation(ctx context.Context, d gatewayDispatch, status string, finish func(*sql.Tx) error) error {
-	return p.RunService.CompleteGatewayValidation(ctx, stringValue(d.manager), d.run, *d.hostAttempt, d.test, status, run.GatewayValidationHooks{
-		LoadResult: func(tx *sql.Tx) ([]byte, error) {
-			var payload []byte
-			err := tx.QueryRowContext(ctx, `SELECT worker_result_payload FROM gateway_author_dispatches
-        WHERE run_id=$1 AND settled_at IS NULL FOR UPDATE`, d.run).Scan(&payload)
-			return payload, err
-		},
-		ActorAllowed: func(tx *sql.Tx) (bool, error) { return gatewayActorAllowed(ctx, tx, d) },
-		Finish:       finish,
-		RefreshPlan:  func(tx *sql.Tx, testID string) error { return refreshPlanOutcomes(ctx, tx, testID) },
-	})
 }
 
 func (p *Postgres) ReleaseSlots(ctx context.Context, managerID string, active []ActiveAttempt) error {

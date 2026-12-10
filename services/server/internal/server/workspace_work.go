@@ -5,13 +5,19 @@ import (
 	"database/sql"
 
 	"github.com/lib/pq"
+	"github.com/whippet/whippet/services/server/internal/core"
 )
 
-type workspaceWorkStore struct{}
+type workspaceBrowserLifecycle interface {
+	CloseForWorkspace(context.Context, core.Execer, string) error
+	CloseForAuthorRuns(context.Context, core.Execer, []string) error
+}
+
+type workspaceWorkStore struct{ browser workspaceBrowserLifecycle }
 
 const workspaceBusyRun = `status IN ('dispatched','running','collecting','cancelling')`
 
-func (workspaceWorkStore) CancelWorkspaceWork(ctx context.Context, tx *sql.Tx, id string, cancelActive bool) error {
+func (s workspaceWorkStore) CancelWorkspaceWork(ctx context.Context, tx *sql.Tx, id string, cancelActive bool) error {
 	if cancelActive {
 		// External tools, heartbeats and submissions lock the claim before the Run.
 		if _, err := tx.ExecContext(ctx, `UPDATE external_author_claims c SET state='cancelled' FROM runs r
@@ -27,9 +33,7 @@ func (workspaceWorkStore) CancelWorkspaceWork(ctx context.Context, tx *sql.Tx, i
 		return err
 	}
 	if cancelActive {
-		_, err := tx.ExecContext(ctx, `UPDATE agent_browser_leases SET state='closing'
- WHERE workspace_id=$1 AND NOT reclaimed AND state IN ('opening','ready')`, id)
-		return err
+		return s.browser.CloseForWorkspace(ctx, tx, id)
 	}
 	return nil
 }
@@ -101,7 +105,7 @@ func (workspaceWorkStore) CancelScopedRuns(ctx context.Context, tx *sql.Tx, work
 	return err
 }
 
-func (workspaceWorkStore) CancelAccountConsumers(ctx context.Context, tx *sql.Tx, workspace, account, target string, includeVerification bool) error {
+func (s workspaceWorkStore) CancelAccountConsumers(ctx context.Context, tx *sql.Tx, workspace, account, target string, includeVerification bool) error {
 	var affected pq.StringArray
 	err := tx.QueryRowContext(ctx, `SELECT ARRAY(SELECT r.id::text FROM runs r
  WHERE r.workspace_id=$1 AND r.status IN ('queued','dispatched','running','collecting')
@@ -121,9 +125,7 @@ func (workspaceWorkStore) CancelAccountConsumers(ctx context.Context, tx *sql.Tx
  WHERE id=ANY($1::uuid[]) AND status IN ('queued','dispatched','running','collecting')`, affected); err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE agent_browser_leases SET state='closing' WHERE author_run_id=ANY($1::uuid[])
- AND NOT reclaimed AND state IN ('opening','ready')`, affected)
-	return err
+	return s.browser.CloseForAuthorRuns(ctx, tx, affected)
 }
 
 func (workspaceWorkStore) CancelProposalLoginRuns(ctx context.Context, tx *sql.Tx, workspace, proposalID, account string) error {

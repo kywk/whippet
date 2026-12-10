@@ -37,7 +37,9 @@ type runAPI interface {
 }
 
 type API struct {
-	runService    runAPI
+	runService      runAPI
+	browserSessions browserSessionService
+
 	nodes         nodeManagement
 	managerAuth   managerAuthorization
 	store         Store
@@ -67,6 +69,9 @@ func NewAPI(store Store, artifacts ArtifactStorage, engine *Engine, token string
 		}
 		if p.Nodes != nil {
 			a.nodes, a.managerAuth = p.Nodes, p.Nodes
+		}
+		if p.BrowserService != nil {
+			a.browserSessions = p.BrowserService
 		}
 	}
 	return a

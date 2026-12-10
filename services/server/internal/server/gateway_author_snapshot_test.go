@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/whippet/whippet/services/server/internal/agentgateway"
+	"github.com/whippet/whippet/services/server/internal/corgi"
 )
 
 func TestGatewayCompanySkillSelection(t *testing.T) {
@@ -78,3 +79,5 @@ func TestGatewayCompanySkillSelection(t *testing.T) {
 		t.Fatal("Whippet must distinguish an explicit wire array from an omitted field")
 	}
 }
+
+var gatewayAuthorSource = corgi.AuthorSource

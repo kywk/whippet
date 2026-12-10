@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/whippet/whippet/services/server/internal/browser"
 	"github.com/whippet/whippet/services/server/internal/node"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
@@ -70,11 +71,9 @@ func (a *API) callMCPBrowser(ctx context.Context, p *Postgres, tool ToolDefiniti
 		if err := workspace.Management.State.WorkError(); err != nil {
 			return mcpWorkspaceWorkError(err)
 		}
-		config, err := readGatewayWorkspaceConfig(ctx, p.DB, token.WorkspaceID, nil)
-		if errors.Is(err, ErrNotFound) || p.gateway == nil || err == nil && config.BrowserTarget == nil {
-			return mcpWorkspaceWorkError(errGatewayUnavailable)
-		}
-		if err != nil {
+		if err := p.RequireBrowserTarget(ctx, token.WorkspaceID); errors.Is(err, errGatewayUnavailable) {
+			return mcpWorkspaceWorkError(err)
+		} else if err != nil {
 			return mcpToolFailure(ctx)
 		}
 		managerID, epoch, ready := a.engine.workspaceBrowserEndpoint(ctx, token.WorkspaceID)
@@ -85,7 +84,7 @@ func (a *API) callMCPBrowser(ctx context.Context, p *Postgres, tool ToolDefiniti
 		if err != nil {
 			return mcpToolFailure(ctx)
 		}
-		lease, existed, err := p.OpenBrowserLease(ctx, token, args.RequestID, managerID, epoch, registry, workspace)
+		lease, existed, err := p.OpenBrowserLease(ctx, token, args.RequestID, managerID, epoch, registry.browserPin(), workspace)
 		if err != nil {
 			return mcpWorkspaceWorkError(err)
 		}
@@ -146,29 +145,9 @@ func (a *API) callMCPBrowser(ctx context.Context, p *Postgres, tool ToolDefiniti
 }
 
 func (p *Postgres) browserLeaseResult(ctx context.Context, lease BrowserLease, limit int) *mcp.CallToolResult {
-	lease.TestAccounts = []AccountDescriptor{}
-	if lease.State == "ready" && !lease.Reclaimed && lease.DeadlineAt.After(time.Now()) &&
-		p.ReadyForWorkspaceLogin() && lease.accountToolPinned() {
-		w, _, err := workspacedomain.ReadCore(ctx, p.DB, lease.WorkspaceID, false)
-		if err != nil {
-			return mcpToolFailure(ctx)
-		}
-		snapshot, err := browserLeaseScope(ctx, p.DB, w, lease)
-		if err == nil {
-			for _, descriptor := range snapshot.TestAccounts {
-				filtered := descriptor
-				filtered.Sites = []AccountSiteDescriptor{}
-				for _, site := range descriptor.Sites {
-					binding := workspacedomain.SnapshotAccountBinding(snapshot, w.ID, descriptor.AccountID, site.TargetOrigin)
-					if binding != nil && workspacedomain.FormalAccountBindingAllowed(ctx, p.DB, w, *binding) == nil {
-						filtered.Sites = append(filtered.Sites, site)
-					}
-				}
-				if len(filtered.Sites) > 0 {
-					lease.TestAccounts = append(lease.TestAccounts, filtered)
-				}
-			}
-		}
+	lease, err := p.WithTestAccounts(ctx, lease)
+	if err != nil {
+		return mcpToolFailure(ctx)
 	}
 	return mcpBrowserResult(lease, limit)
 }
@@ -190,23 +169,23 @@ func (a *API) callMCPBrowserActionOwned(ctx context.Context, p *Postgres, tool T
 		if err != nil {
 			return mcpToolError()
 		}
-		canonical = accountToolPayload(account, target)
+		canonical = browser.AccountToolPayload(account, target)
 	}
 	lease, err := p.BrowserLeaseOwned(ctx, token, sessionID, leaseID)
 	if err != nil || lease.State != "ready" || lease.Reclaimed {
 		return mcpToolDenial(tool.Name)
 	}
-	if err = p.gatewayBrowserAction(ctx, lease); err != nil {
+	if err = p.RenewBrowser(ctx, lease); err != nil {
 		return mcpToolDenial(tool.Name)
 	}
 	existed, err := p.ReserveBrowserCall(ctx, token, lease, callID, tool.Name, canonical, authorRunID)
 	if err != nil {
-		if errors.Is(err, errBrowserScopeInvalid) {
+		if errors.Is(err, browser.ErrScopeInvalid) {
 			_, _ = p.CloseBrowserLease(ctx, token, sessionID, leaseID)
 			a.engine.EndLiveBrowserSession(sessionID)
 			a.engine.Wake()
 		}
-		if errors.Is(err, errBrowserBusy) {
+		if errors.Is(err, browser.ErrBusy) {
 			return mcpBrowserError("busy")
 		}
 		return mcpToolDenial(tool.Name)

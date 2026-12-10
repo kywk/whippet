@@ -147,7 +147,7 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *Po
 	if err = p.Complete(ctx, "m10-stage", a.ID, a.AttemptID, Result{Status: "succeeded"}); err != nil {
 		t.Fatal(err)
 	}
-	dispatch, err := scanGatewayDispatch(p.DB.QueryRowContext(ctx, gatewayDispatchSelect+` WHERE g.run_id=$1`, a.ID))
+	dispatch, err := readFixtureDispatch(ctx, p.DB, a.ID, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *Po
 		t.Fatal("candidate binding mutable")
 	}
 	if mode == "create_takeover" {
-		takeover := (&Postgres{DB: p.DB, gateway: p.gateway}).WithRun(p.Artifacts).WithTestcase().WithWorkspace(workspacedomain.Config{Secrets: p.SecretVault()})
+		takeover := (&Postgres{DB: p.DB, Corgi: p.Corgi}).WithRun(p.Artifacts).WithTestcase().WithWorkspace(workspacedomain.Config{Secrets: p.SecretVault()})
 		if err = takeover.recoverPlanWork(ctx, &planRecoveryCursor{}); err != nil {
 			t.Fatal(err)
 		}
