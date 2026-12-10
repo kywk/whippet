@@ -16,6 +16,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/whippet/whippet/services/server/internal/node"
 )
 
 const (
@@ -81,7 +83,7 @@ func newCR2Fixture(t *testing.T) cr2Fixture {
 	peer := &recordPeer{}
 	engine := NewEngine(p, log)
 	t.Cleanup(engine.Close)
-	node := context.WithValue(ctx, nodePrincipalKey{}, nodePrincipal{DeploymentToken: true})
+	node := node.WithPrincipal(ctx, nodePrincipal{DeploymentToken: true})
 	session, err := engine.AttachAuthenticatedManager(node, cr2ManagerID, peer, ManagerHello{
 		Capacity: 8, GatewayAuthor: true, CustomReportSchemaVersion: 1,
 	}, nil, true)

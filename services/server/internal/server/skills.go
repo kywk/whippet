@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/whippet/whippet/services/server/internal/core"
 )
 
 var ErrSkillUnavailable = errors.New("skill_unavailable")
@@ -285,15 +287,5 @@ func snapshotAuthor(input *AuthorInput) error {
 }
 
 func requiredJSONFields(raw []byte, keys ...string) bool {
-	var fields map[string]json.RawMessage
-	if json.Unmarshal(raw, &fields) != nil || len(fields) != len(keys) {
-		return false
-	}
-	for _, key := range keys {
-		value, ok := fields[key]
-		if !ok || bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
-			return false
-		}
-	}
-	return true
+	return core.RequiredJSONFields(raw, keys...)
 }

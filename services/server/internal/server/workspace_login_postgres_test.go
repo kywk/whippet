@@ -16,6 +16,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/whippet/whippet/services/server/internal/node"
 )
 
 func TestWLAWorkspaceLoginPostgres(t *testing.T) {
@@ -37,7 +39,7 @@ func TestWLAWorkspaceLoginPostgres(t *testing.T) {
 	defer engine.Close()
 	peer := &browserTestPeer{messages: make(chan Envelope, 20)}
 	caps := &NodeCapabilities{Version: 1, Engines: []string{"builtin"}, Skills: []string{"test-author"}, WorkerRevision: strings.Repeat("a", 64)}
-	session, err := engine.attachNode(ctx, nodePrincipal{DeploymentToken: true}, "m7-test", peer, ManagerHello{Capacity: 2, GatewayAuthor: true}, caps, true)
+	session, err := engine.AttachAuthenticatedManager(node.WithPrincipal(ctx, nodePrincipal{DeploymentToken: true}), "m7-test", peer, ManagerHello{Capacity: 2, GatewayAuthor: true}, caps, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +226,7 @@ func TestWLAWorkspaceLoginPostgres(t *testing.T) {
 	if replacementState.Status != "dispatched" {
 		t.Fatalf("replacement login Run should use the spare legacy seat, got %s", replacementState.Status)
 	}
-	if occupied, err := nodeOccupancy(ctx, p.DB, "m7-test"); err != nil || occupied != 2 {
+	if occupied, err := p.Nodes.Occupancy(ctx, p.DB, "m7-test"); err != nil || occupied != 2 {
 		t.Fatalf("both legacy attempts must retain their seats, occupied=%d: %v", occupied, err)
 	}
 	replacedWire, replacedBinding := dispatch(replacement)
@@ -353,7 +355,7 @@ func verifyWorkspaceAccountMCP(t *testing.T, ctx context.Context, p *Postgres, e
 	}
 	manager := func(kind string, payload any) {
 		t.Helper()
-		if err := engine.Handle(ctx, session, NewEnvelope(kind, session.managerID, "", "", payload)); err != nil {
+		if err := engine.Handle(ctx, session, NewEnvelope(kind, session.ManagerID(), "", "", payload)); err != nil {
 			t.Fatal(err)
 		}
 	}

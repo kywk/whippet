@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/url"
 	"testing"
+
+	"github.com/whippet/whippet/services/server/internal/node"
 )
 
 func newNodeAdminFixture(t *testing.T) *archiveFixture {
@@ -21,14 +23,14 @@ func newNodeAdminFixture(t *testing.T) *archiveFixture {
 func TestNodeDispatchAssignmentPostgres(t *testing.T) {
 	f := newNodeAdminFixture(t)
 	path := "/api/admin/managers/" + url.PathEscape("manager:manager-test")
-	var first managementResource
+	var first node.Resource
 	f.decode(f.platform("GET", path, "", 200).Body.Bytes(), &first)
 	if first.Connection != "online" || first.Capacity.Available == nil || *first.Capacity.Available != 2 || first.WorkspaceIDs != nil {
 		t.Fatalf("legacy Manager projection: %+v", first)
 	}
 	firstRun := f.enqueueRun()
 	f.tick()
-	var paused managementResource
+	var paused node.Resource
 	f.decode(f.platform("POST", path+"/actions/pause_dispatch", `{"revision":1}`, 200).Body.Bytes(), &paused)
 	if paused.Control != "paused" || paused.Revision != 2 || len(paused.Attempts) != 1 || paused.Attempts[0].RunID != firstRun.ID {
 		t.Fatalf("pause changed prior assignment: %+v", paused)
@@ -50,7 +52,7 @@ func TestNodeDispatchAssignmentPostgres(t *testing.T) {
 		t.Fatalf("Manager dispatched outside assignment: %s %v", run.Status, err)
 	}
 	f.platform("POST", path+"/actions/drain_remove", `{"revision":4}`, 202)
-	var draining managementResource
+	var draining node.Resource
 	f.decode(f.platform("GET", path, "", 200).Body.Bytes(), &draining)
 	if draining.Control != "draining" || len(draining.Attempts) != 1 {
 		t.Fatalf("drain released active slot: %+v", draining)
@@ -59,7 +61,7 @@ func TestNodeDispatchAssignmentPostgres(t *testing.T) {
 	f.manager("result", firstRun.ID, draining.Attempts[0].AttemptID, Result{Status: "cancelled"})
 	testHeartbeat(t, f.engine, f.session, nil)
 	f.tick()
-	var removed managementResource
+	var removed node.Resource
 	f.decode(f.platform("GET", path, "", 200).Body.Bytes(), &removed)
 	if removed.Control != "removed" || removed.WorkspaceIDs == nil || len(removed.WorkspaceIDs) != 0 || removed.Capacity.Occupied != 0 {
 		t.Fatalf("drain did not wait for slot release: %+v", removed)

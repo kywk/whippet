@@ -1,4 +1,4 @@
-package server
+package node
 
 import (
 	"context"
@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/lib/pq"
+	"github.com/whippet/whippet/services/server/internal/core"
 )
 
 const (
@@ -43,7 +44,7 @@ type managementBrowserLease struct {
 	DeadlineAt  time.Time `json:"deadlineAt"`
 }
 
-type managementResource struct {
+type Resource struct {
 	ID             string                   `json:"id"`
 	Source         string                   `json:"source"`
 	Name           string                   `json:"name"`
@@ -59,7 +60,7 @@ type managementResource struct {
 	AllowedActions []string                 `json:"allowedActions"`
 }
 
-func managementResourceID(value string) (source, id string, ok bool) {
+func ResourceID(value string) (source, id string, ok bool) {
 	source, id, ok = strings.Cut(value, ":")
 	if !ok {
 		return source, id, false
@@ -70,56 +71,60 @@ func managementResourceID(value string) (source, id string, ok bool) {
 	return source, id, false
 }
 
-func (p *Postgres) managementResources(ctx context.Context, after string, limit int) (managementPage[managementResource], error) {
-	tx, err := p.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+func (s *Service) Resources(ctx context.Context, after string, limit int) (ResourcePage, error) {
+	tx, err := s.store.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
-		return managementPage[managementResource]{}, err
+		return ResourcePage{}, err
 	}
 	defer tx.Rollback()
 	rows, err := tx.QueryContext(ctx, `SELECT 'manager:'||id AS resource_id FROM managers WHERE ('manager:'||id) COLLATE "C">$1 ORDER BY resource_id COLLATE "C" LIMIT $2`, after, limit+1)
 	if err != nil {
-		return managementPage[managementResource]{}, err
+		return ResourcePage{}, err
 	}
 	var ids []string
 	for rows.Next() {
 		var id string
 		if err = rows.Scan(&id); err != nil {
 			rows.Close()
-			return managementPage[managementResource]{}, err
+			return ResourcePage{}, err
 		}
 		ids = append(ids, id)
 	}
 	if err = rows.Close(); err != nil {
-		return managementPage[managementResource]{}, err
+		return ResourcePage{}, err
 	}
 	if err = rows.Err(); err != nil {
-		return managementPage[managementResource]{}, err
+		return ResourcePage{}, err
 	}
-	items := make([]managementResource, 0, len(ids))
+	items := make([]Resource, 0, len(ids))
 	for _, id := range ids {
-		_, node, _ := managementResourceID(id)
-		item, err := readManagementResource(ctx, tx, id, p.nodeConnection(node))
+		_, node, _ := ResourceID(id)
+		item, err := readManagementResource(ctx, tx, id, s.Connection(node))
 		if err != nil {
-			return managementPage[managementResource]{}, err
+			return ResourcePage{}, err
 		}
 		items = append(items, item)
 	}
-	return paginateManagement(items, limit, func(item managementResource) string { return item.ID }), tx.Commit()
+	page := ResourcePage{Items: items}
+	if len(items) > limit {
+		page.Items, page.NextAfter = items[:limit], core.StringPointer(items[limit-1].ID)
+	}
+	return page, tx.Commit()
 }
 
-func readManagementResource(ctx context.Context, q queryDB, resourceID string, connection nodeConnectionView) (managementResource, error) {
-	source, id, valid := managementResourceID(resourceID)
+func readManagementResource(ctx context.Context, q core.QueryDB, resourceID string, connection Connection) (Resource, error) {
+	source, id, valid := ResourceID(resourceID)
 	if !valid {
-		return managementResource{}, ErrInvalid
+		return Resource{}, core.ErrInvalid
 	}
-	item := managementResource{ID: source + ":" + id, Source: source, Connection: managementWaiting,
+	item := Resource{ID: source + ":" + id, Source: source, Connection: "waiting_connection",
 		Capabilities: managementCapabilities{Modes: []string{}}, Attempts: []managementAttempt{}, BrowserLeases: []managementBrowserLease{}, AllowedActions: []string{}}
 	if source == managementManager {
 		if err := loadManagementManagerResource(ctx, q, &item, id, connection); err != nil {
 			return item, err
 		}
 	} else {
-		return item, ErrNotFound
+		return item, core.ErrNotFound
 	}
 	if item.LastActivityAt != nil {
 		utc := item.LastActivityAt.UTC()
@@ -128,13 +133,13 @@ func readManagementResource(ctx context.Context, q queryDB, resourceID string, c
 	return item, nil
 }
 
-func loadManagementManagerResource(ctx context.Context, q queryDB, item *managementResource, id string, connection nodeConnectionView) error {
+func loadManagementManagerResource(ctx context.Context, q core.QueryDB, item *Resource, id string, connection Connection) error {
 	m, err := readNodeDispatchState(ctx, q, id, false)
 	if err != nil {
 		return err
 	}
 	item.Name, item.Revision, item.Control, item.WorkspaceIDs, item.LastActivityAt = m.ID, m.Revision, m.Control, m.WorkspaceIDs, m.LastHeartbeat
-	item.Capabilities.Modes = []string{managementManaged}
+	item.Capabilities.Modes = []string{"managed"}
 	item.Capacity.Occupied, err = nodeOccupancy(ctx, q, id)
 	if err != nil {
 		return err
@@ -142,13 +147,13 @@ func loadManagementManagerResource(ctx context.Context, q queryDB, item *managem
 	if m.LastHeartbeat != nil {
 		item.Connection = "offline"
 	}
-	if connection.ManagerID == id && connection.online(time.Now()) {
+	if connection.ManagerID == id && connection.Online(time.Now()) {
 		item.Connection = "online"
 		if connection.Capabilities != nil {
 			item.Capabilities.Engines, item.Capabilities.Skills = connection.Capabilities.Engines, connection.Capabilities.Skills
 		}
 		item.Capacity.Total = &m.Capacity
-		available := connection.available(m.Capacity, item.Capacity.Occupied)
+		available := connection.Available(m.Capacity, item.Capacity.Occupied)
 		var anyActive bool
 		if err = q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM workspaces WHERE archive_status='active'
  AND ($1::uuid[] IS NULL OR id=ANY($1)))`, m.WorkspaceIDs).Scan(&anyActive); err != nil {
@@ -176,7 +181,7 @@ func loadManagementManagerResource(ctx context.Context, q queryDB, item *managem
 	return err
 }
 
-func managementAttempts(ctx context.Context, q queryDB, id string) ([]managementAttempt, error) {
+func managementAttempts(ctx context.Context, q core.QueryDB, id string) ([]managementAttempt, error) {
 	query := `SELECT r.id,r.attempt_id,r.workspace_id,r.status,NULL::uuid
  FROM runs r WHERE r.manager_id=$1 AND NOT r.slot_released ORDER BY r.queue_seq`
 	rows, err := q.QueryContext(ctx, query, id)
@@ -195,7 +200,7 @@ func managementAttempts(ctx context.Context, q queryDB, id string) ([]management
 	return items, rows.Err()
 }
 
-func managementLeases(ctx context.Context, q queryDB, id string) ([]managementBrowserLease, error) {
+func managementLeases(ctx context.Context, q core.QueryDB, id string) ([]managementBrowserLease, error) {
 	rows, err := q.QueryContext(ctx, `SELECT session_id,lease_id,workspace_id,author_run_id,state,deadline_at
  FROM agent_browser_leases WHERE manager_id=$1 AND NOT reclaimed ORDER BY session_id`, id)
 	if err != nil {
@@ -214,18 +219,18 @@ func managementLeases(ctx context.Context, q queryDB, id string) ([]managementBr
 	return items, rows.Err()
 }
 
-func (p *Postgres) setManagementManager(ctx context.Context, actor platformActor, id, action string, revision int, workspaces []string) error {
-	tx, err := p.DB.BeginTx(ctx, nil)
+func (s *Service) ChangeManager(ctx context.Context, id, action string, revision int, workspaces []string) error {
+	tx, err := s.store.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if err = lockManagementSuperAdmin(ctx, tx, actor); err != nil {
+	if err = s.management.LockSuperAdmin(ctx, tx); err != nil {
 		return err
 	}
 	if action == "assign" {
 		for _, workspace := range workspaces {
-			if err = activeManagementWorkspace(ctx, tx, workspace); err != nil {
+			if err = s.management.LockActiveWorkspace(ctx, tx, workspace); err != nil {
 				return err
 			}
 		}
@@ -235,13 +240,13 @@ func (p *Postgres) setManagementManager(ctx context.Context, actor platformActor
 		return err
 	}
 	if manager.Revision != revision {
-		return errManagementStale
+		return ErrManagementStale
 	}
 	state, assigned := manager.Control, []string(manager.WorkspaceIDs)
 	switch action {
 	case "assign":
 		if state == "draining" {
-			return errManagementBusy
+			return ErrManagementBusy
 		}
 		if state == "removed" {
 			state = "paused"
@@ -249,7 +254,7 @@ func (p *Postgres) setManagementManager(ctx context.Context, actor platformActor
 		assigned = workspaces
 	case "resume_dispatch", "pause_dispatch":
 		if state == "draining" || state == "removed" {
-			return ErrConflict
+			return core.ErrConflict
 		}
 		state = "enabled"
 		if action == "pause_dispatch" {
@@ -265,22 +270,22 @@ func (p *Postgres) setManagementManager(ctx context.Context, actor platformActor
 			state, assigned = "removed", []string{}
 		}
 	default:
-		return errManagementAction
+		return ErrManagementAction
 	}
 	if state != manager.Control || (assigned == nil) != (manager.WorkspaceIDs == nil) || !slices.Equal(assigned, manager.WorkspaceIDs) {
 		if _, err = tx.ExecContext(ctx, `UPDATE managers SET dispatch_state=$2,dispatch_workspace_ids=$3,dispatch_revision=dispatch_revision+1
  WHERE id=$1`, id, state, pq.Array(assigned)); err != nil {
 			return err
 		}
-		if err = recordManagementAction(ctx, tx, actor, action, managementManager, id, nil, nil); err != nil {
+		if err = s.management.Audit(ctx, tx, action, id, "succeeded", nil); err != nil {
 			return err
 		}
 	}
 	return tx.Commit()
 }
 
-func (p *Postgres) finalizeManagementManager(ctx context.Context) error {
-	rows, err := p.DB.QueryContext(ctx, `SELECT id FROM managers WHERE dispatch_state='draining' ORDER BY id`)
+func (s *Service) FinalizeManagers(ctx context.Context) error {
+	rows, err := s.store.db.QueryContext(ctx, `SELECT id FROM managers WHERE dispatch_state='draining' ORDER BY id`)
 	if err != nil {
 		return err
 	}
@@ -289,15 +294,15 @@ func (p *Postgres) finalizeManagementManager(ctx context.Context) error {
 		return err
 	}
 	for _, id := range ids {
-		if err = p.finalizeDrainingNode(ctx, id); err != nil {
+		if err = s.finalizeDrainingNode(ctx, id); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (p *Postgres) finalizeDrainingNode(ctx context.Context, id string) error {
-	tx, err := p.DB.BeginTx(ctx, nil)
+func (s *Service) finalizeDrainingNode(ctx context.Context, id string) error {
+	tx, err := s.store.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -314,7 +319,7 @@ func (p *Postgres) finalizeDrainingNode(ctx context.Context, id string) error {
  WHERE id=$1`, id); err != nil {
 		return err
 	}
-	if err = recordManagementAudit(ctx, tx, "system", "server", "drain_remove", managementManager, id, nil, nil, "succeeded", nil); err != nil {
+	if err = s.management.Audit(core.WithActor(ctx, core.Actor{}), tx, "drain_remove", id, "succeeded", nil); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -331,4 +336,30 @@ func scanNodeIDs(rows *sql.Rows) ([]string, error) {
 		ids = append(ids, id)
 	}
 	return ids, rows.Err()
+}
+
+type ResourcePage struct {
+	Items     []Resource `json:"items"`
+	NextAfter *string    `json:"nextAfter"`
+}
+
+type ManagementPolicy interface {
+	LockSuperAdmin(context.Context, *sql.Tx) error
+	LockActiveWorkspace(context.Context, *sql.Tx, string) error
+	Audit(context.Context, core.Execer, string, string, string, *string) error
+}
+
+const (
+	ErrManagementStale  core.ManagementError = "stale_revision"
+	ErrManagementBusy   core.ManagementError = "resource_busy"
+	ErrManagementAction core.ManagementError = "action_unavailable"
+)
+
+func (s *Service) Resource(ctx context.Context, resourceID string) (Resource, error) {
+	_, id, _ := ResourceID(resourceID)
+	return readManagementResource(ctx, s.store.db, resourceID, s.Connection(id))
+}
+
+func (s *Service) AuditDenied(ctx context.Context, resourceID, outcome, code string) error {
+	return s.management.Audit(ctx, s.store.db, "resource_action", resourceID, outcome, &code)
 }

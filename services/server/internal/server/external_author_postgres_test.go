@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/whippet/whippet/services/server/internal/agentgateway"
+	"github.com/whippet/whippet/services/server/internal/node"
 )
 
 func TestGatewayExternalClaimRecoversReservationWithNewRequestID(t *testing.T) {
@@ -180,7 +181,7 @@ func TestGatewayExternalClaimRecoversReservationWithNewRequestID(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			restarted := &Postgres{DB: p.DB, AuthorIntent: p.AuthorIntent, Secrets: p.Secrets}
+			restarted := &Postgres{DB: p.DB, Nodes: NewNodeService(p.DB), AuthorIntent: p.AuthorIntent, Secrets: p.Secrets}
 			if err := restarted.ConfigureAgentGateway(config); err != nil {
 				t.Fatal(err)
 			}
@@ -634,7 +635,7 @@ func TestM11ExternalBrowserBusyRetrySameCallIDMCP(t *testing.T) {
 		t.Fatalf("undispatched busy was not pending: %s %v", state, err)
 	}
 	peer := &browserTestPeer{messages: make(chan Envelope, 16)}
-	manager, err := engine.attachNode(ctx, nodePrincipal{DeploymentToken: true}, "m11-task-browser", peer, ManagerHello{Capacity: 1, GatewayAuthor: true}, nil, true)
+	manager, err := engine.AttachAuthenticatedManager(node.WithPrincipal(ctx, nodePrincipal{DeploymentToken: true}), "m11-task-browser", peer, ManagerHello{Capacity: 1, GatewayAuthor: true}, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}

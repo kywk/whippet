@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/whippet/whippet/services/server/internal/agentgateway"
+	managernode "github.com/whippet/whippet/services/server/internal/node"
 )
 
 const fixtureBrowserAgent = "fixture-browser"
@@ -116,7 +117,7 @@ func TestGatewayMismatchedCapabilityDrains(t *testing.T) {
 			if err := p.RegisterManager(ctx, "managed", 1); err != nil {
 				t.Fatal(err)
 			}
-			p.nodeConnections.Store("managed", nodeConnectionView{ManagerID: "managed", GatewayAuthor: true, LastHeartbeat: time.Now()})
+			p.Nodes.PublishHeartbeat(managernode.Connection{ManagerID: "managed", GatewayAuthor: true, LastHeartbeat: time.Now()})
 			if node == "managed" {
 				a := agentgateway.Assignment{Lease: agentgateway.Lease{AttemptID: attemptID, Version: 2},
 					TaskID: taskID, ProjectID: project, WorkspaceID: fixtureCorgiWorkspace, UserID: developmentAdmin,

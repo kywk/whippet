@@ -291,7 +291,7 @@ func (c *gatewayController) bind(ctx context.Context, assignment agentgateway.As
 	if _, err = lockWorkspaceWorkStatus(ctx, tx, d.workspace); err != nil {
 		return err
 	}
-	manager, err := readNodeDispatchState(ctx, tx, g.config.ManagerID, true)
+	manager, err := p.Nodes.DispatchState(ctx, tx, g.config.ManagerID, true)
 	if err != nil && !errors.Is(err, ErrNotFound) {
 		return err
 	}
@@ -322,18 +322,18 @@ func (c *gatewayController) bind(ctx context.Context, assignment agentgateway.As
 	if d.hostAttempt != nil || d.status != "queued" || manager.ID == "" {
 		return tx.Commit()
 	}
-	if !manager.allows(d.workspace) {
+	if !manager.Allows(d.workspace) {
 		if err = cancelGatewayRun(ctx, tx, d.run); err != nil {
 			return err
 		}
 		return tx.Commit()
 	}
-	conn := p.nodeConnection(manager.ID)
-	occupied, err := nodeOccupancy(ctx, tx, manager.ID)
+	conn := p.Nodes.Connection(manager.ID)
+	occupied, err := p.Nodes.Occupancy(ctx, tx, manager.ID)
 	if err != nil {
 		return err
 	}
-	if !conn.GatewayAuthor || !conn.online(time.Now()) || conn.available(manager.Capacity, occupied) == 0 {
+	if !conn.GatewayAuthor || !conn.Online(time.Now()) || conn.Available(manager.Capacity, occupied) == 0 {
 		return tx.Commit()
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE runs SET manager_id=$2,attempt_id=$3,status='dispatched',slot_released=false WHERE id=$1`,

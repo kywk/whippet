@@ -183,14 +183,15 @@ func TestLiveControlBindingAndEngineTerminalCleanup(t *testing.T) {
 	if err := engine.Tick(ctx); err != nil {
 		t.Fatal(err)
 	}
-	hub := NewLiveHub(store, engine, nil)
+	commands := make(chan LiveCommand, 2)
+	hub := NewLiveHub(store, recordingLiveController{engine, commands}, nil)
 	engine.SetLiveHub(hub)
 	viewer, err := hub.OpenViewer(ctx, run.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	command := <-manager.liveCommands
-	if err := engine.sendLiveCommand(ctx, command); err != nil {
+	command := <-commands
+	if err := engine.SendLiveCommand(ctx, command); err != nil {
 		t.Fatal(err)
 	}
 	if peer.messages[1].Type != "live.start" || peer.messages[1].AttemptID != store.assigned[run.ID].AttemptID {
@@ -198,7 +199,7 @@ func TestLiveControlBindingAndEngineTerminalCleanup(t *testing.T) {
 	}
 	old := command
 	old.ManagerEpoch = "previous-epoch"
-	if err := engine.sendLiveCommand(ctx, old); err == nil {
+	if err := engine.SendLiveCommand(ctx, old); err == nil {
 		t.Fatal("old Manager epoch received live start")
 	}
 	if err := engine.Handle(ctx, manager, NewEnvelope("result", "manager-test", run.ID, store.assigned[run.ID].AttemptID, Result{Status: "failed"})); err != nil {
@@ -209,11 +210,11 @@ func TestLiveControlBindingAndEngineTerminalCleanup(t *testing.T) {
 	default:
 		t.Fatal("result did not close live session")
 	}
-	stop := <-manager.liveCommands
+	stop := <-commands
 	if stop.Type != "live.stop" || stop.ViewerID != viewer.ViewerID {
 		t.Fatal("terminal cleanup stop mismatch")
 	}
-	if err := engine.sendLiveCommand(ctx, stop); err != nil {
+	if err := engine.SendLiveCommand(ctx, stop); err != nil {
 		t.Fatal("stop must remain valid after terminal", err)
 	}
 }
@@ -236,4 +237,17 @@ func TestLiveICEConfigurationDoesNotExposeCredentialsInErrors(t *testing.T) {
 	if !errors.As(&LiveError{Code: "busy", Message: "busy"}, &liveError) {
 		t.Fatal("live error mapping")
 	}
+}
+
+type recordingLiveController struct {
+	*Engine
+	commands chan LiveCommand
+}
+
+func (c recordingLiveController) QueueLiveCommand(command LiveCommand) error {
+	if err := c.Engine.QueueLiveCommand(command); err != nil {
+		return err
+	}
+	c.commands <- command
+	return nil
 }

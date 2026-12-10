@@ -1,7 +1,7 @@
 package server
 
 import (
-	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -9,26 +9,14 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode/utf8"
+
+	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/node"
 )
 
-const managementBodyLimit = 16 << 10
+const managementBodyLimit = core.ManagementBodyLimit
 
-func decodeManagementJSON(raw []byte, dst any) error {
-	if len(raw) > managementBodyLimit || !utf8.Valid(raw) {
-		return ErrInvalid
-	}
-	raw = bytes.TrimSpace(raw)
-	if len(raw) == 0 || raw[0] != '{' || strictJSONNoDuplicates(raw) != nil {
-		return ErrInvalid
-	}
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.DisallowUnknownFields()
-	if d.Decode(dst) != nil || d.Decode(new(any)) != io.EOF {
-		return ErrInvalid
-	}
-	return nil
-}
+func decodeManagementJSON(raw []byte, dst any) error { return core.DecodeManagementJSON(raw, dst) }
 
 func readManagementBody(w http.ResponseWriter, r *http.Request, dst any) (map[string]json.RawMessage, error) {
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, managementBodyLimit))
@@ -90,7 +78,14 @@ func writeManagementError(w http.ResponseWriter, err error) bool {
 	return true
 }
 
-type managementAPIHandler func(http.ResponseWriter, *http.Request, *Postgres, platformActor)
+type nodeManagement interface {
+	Resources(context.Context, string, int) (node.ResourcePage, error)
+	Resource(context.Context, string) (node.Resource, error)
+	ChangeManager(context.Context, string, string, int, []string) error
+	AuditDenied(context.Context, string, string, string) error
+}
+
+type managementAPIHandler func(http.ResponseWriter, *http.Request, nodeManagement, platformActor)
 
 func (a *API) registerManagementRoutes(mux *http.ServeMux) {
 	handle := func(pattern string, next managementAPIHandler) {
@@ -103,12 +98,11 @@ func (a *API) registerManagementRoutes(mux *http.ServeMux) {
 				a.failNodeManagement(w, r, actor, errForbidden)
 				return
 			}
-			p, ok := a.store.(*Postgres)
-			if !ok {
+			if a.nodes == nil {
 				a.fail(w, ErrConflict)
 				return
 			}
-			next(w, r, p, actor)
+			next(w, r, a.nodes, actor)
 		})))
 	}
 	handle("GET /api/admin/managers", a.managementResources)
@@ -117,8 +111,7 @@ func (a *API) registerManagementRoutes(mux *http.ServeMux) {
 }
 
 func (a *API) failNodeManagement(w http.ResponseWriter, r *http.Request, actor platformActor, err error) {
-	if p, ok := a.store.(*Postgres); ok && browserWrite(r.Method) {
-		item := platformAudit(actor, "resource_action", "manager", r.PathValue("resourceId"), nil)
+	if a.nodes != nil && browserWrite(r.Method) {
 		outcome, code := "denied", "internal_error"
 		var siteError managementError
 		switch {
@@ -139,17 +132,17 @@ func (a *API) failNodeManagement(w http.ResponseWriter, r *http.Request, actor p
 		default:
 			outcome = "failed"
 		}
-		if err := item.record(r.Context(), p.DB, outcome, &code); err != nil {
-			a.log.Error("Manager audit failed", "action", item.action, "code", code)
+		if err := a.nodes.AuditDenied(withActor(r.Context(), actor), r.PathValue("resourceId"), outcome, code); err != nil {
+			a.log.Error("Manager audit failed", "action", "resource_action", "code", code)
 		}
 	}
 	a.fail(w, err)
 }
 
-func (a *API) managementResources(w http.ResponseWriter, r *http.Request, p *Postgres, _ platformActor) {
+func (a *API) managementResources(w http.ResponseWriter, r *http.Request, nodes nodeManagement, _ platformActor) {
 	after, limit, err := managementPageQuery(r)
 	if after != "" {
-		_, _, ok := managementResourceID(after)
+		_, _, ok := node.ResourceID(after)
 		if !ok {
 			err = ErrInvalid
 		}
@@ -158,7 +151,7 @@ func (a *API) managementResources(w http.ResponseWriter, r *http.Request, p *Pos
 		a.fail(w, err)
 		return
 	}
-	items, err := p.managementResources(r.Context(), after, limit)
+	items, err := nodes.Resources(r.Context(), after, limit)
 	if err != nil {
 		a.fail(w, err)
 		return
@@ -166,13 +159,12 @@ func (a *API) managementResources(w http.ResponseWriter, r *http.Request, p *Pos
 	writeJSON(w, http.StatusOK, items)
 }
 
-func (a *API) managementResource(w http.ResponseWriter, r *http.Request, p *Postgres, _ platformActor) {
+func (a *API) managementResource(w http.ResponseWriter, r *http.Request, nodes nodeManagement, _ platformActor) {
 	if len(r.URL.Query()) != 0 {
 		a.fail(w, ErrInvalid)
 		return
 	}
-	_, node, _ := managementResourceID(r.PathValue("resourceId"))
-	item, err := readManagementResource(r.Context(), p.DB, r.PathValue("resourceId"), p.nodeConnection(node))
+	item, err := nodes.Resource(r.Context(), r.PathValue("resourceId"))
 	if err != nil {
 		a.fail(w, err)
 		return
@@ -180,24 +172,24 @@ func (a *API) managementResource(w http.ResponseWriter, r *http.Request, p *Post
 	writeJSON(w, http.StatusOK, item)
 }
 
-func (a *API) managementResourceAction(w http.ResponseWriter, r *http.Request, p *Postgres, actor platformActor) {
+func (a *API) managementResourceAction(w http.ResponseWriter, r *http.Request, nodes nodeManagement, actor platformActor) {
 	resource, action := r.PathValue("resourceId"), r.PathValue("action")
-	source, id, valid := managementResourceID(resource)
+	source, id, valid := node.ResourceID(resource)
 	if !valid {
 		a.failNodeManagement(w, r, actor, ErrInvalid)
 		return
 	}
-	if source != managementManager {
+	if source != "manager" {
 		a.fail(w, ErrNotFound)
 		return
 	}
-	err := a.changeManagementManager(w, r, p, actor, id, action)
+	err := a.changeManagementManager(w, r, nodes, actor, id, action)
 	if err != nil {
 		a.failNodeManagement(w, r, actor, err)
 		return
 	}
 	a.wakeManagement(r)
-	item, err := readManagementResource(r.Context(), p.DB, resource, p.nodeConnection(id))
+	item, err := nodes.Resource(r.Context(), resource)
 	if err != nil {
 		a.fail(w, err)
 		return
@@ -209,7 +201,7 @@ func (a *API) managementResourceAction(w http.ResponseWriter, r *http.Request, p
 	writeJSON(w, status, item)
 }
 
-func (a *API) changeManagementManager(w http.ResponseWriter, r *http.Request, p *Postgres, actor platformActor, id, action string) error {
+func (a *API) changeManagementManager(w http.ResponseWriter, r *http.Request, nodes nodeManagement, actor platformActor, id, action string) error {
 	var request struct {
 		Revision   int      `json:"revision"`
 		Workspaces []string `json:"workspaceIds"`
@@ -242,12 +234,12 @@ func (a *API) changeManagementManager(w http.ResponseWriter, r *http.Request, p 
 	default:
 		return errManagementAction
 	}
-	return p.setManagementManager(r.Context(), actor, id, action, request.Revision, request.Workspaces)
+	return nodes.ChangeManager(withActor(r.Context(), actor), id, action, request.Revision, request.Workspaces)
 }
 
 func (a *API) wakeManagement(r *http.Request) {
 	if a.engine != nil {
-		a.engine.refreshLive(r.Context())
+		a.engine.RefreshLive(r.Context())
 		a.engine.Wake()
 	}
 }

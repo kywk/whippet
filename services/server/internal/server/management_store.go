@@ -6,18 +6,19 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+
+	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/node"
 )
 
-type managementError string
-
-func (e managementError) Error() string { return string(e) }
+type managementError = core.ManagementError
 
 const (
-	errManagementStale       managementError = "stale_revision"
+	errManagementStale                       = node.ErrManagementStale
 	errManagementArchiving   managementError = "workspace_archiving"
 	errManagementArchived    managementError = "workspace_archived"
-	errManagementBusy        managementError = "resource_busy"
-	errManagementAction      managementError = "action_unavailable"
+	errManagementBusy                        = node.ErrManagementBusy
+	errManagementAction                      = node.ErrManagementAction
 	errManagementNotReady    managementError = "agent_not_ready"
 	errManagementIdempotency managementError = "idempotency_conflict"
 	errManagementUnsupported managementError = "unsupported_combination"
@@ -35,8 +36,6 @@ const (
 	managementFailed      = "failed"
 	managementUnavailable = "disabled"
 )
-
-var managementPrimarySkills = []string{"acceptance-summary", "module-authoring", "test-author", "usecase-planner", "workspace-author"}
 
 func lockManagementSuperAdmin(ctx context.Context, tx *sql.Tx, actor platformActor) error {
 	role, err := lockActorSiteRole(ctx, tx, actor)

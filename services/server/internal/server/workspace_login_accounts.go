@@ -7,9 +7,10 @@ import (
 	"strings"
 
 	"github.com/lib/pq"
+	"github.com/whippet/whippet/services/server/internal/core"
 )
 
-const browserLoginAccountTool = "browser_login_account"
+const browserLoginAccountTool = core.BrowserLoginAccountTool
 
 type AccountDescriptor struct {
 	AccountID string                  `json:"accountId"`

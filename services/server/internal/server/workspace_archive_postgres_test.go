@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/whippet/whippet/services/server/internal/node"
 )
 
 const admWorkspaceID = "00000000-0000-4000-8000-000000000001"
@@ -54,7 +56,7 @@ func newArchiveFixture(t *testing.T) *archiveFixture {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	engine, peer := NewEngine(p, log), &recordPeer{}
 	t.Cleanup(engine.Close)
-	session, err := engine.attachNode(ctx, nodePrincipal{DeploymentToken: true}, "manager-test", peer, ManagerHello{Capacity: 2, GatewayAuthor: true}, nil, true)
+	session, err := engine.AttachAuthenticatedManager(node.WithPrincipal(ctx, nodePrincipal{DeploymentToken: true}), "manager-test", peer, ManagerHello{Capacity: 2, GatewayAuthor: true}, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +129,7 @@ func (f *archiveFixture) mcp(name string, args any, wantCode string) json.RawMes
 
 func (f *archiveFixture) manager(kind, run, attempt string, data any) {
 	f.t.Helper()
-	if err := f.engine.Handle(f.ctx, f.session, NewEnvelope(kind, f.session.managerID, run, attempt, data)); err != nil {
+	if err := f.engine.Handle(f.ctx, f.session, NewEnvelope(kind, f.session.ManagerID(), run, attempt, data)); err != nil {
 		f.t.Fatal(err)
 	}
 }
@@ -171,7 +173,7 @@ func (f *archiveFixture) lease() BrowserLease {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	lease, _, err := f.store.OpenBrowserLease(f.ctx, f.token, NewID(), f.session.managerID, f.session.liveEpoch, registry, workspace)
+	lease, _, err := f.store.OpenBrowserLease(f.ctx, f.token, NewID(), f.session.ManagerID(), f.session.Epoch(), registry, workspace)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -200,7 +202,7 @@ func TestADM1WorkspaceArchivePostgres(t *testing.T) {
 			f.platform("PATCH", "/api/workspaces/"+admWorkspaceID, `{"name":"legacy"}`, 405)
 
 			managed := f.enqueueRun()
-			assignment, err := f.store.Claim(f.ctx, f.session.managerID, 2)
+			assignment, err := f.store.Claim(f.ctx, f.session.ManagerID(), 2)
 			if err != nil || assignment == nil || assignment.ID != managed.ID {
 				t.Fatalf("reserve Manager Run: %+v %v", assignment, err)
 			}
@@ -217,7 +219,7 @@ func TestADM1WorkspaceArchivePostgres(t *testing.T) {
 					}
 				}
 			}
-			f.store.gateway.config.ManagerID = f.session.managerID
+			f.store.gateway.config.ManagerID = f.session.ManagerID()
 			lease := f.lease()
 			session, author := f.enqueueAuthor()
 			claimArgs := map[string]string{"requestId": NewID()}
@@ -364,7 +366,7 @@ func TestADM1ArchiveClaimRacePostgres(t *testing.T) {
 	}()
 	go func() {
 		<-start
-		assignment, err := f.store.Claim(f.ctx, f.session.managerID, 2)
+		assignment, err := f.store.Claim(f.ctx, f.session.ManagerID(), 2)
 		managerResult <- managerClaim{assignment, err}
 	}()
 	close(start)

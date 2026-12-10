@@ -50,8 +50,8 @@ func (c *gatewayController) registration() agentgateway.SessionOptions {
 func (c *gatewayController) heartbeatInput(ctx context.Context) (leases []agentgateway.Lease, draining bool, err error) {
 	p := c.store
 	if !c.external {
-		conn := p.nodeConnection(p.gateway.config.ManagerID)
-		draining = !conn.GatewayAuthor || !conn.online(time.Now())
+		conn := p.Nodes.Connection(p.gateway.config.ManagerID)
+		draining = !conn.GatewayAuthor || !conn.Online(time.Now())
 	}
 	_, nodeID := c.node()
 	rows, err := p.DB.QueryContext(ctx, `SELECT g.gateway_attempt_id,g.lease_version FROM gateway_author_dispatches g
@@ -161,16 +161,16 @@ func (c *gatewayController) claimManaged(ctx context.Context) error {
 	}
 	p := c.store
 	g := p.gateway
-	conn := p.nodeConnection(g.config.ManagerID)
-	if !conn.GatewayAuthor || !conn.online(time.Now()) {
+	conn := p.Nodes.Connection(g.config.ManagerID)
+	if !conn.GatewayAuthor || !conn.Online(time.Now()) {
 		return nil
 	}
-	manager, err := readNodeDispatchState(ctx, p.DB, g.config.ManagerID, false)
+	manager, err := p.Nodes.DispatchState(ctx, p.DB, g.config.ManagerID, false)
 	if err != nil {
 		return err
 	}
-	occupied, err := nodeOccupancy(ctx, p.DB, manager.ID)
-	if err != nil || conn.available(manager.Capacity, occupied) == 0 || manager.Control != "enabled" {
+	occupied, err := p.Nodes.Occupancy(ctx, p.DB, manager.ID)
+	if err != nil || conn.Available(manager.Capacity, occupied) == 0 || manager.Control != "enabled" {
 		return err
 	}
 	if c.claimID == "" {

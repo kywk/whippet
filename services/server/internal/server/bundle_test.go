@@ -1,13 +1,11 @@
 package server
 
 import (
-	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"strings"
 	"testing"
-	"time"
 )
 
 const m10BundleSpec = "import {test,expect} from '@playwright/test'; import {prepare} from '@lib/setup'; test('case',async({page})=>{const result=await test.step('Stage 1: prepare',()=>prepare({page}));await test.step('Stage 2: verify',async()=>{await expect(page.getByRole('heading')).toHaveText('alpha');expect(result.name).toBe('alpha');});});"
@@ -36,9 +34,9 @@ func TestM10BundleHashAndDispatch(t *testing.T) {
 	engine := NewEngine(newFlowStore(), log)
 	defer engine.Close()
 	peer := &recordPeer{}
-	session := &Session{managerID: "m10", peer: peer, sent: map[string]time.Time{}}
+	session := attachDispatchTest(t, engine, "m10", peer)
 	a := Assignment{Run: Run{ID: NewID(), Kind: "validation", ScriptOrigin: "ai"}, AttemptID: NewID(), Script: b.entry(), Files: b.Files, TimeoutMS: 20000}
-	if err := engine.send(context.Background(), session, a, "dispatch"); err != nil {
+	if err := engine.SendDispatch(session, dispatchFor(a), "dispatch"); err != nil {
 		t.Fatal(err)
 	}
 	var wire struct {
@@ -53,9 +51,9 @@ func TestM10BundleHashAndDispatch(t *testing.T) {
 		t.Fatal("Use Case dispatch exposed Module ABI")
 	}
 	modulePeer := &recordPeer{}
-	moduleSession := &Session{managerID: "m10", peer: modulePeer, sent: map[string]time.Time{}}
+	moduleSession := attachDispatchTest(t, engine, "m10", modulePeer)
 	a.ModuleABI = &ModuleABI{Slug: "setup", ExportName: "prepare"}
-	if err := engine.send(context.Background(), moduleSession, a, "dispatch"); err != nil {
+	if err := engine.SendDispatch(moduleSession, dispatchFor(a), "dispatch"); err != nil {
 		t.Fatal(err)
 	}
 	var moduleWire struct {

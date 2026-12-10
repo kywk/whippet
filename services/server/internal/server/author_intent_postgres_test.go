@@ -100,7 +100,7 @@ func TestWorkspaceIntentViaScopedManager(t *testing.T) {
 		if json.Unmarshal(m.Payload, &req) != nil || req.Instructions != intentInstructions || req.Input.Mode != "workspace-author" || req.Input.Latest != "請設定工作區的測試範圍" {
 			t.Fatal("incorrect intent request")
 		}
-		return e.Handle(ctx, session, NewEnvelope("agent.intent_result", session.managerID, "", "", map[string]string{"requestId": req.RequestID, "reply": decision}))
+		return e.Handle(ctx, session, NewEnvelope("agent.intent_result", session.ManagerID(), "", "", map[string]string{"requestId": req.RequestID, "reply": decision}))
 	}}
 	session, err = e.AttachManager(ctx, "intent-local", 1, peer, nil, true, true)
 	if err != nil {

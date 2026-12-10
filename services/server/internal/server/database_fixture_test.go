@@ -124,7 +124,7 @@ func WorkspaceTestDB(t *testing.T) (*Postgres, context.Context) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	return &Postgres{DB: db, AuthorIntent: allowFixtureAuthorIntent}, ctx
+	return &Postgres{DB: db, Nodes: NewNodeService(db), AuthorIntent: allowFixtureAuthorIntent}, ctx
 }
 
 func workspaceTestDB(t *testing.T) (*Postgres, context.Context) {

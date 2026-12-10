@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/whippet/whippet/services/server/internal/agentgateway"
+	managernode "github.com/whippet/whippet/services/server/internal/node"
 )
 
 func TestGatewayAdminRoutingHTTP(t *testing.T) {
@@ -246,7 +247,7 @@ func TestGatewayWorkspaceGovernanceBackoff(t *testing.T) {
 			// Advance this fixture's persisted backoff and reconnect with the same Vault.
 			gatewayConfigExec(t, ctx, p.DB, `UPDATE gateway_author_dispatches SET retry_after=now()-interval '1 second' WHERE run_id=$1`, blockedRun.ID)
 			gatewayConfigExec(t, ctx, p.DB, `UPDATE workspace_gateway_configs SET last_health_checked_at=now()-interval '61 seconds' WHERE workspace_id=$1`, a)
-			restarted := &Postgres{DB: p.DB, Secrets: p.Secrets}
+			restarted := &Postgres{DB: p.DB, Nodes: NewNodeService(p.DB), Secrets: p.Secrets}
 			if err := restarted.ConfigureAgentGateway(cfg); err != nil {
 				t.Fatal(err)
 			}
@@ -348,7 +349,7 @@ func TestGatewayGroupRebindsOnlyNotSentAttempt(t *testing.T) {
 	if err = p.RegisterManager(ctx, manager, 1); err != nil {
 		t.Fatal(err)
 	}
-	p.nodeConnections.Store(manager, nodeConnectionView{ManagerID: manager, GatewayAuthor: true, LastHeartbeat: time.Now()})
+	p.Nodes.PublishHeartbeat(managernode.Connection{ManagerID: manager, GatewayAuthor: true, LastHeartbeat: time.Now()})
 	show(second, prior)
 	if err = controller.bind(ctx, second); err != nil {
 		t.Fatal(err)

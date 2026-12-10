@@ -233,12 +233,6 @@ type Assignment struct {
 	Author    *AuthorInput
 }
 
-type assignmentState struct {
-	ActiveAttempt
-	Status string
-	Acked  bool
-}
-
 func (a AuthorInput) MarshalJSON() ([]byte, error) {
 	type wire AuthorInput
 	if a.SkillID == "workspace-author" {
