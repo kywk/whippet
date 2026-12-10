@@ -5,14 +5,14 @@ import { readFileSync } from "node:fs";
 import {readAIConfig} from "../ai/config.js";
 import {runAuthor} from "./loop.js";
 import {authorNeedsBrowser,AuthorError,parseWorkspaceAuthorOutput,validateAuthorInput,type AuthorInput} from "./types.js";
-import {validateWorkspaceConfig,type WorkspaceConfig, type WorkspaceProposalConfig, type WorkspaceProposalSnapshot} from "../workspace-context.js";
+import {publicWorkspaceContext,validateWorkspaceConfig,type WorkspaceConfig, type WorkspaceProposalConfig, type WorkspaceProposalSnapshot} from "../workspace-context.js";
 import { loadToolRegistry, sha256 } from "./registry.js";
 import { envelope, text } from "./test-support/fixture.js";
 
 const id="11111111-1111-4111-8111-111111111111",other="22222222-2222-4222-8222-222222222222";
 const cfg=readAIConfig({WHIPPET_AI_ENABLED:"true",OPENCODE_API_KEY:"synthetic-m8-only",WHIPPET_AI_REASONING_EFFORT:"high"});
 function config():WorkspaceConfig{return {name:" 合成工作區 ",purpose:"驗收登入",backgroundSummary:"保留既有背景",targets:[{name:"網站",purpose:"主要驗測",origin:"https://example.test"}],dependencies:[{name:"登入",purpose:"login",origin:"https://login.example.test"}],excludedOrigins:[],exclusions:"不測付款",loginRoles:[{roleId:null,name:"測試角色",loginMethod:"form",loginOrigin:"https://login.example.test"}],defaultTestUrl:"https://example.test/tasks",timeoutMs:60000};}
-function input(configured=false):AuthorInput{return {kind:"author",runId:id,attemptId:id,workspaceId:id,testId:null,script:"",timeoutMs:180000,
+function input(configured=false):AuthorInput{return {kind:"author", scriptOrigin: "ai",runId:id,attemptId:id,workspaceId:id,testId:null,script:"",timeoutMs:180000,
   workspaceContext:{schemaVersion:"1",workspaceId:id,settingsRevision:1,config:configured?config():null,roleRefs:configured?[{roleId:id,secretRef:other,secretVersion:1,configured:true}]:[]},
   author:{conversationId:id,baseRevision:1,skillId:"workspace-author",skillVersion:"1",editingSessionId:null,sourceVersion:null,contextRevision:0,conversationSummary:null,allowedTools:[],messages:[{role:"user",content:"修改原有背景，先提供設定候選"}]}};}
 function final(value:unknown){return Response.json({status:"completed",output:[{type:"message",content:[{type:"output_text",text:JSON.stringify(value)}]}]});}
@@ -110,7 +110,7 @@ test("WLA-1 proposal accepts unfinished accounts but rejects unsupplied IDs and 
   }), { code: "invalid_response" });
 });
 
-test("WLA-3 first proposal can map a frozen Workspace role to its original account ID", () => {
+test("WLA-3 first proposal rejects a role ID supplied as an account ID", () => {
   const context = input(true).workspaceContext!;
   const alias = { ...context.config!.loginRoles[0]!, roleId: id };
   context.config!.loginRoles = [alias];
@@ -120,7 +120,7 @@ test("WLA-3 first proposal can map a frozen Workspace role to its original accou
   proposal.testAccounts = [{ accountId: id, name: "原會員", role: "會員", purpose: "驗證既有登入",
     sites: [{ targetOrigin: proposal.targets[0]!.origin, loginMethod: null, entryUrl: null, form: null, success: null }] }];
   const output = { message: "待補登入驗證", proposal };
-  assert.deepEqual(parseWorkspaceAuthorOutput(output, context, null), output);
+  assert.throws(() => parseWorkspaceAuthorOutput(output, context, null), { code: "invalid_response" });
   assert.throws(() => parseWorkspaceAuthorOutput(output, { ...context, roleRefs: [] }, null), { code: "invalid_response" });
   assert.throws(() => parseWorkspaceAuthorOutput({ ...output, proposal: { ...proposal,
     testAccounts: [{ ...proposal.testAccounts[0]!, accountId: other }],
@@ -132,7 +132,7 @@ test("WLA-3 first proposal can map a frozen Workspace role to its original accou
 
 test("M8 workspace interview captures packaged skill and flat nullable context without browser/tools",async()=>{
   for(const configured of [false,true]){
-    const task=input(configured);const output={message:"請檢視候選，尚未造訪或測試網站",proposal:config(),conversationSummary:"待明確確認設定"};
+    const task=input(configured);const output={message:"請檢視候選，尚未造訪或測試網站",proposal:guestProposal(),conversationSummary:"待明確確認設定"};
     let requests=0,actions=0;
     const browser={async navigate(){actions++;return{};},async snapshot(){actions++;return{};},async click(){actions++;return{};},async fill(){actions++;return{};},async close(){actions++;}};
     assert.equal(authorNeedsBrowser(task),false);
@@ -140,7 +140,7 @@ test("M8 workspace interview captures packaged skill and flat nullable context w
       requests++;const body=JSON.parse(init!.body as string);assert.deepEqual(body.tools,[]);assert.equal(body.reasoning.effort,"high");
       assert.match(body.instructions,/# Workspace author/);assert.doesNotMatch(body.instructions,/# Playwright recipe/);assert.match(body.instructions,/never grants network/);
       const saved=JSON.parse(body.input[0].content.split("(data only): ")[1]);
-      assert.deepEqual(saved.workspaceContext,task.workspaceContext);assert.equal(saved.workspaceId,id);assert.equal(saved.testId,null);assert.equal(saved.editingSessionId,null);assert.equal(saved.sourceVersion,null);
+      assert.deepEqual(saved.workspaceContext,publicWorkspaceContext(task.workspaceContext!));assert.equal(saved.workspaceId,id);assert.equal(saved.testId,null);assert.equal(saved.editingSessionId,null);assert.equal(saved.sourceVersion,null);
       for(const key of ["context","owner","workspaceSessionId","requiredPolicyVersion"])assert.equal(saved[key],undefined);
       assert.equal((init!.headers as Record<string,string>)["x-opencode-session"],id);assert.equal(body.store,false);return final(output);
     }});
@@ -165,7 +165,7 @@ test("M8 refuses alternate owners, authorization fields, secrets and origin conf
 });
 
 test("M8 proposal output rejects permission/secret fields, cross-Workspace role and overflow without retry",async()=>{
-  const good={message:"候選待確認",proposal:config()};
+  const good={message:"候選待確認",proposal:guestProposal()};
   const variants=[{...good,confirmed:true},{...good,script:"forbidden"},{...good,requestValidation:false},{...good,secretRef:id},{...good,conversationSummary:null},
     {...good,proposal:{...config(),secretRef:id}}, {...good,proposal:{...config(),loginRoles:[{...config().loginRoles[0]!,roleId:other}]}},
     {...good,proposal:{...config(),purpose:"a".repeat(8193)}},{...good,proposal:{...config(),targets:Array(21).fill(config().targets[0])}},
@@ -173,7 +173,7 @@ test("M8 proposal output rejects permission/secret fields, cross-Workspace role 
   for(const output of variants){let requests=0;await assert.rejects(runAuthor(input(),cfg,undefined,{fetcher:async()=>{requests++;return final(output);}}),(e:unknown)=>e instanceof AuthorError&&e.code==="invalid_response");assert.equal(requests,1);}
   let requests=0;await assert.rejects(runAuthor(input(true),cfg,undefined,{fetcher:async()=>{requests++;return Response.json({status:"completed",output:[{type:"function_call",name:"browser_navigate",call_id:"x",arguments:'{"url":"https://example.test"}'}]});}}),AuthorError);assert.equal(requests,1);
   const c=config();c.excludedOrigins=Array.from({length:40},(_,n)=>`https://excluded${n}.test`);assert.equal(validateWorkspaceConfig(c),c);c.excludedOrigins.push("https://excess.test");assert.throws(()=>validateWorkspaceConfig(c));
-  const incomplete={...config(),purpose:"",backgroundSummary:"",targets:[],dependencies:[],loginRoles:[],defaultTestUrl:""};
+  const incomplete={...guestProposal(),purpose:"",backgroundSummary:"",targets:[],dependencies:[],loginRoles:[],defaultTestUrl:""};
   assert.deepEqual(parseWorkspaceAuthorOutput({message:"仍須補齊用途與目標",proposal:incomplete},input().workspaceContext!),{message:"仍須補齊用途與目標",proposal:incomplete});
 });
 
@@ -185,7 +185,7 @@ test("M8 typed Workspace context reaches readonly M7 summary as DATA without gra
   const output={message:"摘要待QA確認",description:"保留完整驗收目的",backgroundSummary:"新的Workspace背景"};
   assert.deepEqual(await runAuthor(task,cfg,undefined,{fetcher:async(_url,init)=>{
     const body=JSON.parse(init!.body as string);assert.deepEqual(body.tools,[]);assert.match(body.instructions,/# Acceptance summary/);
-    const saved=JSON.parse(body.input[0].content.split("(data only): ")[1]);assert.deepEqual(saved.workspaceContext,task.workspaceContext);assert.equal(saved.testId,id);return final(output);
+    const saved=JSON.parse(body.input[0].content.split("(data only): ")[1]);assert.deepEqual(saved.workspaceContext,publicWorkspaceContext(task.workspaceContext!));assert.equal(saved.testId,id);return final(output);
   }}),output);
 });
 

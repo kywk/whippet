@@ -22,7 +22,7 @@ function task(engine: "builtin" | "vercel"): AuthorInput {
   const raw = readFileSync(new URL("manifest.json", root)), manifest = JSON.parse(raw.toString());
   const runtime: AuthorRuntime = JSON.parse(readFileSync(new URL("../../../../contracts/testdata/agent-runtime.json", import.meta.url), "utf8"));
   Object.assign(runtime, { engine, profileId: engine, contextInputTokens: 32000 }); runtime.sha256 = runtimeDigest(runtime);
-  return { kind: "author", runId: id, attemptId: id, workspaceId: id, testId: id, script: "original spec", timeoutMs: 180000,
+  return { kind: "author", scriptOrigin: "ai", runId: id, attemptId: id, workspaceId: id, testId: id, script: "original spec", timeoutMs: 180000,
     author: { conversationId: id, baseRevision: 7, contextRevision: 3, editingSessionId: id, sourceVersion: null, conversationSummary: "保留既定目標／限制／目前Stage verify與證據run/fixed。",
       messages: [{ role: "user", content: "修復付款失敗測試，保留原斷言／限制／Stage與證據，不自動發佈。" }],
       skillId: "test-author", skillVersion: "1", allowedTools: ["read_conversation_history", "record_conversation_memory", "update_draft"], history: { maxSequence: "20" },

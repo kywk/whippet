@@ -102,7 +102,7 @@ test("CR1 actual Chromium preserves report evidence through the Worker runner", 
         { id: "later", stepId: "later", timing: "after", title: "未執行的摘要" },
       );
       await writeFile(join(root, "input.json"), JSON.stringify({
-        runId, testId, versionId, attemptId, script: script(mode), timeoutMs: 35_000,
+        runId, testId, versionId, attemptId, scriptOrigin: "manual", script: script(mode), timeoutMs: 35_000,
         ...(mode === "disabled" ? {} : { customReport: { schemaVersion: 1, items } }),
       }));
       const child = spawn(process.execPath, [fileURLToPath(new URL("./runner.js", import.meta.url))], {

@@ -88,7 +88,7 @@ export async function runAuthor(
     ...(bundle ? ["read_skill_reference", "record_conversation_memory", ...(module || planner ? PLATFORM_TOOLS : [])] : []),
     ...(customReport ? CUSTOM_REPORT_TOOLS : []),
   ]);
-  const allowedDefinitions = registry.tools.filter(tool => implementedTools.has(tool.name)).filter((tool) => tool.name !== "read_skill_reference" || !!bundle).filter((tool) => tool.name !== "read_author_snapshot" || !!capability && ["test-author", "module-authoring"].includes(input.author.skillId ?? "")).filter(tool => tool.name !== "record_conversation_memory" || !!capability && hasHistory(input) && !!options.history).filter((tool) => tool.name === "read_conversation_history" ? hasHistory(input) && !!options.history : input.author.allowedTools === undefined ? !["browser_login", "browser_login_account"].includes(tool.name) : input.author.allowedTools.includes(tool.name));
+  const allowedDefinitions = registry.tools.filter(tool => implementedTools.has(tool.name)).filter((tool) => tool.name !== "read_skill_reference" || !!bundle).filter((tool) => tool.name !== "read_author_snapshot" || !!capability && ["test-author", "module-authoring"].includes(input.author.skillId ?? "")).filter(tool => tool.name !== "record_conversation_memory" || !!capability && hasHistory(input) && !!options.history).filter((tool) => tool.name === "read_conversation_history" ? hasHistory(input) && !!options.history : input.author.allowedTools?.includes(tool.name));
   const allowedTools = allowedDefinitions.map(modelTool);
   const guardSensitiveData = (value: unknown): void => {
     noSecret(value, config);
@@ -136,13 +136,12 @@ export async function runAuthor(
   let pendingModel = 0;
   const callsSeen = new Set<string>();
   const workspaceProposal = input.author.workspaceProposal;
-  const workspaceContext = input.workspaceContext && (workspaceProposal !== undefined || input.workspaceContext.schemaVersion === "2")
+  const workspaceContext = input.workspaceContext
     ? publicWorkspaceContext(input.workspaceContext) : input.workspaceContext;
   const savedSnapshot = {
       baseRevision: input.author.baseRevision, script, ...(input.author.platform ? {platform:input.author.platform} : {}),
       ...(moduleEditing ? {moduleCandidateRef:moduleCandidates!.reference()} : {}),
-      scriptOrigin:input.scriptOrigin??'legacy',
-      ...(input.workspaceSettings ? { workspaceSettings: input.workspaceSettings } : {}),
+      scriptOrigin:input.scriptOrigin,
       ...(input.workspaceId ? { workspaceId: input.workspaceId, testId: input.testId, workspaceContext } : {}),
       ...(workspaceProposal !== undefined ? { workspaceProposal } : {}),
       ...(customReport ? { customReport } : {}),
@@ -530,23 +529,21 @@ export async function runAuthor(
       result = parseSummaryOutput(JSON.parse(message) as unknown);
     } else {
       let conversationSummary: string | undefined;
-      if (input.author.skillId) {
-        let parsedFinal:unknown;
-        try{parsedFinal=JSON.parse(message);}catch(error){options.moduleDiagnostics?.failure('FINAL_JSON_PARSE');throw error;}
-        const final = parsedFinal as { message: string; conversationSummary?: string; newTestNeeded?: true };
-        if (!final || typeof final !== "object" || Array.isArray(final) ||
-          Object.keys(final).some((k) => !["message","conversationSummary"].includes(k) && !(k === "newTestNeeded" && revisingTest && final.newTestNeeded === true)) ||
-          !boundedText(final.message,128000,true) || final.message.length>32000 || final.conversationSummary !== undefined && !boundedText(final.conversationSummary,8192)) {options.moduleDiagnostics?.failure('FINAL_SHAPE');throw new AuthorError("invalid_response");}
-        message = final.message; conversationSummary = final.conversationSummary;
-        if (final.newTestNeeded) {
-          // Redirects are conversation replies. Discard any staged edit or validation request.
-          message = [...message.trim()].slice(0, 16000).join("").trimEnd();
-          const reply: AuthorOutput = { message, requestValidation: false, newTestNeeded: true };
-          if (options.secrets) reply.message = options.secrets.redact(reply.message);
-          noSecret(reply, config);
-          return reply;
-        }
-      } else message = message.slice(0,32000);
+      let parsedFinal:unknown;
+      try{parsedFinal=JSON.parse(message);}catch(error){options.moduleDiagnostics?.failure('FINAL_JSON_PARSE');throw error;}
+      const final = parsedFinal as { message: string; conversationSummary?: string; newTestNeeded?: true };
+      if (!final || typeof final !== "object" || Array.isArray(final) ||
+        Object.keys(final).some((k) => !["message","conversationSummary"].includes(k) && !(k === "newTestNeeded" && revisingTest && final.newTestNeeded === true)) ||
+        !boundedText(final.message,128000,true) || final.message.length>32000 || final.conversationSummary !== undefined && !boundedText(final.conversationSummary,8192)) {options.moduleDiagnostics?.failure('FINAL_SHAPE');throw new AuthorError("invalid_response");}
+      message = final.message; conversationSummary = final.conversationSummary;
+      if (final.newTestNeeded) {
+        // Redirects are conversation replies. Discard any staged edit or validation request.
+        message = [...message.trim()].slice(0, 16000).join("").trimEnd();
+        const reply: AuthorOutput = { message, requestValidation: false, newTestNeeded: true };
+        if (options.secrets) reply.message = options.secrets.redact(reply.message);
+        noSecret(reply, config);
+        return reply;
+      }
       if (!message) throw new AuthorError("invalid_response");
       if(module){
         if(!moduleCheckpoint){options.moduleDiagnostics?.failure('CHECKPOINT_MISSING');throw new AuthorError("invalid_response");}

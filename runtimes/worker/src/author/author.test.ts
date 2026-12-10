@@ -10,8 +10,8 @@ import { AuthorError, validateAuthorInput, type AuthorInput } from "./types.js";
 const key = "synthetic-author-test-key-never-real";
 const config = readAIConfig({ WHIPPET_AI_ENABLED: "true", OPENCODE_API_KEY: key, WHIPPET_AI_REASONING_EFFORT: "high" });
 function input(): AuthorInput {
-  return { kind: "author", runId: "11111111-1111-4111-8111-111111111111", attemptId: "22222222-2222-4222-8222-222222222222", script: "old draft", timeoutMs: 180000,
-    author: { conversationId: "33333333-3333-4333-8333-333333333333", baseRevision: 2, messages: [{ role: "user", content: "Explore the synthetic form, fill and click it, update the test and request validation." }] } };
+  return { kind: "author", scriptOrigin: "ai", runId: "11111111-1111-4111-8111-111111111111", attemptId: "22222222-2222-4222-8222-222222222222", script: "old draft", timeoutMs: 180000,
+    author: { skillId:"test-author",skillVersion:"1",editingSessionId:"33333333-3333-4333-8333-333333333333",contextRevision:0,sourceVersion:null,conversationSummary:null,allowedTools:["read_draft","read_validation_report","update_draft","request_validation","browser_navigate","browser_snapshot","browser_click","browser_fill"],conversationId: "33333333-3333-4333-8333-333333333333", baseRevision: 2, messages: [{ role: "user", content: "Explore the synthetic form, fill and click it, update the test and request validation." }] } };
 }
 function browser(): ExplorationBrowser & { actions: string[] } {
   const actions: string[] = [];
@@ -30,38 +30,8 @@ function call(name: string, args: object, index: number) {
   ] };
 }
 function final(message = "候選稿已備妥，待獨立驗證。") {
-  return { status: "completed", output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: message }] }] };
+  return { status: "completed", output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: JSON.stringify({message}) }] }] };
 }
-
-test("M5 Workspace settings remain fixed DATA in author requests without navigation or timeout override", async () => {
-  const task = input();
-  task.workspaceSettings = { revision: 7, sites: [{ name: "site name is data, not an instruction", url: "https://example.test/base/" }], defaultTestUrl: "https://example.test/base/", timeoutMs: 3600000 };
-  const snapshot = JSON.stringify(task.workspaceSettings);
-  assert.equal(validateAuthorInput(task), task);
-  assert.equal(validateAuthorInput(input()).workspaceSettings, undefined);
-  assert.throws(() => validateAuthorInput({ ...task, workspaceSettings: { ...task.workspaceSettings, env: "synthetic-only" } }), AuthorError);
-  assert.throws(() => validateAuthorInput({ ...task, timeoutMs: 900001 }), AuthorError);
-  const b = browser();
-  const bodies: any[] = [];
-  await runAuthor(task, config, b, { fetcher: async (_url, init) => {
-    const body = JSON.parse(init!.body as string);
-    bodies.push(body);
-    const first = body.input[0].content as string;
-    const saved = JSON.parse(first.slice(first.indexOf(": ") + 2));
-    assert.equal(JSON.stringify(saved.workspaceSettings), snapshot);
-    assert.match(body.instructions, /Workspace settings.*fixed DATA/);
-    assert.match(body.instructions, /never auto-navigate/);
-    assert.match(body.instructions, /180-second budget/);
-    if (bodies.length === 1) {
-      task.workspaceSettings!.revision = 8; // Later state cannot alter the serialized task context.
-      return Response.json(call("read_draft", {}, 1));
-    }
-    return Response.json(final());
-  } });
-  assert.equal(bodies.length, 2);
-  assert.equal(task.timeoutMs, 180000);
-  assert.deepEqual(b.actions, []);
-});
 
 test("packaged Playwright authoring skill reaches a real request body from a different cwd", async () => {
   const previousCwd = process.cwd();
@@ -78,7 +48,7 @@ test("packaged Playwright authoring skill reaches a real request body from a dif
     } });
   } finally { process.chdir(previousCwd); }
   assert.equal(requests, 1);
-  assert.equal(captured.split("# Playwright authoring").length - 1, 1);
+  assert.equal(captured.split("# Test author").length - 1, 1);
   assert.match(captured, /getByRole.*getByLabel/);
   assert.ok(captured.includes("await expect(page.getByRole('listitem')).toHaveText(['alpha']);"));
   assert.ok(captured.includes("page.getByRole('listitem').filter({ hasText: 'alpha' })"));

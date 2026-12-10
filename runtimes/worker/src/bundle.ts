@@ -5,19 +5,22 @@ export interface RunFile { path: string; content: string; origin: "manual" | "ai
 export const MAX_INPUT_BYTES = 64 * 1024 * 1024;
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const modulePath = /^lib\/[a-z][a-z0-9-]{0,63}\.ts$/;
-export function runBundle(value: { files?: unknown; script?: unknown; scriptOrigin?: unknown }): { files?: RunFile[]; script: string; origin: "manual" | "ai" | "legacy" } {
-  if (value.scriptOrigin !== undefined && !["manual", "ai", "legacy"].includes(value.scriptOrigin as string)) throw new Error("invalid_run_script");
+export function runBundle(value: { files?: unknown; script?: unknown; scriptOrigin?: unknown }): { files?: RunFile[]; script: string; origin: "manual" | "ai" } {
+  if (value.scriptOrigin !== "manual" && value.scriptOrigin !== "ai") throw new Error("invalid_run_script");
   if (value.files === undefined) {
-    if (typeof value.script !== "string" || !value.script.trim() || Buffer.byteLength(value.script) > MAX_FILE_BYTES ||
-        value.scriptOrigin !== undefined && !["manual", "ai", "legacy"].includes(value.scriptOrigin as string)) throw new Error("invalid_run_script");
-    return { script: value.script, origin: value.scriptOrigin as "manual" | "ai" | "legacy" ?? "legacy" };
+    if (typeof value.script !== "string" || !value.script.trim() || Buffer.byteLength(value.script) > MAX_FILE_BYTES) throw new Error("invalid_run_script");
+    return { script: value.script, origin: value.scriptOrigin };
   }
-  if (!Array.isArray(value.files) || value.files.length < 1 || value.files.length > 64) throw new Error("invalid_run_bundle");
+  return validateBundleFiles(value.files, value.script);
+}
+
+function validateBundleFiles(input: unknown, script?: unknown) {
+  if (!Array.isArray(input) || input.length < 1 || input.length > 64) throw new Error("invalid_run_bundle");
   const paths = new Set<string>();
   let bytes = 0;
   let entry: RunFile | undefined;
   const files: RunFile[] = [];
-  for (const file of value.files) {
+  for (const file of input) {
     if (!file || typeof file !== "object" || Array.isArray(file) || Object.keys(file).length !== 3 ||
         !["path", "content", "origin"].every(key => Object.hasOwn(file, key)) || typeof file.path !== "string" ||
         !(file.path === "tests/test.spec.ts" || modulePath.test(file.path)) || paths.has(file.path) ||
@@ -30,13 +33,13 @@ export function runBundle(value: { files?: unknown; script?: unknown; scriptOrig
     files.push(copy);
     if (file.path === "tests/test.spec.ts") entry = copy;
   }
-  if (!entry?.content.trim() || value.script !== undefined && value.script !== entry.content) throw new Error("invalid_run_bundle");
-  return { files, script: entry.content, origin: files.every(file => file.origin === "manual") ? "manual" : "ai" };
+  if (!entry?.content.trim() || script !== undefined && script !== entry.content) throw new Error("invalid_run_bundle");
+  return { files, script: entry.content, origin: files.every(file => file.origin === "manual") ? "manual" as const : "ai" as const };
 }
 
 // The caller owns a fresh task directory; refuse pre-existing/symlink targets.
 export async function writeRunFiles(root: string, files: RunFile[]): Promise<void> {
-  const checked = runBundle({ files }).files!;
+  const checked = validateBundleFiles(files).files;
   if (!(await lstat(root)).isDirectory()) throw new Error("invalid_bundle_directory");
   for (const file of checked) {
     const path = join(root, file.path);

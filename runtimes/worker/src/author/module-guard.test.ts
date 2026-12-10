@@ -19,7 +19,7 @@ function task(skill:'module-authoring'|'test-author'):AuthorInput{
  const dir=join(defaultSkillsPath,skill),raw=readFileSync(join(dir,'manifest.json'));
  const manifest=JSON.parse(raw.toString()) as SkillManifest,registry=loadToolRegistry();
  const module=skill==='module-authoring';
- return {kind:'author',runId:id,attemptId:id,script:module?script:'old draft',timeoutMs:180000,author:{
+ return {kind:'author', scriptOrigin: "ai",runId:id,attemptId:id,script:module?script:'old draft',timeoutMs:180000,author:{
   conversationId:id,baseRevision:1,messages:[{role:'user',content:module?'建立 search Module':'繼續完成固定目標：驗證搜尋結果標題；保留既有業務斷言。'}],
   skillId:skill,skillVersion:'1',editingSessionId:id,contextRevision:1,sourceVersion:null,conversationSummary:null,
   allowedTools:module?['stage_module_candidate_part','commit_module_candidate','request_module_validation','browser_snapshot']:['browser_snapshot','update_draft','request_validation'],
@@ -108,7 +108,7 @@ test('M10Z Module guard completion does not grant unavailable validation tool',a
  assert.equal(output.requestValidation,false);
 });
 
-test('M10Z Module partial remains LIMIT for legacy engine and forged checkpoints',async()=>{
+test('M10Z Module partial remains LIMIT for engine-supplied checkpoints',async()=>{
  const input=task('module-authoring');
  await assert.rejects(runAuthor(input,config,browser(async()=>({passed:true,summary:'synthetic PASS'})),{engine:{run:async run=>{
   const calls:[string,object][]=[

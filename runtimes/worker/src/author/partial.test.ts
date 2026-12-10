@@ -10,7 +10,7 @@ import { KnownSecrets } from "../login/client.js";
 const config = readAIConfig({ WHIPPET_AI_ENABLED: "true", OPENCODE_API_KEY: "synthetic-partial-provider" });
 function task(v10 = true): AuthorInput {
   const id = "11111111-1111-4111-8111-111111111111";
-  const input: AuthorInput = { kind: "author", runId: id, attemptId: id, script: "old", timeoutMs: 180000, author: {
+  const input: AuthorInput = { kind: "author", scriptOrigin: "ai", runId: id, attemptId: id, script: "old", timeoutMs: 180000, author: {
     conversationId: id, baseRevision: 1, messages: [{ role: "user", content: "write" }],
     skillId: "test-author", skillVersion: "1", editingSessionId: id, contextRevision: 0, sourceVersion: null, conversationSummary: null,
     allowedTools: ["update_draft", "request_validation"],
@@ -50,10 +50,7 @@ test("v10 partial omits script for failed/unverified/redacted candidates and ign
     assert.equal(Object.hasOwn(output, "script"), false); assert.equal(Object.hasOwn(output.partial!, "checkpoint"), false);
   }
 });
-test("v9 test-author and legacy do not emit new fields; cancellation is not partial", async () => {
-  for (const input of [task(false), { ...task(false), author: { conversationId: task(false).author.conversationId, baseRevision: 1, messages: [{ role: "user" as const, content: "write" }] } }]) {
-    await assert.rejects(runAuthor(input, config, undefined, { engine: { run: async () => ({ finalText: "", partial: { reason: "model_budget", nextStep: "continue" } }) } }), (error: unknown) => error instanceof AuthorError && error.code === "limit");
-  }
+test("cancellation is not partial", async () => {
   const stop = new AbortController(); stop.abort();
   await assert.rejects(runAuthor(task(), config, undefined, { signal: stop.signal }), (error: unknown) => error instanceof AuthorError && error.code === "cancelled");
 });

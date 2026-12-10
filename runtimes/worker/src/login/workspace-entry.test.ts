@@ -25,14 +25,14 @@ test('workspace-entry uses a leased role, exact IdP form and page-bound redirect
 
   const browser = await chromium.launch();
   t.after(() => browser.close());
-  let authenticated = false, legacy = false, posts = 0, credentialRequests = 0;
+  let authenticated = false, singleOrigin = false, posts = 0, credentialRequests = 0;
   let formOpened!: () => void, releaseForm!: () => void;
   const opened = new Promise<void>(resolve => { formOpened = resolve; });
   const held = new Promise<void>(resolve => { releaseForm = resolve; });
   const idp = await site(async (req,res) => {
     if (req.method === 'POST') {
       posts++;
-      if (legacy) res.end('Signed in');
+      if (singleOrigin) res.end('Signed in');
       else res.writeHead(303,{Location:sp+'/acs'}).end();
     } else {
       formOpened();
@@ -100,7 +100,7 @@ test('workspace-entry uses a leased role, exact IdP form and page-bound redirect
   await assert.rejects(gate.duringWorkspaceLogin(page,'wrong-role',idp,async()=>{}));
   await assert.rejects(gate.duringWorkspaceLogin(page,roleId,idp,async()=>{throw Error('cancelled');}),/cancelled/);
   assert.equal(gate.check(idp,'navigation',page)?.error,'dependency_usage_not_allowed');
-  legacy = true;
+  singleOrigin = true;
   await noScope.goto(ap+'/entry');
   // Five argument form keeps the existing single-origin login contract.
   assert.deepEqual(await loginAs(noScope,roleId,'#user','#pass','button'),{submitted:true});

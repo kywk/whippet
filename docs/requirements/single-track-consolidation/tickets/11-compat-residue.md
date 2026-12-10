@@ -20,7 +20,7 @@
 ## 子任務
 
 - [ ] 11a Server、Manager、V1 與契約：`services/`、`contracts/`
-- [ ] 11b Worker、Skill 與 agent-bridge：`runtimes/`、`skills/`
+- [x] 11b Worker、Skill 與 agent-bridge：`runtimes/`、`skills/`
 - [x] 11c Web：`apps/web/`
 
 **驗證：** 各子任務跑自身模組的建置與測試（Server 需含整合測試）；`git grep -niE "legacy|compat|相容|舊版|升級前"` 在自己範圍內只剩已列保留理由的項目。
@@ -28,3 +28,4 @@
 ## 交接
 
 - 11c Web 已統一腳本來源、Workspace 提案、版本與 Live View offer 的必填欄位，標籤只讀 Server，並刪除歷史交付紀錄。npm ci、正式建置（含型別檢查）、Workspace API（71 項）、測試帳號與 Live View（16 個情境）通過。指定搜尋只命中 package-lock.json 的第三方套件名稱 @babel/compat-data 與 character-entities-legacy，保留以鎖定建置與 Markdown 解析依賴。
+- 11b：Worker 只接受明列的 `ai|manual` 來源（登入驗證用 `manual`），撰稿要求技能與工具清單，逐站提案分開驗證角色與帳號 ID，Live View answer 須有 offer ID，Worker 與 agent-bridge 改用 Workspace context；已移除兩份歷史交付文件。Worker npm ci、build、test（2/2）與 agent-bridge build、test（13/13）通過。指定搜尋僅保留 Responses 供應商協定、模組輸入匹配、工具 JSON Schema、MCP 版本協商，以及拒絕舊來源值的負面測試。整合時 11a 請核對登入驗證來源與停止派送 workspaceSettings。

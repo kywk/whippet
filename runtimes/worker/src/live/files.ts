@@ -37,6 +37,7 @@ export async function readControl(dir: string, now = Date.now()): Promise<LiveCo
     if (!UUID.test(v.viewerId) || !["webrtc", "jpeg"].includes(v.mode) || !Number.isFinite(v.expiresAt) ||
       v.expiresAt <= now || v.expiresAt > now + 35000 || !Array.isArray(v.iceServers) || v.iceServers.length > 8 ||
       (v.answer !== undefined && (typeof v.answer !== "string" || Buffer.byteLength(v.answer) > MAX_SDP)) ||
+      ((v.answer !== undefined) !== (v.answerOfferId !== undefined)) ||
       (v.answerOfferId!==undefined&&(typeof v.answerOfferId!=="string"||!UUID.test(v.answerOfferId)))) return undefined;
     return v;
   } catch { return undefined; }
