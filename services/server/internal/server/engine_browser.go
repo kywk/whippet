@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/whippet/whippet/services/server/internal/node"
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 func (e *Engine) BrowserEndpoint() (string, string, bool) {
@@ -49,7 +50,7 @@ func (e *Engine) SendBrowserOpen(ctx context.Context, lease BrowserLease) error 
 			}
 		}
 		allowed := browserAllowedTools
-		snapshot, err := decodeWorkspaceContext(lease.WorkspaceContext)
+		snapshot, err := workspacedomain.DecodeContext(lease.WorkspaceContext)
 		if err != nil {
 			return nil, err
 		}

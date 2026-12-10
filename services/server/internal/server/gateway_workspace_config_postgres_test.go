@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/lib/pq"
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 func TestGatewayWorkspaceConfigCacheAndRotation(t *testing.T) {
@@ -85,7 +86,7 @@ func TestGatewayWorkspaceConfigCacheAndRotation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	withoutVault := &Postgres{DB: p.DB}
+	withoutVault := (&Postgres{DB: p.DB}).WithWorkspace(workspacedomain.Config{})
 	if _, err := withoutVault.SaveGatewayWorkspaceConfig(ctx, admWorkspaceID, GatewayWorkspaceConfigUpdate{ProjectKey: &rotatedKeys[0]}); !errors.Is(err, ErrSecretsUnavailable) {
 		t.Fatal("rotation succeeded without SecretVault", err)
 	}
@@ -219,7 +220,7 @@ func TestGatewayWorkspaceConfigScopeAndHealth(t *testing.T) {
 	if _, err := readGatewayWorkspaceConfig(ctx, p.DB, admWorkspaceID, &sealed); err != nil {
 		t.Fatal(err)
 	}
-	if opened, err := sealed.open(p.Secrets, updated); err != nil || opened != key {
+	if opened, err := sealed.open(p.SecretVault(), updated); err != nil || opened != key {
 		t.Fatal("key was not resealed under the new scope", err)
 	}
 }
@@ -251,11 +252,11 @@ func gatewayConfigTestDB(t *testing.T) (*Postgres, context.Context) {
 	t.Helper()
 	p, ctx := workspaceTestDB(t)
 
-	var err error
-	p.Secrets, err = NewSecretVault(base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x42}, 32)))
+	vault, err := NewSecretVault(base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x42}, 32)))
 	if err != nil {
 		t.Fatal(err)
 	}
+	p.WithWorkspace(workspacedomain.Config{Secrets: vault})
 	return p, ctx
 }
 

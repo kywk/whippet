@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 type interactiveOperation struct {
@@ -82,7 +83,7 @@ func (p *Postgres) InteractiveDraftCreate(ctx context.Context, token AgentToken,
 		return nil, err
 	}
 	defer tx.Rollback()
-	status, err := lockWorkspaceWorkStatus(ctx, tx, token.WorkspaceID)
+	status, err := workspacedomain.LockWorkStatus(ctx, tx, token.WorkspaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -94,7 +95,7 @@ func (p *Postgres) InteractiveDraftCreate(ctx context.Context, token AgentToken,
 	} else if prior != nil {
 		return prior, tx.Commit()
 	}
-	if err := status.workError(); err != nil {
+	if err := status.WorkError(); err != nil {
 		return nil, err
 	}
 	if err = requireInteractiveWorkspace(ctx, tx, token.WorkspaceID); err != nil {
@@ -133,7 +134,7 @@ func (p *Postgres) InteractiveAuthorStart(ctx context.Context, token AgentToken,
 		return nil, err
 	}
 	defer tx.Rollback()
-	if _, err := lockWorkspaceWorkStatus(ctx, tx, token.WorkspaceID); err != nil {
+	if _, err := workspacedomain.LockWorkStatus(ctx, tx, token.WorkspaceID); err != nil {
 		return nil, err
 	}
 	// A committed replay needs no draft lock. New work follows the established
@@ -352,7 +353,7 @@ func (p *Postgres) InteractiveValidationRequest(ctx context.Context, token Agent
 		return nil, err
 	}
 	defer tx.Rollback()
-	if _, err := lockWorkspaceWorkStatus(ctx, tx, token.WorkspaceID); err != nil {
+	if _, err := workspacedomain.LockWorkStatus(ctx, tx, token.WorkspaceID); err != nil {
 		return nil, err
 	}
 	if prior, e := priorInteractiveOperation(ctx, tx, token, op); e != nil {
@@ -523,7 +524,7 @@ func (a *API) callMCPInteractive(ctx context.Context, p *Postgres, tool ToolDefi
 		if tool.Name == "author_start" && errors.Is(err, ErrSkillUnavailable) {
 			return mcpErrorCode("skill_unavailable")
 		}
-		if code := workspaceErrorCode(err); code != "" {
+		if code := workspacedomain.ErrorCode(err); code != "" {
 			return mcpErrorCode(code)
 		}
 		if code := authorIntentErrorCode(err); code != "" {

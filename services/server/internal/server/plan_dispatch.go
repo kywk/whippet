@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 // Called only with the owning Plan locked. Never adopts an existing Module
@@ -61,12 +63,12 @@ func (p *Postgres) dispatchPlanModule(ctx context.Context, tx *sql.Tx, plan *Pla
 	if _, err = tx.ExecContext(ctx, `INSERT INTO conversations(id,test_id,editing_session_id,workspace_id) VALUES($1,$2,$3,$4)`, conversation, test, session, workspace); err != nil {
 		return "", err
 	}
-	contextSnapshot, err := contextForTest(ctx, tx, test)
+	contextSnapshot, err := workspacedomain.ContextForTest(ctx, tx, test)
 	if err != nil {
 		return "", err
 	}
 	var revision int
-	if err = tx.QueryRowContext(ctx, `INSERT INTO draft_revisions(test_id,revision,script,script_hash,timeout_ms,workspace_settings,workspace_context,script_origin,module,stages) SELECT $1,COALESCE(MAX(revision),0)+1,$2,$3,$4,$5,$6,'ai',$7,'[]'::jsonb FROM draft_revisions WHERE test_id=$1 RETURNING revision`, test, script, scriptHash(script), settings.TimeoutMS, settingsJSON(settings), jsonText(contextSnapshot), jsonText(module)).Scan(&revision); err != nil {
+	if err = tx.QueryRowContext(ctx, `INSERT INTO draft_revisions(test_id,revision,script,script_hash,timeout_ms,workspace_settings,workspace_context,script_origin,module,stages) SELECT $1,COALESCE(MAX(revision),0)+1,$2,$3,$4,$5,$6,'ai',$7,'[]'::jsonb FROM draft_revisions WHERE test_id=$1 RETURNING revision`, test, script, scriptHash(script), settings.TimeoutMS, workspacedomain.SettingsJSON(settings), jsonText(contextSnapshot), jsonText(module)).Scan(&revision); err != nil {
 		return "", err
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO drafts(test_id,current_revision,editing_session_id) VALUES($1,$2,$3)`, test, revision, session); err != nil {

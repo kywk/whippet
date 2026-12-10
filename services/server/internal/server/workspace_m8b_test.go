@@ -10,35 +10,37 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 func TestM8BScopeAndIndependentCapabilities(t *testing.T) {
 	w := Workspace{ID: NewID(), Lifecycle: "draft", Roles: []RoleRef{}}
-	snapshot := workspaceContext(w)
-	if _, _, err := executionBinding(w, "manual", snapshot); err != nil {
+	snapshot := workspacedomain.ScopeContext(w)
+	if _, _, err := workspacedomain.ExecutionBinding(w, "manual", snapshot); err != nil {
 		t.Fatal("manual execution required targets/key")
 	}
 	for origin, want := range map[string]error{"ai": ErrScopeConfirmation, "invalid": ErrInvalid, "": ErrInvalid} {
-		if _, _, err := executionBinding(w, origin, snapshot); !errors.Is(err, want) {
+		if _, _, err := workspacedomain.ExecutionBinding(w, origin, snapshot); !errors.Is(err, want) {
 			t.Fatal("unknown or AI origin granted manual exemption")
 		}
 	}
-	c := workspaceCapabilities(w, false, false)
+	c := workspacedomain.Capabilities(w, false, false)
 	if !c.ManualExecution.Available || c.AIExecution.Available || c.AIExploration.Available || c.CredentialLogin.Available {
 		t.Fatalf("independent gates: %+v", c)
 	}
-	config, err := normalizeConfig(m8Config(), true)
+	config, err := workspacedomain.NormalizeConfig(m8Config(), true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	w.Settings = &config
 	w.Lifecycle = "active"
 	w.ScopeStatus = "confirmed"
-	snapshot = workspaceContext(w)
-	if _, _, err := executionBinding(w, "ai", snapshot); err != nil {
+	snapshot = workspacedomain.ScopeContext(w)
+	if _, _, err := workspacedomain.ExecutionBinding(w, "ai", snapshot); err != nil {
 		t.Fatal(err)
 	}
-	c = workspaceCapabilities(w, false, true)
+	c = workspacedomain.Capabilities(w, false, true)
 	if !c.AIExecution.Available || !c.AIExploration.Available || !c.ManualExecution.Available || stringValue(c.CredentialLogin.Reason) != "secrets_unavailable" {
 		t.Fatal("missing key locked unrelated execution")
 	}
@@ -46,32 +48,32 @@ func TestM8BScopeAndIndependentCapabilities(t *testing.T) {
 	oldConfig := m8Config()
 	oldConfig.Targets[0].Origin = "https://revoked.test"
 	old.Config = &oldConfig
-	if _, _, err := executionBinding(w, "ai", &old); !errors.Is(err, ErrScopeConfirmation) {
+	if _, _, err := workspacedomain.ExecutionBinding(w, "ai", &old); !errors.Is(err, ErrScopeConfirmation) {
 		t.Fatal("old AI snapshot silently gained new permission")
 	}
-	if _, _, err := executionBinding(w, "manual", &old); !errors.Is(err, ErrScopeConfirmation) {
+	if _, _, err := workspacedomain.ExecutionBinding(w, "manual", &old); !errors.Is(err, ErrScopeConfirmation) {
 		t.Fatal("manual execution retained a revoked scope")
 	}
 	w.Settings = nil
 	w.Lifecycle = "draft"
 	w.CurrentProposal = &WorkspaceProposal{ID: NewID(), BaseRevision: w.Revision, Status: "stale", ScopeConfirmed: true, Content: config, InvalidationReason: stringPointer("context_changed")}
-	context, proposal := selectedContext(w, true)
+	context, proposal := workspacedomain.SelectedContext(w, true)
 	if context.Config == nil || proposal == nil {
 		t.Fatal("follow-up lost confirmed candidate context")
 	}
-	if _, _, err := scopeBinding(w, context, proposal); err != nil {
+	if _, _, err := workspacedomain.ScopeBinding(w, context, proposal); err != nil {
 		t.Fatal("confirmed candidate cannot explore")
 	}
 	roleID := NewID()
 	w.CurrentProposal.Content.LoginRoles[0].RoleID = &roleID
-	if !roleEligible(w, roleID) {
+	if !workspacedomain.RoleEligible(w, roleID) {
 		t.Fatal("confirmed candidate role disappeared during follow-up exploration")
 	}
 	w.CurrentProposal.Status = "cancelled"
-	if roleEligible(w, roleID) {
+	if workspacedomain.RoleEligible(w, roleID) {
 		t.Fatal("cancelled candidate grants new credential writes")
 	}
-	if _, _, err := scopeBinding(w, context, proposal); !errors.Is(err, ErrScopeConfirmation) {
+	if _, _, err := workspacedomain.ScopeBinding(w, context, proposal); !errors.Is(err, ErrScopeConfirmation) {
 		t.Fatal("cancelled candidate still authorized")
 	}
 }
@@ -119,7 +121,7 @@ func TestM8BManagerResolveHTTP(t *testing.T) {
 	}
 	handler := NewAPI(store, nil, engine, "synthetic-manager-token", log).Handler(nil)
 	run, attempt, role, ref := NewID(), NewID(), NewID(), NewID()
-	body := jsonText(CredentialRequest{role, ref, 1})
+	body := jsonText(CredentialRequest{RoleID: role, SecretRef: ref, SecretVersion: 1})
 	request := func(secure, auth bool, body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("POST", "http://localhost/api/manager/runs/"+run+"/attempts/"+attempt+"/credentials/resolve", strings.NewReader(body))
 		r.RemoteAddr = "127.0.0.1:1234"

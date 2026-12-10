@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 type ActiveEditingSession struct {
@@ -60,7 +62,7 @@ func lockTestWorkspace(ctx context.Context, tx *sql.Tx, testID string, access ..
 		return nil, dbError(err)
 	}
 	if len(access) == 0 {
-		if err := status.workError(); err != nil {
+		if err := status.WorkError(); err != nil {
 			return nil, err
 		}
 	}
@@ -80,7 +82,7 @@ func lockEditingTest(ctx context.Context, tx *sql.Tx, testID string, access ...w
 	if archived {
 		return nil, errTestArchived
 	}
-	return decodeSettings(raw)
+	return workspacedomain.DecodeSettings(raw)
 }
 
 const editingSelect = `SELECT e.id,e.test_id,t.workspace_id,e.status,e.source_version_id,e.conversation_id,
@@ -215,12 +217,12 @@ func startEditingSessionInTx(ctx context.Context, tx *sql.Tx, testID string, ini
 			origin = initialOrigin[0]
 		}
 		var revision int
-		workspaceContext, contextErr := contextForTest(ctx, tx, testID)
+		workspaceContext, contextErr := workspacedomain.ContextForTest(ctx, tx, testID)
 		if contextErr != nil {
 			return s, false, contextErr
 		}
 		if err = tx.QueryRowContext(ctx, `INSERT INTO draft_revisions(test_id,revision,script,script_hash,timeout_ms,workspace_settings,workspace_context,script_origin,module,stages)
-          SELECT $1,COALESCE(MAX(revision),0)+1,$2,$3,$4,$5,$6,$7,$8,$9 FROM draft_revisions WHERE test_id=$1 RETURNING revision`, testID, script, scriptHash(script), settings.TimeoutMS, settingsJSON(settings), jsonText(workspaceContext), origin, string(module), string(stages)).Scan(&revision); err != nil {
+          SELECT $1,COALESCE(MAX(revision),0)+1,$2,$3,$4,$5,$6,$7,$8,$9 FROM draft_revisions WHERE test_id=$1 RETURNING revision`, testID, script, scriptHash(script), settings.TimeoutMS, workspacedomain.SettingsJSON(settings), jsonText(workspaceContext), origin, string(module), string(stages)).Scan(&revision); err != nil {
 			return s, false, err
 		}
 		if _, err = tx.ExecContext(ctx, `INSERT INTO drafts(test_id,current_revision,editing_session_id) VALUES($1,$2,$3)`, testID, revision, id); err != nil {

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/whippet/whippet/services/server/internal/node"
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 type browserTestPeer struct {
@@ -137,7 +138,7 @@ func TestM11BrowserLeaseMCPWireAndPersistentDedupe(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := p.DB.ExecContext(ctx, `INSERT INTO runs(id,test_id,workspace_id,version_id,script_snapshot,timeout_ms,workspace_settings,workspace_context,script_origin)
-		VALUES($1,$2,$3,$4,'fixture module content',30000,$5,$6,'manual')`, NewID(), testID, w.ID, version, settingsJSON(&currentWorkspace.WorkspaceSettings), jsonText(workspaceContext(currentWorkspace))); err != nil {
+		VALUES($1,$2,$3,$4,'fixture module content',30000,$5,$6,'manual')`, NewID(), testID, w.ID, version, workspacedomain.SettingsJSON(&currentWorkspace.WorkspaceSettings), jsonText(workspacedomain.ScopeContext(currentWorkspace))); err != nil {
 		t.Fatal(err)
 	}
 	if assignment, err := p.Claim(ctx, "m11-browser-test", 1); err != nil || assignment != nil {

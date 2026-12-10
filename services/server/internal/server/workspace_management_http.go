@@ -1,10 +1,21 @@
 package server
 
 import (
+	"context"
 	"net/http"
+
+	"github.com/whippet/whippet/services/server/internal/core"
 	"net/url"
 	"strconv"
 )
+
+type workspaceManagementService interface {
+	ManagedWorkspaces(context.Context, siteRole, string, string, int) ([]workspaceSummary, *string, error)
+	ManagedWorkspace(context.Context, string, siteRole) (managedWorkspace, error)
+	RenameManagedWorkspace(context.Context, core.Actor, string, int, string) (managedWorkspace, error)
+	ArchiveWorkspace(context.Context, core.Actor, string, int, string) (managedWorkspace, error)
+	RestoreWorkspace(context.Context, core.Actor, string, int) (managedWorkspace, error)
+}
 
 const managementJSONLimit = 16 << 10
 
@@ -14,13 +25,13 @@ func (a *API) listManagedWorkspaces(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
-	p, ok := a.store.(*Postgres)
+	service, ok := a.store.(workspaceManagementService)
 	if !ok {
 		a.fail(w, ErrConflict)
 		return
 	}
 	ctx := r.Context()
-	items, next, err := p.managedWorkspaceList(ctx, actorFromContext(ctx).user.Role, state, after, limit)
+	items, next, err := service.ManagedWorkspaces(ctx, actorFromContext(ctx).user.Role, state, after, limit)
 	if err != nil {
 		a.fail(w, err)
 		return
@@ -68,13 +79,13 @@ func (a *API) managedWorkspace(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	p, ok := a.store.(*Postgres)
+	service, ok := a.store.(workspaceManagementService)
 	if !ok {
 		a.fail(w, ErrConflict)
 		return
 	}
 	ctx := r.Context()
-	item, err := readManagedWorkspace(ctx, p.DB, id, actorFromContext(ctx).user.Role)
+	item, err := service.ManagedWorkspace(ctx, id, actorFromContext(ctx).user.Role)
 	if err != nil {
 		a.fail(w, err)
 		return
@@ -87,7 +98,7 @@ func (a *API) renameWorkspaceHTTP(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	p, ok := a.store.(*Postgres)
+	service, ok := a.store.(workspaceManagementService)
 	if !ok {
 		a.fail(w, ErrConflict)
 		return
@@ -102,7 +113,7 @@ func (a *API) renameWorkspaceHTTP(w http.ResponseWriter, r *http.Request) {
 		a.failManagement(w, r, actor, err)
 		return
 	}
-	item, err := p.renameManagedWorkspace(ctx, actor, id, body.Revision, body.Name)
+	item, err := service.RenameManagedWorkspace(ctx, actor.identity(), id, body.Revision, body.Name)
 	if err != nil {
 		a.failManagement(w, r, actor, err)
 		return
@@ -115,7 +126,7 @@ func (a *API) archiveWorkspaceHTTP(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	p, ok := a.store.(*Postgres)
+	service, ok := a.store.(workspaceManagementService)
 	if !ok {
 		a.fail(w, ErrConflict)
 		return
@@ -130,7 +141,7 @@ func (a *API) archiveWorkspaceHTTP(w http.ResponseWriter, r *http.Request) {
 		a.failManagement(w, r, actor, err)
 		return
 	}
-	item, err := p.archiveWorkspace(ctx, actor, id, body.Revision, body.Mode)
+	item, err := service.ArchiveWorkspace(ctx, actor.identity(), id, body.Revision, body.Mode)
 	if err != nil {
 		a.failManagement(w, r, actor, err)
 		return
@@ -150,7 +161,7 @@ func (a *API) restoreWorkspaceHTTP(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	p, ok := a.store.(*Postgres)
+	service, ok := a.store.(workspaceManagementService)
 	if !ok {
 		a.fail(w, ErrConflict)
 		return
@@ -164,7 +175,7 @@ func (a *API) restoreWorkspaceHTTP(w http.ResponseWriter, r *http.Request) {
 		a.failManagement(w, r, actor, err)
 		return
 	}
-	item, err := p.restoreWorkspace(ctx, actor, id, body.Revision)
+	item, err := service.RestoreWorkspace(ctx, actor.identity(), id, body.Revision)
 	if err != nil {
 		a.failManagement(w, r, actor, err)
 		return

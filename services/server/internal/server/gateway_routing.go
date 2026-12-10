@@ -187,7 +187,7 @@ func (p *Postgres) changeGatewayRoute(ctx context.Context, actor platformActor, 
 	targetsChanged := !sameGatewayTarget(current.AuthorTarget, next.AuthorTarget) ||
 		!sameGatewayTarget(current.ExternalTarget, next.ExternalTarget) || !sameGatewayTarget(current.BrowserTarget, next.BrowserTarget)
 	configUpdate := scopeChanged || targetsChanged || args.ProjectKey != nil || args.KeyExpiresAt != nil || args.fields["keyExpiresAt"] != nil
-	if err := archive.workError(); err != nil {
+	if err := archive.WorkError(); err != nil {
 		return current, err
 	}
 	if p.gateway == nil {
@@ -222,7 +222,7 @@ func (p *Postgres) changeGatewayRoute(ctx context.Context, actor platformActor, 
 		if err != nil {
 			return current, err
 		}
-		projectKey, err = key.open(p.Secrets, config)
+		projectKey, err = key.open(p.SecretVault(), config)
 		if err != nil {
 			return current, err
 		}

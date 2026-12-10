@@ -4,6 +4,8 @@ import (
 	"net"
 	"net/http"
 	"strings"
+
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 func (a *API) createWorkspace(w http.ResponseWriter, r *http.Request) {
@@ -20,7 +22,7 @@ func (a *API) createWorkspace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	permissions := permissionsForWorkspace(actorFromContext(r.Context()).user.Role, noMemberRole)
-	writeJSON(w, 201, presentWorkspace(item, permissions))
+	writeJSON(w, 201, workspacedomain.Present(item, permissions))
 }
 func (a *API) workspaceConversation(w http.ResponseWriter, r *http.Request) {
 	id, ok := a.id(w, r)
@@ -107,7 +109,7 @@ func (a *API) workspaceProposalAction(w http.ResponseWriter, r *http.Request) {
 	}
 	a.engine.Wake()
 	if action == "confirm" {
-		workspace = presentWorkspace(workspace, workspaceGrantFromContext(r.Context()).permissions)
+		workspace = workspacedomain.Present(workspace, workspaceGrantFromContext(r.Context()).permissions)
 		writeJSON(w, 200, map[string]any{"workspace": workspace, "proposal": proposal})
 	} else {
 		writeJSON(w, 200, proposal)
@@ -167,7 +169,7 @@ func (a *API) workspaceCredentials(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 400, "invalid_request", "expectedSecretVersion is required")
 			return
 		}
-		ref, err := a.store.SaveWorkspaceCredentials(r.Context(), id, role, *body.Expected, credentialValues{body.Username, body.Password})
+		ref, err := a.store.SaveWorkspaceCredentials(r.Context(), id, role, *body.Expected, credentialValues{Username: body.Username, Password: body.Password})
 		if err != nil {
 			a.fail(w, err)
 			return

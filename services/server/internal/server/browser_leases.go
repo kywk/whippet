@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/whippet/whippet/services/server/internal/access/audit"
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 const browserIdleTimeoutMS = 600000
@@ -67,7 +68,7 @@ func (p *Postgres) BrowserLeaseBySession(ctx context.Context, sessionID string) 
 }
 
 func (p *Postgres) OpenBrowserLease(ctx context.Context, token AgentToken, requestID, managerID, epoch string, registry *ToolRegistry, workspace Workspace) (BrowserLease, bool, error) {
-	if workspace.ID != token.WorkspaceID || workspace.ScopeStatus != "confirmed" || !confirmedCanonical(workspace) {
+	if workspace.ID != token.WorkspaceID || workspace.ScopeStatus != "confirmed" || !workspacedomain.ConfirmedCanonical(workspace) {
 		return BrowserLease{}, false, ErrInvalid
 	}
 	return p.openBrowserLease(ctx, token, requestID, managerID, epoch, registry, &workspace, nil)
@@ -110,11 +111,11 @@ func (p *Postgres) openBrowserLease(ctx context.Context, token AgentToken, reque
 		if !errors.Is(err, ErrNotFound) {
 			return BrowserLease{}, false, err
 		}
-		if w.ScopeStatus != "confirmed" || !confirmedCanonical(w) || w.AuthorizationRevision != workspace.AuthorizationRevision ||
+		if w.ScopeStatus != "confirmed" || !workspacedomain.ConfirmedCanonical(w) || w.AuthorizationRevision != workspace.AuthorizationRevision ||
 			jsonText(w.Settings) != jsonText(workspace.Settings) {
 			return BrowserLease{}, false, ErrConflict
 		}
-		snapshot = workspaceContext(w)
+		snapshot = workspacedomain.ScopeContext(w)
 	} else {
 		current, err := p.lockExternalClaim(ctx, tx, token, author.RunID, author.AttemptID, author.LeaseID)
 		if err != nil {
@@ -136,7 +137,7 @@ func (p *Postgres) openBrowserLease(ctx context.Context, token AgentToken, reque
 			deadline = current.DeadlineAt
 		}
 	}
-	if err := w.Management.State.workError(); err != nil {
+	if err := w.Management.State.WorkError(); err != nil {
 		return BrowserLease{}, false, err
 	}
 	if !manager.Allows(w.ID) {
@@ -182,11 +183,11 @@ func (p *Postgres) lockBrowserWorkspace(ctx context.Context, tx *sql.Tx, id stri
 	if err := tx.QueryRowContext(ctx, `SELECT id FROM workspaces WHERE id=$1 FOR SHARE`, id).Scan(&workspaceID); err != nil {
 		return Workspace{}, dbError(err)
 	}
-	w, proposalID, err := readWorkspaceCore(ctx, tx, workspaceID, false)
+	w, proposalID, err := workspacedomain.ReadCore(ctx, tx, workspaceID, false)
 	if err != nil {
 		return w, err
 	}
-	return fillWorkspace(ctx, tx, w, proposalID, false)
+	return workspacedomain.FillWorkspace(ctx, tx, w, proposalID, false)
 }
 
 func externalBrowserSnapshot(ctx context.Context, q queryDB, w Workspace, tokenID, runID string, sessionID *string) (*WorkspaceContext, error) {
@@ -200,29 +201,29 @@ func externalBrowserSnapshot(ctx context.Context, q queryDB, w Workspace, tokenI
 	if err != nil {
 		return nil, errBrowserScopeInvalid
 	}
-	snapshot, err := decodeWorkspaceContext(raw)
+	snapshot, err := workspacedomain.DecodeContext(raw)
 	if err != nil {
 		return nil, errBrowserScopeInvalid
 	}
-	if _, _, err := scopeBinding(w, snapshot, proposalID); err != nil {
+	if _, _, err := workspacedomain.ScopeBinding(w, snapshot, proposalID); err != nil {
 		return nil, errBrowserScopeInvalid
 	}
 	return snapshot, nil
 }
 
 func browserLeaseScope(ctx context.Context, q queryDB, w Workspace, lease BrowserLease) (*WorkspaceContext, error) {
-	snapshot, err := decodeWorkspaceContext(lease.WorkspaceContext)
+	snapshot, err := workspacedomain.DecodeContext(lease.WorkspaceContext)
 	if err != nil || snapshot == nil || snapshot.WorkspaceID != w.ID || lease.AuthorizationRevision != w.AuthorizationRevision {
 		return nil, errBrowserScopeInvalid
 	}
 	if lease.AuthorRunID == nil {
-		if w.ScopeStatus != "confirmed" || !confirmedCanonical(w) || jsonText(workspaceScopeConfig(w.Settings)) != jsonText(snapshot.Config) {
+		if w.ScopeStatus != "confirmed" || !workspacedomain.ConfirmedCanonical(w) || jsonText(workspacedomain.ScopeConfig(w.Settings)) != jsonText(snapshot.Config) {
 			return nil, errBrowserScopeInvalid
 		}
 		return snapshot, nil
 	}
 	runSnapshot, err := externalBrowserSnapshot(ctx, q, w, lease.TokenID, *lease.AuthorRunID, &lease.SessionID)
-	if err != nil || !sameWorkspaceContext(runSnapshot, snapshot) {
+	if err != nil || !workspacedomain.SameContext(runSnapshot, snapshot) {
 		return nil, errBrowserScopeInvalid
 	}
 	return snapshot, nil
@@ -237,7 +238,7 @@ func (p *Postgres) CloseBrowserLease(ctx context.Context, token AgentToken, sess
 		return BrowserLease{}, err
 	}
 	defer tx.Rollback()
-	if _, err := lockWorkspaceWorkStatus(ctx, tx, token.WorkspaceID); err != nil {
+	if _, err := workspacedomain.LockWorkStatus(ctx, tx, token.WorkspaceID); err != nil {
 		return BrowserLease{}, err
 	}
 	if err := p.accessTokens.LockActiveAgentToken(ctx, tx, token.ID, token.WorkspaceID); err != nil {
@@ -394,15 +395,15 @@ func (p *Postgres) ReserveBrowserCall(ctx context.Context, token AgentToken, lea
 		return false, err
 	}
 	if name == browserLoginAccountTool {
-		account, target, err := decodeAccountToolArguments(args)
-		if err != nil || !p.readyForWorkspaceLogin() || !locked.accountToolPinned() {
+		account, target, err := workspacedomain.DecodeAccountToolArguments(args)
+		if err != nil || !p.ReadyForWorkspaceLogin() || !locked.accountToolPinned() {
 			return false, ErrCredentialUnavailable
 		}
-		binding := snapshotAccountBinding(snapshot, w.ID, account, target)
+		binding := workspacedomain.SnapshotAccountBinding(snapshot, w.ID, account, target)
 		if binding == nil {
 			return false, ErrCredentialUnavailable
 		}
-		if err := formalAccountBindingAllowed(ctx, tx, w, *binding); err != nil {
+		if err := workspacedomain.FormalAccountBindingAllowed(ctx, tx, w, *binding); err != nil {
 			return false, err
 		}
 		args = accountToolPayload(account, target)

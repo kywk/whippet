@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/whippet/whippet/services/server/internal/node"
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 func TestEngineAcknowledgedRunSkipsBundleReplay(t *testing.T) {
@@ -94,7 +95,7 @@ func TestManagerHeartbeatLeavesUnrelatedRunningPlanForRecovery(t *testing.T) {
 		t.Fatal("unrelated heartbeat advanced the plan", status, err)
 	}
 	engine.Close()
-	takeover := NewEngine((&Postgres{DB: p.DB, Nodes: newFixtureNodeService(p), Secrets: p.Secrets, gateway: p.gateway}).WithAccess(p.Service, p.accessRoles, p.accessTokens, p.accessAudits), slog.Default())
+	takeover := NewEngine((&Postgres{DB: p.DB, Nodes: newFixtureNodeService(p), gateway: p.gateway}).WithAccess(p.Service, p.accessRoles, p.accessTokens, p.accessAudits).WithWorkspace(workspacedomain.Config{Secrets: p.SecretVault()}), slog.Default())
 	takeoverCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	done := make(chan struct{})
 	go func() {

@@ -1,4 +1,4 @@
-package server
+package workspace
 
 import (
 	"crypto/aes"
@@ -15,9 +15,9 @@ var ErrSecurityUnavailable = errors.New("security_unavailable")
 var ErrProposalRequired = errors.New("proposal_required")
 
 type SecretVault struct {
-	aead             cipher.AEAD
+	aead cipher.AEAD
 }
-type credentialValues struct {
+type CredentialValues struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
 }
@@ -45,7 +45,7 @@ func NewSecretVault(encoded string) (*SecretVault, error) {
 func secretAAD(workspace, role, ref string, version int) []byte {
 	return []byte(fmt.Sprintf("whippet-secret-v1:%s:%s:%s:%d", workspace, role, ref, version))
 }
-func (v *SecretVault) seal(workspace, role, ref string, version int, values credentialValues) ([]byte, []byte, error) {
+func (v *SecretVault) Seal(workspace, role, ref string, version int, values CredentialValues) ([]byte, []byte, error) {
 	if v == nil {
 		return nil, nil, ErrSecretsUnavailable
 	}
@@ -63,8 +63,8 @@ func (v *SecretVault) seal(workspace, role, ref string, version int, values cred
 }
 
 // Internal integrity seam for synthetic-key tests; no HTTP decrypt/resolve API in A.
-func (v *SecretVault) open(workspace, role, ref string, version int, nonce, sealed []byte) (credentialValues, error) {
-	var values credentialValues
+func (v *SecretVault) Open(workspace, role, ref string, version int, nonce, sealed []byte) (CredentialValues, error) {
+	var values CredentialValues
 	if v == nil || len(nonce) != v.aead.NonceSize() {
 		return values, ErrSecretsUnavailable
 	}
@@ -74,12 +74,12 @@ func (v *SecretVault) open(workspace, role, ref string, version int, nonce, seal
 	}
 	defer clear(body)
 	if json.Unmarshal(body, &values) != nil {
-		return credentialValues{}, ErrSecretsUnavailable
+		return CredentialValues{}, ErrSecretsUnavailable
 	}
 	return values, nil
 }
 
-func (v *SecretVault) sealModelKey(aad []byte, key string) (nonce, ciphertext []byte, err error) {
+func (v *SecretVault) SealModelKey(aad []byte, key string) (nonce, ciphertext []byte, err error) {
 	if v == nil {
 		return nil, nil, ErrSecretsUnavailable
 	}
@@ -92,7 +92,7 @@ func (v *SecretVault) sealModelKey(aad []byte, key string) (nonce, ciphertext []
 	return nonce, v.aead.Seal(nil, nonce, plaintext, aad), nil
 }
 
-func (v *SecretVault) openModelKey(aad, nonce, ciphertext []byte) (string, error) {
+func (v *SecretVault) OpenModelKey(aad, nonce, ciphertext []byte) (string, error) {
 	if v == nil || len(nonce) != v.aead.NonceSize() {
 		return "", ErrSecretsUnavailable
 	}

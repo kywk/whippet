@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 type moduleCheckpointFixture struct {
@@ -35,7 +37,7 @@ func setupModuleCheckpoint(t *testing.T, engine string) moduleCheckpointFixture 
 	if err != nil {
 		t.Fatal(err)
 	}
-	config, err := normalizeConfig(WorkspaceConfig{Name: "checkpoint", Purpose: "synthetic", BackgroundSummary: "synthetic", TimeoutMS: 60000, Targets: []WorkspaceOrigin{{Name: "target", Origin: "https://example.test", Purpose: "test"}}}, true)
+	config, err := workspacedomain.NormalizeConfig(WorkspaceConfig{Name: "checkpoint", Purpose: "synthetic", BackgroundSummary: "synthetic", TimeoutMS: 60000, Targets: []WorkspaceOrigin{{Name: "target", Origin: "https://example.test", Purpose: "test"}}}, true)
 	if err != nil {
 		t.Fatal(err)
 	}

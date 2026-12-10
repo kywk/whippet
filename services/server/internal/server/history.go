@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 const historyPageBytes = 8192
@@ -175,7 +177,7 @@ func (p *Postgres) conversationHistory(ctx context.Context, manager, run, attemp
 		if page.EditingSessionID != nil || input.EditingSessionID != "" {
 			return page, ErrHistoryUnavailable
 		}
-		w, _, err := readWorkspaceCore(ctx, tx, page.WorkspaceID, true)
+		w, _, err := workspacedomain.ReadCore(ctx, tx, page.WorkspaceID, true)
 		if err != nil {
 			return page, err
 		}

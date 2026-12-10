@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 type agentTokenAuthorizer interface {
@@ -74,7 +75,7 @@ func (a *API) newMCPHandler() http.Handler {
 		})
 	}
 	exposed := append([]string(nil), mcpExposedTools...)
-	if tool, found := registry.tool(browserLoginAccountTool); p.readyForWorkspaceLogin() && found && mcpToolConnected(tool) {
+	if tool, found := registry.tool(browserLoginAccountTool); p.ReadyForWorkspaceLogin() && found && mcpToolConnected(tool) {
 		exposed = append(exposed, tool.Name)
 	}
 	for _, name := range exposed {
@@ -234,7 +235,7 @@ func mcpWorkspaceWorkError(err error) *mcp.CallToolResult {
 	if errors.Is(err, errManagementClaimPaused) || errors.Is(err, errManagementNotReady) {
 		return mcpErrorCode(err.Error())
 	}
-	if code := workspaceErrorCode(err); code != "" {
+	if code := workspacedomain.ErrorCode(err); code != "" {
 		return mcpErrorCode(code)
 	}
 	return mcpToolError()

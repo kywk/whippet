@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 const authorTimeoutMS = 900000
@@ -190,7 +192,7 @@ func (p *Postgres) createAuthorInTxForEngine(ctx context.Context, tx *sql.Tx, d 
 }
 
 func (p *Postgres) createAuthorInTxForRuntime(ctx context.Context, tx *sql.Tx, d draftState, session EditingSession, content, engine string, runtime *AuthorRuntime, chain *authorChainBudget, toolCeiling ...[]string) (AuthorSubmission, error) {
-	if err := requireActiveWorkspace(ctx, tx, session.WorkspaceID); err != nil {
+	if err := workspacedomain.RequireActiveWorkspace(ctx, tx, session.WorkspaceID); err != nil {
 		return AuthorSubmission{}, err
 	}
 	testID, sessionID, revision := d.TestID, session.ID, d.Revision

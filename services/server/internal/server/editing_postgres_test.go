@@ -12,6 +12,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 type m7DBHarness struct {
@@ -314,7 +316,7 @@ func TestM7EditingLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.release()
-	restarted := &Postgres{DB: p.DB, Artifacts: files}
+	restarted := (&Postgres{DB: p.DB, Artifacts: files}).WithWorkspace(workspacedomain.Config{})
 	if err = restarted.FinalizeDiscardingSessions(ctx); err != nil {
 		t.Fatal(err)
 	}

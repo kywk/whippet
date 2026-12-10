@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/whippet/whippet/services/server/internal/access/audit"
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 type managementAuditAppender interface {
@@ -57,8 +58,8 @@ func (a *API) failManagement(w http.ResponseWriter, r *http.Request, actor platf
 		code = "last_super_admin"
 	case errors.Is(err, errManagementRevision):
 		code = "stale_revision"
-	case workspaceErrorCode(err) != "":
-		code = workspaceErrorCode(err)
+	case workspacedomain.ErrorCode(err) != "":
+		code = workspacedomain.ErrorCode(err)
 	case errors.Is(err, ErrConflict):
 		code = "conflict"
 	default:

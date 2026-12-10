@@ -8,6 +8,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 func TestM8BServerLifecycle(t *testing.T) {
@@ -20,11 +22,11 @@ func TestM8BServerLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.Artifacts = files
-	p.Secrets, err = NewSecretVault(base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{37}, 32)))
+	vault, err := NewSecretVault(base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{37}, 32)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.CredentialTLS = true
+	p.WithWorkspace(workspacedomain.Config{Secrets: vault, CredentialTLS: true})
 	const manager = "m8b-isolated-manager"
 	if err := p.RegisterManager(ctx, manager, 1); err != nil {
 		t.Fatal(err)
@@ -197,7 +199,7 @@ func TestM8BServerLifecycle(t *testing.T) {
 	config.Targets[0].TestScope = testScopeGuest
 	proposal := seedAssignedProposalRole(t, p, ctx, interview(workspace.ID, config), config.LoginRoles[0])
 	role := *proposal.Content.LoginRoles[0].RoleID
-	ref, err := p.SaveWorkspaceCredentials(ctx, workspace.ID, role, 0, credentialValues{"synthetic-user", "synthetic-password"})
+	ref, err := p.SaveWorkspaceCredentials(ctx, workspace.ID, role, 0, credentialValues{Username: "synthetic-user", Password: "synthetic-password"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +222,7 @@ func TestM8BServerLifecycle(t *testing.T) {
 	if err != nil || live.WorkspaceID != workspace.ID || live.TestID != "" {
 		t.Fatal("workspace author browser not live", err)
 	}
-	request := CredentialRequest{role, *ref.SecretRef, *ref.SecretVersion}
+	request := CredentialRequest{RoleID: role, SecretRef: *ref.SecretRef, SecretVersion: *ref.SecretVersion}
 	value, err := p.ResolveWorkspaceCredentials(ctx, manager, a.ID, a.AttemptID, request)
 	if err != nil || value.WorkspaceID != workspace.ID || value.RunID != a.ID || value.AttemptID != a.AttemptID || value.LoginOrigin != "https://login.example.test" || value.Password != "synthetic-password" {
 		t.Fatal("bound credential resolution", err)
@@ -236,7 +238,7 @@ func TestM8BServerLifecycle(t *testing.T) {
 	if _, err := p.ResolveWorkspaceCredentials(ctx, manager, a.ID, a.AttemptID, foreign); !errors.Is(err, ErrNotFound) {
 		t.Fatal("unallowed role resolved")
 	}
-	if _, err := p.SaveWorkspaceCredentials(ctx, other.ID, role, 1, credentialValues{"synthetic", "synthetic"}); !errors.Is(err, ErrNotFound) {
+	if _, err := p.SaveWorkspaceCredentials(ctx, other.ID, role, 1, credentialValues{Username: "synthetic", Password: "synthetic"}); !errors.Is(err, ErrNotFound) {
 		t.Fatal("role crossed workspace")
 	}
 	if _, err := p.ResolveWorkspaceCredentials(ctx, manager, a.ID, a.AttemptID, request); err != nil {
@@ -258,7 +260,7 @@ func TestM8BServerLifecycle(t *testing.T) {
 	}
 	finish(a, "cancelled")
 	proposal = interview(workspace.ID, proposal.Content)
-	ref, err = p.SaveWorkspaceCredentials(ctx, workspace.ID, role, 1, credentialValues{"synthetic-user", "synthetic-new-password"})
+	ref, err = p.SaveWorkspaceCredentials(ctx, workspace.ID, role, 1, credentialValues{Username: "synthetic-user", Password: "synthetic-new-password"})
 	if err != nil || *ref.SecretVersion != 2 {
 		t.Fatal("revoked credential version reused", err)
 	}
@@ -290,7 +292,7 @@ func TestM8BServerLifecycle(t *testing.T) {
 	if err != nil || unchangedRun.Status != "queued" {
 		t.Fatal("credential revocation cancelled unrelated manual run")
 	}
-	if err := loadRunRoles(ctx, p.DB, a.ID); !errors.Is(err, ErrCredentialUnavailable) {
+	if err := workspacedomain.LoadRunRoles(ctx, p.DB, a.ID); !errors.Is(err, ErrCredentialUnavailable) {
 		t.Fatal("revoked credential still qualifies evidence", err)
 	}
 	finish(a, "cancelled")
@@ -311,7 +313,7 @@ func TestM8BServerLifecycle(t *testing.T) {
 	if _, err := p.DB.ExecContext(ctx, `UPDATE draft_revisions SET script_origin='ai' WHERE test_id=$1`, test.ID); err == nil {
 		t.Fatal("revision origin mutable")
 	}
-	p.Secrets = nil
+	p.WithWorkspace(workspacedomain.Config{CredentialTLS: p.CredentialTransportProtected()})
 	if _, err := p.ResolveWorkspaceCredentials(ctx, manager, a.ID, a.AttemptID, request); !errors.Is(err, ErrSecretsUnavailable) {
 		t.Fatal("missing key fallback")
 	}

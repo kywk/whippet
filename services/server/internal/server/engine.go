@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/whippet/whippet/services/server/internal/node"
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 type (
@@ -59,7 +60,7 @@ func newEngine(store Store, log *slog.Logger, now func() time.Time) *Engine {
 
 func (e *Engine) maintain(ctx context.Context) error {
 	if p, ok := e.store.(*Postgres); ok {
-		for _, step := range []func(context.Context) error{p.ExpireBrowserLeases, p.ExpireExternalClaims, p.Nodes.FinalizeManagers, p.finalizeWorkspaceArchives} {
+		for _, step := range []func(context.Context) error{p.ExpireBrowserLeases, p.ExpireExternalClaims, p.Nodes.FinalizeManagers, p.FinalizeArchives} {
 			if err := step(ctx); err != nil {
 				return err
 			}
@@ -102,7 +103,7 @@ func (w dispatchWork) Complete(ctx context.Context, id, run, attempt string, raw
 	if json.Unmarshal(raw, &result) != nil || !result.Valid() || len(result.Error) > 64*1024 {
 		return fmt.Errorf("%w: invalid result", ErrInvalid)
 	}
-	_, allowedLoginFields := workspaceJSONFields(raw, "status", "loginVerification")
+	_, allowedLoginFields := workspacedomain.JSONFields(raw, "status", "loginVerification")
 	result.loginShapeInvalid = !allowedLoginFields || strictJSONNoDuplicates(raw) != nil
 	return w.Store.Complete(ctx, id, run, attempt, result)
 }

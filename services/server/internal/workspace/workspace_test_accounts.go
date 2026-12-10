@@ -1,4 +1,4 @@
-package server
+package workspace
 
 import (
 	"bytes"
@@ -9,6 +9,8 @@ import (
 	"time"
 	"unicode/utf16"
 	"unicode/utf8"
+
+	"github.com/whippet/whippet/services/server/internal/core"
 )
 
 var ErrWorkspaceSetupIncomplete = errors.New("workspace_setup_incomplete")
@@ -16,23 +18,23 @@ var ErrWorkspaceSetupIncomplete = errors.New("workspace_setup_incomplete")
 type TestScope string
 
 const (
-	testScopeUnknown       TestScope = "unknown"
-	testScopeGuest         TestScope = "guest"
-	testScopeAuthenticated TestScope = "authenticated"
-	testScopeBoth          TestScope = "both"
+	TestScopeUnknown       TestScope = "unknown"
+	TestScopeGuest         TestScope = "guest"
+	TestScopeAuthenticated TestScope = "authenticated"
+	TestScopeBoth          TestScope = "both"
 )
 
 func (s *TestScope) UnmarshalJSON(data []byte) error {
 	var value string
 	if json.Unmarshal(data, &value) != nil {
-		return configError()
+		return ConfigError()
 	}
 	switch TestScope(value) {
-	case testScopeUnknown, testScopeGuest, testScopeAuthenticated, testScopeBoth:
+	case TestScopeUnknown, TestScopeGuest, TestScopeAuthenticated, TestScopeBoth:
 		*s = TestScope(value)
 		return nil
 	default:
-		return configError()
+		return ConfigError()
 	}
 }
 
@@ -93,7 +95,7 @@ type WorkspaceInterviewProposal struct {
 }
 
 // The configuration within a WorkspaceContext has the original v8 shape.
-func workspaceScopeConfig(c *WorkspaceConfig) *WorkspaceConfig {
+func ScopeConfig(c *WorkspaceConfig) *WorkspaceConfig {
 	if c == nil {
 		return nil
 	}
@@ -123,7 +125,7 @@ func validLoginSelector(value string) bool {
 
 func normalizeWorkspaceTestAccounts(c *WorkspaceConfig, targets map[string]bool) error {
 	if len(c.TestAccounts) > 10 {
-		return configError()
+		return ConfigError()
 	}
 	loginDependencies := make(map[string]bool)
 	for _, d := range c.Dependencies {
@@ -136,13 +138,13 @@ func normalizeWorkspaceTestAccounts(c *WorkspaceConfig, targets map[string]bool)
 		account := &c.TestAccounts[i]
 		account.Name = strings.TrimSpace(account.Name)
 		account.Role = strings.TrimSpace(account.Role)
-		if !configName(account.Name) || !configName(account.Role) || !configText(account.Purpose, 8192) || len(account.Sites) > len(targets) {
-			return configError()
+		if !configName(account.Name) || !configName(account.Role) || !ConfigText(account.Purpose, 8192) || len(account.Sites) > len(targets) {
+			return ConfigError()
 		}
 		if account.AccountID != nil {
 			id := strings.ToLower(*account.AccountID)
-			if !ValidID(id) || seenAccounts[id] {
-				return configError()
+			if !core.ValidID(id) || seenAccounts[id] {
+				return ConfigError()
 			}
 			seenAccounts[id] = true
 			account.AccountID = &id
@@ -150,9 +152,9 @@ func normalizeWorkspaceTestAccounts(c *WorkspaceConfig, targets map[string]bool)
 		seenSites := make(map[string]bool)
 		for j := range account.Sites {
 			site := &account.Sites[j]
-			origin, err := normalizedOrigin(site.TargetOrigin)
+			origin, err := NormalizeOrigin(site.TargetOrigin)
 			if err != nil || !targets[origin] || seenSites[origin] {
-				return configError()
+				return ConfigError()
 			}
 			site.TargetOrigin = origin
 			seenSites[origin] = true
@@ -169,44 +171,44 @@ func validateSiteLogin(site SiteLogin, loginDependencies map[string]bool) error 
 		switch *site.LoginMethod {
 		case "form", "sso", "mfa", "other":
 		default:
-			return configError()
+			return ConfigError()
 		}
 	}
 	if site.EntryURL != nil {
-		origin, err := workspaceURLOrigin(*site.EntryURL)
+		origin, err := URLOrigin(*site.EntryURL)
 		if err != nil || origin != site.TargetOrigin && !loginDependencies[origin] {
-			return configError()
+			return ConfigError()
 		}
 	}
 	if form := site.Form; form != nil {
 		if !validLoginSelector(form.UsernameSelector) || !validLoginSelector(form.PasswordSelector) || !validLoginSelector(form.SubmitSelector) ||
 			form.LoginRejectedSelector != nil && !validLoginSelector(*form.LoginRejectedSelector) || form.MFASelector != nil && !validLoginSelector(*form.MFASelector) {
-			return configError()
+			return ConfigError()
 		}
 	}
 	if success := site.Success; success != nil {
-		origin, err := workspaceURLOrigin(success.URL)
+		origin, err := URLOrigin(success.URL)
 		if err != nil || origin != site.TargetOrigin || !validLoginSelector(success.VisibleSelector) {
-			return configError()
+			return ConfigError()
 		}
 	}
 	return nil
 }
 
 // Match the author validator's whitelist from the same frozen input.
-func assignWorkspaceTestAccounts(c *WorkspaceConfig, previous *WorkspaceInterviewProposal) error {
+func AssignTestAccounts(c *WorkspaceConfig, previous *WorkspaceInterviewProposal) error {
 	known := make(map[string]bool)
 	if previous != nil {
 		for _, account := range previous.Content.TestAccounts {
-			known[strings.ToLower(stringValue(account.AccountID))] = true
+			known[strings.ToLower(core.StringValue(account.AccountID))] = true
 		}
 	}
 	for i := range c.TestAccounts {
 		account := &c.TestAccounts[i]
 		if account.AccountID == nil {
-			account.AccountID = stringPointer(NewID())
+			account.AccountID = core.StringPointer(core.NewID())
 		} else if !known[*account.AccountID] {
-			return configError()
+			return ConfigError()
 		}
 	}
 	return nil
@@ -225,7 +227,7 @@ func pendingSiteAccountReason(site SiteLogin, scopeConfirmed bool) string {
 	return "credentials_required"
 }
 
-func workspaceSiteReadiness(config *WorkspaceConfig, scopeConfirmed bool) []SiteReadiness {
+func SiteReadinessForConfig(config *WorkspaceConfig, scopeConfirmed bool) []SiteReadiness {
 	readiness := []SiteReadiness{}
 	if config == nil {
 		return readiness
@@ -234,7 +236,7 @@ func workspaceSiteReadiness(config *WorkspaceConfig, scopeConfirmed bool) []Site
 	for _, account := range config.TestAccounts {
 		for _, site := range account.Sites {
 			accountsBySite[site.TargetOrigin] = append(accountsBySite[site.TargetOrigin], SiteAccountVerification{
-				AccountID: stringValue(account.AccountID), State: "pending", Reason: stringPointer(pendingSiteAccountReason(site, scopeConfirmed)),
+				AccountID: core.StringValue(account.AccountID), State: "pending", Reason: core.StringPointer(pendingSiteAccountReason(site, scopeConfirmed)),
 			})
 		}
 	}
@@ -244,13 +246,13 @@ func workspaceSiteReadiness(config *WorkspaceConfig, scopeConfirmed bool) []Site
 			site.Accounts = []SiteAccountVerification{}
 		}
 		switch site.TestScope {
-		case testScopeGuest:
+		case TestScopeGuest:
 			site.Ready = true
-		case testScopeAuthenticated, testScopeBoth:
-			site.Reason = stringPointer("login_verification_required")
+		case TestScopeAuthenticated, TestScopeBoth:
+			site.Reason = core.StringPointer("login_verification_required")
 		default:
-			site.TestScope = testScopeUnknown
-			site.Reason = stringPointer("scope_choice_required")
+			site.TestScope = TestScopeUnknown
+			site.Reason = core.StringPointer("scope_choice_required")
 		}
 		readiness = append(readiness, site)
 	}
@@ -259,7 +261,7 @@ func workspaceSiteReadiness(config *WorkspaceConfig, scopeConfirmed bool) []Site
 
 // Unlike encoding/json's struct matching, these checks require exact keys and
 // check exact names and distinguish missing fields from JSON null.
-func workspaceJSONFields(data []byte, allowed ...string) (map[string]json.RawMessage, bool) {
+func JSONFields(data []byte, allowed ...string) (map[string]json.RawMessage, bool) {
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(data, &fields) != nil || fields == nil {
 		return nil, false
@@ -272,8 +274,8 @@ func workspaceJSONFields(data []byte, allowed ...string) (map[string]json.RawMes
 	return fields, true
 }
 
-func validWorkspaceProposalFields(data []byte) bool {
-	fields, ok := workspaceJSONFields(data, "name", "purpose", "backgroundSummary", "targets", "dependencies", "excludedOrigins", "exclusions",
+func ValidProposalFields(data []byte) bool {
+	fields, ok := JSONFields(data, "name", "purpose", "backgroundSummary", "targets", "dependencies", "excludedOrigins", "exclusions",
 		"loginRoles", "testAccounts", "defaultTestUrl", "timeoutMs")
 	if !ok {
 		return false
@@ -284,7 +286,7 @@ func validWorkspaceProposalFields(data []byte) bool {
 			return false
 		}
 		for _, target := range targets {
-			if fields, ok := workspaceJSONFields(target, "name", "purpose", "origin", "testScope"); !ok || fields["testScope"] == nil {
+			if fields, ok := JSONFields(target, "name", "purpose", "origin", "testScope"); !ok || fields["testScope"] == nil {
 				return false
 			}
 		}
@@ -300,7 +302,7 @@ func validWorkspaceProposalFields(data []byte) bool {
 		return false
 	}
 	for _, account := range accounts {
-		fields, ok := workspaceJSONFields(account, "accountId", "name", "role", "purpose", "sites")
+		fields, ok := JSONFields(account, "accountId", "name", "role", "purpose", "sites")
 		if !ok || len(fields) != 5 || bytes.Equal(fields["purpose"], []byte("null")) {
 			return false
 		}
@@ -318,15 +320,15 @@ func validWorkspaceProposalFields(data []byte) bool {
 }
 
 func validSiteLoginFields(data []byte) bool {
-	fields, ok := workspaceJSONFields(data, "targetOrigin", "loginMethod", "entryUrl", "form", "success")
+	fields, ok := JSONFields(data, "targetOrigin", "loginMethod", "entryUrl", "form", "success")
 	if !ok || len(fields) != 5 {
 		return false
 	}
 	if form := fields["form"]; !bytes.Equal(form, []byte("null")) {
-		selectors, ok := workspaceJSONFields(form, "usernameSelector", "passwordSelector", "submitSelector", "loginRejectedSelector", "mfaSelector")
+		selectors, ok := JSONFields(form, "usernameSelector", "passwordSelector", "submitSelector", "loginRejectedSelector", "mfaSelector")
 		if !ok || bytes.Equal(selectors["loginRejectedSelector"], []byte("null")) || bytes.Equal(selectors["mfaSelector"], []byte("null")) {
 			return false
 		}
 	}
-	return bytes.Equal(fields["success"], []byte("null")) || requiredJSONFields(fields["success"], "url", "visibleSelector")
+	return bytes.Equal(fields["success"], []byte("null")) || core.RequiredJSONFields(fields["success"], "url", "visibleSelector")
 }

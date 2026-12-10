@@ -1,12 +1,21 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
 	"unicode/utf8"
+
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
+
+type workspaceLoginService interface {
+	ChangeProposalCredentials(context.Context, string, string, string, int, int, *credentialValues) (AccountCredentialStatus, error)
+	QueueWorkspaceLogin(context.Context, string, string, workspaceLoginRequest) (Run, error)
+	PatchTestAccount(context.Context, string, string, testAccountPatch) (Workspace, error)
+}
 
 func readWorkspaceLoginBody(w http.ResponseWriter, r *http.Request, dst any, keys ...string) error {
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 64<<10))
@@ -31,7 +40,7 @@ func (a *API) workspaceProposalCredentials(w http.ResponseWriter, r *http.Reques
 		writeError(w, 400, "protected_transport_required", "credentials require HTTPS or a direct loopback connection")
 		return
 	}
-	p, ok := a.store.(*Postgres)
+	service, ok := a.store.(workspaceLoginService)
 	if !ok {
 		a.fail(w, ErrSecretsUnavailable)
 		return
@@ -49,7 +58,7 @@ func (a *API) workspaceProposalCredentials(w http.ResponseWriter, r *http.Reques
 			a.fail(w, err)
 			return
 		}
-		values = &credentialValues{request.Username, request.Password}
+		values = &credentialValues{Username: request.Username, Password: request.Password}
 	} else {
 		if err := readWorkspaceLoginBody(w, r, &request, "baseRevision", "expectedSecretVersion", "confirmed"); err != nil || !request.Confirmed {
 			a.fail(w, ErrInvalid)
@@ -60,7 +69,7 @@ func (a *API) workspaceProposalCredentials(w http.ResponseWriter, r *http.Reques
 		a.fail(w, ErrInvalid)
 		return
 	}
-	status, err := p.changeProposalCredentials(r.Context(), workspace, proposalID, accountID, request.BaseRevision, request.Expected, values)
+	status, err := service.ChangeProposalCredentials(r.Context(), workspace, proposalID, accountID, request.BaseRevision, request.Expected, values)
 	if err != nil {
 		a.fail(w, err)
 		return
@@ -80,12 +89,12 @@ func (a *API) verifyWorkspaceLogin(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, ErrInvalid)
 		return
 	}
-	p, ok := a.store.(*Postgres)
+	service, ok := a.store.(workspaceLoginService)
 	if !ok {
 		a.fail(w, ErrSecurityUnavailable)
 		return
 	}
-	run, err := p.queueWorkspaceLogin(r.Context(), workspace, proposalID, request)
+	run, err := service.QueueWorkspaceLogin(r.Context(), workspace, proposalID, request)
 	if err != nil {
 		a.fail(w, err)
 		return
@@ -105,16 +114,16 @@ func (a *API) patchWorkspaceTestAccount(w http.ResponseWriter, r *http.Request) 
 		a.fail(w, ErrInvalid)
 		return
 	}
-	p, ok := a.store.(*Postgres)
+	service, ok := a.store.(workspaceLoginService)
 	if !ok {
 		a.fail(w, ErrNotFound)
 		return
 	}
-	item, err := p.patchTestAccount(r.Context(), workspace, accountID, request)
+	item, err := service.PatchTestAccount(r.Context(), workspace, accountID, request)
 	if err != nil {
 		a.fail(w, err)
 		return
 	}
 	a.engine.Wake()
-	writeJSON(w, 200, presentWorkspace(item, workspaceGrantFromContext(r.Context()).permissions))
+	writeJSON(w, 200, workspacedomain.Present(item, workspaceGrantFromContext(r.Context()).permissions))
 }

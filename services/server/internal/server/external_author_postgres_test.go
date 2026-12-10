@@ -18,6 +18,7 @@ import (
 
 	"github.com/whippet/whippet/services/server/internal/agentgateway"
 	"github.com/whippet/whippet/services/server/internal/node"
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 func TestGatewayExternalClaimRecoversReservationWithNewRequestID(t *testing.T) {
@@ -181,7 +182,7 @@ func TestGatewayExternalClaimRecoversReservationWithNewRequestID(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			restarted := (&Postgres{DB: p.DB, Nodes: newFixtureNodeService(p), AuthorIntent: p.AuthorIntent, Secrets: p.Secrets}).WithAccess(p.Service, p.accessRoles, p.accessTokens, p.accessAudits)
+			restarted := (&Postgres{DB: p.DB, Nodes: newFixtureNodeService(p), AuthorIntent: p.AuthorIntent}).WithAccess(p.Service, p.accessRoles, p.accessTokens, p.accessAudits).WithWorkspace(workspacedomain.Config{Secrets: p.SecretVault()})
 			if err := restarted.ConfigureAgentGateway(config); err != nil {
 				t.Fatal(err)
 			}

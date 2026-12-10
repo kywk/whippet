@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 // Production author Runs carry the current tool snapshot. History for those
@@ -393,11 +395,11 @@ func TestM9SettingsResumeAndRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.Artifacts = files
-	p.Secrets, err = NewSecretVault(base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{29}, 32)))
+	vault, err := NewSecretVault(base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{29}, 32)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.CredentialTLS = true
+	p.WithWorkspace(workspacedomain.Config{Secrets: vault, CredentialTLS: true})
 	if err = p.RegisterManager(ctx, "m7-test", 1); err != nil {
 		t.Fatal(err)
 	}
@@ -449,7 +451,7 @@ func TestM9SettingsResumeAndRevocation(t *testing.T) {
 		t.Fatal("same-session resume did not retain new snapshot", err)
 	}
 	role := *proposal.Content.LoginRoles[0].RoleID
-	ref, err := p.SaveWorkspaceCredentials(ctx, w.ID, role, 0, credentialValues{"synthetic-m9-user", "synthetic-m9-password"})
+	ref, err := p.SaveWorkspaceCredentials(ctx, w.ID, role, 0, credentialValues{Username: "synthetic-m9-user", Password: "synthetic-m9-password"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -465,7 +467,7 @@ func TestM9SettingsResumeAndRevocation(t *testing.T) {
 	if a.WorkspaceContext.Config.BackgroundSummary != config.BackgroundSummary || a.Author.EditingSessionID != s.ID {
 		t.Fatal("new author lost confirmed background")
 	}
-	request := CredentialRequest{role, *ref.SecretRef, *ref.SecretVersion}
+	request := CredentialRequest{RoleID: role, SecretRef: *ref.SecretRef, SecretVersion: *ref.SecretVersion}
 	if _, err := p.ResolveWorkspaceCredentials(ctx, "m7-test", a.ID, a.AttemptID, request); err != nil {
 		t.Fatal("current role unavailable", err)
 	}

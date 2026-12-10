@@ -7,6 +7,7 @@ import (
 	"errors"
 
 	"github.com/whippet/whippet/services/server/internal/agentgateway"
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 var errGatewayExternalPending = errors.New("gateway external claim or submission pending")
@@ -174,7 +175,7 @@ func (p *Postgres) bindExternalGatewayAssignment(ctx context.Context, d gatewayD
 	if errors.Is(err, ErrSkillUnavailable) {
 		return errors.Join(err, rejectGatewayAuthor(ctx, p.DB, d.run, err.Error()))
 	}
-	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrConflict) || errors.Is(err, ErrInvalid) || workspaceErrorCode(err) != "" {
+	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrConflict) || errors.Is(err, ErrInvalid) || workspacedomain.ErrorCode(err) != "" {
 		return cancelGatewayRun(ctx, p.DB, d.run)
 	}
 	return err
@@ -186,7 +187,7 @@ func (p *Postgres) bindExternalGatewayRun(ctx context.Context, d gatewayDispatch
 		return err
 	}
 	defer tx.Rollback()
-	if err = requireActiveWorkspace(ctx, tx, d.workspace); err != nil {
+	if err = workspacedomain.RequireActiveWorkspace(ctx, tx, d.workspace); err != nil {
 		return err
 	}
 	var tokenID, request string

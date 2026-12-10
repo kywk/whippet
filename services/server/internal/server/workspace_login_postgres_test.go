@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/whippet/whippet/services/server/internal/node"
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 func TestWLAWorkspaceLoginPostgres(t *testing.T) {
@@ -29,11 +30,11 @@ func TestWLAWorkspaceLoginPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.Artifacts = files
-	p.Secrets, err = NewSecretVault(base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{39}, 32)))
+	vault, err := NewSecretVault(base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{39}, 32)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.WorkspaceLoginEnabled, p.CredentialTLS = true, true
+	p.WithWorkspace(workspacedomain.Config{Secrets: vault, WorkspaceLoginEnabled: true, CredentialTLS: true})
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	engine := NewEngine(p, log)
 	defer engine.Close()
@@ -123,7 +124,7 @@ func TestWLAWorkspaceLoginPostgres(t *testing.T) {
 		body := map[string]any{"baseRevision": w.Revision, "expectedSecretVersion": 0, "username": "synthetic-user", "password": "synthetic-password"}
 		var status AccountCredentialStatus
 		read(call("PUT", proposalPath+"/test-accounts/"+id+"/credentials", body, 200), &status)
-		if !status.Configured || secretVersion(status.SecretVersion) != 1 {
+		if !status.Configured || workspacedomain.SecretVersion(status.SecretVersion) != 1 {
 			t.Fatal("draft credential version was not saved")
 		}
 	}
@@ -157,7 +158,7 @@ func TestWLAWorkspaceLoginPostgres(t *testing.T) {
 	}
 	resolve := func(wire Envelope, binding LoginBinding, target string, want int) {
 		t.Helper()
-		body := AccountCredentialRequest{binding.AccountID, target, binding.SecretRef, binding.SecretVersion}
+		body := AccountCredentialRequest{AccountID: binding.AccountID, TargetOrigin: target, SecretRef: binding.SecretRef, SecretVersion: binding.SecretVersion}
 		raw := call("POST", "/api/manager/runs/"+wire.RunID+"/attempts/"+wire.AttemptID+"/credentials/resolve", body, want)
 		if want == 200 {
 			var response AccountCredentialResolution
@@ -244,12 +245,12 @@ func TestWLAWorkspaceLoginPostgres(t *testing.T) {
 	finish(wire, verified(support))
 	call("POST", proposalPath+"/confirm", selection, 200)
 	w, err = p.Workspace(ctx, w.ID)
-	if err != nil || !w.SiteReadiness[0].Ready || !w.SiteReadiness[1].Ready || len(w.accountBindings) != 3 {
+	if err != nil || !w.SiteReadiness[0].Ready || !w.SiteReadiness[1].Ready || len(workspacedomain.ScopeContext(w).AccountBindings) != 3 {
 		t.Fatal("could not apply qualifying evidence", err)
 	}
-	snapshot := workspaceContext(w)
+	snapshot := workspacedomain.ScopeContext(w)
 	if snapshot.SchemaVersion != "2" || len(snapshot.TestAccounts) != 2 || snapshot.TestAccounts[0].Role != snapshot.TestAccounts[1].Role ||
-		snapshot.TestAccounts[0].AccountID == snapshot.TestAccounts[1].AccountID || snapshotAccountBinding(snapshot, w.ID, second, support) != nil {
+		snapshot.TestAccounts[0].AccountID == snapshot.TestAccounts[1].AccountID || workspacedomain.SnapshotAccountBinding(snapshot, w.ID, second, support) != nil {
 		t.Fatal("same-role accounts or their site grants were conflated")
 	}
 	var patched Workspace
@@ -307,7 +308,7 @@ func TestWLAWorkspaceLoginPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	assigned := h.claim(validation.ID)
-	bound := snapshotAccountBinding(assigned.WorkspaceContext, w.ID, second, orders)
+	bound := workspacedomain.SnapshotAccountBinding(assigned.WorkspaceContext, w.ID, second, orders)
 	if bound == nil {
 		t.Fatal("normal validation Run did not pin the authorized account")
 	}

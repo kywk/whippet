@@ -8,6 +8,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 type Module struct {
@@ -141,7 +143,7 @@ func (p *Postgres) CreatePlatformTest(ctx context.Context, workspace, name, desc
 		return Test{}, err
 	}
 	defer tx.Rollback()
-	if err := requireActiveWorkspace(ctx, tx, workspace); err != nil {
+	if err := workspacedomain.RequireActiveWorkspace(ctx, tx, workspace); err != nil {
 		return Test{}, err
 	}
 	item, err := insertPlatformTest(ctx, tx, workspace, name, description, kind, slug)
@@ -219,7 +221,7 @@ func (p *Postgres) SavePlatformDraft(ctx context.Context, test, session string, 
 	if script == d.Script && m == oldM && s == oldS {
 		return d.Draft, nil
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO draft_revisions(test_id,revision,script,script_hash,timeout_ms,workspace_settings,workspace_context,script_origin,module,stages) VALUES($1,$2,$3,$4,$5,$6,$7,'manual',$8,$9)`, test, d.Revision+1, script, scriptHash(script), d.timeoutMS, settingsJSON(d.WorkspaceSettings), jsonText(d.WorkspaceContext), m, s)
+	_, err = tx.ExecContext(ctx, `INSERT INTO draft_revisions(test_id,revision,script,script_hash,timeout_ms,workspace_settings,workspace_context,script_origin,module,stages) VALUES($1,$2,$3,$4,$5,$6,$7,'manual',$8,$9)`, test, d.Revision+1, script, scriptHash(script), d.timeoutMS, workspacedomain.SettingsJSON(d.WorkspaceSettings), jsonText(d.WorkspaceContext), m, s)
 	if err != nil {
 		return Draft{}, err
 	}

@@ -2,11 +2,13 @@ package server
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/whippet/whippet/services/server/internal/core"
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 const MaxScriptBytes = 2 << 20
@@ -37,17 +39,9 @@ type validationEvidence struct {
 	scriptOrigin             string
 }
 
-func scriptHash(script string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(script))) }
+func scriptHash(script string) string { return core.ScriptHash(script) }
 
-func checkRevision(expected, current int) error {
-	if expected < 1 {
-		return fmt.Errorf("%w: revision must be positive", ErrInvalid)
-	}
-	if expected != current {
-		return fmt.Errorf("%w: draft revision changed; reload the current draft", ErrConflict)
-	}
-	return nil
-}
+func checkRevision(expected, current int) error { return core.CheckRevision(expected, current) }
 
 func checkPublication(revision int, confirmed bool, d draftState, v validationEvidence) error {
 	if !confirmed {
@@ -77,7 +71,7 @@ func checkPublication(revision int, confirmed bool, d draftState, v validationEv
 		v.kind != "validation" || v.revision != d.Revision || v.script != expectedScript ||
 		v.hash != scriptHash(expectedScript) || d.hash != scriptHash(d.Script) || v.timeoutMS != d.timeoutMS ||
 		d.WorkspaceSettings == nil || v.settings == nil || d.WorkspaceSettings.TimeoutMS != d.timeoutMS ||
-		expectedOrigin != v.scriptOrigin || !sameWorkspaceSettings(d.WorkspaceSettings, v.settings) || !sameWorkspaceContext(d.WorkspaceContext, v.workspaceContext) || (d.EditingSessionID != "" && (v.sessionID == nil || *v.sessionID != d.EditingSessionID)) {
+		expectedOrigin != v.scriptOrigin || !workspacedomain.SameSettings(d.WorkspaceSettings, v.settings) || !workspacedomain.SameContext(d.WorkspaceContext, v.workspaceContext) || (d.EditingSessionID != "" && (v.sessionID == nil || *v.sessionID != d.EditingSessionID)) {
 		return fmt.Errorf("%w: validation must match the current draft snapshot", ErrConflict)
 	}
 	if v.status != "succeeded" {
@@ -120,9 +114,9 @@ func scanDraft(row scanner) (draftState, error) {
 	err := row.Scan(&d.TestID, &d.Revision, &d.Script, &d.UpdatedAt, &d.ValidationRunID,
 		&d.ValidationStatus, &d.ReportURL, &d.hash, &d.timeoutMS, &settings, &d.EditingSessionID, &d.summaryRunID, &d.summaryDescription, &d.summaryBackground, &d.summaryName, &context, &d.ScriptOrigin, &module, &stages, &tags)
 	if err == nil {
-		d.WorkspaceSettings, err = decodeSettings(settings)
+		d.WorkspaceSettings, err = workspacedomain.DecodeSettings(settings)
 		if err == nil {
-			d.WorkspaceContext, err = decodeWorkspaceContext(context)
+			d.WorkspaceContext, err = workspacedomain.DecodeContext(context)
 		}
 	}
 	if err == nil {
@@ -183,7 +177,7 @@ func saveDraftScript(ctx context.Context, tx *sql.Tx, d draftState, script, orig
 		return d, nil
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO draft_revisions(test_id,revision,script,script_hash,timeout_ms,workspace_settings,workspace_context,script_origin,module,stages)
-            VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, d.TestID, d.Revision+1, script, scriptHash(script), d.timeoutMS, settingsJSON(d.WorkspaceSettings), jsonText(d.WorkspaceContext), origin, jsonText(d.Module), stagesJSON(d.Stages)); err != nil {
+            VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, d.TestID, d.Revision+1, script, scriptHash(script), d.timeoutMS, workspacedomain.SettingsJSON(d.WorkspaceSettings), jsonText(d.WorkspaceContext), origin, jsonText(d.Module), stagesJSON(d.Stages)); err != nil {
 		return draftState{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE drafts SET current_revision=current_revision+1,
@@ -253,14 +247,14 @@ func (p *Postgres) enqueueValidationSnapshot(ctx context.Context, tx *sql.Tx, d 
 		files, metadata, bundleHash = jsonText(bundle.Files), bundle.metadata(), &digest
 		execution.ScriptOrigin = origin
 	}
-	w, err := workspaceForTest(ctx, tx, d.TestID)
+	w, err := workspacedomain.ForTest(ctx, tx, d.TestID)
 	if err != nil {
 		return Run{}, err
 	}
-	if err := requireActiveWorkspace(ctx, tx, w.ID); err != nil {
+	if err := workspacedomain.RequireActiveWorkspace(ctx, tx, w.ID); err != nil {
 		return Run{}, err
 	}
-	auth, proposal, err := executionBinding(w, execution.ScriptOrigin, execution.WorkspaceContext)
+	auth, proposal, err := workspacedomain.ExecutionBinding(w, execution.ScriptOrigin, execution.WorkspaceContext)
 	if err != nil {
 		return Run{}, err
 	}
@@ -282,7 +276,7 @@ func (p *Postgres) enqueueValidationSnapshot(ctx context.Context, tx *sql.Tx, d 
 		customReport = jsonText(source.reportPreview)
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO runs(id,test_id,kind,draft_revision,script_snapshot,script_hash,timeout_ms,workspace_settings,editing_session_id,workspace_id,workspace_context,script_origin,authorization_revision,scope_proposal_id,files_snapshot,bundle_hash,bundle_metadata,custom_report)
- SELECT $1,$2,'validation',$3,$4,$5,$6,$7,$8,workspace_id,$9,$10,$11,$12,$13,$14,$15,$16 FROM tests WHERE id=$2`, id, d.TestID, d.Revision, script, hash, d.timeoutMS, settingsJSON(d.WorkspaceSettings), d.EditingSessionID, jsonText(d.WorkspaceContext), origin, auth, proposal, files, bundleHash, metadata, customReport); err != nil {
+ SELECT $1,$2,'validation',$3,$4,$5,$6,$7,$8,workspace_id,$9,$10,$11,$12,$13,$14,$15,$16 FROM tests WHERE id=$2`, id, d.TestID, d.Revision, script, hash, d.timeoutMS, workspacedomain.SettingsJSON(d.WorkspaceSettings), d.EditingSessionID, jsonText(d.WorkspaceContext), origin, auth, proposal, files, bundleHash, metadata, customReport); err != nil {
 		return Run{}, err
 	}
 	if admission != nil {
@@ -312,9 +306,9 @@ func scanVersion(row scanner) (Version, error) {
 	err := row.Scan(&v.ID, &v.TestID, &v.Revision, &v.Script, &v.CreatedAt, &v.ValidationRunID, &settings, &v.Description, &v.BackgroundSummary, &v.SummaryRunID, &v.EditingSessionID, &context, &v.ScriptOrigin, &module, &stages, &tags, &v.customReport, &v.CustomReportPreviewID)
 	v.HasCustomReport = len(v.customReport) != 0
 	if err == nil {
-		v.WorkspaceSettings, err = decodeSettings(settings)
+		v.WorkspaceSettings, err = workspacedomain.DecodeSettings(settings)
 		if err == nil {
-			v.WorkspaceContext, err = decodeWorkspaceContext(context)
+			v.WorkspaceContext, err = workspacedomain.DecodeContext(context)
 		}
 	}
 	if err == nil {
@@ -430,7 +424,7 @@ func (p *Postgres) Publish(ctx context.Context, testID, sessionID string, revisi
 	published, err := scanVersion(tx.QueryRowContext(ctx, `INSERT INTO test_versions
  (id,test_id,version,source_revision,script,script_hash,timeout_ms,validation_run_id,workspace_settings,description,background_summary,summary_run_id,editing_session_id,workspace_context,script_origin,suggested_tags,custom_report,custom_report_preview_id)
  SELECT $1,$2,COALESCE(MAX(version),0)+1,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17 FROM test_versions WHERE test_id=$2 RETURNING `+versionColumns,
-		NewID(), testID, d.Revision, d.Script, d.hash, d.timeoutMS, proof.id, settingsJSON(d.WorkspaceSettings), output.Description, output.BackgroundSummary, summaryID, sessionID, jsonText(d.WorkspaceContext), d.ScriptOrigin, tagArrayJSON(output.SuggestedTags), report, reportPreviewID))
+		NewID(), testID, d.Revision, d.Script, d.hash, d.timeoutMS, proof.id, workspacedomain.SettingsJSON(d.WorkspaceSettings), output.Description, output.BackgroundSummary, summaryID, sessionID, jsonText(d.WorkspaceContext), d.ScriptOrigin, tagArrayJSON(output.SuggestedTags), report, reportPreviewID))
 	if err != nil {
 		return Version{}, err
 	}
