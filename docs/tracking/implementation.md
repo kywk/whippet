@@ -13,7 +13,7 @@
 | CST-2 Migration 060 與多租戶加密持久層（Ticket 02） | 持久層完成（2026-12-10，Herdr `cst-t02` GPT-6.2-Sol max，`45ea86c`）；管理 API 接線併入 CST-3 | CST-0 | 完成 `060_gateway_single_track.sql`（排空守門、`workspace_gateway_configs` 與派工／租約增量）、`gateway_workspace_config.go`（`SecretVault` 加密存讀、`key_version` 快取與熱輪替、健康狀態寫回）與 `gateway_workspace_config_postgres_test.go`。合併前隔離 PostgreSQL 競態測試（5.077s）與 `go build ./...` 通過。 |
 | CST-3 Server 路由、調度、外部接單、瀏覽器租約與韌性整合（Ticket 03） | 完成（2026-12-10，Codex `cst-t03`） | CST-1、CST-2 | 逐 Workspace 加密 Key 與熱輪替、Group 成員對帳及 `not_sent` 重綁、Outbound Session 與資源收據、治理退避已接線，移除直連模型。隔離 PostgreSQL `55433` 定向競態測試、Server `go build ./...`／`go vet ./...`、Corgi `7f273b2` 完整與外部重啟 smoke 通過。Playwright 斷言失敗保留報告。全套整合的 `TestTeamRoutingUpgradePostgres` 在 Wave 1 前基準 `c4868e4` 同樣失敗。 |
 | CST-4 單軌 Smoke 腳本更新（Ticket 04） | 腳本完成（2026-12-10，Herdr `cst-t04` GPT-6.2-Sol max，`ab7ddb2`）；實跑併入 CST-5 | CST-0 | 重寫 `scripts/test/gateway-whippet-smoke.py` 對接單軌 Corgi 管理 API（雙 Project、雙人覆核發布、Group 換模、Key 熱輪替、401 暫停恢復、三引擎、Playwright、MCP 與排空回切），移除 `--node-direct-image`。合併後 `py_compile` 與 `--help` 通過。 |
-| CST-5 端到端整合驗收、文件回填與合併（Ticket 05） | 待辦（Wave 3） | CST-3、CST-4 | 以真實 Corgi 單軌二進位檔、隔離 PostgreSQL、Whippet Server／Manager／Docker Worker 跑完 A1–A6，更新 `docs/tracking/implementation.md` 與 `docs/guides/agent-gateway-integration.md`，合併回 `develop` 並清除暫存環境。 |
+| CST-5 端到端整合驗收、文件回填與合併（Ticket 05） | 完成（2026-12-10） | CST-3、CST-4 | Corgi `7f273b2` 真實 [A1–A6 smoke](../guides/agent-gateway-integration.md#2026-12-10-單軌實測結果) 通過（`7dcf2e7`）。修正 migration 057 新增欄位的歷史快照斷言（`72540b8`）後，完整 PostgreSQL integration/race 通過。已合併至本機 develop 並完成清理。 |
 
 Wave 1 交接與下個 PM 接手指令見 [Wave 1 交接紀錄](handoff/corgi-single-track-wave1.md) 與 [PM 接手 Prompt](../requirements/corgi-single-track/pm-prompt.md)。
 

@@ -4,9 +4,11 @@
 
 **Blocked by:** 03, 04
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] 執行 `go test -tags=integration -race -count=1 ./internal/agentgateway/... ./internal/server/...`（含隔離 PostgreSQL）通過。
-- [ ] 建置真實 `whippet-server`、`whippet-manager` 與 `../corgi` 二進位檔，跑完單軌 Smoke 驗收並記錄 A1–A6 實測結果與剩餘缺口。
-- [ ] 更新 `docs/tracking/implementation.md`、`docs/guides/agent-gateway-integration.md` 與各 ticket 狀態。
-- [ ] 合併 `feature/corgi-single-track` 回 `develop`，移除暫存 worktree、分支與 `whippet-cst-testdb` 容器。
+- [x] 執行 `go test -tags=integration -race -count=1 ./internal/agentgateway/... ./internal/server/...`（含隔離 PostgreSQL）通過。
+- [x] 建置真實 `whippet-server`、`whippet-manager` 與 `../corgi` 二進位檔，跑完單軌 Smoke 驗收並記錄 A1–A6 實測結果與剩餘缺口。
+- [x] 更新 `docs/tracking/implementation.md`、`docs/guides/agent-gateway-integration.md` 與各 ticket 狀態。
+- [x] 合併 `feature/corgi-single-track` 回 `develop`，移除暫存 worktree、分支與 `whippet-cst-testdb` 容器。
+
+2026-12-10 完成。完整 integration/race 通過（agentgateway 3.853 秒、server 158.708 秒）。[A1–A6 實測紀錄](../../../guides/agent-gateway-integration.md#2026-12-10-單軌實測結果)。整合提交已快轉合併至本機 develop，已清理測試 DB、任務分支與 worktree。
