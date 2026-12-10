@@ -15,7 +15,7 @@ const similarMetadataMarker = "既有說明専用標記"
 func newTestReviewFixture(t *testing.T, engine string) (m7DBHarness, Test, EditingSession, Test) {
 	t.Helper()
 	p, ctx := workspaceTestDB(t)
-	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
+	ctx = withActor(ctx, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
 	ctx = enableSeedAuthorGateway(t, ctx, p)
 	manualSeedVersions(t, p, ctx)

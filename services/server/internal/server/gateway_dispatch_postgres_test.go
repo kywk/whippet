@@ -101,7 +101,7 @@ func TestGatewayAuthorRecoversLostReceipts(t *testing.T) {
 	view.WorkspaceID = fixtureCorgiWorkspace
 	const prompt = "請整理這個工作區的 Playwright 測試範圍。"
 	actor := platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)}
-	userCtx := context.WithValue(ctx, actorContextKey{}, actor)
+	userCtx := withActor(ctx, actor)
 	if _, err := p.CreateWorkspaceAuthor(userCtx, workspace.ID, prompt, workspace.Revision, 0); !errors.Is(err, errGatewayUnavailable) {
 		t.Fatalf("workspace without Corgi settings: got %v, want gateway_unavailable", err)
 	}
@@ -331,7 +331,7 @@ func gatewayFixtureAuthorWorkspace(t *testing.T, p *Postgres, ctx context.Contex
 	if _, err := p.changeGatewayRoute(ctx, actor, workspace.ID, gatewayFixtureRoute("whippet-fixture", "consumer-fixture", author, external, "")); err != nil {
 		t.Fatal(err)
 	}
-	return workspace, context.WithValue(ctx, actorContextKey{}, actor)
+	return workspace, withActor(ctx, actor)
 }
 
 func TestGatewayValidationSnapshotsBrowserAgent(t *testing.T) {
@@ -342,7 +342,7 @@ func TestGatewayValidationSnapshotsBrowserAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	actor := platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)}
-	userCtx := context.WithValue(ctx, actorContextKey{}, actor)
+	userCtx := withActor(ctx, actor)
 	const browser = "fixture-verify"
 	gateway := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.URL.Path != "/v1/targets" || r.URL.RawQuery != "" {
@@ -393,7 +393,7 @@ func TestGatewayValidationSnapshotsBrowserAgent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tokenRun := validate(context.WithValue(ctx, gatewayTokenActorKey{}, token))
+	tokenRun := validate(withGatewayToken(ctx, token))
 	var tokenID string
 	if err := p.DB.QueryRowContext(ctx, `SELECT actor_token_id FROM gateway_author_dispatches WHERE run_id=$1 AND actor_id IS NULL`, tokenRun.ID).Scan(&tokenID); err != nil || tokenID != token.ID {
 		t.Fatal("browser token identity lost", err)
@@ -406,7 +406,7 @@ func TestGatewayValidationSnapshotsBrowserAgent(t *testing.T) {
 	}
 	defer tx.Rollback()
 	for _, tc := range []struct{ run, user, token string }{{run.ID, developmentAdmin, ""}, {tokenRun.ID, "", token.ID}} {
-		a, err := p.gatewayValidationAdmission(context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentQA, "QA", superAdmin)}), tx, w.ID, validationSource{authorRunID: tc.run})
+		a, err := p.gatewayValidationAdmission(withActor(ctx, platformActor{user: presentUser(developmentQA, "QA", superAdmin)}), tx, w.ID, validationSource{authorRunID: tc.run})
 		if err != nil || a == nil || a.actor != tc.user || a.token != tc.token {
 			t.Fatalf("original actor lost: %+v %v", a, err)
 		}

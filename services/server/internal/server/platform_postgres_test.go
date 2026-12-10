@@ -18,7 +18,7 @@ import (
 // substitute for the later real bundle validation/publication acceptance flow.
 func TestM10PostgresModuleCatalogAndDependencies(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
+	ctx = withActor(ctx, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
 	w, err := managedAuthorTestWorkspace(t, ctx, p, "M10 isolated")
 	if err != nil {
@@ -210,7 +210,7 @@ func m10HistoryFixture(t *testing.T, p *Postgres, ctx context.Context, modelRequ
 }
 func TestM10PostgresHarnessAttemptAndReplay(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
+	ctx = withActor(ctx, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
 	runID, _ := m10HistoryFixture(t, p, ctx)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))

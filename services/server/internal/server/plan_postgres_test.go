@@ -17,7 +17,7 @@ import (
 func m10PlanFixture(t *testing.T) (*Postgres, context.Context, Test, EditingSession, PlanStageInput) {
 	t.Helper()
 	p, ctx := workspaceTestDB(t)
-	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
+	ctx = withActor(ctx, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
 	w, err := managedAuthorTestWorkspace(t, ctx, p, "plan")
 	if err != nil {

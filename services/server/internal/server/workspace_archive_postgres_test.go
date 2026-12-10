@@ -186,7 +186,7 @@ func TestADM1WorkspaceArchivePostgres(t *testing.T) {
 			if err := configureTestAuthorTarget(t, f.store, f.ctx, admWorkspaceID, "external"); err != nil {
 				t.Fatal(err)
 			}
-			f.ctx = context.WithValue(f.ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
+			f.ctx = withActor(f.ctx, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 			renamed := f.managed("PATCH", admWorkspacePath, `{"revision":1,"name":"  發行驗收  "}`, 200)
 			if renamed.Workspace.Name != "發行驗收" || renamed.Workspace.Management.Revision != 2 {
 				t.Fatalf("rename: %+v", renamed)
@@ -346,7 +346,7 @@ func TestADM1ArchiveClaimRacePostgres(t *testing.T) {
 	if err := configureTestAuthorTarget(t, f.store, f.ctx, admWorkspaceID, "external"); err != nil {
 		t.Fatal(err)
 	}
-	f.ctx = context.WithValue(f.ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
+	f.ctx = withActor(f.ctx, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 	managed := f.enqueueRun()
 	_, author := f.enqueueAuthor()
 	actor := platformActor{user: presentUser("dev-site-admin", "Site Manager", siteAdmin)}

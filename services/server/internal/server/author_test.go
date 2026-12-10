@@ -23,13 +23,13 @@ func TestAuthorContextPreservesCurrentTurnWithinBudget(t *testing.T) {
 			t.Fatalf("invalid user message accepted: %v", err)
 		}
 	}
-	context := authorContext([]ChatMessage{{"user", current}, {"assistant", strings.Repeat("舊", 30000)}, {"user", "older"}})
+	context := authorContext([]ChatMessage{{Role: "user", Content: current}, {Role: "assistant", Content: strings.Repeat("舊", 30000)}, {Role: "user", Content: "older"}})
 	if len(context) != 2 || context[1].Content != current || context[1].Role != "user" || utf8.RuneCountInString(context[0].Content) != 16000 {
 		t.Fatal("current user turn was truncated or context budget exceeded")
 	}
 	newest := make([]ChatMessage, 20)
 	for i := range newest {
-		newest[i] = ChatMessage{"user", "message"}
+		newest[i] = ChatMessage{Role: "user", Content: "message"}
 	}
 	if len(authorContext(newest)) != 12 {
 		t.Fatal("context exceeded the 12-message cap")
@@ -175,7 +175,7 @@ func TestDispatchAuthorAndValidationUseDistinctKinds(t *testing.T) {
 	engine := NewEngine(newFlowStore(), log)
 	peer := &recordPeer{}
 	session := &Session{managerID: "manager-test", peer: peer, sent: map[string]time.Time{}}
-	input := &AuthorInput{ConversationID: NewID(), BaseRevision: 2, Messages: []ChatMessage{{"user", "update"}}}
+	input := &AuthorInput{ConversationID: NewID(), BaseRevision: 2, Messages: []ChatMessage{{Role: "user", Content: "update"}}}
 	input.Validation = validationSnapshot(NewID(), "failed", "expected alpha list item to be visible")
 	assignment := Assignment{Run: Run{ID: NewID(), Kind: "author"}, AttemptID: NewID(), Script: "saved script", TimeoutMS: authorTimeoutMS, Author: input}
 	if err := engine.send(context.Background(), session, assignment, "dispatch"); err != nil {
@@ -204,7 +204,7 @@ func TestAuthorValidationSnapshotIsBoundedAndOptional(t *testing.T) {
 	if utf8.RuneCountInString(snapshot.Error) != 4000 || snapshot.Status != "failed" || utf8.RuneCountInString(fullError) != 4001 {
 		t.Fatal("validation error must be a fixed 4000-character snapshot")
 	}
-	input := AuthorInput{ConversationID: NewID(), BaseRevision: 2, Messages: []ChatMessage{{"user", "fix this"}}, Validation: snapshot, SkillID: "test-author"}
+	input := AuthorInput{ConversationID: NewID(), BaseRevision: 2, Messages: []ChatMessage{{Role: "user", Content: "fix this"}}, Validation: snapshot, SkillID: "test-author"}
 	if err := snapshotAuthor(&input); err != nil {
 		t.Fatal(err)
 	}

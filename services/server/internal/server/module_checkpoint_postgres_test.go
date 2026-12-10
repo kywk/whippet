@@ -29,7 +29,7 @@ func setupModuleCheckpoint(t *testing.T, engine string) moduleCheckpointFixture 
 	m10SkillRoot(t)
 	cleanRuntimeEnv(t)
 	p, ctx := workspaceTestDB(t)
-	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
+	ctx = withActor(ctx, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
 	w, err := managedAuthorTestWorkspace(t, ctx, p, "module checkpoint")
 	if err != nil {

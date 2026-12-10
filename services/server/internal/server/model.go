@@ -2,19 +2,9 @@ package server
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"regexp"
 	"time"
-)
-
-var (
-	ErrNotFound = errors.New("resource not found")
-	ErrConflict = errors.New("state conflict")
-	ErrInvalid  = errors.New("invalid input")
 )
 
 type Workspace struct {
@@ -183,11 +173,6 @@ type Message struct {
 	NewTestNeeded   bool      `json:"newTestNeeded,omitempty"`
 }
 
-type ChatMessage struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
-}
-
 type AuthorInput struct {
 	workspaceProposalPresent bool
 	CompanyAgent             *CompanyAuthorSettings      `json:"companyAgent,omitempty"`
@@ -231,14 +216,6 @@ type AuthorSubmission struct {
 	SimilarTest    *SimilarTestSuggestion `json:"-"`
 }
 
-func Terminal(status string) bool {
-	switch status {
-	case "succeeded", "failed", "cancelled", "timed_out", "interrupted":
-		return true
-	}
-	return false
-}
-
 type Assignment struct {
 	Gateway           bool
 	LoginVerification *LoginVerification
@@ -260,19 +237,6 @@ type assignmentState struct {
 	ActiveAttempt
 	Status string
 	Acked  bool
-}
-
-type ModuleABI struct {
-	Slug       string `json:"slug"`
-	ExportName string `json:"exportName"`
-}
-
-func stringPointer(value string) *string { return &value }
-func stringValue(value *string) string {
-	if value == nil {
-		return ""
-	}
-	return *value
 }
 
 func (a AuthorInput) MarshalJSON() ([]byte, error) {
@@ -311,17 +275,6 @@ func (a *AuthorInput) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-type ActiveAttempt struct {
-	RunID     string `json:"runId"`
-	AttemptID string `json:"attemptId"`
-}
-
-type Event struct {
-	EventID string `json:"eventId"`
-	Kind    string `json:"kind"`
-	Message string `json:"message,omitempty"`
-}
-
 type Result struct {
 	LoginVerification json.RawMessage `json:"loginVerification,omitempty"`
 	loginShapeInvalid bool
@@ -334,29 +287,6 @@ type Result struct {
 
 func (r Result) Valid() bool {
 	return r.Status == "succeeded" || r.Status == "failed" || r.Status == "timed_out" || r.Status == "cancelled"
-}
-
-type Envelope struct {
-	ProtocolVersion int             `json:"protocolVersion"`
-	MessageID       string          `json:"messageId"`
-	Type            string          `json:"type"`
-	ManagerID       string          `json:"managerId"`
-	RunID           string          `json:"runId,omitempty"`
-	AttemptID       string          `json:"attemptId,omitempty"`
-	Payload         json.RawMessage `json:"payload"`
-}
-
-func NewEnvelope(kind, managerID, runID, attemptID string, payload any) Envelope {
-	data, _ := json.Marshal(payload)
-	return Envelope{1, NewID(), kind, managerID, runID, attemptID, data}
-}
-
-type ManagerHello struct {
-	Capacity                  int             `json:"capacity"`
-	AuthorIntent              bool            `json:"authorIntent"`
-	GatewayAuthor             bool            `json:"agentGateway"`
-	CustomReportSchemaVersion int             `json:"customReportSchemaVersion"`
-	Admin                     json.RawMessage `json:"admin"`
 }
 
 type Artifact struct {
@@ -430,25 +360,6 @@ type Store interface {
 	SaveArtifact(context.Context, Artifact) error
 	Artifact(context.Context, string, string) (Artifact, error)
 	ListArtifacts(context.Context, string) ([]ArtifactInfo, error)
-}
-
-func NewID() string {
-	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		panic(fmt.Errorf("generate UUID: %w", err))
-	}
-	b[6] = (b[6] & 0x0f) | 0x40
-	b[8] = (b[8] & 0x3f) | 0x80
-	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
-}
-
-func ValidID(id string) bool {
-	if len(id) != 36 || id[8] != '-' || id[13] != '-' || id[18] != '-' || id[23] != '-' {
-		return false
-	}
-	raw := id[:8] + id[9:13] + id[14:18] + id[19:23] + id[24:]
-	_, err := hex.DecodeString(raw)
-	return err == nil
 }
 
 func validArtifact(name string) bool {

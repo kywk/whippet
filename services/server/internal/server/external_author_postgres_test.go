@@ -4,7 +4,6 @@ package server
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -24,7 +23,7 @@ func TestGatewayExternalClaimRecoversReservationWithNewRequestID(t *testing.T) {
 	for _, crash := range []string{"after_reservation", "after_remote_claim", "after_heartbeat_recovery"} {
 		t.Run(crash, func(t *testing.T) {
 			p, ctx := workspaceTestDB(t)
-			ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
+			ctx = withActor(ctx, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
 			const project, node, taskID = "whippet-fixture", "external", "task-external-fixture"
 			assignment := agentgateway.Assignment{
@@ -261,7 +260,7 @@ func TestGatewayExternalClaimRecoversReservationWithNewRequestID(t *testing.T) {
 
 func TestM11ExternalSummaryTagSuggestions(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
+	ctx = withActor(ctx, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
 	manualSeedVersions(t, p, ctx)
 	files, err := NewLocalArtifacts(t.TempDir())
@@ -353,7 +352,7 @@ func TestM11ExternalSummaryTagSuggestions(t *testing.T) {
 
 func TestM11ExternalAuthorClaimAndImmutableSnapshot(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
+	ctx = withActor(ctx, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
 	w, err := managedAuthorTestWorkspace(t, ctx, p, "external author")
 	if err != nil {
@@ -460,7 +459,7 @@ func TestM11ExternalAuthorClaimAndImmutableSnapshot(t *testing.T) {
 
 func TestM11ExternalWorkspaceTaskHasNullTestID(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
+	ctx = withActor(ctx, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
 	w, err := managedAuthorTestWorkspace(t, ctx, p, "external workspace author")
 	if err != nil {
@@ -552,7 +551,7 @@ func assertExternalTaskTestID(t *testing.T, task ExternalTask, expected *string)
 
 func TestM11ExternalBrowserBusyRetrySameCallIDMCP(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
+	ctx = withActor(ctx, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
 	w, err := managedAuthorTestWorkspace(t, ctx, p, "external browser")
 	if err != nil {

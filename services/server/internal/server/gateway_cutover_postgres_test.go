@@ -29,7 +29,7 @@ func TestGatewayMismatchedCapabilityDrains(t *testing.T) {
 			}
 			external := node == "other-node"
 			actor := platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)}
-			userCtx := context.WithValue(ctx, actorContextKey{}, actor)
+			userCtx := withActor(ctx, actor)
 			const project, taskID, attemptID = "fixture-project", "fixture-task", "fixture-lease"
 			task := agentgateway.Task{ID: taskID, ProjectID: project, WorkspaceID: fixtureCorgiWorkspace, UserID: developmentAdmin,
 				AgentID: fixtureBrowserAgent, Capability: gatewayAuthorCapability, Status: "queued"}

@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+
+	"github.com/whippet/whippet/services/server/internal/core"
 )
 
 const (
@@ -13,17 +15,14 @@ const (
 	developmentQA             = "dev-qa"
 )
 
-var (
-	errForbidden = errors.New("權限不足")
-	errLastSuper = fmt.Errorf("%w: 至少需要保留一位 Super Admin", ErrConflict)
-)
+var errLastSuper = fmt.Errorf("%w: 至少需要保留一位 Super Admin", ErrConflict)
 
-type siteRole string
+type siteRole core.SiteRole
 
 const (
-	superAdmin siteRole = "superadmin"
-	siteAdmin  siteRole = "site_admin"
-	noSiteRole siteRole = "none"
+	superAdmin siteRole = siteRole(core.SuperAdmin)
+	siteAdmin  siteRole = siteRole(core.SiteAdmin)
+	noSiteRole siteRole = siteRole(core.NoSiteRole)
 )
 
 func (r siteRole) admin() bool { return r == superAdmin || r == siteAdmin }
@@ -36,14 +35,7 @@ const (
 	noMemberRole   memberRole = "none"
 )
 
-type sitePermissions struct {
-	CreateWorkspace      bool `json:"createWorkspace"`
-	ManageUsers          bool `json:"manageUsers"`
-	ManageSuperAdmins    bool `json:"manageSuperAdmins"`
-	ManageSiteRoles      bool `json:"manageSiteRoles"`
-	ManageSiteWorkspaces bool `json:"manageSiteWorkspaces"`
-	ManageExecutionNodes    bool `json:"manageExecutionNodes"`
-}
+type sitePermissions core.SitePermissions
 
 type platformUser struct {
 	ID          string          `json:"id"`
@@ -67,13 +59,7 @@ type platformActor struct {
 	bootstrap bool
 }
 
-type workspacePermissions struct {
-	ManageTests           bool `json:"manageTests"`
-	ManageSettings        bool `json:"manageSettings"`
-	ManageMembers         bool `json:"manageMembers"`
-	ManageWorkspaceAdmins bool `json:"manageWorkspaceAdmins"`
-	ManageAgentTokens     bool `json:"manageAgentTokens"`
-}
+type workspacePermissions core.WorkspacePermissions
 
 func permissionsForWorkspace(site siteRole, member memberRole) workspacePermissions {
 	manageWorkspace := site.admin() || member == workspaceAdmin

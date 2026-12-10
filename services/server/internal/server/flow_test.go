@@ -81,7 +81,7 @@ func TestRunFlowWaitsForReclaimedSlot(t *testing.T) {
 	if err := engine.Tick(ctx); err != nil || len(peer.messages) != 1 {
 		t.Fatalf("ACK should stop dispatch retries: %v %+v", err, peer.messages)
 	}
-	event := Event{NewID(), "started", "worker started"}
+	event := Event{EventID: NewID(), Kind: "started", Message: "worker started"}
 	handle("event", event)
 	handle("event", event)
 	if store.eventCount != 1 {
@@ -142,11 +142,11 @@ func TestReconnectPreservesAttemptAndCancellation(t *testing.T) {
 	if err := engine.Tick(ctx); err != nil || len(peer2.messages) != 0 {
 		t.Fatal("reconnect must wait for reconciliation heartbeat")
 	}
-	hb := NewEnvelope("heartbeat", "manager-test", "", "", map[string]any{"active": []ActiveAttempt{{first.ID, attempt}}})
+	hb := NewEnvelope("heartbeat", "manager-test", "", "", map[string]any{"active": []ActiveAttempt{{RunID: first.ID, AttemptID: attempt}}})
 	if err := engine.Handle(ctx, session2, hb); err != nil {
 		t.Fatal(err)
 	}
-	unknown := NewEnvelope("heartbeat", "manager-test", "", "", map[string]any{"active": []ActiveAttempt{{NewID(), NewID()}}})
+	unknown := NewEnvelope("heartbeat", "manager-test", "", "", map[string]any{"active": []ActiveAttempt{{RunID: NewID(), AttemptID: NewID()}}})
 	if err := engine.Handle(ctx, session2, unknown); err == nil {
 		t.Fatal("unknown active attempt must be rejected")
 	}

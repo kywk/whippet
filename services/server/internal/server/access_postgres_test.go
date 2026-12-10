@@ -130,7 +130,7 @@ func TestPlatformRolesPostgres(t *testing.T) {
 	if err := configureTestAuthorTarget(t, p, ctx, workspace.ID, "builtin"); err != nil {
 		t.Fatal(err)
 	}
-	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
+	ctx = withActor(ctx, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 	setupRun, err := p.CreateWorkspaceAuthor(ctx, workspace.ID, "設定測試網站", workspace.Revision, 0)
 	if err != nil {
 		t.Fatal(err)

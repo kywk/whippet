@@ -45,6 +45,18 @@ type GatewayWorkspaceConfigUpdate struct {
 	KeyExpiresAt *time.Time
 }
 
+func validGatewayProjectKey(key string) bool {
+	if len(key) < 1 || len(key) > 4096 {
+		return false
+	}
+	for i := range len(key) {
+		if key[i] < 0x21 || key[i] > 0x7e {
+			return false
+		}
+	}
+	return true
+}
+
 func (r GatewayWorkspaceRouting) valid() bool {
 	if !agentgateway.ValidID(r.CorgiWorkspaceID) || !agentgateway.ValidID(r.CorgiProjectID) {
 		return false
@@ -161,7 +173,7 @@ func (p *Postgres) SaveGatewayWorkspaceConfig(ctx context.Context, workspaceID s
 }
 
 func (p *Postgres) saveGatewayWorkspaceConfig(ctx context.Context, tx *sql.Tx, workspaceID string, update GatewayWorkspaceConfigUpdate) (GatewayWorkspaceConfig, error) {
-	if !ValidID(workspaceID) || (update.Routing != nil && !update.Routing.valid()) || (update.ProjectKey != nil && !validManagementKey(*update.ProjectKey)) {
+	if !ValidID(workspaceID) || (update.Routing != nil && !update.Routing.valid()) || (update.ProjectKey != nil && !validGatewayProjectKey(*update.ProjectKey)) {
 		return GatewayWorkspaceConfig{}, ErrInvalid
 	}
 	// Admission holds FOR SHARE on the same Workspace through reservation.

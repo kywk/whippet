@@ -7,18 +7,8 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"strings"
-	"time"
 	"unicode/utf8"
 )
-
-type AgentToken struct {
-	ID          string     `json:"id"`
-	WorkspaceID string     `json:"workspaceId"`
-	Name        string     `json:"name"`
-	CreatedAt   time.Time  `json:"createdAt"`
-	RevokedAt   *time.Time `json:"revokedAt"`
-	LastUsedAt  *time.Time `json:"lastUsedAt"`
-}
 
 const agentTokenColumns = `id,workspace_id,name,created_at,revoked_at,last_used_at`
 
