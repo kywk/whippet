@@ -12,6 +12,8 @@
 - [x] Web：刪除 `AiAgents`、`AiAgentCreate`、`AiResources`、`AiRouting`、`AiManager*`、`aiAdminTypes` 與 `ai-manager.css`；全站管理改為顯示 Workspace、成員、角色與 Manager 狀態（沿用既有元件）。
 - [x] 刪除或改寫對應測試；保留並更名 Manager 容量、占用與指派的測試。
 
+- [x] 核對 README、部署範本與本機 MCP 安裝流程的全站 AI 資源殘留。
+
 **Owner：** Server 收斂 Agent。**可寫入：** 同 03，另含 `contracts/tools/`。
 
 **驗證：** Server 整合測試全綠；Web 建置通過；Chrome 檢視全站管理頁；已刪除的 API 回 404；`grep -rn "site_ai\|siteAI"` 零命中，或只剩更名前的說明。
@@ -19,3 +21,5 @@
 ## 交接
 
 已移除全站 AI 資源、金鑰、調配與 agent-bridge 自管登錄，受管 Manager 保留登錄、容量與指派；Server 整合僅 STC-5 的 8 個團隊案例因缺少 `contracts/testdata/agent-team.json` 失敗，節點／角色／登入定向測試及舊 API 404 通過，Web 正式建置通過，實作目錄舊識別零命中。Chrome 依總指揮指示由整合端補驗。
+
+收尾：已清除 README 的模型金鑰部署說明；指定目錄的舊識別搜尋零命中，兩支本機 MCP 部署腳本通過 py_compile。
