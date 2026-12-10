@@ -70,6 +70,13 @@ func ReadEditing(ctx context.Context, q core.QueryDB, testID, id string) (Editin
 	return scanEditing(q.QueryRowContext(ctx, editingSelect+` WHERE e.test_id=$1 AND e.id=$2`, testID, id))
 }
 
+func ReadEditingStatus(ctx context.Context, q core.QueryDB, testID, id string) (string, int64, error) {
+	var status string
+	var revision int64
+	err := q.QueryRowContext(ctx, `SELECT context_revision,status FROM editing_sessions WHERE id=$1 AND test_id=$2`, id, testID).Scan(&revision, &status)
+	return status, revision, core.DBError(err)
+}
+
 // SourceReportSettings reads the report snapshot from the editing session's source version.
 func SourceReportSettings(ctx context.Context, q core.QueryDB, sessionID string) ([]byte, error) {
 	var raw []byte

@@ -409,6 +409,23 @@ func bumpWorkspaceAuthorization(ctx context.Context, tx *sql.Tx, id string) erro
 	return err
 }
 
+func AuthorizationRevision(ctx context.Context, q core.QueryDB, id string) (int64, error) {
+	var revision int64
+	err := q.QueryRowContext(ctx, `SELECT authorization_revision FROM workspaces WHERE id=$1`, id).Scan(&revision)
+	return revision, err
+}
+
+func RequireConfirmedScope(ctx context.Context, tx *sql.Tx, id string) error {
+	var active bool
+	if err := tx.QueryRowContext(ctx, `SELECT lifecycle='active' AND scope_status='confirmed' AND canonical_config IS NOT NULL FROM workspaces WHERE id=$1 FOR SHARE`, id).Scan(&active); err != nil {
+		return core.DBError(err)
+	}
+	if !active {
+		return ErrScopeConfirmation
+	}
+	return nil
+}
+
 // LockScopeForRead stabilizes the Workspace configuration for lease admission
 // and call reservation without taking an exclusive Workspace lock.
 func LockScopeForRead(ctx context.Context, tx *sql.Tx, id string) (Workspace, error) {

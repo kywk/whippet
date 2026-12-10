@@ -72,7 +72,6 @@ var (
 	hasBrowserTools                = author.HasBrowserTools
 	platformServerTool             = author.PlatformServerTool
 	decodeHarnessRequest           = author.DecodeHarnessRequest
-	readAuthorSnapshot             = author.ReadAuthorSnapshot
 	conversationHistorySnapshot    = author.ConversationHistorySnapshot
 	editingAuthorInput             = author.EditingAuthorInput
 	decodeSummaryOutput            = author.DecodeSummaryOutput
@@ -142,8 +141,6 @@ type moduleAuthorOutput = author.ModuleAuthorOutput
 var (
 	historySequence   = author.HistorySequence
 	searchToolCatalog = author.SearchToolCatalog
-	equalBytes        = author.EqualBytes
-	harnessCursor     = author.HarnessCursor
 )
 
 type summaryOutput = author.SummaryOutput

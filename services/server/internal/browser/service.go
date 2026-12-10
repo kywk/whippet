@@ -9,6 +9,7 @@ import (
 	"github.com/whippet/whippet/services/server/internal/access/audit"
 	"github.com/whippet/whippet/services/server/internal/core"
 	"github.com/whippet/whippet/services/server/internal/node"
+	"github.com/whippet/whippet/services/server/internal/toolregistry"
 	"github.com/whippet/whippet/services/server/internal/workspace"
 )
 
@@ -69,6 +70,15 @@ type LiveClaim struct {
 type RegistryPin struct {
 	Version, SHA256 string
 	AccountTool     bool
+}
+
+func IsAccountTool(tool toolregistry.ToolDefinition) bool {
+	return tool.Name == core.BrowserLoginAccountTool && tool.Side == "worker" && tool.Effect == "browser"
+}
+
+func PinRegistry(registry *toolregistry.ToolRegistry) RegistryPin {
+	tool, ok := registry.Tool(core.BrowserLoginAccountTool)
+	return RegistryPin{Version: registry.Version, SHA256: registry.SHA256, AccountTool: ok && IsAccountTool(tool)}
 }
 
 func (pin RegistryPin) MatchesAccountTool(lease BrowserLease) bool {

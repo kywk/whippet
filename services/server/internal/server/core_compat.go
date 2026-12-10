@@ -35,10 +35,11 @@ func NewEnvelope(kind, managerID, runID, attemptID string, payload any) Envelope
 	return core.NewEnvelope(kind, managerID, runID, attemptID, payload)
 }
 
-func Terminal(status string) bool        { return core.Terminal(status) }
-func dbError(err error) error            { return core.DBError(err) }
-func stringPointer(value string) *string { return core.StringPointer(value) }
-func stringValue(value *string) string   { return core.StringValue(value) }
+func Terminal(status string) bool             { return core.Terminal(status) }
+func dbError(err error) error                 { return core.DBError(err) }
+func stringPointer(value string) *string      { return core.StringPointer(value) }
+func stringValue(value *string) string        { return core.StringValue(value) }
+func strictJSONNoDuplicates(raw []byte) error { return core.StrictJSONNoDuplicates(raw) }
 
 func withActor(ctx context.Context, actor platformActor) context.Context {
 	return core.WithActor(ctx, actor.identity())

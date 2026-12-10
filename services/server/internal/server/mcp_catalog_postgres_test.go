@@ -13,6 +13,8 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/whippet/whippet/services/server/internal/mcp"
 )
 
 func TestM11MCPRegistryReadScopeAndRevocation(t *testing.T) {
@@ -330,7 +332,7 @@ func TestM11MCPRejectsDuplicateAndOversizedRawArguments(t *testing.T) {
 			t.Fatalf("unsafe raw arguments accepted: %d", out.Code)
 		}
 	}
-	if out := call(`{"query":"x","limit":1` + strings.Repeat(" ", maxMCPHTTPBodyBytes+1) + `}`); out.Code != http.StatusRequestEntityTooLarge {
+	if out := call(`{"query":"x","limit":1` + strings.Repeat(" ", mcp.MaxHTTPBodyBytes+1) + `}`); out.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("oversized MCP HTTP body: %d", out.Code)
 	}
 }
