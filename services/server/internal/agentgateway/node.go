@@ -49,6 +49,7 @@ type Assignment struct {
 	DomainInstructions string          `json:"domain_instructions,omitempty"`
 	Skills             []string        `json:"skills,omitempty"`
 	Tools              []string        `json:"tools"`
+	AgentResources     json.RawMessage `json:"agent_resources,omitempty"`
 }
 
 type Heartbeat struct {
@@ -64,12 +65,30 @@ type Heartbeat struct {
 	LeaseTTLSeconds int          `json:"lease_ttl_seconds"`
 }
 
-func (n *Node) Register(ctx context.Context, capabilities, models []string, draining bool) (Heartbeat, error) {
+type WorkerPool struct {
+	PoolID     string `json:"pool_id"`
+	ProviderID string `json:"provider_id"`
+	Model      string `json:"model"`
+	Capacity   int    `json:"capacity"`
+}
+
+func (n *Node) Register(ctx context.Context, options SessionOptions) (Heartbeat, error) {
 	var out Heartbeat
-	_, err := n.client.request(ctx, "", http.MethodPost, n.prefix+"/register", map[string]any{
-		"capabilities":    append([]string{}, capabilities...),
-		"ready_model_ids": append([]string{}, models...), "draining": draining,
+	_, err := n.client.request(ctx, "", http.MethodPost, n.prefix+"/register", struct {
+		Capabilities   []string              `json:"capabilities"`
+		ReadyModelIDs  []string              `json:"ready_model_ids"`
+		Draining       bool                  `json:"draining"`
+		Kind           string                `json:"kind,omitempty"`
+		ModelRoute     string                `json:"model_route,omitempty"`
+		AgentResources *ResourceCapabilities `json:"agent_resource_capabilities,omitempty"`
+		WorkerPools    []WorkerPool          `json:"worker_pools,omitempty"`
+	}{
+		Capabilities: append([]string{}, options.Capabilities...), ReadyModelIDs: append([]string{}, options.ReadyModelIDs...),
+		Draining: options.Draining, Kind: options.Kind, ModelRoute: options.ModelRoute, AgentResources: options.AgentResources, WorkerPools: options.WorkerPools,
 	}, &out)
+	if err == nil && options.Kind != "" && (out.Agent.Kind != options.Kind || out.Agent.Route != options.ModelRoute) {
+		err = errInvalidSession
+	}
 	return out, err
 }
 

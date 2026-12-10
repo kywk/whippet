@@ -29,21 +29,28 @@ func TestGatewayToolGrantRecovery(t *testing.T) {
 	if _, err := p.DB.ExecContext(ctx, `UPDATE runs SET status='running',manager_id=$2,attempt_id=$3,slot_released=false WHERE id=$1`, run, manager, attempt); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.DB.ExecContext(ctx, `INSERT INTO gateway_author_dispatches
-		(run_id,workspace_id,project_id,actor_id,submission,task_id,gateway_attempt_id,lease_version,node_id)
-		VALUES ($1,$2,$3,$4,'{}',$5,$6,2,$7)`, run, item.WorkspaceID, project, developmentAdmin, taskID, remoteAttempt, node); err != nil {
-		t.Fatal(err)
-	}
 	registry, err := loadToolRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}
 	fixture := newGatewayGrantFixture(t, node, 2, agentgateway.ToolGrant{
-		ProjectID: project, WorkspaceID: item.WorkspaceID, UserID: developmentAdmin,
+		ProjectID: project, WorkspaceID: fixtureCorgiWorkspace, UserID: developmentAdmin,
 		TaskID: taskID, AttemptID: remoteAttempt, ExpiresAt: time.Now().Add(time.Minute).UTC(),
 	})
-	if err := p.ConfigureAgentGateway(AgentGatewayConfig{URL: fixture.URL, ProjectID: project, ProjectKey: "fixture-consumer",
+	if err := p.ConfigureAgentGateway(AgentGatewayConfig{URL: fixture.URL,
 		NodeID: node, NodeToken: "fixture-node-key", ManagerID: manager, ModelIDs: []string{"fixture-model"}}); err != nil {
+		t.Fatal(err)
+	}
+	gatewayFixtureVault(t, p)
+	route := gatewayFixtureRoute(project, "fixture-consumer", fixtureAuthorAgent, "", "")
+	routing := GatewayWorkspaceRouting{CorgiWorkspaceID: fixtureCorgiWorkspace, CorgiProjectID: project, AuthorTarget: route.AuthorTarget}
+	if _, err = p.SaveGatewayWorkspaceConfig(ctx, item.WorkspaceID, GatewayWorkspaceConfigUpdate{Routing: &routing, ProjectKey: route.ProjectKey}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.DB.ExecContext(ctx, `INSERT INTO gateway_author_dispatches
+		(run_id,workspace_id,project_id,actor_id,submission,task_id,gateway_attempt_id,lease_version,node_id,corgi_workspace_id,corgi_project_id,target_id)
+		VALUES ($1,$2,$3,$4,'{}',$5,$6,2,$7,$8,$3,$9)`, run, item.WorkspaceID, project, developmentAdmin, taskID, remoteAttempt, node,
+		fixtureCorgiWorkspace, fixtureAuthorAgent); err != nil {
 		t.Fatal(err)
 	}
 	call := func(request HarnessToolRequest) (any, error) {

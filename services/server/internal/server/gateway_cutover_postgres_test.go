@@ -39,7 +39,7 @@ func TestGatewayMismatchedCapabilityDrains(t *testing.T) {
 			actor := platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)}
 			userCtx := context.WithValue(ctx, actorContextKey{}, actor)
 			const project, taskID, attemptID = "fixture-project", "fixture-task", "fixture-lease"
-			task := agentgateway.Task{ID: taskID, ProjectID: project, WorkspaceID: w.ID, UserID: developmentAdmin,
+			task := agentgateway.Task{ID: taskID, ProjectID: project, WorkspaceID: fixtureCorgiWorkspace, UserID: developmentAdmin,
 				AgentID: fixtureBrowserAgent, Capability: gatewayAuthorCapability, Status: "queued"}
 			if node != "" {
 				task.Attempt = &agentgateway.Attempt{ID: attemptID, NodeID: node, Version: 2}
@@ -48,7 +48,6 @@ func TestGatewayMismatchedCapabilityDrains(t *testing.T) {
 			var mu sync.Mutex
 			var submission agentgateway.Submission
 			cancels, finishes := 0, 0
-			rosterCapability := gatewayAuthorCapability
 			gateway := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
 				mu.Lock()
 				defer mu.Unlock()
@@ -57,17 +56,15 @@ func TestGatewayMismatchedCapabilityDrains(t *testing.T) {
 					t.Error("task operation lost its original principal")
 				}
 				switch r.Method + " " + r.URL.Path {
-				case "GET /v1/agents":
-					writeJSON(out, 200, map[string]any{"agents": []agentgateway.Agent{
-						{ID: fixtureBrowserAgent, Name: "Managed author", Capability: rosterCapability},
-					}})
+				case "GET /v1/targets":
+					gatewayFixtureTargets(out, fixtureBrowserAgent)
 				case "POST /v1/tasks":
 					if err := json.NewDecoder(r.Body).Decode(&submission); err != nil {
 						t.Error(err)
 					}
 					writeJSON(out, 202, map[string]string{"task_id": taskID})
 				case "GET /v1/tasks/" + taskID:
-					writeJSON(out, 200, task)
+					writeJSON(out, 200, agentgateway.TaskLookup{Task: task})
 				case "POST /v1/tasks/" + taskID + "/cancel":
 					cancels++
 					task.Status = "cancelled"
@@ -96,23 +93,19 @@ func TestGatewayMismatchedCapabilityDrains(t *testing.T) {
 				}
 			}))
 			t.Cleanup(gateway.Close)
-			if err := p.ConfigureAgentGateway(AgentGatewayConfig{URL: gateway.URL, ProjectID: project, ProjectKey: "consumer",
+			if err := p.ConfigureAgentGateway(AgentGatewayConfig{URL: gateway.URL,
 				NodeID: "managed", NodeToken: "node", ManagerID: "managed", ModelIDs: []string{"model"},
-				ExternalNodeID: "external", ExternalNodeToken: "external-node"}); err != nil {
+				ExternalNodeID: "external", ExternalNodeToken: "external-node", ExternalProviderID: "fixture-provider", ExternalModelID: "fixture-external-model"}); err != nil {
 				t.Fatal(err)
 			}
 			externalAgent, browserAgent := "", fixtureBrowserAgent
 			if external {
 				externalAgent, browserAgent = fixtureBrowserAgent, ""
 			}
-			if route, err := p.changeGatewayRoute(ctx, actor, w.ID, "gateway", "", externalAgent, browserAgent); !errors.Is(err, ErrInvalid) || route.Mode != "legacy" {
-				t.Fatalf("route accepted a known mismatch: %+v (%v)", route, err)
-			}
-			mu.Lock()
-			rosterCapability = ""
-			mu.Unlock()
-			if _, err := p.changeGatewayRoute(ctx, actor, w.ID, "gateway", "", externalAgent, browserAgent); err != nil {
-				t.Fatal("the ID/name-only roster must remain supported", err)
+			gatewayFixtureVault(t, p)
+			routeConfig := gatewayFixtureRoute(project, "consumer", "", externalAgent, browserAgent)
+			if _, err := p.changeGatewayRoute(ctx, actor, w.ID, routeConfig); err != nil {
+				t.Fatal("target discovery should defer capability validation to dispatch", err)
 			}
 			var run Run
 			if external {
@@ -134,7 +127,7 @@ func TestGatewayMismatchedCapabilityDrains(t *testing.T) {
 			p.nodeConnections.Store("managed", siteAIConnectionView{ManagerID: "managed", GatewayAuthor: true, LastHeartbeat: time.Now()})
 			if node == "managed" {
 				a := agentgateway.Assignment{Lease: agentgateway.Lease{AttemptID: attemptID, Version: 2},
-					TaskID: taskID, ProjectID: project, WorkspaceID: w.ID, UserID: developmentAdmin,
+					TaskID: taskID, ProjectID: project, WorkspaceID: fixtureCorgiWorkspace, UserID: developmentAdmin,
 					AgentID: fixtureBrowserAgent, Capability: gatewayAuthorCapability}
 				mu.Lock()
 				a.Input = submission.Input
@@ -177,12 +170,12 @@ func TestGatewayMismatchedCapabilityDrains(t *testing.T) {
 				t.Errorf("cleanup actions (cancel=%d, finish=%d), want (1, %d)", cancels, finishes, wantFinishes)
 			}
 			mu.Unlock()
-			route, err := p.changeGatewayRoute(ctx, actor, w.ID, "draining", "", "", "")
+			route, err := p.changeGatewayRoute(ctx, actor, w.ID, gatewayRouteUpdate{Mode: "draining"})
 			if err != nil || (route.PendingTasks == 0) != (node == "") {
 				t.Fatalf("unexpected drain state: %+v (%v)", route, err)
 			}
 			if node != "" {
-				if _, err := p.changeGatewayRoute(ctx, actor, w.ID, "legacy", "", "", ""); !errors.Is(err, ErrConflict) {
+				if _, err := p.changeGatewayRoute(ctx, actor, w.ID, gatewayRouteUpdate{Mode: "legacy"}); !errors.Is(err, ErrConflict) {
 					t.Fatal("rollback before confirmed reclamation", err)
 				}
 				mu.Lock()
@@ -203,7 +196,7 @@ func TestGatewayMismatchedCapabilityDrains(t *testing.T) {
 					t.Fatal("could not confirm reclamation", err)
 				}
 			}
-			if route, err = p.changeGatewayRoute(ctx, actor, w.ID, "legacy", "", "", ""); err != nil || route.PendingTasks != 0 {
+			if route, err = p.changeGatewayRoute(ctx, actor, w.ID, gatewayRouteUpdate{Mode: "legacy"}); err != nil || route.PendingTasks != 0 {
 				t.Fatalf("reclaimed task still blocked rollback: %+v (%v)", route, err)
 			}
 			var status, reason string
@@ -241,19 +234,20 @@ func queueCutoverValidation(t *testing.T, p *Postgres, ctx context.Context, work
 func enableFixtureBrowserGateway(t *testing.T, p *Postgres, ctx context.Context, workspace string, actor platformActor) {
 	t.Helper()
 	gateway := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.URL.Path != "/v1/agents" || r.URL.Query().Get("workspace_id") != workspace {
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/targets" || r.URL.RawQuery != "" {
 			t.Errorf("unexpected Gateway request for legacy work: %s %s", r.Method, r.URL)
 			out.WriteHeader(404)
 			return
 		}
-		writeJSON(out, 200, map[string]any{"agents": []agentgateway.Agent{{ID: fixtureBrowserAgent, Name: "Browser"}}})
+		gatewayFixtureTargets(out, fixtureBrowserAgent)
 	}))
 	t.Cleanup(gateway.Close)
-	if err := p.ConfigureAgentGateway(AgentGatewayConfig{URL: gateway.URL, ProjectID: "fixture-project", ProjectKey: "consumer",
+	if err := p.ConfigureAgentGateway(AgentGatewayConfig{URL: gateway.URL,
 		NodeID: "m7-test", NodeToken: "node", ManagerID: "m7-test", ModelIDs: []string{"model"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.changeGatewayRoute(ctx, actor, workspace, "gateway", "", "", fixtureBrowserAgent); err != nil {
+	gatewayFixtureVault(t, p)
+	if _, err := p.changeGatewayRoute(ctx, actor, workspace, gatewayFixtureRoute("fixture-project", "consumer", "", "", fixtureBrowserAgent)); err != nil {
 		t.Fatal(err)
 	}
 }

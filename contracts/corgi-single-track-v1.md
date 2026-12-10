@@ -11,6 +11,7 @@
 | `WHIPPET_AGENT_GATEWAY_URL` | 保留 | Corgi 根網址（含部署子路徑如 `/corgi`，不含 `/v1`） |
 | `WHIPPET_AGENT_GATEWAY_NODE_ID` / `_NODE_TOKEN` | 保留 | 受管節點身分（`whippet.author`、`whippet.browser.verify`） |
 | `WHIPPET_AGENT_GATEWAY_EXTERNAL_NODE_ID` / `_EXTERNAL_NODE_TOKEN` | 保留（選用） | 外部自管節點身分（`whippet.author.external`） |
+| `WHIPPET_AGENT_GATEWAY_EXTERNAL_PROVIDER_ID` / `_EXTERNAL_MODEL_ID` | 啟用外部節點時必填 | 外部 Worker 在 `worker_pools` 宣告的 MCP AI Manager Provider 與模型，對應已發布外部 Agent 的綁定 |
 | `WHIPPET_AGENT_GATEWAY_MANAGER_ID` | 保留 | 綁定的本機 Whippet Manager ID |
 | `WHIPPET_AGENT_GATEWAY_MODEL_IDS` | 保留 | 受管節點宣告的 `ready_model_ids`（逗號分隔） |
 | `WHIPPET_AGENT_GATEWAY_PROJECT_ID` | **移除** | 改由各 Workspace 在 DB 獨立設定 `corgiProjectId` |
@@ -143,16 +144,11 @@
 
 ### 節點端 Outbound Session 生命週期
 
-1. **建立 Session**：`POST /v1/nodes/{node_id}/sessions`，Body 含 `capabilities`、`ready_model_ids`（外部自管節點為 `[]`）、`draining`。取得 `session_id`、心跳間隔、`transports.websocket` 與 `transports.long_poll`。
-2. **長連線傳輸**：
-   - 優先連線 `GET .../sessions/{session_id}/stream`（WebSocket）。
-   - 若 Proxy 回 `400`、`403`、`426` 或 `502`，自動退化為 `POST .../sessions/{session_id}/poll`（Long-Poll）。
-3. **心跳與事件**：
-   - 依伺服器回傳間隔（減半週期）經由 session 送出 `heartbeat`（攜帶活躍 `leases` 與 `draining`）。
-   - 收到 `state`：對帳未回收的 `assignments`（取代舊 `/heartbeat` 回應）。
-   - 收到 `wake`：立即觸發受管節點 `POST /v1/nodes/{node_id}/claim`。
-   - 收到 `session_superseded` 或 `session_expired`：關閉舊連線、重建 session 並重新對帳。
-4. **優雅關閉**：程序退出時呼叫 `DELETE /v1/nodes/{node_id}/sessions/{session_id}`。
+1. 向 `POST /v1/nodes/{node_id}/register` 報到，宣告 `kind`、`model_route`、`capabilities`、`ready_model_ids`、`draining` 與資源能力（manifest v2、`text/plain`、`layered_load`）。受管節點使用 `manager/gateway`。外部節點使用 `worker/external`、單一 Project、容量 1，並宣告空的 `ready_model_ids` 與對應 Provider／模型的 `worker_pools`。
+2. 向 `POST /v1/nodes/{node_id}/sessions` 送出協定版本與用戶端資訊。回應提供 `session_id`、心跳間隔與兩種傳輸路徑。優先使用 WebSocket `/stream`，代理回 `400`、`403`、`426` 或 `502` 時降級為 Long-Poll `/poll`。
+3. 心跳以伺服器回傳間隔的一半送出，攜帶活躍 `leases` 與 `draining`。收到 `state` 時對帳 assignments，收到 `wake` 時由有容量的受管節點領件。外部節點於 MCP 接單時以指定任務 ID 領件，由最新 Session 狀態確認續租。
+4. 節點載入固定的 v2 指示後，向 `POST /v1/nodes/{node_id}/attempts/{attempt_id}/agent-resources/loaded` 提交該 attempt 的載入收據，再交付工作。
+5. `session_expired` 會重開 Session 並保留在途租約。`session_superseded` 由原 Session 結束，接手的程序繼續對帳。程序退出時以 `DELETE /v1/nodes/{node_id}/sessions/{session_id}` 關閉連線。
 
 ---
 
@@ -166,3 +162,5 @@
 | `429 rate_limited` | 解析 `Retry-After` 標頭（預設至少 5s），寫入 `retry_after`，不影響其他 Workspace | **否** |
 | `400 invalid_request`／`403 policy_denied`／`404 not_found`（首次送件前或首次送件） | 記錄 `last_reason_code`，立即結算該筆未受理 Run | **是**（僅限尚未受理的首次請求） |
 | `5xx` 或網路逾時 | 指數退避（2s → 4s → 8s → 最大 30s），以相同冪等鍵與內容重送 | **否** |
+
+Whippet 在排隊期間將最近的 `last_reason_code` 透過 Run API 的 `gatewayReasonCode` 欄位回傳。

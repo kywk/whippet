@@ -56,7 +56,7 @@ func (p *Postgres) claimExternalGateway(ctx context.Context, token AgentToken, r
 	if err != nil {
 		return nil, err
 	}
-	if d.engine != "external" || d.project != g.config.ProjectID || d.actorToken != nil && *d.actorToken != token.ID {
+	if d.engine != "external" || d.actorToken != nil && *d.actorToken != token.ID {
 		return nil, ErrNotFound
 	}
 	controller := gatewayController{store: p, external: true}
@@ -71,6 +71,9 @@ func (p *Postgres) claimExternalGateway(ctx context.Context, token AgentToken, r
 	}
 	if d.task == nil || d.status != "queued" && d.status != "running" {
 		return nil, nil
+	}
+	if err = d.verifyScope(ctx, p.DB); err != nil {
+		return nil, err
 	}
 	tx, err := p.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -127,6 +130,7 @@ func (p *Postgres) claimExternalGateway(ctx context.Context, token AgentToken, r
 	if err = controller.bind(ctx, *assignment); err != nil {
 		return nil, err
 	}
+	g.externalSession.acceptClaim(*assignment)
 	claim, err := scanExternalClaim(p.DB.QueryRowContext(ctx, `SELECT `+externalClaimColumns+` FROM external_author_claims WHERE run_id=$1 AND token_id=$2 AND request_id=$3`, run, token.ID, request))
 	if errors.Is(err, ErrNotFound) {
 		return nil, nil
@@ -150,7 +154,7 @@ func (p *Postgres) bindExternalGatewayAssignment(ctx context.Context, d gatewayD
 	if err != nil {
 		return err
 	}
-	rejected, err := pinGatewayAssignment(ctx, tx, d, a, p.gateway.config.ExternalNodeID)
+	rejected, err := pinGatewayAssignment(ctx, tx, d, a, p.gateway.config.ExternalNodeID, p.gateway.external)
 	if err != nil {
 		return err
 	}
@@ -232,7 +236,7 @@ func (p *Postgres) externalGatewayAuthority(ctx context.Context, q queryDB, c ex
 	if err != nil {
 		return nil, err
 	}
-	if p.gateway == nil || p.gateway.external == nil || d.project != p.gateway.config.ProjectID ||
+	if p.gateway == nil || p.gateway.external == nil ||
 		d.engine != "external" || d.workspace != c.WorkspaceID || stringValue(d.hostAttempt) != c.AttemptID ||
 		stringValue(d.node) != p.gateway.config.ExternalNodeID || d.attempt == nil || d.task == nil ||
 		d.remoteCancelling || d.status != "running" || d.result != nil || c.TeamWorkerID != nil {
@@ -249,6 +253,9 @@ func (p *Postgres) externalGatewayAuthority(ctx context.Context, q queryDB, c ex
 	if !pinned || !allowed {
 		return nil, ErrNotFound
 	}
+	if err = d.verifyScope(ctx, q); err != nil {
+		return nil, err
+	}
 	d.allowedTools = c.AllowedTools
 	d.budget = budget
 	return &d, nil
@@ -258,18 +265,10 @@ func (p *Postgres) renewExternalGateway(ctx context.Context, d *gatewayDispatch)
 	if d == nil {
 		return nil
 	}
-	ctx, cancel := gatewayCallContext(ctx)
-	defer cancel()
-	h, err := p.gateway.external.Heartbeat(ctx, []agentgateway.Lease{d.lease()}, false)
-	if err != nil {
-		return errGatewayUnavailable
+	if err := ctx.Err(); err != nil {
+		return err
 	}
-	for _, a := range h.Assignments {
-		if a.Lease == d.lease() && !a.CancelRequested && d.matchesAssignmentWork(a) && d.matchesAuthorSource(a) {
-			return nil
-		}
-	}
-	return ErrConflict
+	return p.gateway.externalSession.renew(*d)
 }
 
 func (p *Postgres) stageExternalGateway(ctx context.Context, token AgentToken, run, attempt, lease, submit string, raw []byte) (ExternalSubmitResult, error) {
@@ -359,7 +358,7 @@ func externalGatewayToolsDrained(ctx context.Context, q queryDB, run string) (bo
 	return ready, err
 }
 
-func (p *Postgres) reconcileExternalGateway(ctx context.Context, d gatewayDispatch, stopping bool) error {
+func (p *Postgres) reconcileExternalGateway(ctx context.Context, client *agentgateway.Client, config GatewayWorkspaceConfig, d gatewayDispatch, stopping bool) error {
 	g := p.gateway
 	if g.external == nil {
 		return errGatewayUnavailable
@@ -386,15 +385,15 @@ func (p *Postgres) reconcileExternalGateway(ctx context.Context, d gatewayDispat
 	case d.remoteCancelling:
 		return nil
 	case stopping:
-		task, err = g.project.Cancel(ctx, d.actor, *d.task)
+		d, task, err = p.cancelGatewayTask(ctx, client, config, d)
 	default:
-		task, err = g.project.Lookup(ctx, d.actor, *d.task)
+		d, task, err = p.lookupGatewayTask(ctx, client, config, d)
 	}
 	if err != nil {
 		return err
 	}
 	if !d.owns(task) {
-		return p.reconcileGatewayCapabilityMismatch(ctx, d, task)
+		return p.reconcileGatewayCapabilityMismatch(ctx, client, config, d, task)
 	}
 	if task.Status == "cancelling" || task.Status == "running" {
 		if d.attempt == nil || task.Attempt == nil || task.Attempt.ID != *d.attempt ||

@@ -318,29 +318,9 @@ M6 單一資料層測試為 `TestPostgresEvidenceArtifacts`，同樣只接受明
 
 ## Agent Gateway 撰稿
 
-Gateway 以 Workspace 為單位啟用。多個產品共用實體席位時，使用已套用
-v1 資源池遷移的 Gateway。為 Whippet 建立 Project，以 Whippet 原有 UUID
-建立對應的 Gateway Workspace，授權 `whippet.author`、`whippet.author.external`、所需的 Skill 工具、
-資源池、模型與請求額度。為 Whippet Manager 建立專用的 managed node，
-容量比照 `MAX_WORKERS`。同一池中的其他產品各自使用 node 憑證。
-外部 MCP 撰稿使用獨立的 `self_managed` node，配置到同一實體資源池，
-並由 Corgi 平台管理者將對應的公司 Agent 分配給 Workspace。使用支援公司 Agent 清單與四欄送件的 Gateway。
-[Gateway HTTP v1](../../../corgi/contracts/http-v1.md)
+Gateway 以 Workspace 為單位啟用。每個 Whippet Workspace 綁定自己的 Corgi Project、加密 Project Key 和發布目標。受管節點使用 `manager/gateway`，容量比照 `MAX_WORKERS`。MCP 外部接單使用 `worker/external`，將容量 1 的外部節點授權給一個 Project。節點部署與授權步驟見 [Corgi 維運手冊](../../docs/guides/corgi-operations-runbook.md)。
 
-在 Whippet Server 設定以下環境變數。Project key 和 Gateway node token
-是不同憑證。Worker 透過既有 Manager 通道請求模型與工具授權。
-
-| 變數 | 設定 |
-| --- | --- |
-| `WHIPPET_AGENT_GATEWAY_URL` | Gateway HTTPS origin 或本機 loopback HTTP origin，省略 `/v1` |
-| `WHIPPET_AGENT_GATEWAY_PROJECT_ID` | Whippet Project ID |
-| `WHIPPET_AGENT_GATEWAY_PROJECT_KEY` | 授權給目標 Workspace UUID 的 Project key |
-| `WHIPPET_AGENT_GATEWAY_NODE_ID` | 專用 Gateway node ID |
-| `WHIPPET_AGENT_GATEWAY_NODE_TOKEN` | 專用 Gateway node token |
-| `WHIPPET_AGENT_GATEWAY_MANAGER_ID` | 執行容器的 Whippet Manager ID |
-| `WHIPPET_AGENT_GATEWAY_MODEL_IDS` | 已配置的 Gateway 模型 ID，以逗號分隔 |
-| `WHIPPET_AGENT_GATEWAY_EXTERNAL_NODE_ID` | 外部 MCP 撰稿的 Gateway node ID |
-| `WHIPPET_AGENT_GATEWAY_EXTERNAL_NODE_TOKEN` | 外部 MCP node 的獨立 Gateway token |
+Whippet Server 的節點與模型設定見 [單軌契約](../../contracts/corgi-single-track-v1.md#一server-全域環境變數變更)。Project Key 由 Whippet Super Admin 透過 Workspace 管理 API 設定。
 
 對應的 Manager 設 `WHIPPET_AGENT_GATEWAY_AUTHOR=true`，使用新版 Worker 映像，
 透過 HTTPS 連線到 Whippet Server。Server 與 runner 的 Compose 已傳入上述設定。
@@ -352,7 +332,7 @@ Whippet Super Admin 以 `GET` 或 `PUT /api/admin/workspaces/{id}/agent-gateway`
 
 | JSON body | 效果 |
 | --- | --- |
-| `{"mode":"gateway","authorAgentId":"whippet-author","externalAgentId":"whippet-external","browserAgentId":"whippet-browser-verify"}` | 依啟用的撰稿或瀏覽器驗證入口填入至少一個 Workspace 獲配的 Agent ID。新的撰稿 Run 使用 Gateway。Workspace runtime profile 仍選擇 builtin、Vercel 或 Pi。 |
+| `{"mode":"gateway","corgiWorkspaceId":"whippet","corgiProjectId":"qa","projectKey":"example","authorTarget":{"type":"group","id":"whippet-authors"}}` | 啟用指定發布目標。`externalTarget` 和 `browserTarget` 也接受 `agent` 或 `group`。可單獨更新 `projectKey` 進行熱輪替。 |
 | `{"mode":"draining"}` | 暫停接受新的撰稿及共用瀏覽器租約。在途 Run 可完成或透過 Whippet 取消。 |
 | `{"mode":"legacy"}` | 待 `pendingTasks` 及 `pendingBrowserLeases` 皆為零後，恢復本機派工。 |
 
@@ -364,7 +344,7 @@ Manager 確認回收後，Whippet 才回報釋還。受管模型須支援非串�
 請求受 Gateway v1 的 1 MiB 上限約束。較大的內容可利用原有脈絡壓縮與分段工具。
 
 以目前版本的 Server、Manager、Worker 和支援資源池的 Gateway 執行
-[A4 smoke](../../scripts/test/gateway-whippet-smoke.py)。共用同一台主機上的既有
-Gateway 時，傳入 `--gateway-origin`、`--gateway-admin-token-file` 和 `--pool-id`。
+[單軌 smoke](../../scripts/test/gateway-whippet-smoke.py)。共用同一台主機上的既有
+Gateway 時，傳入 `--gateway-origin`、`--gateway-publisher-token-file`、`--gateway-reviewer-token-file` 與 `--run-tag`。
 `--before-author-ready-file` 與 `--start-author-file` 可協調首次受管撰稿送出時間。
 `--external-only` 可單獨驗證外部接單、互動、回收及回切。

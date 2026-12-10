@@ -35,11 +35,18 @@ func gatewayAuthorSource(a agentgateway.Assignment) string {
 	slices.Sort(skills)
 	tools := slices.Clone(a.Tools)
 	slices.Sort(tools)
+	var resources struct {
+		ManifestSHA256       string `json:"manifest_sha256"`
+		PolicySnapshotDigest string `json:"policy_snapshot_digest"`
+	}
+	_ = json.Unmarshal(a.AgentResources, &resources)
 	return scriptHash(jsonText(struct {
 		AgentID, ModelID, ModelRoute, Harness, DomainInstructions string
 		Skills, Tools                                             []string
 		ModelRequests                                             int64
-	}{a.AgentID, a.ModelID, a.ModelRoute, a.Harness, a.DomainInstructions, skills, tools, a.ModelRequests}))
+		ManifestSHA256, PolicySnapshotDigest                      string
+	}{a.AgentID, a.ModelID, a.ModelRoute, a.Harness, a.DomainInstructions, skills, tools, a.ModelRequests,
+		resources.ManifestSHA256, resources.PolicySnapshotDigest}))
 }
 
 func (d gatewayDispatch) matchesAuthorSource(a agentgateway.Assignment) bool {
@@ -178,36 +185,78 @@ func rejectGatewayAuthor(ctx context.Context, q siteAIExecer, run, reason string
 
 // The caller locks the Run and its Gateway receipt. Commit a policy refusal
 // with the lease identity so reconciliation can release the remote seat.
-func pinGatewayAssignment(ctx context.Context, tx *sql.Tx, d gatewayDispatch, a agentgateway.Assignment, node string) (rejected, err error) {
-	if d.rejectedCapability != "" || d.attempt != nil && !d.matchesLease(a.AttemptID, node, a.Version) {
+func pinGatewayAssignment(ctx context.Context, tx *sql.Tx, d gatewayDispatch, a agentgateway.Assignment, nodeID string, node *agentgateway.Node) (rejected, err error) {
+	if d.rejectedCapability != "" || d.attempt != nil && !d.matchesLease(a.AttemptID, nodeID, a.Version) {
 		return nil, ErrConflict
+	}
+	if !a.CancelRequested && !d.matchesAssignmentWork(a) {
+		return nil, ErrNotFound
+	}
+	if err = d.verifyScope(ctx, tx); err != nil {
+		return nil, err
 	}
 	if d.kind == "author" && !a.CancelRequested && !d.matchesAuthorSource(a) {
 		return ErrConflict, rejectGatewayAuthor(ctx, tx, d.run, "gateway_assignment_changed")
 	}
 	if d.attempt == nil {
 		var snapshot any
-		if d.kind == "author" && d.status == "queued" && !a.CancelRequested {
-			var input *AuthorInput
-			if a.Harness != "" || a.DomainInstructions != "" || a.Skills != nil {
-				var raw string
-				if err = tx.QueryRowContext(ctx, `SELECT COALESCE(author_payload::text,'') FROM runs WHERE id=$1`, d.run).Scan(&raw); err != nil {
-					return nil, err
+		reason := ""
+		if d.status == "queued" && !a.CancelRequested {
+			harness, domain, event := a.InlineResources()
+			originalSource := gatewayAuthorSource(a)
+			if event.Status == "loaded" && (len(harness) > 0 || len(domain) > 0) {
+				if d.kind == "author" {
+					a.Harness = joinGatewayInstructions(harness, a.Harness)
+					a.DomainInstructions = joinGatewayInstructions(domain, a.DomainInstructions)
 				}
-				assignment := Assignment{Run: Run{Kind: "author"}}
-				if decodeAssignmentAuthor(&assignment, raw) == nil {
-					input = assignment.Author
+				if d.kind != "author" || !validCompanyAuthorText(a.Harness) || !validCompanyAuthorText(a.DomainInstructions) {
+					event.Status, event.ErrorCode = "failed", "unsupported_format"
 				}
 			}
-			frozen, rejection := freezeGatewayAuthor(a, input)
-			rejected = rejection
-			if frozen != nil {
-				snapshot = jsonText(frozen)
+			if event.Status == "failed" {
+				rejected, reason = ErrSkillUnavailable, "gateway_resource_load_failed"
+			}
+			if rejected == nil && d.kind == "author" {
+				var input *AuthorInput
+				if a.Harness != "" || a.DomainInstructions != "" || a.Skills != nil {
+					var raw string
+					if err = tx.QueryRowContext(ctx, `SELECT COALESCE(author_payload::text,'') FROM runs WHERE id=$1`, d.run).Scan(&raw); err != nil {
+						return nil, err
+					}
+					assignment := Assignment{Run: Run{Kind: "author"}}
+					if decodeAssignmentAuthor(&assignment, raw) == nil {
+						input = assignment.Author
+					}
+				}
+				frozen, rejection := freezeGatewayAuthor(a, input)
+				rejected = rejection
+				if frozen != nil {
+					frozen.SourceSHA256 = originalSource
+					snapshot = jsonText(frozen)
+				}
+			}
+			if event.Status != "" && sha256Hex(event.ManifestSHA256) && sha256Hex(event.PolicySnapshotDigest) {
+				if rejected != nil && event.Status == "loaded" {
+					event.Status, event.ErrorCode = "failed", "load_failed"
+				}
+				callCtx, cancel := gatewayCallContext(ctx)
+				err = node.ReportResourcesLoaded(callCtx, a.Lease, event)
+				cancel()
+				if err != nil {
+					return nil, err
+				}
 			}
 		}
 		if _, err = tx.ExecContext(ctx, `UPDATE gateway_author_dispatches SET gateway_attempt_id=$2,lease_version=$3,node_id=$4,
-			assignment_model_id=$5,author_snapshot=$6 WHERE run_id=$1`, d.run, a.AttemptID, a.Version, node, a.ModelID, snapshot); err != nil {
+			assignment_model_id=NULLIF($5,''),author_snapshot=$6,assigned_agent_id=COALESCE(NULLIF($7,''),assigned_agent_id)
+			WHERE run_id=$1`, d.run, a.AttemptID, a.Version, nodeID, a.ModelID, snapshot, a.AgentID); err != nil {
 			return nil, err
+		}
+		if reason != "" {
+			if _, err = tx.ExecContext(ctx, `UPDATE gateway_author_dispatches SET last_reason_code=$2 WHERE run_id=$1`, d.run, reason); err != nil {
+				return nil, err
+			}
+			return rejected, rejectGatewayAuthor(ctx, tx, d.run, reason)
 		}
 	}
 	if a.CancelRequested {
@@ -217,4 +266,15 @@ func pinGatewayAssignment(ctx context.Context, tx *sql.Tx, d gatewayDispatch, a 
 		err = rejectGatewayAuthor(ctx, tx, d.run, rejected.Error())
 	}
 	return rejected, err
+}
+
+func joinGatewayInstructions(layer []string, prior string) string {
+	if len(layer) == 0 {
+		return prior
+	}
+	text := strings.Join(layer, "\n\n")
+	if prior != "" {
+		text += "\n\n" + prior
+	}
+	return text
 }

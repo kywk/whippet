@@ -10,7 +10,7 @@
 Whippet 採「**一 Whippet Workspace 對應一 Corgi Project**」的多租戶架構，統一歸屬於 Corgi 的 `whippet` Workspace 下：
 
 - 每個 Whippet Workspace 在 Corgi 擁有獨立 Project（預算、併行限制、政策、發布清冊、Project Key 皆獨立）。
-- Whippet Server 全站共用一組受管節點（`whippet-managed`）與一組選用的外部自管節點（`whippet-external`），由 Corgi `superadmin` 將新開的 Project 加入節點授權清單。
+- Whippet Server 共用一組受管節點（`whippet-managed`）。Corgi `superadmin` 將各 Project 加入受管節點的授權清單，並將選用的外部自管節點（`whippet-external`）授權給需要 MCP 接單的單一 Project。
 
 | 角色 | 負責事項 |
 | --- | --- |
@@ -45,7 +45,7 @@ Whippet Server 內嵌節點透過 Outbound Session 連線 Corgi，確認反向�
 | 用途 | `capability` | `model_route` | 備註 |
 | --- | --- | --- | --- |
 | 對話撰稿（可建多個不同模型供 Group 備援） | `whippet.author` | `gateway` | 須配置正值 `model_requests` 額度與核准工具清單 |
-| 外部 MCP 接單 | `whippet.author.external` | `none` | 對應 `self_managed` 節點，模型額度為 `0` |
+| 外部 MCP 接單 | `whippet.author.external` | `external` | 使用 `self_managed` Worker 的 MCP AI Manager Provider／模型，模型額度為 `0` |
 | Playwright 瀏覽器驗證 | `whippet.browser.verify` | `gateway` | 與受管節點相容；Playwright 執行不消耗模型，但依 Corgi 規則須配置正值模型額度 |
 
 ### 2.4 建立 Whippet Server 專用節點
@@ -60,6 +60,7 @@ Whippet Server 內嵌節點透過 Outbound Session 連線 Corgi，確認反向�
      "name": "Whippet Managed Node",
      "kind": "manager",
      "mode": "managed",
+     "model_route": "gateway",
      "pool_id": "whippet-pool",
      "capacity": 4,
      "projects": []
@@ -72,22 +73,24 @@ Whippet Server 內嵌節點透過 Outbound Session 連線 Corgi，確認反向�
    {
      "id": "whippet-external",
      "name": "Whippet External Node",
-     "kind": "manager",
+     "kind": "worker",
      "mode": "self_managed",
+     "model_route": "external",
      "pool_id": "whippet-pool",
-     "capacity": 4,
-     "projects": []
+     "capacity": 1,
+     "projects": [{"workspace_id":"whippet","project_id":"whippet-external-project"}]
    }
    ```
 
 3. 將一次性 `token` 存入機密管理，注入 Whippet Server 環境變數：
    - `WHIPPET_AGENT_GATEWAY_URL`
    - `WHIPPET_AGENT_GATEWAY_NODE_ID` / `WHIPPET_AGENT_GATEWAY_NODE_TOKEN`
-   - `WHIPPET_AGENT_GATEWAY_EXTERNAL_NODE_ID` / `WHIPPET_AGENT_GATEWAY_EXTERNAL_NODE_TOKEN`（選用）
+   - `WHIPPET_AGENT_GATEWAY_EXTERNAL_NODE_ID` / `WHIPPET_AGENT_GATEWAY_EXTERNAL_NODE_TOKEN`（啟用 MCP 外部接單時填寫）
+   - `WHIPPET_AGENT_GATEWAY_EXTERNAL_PROVIDER_ID` / `WHIPPET_AGENT_GATEWAY_EXTERNAL_MODEL_ID`（對應外部 Agent 綁定的 Provider／模型）
    - `WHIPPET_AGENT_GATEWAY_MANAGER_ID`
    - `WHIPPET_AGENT_GATEWAY_MODEL_IDS`
    - 確認已移除舊版 `WHIPPET_AGENT_GATEWAY_PROJECT_ID`、`WHIPPET_AGENT_GATEWAY_PROJECT_KEY`、`WHIPPET_AGENT_GATEWAY_MODEL_ROUTE`、`WHIPPET_AGENT_GATEWAY_DIRECT_MODELS`。
-4. 啟動 Whippet Server，於 Corgi 管理台 `GET /v1/admin/nodes` 確認節點 `connection_state` 為 `connected`、`status` 為 `online`。
+4. 為各節點與 Project 設定 Corgi 資源政策主機核准，允許對應的 `model_route` 與 `layered_load`。啟動 Whippet Server 後，於 `GET /v1/admin/nodes` 確認節點為 `connected/online`，並宣告 manifest v2 與 `layered_load`。
 
 ### 2.5 訂閱消費端治理 Webhook（強烈建議）
 

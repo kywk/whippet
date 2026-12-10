@@ -8,8 +8,8 @@ import (
 
 func TestGatewayResultRequiresSubmittedAgent(t *testing.T) {
 	id := "task-fixture"
-	dispatch := gatewayDispatch{task: &id, project: "project", workspace: "workspace", actor: "actor", agentID: "author"}
-	task := agentgateway.Task{ID: id, ProjectID: dispatch.project, WorkspaceID: dispatch.workspace, UserID: dispatch.actor, Capability: gatewayAuthorCapability, AgentID: dispatch.agentID}
+	dispatch := gatewayDispatch{task: &id, corgiProject: "project", corgiWorkspace: "workspace", workspace: "local", actor: "actor", target: agentgateway.Target{Type: "agent", ID: "author"}}
+	task := agentgateway.Task{ID: id, ProjectID: dispatch.corgiProject, WorkspaceID: dispatch.corgiWorkspace, UserID: dispatch.actor, Capability: gatewayAuthorCapability, AgentID: dispatch.target.ID}
 	if !dispatch.owns(task) {
 		t.Fatal("matching receipt rejected")
 	}
@@ -19,18 +19,18 @@ func TestGatewayResultRequiresSubmittedAgent(t *testing.T) {
 			t.Fatalf("accepted receipt for Agent %q", other)
 		}
 	}
-	dispatch.agentID = ""
-	if !dispatch.owns(task) {
-		t.Fatal("legacy receipt without Agent ID rejected")
+	dispatch.target.ID = ""
+	if dispatch.owns(task) {
+		t.Fatal("accepted receipt without a pinned Agent ID")
 	}
 }
 
 func TestGatewayCapabilityMismatchRequiresOwnedUnclaimedTask(t *testing.T) {
 	id, attempt, node, version := "task-fixture", "attempt-fixture", "node-fixture", int64(2)
-	d := gatewayDispatch{task: &id, project: "project", workspace: "workspace", actor: "actor",
-		agentID: "browser", kind: "validation", attempt: &attempt, node: &node, version: &version}
-	task := agentgateway.Task{ID: id, ProjectID: d.project, WorkspaceID: d.workspace, UserID: d.actor,
-		AgentID: d.agentID, Capability: gatewayAuthorCapability, Status: "cancelled",
+	d := gatewayDispatch{task: &id, corgiProject: "project", corgiWorkspace: "workspace", workspace: "local", actor: "actor",
+		target: agentgateway.Target{Type: "agent", ID: "browser"}, kind: "validation", attempt: &attempt, node: &node, version: &version}
+	task := agentgateway.Task{ID: id, ProjectID: d.corgiProject, WorkspaceID: d.corgiWorkspace, UserID: d.actor,
+		AgentID: d.target.ID, Capability: gatewayAuthorCapability, Status: "cancelled",
 		Attempt: &agentgateway.Attempt{ID: attempt, NodeID: node, Version: version}}
 	if d.owns(task) || !d.matchesCapabilityMismatch(task) {
 		t.Fatal("valid mismatch should be eligible only for cleanup")
@@ -60,7 +60,7 @@ func TestGatewayCapabilityMismatchRequiresOwnedUnclaimedTask(t *testing.T) {
 		t.Fatal("accepted mismatch cleanup for an admitted local Worker")
 	}
 	d.hostAttempt = nil
-	d.agentID, task.AgentID = "", ""
+	d.target.ID, task.AgentID = "", ""
 	if d.matchesCapabilityMismatch(task) {
 		t.Fatal("accepted mismatch cleanup without the submitted Agent identity")
 	}

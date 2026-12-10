@@ -46,7 +46,7 @@ Corgi 完成單軌重建後，上述舊介面與模型皆已失效或移除：
 
 1. **多租戶範圍與憑證加密儲存**：
    - 每個 Whippet Workspace 獨立保存一組 `corgi_workspace_id`、`corgi_project_id`、`key_version`、加密後的 Project Key（沿用現有 `SecretVault` AES-GCM，AAD 綁定 `workspace_id`、`corgi_workspace_id`、`corgi_project_id` 與 `key_version`）與選填的 `key_expires_at`。
-   - Server 全域環境變數移除 `PROJECT_ID`、`PROJECT_KEY`、`MODEL_ROUTE` 與 `DIRECT_MODELS`，僅保留 Corgi URL、節點 ID／Token、對應 Whippet Manager ID 與受管節點 `MODEL_IDS`。
+   - Server 全域環境變數移除 `PROJECT_ID`、`PROJECT_KEY`、`MODEL_ROUTE` 與 `DIRECT_MODELS`，全域設定保留 Corgi URL、節點 ID／Token、對應 Whippet Manager ID 與受管節點 `MODEL_IDS`。啟用選用外部節點時，加設其 Worker pool 的 Provider／模型綁定，並在 Corgi 將該節點授權給單一 Project。
    - 依 Workspace 與 `key_version` 快取消費端 HTTP client，熱輪替更新 `key_version` 後立即生效。
 2. **具型別 Target（`agent` / `group`）與對帳規則**：
    - 三個調度入口改存 `(type, id)`，管理 API 與送件前皆以 `GET /v1/targets` 確認目標已發布且存在。

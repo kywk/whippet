@@ -26,7 +26,7 @@ func (p *Postgres) gatewayActiveRun(ctx context.Context, q queryDB, run, attempt
 		return nil, err
 	}
 	g := p.gateway
-	if g == nil || g.config.ProjectID != d.project || stringValue(d.node) != g.config.NodeID ||
+	if g == nil || stringValue(d.node) != g.config.NodeID ||
 		stringValue(d.manager) != manager || stringValue(d.hostAttempt) != attempt || d.attempt == nil ||
 		d.version == nil || d.task == nil || d.remoteCancelling || d.result != nil || d.status != "dispatched" && d.status != "running" {
 		return nil, ErrNotFound
@@ -37,6 +37,9 @@ func (p *Postgres) gatewayActiveRun(ctx context.Context, q queryDB, run, attempt
 	}
 	if !allowed {
 		return nil, ErrNotFound
+	}
+	if err = d.verifyScope(ctx, q); err != nil {
+		return nil, err
 	}
 	var a Assignment
 	a.ID, a.Kind, a.WorkspaceID, a.Status = d.run, d.kind, d.workspace, d.status
@@ -99,12 +102,16 @@ func (p *Postgres) authorizeGatewayTool(ctx context.Context, tx *sql.Tx, d *gate
 	defer cancel()
 	args := json.RawMessage(jsonText(map[string]string{"whippet_arguments_sha256": digest}))
 	g := p.gateway
+	client, config, err := d.client(ctx, p, tx)
+	if err != nil || g.consumerBlocked(config, false) {
+		return ErrHistoryUnavailable
+	}
 	node := g.node
 	if d.engine == "external" {
 		node = g.external
 	}
 	owns := func(grant agentgateway.ToolGrant) bool {
-		return agentgateway.ValidID(grant.ID) && grant.ProjectID == d.project && grant.WorkspaceID == d.workspace &&
+		return agentgateway.ValidID(grant.ID) && grant.ProjectID == d.corgiProject && grant.WorkspaceID == d.corgiWorkspace &&
 			grant.UserID == d.actor && grant.TaskID == *d.task && grant.AttemptID == *d.attempt &&
 			grant.ToolID == name && grant.ExpiresAt.After(time.Now())
 	}
@@ -118,7 +125,12 @@ func (p *Postgres) authorizeGatewayTool(ctx context.Context, tx *sql.Tx, d *gate
 	if replay {
 		return nil
 	}
-	consumed, err := g.project.ConsumeGrant(ctx, d.actor, grant.ID, args)
+	consumed, err := client.ConsumeGrant(ctx, d.actor, grant.ID, args)
+	if err != nil {
+		if failure := classifyGatewayConsumerFailure(err); failure.governance {
+			_ = p.recordGatewayConsumerHealth(ctx, config, failure.code, failure.delay)
+		}
+	}
 	switch {
 	case errors.Is(err, agentgateway.ErrGrantAlreadyConsumed):
 		// Consume v1 checks used_at before comparing arguments. Grant rechecks
@@ -135,7 +147,7 @@ func (p *Postgres) authorizeGatewayTool(ctx context.Context, tx *sql.Tx, d *gate
 	return err
 }
 
-func (d *gatewayDispatch) modelForRequest(raw json.RawMessage) (string, error) {
+func (d *gatewayDispatch) validateModelRequest(raw json.RawMessage) error {
 	var request struct {
 		Messages  []json.RawMessage `json:"messages"`
 		Stream    *bool             `json:"stream"`
@@ -156,17 +168,17 @@ func (d *gatewayDispatch) modelForRequest(raw json.RawMessage) (string, error) {
 	decoder.DisallowUnknownFields()
 	if d.budget == nil || decoder.Decode(&request) != nil || len(request.Messages) == 0 || request.Stream == nil || *request.Stream || request.Store == nil || *request.Store ||
 		request.Parallel != nil && *request.Parallel || request.MaxTokens < 1 || request.MaxTokens > d.budget.effectiveMaxOutputTokens() {
-		return "", ErrInvalid
+		return ErrInvalid
 	}
 	if !agentgateway.ValidID(d.modelID) {
-		return "", ErrInvalid
+		return ErrInvalid
 	}
 	for _, tool := range request.Tools {
 		if tool.Type != "function" || !slices.Contains(d.allowedTools, tool.Function.Name) {
-			return "", ErrInvalid
+			return ErrInvalid
 		}
 	}
-	return d.modelID, nil
+	return nil
 }
 
 func (a *API) gatewayWorkerCall(w http.ResponseWriter, r *http.Request) {
@@ -213,7 +225,7 @@ func (a *API) gatewayWorkerCall(w http.ResponseWriter, r *http.Request) {
 	}
 	var result json.RawMessage
 	if operation == "model" {
-		modelID, validationErr := d.modelForRequest(body.Request)
+		validationErr := d.validateModelRequest(body.Request)
 		if body.Name != "" || body.Digest != "" || validationErr != nil {
 			a.fail(w, ErrInvalid)
 			return
@@ -221,18 +233,7 @@ func (a *API) gatewayWorkerCall(w http.ResponseWriter, r *http.Request) {
 		// The node path owns credentials, attempt budget and provider URL.
 		modelCtx, cancel := context.WithTimeout(ctx, 75*time.Second)
 		defer cancel()
-		g := p.gateway
-		if g.direct == nil {
-			result, err = g.node.Model(modelCtx, d.lease(), body.RequestID, body.Request)
-		} else {
-			leaseCtx, stop, leaseErr := g.leases.modelContext(modelCtx, d.lease())
-			if leaseErr != nil {
-				a.fail(w, leaseErr)
-				return
-			}
-			defer stop()
-			result, err = g.direct.Model(leaseCtx, g.node, d.lease(), modelID, body.RequestID, body.Request)
-		}
+		result, err = p.gateway.node.Model(modelCtx, d.lease(), body.RequestID, body.Request)
 	} else {
 		if len(body.Request) != 0 || platformServerTool(body.Name) || body.Name == "read_conversation_history" {
 			a.fail(w, ErrInvalid)

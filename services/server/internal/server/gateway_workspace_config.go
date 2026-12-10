@@ -270,11 +270,15 @@ func NewGatewayWorkspaceClientCache(store *Postgres, baseURL string) *GatewayWor
 // Client returns a credential-bound client and the configuration from the same
 // database snapshot. Use config.KeyVersion when recording a health result.
 func (c *GatewayWorkspaceClientCache) Client(ctx context.Context, workspaceID string) (*agentgateway.Client, GatewayWorkspaceConfig, error) {
+	return c.client(ctx, c.store.DB, workspaceID)
+}
+
+func (c *GatewayWorkspaceClientCache) client(ctx context.Context, q queryDB, workspaceID string) (*agentgateway.Client, GatewayWorkspaceConfig, error) {
 	if !ValidID(workspaceID) {
 		return nil, GatewayWorkspaceConfig{}, ErrInvalid
 	}
 	var key gatewayWorkspaceKey
-	config, err := readGatewayWorkspaceConfig(ctx, c.store.DB, workspaceID, &key)
+	config, err := readGatewayWorkspaceConfig(ctx, q, workspaceID, &key)
 	if err != nil {
 		return nil, GatewayWorkspaceConfig{}, err
 	}

@@ -10,7 +10,9 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/whippet/whippet/services/server/internal/agentgateway"
 )
@@ -39,27 +41,38 @@ func testM11InteractiveMCPAuthorAndWaitingPlan(t *testing.T, selection string) {
 	var assignment agentgateway.Assignment
 	if selection != "legacy" {
 		assignment = agentgateway.Assignment{Lease: agentgateway.Lease{AttemptID: "interactive-attempt", Version: 1},
-			TaskID: "interactive-task", ProjectID: project, WorkspaceID: w.ID, Capability: gatewayExternalCapability,
+			TaskID: "interactive-task", ProjectID: project, WorkspaceID: fixtureCorgiWorkspace, Capability: gatewayExternalCapability,
+			ModelRoute: "external", ExpiresAt: time.Now().Add(time.Minute),
 			Harness: "Use the synthetic Module workflow.", DomainInstructions: "Use project vocabulary.",
 			Skills: []string{"module-authoring", "usecase-healer"}, Tools: []string{"read_module_draft"}}
 		if selection == "unknown" {
 			assignment.Skills = []string{"module-authoring", "unapproved"}
 		}
+		var mu sync.Mutex
+		var claimed bool
 		gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			defer mu.Unlock()
+			var inventory []agentgateway.Assignment
+			if claimed {
+				inventory = []agentgateway.Assignment{assignment}
+			}
+			if gatewayFixtureSession(t, w, r, node, "worker", "external", inventory, nil) {
+				return
+			}
 			switch r.Method + " " + r.URL.Path {
-			case "GET /v1/agents":
-				gatewayFixtureAgents(w)
+			case "GET /v1/targets":
+				gatewayFixtureTargets(w, fixtureExternalAgent)
 			case "POST /v1/tasks":
 				var submit agentgateway.Submission
 				if err := json.NewDecoder(r.Body).Decode(&submit); err != nil {
 					t.Error(err)
 				}
-				assignment.UserID, assignment.AgentID, assignment.Input = r.Header.Get("X-Gateway-User-ID"), submit.AgentID, submit.Input
+				assignment.UserID, assignment.AgentID, assignment.Input = r.Header.Get("X-Gateway-User-ID"), submit.Target.ID, submit.Input
 				writeJSON(w, http.StatusAccepted, map[string]string{"task_id": assignment.TaskID})
 			case "POST /v1/nodes/" + node + "/claim":
+				claimed = true
 				writeJSON(w, http.StatusOK, map[string]any{"assignment": assignment})
-			case "POST /v1/nodes/" + node + "/heartbeat":
-				writeJSON(w, http.StatusOK, agentgateway.Heartbeat{Assignments: []agentgateway.Assignment{assignment}})
 			case "POST /v1/tasks/interactive-task/cancel":
 				writeJSON(w, http.StatusOK, agentgateway.Task{ID: assignment.TaskID, ProjectID: project, WorkspaceID: assignment.WorkspaceID,
 					UserID: assignment.UserID, AgentID: assignment.AgentID, Capability: assignment.Capability, Status: "cancelled",
@@ -70,15 +83,17 @@ func testM11InteractiveMCPAuthorAndWaitingPlan(t *testing.T, selection string) {
 			}
 		}))
 		t.Cleanup(gateway.Close)
-		if err := p.ConfigureAgentGateway(AgentGatewayConfig{URL: gateway.URL, ProjectID: project, ProjectKey: "consumer-fixture",
+		if err := p.ConfigureAgentGateway(AgentGatewayConfig{URL: gateway.URL,
 			NodeID: "test-manager", NodeToken: "manager-fixture", ManagerID: "test-manager", ModelIDs: []string{"test-model"},
-			ExternalNodeID: node, ExternalNodeToken: "external-fixture"}); err != nil {
+			ExternalNodeID: node, ExternalNodeToken: "external-fixture", ExternalProviderID: "fixture-provider", ExternalModelID: "fixture-external-model"}); err != nil {
 			t.Fatal(err)
 		}
 		actor := platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)}
-		if _, err := p.changeGatewayRoute(ctx, actor, w.ID, "gateway", "", fixtureExternalAgent, ""); err != nil {
+		gatewayFixtureVault(t, p)
+		if _, err := p.changeGatewayRoute(ctx, actor, w.ID, gatewayFixtureRoute(project, "consumer-fixture", "", fixtureExternalAgent, "")); err != nil {
 			t.Fatal(err)
 		}
+		startGatewayFixtureSession(t, p, ctx, true)
 	}
 	token, secret, err := p.CreateAgentToken(ctx, w.ID, "interactive")
 	if err != nil {

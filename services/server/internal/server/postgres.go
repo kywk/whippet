@@ -171,7 +171,8 @@ const runSummaryColumns = `r.id,r.test_id,r.status,r.created_at,r.started_at,r.f
     (SELECT b.agent_id FROM site_ai_run_bindings b WHERE b.run_id=r.id),whippet_team_run_view(r.id,r.team_mode),
     r.custom_report IS NOT NULL,
     r.custom_report IS NOT NULL AND EXISTS(SELECT FROM artifacts a WHERE a.run_id=r.id AND a.attempt_id=r.attempt_id AND a.name='` + customReportHTML + `'),
-	` + runCustomReportIndexStatus
+	` + runCustomReportIndexStatus + `,
+	CASE WHEN r.status='queued' THEN COALESCE((SELECT g.last_reason_code FROM gateway_author_dispatches g WHERE g.run_id=r.id),'') ELSE '' END`
 
 const runColumns = runSummaryColumns + `,r.workspace_settings,r.workspace_context,r.authorization_revision,r.scope_proposal_id,
     CASE WHEN r.attempt_id IS NOT NULL THEN ` + runProgressEvents + ` ELSE '[]'::jsonb END,
@@ -184,7 +185,7 @@ func scanRunFields(row scanner, r *Run, extra ...any) error {
 	fields := []any{&r.ID, &r.TestID, &r.Status, &r.CreatedAt, &r.StartedAt, &r.FinishedAt, &r.Error, &r.ReportURL,
 		&r.Kind, &r.DraftRevision, &r.VersionID, &r.EditingSessionID, &r.WorkspaceID, &r.AuthorMode,
 		&r.ScriptOrigin, &r.AuthorEngine, &r.AuthorRepliedOnly, &r.FeedbackReportURL, &r.AgentID, &team,
-		&r.CustomReportEnabled, &reportHTML, &reportIndex}
+		&r.CustomReportEnabled, &reportHTML, &reportIndex, &r.GatewayReasonCode}
 	if err := row.Scan(append(fields, extra...)...); err != nil {
 		return dbError(err)
 	}

@@ -352,14 +352,14 @@ class CorgiProject:
             }
             if customize:
                 config.update(harness=COMPANY_HARNESS, skills=COMPANY_SKILLS)
-            company = corgi.admin("POST", "/company-agents", config, expected=(201,))
+            corgi.admin("POST", "/company-agents", config, expected=(201,))
             assignment_path = self.path + "/agents/" + agent_id
             assignment = corgi.admin("PUT", assignment_path, {"allow_project_customization": customize})
             if customize:
                 assignment = corgi.admin("PATCH", assignment_path, {
                     "domain_instructions": COMPANY_DOMAIN, "skills": COMPANY_SKILLS,
                 })
-            pins[agent_id] = {"company_revision": company["revision"], "assignment_revision": assignment["revision"]}
+            pins[agent_id] = {"company_revision": assignment["agent"]["revision"], "assignment_revision": assignment["revision"]}
 
         corgi.publish(self, {
             "direct_agent_ids": [self.external["id"], self.browser["id"]],
@@ -477,6 +477,7 @@ def run(args, root):
             "WHIPPET_AGENT_GATEWAY_NODE_TOKEN": managed_token, "WHIPPET_AGENT_GATEWAY_MANAGER_ID": node_id,
             "WHIPPET_AGENT_GATEWAY_MODEL_IDS": ",".join((MODEL, REPLACEMENT_MODEL)),
             "WHIPPET_AGENT_GATEWAY_EXTERNAL_NODE_ID": external_node_id, "WHIPPET_AGENT_GATEWAY_EXTERNAL_NODE_TOKEN": external_token,
+            "WHIPPET_AGENT_GATEWAY_EXTERNAL_PROVIDER_ID": external_provider, "WHIPPET_AGENT_GATEWAY_EXTERNAL_MODEL_ID": EXTERNAL_MODEL,
         }
 
         def api(method, path, body=None, expected=(200,), raw=False):

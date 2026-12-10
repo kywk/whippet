@@ -5,7 +5,6 @@ package server
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -29,6 +28,7 @@ func TestGatewayExternalClaimRecoversReservationWithNewRequestID(t *testing.T) {
 			}
 			const project, node, taskID = "whippet-fixture", "external", "task-external-fixture"
 			assignment := agentgateway.Assignment{
+				ModelRoute: "external", ExpiresAt: time.Now().Add(time.Minute),
 				Lease: agentgateway.Lease{AttemptID: "attempt-external-fixture", Version: 1}, TaskID: taskID, ProjectID: project,
 			}
 			customized := crash == "after_heartbeat_recovery"
@@ -45,9 +45,16 @@ func TestGatewayExternalClaimRecoversReservationWithNewRequestID(t *testing.T) {
 			gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				mu.Lock()
 				defer mu.Unlock()
+				var inventory []agentgateway.Assignment
+				if len(claimKeys) > 1 || len(claimKeys) > 0 && crash != "after_remote_claim" {
+					inventory = []agentgateway.Assignment{assignment}
+				}
+				if gatewayFixtureSession(t, w, r, node, "worker", "external", inventory, nil) {
+					return
+				}
 				switch r.Method + " " + r.URL.Path {
-				case "GET /v1/agents":
-					gatewayFixtureAgents(w)
+				case "GET /v1/targets":
+					gatewayFixtureTargets(w, fixtureExternalAgent)
 				case "POST /v1/tasks":
 					var in agentgateway.Submission
 					if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
@@ -56,7 +63,7 @@ func TestGatewayExternalClaimRecoversReservationWithNewRequestID(t *testing.T) {
 						return
 					}
 					submits++
-					assignment.WorkspaceID, assignment.AgentID, assignment.Capability, assignment.Input = in.WorkspaceID, in.AgentID, gatewayExternalCapability, in.Input
+					assignment.WorkspaceID, assignment.AgentID, assignment.Capability, assignment.Input = fixtureCorgiWorkspace, in.Target.ID, gatewayExternalCapability, in.Input
 					assignment.UserID = r.Header.Get("X-Gateway-User-ID")
 					writeJSON(w, http.StatusAccepted, map[string]string{"task_id": taskID})
 				case "POST /v1/nodes/" + node + "/claim":
@@ -72,8 +79,6 @@ func TestGatewayExternalClaimRecoversReservationWithNewRequestID(t *testing.T) {
 						return
 					}
 					writeJSON(w, http.StatusOK, map[string]any{"assignment": assignment})
-				case "POST /v1/nodes/" + node + "/heartbeat", "POST /v1/nodes/" + node + "/register":
-					writeJSON(w, http.StatusOK, agentgateway.Heartbeat{Assignments: []agentgateway.Assignment{assignment}})
 				case "POST /v1/nodes/" + node + "/attempts/attempt-external-fixture/tool-grants":
 					var in struct {
 						ToolID string `json:"tool_id"`
@@ -93,8 +98,8 @@ func TestGatewayExternalClaimRecoversReservationWithNewRequestID(t *testing.T) {
 			}))
 			t.Cleanup(gateway.Close)
 			config := AgentGatewayConfig{
-				URL: gateway.URL, ProjectID: project, ProjectKey: "consumer-fixture", NodeID: "managed", NodeToken: "managed-fixture",
-				ManagerID: "managed", ModelIDs: []string{"test-model"}, ExternalNodeID: node, ExternalNodeToken: "external-fixture",
+				URL: gateway.URL, NodeID: "managed", NodeToken: "managed-fixture",
+				ManagerID: "managed", ModelIDs: []string{"test-model"}, ExternalNodeID: node, ExternalNodeToken: "external-fixture", ExternalProviderID: "fixture-provider", ExternalModelID: "fixture-external-model",
 			}
 			if err := p.ConfigureAgentGateway(config); err != nil {
 				t.Fatal(err)
@@ -176,18 +181,19 @@ func TestGatewayExternalClaimRecoversReservationWithNewRequestID(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			restarted := &Postgres{DB: p.DB, AuthorIntent: p.AuthorIntent}
+			restarted := &Postgres{DB: p.DB, AuthorIntent: p.AuthorIntent, Secrets: p.Secrets}
 			if err := restarted.ConfigureAgentGateway(config); err != nil {
 				t.Fatal(err)
 			}
 			if err := restarted.RecoverExternalClaims(ctx); err != nil {
 				t.Fatal(err)
 			}
+			startGatewayFixtureSession(t, restarted, ctx, true)
 			if crash == "after_heartbeat_recovery" {
-				control := gatewayController{store: restarted, external: true}
-				if err := control.heartbeat(ctx, false); err != nil {
-					t.Fatal(err)
-				}
+				waitGatewayFixture(t, func() bool {
+					current, err := p.Run(ctx, run.ID)
+					return err == nil && current.Status == "running"
+				})
 			}
 			if claim(restarted, otherSecret, originalID, false) != nil {
 				t.Fatal("another token recovered the reservation")
@@ -222,15 +228,11 @@ func TestGatewayExternalClaimRecoversReservationWithNewRequestID(t *testing.T) {
 				mu.Lock()
 				assignment.DomainInstructions = "Unexpected changed source."
 				mu.Unlock()
+				waitGatewayFixture(t, func() bool {
+					current, err := p.Run(ctx, run.ID)
+					return err == nil && current.Status == "cancelling" && current.Error == "gateway_assignment_changed"
+				})
 				claim(restarted, secret, retryID, true)
-				control := gatewayController{store: restarted, external: true}
-				if err := control.heartbeat(ctx, false); !errors.Is(err, ErrConflict) {
-					t.Fatalf("changed source was accepted during reconnect: %v", err)
-				}
-				current, err := p.Run(ctx, run.ID)
-				if err != nil || current.Status != "cancelling" || current.Error != "gateway_assignment_changed" {
-					t.Fatalf("drift left the attempt executable: %+v (%v)", current, err)
-				}
 			} else if task.ContextBundle.Author.CompanyAgent != nil || task.ContextBundle.SkillContents != nil {
 				t.Fatal("legacy assignment unexpectedly has company settings")
 			}

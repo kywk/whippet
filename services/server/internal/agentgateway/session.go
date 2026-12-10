@@ -25,10 +25,13 @@ var (
 )
 
 type SessionOptions struct {
-	Capabilities  []string
-	ReadyModelIDs []string
-	Leases        []Lease
-	Draining      bool
+	Kind, ModelRoute string
+	AgentResources   *ResourceCapabilities
+	WorkerPools      []WorkerPool
+	Capabilities     []string
+	ReadyModelIDs    []string
+	Leases           []Lease
+	Draining         bool
 }
 
 // SessionState is a full snapshot of the node's assignments and eligibility.
@@ -83,8 +86,10 @@ func (n *Node) StartSession(ctx context.Context, options SessionOptions) *NodeSe
 			ReadyModelIDs: append([]string{}, options.ReadyModelIDs...),
 		},
 	}
+	options.Capabilities = slices.Clone(options.Capabilities)
+	options.WorkerPools = slices.Clone(options.WorkerPools)
 	link := sessionLink{
-		NodeSession: session, node: n, capabilities: slices.Clone(options.Capabilities),
+		NodeSession: session, node: n, options: options,
 	}
 	go func() {
 		defer close(session.done)
@@ -163,7 +168,7 @@ type sessionOpened struct {
 type sessionLink struct {
 	*NodeSession
 	node               *Node
-	capabilities       []string
+	options            SessionOptions
 	interval           time.Duration
 	failures           int
 	transportFallbacks int
@@ -231,7 +236,9 @@ func (s *sessionLink) register(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, sessionRequestTimeout)
 	defer cancel()
 	beat := s.snapshot()
-	_, err := s.node.Register(ctx, s.capabilities, beat.ReadyModelIDs, beat.Draining)
+	options := s.options
+	options.ReadyModelIDs, options.Draining = beat.ReadyModelIDs, beat.Draining
+	_, err := s.node.Register(ctx, options)
 	return err
 }
 
