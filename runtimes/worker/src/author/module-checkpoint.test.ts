@@ -17,7 +17,7 @@ function input(engine: 'builtin' | 'vercel'): AuthorInput {
   const raw = readFileSync(new URL('manifest.json', root)), manifest = JSON.parse(raw.toString());
   const runtime: AuthorRuntime = JSON.parse(readFileSync(new URL('../../../../contracts/testdata/agent-runtime.json', import.meta.url), 'utf8'));
   runtime.engine = engine; runtime.sha256 = runtimeDigest(runtime);
-  return { kind: 'author', runId: id, attemptId: id, workspaceId: id, testId: id, script, timeoutMs: 180000,
+  return { kind: 'author', scriptOrigin: "ai", runId: id, attemptId: id, workspaceId: id, testId: id, script, timeoutMs: 180000,
     workspaceContext: { schemaVersion:'1', workspaceId:id, settingsRevision:1, roleRefs:[], config: { name:'checkpoint',purpose:'test',backgroundSummary:'synthetic',targets:[{name:'target',purpose:'test',origin:'https://example.test'}],dependencies:[],excludedOrigins:[],exclusions:'',loginRoles:[],defaultTestUrl:'',timeoutMs:60000 } }, author: {
     conversationId: id, baseRevision: 1, contextRevision: 1, editingSessionId: id, sourceVersion: null, conversationSummary: null,
     messages: [{ role: 'user', content: '先保存已通過的付款 Module，仍須補另一個斷言；不自動發佈。' }],

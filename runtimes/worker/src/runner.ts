@@ -12,7 +12,6 @@ import { CustomReport } from "./custom-report.js";
 import { disabledReportStepModule, parseCustomReport, type CustomReportSettings } from "./custom-report-protocol.js";
 import { exportFailureArtifacts } from "./failure-artifacts.js";
 import { fixtureBridge } from "./live/fixture-bridge.js";
-import { validateWorkspaceSettings, type WorkspaceSettings } from "./workspace.js";
 import {validateWorkspaceContext,type WorkspaceContext} from './workspace-context.js';
 import {CredentialClient} from './login/client.js';
 import {loginBroker} from './login/broker.js';
@@ -25,7 +24,7 @@ import { deploymentObservation, validateRetestTarget, watchDeployment, type Rete
 import { boundedRead, mediaEnvironment } from "./live/files.js";
 
 interface Input {
-  workspaceId?:string;testId?:string|null;workspaceContext?:WorkspaceContext|null;scriptOrigin?:'ai'|'manual'|'legacy';
+  workspaceId?:string;testId?:string|null;workspaceContext?:WorkspaceContext|null;scriptOrigin:'ai'|'manual';
   runId: string;
   attemptId: string;
   versionId?: string;
@@ -34,7 +33,6 @@ interface Input {
   files?: RunFile[];
   moduleAbi?: ModuleABI;
   timeoutMs: number;
-  workspaceSettings?: WorkspaceSettings;
   retest?: RetestTarget;
   customReport?: CustomReportSettings;
 }
@@ -78,13 +76,10 @@ function validateInput(value: unknown): Input {
   const bundle = runBundle(input);
   if (input.moduleAbi !== undefined && (!validModuleABI(input.moduleAbi) || !bundle.files || bundle.files.length !== 2 ||
       !bundle.files.some(file => file.path === `lib/${input.moduleAbi!.slug}.ts`))) throw new Error('invalid_module_abi');
-  if (bundle.files && bundle.origin === "ai" && (!input.workspaceId || !input.workspaceContext?.config?.targets.length)) throw new Error("scope_confirmation_required");
-  validateWorkspaceSettings(input.workspaceSettings);
-  if(input.scriptOrigin!==undefined&&!['ai','manual','legacy'].includes(input.scriptOrigin))throw new Error('invalid_script_origin');
+  if (bundle.origin === "ai" && (!input.workspaceId || !input.workspaceContext?.config?.targets.length)) throw new Error("scope_confirmation_required");
   if(input.workspaceId!==undefined){
     if(!uuid.test(input.workspaceId)||typeof input.testId!=='string'||!uuid.test(input.testId))throw new Error('invalid_workspace_owner');
     validateWorkspaceContext(input.workspaceContext,input.workspaceId);
-    if(bundle.origin!=='manual'&&!input.workspaceContext?.config?.targets.length)throw new Error('scope_confirmation_required');
   }
   if (input.retest !== undefined) validateRetestTarget(input.retest, input.workspaceContext);
   const customReport = parseCustomReport(input.customReport);
@@ -163,7 +158,7 @@ exports.reportStep = async (page, id, action) => {
   const resultsPath = join(taskDir, "results.json");
   const playwrightOutput = join(taskDir, "test-results");
   const reporterPath = fileURLToPath(new URL("./reporter.js", import.meta.url));
-  const baseURL = input.workspaceContext?.config?.defaultTestUrl || input.workspaceSettings?.defaultTestUrl;
+  const baseURL = input.workspaceContext?.config?.defaultTestUrl;
   const config = {
     tsconfig: tsconfigPath,
     testDir: taskDir,

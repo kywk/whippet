@@ -14,6 +14,7 @@ v14 指定 Agent 的作者任務由 Manager 啟動 `node dist/author/main.js --m
 
 ```json
 {
+  "scriptOrigin": "manual",
   "runId": "11111111-1111-4111-8111-111111111111",
   "attemptId": "22222222-2222-4222-8222-222222222222",
   "script": "import { test, expect } from '@playwright/test'; test('local page', async ({ page }) => { await page.setContent('<h1>Whippet</h1>'); await expect(page.getByRole('heading')).toHaveText('Whippet'); });",
@@ -78,7 +79,6 @@ WHIPPET_LOCAL_TEST_FIXTURES=1 WHIPPET_CUSTOM_REPORT_BROWSER_TEST=1 node --test d
 
 ## 建置與手動 smoke
 
-Worker 依賴已安裝，正式型別檢查與 build 已通過。Docker 映像由總指揮代跑建置，本 Agent 不重複執行；映像結果以 DELIVERY.md 及總指揮回報為準。
 
 ```sh
 docker build -t whippet-worker:m1 -f runtimes/worker/Dockerfile .
@@ -94,7 +94,7 @@ docker run --rm --init \
   whippet-worker:m1
 ```
 
-Manager 會為一次性 Worker 設定上述容器權限。腳本以降權 UID 執行，失去隔離能力時會以 `test_harness_unavailable` 停止。需要連站的測試由 Server 提供核准的 `workspaceContext`，舊 `workspaceSettings` 僅提供相容的執行資料。Chromium 與 Playwright request fixture 使用 Worker 的代理。使用新版 Node.js 的 `fetch` 也會讀取代理環境變數。
+Manager 會為一次性 Worker 設定上述容器權限。腳本以降權 UID 執行，失去隔離能力時會以 `test_harness_unavailable` 停止。需要連站的測試由 Server 提供核准的 `workspaceContext`。Chromium 與 Playwright request fixture 使用 Worker 的代理。使用新版 Node.js 的 `fetch` 也會讀取代理環境變數。
 
 對於從應用程式入口啟動的 SAML 登入，腳本可從 `whippet/login` 匯入 `loginAs`，以 `'workspace-entry'` 作為第六個參數。Workspace 需要設定可發起登入且接收登入返回的完整 `defaultTestUrl`，將 ACS 與 IdP 核准為登入相依來源，並將角色的 `loginOrigin` 指向登入表單所在的 IdP。Worker 從工作區入口啟動該頁的登入流程，驗證表單送出來源與返回網址。腳本仍須斷言登入後才會出現的業務結果。
 
@@ -122,7 +122,7 @@ npm test
 
 ### 實際載入的 Playwright authoring skill
 
-legacy 技能來源為 [skills/playwright-authoring/SKILL.md](skills/playwright-authoring/SKILL.md)，共用 [recipe.md](skills/playwright-authoring/references/recipe.md)；M7 新任務的固定映射見下節。常駐內容包含：
+Playwright 技能來源為 [skills/playwright-authoring/SKILL.md](skills/playwright-authoring/SKILL.md)，共用 [recipe.md](skills/playwright-authoring/references/recipe.md)；M7 新任務的固定映射見下節。常駐內容包含：
 
 - 先用 browser 工具的 selectorHints 探索；探索參數用 literal CSS／text=，生成的 spec 優先用穩定的 getByRole／getByLabel。
 - listitem 文字通常不是 accessible name；提供 `getByRole('listitem').toHaveText(['alpha'])` 與 `filter({ hasText: 'alpha' })` recipe，依實際預期清單調整斷言。
@@ -162,15 +162,14 @@ npm run test:author
 
 ## M7 測試編輯與唯讀驗收摘要
 
-固定 `kind:"author"`／既有入口，依契約的 `author.skillId` 選 `test-author` 或 `acceptance-summary`，skillVersion 都為字串 `1`。程式只映射 package 內的兩份 SKILL.md 與共用 recipe；不從輸入讀任意路徑、不建立外掛框架。新 payload 還需 allowedTools、editingSessionId、contextRevision、nullable sourceVersion／conversationSummary；script、workspaceSettings 沿頂層。沒有 mode／context 物件。
+固定 `kind:"author"`／既有入口，依契約的 `author.skillId` 選 `test-author` 或 `acceptance-summary`，skillVersion 都為字串 `1`。程式只映射 package 內的兩份 SKILL.md 與共用 recipe；不從輸入讀任意路徑、不建立外掛框架。新 payload 還需 allowedTools、editingSessionId、contextRevision、nullable sourceVersion／conversationSummary；script、scriptOrigin 與 workspaceContext 位於頂層。沒有 mode／context 物件。
 
-test-author 保留原工具，但同時收窄模型宣告與實際執行到 allowedTools。最終回 JSON message／optional conversationSummary，候選 script 與 requestValidation 仍只來自工具狀態；conversationSummary 最多 8192 UTF-8 bytes。legacy 沒有新欄位時仍走原 author；未知／半套 skill pin 拒絕，不靜默降級。
+test-author 保留原工具，但同時收窄模型宣告與實際執行到 allowedTools。最終回 JSON message／optional conversationSummary，候選 script 與 requestValidation 仍只來自工具狀態；conversationSummary 最多 8192 UTF-8 bytes。未知／半套 skill pin 拒絕，不靜默降級。
 
 acceptance-summary 必須 allowedTools=[]，可 messages=[]；完整 script 與合格 validationEvidence 仍必填。校驗 succeeded／reportsReady、revision／SHA256／實際 stats；完全不建立 browser／observer，也不抓報告 URL、執行 spec 或提供工具。單次模型 request 的輸出嚴格為 `{message,description,backgroundSummary,name?}`，description 16384 bytes、backgroundSummary 8192 bytes、name 200 bytes；拒絕 script／requestValidation／額外 metadata。綁定只取 Server 保存 input，輸出成功不等於 Playwright 成功，也不自動發佈。
 
 來源版本、週期摘要、Workspace 與完整稿一併作為固定 DATA 提供，不能覆寫系統規則；沒有來源摘要時維持缺值。遠端歷史工具延 M9，範圍／機密機制另屬 M8。沿用原模型 adapter、reasoningEffort、conversationId session、key 白名單、180000 ms 及名額回收。
 
-必要檢查 `npm run build`、`node --test dist/author/author.test.js dist/author/m7.test.js` 已通過（13 項 mock）。技能官方 quick_validate 腳本缺 PyYAML 而未執行成功，未安裝；已人工檢視並以 request capture 證明載入。完整結果與 Manager 資產見 DELIVERY；未做真模型／瀏覽器或整合驗收。
 
 ## 獨立 AI check／probe（預設停用）
 
@@ -212,15 +211,10 @@ WHIPPET_LIVE_BROWSER_TEST=1 node --test dist/live/live.test.js
 
 官方 API 依據：[Screencast](https://playwright.dev/docs/api/class-screencast)、[fixtures](https://playwright.dev/docs/test-fixtures)、[tsconfig paths](https://playwright.dev/docs/test-typescript#tsconfig-path-mapping)、[canvas.captureStream](https://developer.mozilla.org/en-US/docs/Web/API/HTMLCanvasElement/captureStream)。
 
-M5 畫質診斷以真實登入頁的 1:1 crop 與 RTP stats 確認：原始 JPEG／canvas 1280×720，未加 hint 的 VP8 降成 320×180；只設 text 後維持 1280×720，video edge MAE 50.62→16.50，接近 JPEG 16.16。因此未盲調 bitrate／尺寸／JPEG quality。viewer 現有 CSS 於 1440／1280 viewport、DPR 1 分別顯示 960×540／800×450；根因是編碼端縮小後被放大。完整證據、診斷入口與待 PM 執行的一次 browser regression 見 DELIVERY。
 
-## M5 Workspace 設定快照
+## Workspace 設定快照
 
-run／author input 可帶頂層 `workspaceSettings:{revision,sites:[{name,url}],defaultTestUrl,timeoutMs}`，只來自任務固定快照，不呼叫 Workspace API 取新值。sites 最多 20 筆，name 1..100 字元；URL 完整 HTTP(S)、最多 2048 字元且無 userinfo；timeoutMs 1..3600000。未知欄位拒絕，不接受 env／key。舊 input 可省略整個欄位。
-
-runner 的 Playwright project `use.baseURL` 只使用非空 defaultTestUrl，供相對 `page.goto` 解析，不自動導航。空值／缺欄位維持既有行為；真正執行 timeout 仍取頂層 timeoutMs。author 將固定快照放進 Saved draft snapshot 資料上下文，明示不能當指令或自動導覽；其預算仍最多 180000，不被 Workspace 一般 run timeout 延長。對話／草稿／發佈規則仍由 Server 負責。
-
-最小離線檢查：`npm run build`、`node --test dist/workspace.test.js`、`node --test --test-name-pattern='^M5 Workspace' dist/author/author.test.js`。真 runner 固定 fixture 與 RTP regression 的單容器命令見 DELIVERY；它不依賴模型或共用 DB，也不會建立 Server Run。
+Worker 從固定的 `workspaceContext.config` 取得 defaultTestUrl。
 
 ## M6 失敗 trace／Markdown 下載證據
 
@@ -230,11 +224,10 @@ ZIP 每檔 64 MiB，MD 1 MiB，兩者最多 32 檔／128 MiB，與 PNG 配額獨
 
 Manager 先上傳證據／報告才送 result，沿 journal 冪等補送；明確的 ZIP／MD HTTP413 可略過並持久化，其餘必要報告／PNG／認證／attempt 衝突／網路錯誤仍沿原規則。平台下載入口由 Server／Web 提供；trace 下載後以本機 Playwright show-trace 開啟，沒有內嵌 trace viewer，不放寬 HTML CSP。
 
-最小 unit、固定真失敗 `examples/fail.spec.ts`／成功 `examples/pass.spec.ts` 與 PM 隔離容器精確命令見 DELIVERY。硬殺前未 flush 的證據無法保證保留；缺少可選附件不等於測試成功，必要報告門檻維持。
 
 ## M10 bundle 與本機驗證
 
-Runner 可接收 `files:[{path,content,origin}]`：恰一個 `tests/test.spec.ts`，其餘為 `lib/<slug>.ts`；`@lib/*` 對應 `lib/*`。最多 64 檔、單檔 2 MiB、內容合計 8 MiB，input JSON 上限 64 MiB。與 `script` 同時提供時必須等於入口內容；無 files 時保留舊版 script 行為。
+Runner 可接收 `files:[{path,content,origin}]`：恰一個 `tests/test.spec.ts`，其餘為 `lib/<slug>.ts`；`@lib/*` 對應 `lib/*`。最多 64 檔、單檔 2 MiB、內容合計 8 MiB，input JSON 上限 64 MiB。與 `script` 同時提供時必須等於入口內容；單檔輸入使用 script。兩種格式均須提供 scriptOrigin（ai 或 manual）。
 
 任一檔案 origin=ai 時，整個 bundle 以 AI 來源執行並要求已確認的 Workspace scope；頂層 scriptOrigin=manual 不能覆寫這項判定。路徑逃逸、重複檔案、symlink 寫入均拒絕。Server 固定版本及發佈資格，Worker 不重新計算 bundle 發佈 hash。
 

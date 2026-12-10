@@ -34,7 +34,7 @@ function authorInput(): AuthorInput {
     draftRevision, stateRevision: 7, validationReady: true, behaviorConfirmed: true, decision: "configure",
     previewRequestId: randomUUID(),
   };
-  return { kind: "author", runId: randomUUID(), attemptId: randomUUID(), script, timeoutMs: 30000, author: {
+  return { kind: "author", scriptOrigin: "ai", runId: randomUUID(), attemptId: randomUUID(), script, timeoutMs: 30000, author: {
     conversationId: randomUUID(), editingSessionId: randomUUID(), contextRevision: 1, baseRevision: draftRevision,
     skillId: "test-author", skillVersion: "1", sourceVersion: null, conversationSummary: null,
     messages: [{ role: "user", content: "請依照已確認的選項試跑客製報告" }], customReport,

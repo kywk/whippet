@@ -126,7 +126,7 @@ test("WLA-2 dedicated Worker proves per-site login and rejects submission-only, 
     await t.test(trial.name, async t => {
       const binding = f.binding(trial.target, trial.entry, trial.check);
       const runId = randomUUID(), attemptId = randomUUID();
-      const input = { kind: "workspace_login_verification", workspaceId, runId, attemptId, testId: null, script: "", scriptOrigin: "legacy", timeoutMs: 30000,
+      const input = { kind: "workspace_login_verification", workspaceId, runId, attemptId, testId: null, script: "", scriptOrigin: "manual", timeoutMs: 30000,
         workspaceContext, loginVerification: { proposalId: randomUUID(), baseRevision: 3, contextRevision: 5, scopeHash: "a".repeat(64), binding } };
       const run = await runWorker(t, new URL("./verification-main.js", import.meta.url), input, frame => {
         if (trial.cancel) return "cancel";

@@ -2,7 +2,6 @@ import { chromium, errors, type Browser, type Locator, type Page } from "@playwr
 import { AIOriginGate, installAIOriginGate } from "../author/scope.js";
 import { mediaEnvironment } from "../live/files.js";
 import { startScopeProxy } from "../scope-proxy.js";
-import { validateWorkspaceSettings } from "../workspace.js";
 import { origin, validateLoginVerification, validateWorkspaceContext, type LoginVerification, type VerificationFailure, type WorkspaceContext } from "../workspace-context.js";
 import type { LoginValues } from "./client.js";
 import { submitAccountForm } from "./helper.js";
@@ -34,13 +33,12 @@ export function validateVerificationInput(value: unknown): VerificationInput {
   const keys = ["kind", "workspaceId", "testId", "runId", "attemptId", "timeoutMs", "workspaceContext", "loginVerification", "script", "scriptOrigin"];
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid_evidence");
   const input = value as Record<string, unknown>;
-  if (keys.some(key => !Object.hasOwn(input, key)) || Object.keys(input).some(key => !keys.includes(key) && key !== "workspaceSettings") ||
-      input.kind !== "workspace_login_verification" || input.scriptOrigin !== "legacy" || input.script !== "" || input.testId !== null ||
+  if (keys.some(key => !Object.hasOwn(input, key)) || Object.keys(input).some(key => !keys.includes(key)) ||
+      input.kind !== "workspace_login_verification" || input.scriptOrigin !== "manual" || input.script !== "" || input.testId !== null ||
       ![input.workspaceId, input.runId, input.attemptId].every(id => typeof id === "string" && uuid.test(id)) ||
       typeof input.timeoutMs !== "number" || !Number.isSafeInteger(input.timeoutMs) || input.timeoutMs < 1 || input.timeoutMs > 3600000) {
     throw new Error("invalid_evidence");
   }
-  validateWorkspaceSettings(input.workspaceSettings);
   const context = validateWorkspaceContext(input.workspaceContext, input.workspaceId as string);
   if (!context) throw new Error("invalid_evidence");
   validateLoginVerification(input.loginVerification, context);

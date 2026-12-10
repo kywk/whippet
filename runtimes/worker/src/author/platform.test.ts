@@ -15,23 +15,23 @@ import { PassThrough } from 'node:stream';
 import { attemptIO, MAX_TOOL_FRAME, MAX_MODULE_TOOL_FRAME } from '../attempt-io.js';
 
 test.before(() => { process.env.WHIPPET_LOCAL_TEST_FIXTURES = '1'; });
-// Existing update-path assertions need an explicitly pinned legacy authorization fixture.
+// Existing update-path assertions need an explicitly pinned update_module_candidate authorization fixture.
 // Production 10.3 manifest intentionally advertises stage/commit instead of update.
-const legacySkills=mkdtempSync(join(tmpdir(),'whippet-legacy-platform-'));
-cpSync(defaultSkillsPath,legacySkills,{recursive:true});
-const legacyManifestPath=join(legacySkills,'module-authoring/manifest.json');
-const legacyManifest=JSON.parse(readFileSync(legacyManifestPath,'utf8'));
-legacyManifest.defaultTools=legacyManifest.defaultTools.filter((name:string)=>!['stage_module_candidate_part','commit_module_candidate'].includes(name));
-if(!legacyManifest.defaultTools.includes('update_module_candidate'))legacyManifest.defaultTools.push('update_module_candidate');
-writeFileSync(legacyManifestPath,JSON.stringify(legacyManifest));
+const pinnedSkills=mkdtempSync(join(tmpdir(),'whippet-pinned-platform-'));
+cpSync(defaultSkillsPath,pinnedSkills,{recursive:true});
+const pinnedManifestPath=join(pinnedSkills,'module-authoring/manifest.json');
+const pinnedManifest=JSON.parse(readFileSync(pinnedManifestPath,'utf8'));
+pinnedManifest.defaultTools=pinnedManifest.defaultTools.filter((name:string)=>!['stage_module_candidate_part','commit_module_candidate'].includes(name));
+if(!pinnedManifest.defaultTools.includes('update_module_candidate'))pinnedManifest.defaultTools.push('update_module_candidate');
+writeFileSync(pinnedManifestPath,JSON.stringify(pinnedManifest));
 const priorSkillsPath=process.env.WHIPPET_SKILLS_PATH;
-process.env.WHIPPET_SKILLS_PATH=legacySkills;
-after(()=>{if(priorSkillsPath===undefined)delete process.env.WHIPPET_SKILLS_PATH;else process.env.WHIPPET_SKILLS_PATH=priorSkillsPath;rmSync(legacySkills,{recursive:true,force:true});});
+process.env.WHIPPET_SKILLS_PATH=pinnedSkills;
+after(()=>{if(priorSkillsPath===undefined)delete process.env.WHIPPET_SKILLS_PATH;else process.env.WHIPPET_SKILLS_PATH=priorSkillsPath;rmSync(pinnedSkills,{recursive:true,force:true});});
 const id='11111111-1111-1111-1111-111111111111';
 const metadata={slug:'search',moduleKind:'step' as const,exportName:'search',signature:'',inputs:'',returns:'',preconditions:'',postconditions:'',harness:"import {test,expect} from '@playwright/test'; import {search} from '@lib/search'; test('harness',async()=>{expect(search()).toBe(1)});"};
 function input(skill:'module-authoring'|'usecase-planner'):AuthorInput{
- const dir=join(legacySkills,skill),main=readFileSync(join(dir,'SKILL.md')),raw=readFileSync(join(dir,'manifest.json')),m=JSON.parse(raw.toString()) as SkillManifest,r=loadToolRegistry();
- return {kind:'author',runId:id,attemptId:id,script:'export function search(){return 1}',timeoutMs:10000,author:{conversationId:id,baseRevision:1,messages:[{role:'user',content:'Build'}],skillId:skill,skillVersion:'1',editingSessionId:id,contextRevision:1,sourceVersion:null,conversationSummary:null,allowedTools:skill==='module-authoring'?['update_module_candidate','request_module_validation']:['propose_plan'],platform:{planId:null,stageId:null,module:skill==='module-authoring'?metadata:null},skills:[{id:skill,version:'1',sha256:sha256(main),manifestSha256:sha256(raw),referenceHashes:Object.fromEntries(m.references.map(r=>[r.id,r.sha256]))}],budget:m.budget,model:m.model,toolRegistryVersion:r.version,toolRegistrySha256:r.sha256}};
+ const dir=join(pinnedSkills,skill),main=readFileSync(join(dir,'SKILL.md')),raw=readFileSync(join(dir,'manifest.json')),m=JSON.parse(raw.toString()) as SkillManifest,r=loadToolRegistry();
+ return {kind:'author', scriptOrigin: "ai",runId:id,attemptId:id,script:'export function search(){return 1}',timeoutMs:10000,author:{conversationId:id,baseRevision:1,messages:[{role:'user',content:'Build'}],skillId:skill,skillVersion:'1',editingSessionId:id,contextRevision:1,sourceVersion:null,conversationSummary:null,allowedTools:skill==='module-authoring'?['update_module_candidate','request_module_validation']:['propose_plan'],platform:{planId:null,stageId:null,module:skill==='module-authoring'?metadata:null},skills:[{id:skill,version:'1',sha256:sha256(main),manifestSha256:sha256(raw),referenceHashes:Object.fromEntries(m.references.map(r=>[r.id,r.sha256]))}],budget:m.budget,model:m.model,toolRegistryVersion:r.version,toolRegistrySha256:r.sha256}};
 }
 const config=readAIConfig({WHIPPET_AI_ENABLED:'true',WHIPPET_AI_BASE_URL:'https://synthetic.invalid',OPENCODE_API_KEY:'synthetic-key'});
 const finalText=JSON.stringify({message:'完成'});
@@ -81,11 +81,11 @@ test('real Module self-test executes both files through @lib and rejects a faili
 
 test('Module harness rejects two arguments and accepts the Compose object ABI',async()=>{
  const browser=explorationBrowser({});
- const legacyHarness="import {test,expect} from '@playwright/test';import {run} from '@lib/search';test('legacy',async({page})=>{expect(await run(page,{term:'ok'})).toBe('ok')});";
+ const twoArgumentHarness="import {test,expect} from '@playwright/test';import {run} from '@lib/search';test('two arguments',async({page})=>{expect(await run(page,{term:'ok'})).toBe('ok')});";
  const objectHarness="import {test,expect} from '@playwright/test';import {run} from '@lib/search';test('object',async({page})=>{expect(await run({page,term:'ok'})).toBe('ok')});";
  try{
-  const legacy=await browser.verifyDraft!(legacyHarness,{moduleFile:{slug:'search',exportName:'run',content:'export async function run(page,input){return input.term}'}});
-  assert.equal(legacy.passed,false,'two-argument harness must not validate a Module');
+  const result=await browser.verifyDraft!(twoArgumentHarness,{moduleFile:{slug:'search',exportName:'run',content:'export async function run(page,input){return input.term}'}});
+  assert.equal(result.passed,false,'two-argument harness must not validate a Module');
   const object=await browser.verifyDraft!(objectHarness,{moduleFile:{slug:'search',exportName:'run',content:'export async function run({page,term}){return term}'}});
   assert.equal(object.passed,true,object.error);
  }finally{await browser.close();}

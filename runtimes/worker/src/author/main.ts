@@ -51,11 +51,11 @@ async function main(): Promise<void> {
     if(hasHistory(input))history=new HistoryClient(input);
     gateway = new GatewayAuthorTransport(input.attemptId);
     const config = managedModelConfig(input.author.runtime, "whippet-gateway-transport");
-    if (authorNeedsBrowser(input)) browser = explorationBrowser(process.env,{scope:input.workspaceContext?.config??unconfirmedBrowserScope(),workspaceContext:input.workspaceContext,credentials,defaultTestUrl:input.workspaceContext?.config?.defaultTestUrl||input.workspaceSettings?.defaultTestUrl,timeoutMs:input.workspaceContext?.config?.timeoutMs||input.workspaceSettings?.timeoutMs});
+    if (authorNeedsBrowser(input)) browser = explorationBrowser(process.env,{scope:input.workspaceContext?.config??unconfirmedBrowserScope(),workspaceContext:input.workspaceContext,credentials,defaultTestUrl:input.workspaceContext?.config?.defaultTestUrl,timeoutMs:input.workspaceContext?.config?.timeoutMs});
     const output = await runAuthor(input, config, browser, {
       signal: stop.signal,
       ...(diagnostics?{moduleDiagnostics:diagnostics}:{}),
-      ...(diagnostics || process.env.WHIPPET_M106_OBSERVE === "1" ? {observer:(event:string)=>process.stdout.write(`${JSON.stringify({kind:"log",message:event})}\n`)} : {}),
+      ...(diagnostics ? {observer:(event:string)=>process.stdout.write(`${JSON.stringify({kind:"log",message:event})}\n`)} : {}),
       progress: (message) => process.stdout.write(`${JSON.stringify({ kind: "log", message })}\n`),
       secrets:credentials?.secrets,
       history, harness,

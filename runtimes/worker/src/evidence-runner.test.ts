@@ -17,7 +17,7 @@ test("M6 true failed assertion exports ZIP/MD/PNG and passing run retains no tra
   for(const fixture of ["fail","pass"]){
     const work=await mkdtemp(join(evidence,`m6-${fixture}-`));
     const script=await readFile(join(fixtures,`${fixture}.spec.ts`),"utf8");
-    await writeFile(join(work,"input.json"),JSON.stringify({runId:"11111111-1111-4111-8111-111111111111",attemptId:"22222222-2222-4222-8222-222222222222",script,timeoutMs:20000}));
+    await writeFile(join(work,"input.json"),JSON.stringify({scriptOrigin:"manual",runId:"11111111-1111-4111-8111-111111111111",attemptId:"22222222-2222-4222-8222-222222222222",script,timeoutMs:20000}));
     let exitCode=0;
     try {await promisify(execFile)(process.execPath,[fileURLToPath(new URL("./runner.js",import.meta.url))],{env:{...mediaEnvironment(process.env),WHIPPET_WORK_DIR:work},timeout:25000,maxBuffer:512*1024});}
     catch(error){assert.ok(error&&typeof error==="object"&&"code"in error&&typeof error.code==="number");exitCode=error.code;}

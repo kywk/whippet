@@ -33,7 +33,7 @@ function fixture(t: { after(fn: () => void): void }) {
   const main = readFileSync(new URL('SKILL.md', root), 'utf8'), reference = readFileSync(new URL('references/external-mcp.md', root), 'utf8');
   const deadline = new Date(Date.now() + 180000).toISOString();
   const task = { runId: randomUUID(), attemptId: randomUUID(), leaseId: randomUUID(), testId: randomUUID(), state: 'active', expiresAt: new Date(Date.now() + 120000).toISOString(), deadlineAt: deadline,
-    contextBundle: { script: '', workspaceSettings: null, workspaceContext: null as PublicWorkspaceContext | null, skillUri: 'whippet://skill/test-author/main', externalReferenceUri: 'whippet://skill/test-author/references/external-mcp',
+    contextBundle: { script: '', workspaceContext: null as PublicWorkspaceContext | null, skillUri: 'whippet://skill/test-author/main', externalReferenceUri: 'whippet://skill/test-author/references/external-mcp',
       author: { conversationId: randomUUID(), baseRevision: 1, skillId: 'test-author', skillVersion: '1', allowedTools: ['read_draft'], messages: [{ role: 'user', content: 'Write a synthetic spec' }], sourceVersion: null, conversationSummary: null,
         skills: [{ id: manifest.id, version: manifest.version, sha256: sha256(main), manifestSha256: sha256(bytes), referenceHashes: Object.fromEntries(manifest.references.map((r: any) => [r.id, r.sha256])) }],
         budget: manifest.budget, model: manifest.model, toolRegistryVersion: registry.version, toolRegistrySha256: registry.sha256 },

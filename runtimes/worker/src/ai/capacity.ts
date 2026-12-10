@@ -7,7 +7,7 @@ function knownWindow(config: AIConfig): number | undefined {
   return (config.provider ?? "opencode") === "opencode" && config.model === AI_DEFAULTS.model && config.baseURL === AI_DEFAULTS.baseURL ? 1048576 : undefined;
 }
 
-// Legacy builtin profiles may have no declared capability. Do not invent one;
+// Custom builtin models may have no declared capability. Do not invent one;
 // explicit or known capabilities use the same checks as the Vercel adapter.
 export function availableModelCapacity(config: AIConfig): ModelCapacity | undefined {
   if (config.contextWindowTokens === undefined && knownWindow(config) === undefined) return undefined;
