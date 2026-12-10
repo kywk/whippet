@@ -9,7 +9,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 	"unicode/utf8"
 )
 
@@ -174,11 +173,11 @@ func TestDispatchAuthorAndValidationUseDistinctKinds(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	engine := NewEngine(newFlowStore(), log)
 	peer := &recordPeer{}
-	session := &Session{managerID: "manager-test", peer: peer, sent: map[string]time.Time{}}
+	session := attachDispatchTest(t, engine, "manager-test", peer)
 	input := &AuthorInput{ConversationID: NewID(), BaseRevision: 2, Messages: []ChatMessage{{Role: "user", Content: "update"}}}
 	input.Validation = validationSnapshot(NewID(), "failed", "expected alpha list item to be visible")
 	assignment := Assignment{Run: Run{ID: NewID(), Kind: "author"}, AttemptID: NewID(), Script: "saved script", TimeoutMS: authorTimeoutMS, Author: input}
-	if err := engine.send(context.Background(), session, assignment, "dispatch"); err != nil {
+	if err := engine.SendDispatch(session, dispatchFor(assignment), "dispatch"); err != nil {
 		t.Fatal(err)
 	}
 	var payload struct {
@@ -190,7 +189,7 @@ func TestDispatchAuthorAndValidationUseDistinctKinds(t *testing.T) {
 		t.Fatalf("invalid author dispatch: %+v %v", payload, err)
 	}
 	assignment.Kind, assignment.Author, assignment.AttemptID = "validation", nil, NewID()
-	if err := engine.send(context.Background(), session, assignment, "dispatch"); err != nil {
+	if err := engine.SendDispatch(session, dispatchFor(assignment), "dispatch"); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(peer.messages[1].Payload), `"author"`) || !strings.Contains(string(peer.messages[1].Payload), `"kind":"run"`) {

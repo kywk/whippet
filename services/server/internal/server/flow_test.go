@@ -375,3 +375,12 @@ func (s *flowStore) Cancel(_ context.Context, id string) (Run, error) {
 	s.runs[id] = r
 	return r, nil
 }
+
+func attachDispatchTest(t *testing.T, engine *Engine, manager string, peer Peer) *Session {
+	t.Helper()
+	session, err := engine.Attach(context.Background(), manager, 1, peer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return session
+}

@@ -7,18 +7,15 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/whippet/whippet/services/server/internal/node"
 )
 
 const LiveLease = 30 * time.Second
 const MaxLiveFrameBytes = 1 << 20
 const MaxLiveSDPBytes = 64 << 10
 
-type ICEServer struct {
-	URLs           json.RawMessage `json:"urls"`
-	Username       string          `json:"username,omitempty"`
-	Credential     string          `json:"credential,omitempty"`
-	CredentialType string          `json:"credentialType,omitempty"`
-}
+type ICEServer = node.ICEServer
 
 // Errors deliberately omit configuration values, including TURN credentials.
 func ParseICEServers(raw string) ([]ICEServer, error) {
@@ -50,24 +47,11 @@ func ParseICEServers(raw string) ([]ICEServer, error) {
 	return servers, nil
 }
 
-type LiveTarget struct {
-	RunID, TestID, WorkspaceID, ManagerID, AttemptID, Status string
-}
-
-func (t LiveTarget) active() bool {
-	return !Terminal(t.Status) && t.ManagerID != "" && ValidID(t.AttemptID)
-}
+type LiveTarget = node.LiveTarget
+type LiveCommand = node.LiveCommand
 
 type LiveStore interface {
 	LiveTarget(context.Context, string) (LiveTarget, error)
-}
-
-type LiveCommand struct {
-	Type, ManagerEpoch, ViewerID string
-	Target                       LiveTarget
-	SessionTarget                *BrowserSessionTarget
-	ICEServers                   []ICEServer
-	OnError                      func(error)
 }
 
 type LiveController interface {
@@ -316,7 +300,7 @@ func (h *LiveHub) OpenViewer(ctx context.Context, runID string) (*LiveSession, e
 	if err != nil {
 		return nil, &LiveError{"not_found", "Run is unavailable."}
 	}
-	if !target.active() {
+	if !target.Active() {
 		return nil, &LiveError{"no_active_attempt", "Run has no active attempt."}
 	}
 	epoch, online := h.controller.LiveManagerEpoch(target.ManagerID)
@@ -345,7 +329,7 @@ func (h *LiveHub) OpenViewer(ctx context.Context, runID string) (*LiveSession, e
 
 func (h *LiveHub) AttachMedia(ctx context.Context, runID, attemptID, viewerID string) (*LiveSession, *LiveEndpoint, error) {
 	target, err := h.store.LiveTarget(ctx, runID)
-	if err != nil || !target.active() || target.AttemptID != attemptID {
+	if err != nil || !target.Active() || target.AttemptID != attemptID {
 		return nil, nil, &LiveError{"invalid_binding", "Live attempt binding does not match."}
 	}
 	epoch, online := h.controller.LiveManagerEpoch(target.ManagerID)

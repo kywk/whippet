@@ -13,7 +13,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 )
 
 func m8Config() WorkspaceConfig {
@@ -207,7 +206,9 @@ func TestM8WorkspaceDispatchAndExecutionGate(t *testing.T) {
 	a := Assignment{Run: Run{ID: NewID(), WorkspaceID: w.ID, Kind: "author", ScriptOrigin: "ai", WorkspaceContext: workspaceContext(w), WorkspaceSettings: &w.WorkspaceSettings}, AttemptID: NewID(), Author: &AuthorInput{SkillID: "workspace-author", SkillVersion: "1", AllowedTools: []string{}, Messages: []ChatMessage{{Role: "user", Content: "訪談"}}}}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	peer := &recordPeer{}
-	if err := NewEngine(nil, log).send(context.Background(), &Session{peer: peer, sent: map[string]time.Time{}}, a, "dispatch"); err != nil {
+	engine := NewEngine(newFlowStore(), log)
+	session := attachDispatchTest(t, engine, "manager-test", peer)
+	if err := engine.SendDispatch(session, dispatchFor(a), "dispatch"); err != nil {
 		t.Fatal(err)
 	}
 	var wire map[string]json.RawMessage

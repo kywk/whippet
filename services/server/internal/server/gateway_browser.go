@@ -145,8 +145,8 @@ func (p *Postgres) reconcileGatewayBrowser(ctx context.Context, engine *Engine, 
 		return nil
 	}
 	if b.lease == nil {
-		conn := p.nodeConnection(g.config.ManagerID)
-		if !b.reclaimed && (!conn.GatewayAuthor || !conn.online(time.Now())) {
+		conn := p.Nodes.Connection(g.config.ManagerID)
+		if !b.reclaimed && (!conn.GatewayAuthor || !conn.Online(time.Now())) {
 			return nil
 		}
 		if !b.started {

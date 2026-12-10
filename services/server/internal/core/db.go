@@ -42,3 +42,7 @@ func DBError(err error) error {
 	}
 	return err
 }
+
+type ManagementError string
+
+func (e ManagementError) Error() string { return string(e) }

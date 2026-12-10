@@ -91,3 +91,10 @@ type ManagerHello struct {
 	CustomReportSchemaVersion int             `json:"customReportSchemaVersion"`
 	Admin                     json.RawMessage `json:"admin"`
 }
+
+// CustomReportSchemaVersion is advertised by Manager hello and used by report snapshots.
+const CustomReportSchemaVersion = 1
+
+const ArchiveProgressEventID = "server:workspace_archiving"
+
+const BrowserLoginAccountTool = "browser_login_account"

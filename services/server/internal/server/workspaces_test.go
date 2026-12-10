@@ -9,7 +9,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestWorkspacePatchValidatesAndKeepsNoOpRevision(t *testing.T) {
@@ -140,17 +139,17 @@ func TestWorkspaceHTTPRejectsLegacyMutation(t *testing.T) {
 func TestWorkspaceDispatchCarriesImmutableAuthorAndRunSnapshot(t *testing.T) {
 	settings := &WorkspaceSettings{Revision: 4, Sites: []WorkspaceSite{{Name: "固定網站", URL: "http://example.test/"}}, DefaultTestURL: "http://example.test/start", TimeoutMS: 23456}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	engine := NewEngine(nil, log)
+	engine := NewEngine(newFlowStore(), log)
 	for _, kind := range []string{"run", "validation", "author"} {
 		peer := &recordPeer{}
-		session := &Session{managerID: "manager-test", peer: peer, sent: map[string]time.Time{}}
+		session := attachDispatchTest(t, engine, "manager-test", peer)
 		snapshot := &WorkspaceContext{WorkspaceID: NewID(), SettingsRevision: settings.Revision}
 		a := Assignment{Run: Run{ID: NewID(), Kind: kind, WorkspaceSettings: settings, WorkspaceContext: snapshot, ScriptOrigin: "ai"}, AttemptID: NewID(), Script: "fixed script", TimeoutMS: settings.TimeoutMS}
 		if kind == "author" {
 			a.TimeoutMS = authorTimeoutMS
 			a.Author = &AuthorInput{ConversationID: NewID(), BaseRevision: 1, Messages: []ChatMessage{{Role: "user", Content: "test"}}}
 		}
-		if err := engine.send(context.Background(), session, a, "dispatch"); err != nil {
+		if err := engine.SendDispatch(session, dispatchFor(a), "dispatch"); err != nil {
 			t.Fatal(err)
 		}
 		var payload struct {

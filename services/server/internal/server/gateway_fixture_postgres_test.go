@@ -205,9 +205,9 @@ func claimFixtureHarness(ctx context.Context, p *Postgres, manager string, capac
 		return nil, err
 	}
 	p.gateway.config.ManagerID = manager
-	conn := p.nodeConnection(manager)
+	conn := p.Nodes.Connection(manager)
 	conn.ManagerID, conn.GatewayAuthor, conn.LastHeartbeat = manager, true, time.Now()
-	p.nodeConnections.Store(manager, conn)
+	p.Nodes.PublishHeartbeat(conn)
 	assignment := agentgateway.Assignment{
 		Lease: agentgateway.Lease{AttemptID: NewID(), Version: 1}, TaskID: task, ProjectID: d.corgiProject,
 		WorkspaceID: d.corgiWorkspace, UserID: d.actor, AgentID: d.target.ID, Capability: d.capability(),

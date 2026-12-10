@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/whippet/whippet/services/server/internal/node"
 )
 
 type browserTestPeer struct {
@@ -61,7 +63,7 @@ func TestM11BrowserLeaseMCPWireAndPersistentDedupe(t *testing.T) {
 	engine := NewEngine(p, log)
 	peer := &browserTestPeer{messages: make(chan Envelope, 16)}
 	runFixtureBrowserLeases(t, ctx, p, "m11-browser-test", engine)
-	session, err := engine.attachNode(ctx, nodePrincipal{DeploymentToken: true}, "m11-browser-test", peer, ManagerHello{Capacity: 1, GatewayAuthor: true}, nil, true)
+	session, err := engine.AttachAuthenticatedManager(node.WithPrincipal(ctx, nodePrincipal{DeploymentToken: true}), "m11-browser-test", peer, ManagerHello{Capacity: 1, GatewayAuthor: true}, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,11 +183,7 @@ func TestM11BrowserLeaseMCPWireAndPersistentDedupe(t *testing.T) {
 	if duplicate := post("browser_snapshot", map[string]any{}, meta); duplicate.Code != http.StatusOK || !bytes.Contains(duplicate.Body.Bytes(), []byte("synthetic")) {
 		t.Fatal("same callId did not replay the in-memory result")
 	}
-	engine.mu.Lock()
-	key := browserCallKey(openPayload.SessionID, callPayload.CallID)
-	engine.browserCacheBytes -= len(engine.browserCalls[key].result)
-	delete(engine.browserCalls, key)
-	engine.mu.Unlock()
+	engine.ForgetBrowserReply(openPayload.SessionID, callPayload.CallID)
 	if lost := post("browser_snapshot", map[string]any{}, meta); lost.Code != http.StatusOK || !bytes.Contains(lost.Body.Bytes(), []byte(`"error":"unknown_result"`)) {
 		t.Fatal("persisted call tombstone did not return fixed unknown_result after cache loss")
 	}
@@ -243,7 +241,7 @@ func TestM11BrowserLeaseRevocationAndReconnectConverge(t *testing.T) {
 	engine := NewEngine(p, log)
 	peer := &browserTestPeer{messages: make(chan Envelope, 16)}
 	runFixtureBrowserLeases(t, ctx, p, "m11-reconnect", engine)
-	session, err := engine.attachNode(ctx, nodePrincipal{DeploymentToken: true}, "m11-reconnect", peer, ManagerHello{Capacity: 1, GatewayAuthor: true}, nil, true)
+	session, err := engine.AttachAuthenticatedManager(node.WithPrincipal(ctx, nodePrincipal{DeploymentToken: true}), "m11-reconnect", peer, ManagerHello{Capacity: 1, GatewayAuthor: true}, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +257,7 @@ func TestM11BrowserLeaseRevocationAndReconnectConverge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lease, existed, err := p.OpenBrowserLease(ctx, token, NewID(), "m11-reconnect", session.liveEpoch, registry, workspace)
+	lease, existed, err := p.OpenBrowserLease(ctx, token, NewID(), "m11-reconnect", session.Epoch(), registry, workspace)
 	if err != nil || existed {
 		t.Fatalf("open: existed=%v err=%v", existed, err)
 	}
@@ -303,7 +301,7 @@ func TestM11BrowserLeaseRevocationAndReconnectConverge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	newLease, _, err := p.OpenBrowserLease(ctx, second, NewID(), "m11-reconnect", session.liveEpoch, registry, workspace)
+	newLease, _, err := p.OpenBrowserLease(ctx, second, NewID(), "m11-reconnect", session.Epoch(), registry, workspace)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -327,7 +325,7 @@ func TestM11BrowserLeaseRevocationAndReconnectConverge(t *testing.T) {
 		t.Fatal("disconnect did not invalidate the old lease")
 	}
 	peer2 := &browserTestPeer{messages: make(chan Envelope, 16)}
-	session2, err := engine.attachNode(ctx, nodePrincipal{DeploymentToken: true}, "m11-reconnect", peer2, ManagerHello{Capacity: 1, GatewayAuthor: true}, nil, true)
+	session2, err := engine.AttachAuthenticatedManager(node.WithPrincipal(ctx, nodePrincipal{DeploymentToken: true}), "m11-reconnect", peer2, ManagerHello{Capacity: 1, GatewayAuthor: true}, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}

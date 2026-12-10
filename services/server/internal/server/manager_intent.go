@@ -6,6 +6,9 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/node"
 )
 
 type intentScope struct {
@@ -21,13 +24,16 @@ func intentContext(ctx context.Context, tx *sql.Tx, workspaceID string) context.
 // Intent checks can run inside a queue claim while the dispatch mutex and
 // database rows are locked. Replies use a separate, session-bound mailbox.
 type managerIntentBroker struct {
+	capacity interface {
+		DispatchState(context.Context, core.QueryDB, string, bool) (node.DispatchState, error)
+	}
 	mu       sync.Mutex
-	sessions map[string]*Session
+	sessions map[string]node.IntentPeer
 	pending  map[string]intentReply
 }
 
 type intentReply struct {
-	session *Session
+	session node.IntentPeer
 	ch      chan string
 }
 
@@ -36,21 +42,21 @@ func (e *Engine) ManagerAuthorIntentGates() (AuthorIntentGate, NewTestReviewGate
 	return gate.check, gate.reviewNewTest
 }
 
-func (b *managerIntentBroker) activate(s *Session) {
+func (b *managerIntentBroker) Activate(s node.IntentPeer) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.sessions == nil {
-		b.sessions = make(map[string]*Session)
+		b.sessions = make(map[string]node.IntentPeer)
 		b.pending = make(map[string]intentReply)
 	}
-	b.sessions[s.managerID] = s
+	b.sessions[s.ManagerID()] = s
 }
 
-func (b *managerIntentBroker) clear(s *Session) {
+func (b *managerIntentBroker) Clear(s node.IntentPeer) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if s != nil && s == b.sessions[s.managerID] {
-		delete(b.sessions, s.managerID)
+	if s != nil && s == b.sessions[s.ManagerID()] {
+		delete(b.sessions, s.ManagerID())
 		for id, pending := range b.pending {
 			if pending.session == s {
 				delete(b.pending, id)
@@ -66,16 +72,16 @@ func (b *managerIntentBroker) request(ctx context.Context, instructions string, 
 		return "", ErrAuthorPolicy
 	}
 	b.mu.Lock()
-	sessions := make([]*Session, 0, len(b.sessions))
+	sessions := make([]node.IntentPeer, 0, len(b.sessions))
 	for _, s := range b.sessions {
 		sessions = append(sessions, s)
 	}
 	b.mu.Unlock()
-	sort.Slice(sessions, func(i, j int) bool { return sessions[i].managerID < sessions[j].managerID })
-	var s *Session
+	sort.Slice(sessions, func(i, j int) bool { return sessions[i].ManagerID() < sessions[j].ManagerID() })
+	var s node.IntentPeer
 	for _, candidate := range sessions {
-		manager, err := readNodeDispatchState(ctx, scope.tx, candidate.managerID, false)
-		if err == nil && manager.allows(scope.workspaceID) {
+		manager, err := b.capacity.DispatchState(ctx, scope.tx, candidate.ManagerID(), false)
+		if err == nil && manager.Allows(scope.workspaceID) {
 			s = candidate
 			break
 		}
@@ -89,13 +95,13 @@ func (b *managerIntentBroker) request(ctx context.Context, instructions string, 
 		Instructions string `json:"instructions"`
 		Input        any    `json:"input"`
 	}{id, instructions, input}
-	frame := NewEnvelope("agent.intent", s.managerID, "", "", payload)
+	frame := NewEnvelope("agent.intent", s.ManagerID(), "", "", payload)
 	if len(frame.Payload) > 256<<10 {
 		return "", ErrAuthorPolicy
 	}
 	ch := make(chan string, 1)
 	b.mu.Lock()
-	if b.sessions[s.managerID] != s || len(b.pending) >= 16 {
+	if b.sessions[s.ManagerID()] != s || len(b.pending) >= 16 {
 		b.mu.Unlock()
 		return "", ErrAuthorPolicy
 	}
@@ -106,7 +112,7 @@ func (b *managerIntentBroker) request(ctx context.Context, instructions string, 
 		delete(b.pending, id)
 		b.mu.Unlock()
 	}()
-	if err := s.peer.Send(frame); err != nil {
+	if err := s.Send(frame); err != nil {
 		return "", ErrAuthorPolicy
 	}
 	timer := time.NewTimer(25 * time.Second)
@@ -124,10 +130,7 @@ func (b *managerIntentBroker) request(ctx context.Context, instructions string, 
 	}
 }
 
-func (e *Engine) HandleIntentResult(s *Session, m Envelope) error {
-	if ValidateEnvelope(m) != nil || m.Type != "agent.intent_result" || m.ManagerID != s.managerID || m.RunID != "" || m.AttemptID != "" || !s.authorIntent {
-		return ErrInvalid
-	}
+func (b *managerIntentBroker) Result(s node.IntentPeer, m Envelope) error {
 	var result struct {
 		ID    string `json:"requestId"`
 		Reply string `json:"reply"`
@@ -135,10 +138,9 @@ func (e *Engine) HandleIntentResult(s *Session, m Envelope) error {
 	if len(m.Payload) > 512 || decodeManagementJSON(m.Payload, &result) != nil || !ValidID(result.ID) || result.Reply == "" || len(result.Reply) > 64 {
 		return ErrInvalid
 	}
-	b := &e.intents
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.sessions[s.managerID] != s {
+	if b.sessions[s.ManagerID()] != s {
 		return ErrConflict
 	}
 	if pending, ok := b.pending[result.ID]; ok {

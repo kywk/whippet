@@ -47,7 +47,7 @@ func Run(cfg Config, log *slog.Logger) error {
 	db.SetMaxOpenConns(10)
 	db.SetMaxIdleConns(5)
 	db.SetConnMaxLifetime(30 * time.Minute)
-	store := &server.Postgres{DB: db, CredentialTLS: cfg.TLSConfig != nil,
+	store := &server.Postgres{DB: db, Nodes: server.NewNodeService(db), CredentialTLS: cfg.TLSConfig != nil,
 		WorkspaceLoginEnabled: cfg.WorkspaceLoginEnabled}
 	if err := store.ConfigureAgentGateway(cfg.AgentGateway); err != nil {
 		return err

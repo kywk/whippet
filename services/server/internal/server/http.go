@@ -15,9 +15,18 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/whippet/whippet/services/server/internal/node"
 )
 
+type managerAuthorization interface {
+	Authorize(context.Context, string, bool) (node.Principal, error)
+	TargetAllowed(context.Context, string, string, node.Principal) bool
+}
+
 type API struct {
+	nodes         nodeManagement
+	managerAuth   managerAuthorization
 	store         Store
 	artifacts     ArtifactStorage
 	engine        *Engine
@@ -37,10 +46,14 @@ type API struct {
 }
 
 func NewAPI(store Store, artifacts ArtifactStorage, engine *Engine, token string, log *slog.Logger) *API {
-	return &API{
+	a := &API{
 		store: store, artifacts: artifacts, engine: engine, token: token, log: log,
 		adminSessions: newAdminSessions(), userViewers: make(map[*viewerGrant]struct{}), agentLimiter: newAgentRateLimiter(),
 	}
+	if p, ok := store.(*Postgres); ok && p.Nodes != nil {
+		a.nodes, a.managerAuth = p.Nodes, p.Nodes
+	}
+	return a
 }
 
 // WithAdminAccess configures the shared development key and public browser origin.
@@ -229,11 +242,11 @@ func (a *API) ManagerAuth(next http.Handler) http.Handler {
 			secret := strings.TrimPrefix(headers[0], "Bearer ")
 			deploymentToken := a.token != "" && subtle.ConstantTimeCompare([]byte(secret), []byte(a.token)) == 1
 			principal.DeploymentToken = deploymentToken
-			if p, ok := a.store.(*Postgres); ok && (deploymentToken || r.TLS != nil) {
+			if a.managerAuth != nil && (deploymentToken || r.TLS != nil) {
 				var err error
-				principal, err = p.authorizeNode(r.Context(), secret, deploymentToken)
+				principal, err = a.managerAuth.Authorize(r.Context(), secret, deploymentToken)
 				valid = err == nil
-				if valid && !p.managerTargetAllowed(r, principal) {
+				if valid && !a.managerAuth.TargetAllowed(r.Context(), r.PathValue("id"), r.PathValue("sessionId"), principal) {
 					a.fail(w, ErrNotFound)
 					return
 				}
@@ -246,7 +259,7 @@ func (a *API) ManagerAuth(next http.Handler) http.Handler {
 			writeError(w, 401, "unauthorized", "valid Manager bearer token required")
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), nodePrincipalKey{}, principal)))
+		next.ServeHTTP(w, r.WithContext(node.WithPrincipal(r.Context(), principal)))
 	})
 }
 
@@ -353,7 +366,7 @@ func (a *API) cancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if Terminal(item.Status) {
-		a.engine.endLiveRun(item.ID)
+		a.engine.EndLiveRun(item.ID)
 	}
 	a.engine.Wake()
 	writeJSON(w, 200, item)

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/whippet/whippet/services/server/internal/node"
 )
 
 func mcpBrowserResult(value any, limit int) *mcp.CallToolResult {
@@ -22,7 +23,7 @@ func mcpBrowserResult(value any, limit int) *mcp.CallToolResult {
 }
 
 func mcpBrowserError(code string) *mcp.CallToolResult {
-	if !validBrowserError(code) {
+	if !node.ValidBrowserError(code) {
 		code = "session_unavailable"
 	}
 	return mcpErrorCode(code)
@@ -128,7 +129,7 @@ func (a *API) callMCPBrowser(ctx context.Context, p *Postgres, tool ToolDefiniti
 		} else {
 			lease, err = p.CloseBrowserLease(ctx, token, args.SessionID, args.LeaseID)
 			if err == nil && a.engine != nil {
-				a.engine.endLiveBrowserSession(args.SessionID)
+				a.engine.EndLiveBrowserSession(args.SessionID)
 				a.engine.Wake()
 			}
 		}
@@ -201,7 +202,7 @@ func (a *API) callMCPBrowserActionOwned(ctx context.Context, p *Postgres, tool T
 	if err != nil {
 		if errors.Is(err, errBrowserScopeInvalid) {
 			_, _ = p.CloseBrowserLease(ctx, token, sessionID, leaseID)
-			a.engine.endLiveBrowserSession(sessionID)
+			a.engine.EndLiveBrowserSession(sessionID)
 			a.engine.Wake()
 		}
 		if errors.Is(err, errBrowserBusy) {

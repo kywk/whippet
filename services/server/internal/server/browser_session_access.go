@@ -6,6 +6,8 @@ import (
 	"database/sql"
 	"errors"
 	"time"
+
+	"github.com/whippet/whippet/services/server/internal/node"
 )
 
 type BrowserSessionItem struct {
@@ -16,9 +18,7 @@ type BrowserSessionItem struct {
 	DeadlineAt time.Time `json:"deadlineAt"`
 }
 
-type BrowserSessionTarget struct {
-	SessionID, LeaseID, WorkspaceID, ManagerID, ManagerEpoch string
-}
+type BrowserSessionTarget = node.BrowserSessionTarget
 
 // Only current, authorized leases can be discovered or watched. The caller
 // also checks the current in-memory Manager connection and its epoch.

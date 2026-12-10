@@ -10,10 +10,12 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf16"
+
+	"github.com/whippet/whippet/services/server/internal/core"
 )
 
 const (
-	customReportSchemaVersion     = 1
+	customReportSchemaVersion     = core.CustomReportSchemaVersion
 	customReportHTML              = "custom-report.html"
 	customReportIndex             = "custom-report.json"
 	maxCustomReportItems          = 64

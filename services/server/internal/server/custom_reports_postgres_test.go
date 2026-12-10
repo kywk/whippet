@@ -4,7 +4,6 @@ package server
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha1"
 	"encoding/base64"
 	"encoding/json"
@@ -15,6 +14,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/whippet/whippet/services/server/internal/node"
 )
 
 func TestCustomReportRunsPostgres(t *testing.T) {
@@ -109,7 +110,7 @@ func TestCustomReportRunsPostgres(t *testing.T) {
 	startNode := func(version int) *recordPeer {
 		t.Helper()
 		peer := &recordPeer{}
-		nodeCtx := context.WithValue(ctx, nodePrincipalKey{}, nodePrincipal{DeploymentToken: true})
+		nodeCtx := node.WithPrincipal(ctx, nodePrincipal{DeploymentToken: true})
 		session, err := engine.AttachAuthenticatedManager(nodeCtx, manager, peer, ManagerHello{
 			Capacity: 4, CustomReportSchemaVersion: version,
 		}, nil, false)

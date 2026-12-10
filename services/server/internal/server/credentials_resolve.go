@@ -49,11 +49,7 @@ type AccountCredentialResolution struct {
 }
 
 func (e *Engine) credentialManager(id string) (string, string, bool) {
-	s := e.nodeSession(id)
-	if s == nil || !s.ready.Load() {
-		return "", "", false
-	}
-	return s.managerID, s.liveEpoch, true
+	return e.ReadyManager(id)
 }
 func (a *API) resolveCredentials(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")

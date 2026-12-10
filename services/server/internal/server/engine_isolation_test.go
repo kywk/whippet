@@ -84,13 +84,13 @@ func TestEngineIsolatesSlowManager(t *testing.T) {
 				t.Fatal(err)
 			}
 			heartbeat := func(s *Session) error {
-				return engine.Handle(ctx, s, NewEnvelope("heartbeat", s.managerID, "", "", map[string][]ActiveAttempt{"active": {}}))
+				return engine.Handle(ctx, s, NewEnvelope("heartbeat", s.ManagerID(), "", "", map[string][]ActiveAttempt{"active": {}}))
 			}
 			receive := func(kind string) Envelope {
 				t.Helper()
 				select {
 				case frame := <-frames:
-					if frame.Type != kind || frame.ManagerID != b.managerID {
+					if frame.Type != kind || frame.ManagerID != b.ManagerID() {
 						t.Fatalf("Manager B expected %s, got %+v", kind, frame)
 					}
 					return frame
@@ -114,11 +114,11 @@ func TestEngineIsolatesSlowManager(t *testing.T) {
 				if err := engine.Tick(ctx); err != nil {
 					t.Fatal(err)
 				}
-				target, err := store.LiveTarget(ctx, runs[a.managerID])
+				target, err := store.LiveTarget(ctx, runs[a.ManagerID()])
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := engine.QueueLiveCommand(LiveCommand{Type: stall, Target: target, ViewerID: NewID(), ManagerEpoch: a.liveEpoch}); err != nil {
+				if err := engine.QueueLiveCommand(LiveCommand{Type: stall, Target: target, ViewerID: NewID(), ManagerEpoch: a.Epoch()}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -167,7 +167,7 @@ func TestEngineIsolatesSlowManager(t *testing.T) {
 					t.Fatal("Manager B handler did not finish")
 				}
 			}
-			if dispatch := receive("dispatch"); dispatch.RunID != runs[b.managerID] || !ValidID(dispatch.AttemptID) {
+			if dispatch := receive("dispatch"); dispatch.RunID != runs[b.ManagerID()] || !ValidID(dispatch.AttemptID) {
 				t.Fatalf("wrong Manager B dispatch: %+v", dispatch)
 			}
 		})

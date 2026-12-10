@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"testing"
 	"time"
+
+	"github.com/whippet/whippet/services/server/internal/node"
 )
 
 func TestEngineAcknowledgedRunSkipsBundleReplay(t *testing.T) {
@@ -32,7 +34,7 @@ func TestEngineAcknowledgedRunSkipsBundleReplay(t *testing.T) {
 	}
 	peer := &recordPeer{}
 	engine := NewEngine(p, slog.Default())
-	session, err := engine.attachNode(ctx, nodePrincipal{DeploymentToken: true}, "manager-test", peer, ManagerHello{Capacity: 1, GatewayAuthor: true}, nil, true)
+	session, err := engine.AttachAuthenticatedManager(node.WithPrincipal(ctx, nodePrincipal{DeploymentToken: true}), "manager-test", peer, ManagerHello{Capacity: 1, GatewayAuthor: true}, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +94,7 @@ func TestManagerHeartbeatLeavesUnrelatedRunningPlanForRecovery(t *testing.T) {
 		t.Fatal("unrelated heartbeat advanced the plan", status, err)
 	}
 	engine.Close()
-	takeover := NewEngine(&Postgres{DB: p.DB, Secrets: p.Secrets, gateway: p.gateway}, slog.Default())
+	takeover := NewEngine(&Postgres{DB: p.DB, Nodes: NewNodeService(p.DB), Secrets: p.Secrets, gateway: p.gateway}, slog.Default())
 	takeoverCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	done := make(chan struct{})
 	go func() {
