@@ -54,7 +54,7 @@ await assert.rejects(api.saveWorkspaceProposalCredentials(workspaceId, proposalI
 assert.equal(calls.length, before + 1);
 
 status = 202;
-const run = { id: runId, workspaceId, testId: null, kind: 'workspace_login_verification', status: 'queued', createdAt: '2026-11-27T00:00:00Z' };
+const run = { authorEngine: 'builtin', scriptOrigin: 'manual', id: runId, workspaceId, testId: null, kind: 'workspace_login_verification', status: 'queued', createdAt: '2026-11-27T00:00:00Z' };
 const verification = { baseRevision: 3, requestId, accountId, targetOrigin };
 response = { run };
 assert.equal((await api.verifyWorkspaceProposalLogin(workspaceId, proposalId, verification)).id, runId);
@@ -82,10 +82,9 @@ const siteReadiness = [{ targetOrigin, testScope: 'authenticated', ready: true, 
   { accountId, state: 'verified', reason: null, runId, verifiedAt: run.createdAt },
   { accountId: sameRoleId, state: 'pending', reason: 'credentials_required', runId: null, verifiedAt: null },
 ] }];
-const workspace = { id: workspaceId, name: '會員站', lifecycle: 'active', revision: 4, authorizationRevision: 2,
+const workspace = { management: { state: 'active', revision: 1, archiveMode: null, archiveStartedAt: null, archivedAt: null }, id: workspaceId, name: '會員站', lifecycle: 'active', revision: 4, authorizationRevision: 2,
   sites: [], defaultTestUrl: targetOrigin, timeoutMs: 60_000, scopeStatus: 'confirmed', conversationId: proposalId,
-  activeRunId: null, currentProposal: null, roles: [], secretsAvailable: true, executionAvailable: true, unavailableReason: null,
-  settings: { name: '會員站', purpose: '驗證會員流程', backgroundSummary: '測試訂單', targets: [
+  activeRunId: null, currentProposal: null, roles: [], secretsAvailable: true, settings: { name: '會員站', purpose: '驗證會員流程', backgroundSummary: '測試訂單', targets: [
     { name: '會員站', purpose: '會員流程', origin: targetOrigin, testScope: 'authenticated' },
   ], dependencies: [], excludedOrigins: [], exclusions: '', loginRoles: [], testAccounts: accounts, defaultTestUrl: targetOrigin, timeoutMs: 60_000 },
   siteReadiness, permissions: { manageTests: true, manageSettings: true, manageMembers: false, manageWorkspaceAdmins: false, manageAgentTokens: false } };

@@ -144,10 +144,9 @@ try {
     eq(FakePeer.instances.length, count); eq(h.state().phase, 'streaming');
   });
 
-  await test('legacy initial-only compatibility and protocol history survives controller restart', async () => {
+  await test('offer IDs are required and replay protection survives controller restart', async () => {
     const history = createLiveOfferHistory(); const h = await start('webrtc', history);
-    await h.offer(undefined); eq(answers(h.ws).length, 1); eq(Object.hasOwn(answers(h.ws)[0], 'offerId'), false);
-    await h.offer(undefined); eq(answers(h.ws).length, 1);
+    await h.offer(undefined); eq(answers(h.ws).length, 0);
     await h.offer(id(10)); eq(answers(h.ws).at(-1).offerId, id(10)); h.controller.close();
     const next = await start('webrtc', history); const count = FakePeer.instances.length;
     await next.offer(undefined); await next.offer(id(10)); eq(FakePeer.instances.length, count);

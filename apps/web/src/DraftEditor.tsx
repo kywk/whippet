@@ -416,7 +416,7 @@ function DraftForm({ api, apiBase, testId, visible: editorVisible, initial, runs
       <div id="side-panel-background" role="tabpanel" aria-labelledby="side-tab-background" className="side-panel" hidden={tab !== 'background'}>
         <section className="session-background" aria-labelledby="background-title"><h3 id="background-title">本次編輯的版本背景</h3>
           <p className="inline-hint">來源版本：{session.sourceVersionId ?? '尚無正式版本'}</p>
-          <h4>來源版本說明</h4><VersionMarkdown text={session.sourceVersion?.description ?? '來源版本尚無獨立說明（舊資料或新測試）。'} />
+          <h4>來源版本說明</h4><VersionMarkdown text={session.sourceVersion?.description ?? '尚無來源版本說明。'} />
           <h4>來源背景摘要</h4><p className="summary-content">{session.sourceVersion?.backgroundSummary ?? '尚未提供來源背景摘要。'}</p>
           <h4>本次對話背景</h4><p className="summary-content">{session.conversationSummary ?? '此編輯週期尚無已保存的對話摘要。'}</p>
         </section>

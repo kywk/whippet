@@ -219,7 +219,7 @@ function WorkspaceInterview({ api, apiBase, workspace, active, onReturn, onDirty
   const messages = conversation?.messages ?? [];
   const lastMessage = messages[messages.length - 1];
   const pendingTurn = runActive && (!lastMessage || lastMessage.role === 'user');
-  const lifecycleLabel = ({ draft: '建立中', needs_confirmation: '舊資料待確認', active: '已啟用' })[current.lifecycle];
+  const lifecycleLabel = ({ draft: '建立中', active: '已啟用' })[current.lifecycle];
   const reason = runActive ? '設定訪談正在背景進行。你可以先編輯下一則，或返回測試工作台，完成後會保存。'
     : credentialGuard.dirty ? '右側有未保存的帳密欄位，請先保存或清空後再送出對話。'
       : !fresh && loadError ? '對話尚未同步，請先重新載入。' : undefined;

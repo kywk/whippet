@@ -9,7 +9,6 @@ import { WorkspaceOverview } from './WorkspaceOverview';
 import { TestWorkspace } from './TestWorkspace';
 import { useActivity } from './activity';
 import type { BackgroundCompletion, WorkspaceActivityCheckpoints } from './activity';
-import { useLegacyTestTags } from './tags';
 import { MiniTrail } from './trail';
 import { useResource } from './hooks';
 import { ArchiveIcon, ArrowRightIcon, BellIcon, BookIcon, CheckIcon, ChevronDownIcon, CloseIcon, FilterIcon, GearIcon, LogOutIcon, MenuIcon, PlusIcon, RefreshIcon, SearchIcon, SidebarIcon, UsersIcon } from './icons';
@@ -491,7 +490,6 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, user,
   const [similarEdit, setSimilarEdit] = useState<{ testId: string; sessionId: string; content: string }>();
   const [testModes, setTestModes] = useState<Record<string, 'general' | 'editing'>>({});
   const [visibleConversationTestId, setVisibleConversationTestId] = useState<string>();
-  const legacyTagsByTest = useLegacyTestTags();
   const editorDirty = useRef(false);
   const creationPending = useRef(false);
   const reportEditorGuard = useCallback((guarded: boolean) => { editorDirty.current = guarded; onDirtyChange(guarded || creationPending.current); }, [onDirtyChange]);
@@ -516,16 +514,16 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, user,
   const workspaceTags = useMemo(() => {
     const set = new Set<string>();
     for (const item of allTests) {
-      for (const tag of item.tags ?? legacyTagsByTest[item.id] ?? []) set.add(tag);
+      for (const tag of item.tags) set.add(tag);
     }
     return [...set];
-  }, [allTests, legacyTagsByTest]);
+  }, [allTests]);
   useEffect(() => {
     if (selectedTag && !workspaceTags.includes(selectedTag)) setSelectedTag(undefined);
   }, [selectedTag, workspaceTags]);
   const query = search.trim().toLocaleLowerCase();
   const filtered = allTests.filter((test) => {
-    const testTags = test.tags ?? legacyTagsByTest[test.id] ?? [];
+    const testTags = test.tags;
     if (selectedTag && !testTags.includes(selectedTag)) return false;
     if (!query) return true;
     const tagSearchText = testTags.map((tag) => `#${tag} ${tag}`).join(' ');
@@ -787,7 +785,7 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, user,
               railCollapsed={railCollapsed}
               onExpandRail={() => toggleRailCollapsed(false)}
               unreadCount={unread}
-              tags={selected.tags ?? legacyTagsByTest[selected.id] ?? []}
+              tags={selected.tags}
               workspaceTags={workspaceTags}
               capabilities={workspace.capabilities}
 

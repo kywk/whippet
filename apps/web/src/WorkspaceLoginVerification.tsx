@@ -27,7 +27,7 @@ export function WorkspaceLoginVerification({ api, proposal, blocked, onBusyChang
   useEffect(() => () => controller.current?.abort(), []);
   const targets = proposal.content.targets.filter((site) => site.testScope === 'authenticated' || site.testScope === 'both');
   const accounts = new Map(proposal.content.testAccounts.map((account) => [account.accountId, account]));
-  const credentials = new Map(proposal.accountCredentials?.map((entry) => [entry.accountId, entry]));
+  const credentials = new Map(proposal.accountCredentials.map((entry) => [entry.accountId, entry]));
 
   function canVerify(result: WorkspaceSiteAccountVerification) {
     return proposal.scopeConfirmed && credentials.get(result.accountId)?.configured === true

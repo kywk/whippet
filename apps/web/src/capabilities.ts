@@ -1,15 +1,12 @@
 import type { ScriptOrigin, WorkspaceCapabilities, WorkspaceCapability } from './types';
 
-export function scriptOriginLabel(origin: ScriptOrigin | undefined): string {
-  if (origin === 'manual') return '工程師手動修改';
-  if (origin === 'ai') return 'AI 修改';
-  if (origin === 'legacy') return '來源未記錄（不視為人工）';
-  return '來源未知（API 尚未提供）';
+export function scriptOriginLabel(origin: ScriptOrigin): string {
+  return origin === 'manual' ? '工程師手動修改' : 'AI 修改';
 }
 
 export function executionCapabilityForScript(capabilities: WorkspaceCapabilities | undefined, origin: ScriptOrigin | undefined): WorkspaceCapability | undefined {
   if (origin === 'manual') return capabilities?.manualExecution;
-  if (origin === 'ai' || origin === 'legacy') return capabilities?.aiExecution;
+  if (origin === 'ai') return capabilities?.aiExecution;
   return undefined;
 }
 
