@@ -70,7 +70,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.reject(conn, "invalid hello")
 		return
 	}
-	caps, err := server.ParseSiteAIManagerCapabilities(payload.Admin)
+	caps, err := server.ParseNodeCapabilities(payload.Admin)
 	if err != nil {
 		if len(payload.Team) != 0 {
 			g.reject(conn, server.TeamManagerCloseReason(err))

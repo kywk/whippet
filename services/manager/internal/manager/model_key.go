@@ -33,58 +33,6 @@ func (c *modelCredential) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
-func sameModelCredential(a, b *modelCredential) bool {
-	return a == nil && b == nil || a != nil && b != nil && *a == *b
-}
-
-type modelKeyRequest struct {
-	modelCredential
-	Purpose     string `json:"purpose"`
-	RunID       string `json:"runId,omitempty"`
-	AttemptID   string `json:"attemptId,omitempty"`
-	OperationID string `json:"operationId,omitempty"`
-}
-
-func (m *Manager) resolveModelKey(ctx context.Context, q modelKeyRequest, workspaceID string) (string, error) {
-	if !q.modelCredential.valid() || !uuidPattern.MatchString(workspaceID) {
-		return "", errModelKey
-	}
-	keys := []string{"agentId", "secretVersion", "purpose", "workspaceId", "apiKey"}
-	switch q.Purpose {
-	case "run":
-		if !uuidPattern.MatchString(q.RunID) || !uuidPattern.MatchString(q.AttemptID) || q.OperationID != "" {
-			return "", errModelKey
-		}
-		keys = append(keys, "runId", "attemptId")
-	case "probe":
-		if !uuidPattern.MatchString(q.OperationID) || q.RunID != "" || q.AttemptID != "" {
-			return "", errModelKey
-		}
-		keys = append(keys, "operationId")
-	default:
-		return "", errModelKey
-	}
-	session := m.currentKeySession()
-	raw, err := m.fetchModelKey(ctx, session, "/api/manager/agent-keys/resolve", q)
-	var reply struct {
-		AgentID       string `json:"agentId"`
-		SecretVersion int64  `json:"secretVersion"`
-		Purpose       string `json:"purpose"`
-		RunID         string `json:"runId"`
-		AttemptID     string `json:"attemptId"`
-		OperationID   string `json:"operationId"`
-		WorkspaceID   string `json:"workspaceId"`
-		APIKey        string `json:"apiKey"`
-	}
-	if err != nil || !exactAdminFields(raw, keys...) || json.Unmarshal(raw, &reply) != nil ||
-		q.AgentID != reply.AgentID || q.SecretVersion != reply.SecretVersion || q.Purpose != reply.Purpose || q.RunID != reply.RunID ||
-		q.AttemptID != reply.AttemptID || q.OperationID != reply.OperationID || workspaceID != reply.WorkspaceID || !validModelKey(reply.APIKey) ||
-		ctx.Err() != nil || m.currentKeySession() != session {
-		return "", errModelKey
-	}
-	return reply.APIKey, nil
-}
-
 func (m *Manager) fetchModelKey(ctx context.Context, session *modelKeySession, path string, request any) (json.RawMessage, error) {
 	if session == nil || m.currentKeySession() != session || ctx.Err() != nil || !strings.HasPrefix(m.cfg.ServerURL, "https://") {
 		return nil, errModelKey
@@ -133,8 +81,6 @@ func validModelKey(key string) bool {
 	}
 	return true
 }
-
-type modelKeyResolver func(context.Context, modelKeyRequest, string) (string, error)
 
 type modelKeyChannel struct {
 	ctx        context.Context

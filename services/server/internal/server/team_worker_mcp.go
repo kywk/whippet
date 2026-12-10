@@ -75,14 +75,14 @@ func (a *API) callWorkerTeamTool(ctx context.Context, p *Postgres, tool ToolDefi
 	var attempt *teamClaimKey
 	if tool.Name == "team_worker_register" {
 		var reg teamWorkerRegisterRequest
-		if decodeSiteAIJSON(args, &reg) != nil {
+		if decodeManagementJSON(args, &reg) != nil {
 			return mcpErrorCode("invalid_request")
 		}
 		reply, err = p.registerTeamWorker(ctx, token, reg)
 		attempt = reg.Attempt
 	} else {
 		var heartbeat teamWorkerHeartbeatRequest
-		if decodeSiteAIJSON(args, &heartbeat) != nil {
+		if decodeManagementJSON(args, &heartbeat) != nil {
 			return mcpErrorCode("invalid_request")
 		}
 		reply, err = p.heartbeatTeamWorker(ctx, token, heartbeat)

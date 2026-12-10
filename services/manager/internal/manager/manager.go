@@ -146,8 +146,7 @@ func New(cfg Config) (*Manager, error) {
 	if m109Enabled() {
 		m.transport = newManagerTransportDiagnostic(cfg.WorkDir)
 	}
-	docker := dockerCLI{cfg: cfg, client: m.http, remember: m.rememberCredentials, resolveModelKey: m.resolveModelKey,
-		rememberModelKey: func(r record, key string) error { return m.rememberAttemptSecrets(r, key) }}
+	docker := dockerCLI{cfg: cfg, client: m.http, remember: m.rememberCredentials}
 	m.docker, m.provisionRuntime, m.workerRuntime = docker, docker, docker
 	sessionRuntime := newDockerSessionRuntime(cfg)
 	sessionRuntime.client = m.http
@@ -332,15 +331,9 @@ func (m *Manager) session(ctx context.Context) error {
 		}
 		switch env.Type {
 		case "heartbeat_ack":
-			first := m.currentKeySession() == nil
 			priorTeam, _ := m.teamKeySession()
 			if err := m.acceptAdminAck(connectionCtx, conn, env.Payload); err != nil {
 				return err
-			}
-			if first && m.currentKeySession() != nil {
-				if err := m.replayProvisionResults(false); err != nil {
-					return err
-				}
 			}
 			if team, _ := m.teamKeySession(); priorTeam == nil && team != nil {
 				if err := m.replayProvisionResults(true); err != nil {
@@ -361,14 +354,6 @@ func (m *Manager) session(ctx context.Context) error {
 			}
 		case "agent.intent":
 			m.handleIntent(connectionCtx, conn, intentSlots, env)
-		case "agent.provision":
-			if err := m.acceptProvision(ctx, connectionCtx, env); err != nil {
-				slog.Warn("agent provision rejected")
-			}
-		case "agent.provision_cancel":
-			if err := m.cancelProvision(ctx, env); err != nil {
-				slog.Warn("agent provision cancellation rejected")
-			}
 		case supervisorProbeFrame:
 			if err := m.acceptSupervisorProbe(ctx, connectionCtx, env); err != nil {
 				slog.Warn("supervisor probe rejected")
@@ -445,7 +430,7 @@ func (m *Manager) send(env Envelope) error {
 		return errors.New("Manager is offline")
 	}
 	team := env.teamOnly || env.Type == teamWorkerStateFrame || env.Type == supervisorResultFrame
-	if (env.Type == "agent.provision_result" || team) && (m.keySession == nil || m.keySession.ctx.Err() != nil) {
+	if team && (m.keySession == nil || m.keySession.ctx.Err() != nil) {
 		return errors.New("Manager admin session unavailable")
 	}
 	if team && (m.team.id == "" || env.Type != supervisorResultFrame && !m.cfg.TeamNode) {
@@ -504,21 +489,11 @@ func (m *Manager) heartbeatMessage() Envelope {
 	}
 	payload := map[string]any{"active": active, "sessions": sessions}
 	if m.admin != nil {
-		ids := make([]string, 0, len(m.provisionSlots))
 		probes := make([]string, 0, len(m.provisionSlots))
 		for id := range m.provisionSlots {
-			r := m.provisions[id]
-			if r.Supervisor {
-				probes = append(probes, r.OperationID)
-			} else {
-				ids = append(ids, r.OperationID)
-			}
+			probes = append(probes, m.provisions[id].OperationID)
 		}
-		slices.Sort(ids)
-		payload["admin"] = struct {
-			FreeSlots          int      `json:"freeSlots"`
-			ActiveProvisionIDs []string `json:"activeProvisionIds"`
-		}{m.freeSlotsLocked(), ids}
+		payload["admin"] = map[string]int{"freeSlots": m.freeSlotsLocked()}
 		if m.supportsSupervisorProbes() {
 			slices.Sort(probes)
 			payload["team"] = struct {
@@ -552,9 +527,6 @@ func (m *Manager) accept(ctx context.Context, env Envelope) error {
 	if dispatch.Gateway && !m.cfg.GatewayAuthor {
 		return errCapability
 	}
-	if dispatch.ModelCredential != nil && !m.supportsManagedDispatch(dispatch) {
-		return errModelKey
-	}
 	teamReconciled := false
 	if dispatch.Team != nil {
 		session, reconciled := m.teamKeySession()
@@ -576,7 +548,7 @@ func (m *Manager) accept(ctx context.Context, env Envelope) error {
 			}
 			return errTeamWorker
 		}
-		if existing.Gateway != dispatch.Gateway || !sameModelCredential(existing.ModelCredential, dispatch.ModelCredential) ||
+		if existing.Gateway != dispatch.Gateway ||
 			!sameTeamAssignment(existing.Team, dispatch.Team) || !sameCompanyAuthor(existing.Author, dispatch.Author) ||
 			(existing.Kind != "" && existing.CustomReport != customReport) {
 			return errors.New("attemptId belongs to a different dispatch")
@@ -607,7 +579,7 @@ func (m *Manager) accept(ctx context.Context, env Envelope) error {
 		return errors.New("Worker slot is occupied; MAX_WORKERS reached, including cleanup")
 	}
 	r := record{Gateway: dispatch.Gateway, RunID: env.RunID, AttemptID: env.AttemptID, Phase: "accepted", TimeoutMS: dispatch.TimeoutMS, ResultMessageID: newID(), Kind: dispatch.Kind, Author: dispatch.Author, ScriptOrigin: normalizedScriptOrigin(dispatch.ScriptOrigin),
-		WorkspaceID: dispatch.WorkspaceID, TestID: dispatch.TestID, WorkspaceContext: dispatch.WorkspaceContext, ModelCredential: dispatch.ModelCredential, LoginVerification: dispatch.LoginVerification, CustomReport: customReport, Team: team}
+		WorkspaceID: dispatch.WorkspaceID, TestID: dispatch.TestID, WorkspaceContext: dispatch.WorkspaceContext, LoginVerification: dispatch.LoginVerification, CustomReport: customReport, Team: team}
 	// Recovery tracks this attempt by its pins; only its Worker needs inline content.
 	if r.Author != nil && r.Author.SkillFiles != nil {
 		journalAuthor := *r.Author
@@ -834,7 +806,6 @@ func (m *Manager) prepare(r record, dispatch Dispatch) error {
 		RunID:             r.RunID, AttemptID: r.AttemptID, Script: dispatch.Script, TimeoutMS: dispatch.TimeoutMS,
 		Kind: dispatch.Kind, Author: dispatch.Author, ScriptOrigin: normalizedScriptOrigin(dispatch.ScriptOrigin),
 		WorkspaceSettings: dispatch.WorkspaceSettings,
-		ModelCredential:   r.ModelCredential,
 		WorkspaceID:       dispatch.WorkspaceID, TestID: dispatch.TestID, VersionID: dispatch.VersionID, Revision: dispatch.Revision, WorkspaceContext: dispatch.WorkspaceContext,
 	}
 	raw, err := json.Marshal(input)

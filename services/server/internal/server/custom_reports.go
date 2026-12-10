@@ -50,11 +50,11 @@ func readRunOptions(w http.ResponseWriter, r *http.Request) (RunOptions, error) 
 	if r.Body == nil || r.Body == http.NoBody {
 		return options, nil
 	}
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, siteAIBodyLimit))
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, managementBodyLimit))
 	if err != nil {
 		return options, ErrInvalid
 	}
-	if len(bytes.TrimSpace(raw)) > 0 && decodeSiteAIJSON(raw, &options) != nil {
+	if len(bytes.TrimSpace(raw)) > 0 && decodeManagementJSON(raw, &options) != nil {
 		return options, ErrInvalid
 	}
 	return options, nil

@@ -259,10 +259,6 @@ func (p *Postgres) ClaimExternalAuthor(ctx context.Context, token AgentToken, re
 	if err := status.workError(); err != nil {
 		return nil, err
 	}
-	dedicated, allowedSkills, err := siteAIMCPClaimPolicy(ctx, tx, token)
-	if err != nil {
-		return nil, err
-	}
 	c, err = scanExternalClaim(tx.QueryRowContext(ctx, `SELECT `+externalClaimColumns+` FROM external_author_claims WHERE token_id=$1 AND state='active'`, token.ID))
 	if err != nil && !errors.Is(err, ErrNotFound) {
 		return nil, err
@@ -302,15 +298,13 @@ func (p *Postgres) ClaimExternalAuthor(ctx context.Context, token AgentToken, re
 	}
 	var raw []byte
 	var gateway bool
-	err = tx.QueryRowContext(ctx, `SELECT r.id,r.author_payload,g.run_id IS NOT NULL FROM runs r LEFT JOIN site_ai_run_bindings b ON b.run_id=r.id
+	err = tx.QueryRowContext(ctx, `SELECT r.id,r.author_payload,g.run_id IS NOT NULL FROM runs r
  LEFT JOIN gateway_author_dispatches g ON g.run_id=r.id
  WHERE r.workspace_id=$1 AND r.kind='author' AND r.author_engine='external' AND r.status='queued' AND r.team_mode IS NULL
- AND (g.actor_token_id IS NULL OR g.actor_token_id=$4)
+ AND (g.actor_token_id IS NULL OR g.actor_token_id=$2)
  AND NOT EXISTS(SELECT FROM gateway_external_requests x WHERE x.run_id=r.id)
  AND r.author_payload->>'skillId' IN ('test-author','acceptance-summary','module-authoring','usecase-planner','workspace-author')
- AND ($2::text[] IS NULL OR r.author_payload->>'skillId'=ANY($2))
- AND (CASE WHEN $3 THEN b.token_id=$4 ELSE b.run_id IS NULL END)
- ORDER BY r.queue_seq FOR UPDATE OF r SKIP LOCKED LIMIT 1`, token.WorkspaceID, allowedSkills, dedicated, token.ID).Scan(&runID, &raw, &gateway)
+ ORDER BY r.queue_seq FOR UPDATE OF r SKIP LOCKED LIMIT 1`, token.WorkspaceID, token.ID).Scan(&runID, &raw, &gateway)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, tx.Commit()
 	}
@@ -374,10 +368,7 @@ func (p *Postgres) claimExternalRunInTx(ctx context.Context, tx *sql.Tx, token A
 			return nil, dbError(err)
 		}
 		if teamMode != nil {
-			return nil, errSiteAIAction
-		}
-		if err := verifySiteAIMCPClaimBinding(ctx, tx, token, runID, input.SkillID); err != nil {
-			return nil, err
+			return nil, errManagementAction
 		}
 	}
 	contextRevision := input.ContextRevision
@@ -663,7 +654,7 @@ func (p *Postgres) completeExternalAuthor(ctx context.Context, token AgentToken,
 			if c.SubmitID == nil || *c.SubmitID != submitID || len(c.SubmitHash) != len(hash) || !equalBytes(c.SubmitHash, hash[:]) {
 				if c.TeamWorkerID != nil {
 					if stringValue(c.SubmitID) == submitID {
-						return "", errSiteAIIdempotency
+						return "", errManagementIdempotency
 					}
 					return "", errTeamStaleAttempt
 				}

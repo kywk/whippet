@@ -296,15 +296,7 @@ CREATE TABLE public.agent_tokens (
     revoked_at timestamp with time zone,
     last_used_at timestamp with time zone,
     claim_paused boolean DEFAULT false NOT NULL,
-    control_revision integer DEFAULT 1 NOT NULL,
-    successor_id uuid,
-    interactive_at timestamp with time zone,
-    claim_at timestamp with time zone,
-    issued_agent_id uuid,
     team_worker_id uuid,
-    CONSTRAINT agent_tokens_check CHECK (((successor_id IS NULL) OR ((revoked_at IS NOT NULL) AND (successor_id <> id)))),
-    CONSTRAINT agent_tokens_check1 CHECK (((team_worker_id IS NULL) OR (issued_agent_id IS NULL))),
-    CONSTRAINT agent_tokens_control_revision_check CHECK ((control_revision > 0)),
     CONSTRAINT agent_tokens_name_check CHECK (((char_length(name) >= 1) AND (char_length(name) <= 100)))
 );
 
@@ -920,112 +912,6 @@ ALTER TABLE public.runs ALTER COLUMN queue_seq ADD GENERATED ALWAYS AS IDENTITY 
     CACHE 1
 );
 
-CREATE TABLE public.site_ai_agent_keys (
-    agent_id uuid NOT NULL,
-    workspace_id uuid NOT NULL,
-    version integer NOT NULL,
-    nonce bytea NOT NULL,
-    ciphertext bytea NOT NULL,
-    revoked_at timestamp with time zone,
-    CONSTRAINT site_ai_agent_keys_version_check CHECK ((version > 0))
-);
-
-CREATE TABLE public.site_ai_agent_routes (
-    workspace_id uuid NOT NULL,
-    skill_id text NOT NULL,
-    agent_id uuid NOT NULL,
-    CONSTRAINT site_ai_agent_routes_skill_id_check CHECK ((skill_id = ANY (ARRAY['test-author'::text, 'workspace-author'::text, 'acceptance-summary'::text, 'module-authoring'::text, 'usecase-planner'::text])))
-);
-
-CREATE TABLE public.site_ai_agents (
-    id uuid NOT NULL,
-    workspace_id uuid NOT NULL,
-    name text NOT NULL,
-    revision integer DEFAULT 1 NOT NULL,
-    mode text NOT NULL,
-    engine text NOT NULL,
-    provider text NOT NULL,
-    model text NOT NULL,
-    runtime jsonb,
-    key_version integer,
-    key_configured boolean DEFAULT false NOT NULL,
-    token_id uuid,
-    probe_id uuid,
-    status text NOT NULL,
-    reason text,
-    verified_at timestamp with time zone,
-    verified_skills text[] DEFAULT '{}'::text[] NOT NULL,
-    verified_manager_id text,
-    verified_worker_revision text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT site_ai_agents_check CHECK ((((mode = 'managed'::text) AND (runtime IS NOT NULL) AND (key_version IS NOT NULL) AND (token_id IS NULL)) OR ((mode = 'self_managed'::text) AND (engine <> 'builtin'::text) AND (runtime IS NULL) AND (key_version IS NULL) AND (NOT key_configured) AND (token_id IS NOT NULL)))),
-    CONSTRAINT site_ai_agents_engine_check CHECK ((engine = ANY (ARRAY['builtin'::text, 'vercel'::text, 'pi'::text]))),
-    CONSTRAINT site_ai_agents_key_version_check CHECK ((key_version > 0)),
-    CONSTRAINT site_ai_agents_mode_check CHECK ((mode = ANY (ARRAY['managed'::text, 'self_managed'::text]))),
-    CONSTRAINT site_ai_agents_provider_check CHECK ((provider = ANY (ARRAY['opencode'::text, 'openai-responses'::text]))),
-    CONSTRAINT site_ai_agents_revision_check CHECK ((revision > 0)),
-    CONSTRAINT site_ai_agents_status_check CHECK ((status = ANY (ARRAY['waiting_connection'::text, 'verifying'::text, 'ready'::text, 'failed'::text, 'disabled'::text])))
-);
-
-CREATE TABLE public.site_ai_mcp_registrations (
-    token_id uuid NOT NULL,
-    id uuid NOT NULL,
-    engine text NOT NULL,
-    provider text NOT NULL,
-    model text NOT NULL,
-    skills text[] NOT NULL,
-    expires_at timestamp with time zone NOT NULL,
-    challenge_id uuid,
-    challenge_expires_at timestamp with time zone,
-    probe_status text,
-    CONSTRAINT site_ai_mcp_registrations_check CHECK (((challenge_id IS NULL) = (challenge_expires_at IS NULL))),
-    CONSTRAINT site_ai_mcp_registrations_probe_status_check CHECK ((probe_status = ANY (ARRAY['passed'::text, 'provider_auth_failed'::text, 'provider_unavailable'::text, 'probe_failed'::text])))
-);
-
-CREATE TABLE public.site_ai_provisions (
-    id uuid NOT NULL,
-    agent_id uuid NOT NULL,
-    workspace_id uuid NOT NULL,
-    manager_id text NOT NULL,
-    manager_epoch uuid NOT NULL,
-    worker_revision text NOT NULL,
-    skills text[] NOT NULL,
-    secret_version integer NOT NULL,
-    runtime jsonb NOT NULL,
-    state text NOT NULL,
-    result_status text,
-    result_code text,
-    reclaimed boolean DEFAULT false NOT NULL,
-    deadline_at timestamp with time zone NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT site_ai_provisions_check CHECK (((state = 'done'::text) = reclaimed)),
-    CONSTRAINT site_ai_provisions_check1 CHECK (((NOT reclaimed) OR (result_status IS NOT NULL))),
-    CONSTRAINT site_ai_provisions_result_status_check CHECK ((result_status = ANY (ARRAY['succeeded'::text, 'failed'::text, 'cancelled'::text, 'timed_out'::text]))),
-    CONSTRAINT site_ai_provisions_state_check CHECK ((state = ANY (ARRAY['pending'::text, 'sent'::text, 'cancelling'::text, 'done'::text])))
-);
-
-CREATE TABLE public.site_ai_requests (
-    actor_kind text NOT NULL,
-    actor_id text NOT NULL,
-    operation text NOT NULL,
-    request_id uuid NOT NULL,
-    fingerprint bytea NOT NULL,
-    target_id uuid NOT NULL,
-    CONSTRAINT site_ai_requests_actor_kind_check CHECK ((actor_kind = ANY (ARRAY['user'::text, 'bootstrap'::text]))),
-    CONSTRAINT site_ai_requests_operation_check CHECK ((operation = ANY (ARRAY['create_agent'::text, 'reissue_access'::text])))
-);
-
-CREATE TABLE public.site_ai_run_bindings (
-    run_id uuid NOT NULL,
-    workspace_id uuid NOT NULL,
-    agent_id uuid NOT NULL,
-    secret_version integer,
-    token_id uuid,
-    CONSTRAINT site_ai_run_bindings_check CHECK (((secret_version IS NOT NULL) <> (token_id IS NOT NULL))),
-    CONSTRAINT site_ai_run_bindings_secret_version_check CHECK ((secret_version > 0))
-);
-
 CREATE TABLE public.site_management_audit (
     id bigint NOT NULL,
     actor_kind text NOT NULL,
@@ -1349,13 +1235,11 @@ CREATE TABLE public.workspaces (
     archive_mode text,
     archive_started_at timestamp with time zone,
     archived_at timestamp with time zone,
-    agent_routing_revision integer DEFAULT 1 NOT NULL,
     login_state jsonb DEFAULT '{}'::jsonb NOT NULL,
     team_routing_revision integer DEFAULT 1 NOT NULL,
     team_run_kinds text[] DEFAULT '{}'::text[] NOT NULL,
     gateway_mode text DEFAULT 'legacy'::text NOT NULL,
     CONSTRAINT workspace_archive_fields CHECK ((((archive_status = 'active'::text) AND (archive_mode IS NULL) AND (archive_started_at IS NULL) AND (archived_at IS NULL)) OR ((archive_status = 'archiving'::text) AND (archive_mode IS NOT NULL) AND (archive_started_at IS NOT NULL) AND (archived_at IS NULL)) OR ((archive_status = 'archived'::text) AND (archive_mode IS NOT NULL) AND (archive_started_at IS NOT NULL) AND (archived_at IS NOT NULL)))),
-    CONSTRAINT workspaces_agent_routing_revision_check CHECK ((agent_routing_revision > 0)),
     CONSTRAINT workspaces_archive_mode_check CHECK ((archive_mode = ANY (ARRAY['drain'::text, 'cancel'::text]))),
     CONSTRAINT workspaces_archive_status_check CHECK ((archive_status = ANY (ARRAY['active'::text, 'archiving'::text, 'archived'::text]))),
     CONSTRAINT workspaces_author_engine_check CHECK ((author_engine = ANY (ARRAY['builtin'::text, 'external'::text]))),
@@ -1392,9 +1276,6 @@ ALTER TABLE ONLY public.agent_tokens
 
 ALTER TABLE ONLY public.agent_tokens
     ADD CONSTRAINT agent_tokens_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY public.agent_tokens
-    ADD CONSTRAINT agent_tokens_successor_id_key UNIQUE (successor_id);
 
 ALTER TABLE ONLY public.agent_tokens
     ADD CONSTRAINT agent_tokens_token_hash_key UNIQUE (token_hash);
@@ -1639,39 +1520,6 @@ ALTER TABLE ONLY public.runs
 ALTER TABLE ONLY public.runs
     ADD CONSTRAINT runs_queue_seq_key UNIQUE (queue_seq);
 
-ALTER TABLE ONLY public.site_ai_agent_keys
-    ADD CONSTRAINT site_ai_agent_keys_pkey PRIMARY KEY (agent_id, version);
-
-ALTER TABLE ONLY public.site_ai_agent_routes
-    ADD CONSTRAINT site_ai_agent_routes_pkey PRIMARY KEY (workspace_id, skill_id);
-
-ALTER TABLE ONLY public.site_ai_agents
-    ADD CONSTRAINT site_ai_agents_id_workspace_id_key UNIQUE (id, workspace_id);
-
-ALTER TABLE ONLY public.site_ai_agents
-    ADD CONSTRAINT site_ai_agents_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY public.site_ai_agents
-    ADD CONSTRAINT site_ai_agents_token_id_key UNIQUE (token_id);
-
-ALTER TABLE ONLY public.site_ai_mcp_registrations
-    ADD CONSTRAINT site_ai_mcp_registrations_challenge_id_key UNIQUE (challenge_id);
-
-ALTER TABLE ONLY public.site_ai_mcp_registrations
-    ADD CONSTRAINT site_ai_mcp_registrations_id_key UNIQUE (id);
-
-ALTER TABLE ONLY public.site_ai_mcp_registrations
-    ADD CONSTRAINT site_ai_mcp_registrations_pkey PRIMARY KEY (token_id);
-
-ALTER TABLE ONLY public.site_ai_provisions
-    ADD CONSTRAINT site_ai_provisions_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY public.site_ai_requests
-    ADD CONSTRAINT site_ai_requests_pkey PRIMARY KEY (actor_kind, actor_id, operation, request_id);
-
-ALTER TABLE ONLY public.site_ai_run_bindings
-    ADD CONSTRAINT site_ai_run_bindings_pkey PRIMARY KEY (run_id);
-
 ALTER TABLE ONLY public.site_management_audit
     ADD CONSTRAINT site_management_audit_pkey PRIMARY KEY (id);
 
@@ -1847,20 +1695,6 @@ CREATE UNIQUE INDEX runs_workspace_author_active_idx ON public.runs USING btree 
 
 CREATE INDEX runs_workspace_unfinished_idx ON public.runs USING btree (workspace_id) WHERE ((status = ANY (ARRAY['queued'::text, 'dispatched'::text, 'running'::text, 'collecting'::text, 'cancelling'::text])) OR (NOT slot_released));
 
-CREATE INDEX site_ai_agents_workspace_id ON public.site_ai_agents USING btree (workspace_id, id);
-
-CREATE UNIQUE INDEX site_ai_one_active_key ON public.site_ai_agent_keys USING btree (agent_id) WHERE (revoked_at IS NULL);
-
-CREATE INDEX site_ai_provisions_manager_active ON public.site_ai_provisions USING btree (manager_id) WHERE (NOT reclaimed);
-
-CREATE UNIQUE INDEX site_ai_provisions_one_per_agent ON public.site_ai_provisions USING btree (agent_id) WHERE (NOT reclaimed);
-
-CREATE INDEX site_ai_provisions_workspace_active ON public.site_ai_provisions USING btree (workspace_id) WHERE (NOT reclaimed);
-
-CREATE INDEX site_ai_run_bindings_by_agent ON public.site_ai_run_bindings USING btree (agent_id, secret_version);
-
-CREATE INDEX site_ai_run_bindings_by_token ON public.site_ai_run_bindings USING btree (token_id) WHERE (token_id IS NOT NULL);
-
 CREATE INDEX team_dispatch_history ON public.team_dispatches USING btree (run_id, created_at DESC);
 
 CREATE INDEX team_node_worker_slots ON public.team_workers USING btree (node_id) WHERE ((node_id IS NOT NULL) AND (NOT process_reclaimed));
@@ -1929,8 +1763,6 @@ CREATE TRIGGER immutable_run_custom_report BEFORE UPDATE ON public.runs FOR EACH
 
 CREATE TRIGGER immutable_run_snapshot BEFORE UPDATE ON public.runs FOR EACH ROW EXECUTE FUNCTION public.whippet_protect_run_snapshot();
 
-CREATE TRIGGER immutable_site_ai_run_binding BEFORE DELETE OR UPDATE ON public.site_ai_run_bindings FOR EACH ROW EXECUTE FUNCTION public.whippet_reject_snapshot_mutation();
-
 CREATE TRIGGER immutable_test_kind BEFORE UPDATE ON public.tests FOR EACH ROW EXECUTE FUNCTION public.whippet_protect_test_kind();
 
 CREATE TRIGGER immutable_versions BEFORE DELETE OR UPDATE ON public.test_versions FOR EACH ROW EXECUTE FUNCTION public.whippet_reject_snapshot_mutation();
@@ -1973,12 +1805,6 @@ ALTER TABLE ONLY public.agent_draft_sources
 
 ALTER TABLE ONLY public.agent_interactive_operations
     ADD CONSTRAINT agent_interactive_operations_token_id_fkey FOREIGN KEY (token_id) REFERENCES public.agent_tokens(id);
-
-ALTER TABLE ONLY public.agent_tokens
-    ADD CONSTRAINT agent_tokens_issued_agent_id_workspace_id_fkey FOREIGN KEY (issued_agent_id, workspace_id) REFERENCES public.site_ai_agents(id, workspace_id);
-
-ALTER TABLE ONLY public.agent_tokens
-    ADD CONSTRAINT agent_tokens_successor_id_fkey FOREIGN KEY (successor_id) REFERENCES public.agent_tokens(id);
 
 ALTER TABLE ONLY public.agent_tokens
     ADD CONSTRAINT agent_tokens_team_worker_id_workspace_id_fkey FOREIGN KEY (team_worker_id, workspace_id) REFERENCES public.team_workers(id, workspace_id);
@@ -2309,42 +2135,6 @@ ALTER TABLE ONLY public.runs
 
 ALTER TABLE ONLY public.runs
     ADD CONSTRAINT runs_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES public.workspaces(id);
-
-ALTER TABLE ONLY public.site_ai_agent_keys
-    ADD CONSTRAINT site_ai_agent_keys_agent_id_workspace_id_fkey FOREIGN KEY (agent_id, workspace_id) REFERENCES public.site_ai_agents(id, workspace_id);
-
-ALTER TABLE ONLY public.site_ai_agent_routes
-    ADD CONSTRAINT site_ai_agent_routes_agent_id_workspace_id_fkey FOREIGN KEY (agent_id, workspace_id) REFERENCES public.site_ai_agents(id, workspace_id);
-
-ALTER TABLE ONLY public.site_ai_agents
-    ADD CONSTRAINT site_ai_agents_token_id_workspace_id_fkey FOREIGN KEY (token_id, workspace_id) REFERENCES public.agent_tokens(id, workspace_id);
-
-ALTER TABLE ONLY public.site_ai_agents
-    ADD CONSTRAINT site_ai_agents_verified_manager_id_fkey FOREIGN KEY (verified_manager_id) REFERENCES public.managers(id);
-
-ALTER TABLE ONLY public.site_ai_agents
-    ADD CONSTRAINT site_ai_agents_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES public.workspaces(id);
-
-ALTER TABLE ONLY public.site_ai_mcp_registrations
-    ADD CONSTRAINT site_ai_mcp_registrations_token_id_fkey FOREIGN KEY (token_id) REFERENCES public.agent_tokens(id);
-
-ALTER TABLE ONLY public.site_ai_provisions
-    ADD CONSTRAINT site_ai_provisions_agent_id_secret_version_fkey FOREIGN KEY (agent_id, secret_version) REFERENCES public.site_ai_agent_keys(agent_id, version);
-
-ALTER TABLE ONLY public.site_ai_provisions
-    ADD CONSTRAINT site_ai_provisions_agent_id_workspace_id_fkey FOREIGN KEY (agent_id, workspace_id) REFERENCES public.site_ai_agents(id, workspace_id);
-
-ALTER TABLE ONLY public.site_ai_provisions
-    ADD CONSTRAINT site_ai_provisions_manager_id_fkey FOREIGN KEY (manager_id) REFERENCES public.managers(id);
-
-ALTER TABLE ONLY public.site_ai_run_bindings
-    ADD CONSTRAINT site_ai_run_bindings_agent_id_workspace_id_fkey FOREIGN KEY (agent_id, workspace_id) REFERENCES public.site_ai_agents(id, workspace_id);
-
-ALTER TABLE ONLY public.site_ai_run_bindings
-    ADD CONSTRAINT site_ai_run_bindings_run_id_fkey FOREIGN KEY (run_id) REFERENCES public.runs(id);
-
-ALTER TABLE ONLY public.site_ai_run_bindings
-    ADD CONSTRAINT site_ai_run_bindings_token_id_workspace_id_fkey FOREIGN KEY (token_id, workspace_id) REFERENCES public.agent_tokens(id, workspace_id);
 
 ALTER TABLE ONLY public.team_dispatches
     ADD CONSTRAINT team_dispatches_node_id_fkey FOREIGN KEY (node_id) REFERENCES public.managers(id);

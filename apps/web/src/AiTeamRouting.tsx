@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { useAiMutation } from './AiManagerUI';
+import { useAiMutation } from './TeamManagementUI';
 import type { AiTeamApi, TeamRouting, TeamRunKind } from './aiTeamTypes';
 import { Loading, Notice } from './components';
 import { useResource } from './hooks';

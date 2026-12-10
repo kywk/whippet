@@ -37,7 +37,7 @@ func (p *Postgres) claimExternalGatewayAuthor(ctx context.Context, token AgentTo
 
 // Retain the original reservation key for Gateway retries. Record the first
 // MCP caller to receive the claim so that a recovery request can also replay it.
-func recordExternalGatewayClaimReceipt(ctx context.Context, q siteAIExecer, run, token, request string) error {
+func recordExternalGatewayClaimReceipt(ctx context.Context, q managementExecer, run, token, request string) error {
 	return affected(q.ExecContext(ctx, `UPDATE gateway_external_requests
 		SET claim_receipt_request_id=COALESCE(claim_receipt_request_id,$3)
 		WHERE run_id=$1 AND token_id=$2 AND (claim_receipt_request_id IS NULL OR $3 IN (request_id,claim_receipt_request_id))`, run, token, request))

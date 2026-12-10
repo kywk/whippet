@@ -161,7 +161,7 @@ func (p *Postgres) SaveGatewayWorkspaceConfig(ctx context.Context, workspaceID s
 }
 
 func (p *Postgres) saveGatewayWorkspaceConfig(ctx context.Context, tx *sql.Tx, workspaceID string, update GatewayWorkspaceConfigUpdate) (GatewayWorkspaceConfig, error) {
-	if !ValidID(workspaceID) || (update.Routing != nil && !update.Routing.valid()) || (update.ProjectKey != nil && !validSiteAIKey(*update.ProjectKey)) {
+	if !ValidID(workspaceID) || (update.Routing != nil && !update.Routing.valid()) || (update.ProjectKey != nil && !validManagementKey(*update.ProjectKey)) {
 		return GatewayWorkspaceConfig{}, ErrInvalid
 	}
 	// Admission holds FOR SHARE on the same Workspace through reservation.

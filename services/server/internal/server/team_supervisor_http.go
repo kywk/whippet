@@ -40,7 +40,7 @@ var teamAdminActions = map[string]string{
 	"PUT /api/admin/ai/team/workspaces/{workspaceId}/routing":  "set_routing",
 }
 
-func (a *API) registerTeamSupervisorRoutes(handle func(string, siteAIAPIHandler)) {
+func (a *API) registerTeamSupervisorRoutes(handle func(string, managementAPIHandler)) {
 	handle("GET "+teamSupervisorPath, a.teamSupervisorsHTTP)
 	handle("POST "+teamSupervisorPath, a.teamSupervisorsHTTP)
 	handle("GET "+teamSupervisorDetail, a.teamSupervisorHTTP)
@@ -55,7 +55,7 @@ func (a *API) registerTeamSupervisorRoutes(handle func(string, siteAIAPIHandler)
 }
 
 func teamErrorCode(err error) string {
-	var code siteAIError
+	var code managementError
 	switch {
 	case errors.As(err, &code):
 		return string(code)
@@ -125,7 +125,7 @@ func teamFieldsMatch(fields map[string]json.RawMessage, nullable []string, names
 }
 
 func readTeamBody(w http.ResponseWriter, r *http.Request, dst any, nullable []string, names ...string) error {
-	fields, err := readSiteAIBody(w, r, dst)
+	fields, err := readManagementBody(w, r, dst)
 	if err != nil || !teamFieldsMatch(fields, nullable, names...) {
 		return ErrInvalid
 	}
@@ -141,7 +141,7 @@ type teamSupervisorPolicyRequest struct {
 
 func readTeamPolicy(w http.ResponseWriter, r *http.Request) (teamSupervisorPolicyRequest, error) {
 	var request teamSupervisorPolicyRequest
-	fields, err := readSiteAIBody(w, r, &request)
+	fields, err := readManagementBody(w, r, &request)
 	names := []string{"name", "enabled", "workspaceIds", "operations", "limits"}
 	if r.Method == http.MethodPost {
 		names = append(names, "requestId", "modelMode")
@@ -158,7 +158,7 @@ func readTeamPolicy(w http.ResponseWriter, r *http.Request) (teamSupervisorPolic
 
 func (a *API) teamSupervisorsHTTP(w http.ResponseWriter, r *http.Request, p *Postgres, actor platformActor) {
 	if r.Method == http.MethodGet {
-		after, limit, err := siteAIPageQuery(r, "workspaceId")
+		after, limit, err := managementPageQuery(r, "workspaceId")
 		workspace := r.URL.Query().Get("workspaceId")
 		if err != nil || (r.URL.Query().Has("workspaceId") && !ValidID(workspace)) ||
 			(r.URL.Query().Has("after") && !ValidID(after)) {
@@ -211,14 +211,14 @@ func (a *API) teamSupervisorHTTP(w http.ResponseWriter, r *http.Request, p *Post
 		a.failTeamAdmin(w, r, actor, err)
 		return
 	}
-	a.wakeSiteAI(r)
+	a.wakeManagement(r)
 	writeJSON(w, http.StatusOK, out)
 }
 
 func (a *API) teamSupervisorAccessHTTP(w http.ResponseWriter, r *http.Request, p *Postgres, actor platformActor) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !protectedCredentialTransport(r) {
-		a.failTeamAdmin(w, r, actor, errSiteAITransport)
+		a.failTeamAdmin(w, r, actor, errManagementTransport)
 		return
 	}
 	id, workspace := strings.ToLower(r.PathValue("supervisorId")), strings.ToLower(r.PathValue("workspaceId"))
@@ -235,7 +235,7 @@ func (a *API) teamSupervisorAccessHTTP(w http.ResponseWriter, r *http.Request, p
 			a.failTeamAdmin(w, r, actor, err)
 			return
 		}
-		a.wakeSiteAI(r)
+		a.wakeManagement(r)
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
@@ -244,7 +244,7 @@ func (a *API) teamSupervisorAccessHTTP(w http.ResponseWriter, r *http.Request, p
 		return
 	}
 	if a.adminToken == "" {
-		a.failTeamAdmin(w, r, actor, errSiteAIDisabled)
+		a.failTeamAdmin(w, r, actor, errManagementDisabled)
 		return
 	}
 	access, err := p.issueTeamSupervisorAccess(r.Context(), actor, id, workspace, strings.ToLower(body.RequestID), body.ExpectedTokenID)
@@ -252,7 +252,7 @@ func (a *API) teamSupervisorAccessHTTP(w http.ResponseWriter, r *http.Request, p
 		a.failTeamAdmin(w, r, actor, err)
 		return
 	}
-	a.wakeSiteAI(r)
+	a.wakeManagement(r)
 	if access.Token == "" {
 		writeJSON(w, http.StatusOK, map[string]string{"tokenId": access.TokenID})
 		return
@@ -297,14 +297,14 @@ func (a *API) teamSupervisorModelHTTP(w http.ResponseWriter, r *http.Request, p 
 		a.failTeamAdmin(w, r, actor, err)
 		return
 	}
-	a.wakeSiteAI(r)
+	a.wakeManagement(r)
 	writeJSON(w, http.StatusOK, out)
 }
 
 func (a *API) teamSupervisorKeyHTTP(w http.ResponseWriter, r *http.Request, p *Postgres, actor platformActor) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !protectedCredentialTransport(r) {
-		a.failTeamAdmin(w, r, actor, errSiteAITransport)
+		a.failTeamAdmin(w, r, actor, errManagementTransport)
 		return
 	}
 	var body struct {
@@ -326,7 +326,7 @@ func (a *API) teamSupervisorKeyHTTP(w http.ResponseWriter, r *http.Request, p *P
 		a.failTeamAdmin(w, r, actor, err)
 		return
 	}
-	a.wakeSiteAI(r)
+	a.wakeManagement(r)
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -347,7 +347,7 @@ func (a *API) teamSupervisorProbeHTTP(w http.ResponseWriter, r *http.Request, p 
 		a.failTeamAdmin(w, r, actor, err)
 		return
 	}
-	a.wakeSiteAI(r)
+	a.wakeManagement(r)
 	status := http.StatusAccepted
 	if !reply.Probe.live() {
 		status = http.StatusOK
@@ -358,7 +358,7 @@ func (a *API) teamSupervisorProbeHTTP(w http.ResponseWriter, r *http.Request, p 
 func (a *API) teamResolveSupervisorKey(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if r.TLS == nil {
-		a.fail(w, errSiteAITransport)
+		a.fail(w, errManagementTransport)
 		return
 	}
 	p, ok := a.store.(*Postgres)
@@ -411,7 +411,7 @@ type teamAuditItem struct {
 }
 
 func (a *API) teamAuditHTTP(w http.ResponseWriter, r *http.Request, p *Postgres, actor platformActor) {
-	after, limit, err := siteAIPageQuery(r, "workspaceId")
+	after, limit, err := managementPageQuery(r, "workspaceId")
 	workspace := strings.ToLower(r.URL.Query().Get("workspaceId"))
 	if err != nil || (r.URL.Query().Has("workspaceId") && !ValidID(workspace)) {
 		a.fail(w, ErrInvalid)
@@ -433,21 +433,21 @@ func (a *API) teamAuditHTTP(w http.ResponseWriter, r *http.Request, p *Postgres,
 	writeJSON(w, http.StatusOK, items)
 }
 
-func (p *Postgres) listTeamAudit(ctx context.Context, actor platformActor, workspace string, after int64, limit int) (siteAIPage[teamAuditItem], error) {
+func (p *Postgres) listTeamAudit(ctx context.Context, actor platformActor, workspace string, after int64, limit int) (managementPage[teamAuditItem], error) {
 	tx, err := p.DB.BeginTx(ctx, nil)
 	if err != nil {
-		return siteAIPage[teamAuditItem]{}, err
+		return managementPage[teamAuditItem]{}, err
 	}
 	defer tx.Rollback()
-	if err = lockSiteAISuperAdmin(ctx, tx, actor); err != nil {
-		return siteAIPage[teamAuditItem]{}, err
+	if err = lockManagementSuperAdmin(ctx, tx, actor); err != nil {
+		return managementPage[teamAuditItem]{}, err
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT a.id::text,actor_kind,actor_id,action,target_type,target_id,workspace_id,outcome,code,request_id,created_at,
  team_supervisor_id,team_worker_id,team_run_id,team_attempt_id,team_assignment_version
  FROM site_management_audit a WHERE target_type IN ('supervisor','worker','node','routing') AND a.id>$1
  AND (NULLIF($2,'') IS NULL OR workspace_id=NULLIF($2,'')::uuid) ORDER BY a.id LIMIT $3`, after, workspace, limit+1)
 	if err != nil {
-		return siteAIPage[teamAuditItem]{}, err
+		return managementPage[teamAuditItem]{}, err
 	}
 	defer rows.Close()
 	items := []teamAuditItem{}
@@ -457,7 +457,7 @@ func (p *Postgres) listTeamAudit(ctx context.Context, actor platformActor, works
 			&item.WorkspaceID, &item.Outcome, &item.Code, &item.RequestID, &item.CreatedAt,
 			&item.SupervisorID, &item.WorkerID, &item.RunID, &item.AttemptID, &item.AssignmentVersion)
 		if err != nil {
-			return siteAIPage[teamAuditItem]{}, err
+			return managementPage[teamAuditItem]{}, err
 		}
 		if ValidID(item.TargetID) {
 			switch item.TargetType {
@@ -475,7 +475,7 @@ func (p *Postgres) listTeamAudit(ctx context.Context, actor platformActor, works
 		items = append(items, item)
 	}
 	if err = rows.Err(); err != nil {
-		return siteAIPage[teamAuditItem]{}, err
+		return managementPage[teamAuditItem]{}, err
 	}
-	return paginateSiteAI(items, limit, func(item teamAuditItem) string { return item.ID }), tx.Commit()
+	return paginateManagement(items, limit, func(item teamAuditItem) string { return item.ID }), tx.Commit()
 }

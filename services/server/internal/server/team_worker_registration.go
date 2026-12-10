@@ -119,7 +119,7 @@ func (p *Postgres) registerTeamWorker(ctx context.Context, token AgentToken, req
 	req.RequestID = strings.ToLower(req.RequestID)
 	caps := req.Capabilities
 	if req.Version != 1 || !ValidID(req.RequestID) || !slices.Contains(teamEngines, caps.Engine) ||
-		!slices.Equal(caps.RunKinds, []string{"author"}) || !validTeamEnum(caps.SkillIDs, siteAIPrimarySkills) || !req.Attempt.normalize() {
+		!slices.Equal(caps.RunKinds, []string{"author"}) || !validTeamEnum(caps.SkillIDs, managementPrimarySkills) || !req.Attempt.normalize() {
 		return teamWorkerRegistrationReply{}, ErrInvalid
 	}
 	tx, err := p.DB.BeginTx(ctx, nil)
@@ -154,7 +154,7 @@ func (p *Postgres) registerTeamWorker(ctx context.Context, token AgentToken, req
 		}
 		expires = reg.expiresAt.UTC()
 	} else {
-		id, expires = NewID(), time.Now().UTC().Add(siteAIMCPRegistrationLifetime)
+		id, expires = NewID(), time.Now().UTC().Add(teamRegistrationLifetime)
 		_, err = tx.ExecContext(ctx, `INSERT INTO team_worker_registrations(worker_id,token_id,registration_id,capabilities,expires_at)
  VALUES($1,$2,$3,$4,$5) ON CONFLICT(worker_id) DO UPDATE SET token_id=EXCLUDED.token_id,
  registration_id=EXCLUDED.registration_id,capabilities=EXCLUDED.capabilities,expires_at=EXCLUDED.expires_at,
@@ -211,7 +211,7 @@ func (p *Postgres) heartbeatTeamWorker(ctx context.Context, token AgentToken, re
 	if req.Sequence < reg.sequence || reg.sequence == 0 && req.Sequence != 1 {
 		return teamWorkerRegistrationReply{}, errTeamHeartbeat
 	}
-	digest, err := siteAIRequestDigest(req, nil)
+	digest, err := managementRequestDigest(req, nil)
 	if err != nil {
 		return teamWorkerRegistrationReply{}, err
 	}
@@ -229,7 +229,7 @@ func (p *Postgres) heartbeatTeamWorker(ctx context.Context, token AgentToken, re
 	if err != nil {
 		return teamWorkerRegistrationReply{}, err
 	}
-	out := teamWorkerRegistrationReply{w.ID, reg.id, w.AssignmentVersion, time.Now().UTC().Add(siteAIMCPRegistrationLifetime), 30000, directive}
+	out := teamWorkerRegistrationReply{w.ID, reg.id, w.AssignmentVersion, time.Now().UTC().Add(teamRegistrationLifetime), 30000, directive}
 	if directive != nil && directive.Action == "cancel" {
 		reg.cancelAttempt = &directive.AttemptID
 	} else if req.Stopped {
@@ -296,7 +296,7 @@ func (p *Postgres) claimTeamExternalAuthor(ctx context.Context, token AgentToken
 		return nil, err
 	}
 	if !w.Accepting || paused {
-		return nil, errSiteAIClaimPaused
+		return nil, errManagementClaimPaused
 	}
 	if w.SupervisorID == nil || stringValue(before.SupervisorID) != *w.SupervisorID {
 		return nil, tx.Commit()
@@ -354,7 +354,7 @@ func (p *Postgres) claimTeamExternalAuthor(ctx context.Context, token AgentToken
 		return nil, errTeamModel
 	}
 	if !teamSupportsWork(r.capabilities, reg.capabilities, "author", skill, nil, "external") {
-		return nil, errSiteAIUnsupported
+		return nil, errManagementUnsupported
 	}
 	task, err := p.claimExternalRunInTx(ctx, tx, token, requestID, run, raw)
 	if err != nil {

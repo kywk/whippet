@@ -83,7 +83,7 @@ func (a *API) teamRoutingHTTP(w http.ResponseWriter, r *http.Request, p *Postgre
 		return
 	}
 	defer tx.Rollback()
-	if err = lockSiteAISuperAdmin(ctx, tx, actor); err != nil {
+	if err = lockManagementSuperAdmin(ctx, tx, actor); err != nil {
 		a.failTeamAdmin(w, r, actor, err)
 		return
 	}
@@ -103,7 +103,7 @@ func (a *API) teamRoutingHTTP(w http.ResponseWriter, r *http.Request, p *Postgre
 
 func changeTeamRouting(ctx context.Context, tx *sql.Tx, actor platformActor, current *teamRouting, expected int, kinds []string) error {
 	if current.Revision != expected {
-		return errSiteAIStale
+		return errManagementStale
 	}
 	status, err := lockWorkspaceWorkStatus(ctx, tx, current.WorkspaceID)
 	if err != nil {
@@ -121,7 +121,7 @@ func changeTeamRouting(ctx context.Context, tx *sql.Tx, actor platformActor, cur
 		return err
 	}
 	current.Revision, current.RunKinds = expected+1, kinds
-	return recordSiteAIAction(ctx, tx, actor, "set_routing", "routing", current.WorkspaceID, &current.WorkspaceID, nil)
+	return recordManagementAction(ctx, tx, actor, "set_routing", "routing", current.WorkspaceID, &current.WorkspaceID, nil)
 }
 
 func allTeamKinds(kinds, available []string) bool {
@@ -133,10 +133,7 @@ func allTeamKinds(kinds, available []string) bool {
 	return true
 }
 
-func setQueuedTeamAuthorRoute(ctx context.Context, tx *sql.Tx, id string, selected *siteAIRunBinding) error {
-	if selected != nil {
-		return nil
-	}
+func setQueuedTeamAuthorRoute(ctx context.Context, tx *sql.Tx, id string) error {
 	_, err := tx.ExecContext(ctx, `UPDATE runs SET team_mode=whippet_team_route(workspace_id,kind,author_engine) WHERE id=$1`, id)
 	return err
 }

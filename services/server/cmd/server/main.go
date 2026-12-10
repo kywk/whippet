@@ -138,9 +138,6 @@ func run(log *slog.Logger) error {
 	db.SetMaxOpenConns(10)
 	db.SetMaxIdleConns(5)
 	db.SetConnMaxLifetime(30 * time.Minute)
-	authorModelURL := env("WHIPPET_AUTHOR_INTENT_BASE_URL", env("WHIPPET_AI_BASE_URL", "https://opencode.ai/inference/go/openai/v1"))
-	authorModelID := env("WHIPPET_AUTHOR_INTENT_MODEL", env("WHIPPET_AI_MODEL", "muse-spark-1.3-contributor"))
-	authorModelKey := env("WHIPPET_AUTHOR_INTENT_API_KEY", os.Getenv("OPENCODE_API_KEY"))
 	store := &server.Postgres{DB: db, CredentialTLS: certFile != "",
 		WorkspaceLoginEnabled: os.Getenv("WHIPPET_WORKSPACE_LOGIN_ENABLED") == "true"}
 	var gatewayModels []string
@@ -188,8 +185,7 @@ func run(log *slog.Logger) error {
 	liveHub := server.NewLiveHub(store, engine, iceServers)
 	engine.SetLiveHub(liveHub)
 	defer liveHub.Close()
-	api := server.NewAPI(store, artifacts, engine, token, log).
-		WithSiteAIAgentProposals(authorModelURL, authorModelID, authorModelKey)
+	api := server.NewAPI(store, artifacts, engine, token, log)
 	api.WithAdminAccess(adminToken, publicOrigin).WithInspectionConfig(inspectionConfig)
 	ws := &gateway.Gateway{Engine: engine, Log: log}
 	live := &gateway.LiveGateway{Hub: liveHub}

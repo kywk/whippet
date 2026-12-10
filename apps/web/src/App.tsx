@@ -248,7 +248,7 @@ function WorkspaceView({ api, apiBase, mock, user, onLogout, onUserUpdated, onSe
     message={workspace ? `Workspace 清單更新暫時失敗，將自動重試。${workspaces.error}` : workspaces.error} /> : null;
   const setupWorkspace = allWorkspaces.find((item) => item.id === setupTarget);
   const canShowSetup = setupTarget === 'create' ? user.permissions.createWorkspace : setupWorkspace?.permissions.manageSettings;
-  const canOpenSiteManagement = user.permissions.manageSiteWorkspaces || user.permissions.manageSiteRoles || user.permissions.manageAIResources;
+  const canOpenSiteManagement = user.permissions.manageSiteWorkspaces || user.permissions.manageSiteRoles || user.permissions.manageExecutionNodes;
   const canManageTests = workspace?.permissions.manageTests;
   const canManageMembers = workspace?.permissions.manageMembers;
   const surfaceAllowed = {
@@ -341,7 +341,7 @@ function WorkspaceView({ api, apiBase, mock, user, onLogout, onUserUpdated, onSe
     setSetupTarget(undefined);
     setSurface('overview');
     navigateSiteManagement(user.permissions.manageSiteWorkspaces ? { page: 'workspaces' } : user.permissions.manageSiteRoles
-      ? { page: 'roles' } : { page: 'ai', route: { view: 'resources' } });
+      ? { page: 'roles' } : { page: 'managers' });
   }
 
   if (siteRoute) return <main id="main" className="site-management" tabIndex={-1}>

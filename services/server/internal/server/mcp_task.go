@@ -91,7 +91,7 @@ func (a *API) callMCPTask(ctx context.Context, p *Postgres, tool ToolDefinition,
 				if errors.Is(e, errGatewayExternalPending) {
 					return mcpBrowserError("busy")
 				}
-				if token.TeamWorkerID != "" && (isTeamAttemptError(e) || errors.Is(e, errSiteAIIdempotency)) {
+				if token.TeamWorkerID != "" && (isTeamAttemptError(e) || errors.Is(e, errManagementIdempotency)) {
 					return mcpErrorCode(teamErrorCode(e))
 				}
 				return mcpToolError()
@@ -119,7 +119,7 @@ func (a *API) callMCPTask(ctx context.Context, p *Postgres, tool ToolDefinition,
 			if errors.Is(err, errGatewayExternalPending) {
 				return mcpBrowserError("busy")
 			}
-			if token.TeamWorkerID != "" && (isTeamAttemptError(err) || errors.Is(err, errSiteAIIdempotency)) {
+			if token.TeamWorkerID != "" && (isTeamAttemptError(err) || errors.Is(err, errManagementIdempotency)) {
 				return mcpErrorCode(teamErrorCode(err))
 			}
 			return mcpToolError()

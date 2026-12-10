@@ -25,7 +25,7 @@ func (m *Manager) rememberAttemptSecrets(r record, values ...string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	current, ok := m.records[r.AttemptID]
-	if !ok || current.RunID != r.RunID || current.CancelRequested || !current.holdsSlot() || !sameModelCredential(current.ModelCredential, r.ModelCredential) {
+	if !ok || current.RunID != r.RunID || current.CancelRequested || !current.holdsSlot() {
 		return errCredentials
 	}
 	current.CredentialsUsed = true

@@ -109,10 +109,8 @@ func provisionJournal(workDir string, supervisor bool) string {
 
 func loadProvisions(workDir string) (map[string]provisionRecord, error) {
 	records := make(map[string]provisionRecord)
-	for _, supervisor := range []bool{false, true} {
-		if err := loadProvisionJournal(provisionJournal(workDir, supervisor), supervisor, records); err != nil {
-			return nil, err
-		}
+	if err := loadProvisionJournal(provisionJournal(workDir, true), true, records); err != nil {
+		return nil, err
 	}
 	return records, nil
 }
@@ -153,17 +151,6 @@ func (m *Manager) saveProvisionLocked(r provisionRecord) error {
 	m.provisions[id] = r
 	m.provisionSlots.update(id, r.holdsSlot())
 	return nil
-}
-
-func (m *Manager) acceptProvision(ctx, connectionCtx context.Context, env Envelope) error {
-	var request provisionRequest
-	if m.admin == nil || m.validateSessionEnvelope(env) != nil || len(env.Payload) > 16<<10 || json.Unmarshal(env.Payload, &request) != nil || m.currentKeySession() == nil {
-		return errProvision
-	}
-	r := provisionRecord{OperationID: request.OperationID, Request: &request}
-	return m.acceptProbe(ctx, connectionCtx, r, true, func(ctx context.Context) (string, error) {
-		return m.resolveModelKey(ctx, modelKeyRequest{modelCredential: request.credential(), Purpose: "probe", OperationID: request.OperationID}, request.WorkspaceID)
-	})
 }
 
 func (m *Manager) acceptProbe(ctx, connectionCtx context.Context, r provisionRecord, allowStart bool, resolve func(context.Context) (string, error)) error {
@@ -218,16 +205,6 @@ func (m *Manager) acceptProbe(ctx, connectionCtx context.Context, r provisionRec
 		m.finishProvision(ctx, id, outcome)
 	}()
 	return nil
-}
-
-func (m *Manager) cancelProvision(ctx context.Context, env Envelope) error {
-	var request struct {
-		OperationID string `json:"operationId"`
-	}
-	if m.validateSessionEnvelope(env) != nil || !exactAdminFields(env.Payload, "operationId") || json.Unmarshal(env.Payload, &request) != nil || !uuidPattern.MatchString(request.OperationID) || m.currentKeySession() == nil {
-		return errProvision
-	}
-	return m.cancelProbe(ctx, provisionRecord{OperationID: request.OperationID})
 }
 
 func (m *Manager) cancelProbe(ctx context.Context, target provisionRecord) error {
@@ -318,13 +295,8 @@ func (m *Manager) reportProvision(r provisionRecord) error {
 		m.requestHeartbeat()
 		return nil
 	}
-	kind := "agent.provision_result"
-	var payload any = r.Result
-	if r.Supervisor {
-		kind = "team.supervisor_probe_result"
-		payload = supervisorProbeResult{ProbeID: r.OperationID, probeOutcome: r.Result.probeOutcome, Reclaimed: r.Result.Reclaimed}
-	}
-	err := m.send(message(m.cfg.ManagerID, kind, "", "", payload))
+	payload := supervisorProbeResult{ProbeID: r.OperationID, probeOutcome: r.Result.probeOutcome, Reclaimed: r.Result.Reclaimed}
+	err := m.send(message(m.cfg.ManagerID, "team.supervisor_probe_result", "", "", payload))
 	if err == nil && r.Result.Reclaimed {
 		m.requestHeartbeat()
 	}

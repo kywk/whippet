@@ -350,7 +350,7 @@ func TestGatewayGroupRebindsOnlyNotSentAttempt(t *testing.T) {
 	if err = p.RegisterManager(ctx, manager, 1); err != nil {
 		t.Fatal(err)
 	}
-	p.nodeConnections.Store(manager, siteAIConnectionView{ManagerID: manager, GatewayAuthor: true, LastHeartbeat: time.Now()})
+	p.nodeConnections.Store(manager, nodeConnectionView{ManagerID: manager, GatewayAuthor: true, LastHeartbeat: time.Now()})
 	show(second, prior)
 	if err = controller.bind(ctx, second); err != nil {
 		t.Fatal(err)

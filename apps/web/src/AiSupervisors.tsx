@@ -1,7 +1,7 @@
 import { useCallback, useId, useRef, useState } from 'react';
 import { AI_AGENT_MODEL_PATTERN, ApiError, isProtectedCredentialTransport } from './api';
-import { AiDialog, AiHeading, AiKeyInput, collectAiPages, engineLabels, outcomeUncertain, providerLabels, useAiMutation, useAiRefresh, validAiKey } from './AiManagerUI';
-import type { AiWorkspaceDirectory } from './AiManagerUI';
+import { AiDialog, AiHeading, AiKeyInput, collectAiPages, engineLabels, outcomeUncertain, providerLabels, useAiMutation, useAiRefresh, validAiKey } from './TeamManagementUI';
+import type { AiWorkspaceDirectory } from './TeamManagementUI';
 import { SupervisorCredentialDialog, SupervisorCredentialReceipt, SupervisorEnrollmentDialog, supervisorOperationLabels } from './AiSupervisorEnrollment';
 import type { SupervisorCredentialRequest, SupervisorEnrollment, SupervisorReceipt } from './AiSupervisorEnrollment';
 import { canIssueSupervisorAccess, canProbeSupervisor } from './aiSupervisorTypes';

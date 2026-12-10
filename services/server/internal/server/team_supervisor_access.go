@@ -30,7 +30,7 @@ func (p *Postgres) issueTeamSupervisorAccess(ctx context.Context, actor platform
 		return teamSupervisorAccess{}, err
 	}
 	defer tx.Rollback()
-	if err = lockSiteAISuperAdmin(ctx, tx, actor); err != nil {
+	if err = lockManagementSuperAdmin(ctx, tx, actor); err != nil {
 		return teamSupervisorAccess{}, err
 	}
 	if err = requireActiveWorkspace(ctx, tx, workspace); err != nil {
@@ -47,7 +47,7 @@ func (p *Postgres) issueTeamSupervisorAccess(ctx context.Context, actor platform
 		return teamSupervisorAccess{}, dbError(err)
 	}
 	if !supervisor.Enabled {
-		return teamSupervisorAccess{}, errSiteAIAction
+		return teamSupervisorAccess{}, errManagementAction
 	}
 	expectedID := strings.ToLower(stringValue(expected))
 	receipt := adminTeamRequest(actor, workspace, "issue_access", requestID)
@@ -59,7 +59,7 @@ func (p *Postgres) issueTeamSupervisorAccess(ctx context.Context, actor platform
 		return teamSupervisorAccess{TokenID: tokenID}, tx.Commit()
 	}
 	if stringValue(current) != expectedID {
-		return teamSupervisorAccess{}, errSiteAIStale
+		return teamSupervisorAccess{}, errManagementStale
 	}
 	var raw [32]byte
 	if _, err = rand.Read(raw[:]); err != nil {
@@ -80,7 +80,7 @@ func (p *Postgres) issueTeamSupervisorAccess(ctx context.Context, actor platform
 	if err = receipt.save(ctx, tx, fingerprint, tokenID); err != nil {
 		return teamSupervisorAccess{}, err
 	}
-	if err = recordSiteAIAction(ctx, tx, actor, "issue_access", "supervisor", id, &workspace, &requestID); err != nil {
+	if err = recordManagementAction(ctx, tx, actor, "issue_access", "supervisor", id, &workspace, &requestID); err != nil {
 		return teamSupervisorAccess{}, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -98,7 +98,7 @@ func (p *Postgres) revokeTeamSupervisorAccess(ctx context.Context, actor platfor
 		return err
 	}
 	defer tx.Rollback()
-	if err = lockSiteAISuperAdmin(ctx, tx, actor); err != nil {
+	if err = lockManagementSuperAdmin(ctx, tx, actor); err != nil {
 		return err
 	}
 	if _, err = lockWorkspaceWorkStatus(ctx, tx, workspace); err != nil {
@@ -115,7 +115,7 @@ func (p *Postgres) revokeTeamSupervisorAccess(ctx context.Context, actor platfor
 		return dbError(err)
 	}
 	if stringValue(current) != strings.ToLower(expected) {
-		return errSiteAIStale
+		return errManagementStale
 	}
 	if !active {
 		return tx.Commit()
@@ -126,7 +126,7 @@ func (p *Postgres) revokeTeamSupervisorAccess(ctx context.Context, actor platfor
 	if err = cancelTeamProbes(ctx, tx, "token_revoked", `supervisor_id=$2 AND workspace_id=$3`, id, workspace); err != nil {
 		return err
 	}
-	if err = recordSiteAIAction(ctx, tx, actor, "revoke_access", "supervisor", id, &workspace, nil); err != nil {
+	if err = recordManagementAction(ctx, tx, actor, "revoke_access", "supervisor", id, &workspace, nil); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -173,6 +173,6 @@ func lockTeamSupervisorAccess(ctx context.Context, tx *sql.Tx, principal teamSup
 	return readTeamSupervisor(ctx, tx, principal.SupervisorID, false)
 }
 
-func auditTeamSupervisor(ctx context.Context, q siteAIExecer, principal teamSupervisorPrincipal, action, outcome string, request, code *string) error {
-	return recordSiteAIAudit(ctx, q, "supervisor", principal.SupervisorID, action, "supervisor", principal.SupervisorID, &principal.WorkspaceID, request, outcome, code)
+func auditTeamSupervisor(ctx context.Context, q managementExecer, principal teamSupervisorPrincipal, action, outcome string, request, code *string) error {
+	return recordManagementAudit(ctx, q, "supervisor", principal.SupervisorID, action, "supervisor", principal.SupervisorID, &principal.WorkspaceID, request, outcome, code)
 }

@@ -165,11 +165,11 @@ func (c *gatewayController) claimManaged(ctx context.Context) error {
 	if !conn.GatewayAuthor || !conn.online(time.Now()) {
 		return nil
 	}
-	manager, err := readSiteAIManager(ctx, p.DB, g.config.ManagerID, false)
+	manager, err := readNodeDispatchState(ctx, p.DB, g.config.ManagerID, false)
 	if err != nil {
 		return err
 	}
-	occupied, err := siteAIManagerOccupancy(ctx, p.DB, manager.ID)
+	occupied, err := nodeOccupancy(ctx, p.DB, manager.ID)
 	if err != nil || conn.available(manager.Capacity, occupied) == 0 || manager.Control != "enabled" {
 		return err
 	}

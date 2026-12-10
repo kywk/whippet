@@ -22,7 +22,7 @@ type teamSupervisorCapabilities struct {
 func (c teamSupervisorCapabilities) valid() bool {
 	return (teamSupervisorLimits{c.MaxWorkers, c.MaxLaunches}).valid() &&
 		validTeamEnum(c.Operations, teamOperations) && validTeamEnum(c.RunKinds, []string{"author", "run", "validation"}) &&
-		validTeamEnum(c.Engines, teamEngines) && validTeamEnum(c.SkillIDs, siteAIPrimarySkills) &&
+		validTeamEnum(c.Engines, teamEngines) && validTeamEnum(c.SkillIDs, managementPrimarySkills) &&
 		validTeamEnum(c.ModelModes, teamModelModes)
 }
 
@@ -105,7 +105,7 @@ func (p *Postgres) registerTeamSupervisor(ctx context.Context, principal teamSup
  VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(workspace_id,supervisor_id) DO UPDATE SET
  connection_id=EXCLUDED.connection_id,credential_id=EXCLUDED.credential_id,capabilities=EXCLUDED.capabilities,last_seen_at=EXCLUDED.last_seen_at,
  expires_at=EXCLUDED.expires_at,heartbeat_sequence=0,heartbeat_receipt=NULL,free_starts=NULL,free_tasks=NULL`,
-			principal.SupervisorID, principal.WorkspaceID, id, principal.CredentialID, jsonText(caps), now, now.Add(siteAIMCPRegistrationLifetime))
+			principal.SupervisorID, principal.WorkspaceID, id, principal.CredentialID, jsonText(caps), now, now.Add(teamRegistrationLifetime))
 		if err != nil {
 			return teamSupervisorRegistrationReply{}, err
 		}
@@ -173,7 +173,7 @@ func (p *Postgres) heartbeatTeamSupervisor(ctx context.Context, principal teamSu
 		return teamSupervisorHeartbeat{}, ErrInvalid
 	}
 	now := time.Now().UTC()
-	expires := now.Add(siteAIMCPRegistrationLifetime)
+	expires := now.Add(teamRegistrationLifetime)
 	_, err = tx.ExecContext(ctx, `UPDATE team_supervisor_registrations SET heartbeat_sequence=$2,free_starts=$3,free_tasks=$4,
  last_seen_at=$5,expires_at=$6,heartbeat_receipt='{}' WHERE connection_id=$1`,
 		r.id, args.Sequence, args.FreeLaunches, args.FreeDispatches, now, expires)
@@ -294,7 +294,7 @@ func (p *Postgres) teamSupervisorWorkspaces(ctx context.Context, q queryDB, s te
 	return items, nil
 }
 
-func scanTeamSupervisorWorkspace(row scanner, s teamSupervisor, connection func(string) siteAIConnectionView, now time.Time) (teamSupervisorWorkspace, error) {
+func scanTeamSupervisorWorkspace(row scanner, s teamSupervisor, connection func(string) nodeConnectionView, now time.Time) (teamSupervisorWorkspace, error) {
 	item := teamSupervisorWorkspace{AllowedOperations: []string{}, Reasons: []string{}}
 	var state workspaceArchiveStatus
 	var registeredToken, node, worker, probeID, probeState, probeReason *string
@@ -327,8 +327,8 @@ func scanTeamSupervisorWorkspace(row scanner, s teamSupervisor, connection func(
 		item.Connection = "offline"
 		item.Reasons = append(item.Reasons, "token_revoked")
 	case item.RegistrationID == nil:
-		item.Connection = siteAIWaiting
-		item.Reasons = append(item.Reasons, siteAIWaiting)
+		item.Connection = managementWaiting
+		item.Reasons = append(item.Reasons, managementWaiting)
 	case !connected:
 		item.Connection = "offline"
 		item.Reasons = append(item.Reasons, "heartbeat_timeout")
@@ -360,15 +360,15 @@ func scanTeamSupervisorWorkspace(row scanner, s teamSupervisor, connection func(
 			if conn.Capabilities != nil && conn.Capabilities.WorkerRevision != stringValue(worker) {
 				item.Reasons = append(item.Reasons, "worker_changed")
 			} else {
-				item.Readiness, item.VerifiedAt = siteAIReady, teamUTCTime(verified)
+				item.Readiness, item.VerifiedAt = managementReady, teamUTCTime(verified)
 			}
 		case "pending", "running":
-			item.Readiness = siteAIVerifying
+			item.Readiness = managementVerifying
 			if item.Probe.Reason != nil {
 				item.Reasons = append(item.Reasons, *item.Probe.Reason)
 			}
 		case "failed", "timed_out":
-			item.Readiness = siteAIFailed
+			item.Readiness = managementFailed
 			item.Reasons = append(item.Reasons, stringValue(item.Probe.Reason))
 		default:
 			item.Reasons = append(item.Reasons, "verification_required")
@@ -396,3 +396,5 @@ func teamEffectiveOperations(policy, advertised []string) []string {
 	}
 	return operations
 }
+
+const teamRegistrationLifetime = 90 * time.Second

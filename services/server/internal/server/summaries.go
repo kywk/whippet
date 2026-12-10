@@ -107,16 +107,7 @@ func (p *Postgres) enqueueAuthorSnapshot(ctx context.Context, tx *sql.Tx, d draf
 			return Run{}, err
 		}
 	}
-	var selected *siteAIRunBinding
-	if admission == nil || admission.engine == "external" {
-		selected, err = p.bindSiteAIAuthor(ctx, tx, workspace, &input, binding)
-		if err != nil {
-			return Run{}, err
-		}
-	}
-	if selected != nil {
-		binding.AuthorEngine = selected.engine()
-	} else if err = snapshotRuntime(ctx, tx, workspace, &input); err != nil {
+	if err = snapshotRuntime(ctx, tx, workspace, &input); err != nil {
 		return Run{}, err
 	}
 	if admission != nil {
@@ -135,13 +126,10 @@ func (p *Postgres) enqueueAuthorSnapshot(ctx context.Context, tx *sql.Tx, d draf
 	if err = saveAuthorChainBudget(ctx, tx, id, input, binding.chainBudget); err != nil {
 		return Run{}, err
 	}
-	if err = saveSiteAIRunBinding(ctx, tx, workspace, id, selected); err != nil {
-		return Run{}, err
-	}
 	if admission != nil {
 		err = p.saveGatewayAuthor(ctx, tx, admission, id, workspace, input)
 	} else {
-		err = setQueuedTeamAuthorRoute(ctx, tx, id, selected)
+		err = setQueuedTeamAuthorRoute(ctx, tx, id)
 	}
 	if err != nil {
 		return Run{}, err

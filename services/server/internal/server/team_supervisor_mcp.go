@@ -72,7 +72,7 @@ func (a *API) serveTeamMCP(w http.ResponseWriter, r *http.Request, p *Postgres, 
 		return
 	}
 	if r.Method == http.MethodPost {
-		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, siteAIBodyLimit))
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, managementBodyLimit))
 		var envelope map[string]json.RawMessage
 		if err != nil || !utf8.Valid(body) || json.Unmarshal(body, &envelope) != nil || envelope == nil || strictJSONNoDuplicates(body) != nil {
 			writeError(w, http.StatusBadRequest, "invalid_request", "invalid MCP request")
@@ -140,7 +140,7 @@ func (a *API) executeTeamMCP(ctx context.Context, p *Postgres, principal teamSup
 			RequestID    string                     `json:"requestId"`
 			Capabilities teamSupervisorCapabilities `json:"capabilities"`
 		}
-		if decodeSiteAIJSON(raw, &args) != nil || args.Version != 1 {
+		if decodeManagementJSON(raw, &args) != nil || args.Version != 1 {
 			return nil, ErrInvalid
 		}
 		reply, err := p.registerTeamSupervisor(ctx, principal, strings.ToLower(args.RequestID), args.Capabilities)
@@ -150,14 +150,14 @@ func (a *API) executeTeamMCP(ctx context.Context, p *Postgres, principal teamSup
 		return reply, err
 	case "team_heartbeat":
 		var args teamSupervisorHeartbeatArgs
-		if decodeSiteAIJSON(raw, &args) != nil {
+		if decodeManagementJSON(raw, &args) != nil {
 			return nil, ErrInvalid
 		}
 		args.RegistrationID = strings.ToLower(args.RegistrationID)
 		return p.heartbeatTeamSupervisor(ctx, principal, args)
 	case "team_probe_start":
 		var args teamProbeStartArgs
-		if decodeSiteAIJSON(raw, &args) != nil {
+		if decodeManagementJSON(raw, &args) != nil {
 			return nil, ErrInvalid
 		}
 		args.RegistrationID, args.RequestID = strings.ToLower(args.RegistrationID), strings.ToLower(args.RequestID)
@@ -168,7 +168,7 @@ func (a *API) executeTeamMCP(ctx context.Context, p *Postgres, principal teamSup
 		return reply, err
 	case "team_probe_report":
 		var args teamProbeReportArgs
-		if decodeSiteAIJSON(raw, &args) != nil {
+		if decodeManagementJSON(raw, &args) != nil {
 			return nil, ErrInvalid
 		}
 		args.RegistrationID, args.ProbeID = strings.ToLower(args.RegistrationID), strings.ToLower(args.ProbeID)
@@ -176,13 +176,13 @@ func (a *API) executeTeamMCP(ctx context.Context, p *Postgres, principal teamSup
 		return map[string]teamSupervisorWorkspace{"workspace": workspace}, err
 	case "team_list_workers", "team_list_tasks":
 		var args teamListRequest
-		if decodeSiteAIJSON(raw, &args) != nil {
+		if decodeManagementJSON(raw, &args) != nil {
 			return nil, ErrInvalid
 		}
 		return p.listTeamForSupervisor(ctx, principal, args, name == "team_list_tasks")
 	case "team_launch":
 		var args teamLaunchRequest
-		if decodeSiteAIJSON(raw, &args) != nil {
+		if decodeManagementJSON(raw, &args) != nil {
 			return nil, ErrInvalid
 		}
 		worker, err := p.launchTeamWorker(ctx, principal, args)
@@ -192,7 +192,7 @@ func (a *API) executeTeamMCP(ctx context.Context, p *Postgres, principal teamSup
 		return map[string]teamWorker{"worker": worker}, err
 	case "team_dispatch":
 		var args teamDispatchRequest
-		if decodeSiteAIJSON(raw, &args) != nil {
+		if decodeManagementJSON(raw, &args) != nil {
 			return nil, ErrInvalid
 		}
 		reply, err := p.dispatchTeamRun(ctx, principal, args)
@@ -205,14 +205,14 @@ func (a *API) executeTeamMCP(ctx context.Context, p *Postgres, principal teamSup
 			teamWorkerCommand
 			Accepting bool `json:"accepting"`
 		}
-		if decodeSiteAIJSON(raw, &args) != nil {
+		if decodeManagementJSON(raw, &args) != nil {
 			return nil, ErrInvalid
 		}
 		worker, err := p.setTeamWorkerAccepting(ctx, teamWorkerActor{supervisor: &principal}, args.teamWorkerCommand, args.Accepting)
 		return map[string]teamWorker{"worker": worker}, err
 	case "team_cancel":
 		var args teamCancelRequest
-		if decodeSiteAIJSON(raw, &args) != nil {
+		if decodeManagementJSON(raw, &args) != nil {
 			return nil, ErrInvalid
 		}
 		reply, err := p.cancelTeamWorkerAttempt(ctx, teamWorkerActor{supervisor: &principal}, args)
@@ -222,7 +222,7 @@ func (a *API) executeTeamMCP(ctx context.Context, p *Postgres, principal teamSup
 		return reply, err
 	case "team_stop":
 		var args teamStopRequest
-		if decodeSiteAIJSON(raw, &args) != nil {
+		if decodeManagementJSON(raw, &args) != nil {
 			return nil, ErrInvalid
 		}
 		worker, err := p.stopTeamWorker(ctx, teamWorkerActor{supervisor: &principal}, args)

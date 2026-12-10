@@ -58,10 +58,10 @@ func (p *Postgres) dispatchTeamRun(ctx context.Context, principal teamSupervisor
 	if w.WorkspaceID != principal.WorkspaceID || stringValue(w.SupervisorID) != s.ID {
 		return teamRunReply{}, ErrNotFound
 	}
-	var node siteAIManagerState
-	var conn siteAIConnectionView
+	var node nodeDispatchState
+	var conn nodeConnectionView
 	if w.Origin.NodeID != nil {
-		node, err = readSiteAIManager(ctx, tx, *w.Origin.NodeID, true)
+		node, err = readNodeDispatchState(ctx, tx, *w.Origin.NodeID, true)
 		if err != nil {
 			return teamRunReply{}, err
 		}
@@ -105,10 +105,10 @@ func (p *Postgres) dispatchTeamRun(ctx context.Context, principal teamSupervisor
 		return teamRunReply{}, ErrConflict
 	}
 	if *teamMode != w.Origin.Kind {
-		return teamRunReply{}, errSiteAIUnsupported
+		return teamRunReply{}, errManagementUnsupported
 	}
 	if customReportEnabled && (node.ID == "" || !conn.supportsCustomReport()) {
-		return teamRunReply{}, errSiteAIUnsupported
+		return teamRunReply{}, errManagementUnsupported
 	}
 	if runKind == "author" {
 		view, err := p.readTeamSupervisorContext(ctx, tx, s, w.WorkspaceID)
@@ -134,7 +134,7 @@ func (p *Postgres) dispatchTeamRun(ctx context.Context, principal teamSupervisor
 		return teamRunReply{}, err
 	}
 	if !w.Accepting {
-		return teamRunReply{}, errSiteAIClaimPaused
+		return teamRunReply{}, errManagementClaimPaused
 	}
 	if w.Connection != "online" || w.Capabilities == nil {
 		return teamRunReply{}, errTeamWorker
@@ -143,7 +143,7 @@ func (p *Postgres) dispatchTeamRun(ctx context.Context, principal teamSupervisor
 		return teamRunReply{}, errTeamCapacity
 	}
 	if !teamSupportsWork(r.capabilities, *w.Capabilities, runKind, skill, engine, *teamMode) {
-		return teamRunReply{}, errSiteAIUnsupported
+		return teamRunReply{}, errManagementUnsupported
 	}
 	var used int
 	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM team_dispatches WHERE registration_id=$1 AND heartbeat_sequence=$2`, r.id, r.sequence).Scan(&used); err != nil {
@@ -273,7 +273,7 @@ func (p *Postgres) listTeamForSupervisor(ctx context.Context, principal teamSupe
 	if err = auditTeamSupervisor(ctx, tx, principal, "team_list_tasks", "succeeded", nil, nil); err != nil {
 		return nil, err
 	}
-	return paginateSiteAI(items, limit, func(r teamQueuedRun) string { return r.RunID }), tx.Commit()
+	return paginateManagement(items, limit, func(r teamQueuedRun) string { return r.RunID }), tx.Commit()
 }
 
 func (p *Postgres) sweepTeamDispatch(ctx context.Context) error {

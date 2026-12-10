@@ -31,7 +31,7 @@ func (p *Postgres) lockControlledTeamWorker(ctx context.Context, tx *sql.Tx, act
 			return teamWorker{}, err
 		}
 		operations = teamEffectiveOperations(supervisor.Operations, reg.capabilities.Operations)
-	} else if err := lockSiteAISuperAdmin(ctx, tx, actor.admin); err != nil {
+	} else if err := lockManagementSuperAdmin(ctx, tx, actor.admin); err != nil {
 		return teamWorker{}, err
 	}
 	before, err := readTeamWorker(ctx, tx, id, false)
@@ -50,7 +50,7 @@ func (p *Postgres) lockControlledTeamWorker(ctx context.Context, tx *sql.Tx, act
 		}
 	}
 	if lockNode && before.Origin.NodeID != nil {
-		if _, err = readSiteAIManager(ctx, tx, *before.Origin.NodeID, true); err != nil {
+		if _, err = readNodeDispatchState(ctx, tx, *before.Origin.NodeID, true); err != nil {
 			return teamWorker{}, err
 		}
 	}
@@ -103,7 +103,7 @@ func (p *Postgres) setTeamWorkerAccepting(ctx context.Context, actor teamWorkerA
 		return w, err
 	}
 	if w.Process != nil && (w.Process.Reclaimed || w.Process.State == "stopping") {
-		return w, errSiteAIAction
+		return w, errManagementAction
 	}
 	if accepting {
 		if err = p.checkTeamWorkerResume(ctx, tx, w); err != nil {
@@ -150,7 +150,7 @@ func (p *Postgres) checkTeamWorkerResume(ctx context.Context, tx *sql.Tx, w team
 		return errTeamWorker
 	}
 	if w.Origin.NodeID != nil {
-		node, err := readSiteAIManager(ctx, tx, *w.Origin.NodeID, false)
+		node, err := readNodeDispatchState(ctx, tx, *w.Origin.NodeID, false)
 		if err != nil {
 			return err
 		}
@@ -193,14 +193,14 @@ func (p *Postgres) stopTeamWorker(ctx context.Context, actor teamWorkerActor, re
 			return w, err
 		}
 		if w.Process == nil || w.Process.Reclaimed {
-			return w, errSiteAIAction
+			return w, errManagementAction
 		}
 		busy, _, err := teamWorkerActivity(ctx, tx, w.ID)
 		if err != nil {
 			return w, err
 		}
 		if busy {
-			return w, errSiteAIBusy
+			return w, errManagementBusy
 		}
 		conn := p.nodeConnection(*w.Origin.NodeID)
 		if w.launchSent && (!conn.online(time.Now()) || !slices.Contains(conn.TeamOperations, "stop")) {

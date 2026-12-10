@@ -1,8 +1,8 @@
 import { useCallback, useId, useReducer, useState } from 'react';
 import { ApiError, isProtectedCredentialTransport } from './api';
-import type { AiPage } from './aiAdminTypes';
-import { AiHeading, AiLink, engineLabels, outcomeUncertain, useAiMutation, useAiRefresh } from './AiManagerUI';
-import type { AiNavigate, AiWorkspaceDirectory } from './AiManagerUI';
+import type { AiPage } from './aiTeamTypes';
+import { AiHeading, AiLink, engineLabels, outcomeUncertain, useAiMutation, useAiRefresh } from './TeamManagementUI';
+import type { AiNavigate, AiWorkspaceDirectory } from './TeamManagementUI';
 import { canCancelAttempt, canSetAccepting, canStopWorker, TeamAccessDialog, TeamAssignmentDialog, TeamCredentialReceipt, TeamEnrollmentDialog, TeamWorkerActionDialog } from './AiTeamResourceDialogs';
 import type { TeamAccessRequest, TeamEnrollment, TeamReceipt, TeamWorkerAction } from './AiTeamResourceDialogs';
 import { AiTeamRouting, teamRunKindLabels } from './AiTeamRouting';

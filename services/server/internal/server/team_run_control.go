@@ -10,8 +10,8 @@ import (
 )
 
 const (
-	errTeamCancelRequested siteAIError = "cancel_requested"
-	errTeamStaleAttempt    siteAIError = "stale_attempt"
+	errTeamCancelRequested managementError = "cancel_requested"
+	errTeamStaleAttempt    managementError = "stale_attempt"
 )
 
 type teamCancelRequest struct {

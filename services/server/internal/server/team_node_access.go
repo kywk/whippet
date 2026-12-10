@@ -66,7 +66,7 @@ func nodeSessionAuthorized(ctx context.Context, q queryDB, s *Session, lock bool
 		query += ` FOR SHARE`
 	}
 	var id string
-	err := q.QueryRowContext(ctx, query, s.managerID, s.siteAI.Legacy, s.tokenID).Scan(&id)
+	err := q.QueryRowContext(ctx, query, s.managerID, s.node.Legacy, s.tokenID).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}

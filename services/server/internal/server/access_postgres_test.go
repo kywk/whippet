@@ -62,12 +62,13 @@ func TestPlatformRolesPostgres(t *testing.T) {
 	site, super := login("dev-site-admin"), login(developmentAdmin)
 	check(call("GET", "/api/admin/workspaces", "", "", qa), 403)
 	check(call("GET", "/api/admin/workspaces", "", "", workspaceAdminCookie), 403)
-	check(call("GET", "/api/admin/ai/resources", "", "", site), 403)
+	check(call("GET", "/api/admin/managers", "", "", site), 403)
+	check(call("GET", "/api/admin/ai/resources", "", "", super), 404)
 	check(call("GET", "/api/admin/workspaces", "", "", super), 200)
 	me := check(call("GET", "/api/me", "", "", site), 200)
 	var siteIdentity struct{ User platformUser }
 	if err := json.Unmarshal(me.Body.Bytes(), &siteIdentity); err != nil || !siteIdentity.User.Permissions.ManageSiteWorkspaces ||
-		siteIdentity.User.Permissions.ManageSiteRoles || siteIdentity.User.Permissions.ManageAIResources {
+		siteIdentity.User.Permissions.ManageSiteRoles || siteIdentity.User.Permissions.ManageExecutionNodes {
 		t.Fatalf("Site Manager capabilities: %s", me.Body)
 	}
 	const seedWorkspace = "/api/workspaces/00000000-0000-4000-8000-000000000001"

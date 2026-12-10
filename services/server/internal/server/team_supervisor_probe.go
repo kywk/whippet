@@ -49,7 +49,7 @@ func readTeamProbe(ctx context.Context, q queryDB, id string, lock bool) (teamSu
 	return p, dbError(err)
 }
 
-func cancelTeamProbes(ctx context.Context, q siteAIExecer, reason, scope string, args ...any) error {
+func cancelTeamProbes(ctx context.Context, q managementExecer, reason, scope string, args ...any) error {
 	_, err := q.ExecContext(ctx, `UPDATE team_supervisor_probes
  SET state=CASE WHEN $1='probe_timed_out' THEN 'timed_out' ELSE 'cancelled' END,
  reason=$1,reclaimed=reclaimed OR state='pending'
@@ -113,7 +113,7 @@ func (p *Postgres) startTeamSupervisorProbe(ctx context.Context, actor platformA
 	action := "team_probe_start"
 	if admin {
 		action = "start_probe"
-		if err = lockSiteAISuperAdmin(ctx, tx, actor); err != nil {
+		if err = lockManagementSuperAdmin(ctx, tx, actor); err != nil {
 			return teamProbeStartReply{}, err
 		}
 		if err = requireActiveWorkspace(ctx, tx, principal.WorkspaceID); err != nil {
@@ -172,7 +172,7 @@ func (p *Postgres) startTeamSupervisorProbe(ctx context.Context, actor platformA
 		return teamProbeStartReply{}, errTeamModel
 	}
 	if !slices.Contains(registration.capabilities.ModelModes, s.Model.Mode) || !slices.Contains(registration.capabilities.Engines, stringValue(s.Model.Engine)) {
-		return teamProbeStartReply{}, errSiteAIUnsupported
+		return teamProbeStartReply{}, errManagementUnsupported
 	}
 	var openID string
 	err = tx.QueryRowContext(ctx, `SELECT id FROM team_supervisor_probes WHERE workspace_id=$1 AND supervisor_id=$2
@@ -205,7 +205,7 @@ func (p *Postgres) startTeamSupervisorProbe(ctx context.Context, actor platformA
 	probe := teamSupervisorProbeRow{SupervisorID: s.ID, WorkspaceID: principal.WorkspaceID,
 		RegistrationID: registration.id, Reclaimed: true}
 	var runtime any
-	if s.Model.Mode == siteAIManaged {
+	if s.Model.Mode == managementManaged {
 		frozen, err := s.Model.frozenRuntime()
 		if err != nil {
 			return teamProbeStartReply{}, err
@@ -219,8 +219,8 @@ func (p *Postgres) startTeamSupervisorProbe(ctx context.Context, actor platformA
 		probe.Reclaimed, runtime = false, jsonText(frozen)
 	}
 	probe.teamSupervisorProbe = teamSupervisorProbe{ID: NewID(), ConfigVersion: s.Model.ConfigVersion,
-		State: "pending", DeadlineAt: time.Now().UTC().Add(siteAIProbeTime)}
-	if s.Model.Mode == siteAISelfManaged && !admin {
+		State: "pending", DeadlineAt: time.Now().UTC().Add(30 * time.Second)}
+	if s.Model.Mode == managementSelfManaged && !admin {
 		probe.State = "running"
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO team_supervisor_probes(id,supervisor_id,workspace_id,registration_id,
@@ -234,7 +234,7 @@ func (p *Postgres) startTeamSupervisorProbe(ctx context.Context, actor platformA
 		return teamProbeStartReply{}, err
 	}
 	if admin {
-		err = recordSiteAIAction(ctx, tx, actor, action, "supervisor", s.ID, &principal.WorkspaceID, &args.RequestID)
+		err = recordManagementAction(ctx, tx, actor, action, "supervisor", s.ID, &principal.WorkspaceID, &args.RequestID)
 	} else {
 		err = auditTeamSupervisor(ctx, tx, principal, action, "succeeded", &args.RequestID, nil)
 	}
@@ -269,8 +269,8 @@ func (p *Postgres) finishTeamSupervisorProbe(ctx context.Context, principal team
 	if err != nil {
 		return teamSupervisorWorkspace{}, err
 	}
-	if s.Model.Mode != siteAISelfManaged {
-		return teamSupervisorWorkspace{}, errSiteAIAction
+	if s.Model.Mode != managementSelfManaged {
+		return teamSupervisorWorkspace{}, errManagementAction
 	}
 	probe, err := readTeamProbe(ctx, tx, args.ProbeID, true)
 	if err != nil {

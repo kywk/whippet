@@ -327,3 +327,13 @@ func TestTeam16SupervisorProbeThroughWSS(t *testing.T) {
 		t.Fatalf("expected three Key requests after replay and refusal, got %d", got)
 	}
 }
+
+func admFixture(t *testing.T) provisionRequest {
+	t.Helper()
+	raw, err := os.ReadFile("../../../../contracts/testdata/agent-runtime.json")
+	var runtime runtimeSnapshot
+	if err != nil || !validRuntimeSnapshot(raw) || json.Unmarshal(raw, &runtime) != nil {
+		t.Fatal("invalid runtime fixture")
+	}
+	return provisionRequest{OperationID: newID(), AgentID: newID(), WorkspaceID: newID(), SecretVersion: 1, Runtime: runtime, DeadlineAt: time.Now().Add(20 * time.Second).UTC()}
+}

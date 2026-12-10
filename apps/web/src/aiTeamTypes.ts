@@ -1,4 +1,4 @@
-import type { AiPage } from './aiAdminTypes';
+export interface AiPage<T> { items: T[]; nextAfter: string | null }
 import type { AiSupervisorConnection, AiSupervisorEngine, AiSupervisorReason } from './aiSupervisorTypes';
 import type { AgentRuntimeSkill, RunStatus, TEAM_RUN_KINDS } from './types';
 

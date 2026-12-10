@@ -8,7 +8,6 @@ import (
 	"fmt"
 
 	"sync"
-	"time"
 
 	"github.com/lib/pq"
 	"github.com/whippet/whippet/services/server/db"
@@ -143,7 +142,7 @@ const runAuthorRepliedOnly = `CASE WHEN r.kind='author' AND r.status='succeeded'
 const runSummaryColumns = `r.id,r.test_id,r.status,r.created_at,r.started_at,r.finished_at,r.error,` + runReportURL + `,
     r.kind,r.draft_revision,r.version_id,r.editing_session_id,r.workspace_id,` + runAuthorMode + `,
     r.script_origin,r.author_engine,` + runAuthorRepliedOnly + `,COALESCE((SELECT l.report_url FROM inspection_report_links l WHERE l.run_id=r.id AND l.attempt_id=r.attempt_id),''),
-    (SELECT b.agent_id FROM site_ai_run_bindings b WHERE b.run_id=r.id),whippet_team_run_view(r.id,r.team_mode),
+    whippet_team_run_view(r.id,r.team_mode),
     r.custom_report IS NOT NULL,
     r.custom_report IS NOT NULL AND EXISTS(SELECT FROM artifacts a WHERE a.run_id=r.id AND a.attempt_id=r.attempt_id AND a.name='` + customReportHTML + `'),
 	` + runCustomReportIndexStatus + `,
@@ -159,7 +158,7 @@ func scanRunFields(row scanner, r *Run, extra ...any) error {
 	var reportIndex string
 	fields := []any{&r.ID, &r.TestID, &r.Status, &r.CreatedAt, &r.StartedAt, &r.FinishedAt, &r.Error, &r.ReportURL,
 		&r.Kind, &r.DraftRevision, &r.VersionID, &r.EditingSessionID, &r.WorkspaceID, &r.AuthorMode,
-		&r.ScriptOrigin, &r.AuthorEngine, &r.AuthorRepliedOnly, &r.FeedbackReportURL, &r.AgentID, &team,
+		&r.ScriptOrigin, &r.AuthorEngine, &r.AuthorRepliedOnly, &r.FeedbackReportURL, &team,
 		&r.CustomReportEnabled, &reportHTML, &reportIndex, &r.GatewayReasonCode}
 	if err := row.Scan(append(fields, extra...)...); err != nil {
 		return dbError(err)
@@ -467,10 +466,10 @@ func (p *Postgres) AssignmentStates(ctx context.Context, managerID string) ([]as
 	return states, nil
 }
 
-const assignmentPayloadSelect = `SELECT r.id,r.status,r.attempt_id,r.script_snapshot,r.timeout_ms,r.acknowledged_at IS NOT NULL,r.kind,COALESCE(r.author_payload::text,''),r.workspace_settings,r.workspace_id,r.test_id,r.workspace_context,r.script_origin,r.authorization_revision,r.scope_proposal_id,r.files_snapshot,r.bundle_hash,r.bundle_metadata,w.archive_status,b.agent_id,b.secret_version,g.run_id IS NOT NULL,g.author_snapshot,
+const assignmentPayloadSelect = `SELECT r.id,r.status,r.attempt_id,r.script_snapshot,r.timeout_ms,r.acknowledged_at IS NOT NULL,r.kind,COALESCE(r.author_payload::text,''),r.workspace_settings,r.workspace_id,r.test_id,r.workspace_context,r.script_origin,r.authorization_revision,r.scope_proposal_id,r.files_snapshot,r.bundle_hash,r.bundle_metadata,w.archive_status,g.run_id IS NOT NULL,g.author_snapshot,
  CASE WHEN td.id IS NOT NULL THEN jsonb_build_object('supervisorId',td.supervisor_id,'workerId',td.worker_id,'workspaceId',td.workspace_id,'assignmentVersion',td.assignment_version) END,
  r.version_id,r.draft_revision,r.custom_report
-        FROM runs r JOIN workspaces w ON w.id=r.workspace_id LEFT JOIN site_ai_run_bindings b ON b.run_id=r.id
+        FROM runs r JOIN workspaces w ON w.id=r.workspace_id
         LEFT JOIN gateway_author_dispatches g ON g.run_id=r.id AND g.workspace_id=r.workspace_id
         LEFT JOIN team_dispatches td ON td.run_id=r.id AND td.attempt_id=r.attempt_id
         WHERE r.manager_id=$1 AND NOT r.slot_released`
@@ -527,8 +526,7 @@ func scanAssignmentPayload(row interface{ Scan(...any) error }, managerID string
 	var authorPayload string
 	var settings, scope, files, metadata, gatewayAuthor, team, customReport []byte
 	var bundleHash *string
-	var secretVersion *int
-	if err := row.Scan(&a.ID, &a.Status, &a.AttemptID, &a.Script, &a.TimeoutMS, &a.Acked, &a.Kind, &authorPayload, &settings, &a.WorkspaceID, &a.TestID, &scope, &a.ScriptOrigin, &a.authorizationRevision, &a.scopeProposalID, &files, &bundleHash, &metadata, &a.archiveStatus, &a.AgentID, &secretVersion, &a.Gateway, &gatewayAuthor, &team, &a.VersionID, &a.DraftRevision, &customReport); err != nil {
+	if err := row.Scan(&a.ID, &a.Status, &a.AttemptID, &a.Script, &a.TimeoutMS, &a.Acked, &a.Kind, &authorPayload, &settings, &a.WorkspaceID, &a.TestID, &scope, &a.ScriptOrigin, &a.authorizationRevision, &a.scopeProposalID, &files, &bundleHash, &metadata, &a.archiveStatus, &a.Gateway, &gatewayAuthor, &team, &a.VersionID, &a.DraftRevision, &customReport); err != nil {
 		return a, err
 	}
 	if team != nil {
@@ -536,7 +534,6 @@ func scanAssignmentPayload(row interface{ Scan(...any) error }, managerID string
 			return a, err
 		}
 	}
-	siteAIAssignmentCredential(&a, secretVersion)
 	var err error
 	a.CustomReport, err = decodeCustomReport(customReport)
 	if err != nil {
@@ -613,7 +610,7 @@ func (p *Postgres) Claim(ctx context.Context, managerID string, capacity int) (*
 )`).Scan(&workspaces); err != nil {
 		return nil, err
 	}
-	manager, err := readSiteAIManager(ctx, tx, managerID, true)
+	manager, err := readNodeDispatchState(ctx, tx, managerID, true)
 	if err != nil {
 		return nil, err
 	}
@@ -627,7 +624,7 @@ func (p *Postgres) Claim(ctx context.Context, managerID string, capacity int) (*
 		}
 	}
 	conn := p.nodeConnection(managerID)
-	occupied, err := siteAIManagerOccupancy(ctx, tx, managerID)
+	occupied, err := nodeOccupancy(ctx, tx, managerID)
 	if err != nil {
 		return nil, err
 	}
@@ -645,28 +642,19 @@ func (p *Postgres) Claim(ctx context.Context, managerID string, capacity int) (*
 	}
 }
 
-func (p *Postgres) claimManagedRun(ctx context.Context, tx *sql.Tx, managerID string, workspaces pq.StringArray, conn siteAIConnectionView, runID *string) (*Assignment, bool, error) {
+func (p *Postgres) claimManagedRun(ctx context.Context, tx *sql.Tx, managerID string, workspaces pq.StringArray, conn nodeConnectionView, runID *string) (*Assignment, bool, error) {
 	a := Assignment{ManagerID: managerID, AttemptID: NewID()}
 	var authorPayload string
 	var settings, context, files, metadata, customReport []byte
 	var bundleHash *string
-	var secretVersion *int
-	var advertised SiteAIManagerCapabilities
-	if conn.Capabilities != nil {
-		advertised = *conn.Capabilities
-	}
-	err := tx.QueryRowContext(ctx, `SELECT r.id,r.script_snapshot,r.timeout_ms,r.kind,COALESCE(r.author_payload::text,''),r.workspace_settings,r.workspace_id,r.test_id,r.workspace_context,r.script_origin,r.authorization_revision,r.scope_proposal_id,r.files_snapshot,r.bundle_hash,r.bundle_metadata,b.agent_id,b.secret_version,r.version_id,r.draft_revision,r.custom_report
-        FROM runs r LEFT JOIN site_ai_run_bindings b ON b.run_id=r.id LEFT JOIN site_ai_agents ag ON ag.id=b.agent_id
+	err := tx.QueryRowContext(ctx, `SELECT r.id,r.script_snapshot,r.timeout_ms,r.kind,COALESCE(r.author_payload::text,''),r.workspace_settings,r.workspace_id,r.test_id,r.workspace_context,r.script_origin,r.authorization_revision,r.scope_proposal_id,r.files_snapshot,r.bundle_hash,r.bundle_metadata,r.version_id,r.draft_revision,r.custom_report
+        FROM runs r
         WHERE r.status='queued' AND r.author_engine='builtin' AND r.workspace_id=ANY($1::uuid[])
         AND NOT EXISTS(SELECT FROM gateway_author_dispatches g WHERE g.run_id=r.id)
-        AND (CASE WHEN $8::uuid IS NULL THEN r.team_mode IS NULL ELSE r.id=$8 AND r.team_mode='managed' END)
-        AND (r.kind<>'workspace_login_verification' OR $7)
-		AND (r.custom_report IS NULL OR $9)
-        AND (b.run_id IS NULL OR ($2 AND ag.status='ready' AND ag.key_configured AND ag.key_version=b.secret_version
-          AND ag.verified_manager_id=$3 AND ag.verified_worker_revision=$4 AND ag.engine=ANY($5::text[])
-          AND r.author_payload->>'skillId'=ANY(ag.verified_skills) AND r.author_payload->>'skillId'=ANY($6::text[])))
-        ORDER BY r.queue_seq FOR UPDATE OF r SKIP LOCKED LIMIT 1`, workspaces, conn.online(time.Now()) && conn.Nonce != "", managerID, advertised.WorkerRevision,
-		pq.Array(advertised.Engines), pq.Array(advertised.Skills), p.readyForWorkspaceLogin(), runID, conn.supportsCustomReport()).Scan(&a.ID, &a.Script, &a.TimeoutMS, &a.Kind, &authorPayload, &settings, &a.WorkspaceID, &a.TestID, &context, &a.ScriptOrigin, &a.authorizationRevision, &a.scopeProposalID, &files, &bundleHash, &metadata, &a.AgentID, &secretVersion, &a.VersionID, &a.DraftRevision, &customReport)
+        AND (CASE WHEN $3::uuid IS NULL THEN r.team_mode IS NULL ELSE r.id=$3 AND r.team_mode='managed' END)
+        AND (r.kind<>'workspace_login_verification' OR $2)
+		AND (r.custom_report IS NULL OR $4)
+        ORDER BY r.queue_seq FOR UPDATE OF r SKIP LOCKED LIMIT 1`, workspaces, p.readyForWorkspaceLogin(), runID, conn.supportsCustomReport()).Scan(&a.ID, &a.Script, &a.TimeoutMS, &a.Kind, &authorPayload, &settings, &a.WorkspaceID, &a.TestID, &context, &a.ScriptOrigin, &a.authorizationRevision, &a.scopeProposalID, &files, &bundleHash, &metadata, &a.VersionID, &a.DraftRevision, &customReport)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, false, nil
 	}
@@ -678,7 +666,6 @@ func (p *Postgres) claimManagedRun(ctx context.Context, tx *sql.Tx, managerID st
 		return nil, false, err
 	}
 	a.CustomReportEnabled = a.CustomReport != nil
-	siteAIAssignmentCredential(&a, secretVersion)
 	a.WorkspaceSettings, err = decodeSettings(settings)
 	if err == nil {
 		a.WorkspaceContext, err = decodeWorkspaceContext(context)

@@ -29,7 +29,6 @@ type record struct {
 	Reclaimed            bool                `json:"reclaimed,omitempty"`
 	Kind                 string              `json:"kind,omitempty"`
 	Author               *AuthorTask         `json:"author,omitempty"` // Fixed nonsecret input, never provider/environment credentials.
-	ModelCredential      *modelCredential    `json:"modelCredential,omitempty"`
 	WorkspaceID          string              `json:"workspaceId,omitempty"`
 	TestID               json.RawMessage     `json:"testId,omitempty"`
 	WorkspaceContext     json.RawMessage     `json:"workspaceContext,omitempty"`
@@ -183,7 +182,7 @@ func loadRecords(workDir string) (map[string]record, error) {
 		}
 		if r.Kind == workspaceLoginVerificationKind {
 			if !dispatchVerificationValid(Dispatch{WorkspaceID: r.WorkspaceID, TestID: r.TestID, WorkspaceContext: r.WorkspaceContext,
-				ScriptOrigin: r.ScriptOrigin, Author: r.Author, ModelCredential: r.ModelCredential, LoginVerification: r.LoginVerification}) || r.TimeoutMS < 1 || r.TimeoutMS > 3600000 {
+				ScriptOrigin: r.ScriptOrigin, Author: r.Author, LoginVerification: r.LoginVerification}) || r.TimeoutMS < 1 || r.TimeoutMS > 3600000 {
 				return nil, errWorkspaceSnapshot
 			}
 			context, _ := parseWorkspaceContext(r.WorkspaceContext, r.WorkspaceID)
@@ -198,9 +197,6 @@ func loadRecords(workDir string) (map[string]record, error) {
 		}
 		if r.Author != nil && (r.Kind != "author" || r.Author.CompanyAgent != nil && !r.Gateway || validAuthorMetadataForMode(r.Author, nil, validationMode) != nil) {
 			return nil, errors.New("invalid journal author snapshot")
-		}
-		if r.ModelCredential != nil && (r.Kind != "author" || r.Author == nil || !validRuntimeSnapshot(r.Author.Runtime) || !uuidPattern.MatchString(r.WorkspaceID)) {
-			return nil, errModelKey
 		}
 		if r.Team != nil && (!r.Team.teamAssignment.validWorkspace(r.WorkspaceID) || !uuidPattern.MatchString(r.Team.LaunchID) || r.Kind == workspaceLoginVerificationKind) {
 			return nil, errTeamWorker

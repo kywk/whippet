@@ -288,7 +288,7 @@ func (c *gatewayController) bind(ctx context.Context, assignment agentgateway.As
 	if _, err = lockWorkspaceWorkStatus(ctx, tx, d.workspace); err != nil {
 		return err
 	}
-	manager, err := readSiteAIManager(ctx, tx, g.config.ManagerID, true)
+	manager, err := readNodeDispatchState(ctx, tx, g.config.ManagerID, true)
 	if err != nil && !errors.Is(err, ErrNotFound) {
 		return err
 	}
@@ -326,7 +326,7 @@ func (c *gatewayController) bind(ctx context.Context, assignment agentgateway.As
 		return tx.Commit()
 	}
 	conn := p.nodeConnection(manager.ID)
-	occupied, err := siteAIManagerOccupancy(ctx, tx, manager.ID)
+	occupied, err := nodeOccupancy(ctx, tx, manager.ID)
 	if err != nil {
 		return err
 	}
@@ -346,7 +346,7 @@ func (c *gatewayController) bind(ctx context.Context, assignment agentgateway.As
 	return nil
 }
 
-func cancelGatewayRun(ctx context.Context, q siteAIExecer, run string) error {
+func cancelGatewayRun(ctx context.Context, q managementExecer, run string) error {
 	_, err := q.ExecContext(ctx, `UPDATE runs SET status='cancelling' WHERE id=$1 AND status IN ('queued','dispatched','running','collecting')`, run)
 	return err
 }

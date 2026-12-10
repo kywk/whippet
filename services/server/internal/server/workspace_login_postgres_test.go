@@ -35,7 +35,7 @@ func TestWLAWorkspaceLoginPostgres(t *testing.T) {
 	engine := NewEngine(p, log)
 	defer engine.Close()
 	peer := &browserTestPeer{messages: make(chan Envelope, 20)}
-	caps := &SiteAIManagerCapabilities{Version: 1, Engines: []string{"builtin"}, Skills: []string{"test-author"}, WorkerRevision: strings.Repeat("a", 64)}
+	caps := &NodeCapabilities{Version: 1, Engines: []string{"builtin"}, Skills: []string{"test-author"}, WorkerRevision: strings.Repeat("a", 64)}
 	session, err := engine.attachNode(ctx, nodePrincipal{Legacy: true}, "m7-test", peer, ManagerHello{Capacity: 2}, caps, true, []string{"supervisor_probe"})
 	if err != nil {
 		t.Fatal(err)
@@ -45,7 +45,7 @@ func TestWLAWorkspaceLoginPostgres(t *testing.T) {
 		t.Helper()
 		payload := map[string]any{
 			"active": []ActiveAttempt{},
-			"admin":  map[string]any{"freeSlots": 2, "activeProvisionIds": []string{}},
+			"admin":  map[string]any{"freeSlots": 2},
 			"team":   map[string]any{"workers": []teamWorkerInventory{}, "activeProbeIds": []string{}},
 		}
 		if err := engine.Handle(ctx, session, NewEnvelope("heartbeat", "m7-test", "", "", payload)); err != nil {
@@ -224,7 +224,7 @@ func TestWLAWorkspaceLoginPostgres(t *testing.T) {
 	if replacementState.Status != "dispatched" || replacementState.Team != nil {
 		t.Fatalf("replacement login Run should use the spare legacy seat, got %s", replacementState.Status)
 	}
-	if occupied, err := siteAIManagerOccupancy(ctx, p.DB, "m7-test"); err != nil || occupied != 2 {
+	if occupied, err := nodeOccupancy(ctx, p.DB, "m7-test"); err != nil || occupied != 2 {
 		t.Fatalf("both legacy attempts must retain their seats, occupied=%d: %v", occupied, err)
 	}
 	replacedWire, replacedBinding := dispatch(replacement)

@@ -11,13 +11,13 @@ import (
 )
 
 const (
-	errTeamNodeForbidden siteAIError = "forbidden"
-	errTeamNodeStale     siteAIError = "stale_connection"
+	errTeamNodeForbidden managementError = "forbidden"
+	errTeamNodeStale     managementError = "stale_connection"
 )
 
 // TEAM-1 uses the existing singleton node credential. Its only team capability
 // is probing a supervisor's model.
-func ParseTeamManagerSupport(ctx context.Context, raw, envelope json.RawMessage, admin *SiteAIManagerCapabilities, secure bool) ([]string, error) {
+func ParseTeamManagerSupport(ctx context.Context, raw, envelope json.RawMessage, admin *NodeCapabilities, secure bool) ([]string, error) {
 	if len(raw) == 0 {
 		return nil, nil
 	}
@@ -26,8 +26,8 @@ func ParseTeamManagerSupport(ctx context.Context, raw, envelope json.RawMessage,
 		Version    int      `json:"version"`
 		Operations []string `json:"operations"`
 	}
-	if decodeSiteAIJSON(envelope, &payload) != nil || decodeSiteAIJSON(raw, &hello) != nil || hello.Version != 1 ||
-		!validSiteAIEnumList(hello.Operations, []string{"supervisor_probe", "launch", "stop"}) {
+	if decodeManagementJSON(envelope, &payload) != nil || decodeManagementJSON(raw, &hello) != nil || hello.Version != 1 ||
+		!validManagementEnumList(hello.Operations, []string{"supervisor_probe", "launch", "stop"}) {
 		return nil, ErrInvalid
 	}
 	launch := slices.Contains(hello.Operations, "launch")
@@ -62,7 +62,7 @@ type teamNodeInventory struct {
 
 func parseTeamManagerHeartbeat(raw json.RawMessage, capacity int) (teamNodeInventory, error) {
 	var heartbeat teamNodeInventory
-	if decodeSiteAIJSON(raw, &heartbeat) != nil || heartbeat.Workers == nil || len(heartbeat.Workers) > capacity ||
+	if decodeManagementJSON(raw, &heartbeat) != nil || heartbeat.Workers == nil || len(heartbeat.Workers) > capacity ||
 		heartbeat.ActiveProbeIDs == nil || len(heartbeat.ActiveProbeIDs) > capacity {
 		return heartbeat, ErrInvalid
 	}
@@ -78,7 +78,7 @@ func parseTeamManagerHeartbeat(raw json.RawMessage, capacity int) (teamNodeInven
 	return heartbeat, nil
 }
 
-func (p *Postgres) checkTeamProbeInventory(ctx context.Context, conn siteAIConnectionView, active []string) (int, bool, error) {
+func (p *Postgres) checkTeamProbeInventory(ctx context.Context, conn nodeConnectionView, active []string) (int, bool, error) {
 	for _, id := range active {
 		var known bool
 		if err := p.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM team_supervisor_probes WHERE id=$1 AND node_id=$2)`,
@@ -95,38 +95,38 @@ func (p *Postgres) checkTeamProbeInventory(ctx context.Context, conn siteAIConne
 	return len(active), reconciled, err
 }
 
-func (p *Postgres) reserveTeamProbeNode(ctx context.Context, tx *sql.Tx, workspace string, requested *string, engine string) (siteAIConnectionView, error) {
+func (p *Postgres) reserveTeamProbeNode(ctx context.Context, tx *sql.Tx, workspace string, requested *string, engine string) (nodeConnectionView, error) {
 	blocker := errTeamNode
 	for _, conn := range p.activeNodeConnections() {
 		if !conn.acceptsTeamProbe(engine, time.Now()) || requested != nil && *requested != conn.ManagerID {
 			continue
 		}
-		manager, err := readSiteAIManager(ctx, tx, conn.ManagerID, true)
+		manager, err := readNodeDispatchState(ctx, tx, conn.ManagerID, true)
 		if errors.Is(err, ErrNotFound) || err == nil && !manager.allows(workspace) {
 			continue
 		}
 		if err != nil {
-			return siteAIConnectionView{}, err
+			return nodeConnectionView{}, err
 		}
 		current := p.nodeConnection(conn.ManagerID)
 		if current.Epoch != conn.Epoch || !current.acceptsTeamProbe(engine, time.Now()) {
 			continue
 		}
-		occupied, err := siteAIManagerOccupancy(ctx, tx, manager.ID)
+		occupied, err := nodeOccupancy(ctx, tx, manager.ID)
 		if err != nil {
-			return siteAIConnectionView{}, err
+			return nodeConnectionView{}, err
 		}
 		if current.available(manager.Capacity, occupied) > 0 {
 			return current, nil
 		}
 		blocker = errTeamCapacity
 	}
-	return siteAIConnectionView{}, blocker
+	return nodeConnectionView{}, blocker
 }
 
 // Lock in Workspace, supervisor, registration, node, probe order. Eligibility
 // gates model execution; a now-ineligible probe can still supply reclamation.
-func (p *Postgres) lockManagedTeamProbe(ctx context.Context, tx *sql.Tx, conn siteAIConnectionView, id string) (teamSupervisorProbeRow, bool, error) {
+func (p *Postgres) lockManagedTeamProbe(ctx context.Context, tx *sql.Tx, conn nodeConnectionView, id string) (teamSupervisorProbeRow, bool, error) {
 	var workspace, supervisor string
 	err := tx.QueryRowContext(ctx, `SELECT workspace_id,supervisor_id FROM team_supervisor_probes WHERE id=$1 AND node_id=$2`,
 		id, conn.ManagerID).Scan(&workspace, &supervisor)
@@ -154,7 +154,7 @@ func (p *Postgres) lockManagedTeamProbe(ctx context.Context, tx *sql.Tx, conn si
 	if err != nil && !errors.Is(err, ErrNotFound) {
 		return teamSupervisorProbeRow{}, false, err
 	}
-	manager, err := readSiteAIManager(ctx, tx, conn.ManagerID, true)
+	manager, err := readNodeDispatchState(ctx, tx, conn.ManagerID, true)
 	if err != nil {
 		return teamSupervisorProbeRow{}, false, err
 	}
@@ -173,7 +173,7 @@ func (p *Postgres) lockManagedTeamProbe(ctx context.Context, tx *sql.Tx, conn si
 	now := time.Now()
 	current := p.nodeConnection(conn.ManagerID)
 	eligible := probe.live() && now.Before(probe.DeadlineAt) && activeWorkspace && s.Enabled &&
-		s.Model.Mode == siteAIManaged && s.Model.ConfigVersion == probe.ConfigVersion && s.Model.keyConfigured &&
+		s.Model.Mode == managementManaged && s.Model.ConfigVersion == probe.ConfigVersion && s.Model.keyConfigured &&
 		probe.SecretVersion != nil && s.Model.keyVersion == *probe.SecretVersion && activeToken != nil &&
 		registration.credentialID == *activeToken && registration.id == probe.RegistrationID && now.Before(registration.expiresAt) &&
 		manager.allows(workspace) && current.Epoch == conn.Epoch && stringValue(probe.NodeEpoch) == conn.Epoch &&
@@ -189,7 +189,7 @@ func retireManagedTeamProbe(ctx context.Context, tx *sql.Tx, probe teamSuperviso
 	return cancelTeamProbes(ctx, tx, reason, `id=$2`, probe.ID)
 }
 
-func (p *Postgres) teamProbeCommandForSend(ctx context.Context, conn siteAIConnectionView, id string) (*teamManagedProbeCommand, error) {
+func (p *Postgres) teamProbeCommandForSend(ctx context.Context, conn nodeConnectionView, id string) (*teamManagedProbeCommand, error) {
 	tx, err := p.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -221,7 +221,7 @@ func (p *Postgres) teamProbeCommandForSend(ctx context.Context, conn siteAIConne
 }
 
 func (p *Postgres) sendTeamProbes(ctx context.Context, s *Session, live map[string]bool) error {
-	if !s.siteAI.TeamProbe {
+	if !s.node.TeamProbe {
 		return nil
 	}
 	rows, err := p.DB.QueryContext(ctx, `SELECT id,state FROM team_supervisor_probes WHERE node_id=$1 AND NOT reclaimed
@@ -245,7 +245,7 @@ func (p *Postgres) sendTeamProbes(ctx context.Context, s *Session, live map[stri
 		kind := "team.supervisor_probe"
 		if command.state == "cancelled" || command.state == "timed_out" {
 			kind = "team.supervisor_probe_cancel"
-		} else if !s.siteAI.TeamReconciled {
+		} else if !s.node.TeamReconciled {
 			continue
 		}
 		key := kind + ":" + command.id
@@ -255,7 +255,7 @@ func (p *Postgres) sendTeamProbes(ctx context.Context, s *Session, live map[stri
 		}
 		var payload any = map[string]string{"probeId": command.id}
 		if kind == "team.supervisor_probe" {
-			data, err := p.teamProbeCommandForSend(ctx, s.siteAI, command.id)
+			data, err := p.teamProbeCommandForSend(ctx, s.node, command.id)
 			if err != nil {
 				return err
 			}
@@ -279,8 +279,8 @@ type teamManagedProbeResult struct {
 	Reclaimed *bool   `json:"reclaimed"`
 }
 
-func (p *Postgres) finishManagedTeamProbe(ctx context.Context, conn siteAIConnectionView, report teamManagedProbeResult) error {
-	if !(siteAIProvisionResult{ID: report.ProbeID, Status: report.Status, Code: report.Code, Reclaimed: report.Reclaimed}).valid() {
+func (p *Postgres) finishManagedTeamProbe(ctx context.Context, conn nodeConnectionView, report teamManagedProbeResult) error {
+	if !report.valid() {
 		return ErrInvalid
 	}
 	tx, err := p.DB.BeginTx(ctx, nil)
@@ -345,7 +345,7 @@ func (p *Postgres) finishManagedTeamProbe(ctx context.Context, conn siteAIConnec
 	if err != nil {
 		return err
 	}
-	if err = recordSiteAIAudit(ctx, tx, "node", conn.ManagerID, "team.supervisor_probe_result", "supervisor",
+	if err = recordManagementAudit(ctx, tx, "node", conn.ManagerID, "team.supervisor_probe_result", "supervisor",
 		probe.SupervisorID, &probe.WorkspaceID, &probe.ID, outcome, reason); err != nil {
 		return err
 	}
@@ -365,7 +365,7 @@ type teamSupervisorKeyResponse struct {
 	APIKey      string `json:"apiKey"`
 }
 
-func (p *Postgres) resolveManagedTeamSupervisorProbeKey(ctx context.Context, conn siteAIConnectionView, request teamSupervisorKeyRequest) (teamSupervisorKeyResponse, error) {
+func (p *Postgres) resolveManagedTeamSupervisorProbeKey(ctx context.Context, conn nodeConnectionView, request teamSupervisorKeyRequest) (teamSupervisorKeyResponse, error) {
 	tx, err := p.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return teamSupervisorKeyResponse{}, err
@@ -398,4 +398,20 @@ func (p *Postgres) resolveManagedTeamSupervisorProbeKey(ctx context.Context, con
 		return teamSupervisorKeyResponse{}, err
 	}
 	return teamSupervisorKeyResponse{request, probe.WorkspaceID, key}, nil
+}
+
+func (r teamManagedProbeResult) valid() bool {
+	if !ValidID(r.ProbeID) || r.Reclaimed == nil {
+		return false
+	}
+	switch r.Status {
+	case "succeeded", "cancelled":
+		return r.Code == nil
+	case "timed_out":
+		return stringValue(r.Code) == "probe_timed_out"
+	case "failed":
+		return slices.Contains([]string{"provider_auth_failed", "provider_unavailable", "probe_failed", "key_missing"}, stringValue(r.Code))
+	default:
+		return false
+	}
 }

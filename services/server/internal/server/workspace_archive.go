@@ -84,7 +84,7 @@ type workspaceArchiveImpact struct {
 	ExternalClaims     int `json:"externalClaims"`
 	BrowserLeases      int `json:"browserLeases"`
 	UnreleasedRunSlots int `json:"unreleasedRunSlots"`
-	ProvisionJobs      int `json:"provisionJobs"`
+	TeamProbes      int `json:"teamProbes"`
 	TeamWorkers        int `json:"teamWorkers,omitempty"`
 }
 
@@ -143,7 +143,6 @@ func readManagedWorkspace(ctx context.Context, q queryDB, id string, role siteRo
 	row := q.QueryRowContext(ctx, `SELECT `+workspaceSummaryColumns+`,r.queued,r.active,
  (SELECT count(*) FROM external_author_claims WHERE workspace_id=w.id AND state='active'),
  (SELECT count(*) FROM agent_browser_leases WHERE workspace_id=w.id AND NOT reclaimed),r.unreleased,
- (SELECT count(*) FROM site_ai_provisions WHERE workspace_id=w.id AND NOT reclaimed) +
  (SELECT count(*) FROM team_supervisor_probes WHERE workspace_id=w.id AND NOT reclaimed),
  (SELECT count(*) FROM team_workers WHERE workspace_id=w.id AND node_id IS NOT NULL AND NOT process_reclaimed)
  FROM workspaces w CROSS JOIN LATERAL (
@@ -153,7 +152,7 @@ func readManagedWorkspace(ctx context.Context, q queryDB, id string, role siteRo
   FROM runs WHERE workspace_id=w.id AND `+workspaceUnfinishedRun+`
  ) r WHERE w.id=$1`, id)
 	var err error
-	item.Workspace, err = scanWorkspaceSummary(row, role, &impact.QueuedRuns, &impact.ActiveRuns, &impact.ExternalClaims, &impact.BrowserLeases, &impact.UnreleasedRunSlots, &impact.ProvisionJobs, &impact.TeamWorkers)
+	item.Workspace, err = scanWorkspaceSummary(row, role, &impact.QueuedRuns, &impact.ActiveRuns, &impact.ExternalClaims, &impact.BrowserLeases, &impact.UnreleasedRunSlots, &impact.TeamProbes, &impact.TeamWorkers)
 	return item, err
 }
 
@@ -265,9 +264,6 @@ func (p *Postgres) archiveWorkspace(ctx context.Context, actor platformActor, id
 }
 
 func cancelWorkspaceWork(ctx context.Context, tx *sql.Tx, id string, cancelActive bool) error {
-	if err := cancelSiteAIProvisions(ctx, tx, "workspace_id", id, cancelActive); err != nil {
-		return err
-	}
 	if err := cancelTeamProbes(ctx, tx, "workspace_archiving", `workspace_id=$2 AND ($3 OR state='pending' OR node_id IS NULL)`, id, cancelActive); err != nil {
 		return err
 	}

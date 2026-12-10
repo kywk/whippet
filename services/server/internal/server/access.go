@@ -42,7 +42,7 @@ type sitePermissions struct {
 	ManageSuperAdmins    bool `json:"manageSuperAdmins"`
 	ManageSiteRoles      bool `json:"manageSiteRoles"`
 	ManageSiteWorkspaces bool `json:"manageSiteWorkspaces"`
-	ManageAIResources    bool `json:"manageAIResources"`
+	ManageExecutionNodes    bool `json:"manageExecutionNodes"`
 }
 
 type platformUser struct {
@@ -57,7 +57,7 @@ func presentUser(id, name string, role siteRole) platformUser {
 		ID: id, Name: name, Role: role,
 		Permissions: sitePermissions{
 			CreateWorkspace: role.admin(), ManageUsers: role.admin(), ManageSiteWorkspaces: role.admin(),
-			ManageSuperAdmins: role == superAdmin, ManageSiteRoles: role == superAdmin, ManageAIResources: role == superAdmin,
+			ManageSuperAdmins: role == superAdmin, ManageSiteRoles: role == superAdmin, ManageExecutionNodes: role == superAdmin,
 		},
 	}
 }

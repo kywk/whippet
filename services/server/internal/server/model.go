@@ -58,7 +58,6 @@ type Test struct {
 
 type Run struct {
 	Team                  *runTeam `json:"team,omitempty"`
-	AgentID               *string  `json:"agentId,omitempty"`
 	chainBudget           *authorChainBudget
 	gatewayActor          string
 	legacyDispatch        bool
@@ -248,7 +247,6 @@ type Assignment struct {
 	Gateway           bool
 	Team              *TeamAssignment
 	LoginVerification *LoginVerification
-	modelCredential   *siteAIModelCredential
 	archiveStatus     workspaceArchiveStatus
 	Retest            *retestTarget
 	Files             []RunFile

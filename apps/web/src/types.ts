@@ -1,4 +1,4 @@
-import type { AiAdminApi } from './aiAdminTypes';
+import type { ManagerApi } from './managerTypes';
 import type { AiSupervisorApi } from './aiSupervisorTypes';
 import type { AiTeamApi, RunTeam } from './aiTeamTypes';
 
@@ -17,7 +17,7 @@ export interface DevUser {
     manageSuperAdmins: boolean;
     manageSiteWorkspaces: boolean;
     manageSiteRoles: boolean;
-    manageAIResources: boolean;
+    manageExecutionNodes: boolean;
   };
 }
 
@@ -69,7 +69,7 @@ export interface ArchiveImpact {
   externalClaims: number;
   browserLeases: number;
   unreleasedRunSlots: number;
-  provisionJobs: number;
+  teamProbes: number;
 }
 
 export interface ManagedWorkspace {
@@ -495,7 +495,6 @@ export interface Run extends RunActivity {
   customReportUrl?: string;
   customReportStatus?: string;
   workspaceId?: string;
-  agentId?: string;
   error?: string;
   versionId?: string;
   workspaceSettings?: WorkspaceSettingsSnapshot;
@@ -795,7 +794,7 @@ export interface WhippetApi {
   updateMember(workspaceId: string, userId: string, role: WorkspaceMemberRole, signal?: AbortSignal): Promise<WorkspaceMember>;
   listWorkspaces(signal?: AbortSignal): Promise<WorkspaceDetail[]>;
   adminWorkspaces?: ManagedWorkspaceApi;
-  aiAdmin?: AiAdminApi;
+  managers?: ManagerApi;
   aiSupervisors?: AiSupervisorApi;
   aiTeam?: AiTeamApi;
   draftCustomReport?: DraftCustomReportApi;

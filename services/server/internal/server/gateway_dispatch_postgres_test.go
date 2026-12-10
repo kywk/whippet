@@ -125,7 +125,7 @@ func TestGatewayAuthorRecoversLostReceipts(t *testing.T) {
 	if legacy, err := p.Claim(ctx, manager, 1); err != nil || legacy != nil {
 		t.Fatalf("Gateway run leaked to legacy claim: %v %v", legacy, err)
 	}
-	p.nodeConnections.Store(manager, siteAIConnectionView{
+	p.nodeConnections.Store(manager, nodeConnectionView{
 		ManagerID: manager, GatewayAuthor: true, LastHeartbeat: time.Now(),
 	})
 

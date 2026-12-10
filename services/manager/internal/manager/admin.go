@@ -117,11 +117,3 @@ func (m *Manager) currentKeySession() *modelKeySession {
 	}
 	return m.keySession
 }
-
-func (m *Manager) supportsManagedDispatch(d Dispatch) bool {
-	if m.admin == nil || d.Author == nil || d.Author.SkillID == nil || m.currentKeySession() == nil {
-		return false
-	}
-	var runtime runtimeSnapshot
-	return json.Unmarshal(d.Author.Runtime, &runtime) == nil && slices.Contains(m.admin.Engines, runtime.Engine) && slices.Contains(m.admin.Skills, *d.Author.SkillID)
-}

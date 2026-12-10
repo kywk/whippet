@@ -1,4 +1,6 @@
-import type { AiMode, AiPage, AiProvider } from './aiAdminTypes';
+import type { AiPage } from './aiTeamTypes';
+export type AiMode = 'managed' | 'self_managed';
+export type AiProvider = 'opencode' | 'openai-responses';
 import type { TeamAccess, TeamRunKind } from './aiTeamTypes';
 import type { AgentRuntimeSkill, SUPERVISOR_CONNECTIONS, SUPERVISOR_ENGINES, SUPERVISOR_MODEL_FIELDS, SUPERVISOR_OPERATIONS, SUPERVISOR_READINESS, SUPERVISOR_REASON_LABELS } from './types';
 

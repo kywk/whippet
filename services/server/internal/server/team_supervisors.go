@@ -11,20 +11,20 @@ import (
 )
 
 const (
-	errTeamRegistration siteAIError = "stale_registration"
-	errTeamHeartbeat    siteAIError = "stale_heartbeat"
-	errTeamProbeStale   siteAIError = "probe_stale"
-	errTeamModel        siteAIError = "model_not_ready"
-	errTeamNode         siteAIError = "node_unavailable"
-	errTeamCapacity     siteAIError = "no_capacity"
+	errTeamRegistration managementError = "stale_registration"
+	errTeamHeartbeat    managementError = "stale_heartbeat"
+	errTeamProbeStale   managementError = "probe_stale"
+	errTeamModel        managementError = "model_not_ready"
+	errTeamNode         managementError = "node_unavailable"
+	errTeamCapacity     managementError = "no_capacity"
 )
 
 var teamOperations = []string{"launch", "dispatch", "set_accepting", "cancel", "stop"}
 var teamEngines = []string{"builtin", "vercel", "pi", "codex"}
-var teamModelModes = []string{siteAIManaged, siteAISelfManaged}
+var teamModelModes = []string{managementManaged, managementSelfManaged}
 
 func validTeamEnum(values, options []string) bool {
-	return values != nil && (len(values) == 0 || validSiteAIEnumList(values, options))
+	return values != nil && (len(values) == 0 || validManagementEnumList(values, options))
 }
 
 func validTeamVersion(version int) bool { return version > 0 && version <= math.MaxInt32 }
@@ -109,43 +109,43 @@ func (p *Postgres) teamSupervisorView(ctx context.Context, q queryDB, s teamSupe
 	return s, nil
 }
 
-func (p *Postgres) teamSupervisorList(ctx context.Context, actor platformActor, workspace, after string, limit int) (siteAIPage[teamSupervisor], error) {
+func (p *Postgres) teamSupervisorList(ctx context.Context, actor platformActor, workspace, after string, limit int) (managementPage[teamSupervisor], error) {
 	tx, err := p.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
 	if err != nil {
-		return siteAIPage[teamSupervisor]{}, err
+		return managementPage[teamSupervisor]{}, err
 	}
 	defer tx.Rollback()
-	if err = lockSiteAISuperAdmin(ctx, tx, actor); err != nil {
-		return siteAIPage[teamSupervisor]{}, err
+	if err = lockManagementSuperAdmin(ctx, tx, actor); err != nil {
+		return managementPage[teamSupervisor]{}, err
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT s.id FROM team_supervisors s
  WHERE (NULLIF($1,'') IS NULL OR s.id>NULLIF($1,'')::uuid)
  AND (NULLIF($2,'') IS NULL OR EXISTS(SELECT FROM team_supervisor_workspaces g WHERE g.supervisor_id=s.id AND g.workspace_id=NULLIF($2,'')::uuid AND g.granted))
  ORDER BY s.id LIMIT $3`, after, workspace, limit+1)
 	if err != nil {
-		return siteAIPage[teamSupervisor]{}, err
+		return managementPage[teamSupervisor]{}, err
 	}
 	defer rows.Close()
 	var ids []string
 	for rows.Next() {
 		var id string
 		if err = rows.Scan(&id); err != nil {
-			return siteAIPage[teamSupervisor]{}, err
+			return managementPage[teamSupervisor]{}, err
 		}
 		ids = append(ids, id)
 	}
 	if err = rows.Err(); err != nil {
-		return siteAIPage[teamSupervisor]{}, err
+		return managementPage[teamSupervisor]{}, err
 	}
-	page := paginateSiteAI(ids, limit, func(id string) string { return id })
-	out := siteAIPage[teamSupervisor]{Items: make([]teamSupervisor, 0, len(page.Items)), NextAfter: page.NextAfter}
+	page := paginateManagement(ids, limit, func(id string) string { return id })
+	out := managementPage[teamSupervisor]{Items: make([]teamSupervisor, 0, len(page.Items)), NextAfter: page.NextAfter}
 	for _, id := range page.Items {
 		s, err := readTeamSupervisor(ctx, tx, id, false)
 		if err == nil {
 			s, err = p.teamSupervisorView(ctx, tx, s)
 		}
 		if err != nil {
-			return siteAIPage[teamSupervisor]{}, err
+			return managementPage[teamSupervisor]{}, err
 		}
 		out.Items = append(out.Items, s)
 	}
@@ -158,7 +158,7 @@ func (p *Postgres) getTeamSupervisor(ctx context.Context, actor platformActor, i
 		return teamSupervisor{}, err
 	}
 	defer tx.Rollback()
-	if err = lockSiteAISuperAdmin(ctx, tx, actor); err != nil {
+	if err = lockManagementSuperAdmin(ctx, tx, actor); err != nil {
 		return teamSupervisor{}, err
 	}
 	return p.commitTeamSupervisorView(ctx, tx, id)
@@ -211,7 +211,7 @@ func (p *Postgres) createTeamSupervisor(ctx context.Context, actor platformActor
 		return teamSupervisor{}, false, err
 	}
 	defer tx.Rollback()
-	if err = lockSiteAISuperAdmin(ctx, tx, actor); err != nil {
+	if err = lockManagementSuperAdmin(ctx, tx, actor); err != nil {
 		return teamSupervisor{}, false, err
 	}
 	receipt := adminTeamRequest(actor, "", "create_supervisor", requestID)
@@ -247,7 +247,7 @@ func (p *Postgres) createTeamSupervisor(ctx context.Context, actor platformActor
 	if err = receipt.save(ctx, tx, digest, id); err != nil {
 		return teamSupervisor{}, false, err
 	}
-	if err = recordSiteAIAction(ctx, tx, actor, "create_supervisor", "supervisor", id, nil, &requestID); err != nil {
+	if err = recordManagementAction(ctx, tx, actor, "create_supervisor", "supervisor", id, nil, &requestID); err != nil {
 		return teamSupervisor{}, false, err
 	}
 	s, err := p.commitTeamSupervisorView(ctx, tx, id)
@@ -263,7 +263,7 @@ func (p *Postgres) setTeamSupervisor(ctx context.Context, actor platformActor, i
 		return teamSupervisor{}, err
 	}
 	defer tx.Rollback()
-	if err = lockSiteAISuperAdmin(ctx, tx, actor); err != nil {
+	if err = lockManagementSuperAdmin(ctx, tx, actor); err != nil {
 		return teamSupervisor{}, err
 	}
 	states, err := lockTeamPolicyWorkspaces(ctx, tx, policy.WorkspaceIDs)
@@ -275,7 +275,7 @@ func (p *Postgres) setTeamSupervisor(ctx context.Context, actor platformActor, i
 		return teamSupervisor{}, err
 	}
 	if current.Revision != revision {
-		return teamSupervisor{}, errSiteAIStale
+		return teamSupervisor{}, errManagementStale
 	}
 	current, err = p.teamSupervisorView(ctx, tx, current)
 	if err != nil {
@@ -300,7 +300,7 @@ func (p *Postgres) setTeamSupervisor(ctx context.Context, actor platformActor, i
 	if err = setTeamSupervisorGrants(ctx, tx, id, policy); err != nil {
 		return teamSupervisor{}, err
 	}
-	if err = recordSiteAIAction(ctx, tx, actor, "set_supervisor", "supervisor", id, nil, nil); err != nil {
+	if err = recordManagementAction(ctx, tx, actor, "set_supervisor", "supervisor", id, nil, nil); err != nil {
 		return teamSupervisor{}, err
 	}
 	return p.commitTeamSupervisorView(ctx, tx, id)

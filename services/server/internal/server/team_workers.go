@@ -11,9 +11,9 @@ import (
 )
 
 const (
-	errTeamWorker     siteAIError = "worker_unavailable"
-	errTeamQuota      siteAIError = "quota_exhausted"
-	errTeamAssignment siteAIError = "stale_assignment"
+	errTeamWorker     managementError = "worker_unavailable"
+	errTeamQuota      managementError = "quota_exhausted"
+	errTeamAssignment managementError = "stale_assignment"
 )
 
 var teamRunKinds = []string{"run", "validation", "author"}
@@ -112,7 +112,7 @@ func teamWorkerActivity(ctx context.Context, q queryDB, worker string) (busy, ca
 }
 
 func (p *Postgres) teamWorkerView(ctx context.Context, q queryDB, w teamWorker, admin bool) (teamWorker, error) {
-	w.Connection, w.Reasons, w.AllowedActions = siteAIWaiting, []string{}, []string{}
+	w.Connection, w.Reasons, w.AllowedActions = managementWaiting, []string{}, []string{}
 	total, zero := 1, 0
 	w.Capacity.Total = &total
 	if w.SupervisorID == nil {
@@ -137,7 +137,7 @@ func (p *Postgres) teamWorkerView(ctx context.Context, q queryDB, w teamWorker, 
 			}
 		case conn.TeamReconciled && !w.Process.Reclaimed && w.Process.State == "ready" && seen.State == "ready" && seen.LaunchID == *w.Origin.LaunchID:
 			w.Connection = "online"
-			node, err := readSiteAIManager(ctx, q, *w.Origin.NodeID, false)
+			node, err := readNodeDispatchState(ctx, q, *w.Origin.NodeID, false)
 			if err != nil {
 				return w, err
 			}
@@ -244,12 +244,12 @@ func revokeTeamWorkerToken(ctx context.Context, tx *sql.Tx, p *Postgres, w teamW
 	if w.tokenID == nil {
 		return nil
 	}
-	item, err := readSiteAIToken(ctx, tx, *w.tokenID, true)
-	if err != nil {
-		return err
+	var revoked bool
+	if err := tx.QueryRowContext(ctx, `SELECT revoked_at IS NOT NULL FROM agent_tokens WHERE id=$1 FOR UPDATE`, *w.tokenID).Scan(&revoked); err != nil {
+		return dbError(err)
 	}
-	if !item.Revoked {
-		if err = p.revokeSiteAIToken(ctx, tx, item); err != nil {
+	if !revoked {
+		if err := p.revokeWorkspaceToken(ctx, tx, *w.tokenID, w.WorkspaceID); err != nil {
 			return err
 		}
 	}
@@ -269,7 +269,7 @@ func issueTeamWorkerToken(ctx context.Context, tx *sql.Tx, w teamWorker) (teamSu
 	return access, err
 }
 
-func withdrawTeamOffers(ctx context.Context, tx siteAIExecer, scope string, args ...any) error {
+func withdrawTeamOffers(ctx context.Context, tx managementExecer, scope string, args ...any) error {
 	_, err := tx.ExecContext(ctx, `UPDATE team_dispatches SET state='withdrawn',offer_expires_at=NULL WHERE state='offered' AND (`+scope+`)`, args...)
 	return err
 }
@@ -334,7 +334,7 @@ func (p *Postgres) enrollTeamWorker(ctx context.Context, actor platformActor, re
 		return teamWorker{}, teamSupervisorAccess{}, err
 	}
 	defer tx.Rollback()
-	if err = lockSiteAISuperAdmin(ctx, tx, actor); err != nil {
+	if err = lockManagementSuperAdmin(ctx, tx, actor); err != nil {
 		return teamWorker{}, teamSupervisorAccess{}, err
 	}
 	if err = requireActiveWorkspace(ctx, tx, request.WorkspaceID); err != nil {
@@ -356,7 +356,7 @@ func (p *Postgres) enrollTeamWorker(ctx context.Context, actor platformActor, re
 			err = receipt.save(ctx, tx, digest, id)
 		}
 		if err == nil {
-			err = recordSiteAIAction(ctx, tx, actor, "enroll_worker", "worker", id, &request.WorkspaceID, &request.RequestID)
+			err = recordManagementAction(ctx, tx, actor, "enroll_worker", "worker", id, &request.WorkspaceID, &request.RequestID)
 		}
 		if err != nil {
 			return teamWorker{}, teamSupervisorAccess{}, err
@@ -384,7 +384,7 @@ func (p *Postgres) assignTeamWorker(ctx context.Context, actor platformActor, id
 		return teamWorker{}, err
 	}
 	defer tx.Rollback()
-	if err = lockSiteAISuperAdmin(ctx, tx, actor); err != nil {
+	if err = lockManagementSuperAdmin(ctx, tx, actor); err != nil {
 		return teamWorker{}, err
 	}
 	w, err := readTeamWorker(ctx, tx, id, false)
@@ -406,7 +406,7 @@ func (p *Postgres) assignTeamWorker(ctx context.Context, actor platformActor, id
 		return teamWorker{}, errTeamAssignment
 	}
 	if w.Process != nil && w.Process.Reclaimed {
-		return teamWorker{}, errSiteAIAction
+		return teamWorker{}, errManagementAction
 	}
 	if stringValue(w.SupervisorID) != stringValue(supervisor) {
 		if supervisor != nil {

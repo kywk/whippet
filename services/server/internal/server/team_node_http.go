@@ -32,7 +32,7 @@ type teamNode struct {
 }
 
 func (p *Postgres) readTeamNode(ctx context.Context, q queryDB, id string) (teamNode, error) {
-	n := teamNode{Connection: siteAIWaiting, Operations: []string{}}
+	n := teamNode{Connection: managementWaiting, Operations: []string{}}
 	var workspaces pq.StringArray
 	err := q.QueryRowContext(ctx, `SELECT id,CASE WHEN access_token_hash IS NOT NULL THEN access_token_id END,
  last_heartbeat_at,dispatch_workspace_ids,dispatch_state,capacity FROM managers WHERE id=$1`, id).
@@ -41,7 +41,7 @@ func (p *Postgres) readTeamNode(ctx context.Context, q queryDB, id string) (team
 		return n, dbError(err)
 	}
 	n.WorkspaceIDs, n.LastActivityAt = workspaces, teamUTCTime(n.LastActivityAt)
-	n.Capacity.Occupied, err = siteAIManagerOccupancy(ctx, q, id)
+	n.Capacity.Occupied, err = nodeOccupancy(ctx, q, id)
 	if err != nil {
 		return n, err
 	}
@@ -94,7 +94,7 @@ func (p *Postgres) createTeamNode(ctx context.Context, actor platformActor, requ
 		return teamNode{}, teamSupervisorAccess{}, err
 	}
 	defer tx.Rollback()
-	if err = lockSiteAISuperAdmin(ctx, tx, actor); err != nil {
+	if err = lockManagementSuperAdmin(ctx, tx, actor); err != nil {
 		return teamNode{}, teamSupervisorAccess{}, err
 	}
 	request.RequestID = strings.ToLower(request.RequestID)
@@ -127,7 +127,7 @@ func (p *Postgres) createTeamNode(ctx context.Context, actor platformActor, requ
 	if err = receipt.save(ctx, tx, fingerprint, request.NodeID); err != nil {
 		return teamNode{}, teamSupervisorAccess{}, err
 	}
-	if err = recordSiteAIAction(ctx, tx, actor, "create_node", "node", request.NodeID, nil, &request.RequestID); err != nil {
+	if err = recordManagementAction(ctx, tx, actor, "create_node", "node", request.NodeID, nil, &request.RequestID); err != nil {
 		return teamNode{}, teamSupervisorAccess{}, err
 	}
 	node, err := p.readTeamNode(ctx, tx, request.NodeID)
@@ -152,7 +152,7 @@ func (p *Postgres) changeTeamNodeAccess(ctx context.Context, actor platformActor
 		return teamSupervisorAccess{}, nil, err
 	}
 	defer tx.Rollback()
-	if err = lockSiteAISuperAdmin(ctx, tx, actor); err != nil {
+	if err = lockManagementSuperAdmin(ctx, tx, actor); err != nil {
 		return teamSupervisorAccess{}, nil, err
 	}
 	var last *string
@@ -164,7 +164,7 @@ func (p *Postgres) changeTeamNodeAccess(ctx context.Context, actor platformActor
 	}
 	if revoke {
 		if !sameTeamToken(last, request.Expected) {
-			return teamSupervisorAccess{}, nil, errSiteAIStale
+			return teamSupervisorAccess{}, nil, errManagementStale
 		}
 		if !active {
 			return teamSupervisorAccess{}, nil, tx.Commit()
@@ -172,7 +172,7 @@ func (p *Postgres) changeTeamNodeAccess(ctx context.Context, actor platformActor
 		if _, err = tx.ExecContext(ctx, `UPDATE managers SET access_token_hash=NULL WHERE id=$1`, id); err != nil {
 			return teamSupervisorAccess{}, nil, err
 		}
-		if err = recordSiteAIAction(ctx, tx, actor, "revoke_access", "node", id, nil, nil); err != nil {
+		if err = recordManagementAction(ctx, tx, actor, "revoke_access", "node", id, nil, nil); err != nil {
 			return teamSupervisorAccess{}, nil, err
 		}
 		return teamSupervisorAccess{}, last, tx.Commit()
@@ -191,7 +191,7 @@ func (p *Postgres) changeTeamNodeAccess(ctx context.Context, actor platformActor
 		current = last
 	}
 	if !sameTeamToken(current, request.Expected) {
-		return teamSupervisorAccess{}, nil, errSiteAIStale
+		return teamSupervisorAccess{}, nil, errManagementStale
 	}
 	access, digest, err := mintTeamBearer()
 	if err != nil {
@@ -203,7 +203,7 @@ func (p *Postgres) changeTeamNodeAccess(ctx context.Context, actor platformActor
 	if err = receipt.save(ctx, tx, fingerprint, access.TokenID); err != nil {
 		return teamSupervisorAccess{}, nil, err
 	}
-	if err = recordSiteAIAction(ctx, tx, actor, "issue_access", "node", id, nil, &request.RequestID); err != nil {
+	if err = recordManagementAction(ctx, tx, actor, "issue_access", "node", id, nil, &request.RequestID); err != nil {
 		return teamSupervisorAccess{}, nil, err
 	}
 	if legacy {
@@ -233,7 +233,7 @@ func (a *API) teamNodesHTTP(w http.ResponseWriter, r *http.Request, p *Postgres,
 	if r.Method == http.MethodPost {
 		w.Header().Set("Cache-Control", "no-store")
 		if !protectedCredentialTransport(r) {
-			a.failTeamAdmin(w, r, actor, errSiteAITransport)
+			a.failTeamAdmin(w, r, actor, errManagementTransport)
 			return
 		}
 		var request createTeamNodeRequest
@@ -252,7 +252,7 @@ func (a *API) teamNodesHTTP(w http.ResponseWriter, r *http.Request, p *Postgres,
 		}
 		return
 	}
-	after, limit, err := siteAIPageQuery(r, "workspaceId")
+	after, limit, err := managementPageQuery(r, "workspaceId")
 	workspace := r.URL.Query().Get("workspaceId")
 	if err != nil || (r.URL.Query().Has("workspaceId") && !ValidID(workspace)) || len(after) > 128 {
 		a.fail(w, ErrInvalid)
@@ -264,7 +264,7 @@ func (a *API) teamNodesHTTP(w http.ResponseWriter, r *http.Request, p *Postgres,
 		return
 	}
 	defer tx.Rollback()
-	if err = lockSiteAISuperAdmin(r.Context(), tx, actor); err != nil {
+	if err = lockManagementSuperAdmin(r.Context(), tx, actor); err != nil {
 		a.fail(w, err)
 		return
 	}
@@ -292,7 +292,7 @@ func (a *API) teamNodesHTTP(w http.ResponseWriter, r *http.Request, p *Postgres,
 		a.fail(w, err)
 		return
 	}
-	writeJSON(w, 200, paginateSiteAI(items, limit, func(n teamNode) string { return n.ID }))
+	writeJSON(w, 200, paginateManagement(items, limit, func(n teamNode) string { return n.ID }))
 }
 
 func scanTeamIDs(rows *sql.Rows) ([]string, error) {
@@ -320,7 +320,7 @@ func (a *API) teamNodeHTTP(w http.ResponseWriter, r *http.Request, p *Postgres, 
 		return
 	}
 	defer tx.Rollback()
-	if err = lockSiteAISuperAdmin(r.Context(), tx, actor); err != nil {
+	if err = lockManagementSuperAdmin(r.Context(), tx, actor); err != nil {
 		a.fail(w, err)
 		return
 	}
@@ -338,7 +338,7 @@ func (a *API) teamNodeHTTP(w http.ResponseWriter, r *http.Request, p *Postgres, 
 func (a *API) teamNodeAccessHTTP(w http.ResponseWriter, r *http.Request, p *Postgres, actor platformActor) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !protectedCredentialTransport(r) {
-		a.failTeamAdmin(w, r, actor, errSiteAITransport)
+		a.failTeamAdmin(w, r, actor, errManagementTransport)
 		return
 	}
 	request, err := readTeamAccessRequest(w, r)

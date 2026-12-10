@@ -13,11 +13,11 @@ type teamRequest struct {
 }
 
 func adminTeamRequest(actor platformActor, workspace, operation, id string) teamRequest {
-	return teamRequest{siteAIActorKind(actor), actor.user.ID, workspace, operation, id}
+	return teamRequest{managementActorKind(actor), actor.user.ID, workspace, operation, id}
 }
 
 func (r teamRequest) lookup(ctx context.Context, tx *sql.Tx, input any) (string, []byte, error) {
-	fingerprint, err := siteAIRequestDigest(input, nil)
+	fingerprint, err := managementRequestDigest(input, nil)
 	if err != nil {
 		return "", nil, err
 	}
@@ -37,7 +37,7 @@ func (r teamRequest) lookup(ctx context.Context, tx *sql.Tx, input any) (string,
 		return "", nil, err
 	}
 	if !hmac.Equal(saved, fingerprint) {
-		return "", nil, errSiteAIIdempotency
+		return "", nil, errManagementIdempotency
 	}
 	return id, fingerprint, nil
 }

@@ -27,7 +27,7 @@ export function createMockApi(): WhippetApi {
     return {
       id: identity.id, name: identity.name, role,
       permissions: { createWorkspace: role !== 'none', manageUsers: role !== 'none', manageSuperAdmins: role === 'superadmin',
-        manageSiteWorkspaces: false, manageSiteRoles: role === 'superadmin', manageAIResources: role === 'superadmin' },
+        manageSiteWorkspaces: false, manageSiteRoles: role === 'superadmin', manageExecutionNodes: role === 'superadmin' },
     };
   }
 
@@ -173,7 +173,7 @@ test('本機頁面', async ({ page }) => {
   const namedActivity = (run: WorkspaceRunActivity) => ({ ...run, testName: getTest(run.testId).name });
 
   return {
-    aiSupervisors: createMockAiSupervisors(workspace.id, () => user(currentUserId).permissions.manageAIResources),
+    aiSupervisors: createMockAiSupervisors(workspace.id, () => user(currentUserId).permissions.manageExecutionNodes),
     async login(userId) {
       const next = user(userId);
       currentUserId = next.id;

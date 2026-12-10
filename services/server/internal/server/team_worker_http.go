@@ -10,7 +10,7 @@ import (
 const teamWorkerPath = "/api/admin/ai/team/workers"
 const teamWorkerDetail = teamWorkerPath + "/{workerId}"
 
-func (a *API) registerTeamDispatchRoutes(handle func(string, siteAIAPIHandler)) {
+func (a *API) registerTeamDispatchRoutes(handle func(string, managementAPIHandler)) {
 	handle("GET "+teamNodePath, a.teamNodesHTTP)
 	handle("POST "+teamNodePath, a.teamNodesHTTP)
 	handle("GET "+teamNodeDetail, a.teamNodeHTTP)
@@ -29,18 +29,18 @@ func (a *API) registerTeamDispatchRoutes(handle func(string, siteAIAPIHandler)) 
 	handle("PUT /api/admin/ai/team/workspaces/{workspaceId}/routing", a.teamRoutingHTTP)
 }
 
-func (p *Postgres) listTeamWorkers(ctx context.Context, q queryDB, workspace, supervisor, after string, limit int, admin bool, operations ...string) (siteAIPage[teamWorker], error) {
+func (p *Postgres) listTeamWorkers(ctx context.Context, q queryDB, workspace, supervisor, after string, limit int, admin bool, operations ...string) (managementPage[teamWorker], error) {
 	rows, err := q.QueryContext(ctx, `SELECT id FROM team_workers WHERE ($1='' OR workspace_id=NULLIF($1,'')::uuid)
  AND ($2='' OR supervisor_id=NULLIF($2,'')::uuid) AND ($3='' OR id>NULLIF($3,'')::uuid) ORDER BY id LIMIT $4`,
 		workspace, supervisor, after, limit+1)
 	if err != nil {
-		return siteAIPage[teamWorker]{}, err
+		return managementPage[teamWorker]{}, err
 	}
 	ids, err := scanTeamIDs(rows)
 	if err != nil {
-		return siteAIPage[teamWorker]{}, err
+		return managementPage[teamWorker]{}, err
 	}
-	page := paginateSiteAI(ids, limit, func(id string) string { return id })
+	page := paginateManagement(ids, limit, func(id string) string { return id })
 	items := make([]teamWorker, 0, len(page.Items))
 	for _, id := range page.Items {
 		w, err := readTeamWorker(ctx, q, id, false)
@@ -49,22 +49,22 @@ func (p *Postgres) listTeamWorkers(ctx context.Context, q queryDB, workspace, su
 			w, err = p.teamWorkerView(ctx, q, w, admin)
 		}
 		if err != nil {
-			return siteAIPage[teamWorker]{}, err
+			return managementPage[teamWorker]{}, err
 		}
 		items = append(items, w)
 	}
-	return siteAIPage[teamWorker]{Items: items, NextAfter: page.NextAfter}, nil
+	return managementPage[teamWorker]{Items: items, NextAfter: page.NextAfter}, nil
 }
 
 func (a *API) teamWorkersHTTP(w http.ResponseWriter, r *http.Request, p *Postgres, actor platformActor) {
 	if r.Method == http.MethodPost {
 		w.Header().Set("Cache-Control", "no-store")
 		if !protectedCredentialTransport(r) {
-			a.failTeamAdmin(w, r, actor, errSiteAITransport)
+			a.failTeamAdmin(w, r, actor, errManagementTransport)
 			return
 		}
 		if a.adminToken == "" {
-			a.failTeamAdmin(w, r, actor, errSiteAIDisabled)
+			a.failTeamAdmin(w, r, actor, errManagementDisabled)
 			return
 		}
 		var request teamWorkerEnrollRequest
@@ -83,7 +83,7 @@ func (a *API) teamWorkersHTTP(w http.ResponseWriter, r *http.Request, p *Postgre
 		}
 		return
 	}
-	after, limit, err := siteAIPageQuery(r, "workspaceId", "supervisorId")
+	after, limit, err := managementPageQuery(r, "workspaceId", "supervisorId")
 	workspace, supervisor := r.URL.Query().Get("workspaceId"), r.URL.Query().Get("supervisorId")
 	if err != nil || !validTeamQueryID(r, "workspaceId", workspace) || !validTeamQueryID(r, "supervisorId", supervisor) || !validTeamQueryID(r, "after", after) {
 		a.fail(w, ErrInvalid)
@@ -95,7 +95,7 @@ func (a *API) teamWorkersHTTP(w http.ResponseWriter, r *http.Request, p *Postgre
 		return
 	}
 	defer tx.Rollback()
-	if err = lockSiteAISuperAdmin(r.Context(), tx, actor); err != nil {
+	if err = lockManagementSuperAdmin(r.Context(), tx, actor); err != nil {
 		a.fail(w, err)
 		return
 	}
@@ -126,7 +126,7 @@ func (a *API) teamWorkerHTTP(w http.ResponseWriter, r *http.Request, p *Postgres
 		return
 	}
 	defer tx.Rollback()
-	if err = lockSiteAISuperAdmin(r.Context(), tx, actor); err != nil {
+	if err = lockManagementSuperAdmin(r.Context(), tx, actor); err != nil {
 		a.fail(w, err)
 		return
 	}
@@ -154,7 +154,7 @@ func (p *Postgres) changeTeamWorkerAccess(ctx context.Context, actor platformAct
 		return teamSupervisorAccess{}, err
 	}
 	defer tx.Rollback()
-	if err = lockSiteAISuperAdmin(ctx, tx, actor); err != nil {
+	if err = lockManagementSuperAdmin(ctx, tx, actor); err != nil {
 		return teamSupervisorAccess{}, err
 	}
 	w, err := readTeamWorker(ctx, tx, id, false)
@@ -173,7 +173,7 @@ func (p *Postgres) changeTeamWorkerAccess(ctx context.Context, actor platformAct
 		return teamSupervisorAccess{}, err
 	}
 	if w.Origin.Kind != "external" {
-		return teamSupervisorAccess{}, errSiteAIAction
+		return teamSupervisorAccess{}, errManagementAction
 	}
 	var active *string
 	if w.tokenID != nil {
@@ -183,13 +183,13 @@ func (p *Postgres) changeTeamWorkerAccess(ctx context.Context, actor platformAct
 	}
 	if deleting {
 		if !sameTeamToken(w.tokenID, request.Expected) {
-			return teamSupervisorAccess{}, errSiteAIStale
+			return teamSupervisorAccess{}, errManagementStale
 		}
 		if active != nil {
 			if err = revokeTeamWorkerToken(ctx, tx, p, w); err != nil {
 				return teamSupervisorAccess{}, err
 			}
-			if err = recordSiteAIAction(ctx, tx, actor, "revoke_access", "worker", w.ID, &w.WorkspaceID, nil); err != nil {
+			if err = recordManagementAction(ctx, tx, actor, "revoke_access", "worker", w.ID, &w.WorkspaceID, nil); err != nil {
 				return teamSupervisorAccess{}, err
 			}
 		}
@@ -205,7 +205,7 @@ func (p *Postgres) changeTeamWorkerAccess(ctx context.Context, actor platformAct
 		return teamSupervisorAccess{TokenID: prior}, tx.Commit()
 	}
 	if !sameTeamToken(active, request.Expected) {
-		return teamSupervisorAccess{}, errSiteAIStale
+		return teamSupervisorAccess{}, errManagementStale
 	}
 	if err = revokeTeamWorkerToken(ctx, tx, p, w); err != nil {
 		return teamSupervisorAccess{}, err
@@ -215,7 +215,7 @@ func (p *Postgres) changeTeamWorkerAccess(ctx context.Context, actor platformAct
 		err = receipt.save(ctx, tx, digest, access.TokenID)
 	}
 	if err == nil {
-		err = recordSiteAIAction(ctx, tx, actor, "issue_access", "worker", w.ID, &w.WorkspaceID, &request.RequestID)
+		err = recordManagementAction(ctx, tx, actor, "issue_access", "worker", w.ID, &w.WorkspaceID, &request.RequestID)
 	}
 	if err != nil {
 		return teamSupervisorAccess{}, err
@@ -226,7 +226,7 @@ func (p *Postgres) changeTeamWorkerAccess(ctx context.Context, actor platformAct
 func (a *API) teamWorkerAccessHTTP(w http.ResponseWriter, r *http.Request, p *Postgres, actor platformActor) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !protectedCredentialTransport(r) {
-		a.failTeamAdmin(w, r, actor, errSiteAITransport)
+		a.failTeamAdmin(w, r, actor, errManagementTransport)
 		return
 	}
 	request, err := readTeamAccessRequest(w, r)
@@ -239,7 +239,7 @@ func (a *API) teamWorkerAccessHTTP(w http.ResponseWriter, r *http.Request, p *Po
 		a.failTeamAdmin(w, r, actor, err, teamAuditRequest{RequestID: request.RequestID})
 		return
 	}
-	a.wakeSiteAI(r)
+	a.wakeManagement(r)
 	a.writeTeamAccess(w, r, access, a.teamMCPURL(r))
 }
 
@@ -290,7 +290,7 @@ func (a *API) teamWorkerCancelHTTP(w http.ResponseWriter, r *http.Request, p *Po
 		a.failTeamAdmin(w, r, actor, err, teamAuditRequest{RequestID: request.RequestID, RunID: request.RunID, AttemptID: request.AttemptID, Version: request.Version})
 		return
 	}
-	a.wakeSiteAI(r)
+	a.wakeManagement(r)
 	status := http.StatusOK
 	if reply.Status == "cancelling" {
 		status = http.StatusAccepted
@@ -310,7 +310,7 @@ func (a *API) teamWorkerStopHTTP(w http.ResponseWriter, r *http.Request, p *Post
 		a.failTeamAdmin(w, r, actor, err, teamAuditRequest{RequestID: request.RequestID, Version: request.Version})
 		return
 	}
-	a.wakeSiteAI(r)
+	a.wakeManagement(r)
 	status := http.StatusOK
 	if !item.Process.Reclaimed {
 		status = http.StatusAccepted

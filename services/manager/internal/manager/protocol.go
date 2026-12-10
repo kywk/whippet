@@ -52,7 +52,6 @@ type Dispatch struct {
 	Script            string           `json:"script"`
 	TimeoutMS         int64            `json:"timeoutMs"`
 	Author            *AuthorTask      `json:"author,omitempty"`
-	ModelCredential   *modelCredential `json:"modelCredential,omitempty"`
 	WorkspaceSettings json.RawMessage  `json:"workspaceSettings,omitempty"`
 	WorkspaceID       string           `json:"workspaceId,omitempty"`
 	TestID            json.RawMessage  `json:"testId,omitempty"`
@@ -98,11 +97,6 @@ func (d *Dispatch) UnmarshalJSON(data []byte) error {
 			return errTeamWorker
 		}
 		d.Team.SupervisorID, d.Team.WorkerID, d.Team.WorkspaceID = strings.ToLower(d.Team.SupervisorID), strings.ToLower(d.Team.WorkerID), strings.ToLower(d.Team.WorkspaceID)
-	}
-	if _, exists := keys["modelCredential"]; exists || d.ModelCredential != nil {
-		if _, unique := uniqueBudgetFields(data); !unique || !exists || d.ModelCredential == nil {
-			return errModelKey
-		}
 	}
 	if len(d.CustomReport) != 0 {
 		if _, unique := uniqueBudgetFields(data); !unique || keys["customReport"] == nil {
@@ -318,7 +312,6 @@ type WorkerInput struct {
 	TimeoutMS         int64            `json:"timeoutMs"`
 	Kind              string           `json:"kind,omitempty"`
 	Author            *AuthorTask      `json:"author,omitempty"`
-	ModelCredential   *modelCredential `json:"modelCredential,omitempty"`
 	WorkspaceSettings json.RawMessage  `json:"workspaceSettings,omitempty"`
 	WorkspaceID       string           `json:"workspaceId,omitempty"`
 	TestID            json.RawMessage  `json:"testId,omitempty"`

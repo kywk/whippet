@@ -136,20 +136,13 @@ func (p *Postgres) RevokeAgentToken(ctx context.Context, workspace, id string) e
 	if _, err := lockWorkspaceWorkStatus(ctx, tx, workspace); err != nil {
 		return err
 	}
-	item, err := readSiteAIToken(ctx, tx, id, true)
-	if err != nil {
-		return err
+	var revoked bool
+	if err := tx.QueryRowContext(ctx, `SELECT revoked_at IS NOT NULL FROM agent_tokens
+ WHERE workspace_id=$1 AND id=$2 AND team_worker_id IS NULL FOR UPDATE`, workspace,id).Scan(&revoked); err != nil {
+		return dbError(err)
 	}
-	if item.WorkspaceID != workspace {
-		return ErrNotFound
-	}
-	if item.WorkerID != nil {
-		return ErrNotFound
-	}
-	if !item.Revoked {
-		if err := p.revokeSiteAIToken(ctx, tx, item); err != nil {
-			return err
-		}
+	if !revoked {
+		if err := p.revokeWorkspaceToken(ctx, tx, id, workspace); err != nil { return err }
 		if err := platformAudit(actorFromContext(ctx), "revoke_agent_token", "agent_token", id, &workspace).record(ctx, tx, "succeeded", nil); err != nil {
 			return err
 		}
@@ -168,4 +161,23 @@ func (p *Postgres) AuthorizeAgentToken(ctx context.Context, secret string) (Agen
 		return AgentToken{}, ErrNotFound
 	}
 	return item, nil
+}
+
+func (p *Postgres) revokeWorkspaceToken(ctx context.Context, tx *sql.Tx, id, workspace string) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE agent_tokens SET revoked_at=now()
+ WHERE id=$1 AND revoked_at IS NULL`, id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE agent_browser_leases SET state='closing'
+ WHERE token_id=$1 AND workspace_id=$2 AND NOT reclaimed`, id, workspace); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE agent_browser_calls SET state='unknown' WHERE state='sent' AND session_id IN
+ (SELECT session_id FROM agent_browser_leases WHERE token_id=$1 AND workspace_id=$2 AND NOT reclaimed)`, id, workspace); err != nil {
+		return err
+	}
+	if err := p.RevokeExternalClaims(ctx, tx, id); err != nil {
+		return err
+	}
+	return nil
 }

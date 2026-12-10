@@ -4,14 +4,18 @@
 
 **Blocked by:** 03
 
-**Status:** todo
+**Status:** done
 
-- [ ] 盤點 `site_ai_*` 的符號：受管 Manager 相關（例如 `siteAIManagerOccupancy`、Manager 登錄與指派）搬到新的執行節點檔案群並更名（例如 `node_registry`、`node_capacity`），其餘刪除。
-- [ ] V1：刪除 Agent、金鑰、路由、提案、AI Token 相關資料表與欄位；保留並整理 Manager 登錄、指派與狀態表。
-- [ ] 刪除全站 AI 資源的 HTTP 路由與 MCP 工具，`contracts/tools/registry.json` 同步更新。
-- [ ] Web：刪除 `AiAgents`、`AiAgentCreate`、`AiResources`、`AiRouting`、`AiManager*`、`aiAdminTypes` 與 `ai-manager.css`；全站管理改為顯示 Workspace、成員、角色與 Manager 狀態（沿用既有元件）。
-- [ ] 刪除或改寫對應測試；保留並更名 Manager 容量、占用與指派的測試。
+- [x] 盤點 `site_ai_*` 的符號：受管 Manager 相關（例如 `siteAIManagerOccupancy`、Manager 登錄與指派）搬到新的執行節點檔案群並更名（例如 `node_registry`、`node_capacity`），其餘刪除。
+- [x] V1：刪除 Agent、金鑰、路由、提案、AI Token 相關資料表與欄位；保留並整理 Manager 登錄、指派與狀態表。
+- [x] 刪除全站 AI 資源的 HTTP 路由與 MCP 工具，`contracts/tools/registry.json` 同步更新。
+- [x] Web：刪除 `AiAgents`、`AiAgentCreate`、`AiResources`、`AiRouting`、`AiManager*`、`aiAdminTypes` 與 `ai-manager.css`；全站管理改為顯示 Workspace、成員、角色與 Manager 狀態（沿用既有元件）。
+- [x] 刪除或改寫對應測試；保留並更名 Manager 容量、占用與指派的測試。
 
 **Owner：** Server 收斂 Agent。**可寫入：** 同 03，另含 `contracts/tools/`。
 
 **驗證：** Server 整合測試全綠；Web 建置通過；Chrome 檢視全站管理頁；已刪除的 API 回 404；`grep -rn "site_ai\|siteAI"` 零命中，或只剩更名前的說明。
+
+## 交接
+
+已移除全站 AI 資源、金鑰、調配與 agent-bridge 自管登錄，受管 Manager 保留登錄、容量與指派；Server 整合僅 STC-5 的 8 個團隊案例因缺少 `contracts/testdata/agent-team.json` 失敗，節點／角色／登入定向測試及舊 API 404 通過，Web 正式建置通過，實作目錄舊識別零命中。Chrome 依總指揮指示由整合端補驗。

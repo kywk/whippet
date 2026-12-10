@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
-import { AiDialog, AiOneTimeToken } from './AiManagerUI';
-import type { AiWorkspaceDirectory } from './AiManagerUI';
+import { AiDialog, AiOneTimeToken } from './TeamManagementUI';
+import type { AiWorkspaceDirectory } from './TeamManagementUI';
 import type { AiSupervisor, AiSupervisorAccess, AiSupervisorOperation, AiSupervisorWorkspace, NewAiSupervisor, SupervisorPolicySettings } from './aiSupervisorTypes';
 
 export const supervisorOperationLabels: Record<AiSupervisorOperation, string> = {

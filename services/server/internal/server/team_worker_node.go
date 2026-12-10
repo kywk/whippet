@@ -45,7 +45,7 @@ type teamLaunchRequest struct {
 
 func (p *Postgres) launchTeamWorker(ctx context.Context, principal teamSupervisorPrincipal, request teamLaunchRequest) (teamWorker, error) {
 	request.Name, request.RequestID = strings.TrimSpace(request.Name), strings.ToLower(request.RequestID)
-	if !ValidID(request.RequestID) || !configName(request.Name) || !teamNodeID.MatchString(request.NodeID) || !validSiteAIEngine(request.Engine) {
+	if !ValidID(request.RequestID) || !configName(request.Name) || !teamNodeID.MatchString(request.NodeID) || !validManagementEngine(request.Engine) {
 		return teamWorker{}, ErrInvalid
 	}
 	tx, err := p.DB.BeginTx(ctx, nil)
@@ -64,7 +64,7 @@ func (p *Postgres) launchTeamWorker(ctx context.Context, principal teamSuperviso
 	}
 	if id == "" {
 		if !slices.Contains(r.capabilities.Engines, request.Engine) {
-			return teamWorker{}, errSiteAIUnsupported
+			return teamWorker{}, errManagementUnsupported
 		}
 		assigned, retained, err := teamSupervisorManagedCount(ctx, tx, s.ID)
 		if err != nil {
@@ -82,7 +82,7 @@ func (p *Postgres) launchTeamWorker(ctx context.Context, principal teamSuperviso
 		if r.freeLaunches == nil || used >= *r.freeLaunches {
 			return teamWorker{}, errTeamCapacity
 		}
-		node, err := readSiteAIManager(ctx, tx, request.NodeID, true)
+		node, err := readNodeDispatchState(ctx, tx, request.NodeID, true)
 		if err != nil {
 			return teamWorker{}, err
 		}
@@ -90,7 +90,7 @@ func (p *Postgres) launchTeamWorker(ctx context.Context, principal teamSuperviso
 		if !node.allows(principal.WorkspaceID) || !conn.acceptsTeamLaunch(request.Engine) {
 			return teamWorker{}, errTeamNode
 		}
-		occupied, err := siteAIManagerOccupancy(ctx, tx, node.ID)
+		occupied, err := nodeOccupancy(ctx, tx, node.ID)
 		if err != nil {
 			return teamWorker{}, err
 		}
@@ -128,16 +128,16 @@ func (p *Postgres) launchTeamWorker(ctx context.Context, principal teamSuperviso
 	return w, tx.Commit()
 }
 
-func (c siteAIConnectionView) supportsTeamWorkers() bool {
+func (c nodeConnectionView) supportsTeamWorkers() bool {
 	return !c.Legacy && slices.Contains(c.TeamOperations, "launch")
 }
 
-func (c siteAIConnectionView) acceptsTeamLaunch(engine string) bool {
+func (c nodeConnectionView) acceptsTeamLaunch(engine string) bool {
 	return c.supportsTeamWorkers() && c.TeamReconciled && c.FreeSlots != nil && c.online(time.Now()) && c.supports(engine)
 }
 
 func (p *Postgres) checkTeamWorkerInventory(ctx context.Context, s *Session, items []teamWorkerInventory) (map[string]teamWorkerInventory, bool, error) {
-	if !s.siteAI.supportsTeamWorkers() {
+	if !s.node.supportsTeamWorkers() {
 		if len(items) > 0 {
 			return nil, false, errTeamNodeForbidden
 		}
@@ -205,7 +205,7 @@ func (r teamWorkerStateReport) valid() bool {
 }
 
 func (p *Postgres) finishTeamWorkerLaunch(ctx context.Context, session *Session, r teamWorkerStateReport) error {
-	if !session.siteAI.supportsTeamWorkers() {
+	if !session.node.supportsTeamWorkers() {
 		return errTeamNodeForbidden
 	}
 	if !r.valid() {
@@ -261,7 +261,7 @@ func (p *Postgres) finishTeamWorkerLaunch(ctx context.Context, session *Session,
 }
 
 func (p *Postgres) sendTeamWorkers(ctx context.Context, s *Session, live map[string]bool) error {
-	if !s.siteAI.supportsTeamWorkers() {
+	if !s.node.supportsTeamWorkers() {
 		return nil
 	}
 	rows, err := p.DB.QueryContext(ctx, `SELECT id FROM team_workers WHERE node_id=$1 AND NOT process_reclaimed
@@ -284,16 +284,16 @@ func (p *Postgres) sendTeamWorkers(ctx context.Context, s *Session, live map[str
 		kind := "team.worker_stop"
 		payload := map[string]any{"workerId": w.ID, "launchId": w.Origin.LaunchID}
 		if w.Process.State == "starting" {
-			if (!s.siteAI.TeamReconciled && !w.launchSent) || !time.Now().Before(*w.launchDeadline) {
+			if (!s.node.TeamReconciled && !w.launchSent) || !time.Now().Before(*w.launchDeadline) {
 				continue
 			}
 			kind = "team.worker_start"
-			if _, reported := s.siteAI.TeamWorkers[w.ID]; reported {
+			if _, reported := s.node.TeamWorkers[w.ID]; reported {
 				continue
 			}
 			payload["workspaceId"], payload["createdBySupervisorId"], payload["engine"], payload["deadlineAt"] =
 				w.WorkspaceID, w.Origin.CreatedBy, w.engine, w.launchDeadline.UTC()
-		} else if !slices.Contains(s.siteAI.TeamOperations, "stop") {
+		} else if !slices.Contains(s.node.TeamOperations, "stop") {
 			continue
 		}
 		key := kind + ":" + *w.Origin.LaunchID

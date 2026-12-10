@@ -36,13 +36,13 @@ type teamSupervisorKey struct {
 
 func (m teamSupervisorModelSettings) validate() error {
 	if !slices.Contains(teamModelModes, m.Mode) || (m.Engine != nil && !slices.Contains(teamEngines, *m.Engine)) ||
-		(m.Provider != nil && !validSiteAIProvider(*m.Provider)) || (m.Model != nil && !validSiteAIModel(*m.Model)) ||
+		(m.Provider != nil && !validManagementProvider(*m.Provider)) || (m.Model != nil && !validManagementModel(*m.Model)) ||
 		(m.ProfileID != nil && !moduleSlug.MatchString(*m.ProfileID)) || (m.ProbeNodeID != nil && !teamNodeID.MatchString(*m.ProbeNodeID)) {
 		return ErrInvalid
 	}
-	if (m.Mode == siteAISelfManaged && (m.ProfileID != nil || m.ProbeNodeID != nil)) ||
-		(m.Mode == siteAIManaged && m.Engine != nil && !validSiteAIEngine(*m.Engine)) {
-		return errSiteAIUnsupported
+	if (m.Mode == managementSelfManaged && (m.ProfileID != nil || m.ProbeNodeID != nil)) ||
+		(m.Mode == managementManaged && m.Engine != nil && !validManagementEngine(*m.Engine)) {
+		return errManagementUnsupported
 	}
 	return nil
 }
@@ -64,7 +64,7 @@ func (m *teamSupervisorModel) project() {
 	if m.Model == nil {
 		m.Missing = append(m.Missing, "model")
 	}
-	if m.Mode == siteAIManaged {
+	if m.Mode == managementManaged {
 		m.Key = &teamSupervisorKey{Configured: m.keyConfigured, Version: m.keyVersion}
 		if m.ProfileID == nil {
 			m.Missing = append(m.Missing, "profileId")
@@ -76,9 +76,18 @@ func (m *teamSupervisorModel) project() {
 }
 
 func (m teamSupervisorModelSettings) frozenRuntime() (*AuthorRuntime, error) {
-	return siteAIFrozenProfile(siteAINewAgent{
-		Engine: stringValue(m.Engine), Provider: stringValue(m.Provider), Model: stringValue(m.Model), ProfileID: m.ProfileID,
-	})
+	profiles, err := runtimeProfiles()
+	if err != nil {
+		return nil, err
+	}
+	profile := profiles[stringValue(m.ProfileID)]
+	if profile.ID == "" || profile.Engine != stringValue(m.Engine) || profile.Provider != stringValue(m.Provider) || profile.Model != stringValue(m.Model) {
+		return nil, errManagementUnsupported
+	}
+	data := AuthorRuntimeData{SchemaVersion: 1, ProfileID: profile.ID, Engine: profile.Engine, Provider: profile.Provider,
+		BaseURL: profile.BaseURL, Model: profile.Model, ReasoningEffort: profile.ReasoningEffort,
+		ContextWindowTokens: profile.ContextWindowTokens, ContextInputTokens: profile.ContextInputTokens}
+	return &AuthorRuntime{AuthorRuntimeData: data, SHA256: runtimeDigest(data)}, nil
 }
 
 func teamSupervisorKeyAAD(id string, version int) []byte {
@@ -97,7 +106,7 @@ func (p *Postgres) configureTeamSupervisorModel(ctx context.Context, actor platf
 		return teamSupervisor{}, err
 	}
 	defer tx.Rollback()
-	if err = lockSiteAISuperAdmin(ctx, tx, actor); err != nil {
+	if err = lockManagementSuperAdmin(ctx, tx, actor); err != nil {
 		return teamSupervisor{}, err
 	}
 	current, err := readTeamSupervisor(ctx, tx, id, true)
@@ -105,12 +114,12 @@ func (p *Postgres) configureTeamSupervisorModel(ctx context.Context, actor platf
 		return teamSupervisor{}, err
 	}
 	if current.Model.ConfigVersion != expected {
-		return teamSupervisor{}, errSiteAIStale
+		return teamSupervisor{}, errManagementStale
 	}
 	if current.Model.teamSupervisorModelSettings.equal(model) {
 		return p.commitTeamSupervisorView(ctx, tx, id)
 	}
-	revokeKey := model.Mode != siteAIManaged && current.Model.keyConfigured
+	revokeKey := model.Mode != managementManaged && current.Model.keyConfigured
 	_, err = tx.ExecContext(ctx, `UPDATE team_supervisors SET model_source=$2,engine=$3,provider=$4,model=$5,profile_id=$6,probe_node_id=$7,
  config_version=config_version+1,key_version=key_version+CASE WHEN $8 THEN 1 ELSE 0 END,
  key_nonce=CASE WHEN $8 THEN NULL ELSE key_nonce END,key_ciphertext=CASE WHEN $8 THEN NULL ELSE key_ciphertext END WHERE id=$1`,
@@ -122,7 +131,7 @@ func (p *Postgres) configureTeamSupervisorModel(ctx context.Context, actor platf
 }
 
 func (p *Postgres) changeTeamSupervisorKey(ctx context.Context, actor platformActor, id string, expected int, key *string) (teamSupervisor, error) {
-	if !ValidID(id) || expected < 0 || expected > math.MaxInt32 || (key != nil && !validSiteAIKey(*key)) {
+	if !ValidID(id) || expected < 0 || expected > math.MaxInt32 || (key != nil && !validManagementKey(*key)) {
 		return teamSupervisor{}, ErrInvalid
 	}
 	tx, err := p.DB.BeginTx(ctx, nil)
@@ -130,18 +139,18 @@ func (p *Postgres) changeTeamSupervisorKey(ctx context.Context, actor platformAc
 		return teamSupervisor{}, err
 	}
 	defer tx.Rollback()
-	if err = lockSiteAISuperAdmin(ctx, tx, actor); err != nil {
+	if err = lockManagementSuperAdmin(ctx, tx, actor); err != nil {
 		return teamSupervisor{}, err
 	}
 	current, err := readTeamSupervisor(ctx, tx, id, true)
 	if err != nil {
 		return teamSupervisor{}, err
 	}
-	if current.Model.Mode != siteAIManaged {
-		return teamSupervisor{}, errSiteAIAction
+	if current.Model.Mode != managementManaged {
+		return teamSupervisor{}, errManagementAction
 	}
 	if current.Model.keyVersion != expected {
-		return teamSupervisor{}, errSiteAIStale
+		return teamSupervisor{}, errManagementStale
 	}
 	if key == nil && !current.Model.keyConfigured {
 		return p.commitTeamSupervisorView(ctx, tx, id)
@@ -167,7 +176,7 @@ func (p *Postgres) commitTeamSupervisorModelChange(ctx context.Context, tx *sql.
 	if err := cancelTeamProbes(ctx, tx, "verification_required", `supervisor_id=$2`, id); err != nil {
 		return teamSupervisor{}, err
 	}
-	if err := recordSiteAIAction(ctx, tx, actor, action, "supervisor", id, nil, nil); err != nil {
+	if err := recordManagementAction(ctx, tx, actor, action, "supervisor", id, nil, nil); err != nil {
 		return teamSupervisor{}, err
 	}
 	return p.commitTeamSupervisorView(ctx, tx, id)

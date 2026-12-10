@@ -23,7 +23,7 @@ const (
 	manageDirectory
 	manageSiteRoles
 	manageSiteWorkspaces
-	manageAIResources
+	manageExecutionNodes
 )
 
 type workspaceAccess int
@@ -62,8 +62,8 @@ func (p sitePermissions) allows(access siteAccess) bool {
 		return p.ManageSiteRoles
 	case manageSiteWorkspaces:
 		return p.ManageSiteWorkspaces
-	case manageAIResources:
-		return p.ManageAIResources
+	case manageExecutionNodes:
+		return p.ManageExecutionNodes
 	default:
 		return false
 	}

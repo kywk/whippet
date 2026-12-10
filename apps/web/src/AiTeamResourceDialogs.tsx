@@ -1,6 +1,6 @@
 import { useCallback, useId, useState } from 'react';
 import { ApiError } from './api';
-import { AiDialog, AiOneTimeToken, collectAiPages } from './AiManagerUI';
+import { AiDialog, AiOneTimeToken, collectAiPages } from './TeamManagementUI';
 import type { AiSupervisor, AiSupervisorApi } from './aiSupervisorTypes';
 import type { NewTeamNode, NewTeamWorker, TeamNode, TeamWorker } from './aiTeamTypes';
 import { Loading, Notice } from './components';

@@ -70,12 +70,12 @@ func (p *Postgres) teamWorkspaceLaunchSlots(ctx context.Context, q queryDB, work
 		if !matches {
 			continue
 		}
-		node, err := readSiteAIManager(ctx, q, conn.ManagerID, false)
+		node, err := readNodeDispatchState(ctx, q, conn.ManagerID, false)
 		if err != nil {
 			return 0, false, err
 		}
 		if node.allows(workspace) {
-			occupied, err := siteAIManagerOccupancy(ctx, q, node.ID)
+			occupied, err := nodeOccupancy(ctx, q, node.ID)
 			if err != nil {
 				return 0, false, err
 			}

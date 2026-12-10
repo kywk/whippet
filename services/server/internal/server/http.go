@@ -29,7 +29,6 @@ type API struct {
 	userViewers   map[*viewerGrant]struct{}
 	agentLimiter  *agentRateLimiter
 	inspections   *InspectionConfig
-	agentProposer siteAIProposalGenerator
 	log           *slog.Logger
 	liveViewer    http.Handler
 	liveMedia     http.Handler
@@ -93,9 +92,9 @@ func (a *API) Handler(managerConnect http.Handler) http.Handler {
 		writeJSON(w, 200, map[string]string{"status": "ready"})
 	})
 	mux.Handle("/mcp", boundedRequest(a.newMCPHandler()))
-	a.registerSiteAIRoutes(mux)
-	site("GET /api/admin/workspaces/{id}/agent-gateway", manageAIResources, a.gatewayRouting)
-	site("PUT /api/admin/workspaces/{id}/agent-gateway", manageAIResources, a.gatewayRouting)
+	a.registerManagementRoutes(mux)
+	site("GET /api/admin/workspaces/{id}/agent-gateway", manageExecutionNodes, a.gatewayRouting)
+	site("PUT /api/admin/workspaces/{id}/agent-gateway", manageExecutionNodes, a.gatewayRouting)
 	if a.inspections != nil {
 		handle("GET /api/inspections/workspaces/{workspaceId}/runs", a.inspectionHTTP)
 		handle("POST /api/inspections/workspaces/{workspaceId}/runs", a.inspectionHTTP)
@@ -114,9 +113,6 @@ func (a *API) Handler(managerConnect http.Handler) http.Handler {
 	site("PATCH /api/admin/workspaces/{id}", manageSiteWorkspaces, a.renameWorkspaceHTTP)
 	site("POST /api/admin/workspaces/{id}/archive", manageSiteWorkspaces, a.archiveWorkspaceHTTP)
 	site("POST /api/admin/workspaces/{id}/restore", manageSiteWorkspaces, a.restoreWorkspaceHTTP)
-	site("/api/admin/ai/{path...}", manageAIResources, func(w http.ResponseWriter, _ *http.Request) {
-		a.fail(w, ErrNotFound)
-	})
 	site("GET /api/workspaces", signedIn, a.workspaces)
 	site("POST /api/workspaces", createWorkspaces, a.createWorkspace)
 	workspace("POST /api/workspaces/{id}/agent-tokens", manageAgentTokens, a.mcpFeature(a.createAgentToken))
@@ -522,7 +518,7 @@ func (a *API) artifact(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) fail(w http.ResponseWriter, err error) {
-	if writeSiteAIError(w, err) {
+	if writeManagementError(w, err) {
 		return
 	}
 	var loginRequirement loginPrecondition

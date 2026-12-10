@@ -89,7 +89,7 @@ func (p *Postgres) openBrowserLease(ctx context.Context, token AgentToken, reque
 	if err != nil {
 		return BrowserLease{}, false, err
 	}
-	manager, err := readSiteAIManager(ctx, tx, managerID, true)
+	manager, err := readNodeDispatchState(ctx, tx, managerID, true)
 	if err != nil {
 		return BrowserLease{}, false, err
 	}
@@ -142,7 +142,7 @@ func (p *Postgres) openBrowserLease(ctx context.Context, token AgentToken, reque
 	if !manager.allows(w.ID) {
 		return BrowserLease{}, false, ErrConflict
 	}
-	occupied, err := siteAIManagerOccupancy(ctx, tx, managerID)
+	occupied, err := nodeOccupancy(ctx, tx, managerID)
 	if err != nil {
 		return BrowserLease{}, false, err
 	}

@@ -141,7 +141,7 @@ func (a *API) gatewayRouting(w http.ResponseWriter, r *http.Request) {
 		route, err = readGatewayRoute(ctx, p.DB, workspace)
 	} else {
 		var args gatewayRouteUpdate
-		args.fields, err = readSiteAIBody(w, r, &args)
+		args.fields, err = readManagementBody(w, r, &args)
 		if err != nil || args.CorgiWorkspaceID == nil && args.fields["corgiWorkspaceId"] != nil ||
 			args.CorgiProjectID == nil && args.fields["corgiProjectId"] != nil ||
 			args.ProjectKey == nil && args.fields["projectKey"] != nil {
@@ -163,7 +163,7 @@ func (p *Postgres) changeGatewayRoute(ctx context.Context, actor platformActor, 
 		return gatewayRoute{}, err
 	}
 	defer tx.Rollback()
-	if err = lockSiteAISuperAdmin(ctx, tx, actor); err != nil {
+	if err = lockManagementSuperAdmin(ctx, tx, actor); err != nil {
 		return gatewayRoute{}, err
 	}
 	// Serialize cutover with dispatch admission and browser reservations.
@@ -226,7 +226,7 @@ func (p *Postgres) changeGatewayRoute(ctx context.Context, actor platformActor, 
 		var projectKey string
 		if args.ProjectKey != nil {
 			projectKey = *args.ProjectKey
-			if !validSiteAIKey(projectKey) ||
+			if !validManagementKey(projectKey) ||
 				subtle.ConstantTimeCompare([]byte(projectKey), []byte(p.gateway.config.NodeToken)) == 1 ||
 				subtle.ConstantTimeCompare([]byte(projectKey), []byte(p.gateway.config.ExternalNodeToken)) == 1 {
 				return current, ErrInvalid
@@ -330,17 +330,6 @@ func (p *Postgres) gatewayAuthorAdmission(ctx context.Context, tx *sql.Tx, works
 	}
 	if engine != "" {
 		effectiveEngine = engine
-	} else {
-		selected, err := siteAIAgentForSkill(ctx, tx, workspace, skill)
-		if err != nil {
-			return nil, err
-		}
-		if selected != nil {
-			effectiveEngine = "builtin"
-			if selected.Mode == siteAISelfManaged {
-				effectiveEngine = "external"
-			}
-		}
 	}
 	if p.gateway == nil || effectiveEngine == "external" && p.gateway.external == nil {
 		return nil, errGatewayUnavailable

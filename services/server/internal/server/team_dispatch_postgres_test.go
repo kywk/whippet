@@ -86,7 +86,7 @@ func (n teamDispatchTestNode) inventory(t *testing.T, free int, workers []map[st
 		active = []server.ActiveAttempt{}
 	}
 	n.send(t, "heartbeat", "", "", map[string]any{"active": active, "sessions": []any{},
-		"admin": map[string]any{"freeSlots": free, "activeProvisionIds": []string{}},
+		"admin": map[string]any{"freeSlots": free},
 		"team":  map[string]any{"workers": workers, "activeProbeIds": []string{}}})
 	var ack teamDispatchTestAck
 	teamDecode(t, n.receive(t, "heartbeat_ack").Payload, &ack)
