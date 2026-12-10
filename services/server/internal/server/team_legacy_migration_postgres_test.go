@@ -184,16 +184,17 @@ func TestTeamRoutingUpgradePostgres(t *testing.T) {
 	}
 	for _, c := range cases {
 		var mode, snapshot string
-		var activityUntouched bool
+		var activityUntouched, customReportUnset bool
+		// Migrations 055 and 057 add columns that start NULL on legacy runs.
 		if err := p.DB.QueryRowContext(ctx, `SELECT COALESCE(team_mode,''),
-			to_jsonb(r)-ARRAY['team_mode','activity_xid','activity_completion_xid'],
-			activity_xid IS NULL AND activity_completion_xid IS NULL
-			FROM runs r WHERE id=$1`, c.id).Scan(&mode, &snapshot, &activityUntouched); err != nil {
+			to_jsonb(r)-ARRAY['team_mode','activity_xid','activity_completion_xid','custom_report'],
+			activity_xid IS NULL AND activity_completion_xid IS NULL, custom_report IS NULL
+			FROM runs r WHERE id=$1`, c.id).Scan(&mode, &snapshot, &activityUntouched, &customReportUnset); err != nil {
 			t.Fatal(err)
 		}
-		if mode != c.wantMode || snapshot != c.snapshot || !activityUntouched {
-			t.Fatalf("%s %s %s route = %q, want %q, snapshot preserved = %t, activity untouched = %t",
-				c.status, c.kind, c.engine, mode, c.wantMode, snapshot == c.snapshot, activityUntouched)
+		if mode != c.wantMode || snapshot != c.snapshot || !activityUntouched || !customReportUnset {
+			t.Fatalf("%s %s %s route = %q, want %q, snapshot preserved = %t, activity untouched = %t, custom report unset = %t",
+				c.status, c.kind, c.engine, mode, c.wantMode, snapshot == c.snapshot, activityUntouched, customReportUnset)
 		}
 	}
 	var state string
