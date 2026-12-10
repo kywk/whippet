@@ -37,7 +37,7 @@ func TestWLAWorkspaceLoginPostgres(t *testing.T) {
 	defer engine.Close()
 	peer := &browserTestPeer{messages: make(chan Envelope, 20)}
 	caps := &NodeCapabilities{Version: 1, Engines: []string{"builtin"}, Skills: []string{"test-author"}, WorkerRevision: strings.Repeat("a", 64)}
-	session, err := engine.attachNode(ctx, nodePrincipal{Legacy: true}, "m7-test", peer, ManagerHello{Capacity: 2, GatewayAuthor: true}, caps, true)
+	session, err := engine.attachNode(ctx, nodePrincipal{DeploymentToken: true}, "m7-test", peer, ManagerHello{Capacity: 2, GatewayAuthor: true}, caps, true)
 	if err != nil {
 		t.Fatal(err)
 	}

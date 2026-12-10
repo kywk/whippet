@@ -40,8 +40,8 @@ func TestCustomReportRunsPostgres(t *testing.T) {
 		t.Helper()
 		id := NewID()
 		_, err := p.DB.ExecContext(ctx, `INSERT INTO test_versions
- (id,test_id,version,script,script_hash,timeout_ms,workspace_settings,workspace_context,script_origin,custom_report)
- SELECT $1,test_id,$2,script,script_hash,timeout_ms,workspace_settings,workspace_context,script_origin,$3
+ (description,background_summary,id,test_id,version,script,script_hash,timeout_ms,workspace_settings,workspace_context,script_origin,custom_report)
+ SELECT 'Fixture version','Fixture background',$1,test_id,$2,script,script_hash,timeout_ms,workspace_settings,workspace_context,script_origin,$3
  FROM test_versions WHERE id=$4`, id, version, jsonText(config), oldVersionID)
 		check(err)
 		_, err = p.DB.ExecContext(ctx, `UPDATE tests SET published_version_id=$2 WHERE id=$1`, testID, id)
@@ -109,7 +109,7 @@ func TestCustomReportRunsPostgres(t *testing.T) {
 	startNode := func(version int) *recordPeer {
 		t.Helper()
 		peer := &recordPeer{}
-		nodeCtx := context.WithValue(ctx, nodePrincipalKey{}, nodePrincipal{Legacy: true})
+		nodeCtx := context.WithValue(ctx, nodePrincipalKey{}, nodePrincipal{DeploymentToken: true})
 		session, err := engine.AttachAuthenticatedManager(nodeCtx, manager, peer, ManagerHello{
 			Capacity: 4, CustomReportSchemaVersion: version,
 		}, nil, false)

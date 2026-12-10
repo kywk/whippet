@@ -61,7 +61,7 @@ func TestM11BrowserLeaseMCPWireAndPersistentDedupe(t *testing.T) {
 	engine := NewEngine(p, log)
 	peer := &browserTestPeer{messages: make(chan Envelope, 16)}
 	runFixtureBrowserLeases(t, ctx, p, "m11-browser-test", engine)
-	session, err := engine.attachNode(ctx, nodePrincipal{Legacy: true}, "m11-browser-test", peer, ManagerHello{Capacity: 1, GatewayAuthor: true}, nil, true)
+	session, err := engine.attachNode(ctx, nodePrincipal{DeploymentToken: true}, "m11-browser-test", peer, ManagerHello{Capacity: 1, GatewayAuthor: true}, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func TestM11BrowserLeaseMCPWireAndPersistentDedupe(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := p.DB.ExecContext(ctx, `INSERT INTO runs(id,test_id,workspace_id,version_id,script_snapshot,timeout_ms,workspace_settings,workspace_context,script_origin)
-		VALUES($1,$2,$3,$4,'fixture module content',30000,$5,$6,'legacy')`, NewID(), testID, w.ID, version, settingsJSON(&currentWorkspace.WorkspaceSettings), jsonText(workspaceContext(currentWorkspace))); err != nil {
+		VALUES($1,$2,$3,$4,'fixture module content',30000,$5,$6,'manual')`, NewID(), testID, w.ID, version, settingsJSON(&currentWorkspace.WorkspaceSettings), jsonText(workspaceContext(currentWorkspace))); err != nil {
 		t.Fatal(err)
 	}
 	if assignment, err := p.Claim(ctx, "m11-browser-test", 1); err != nil || assignment != nil {
@@ -243,7 +243,7 @@ func TestM11BrowserLeaseRevocationAndReconnectConverge(t *testing.T) {
 	engine := NewEngine(p, log)
 	peer := &browserTestPeer{messages: make(chan Envelope, 16)}
 	runFixtureBrowserLeases(t, ctx, p, "m11-reconnect", engine)
-	session, err := engine.attachNode(ctx, nodePrincipal{Legacy: true}, "m11-reconnect", peer, ManagerHello{Capacity: 1, GatewayAuthor: true}, nil, true)
+	session, err := engine.attachNode(ctx, nodePrincipal{DeploymentToken: true}, "m11-reconnect", peer, ManagerHello{Capacity: 1, GatewayAuthor: true}, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -327,7 +327,7 @@ func TestM11BrowserLeaseRevocationAndReconnectConverge(t *testing.T) {
 		t.Fatal("disconnect did not invalidate the old lease")
 	}
 	peer2 := &browserTestPeer{messages: make(chan Envelope, 16)}
-	session2, err := engine.attachNode(ctx, nodePrincipal{Legacy: true}, "m11-reconnect", peer2, ManagerHello{Capacity: 1, GatewayAuthor: true}, nil, true)
+	session2, err := engine.attachNode(ctx, nodePrincipal{DeploymentToken: true}, "m11-reconnect", peer2, ManagerHello{Capacity: 1, GatewayAuthor: true}, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}

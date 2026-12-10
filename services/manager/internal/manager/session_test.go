@@ -178,7 +178,7 @@ func TestSessionSharesCapacityAndRetainsSlotUntilReclaimed(t *testing.T) {
 	if json.Unmarshal(m.heartbeatMessage().Payload, &heartbeat) != nil || len(heartbeat.Sessions) != 1 || heartbeat.Sessions[0].SessionID != openSessionID(open) || heartbeat.Sessions[0].LeaseID != openLeaseID(open) || heartbeat.Sessions[0].State != "ready" {
 		t.Fatal("heartbeat missing ready session lease")
 	}
-	if err := m.accept(ctx, message("manager-test", "dispatch", newID(), newID(), Dispatch{Kind: "run", Script: "fixture", TimeoutMS: 1000})); err == nil {
+	if err := m.accept(ctx, message("manager-test", "dispatch", newID(), newID(), Dispatch{Kind: "run", ScriptOrigin: "manual", Script: "fixture", TimeoutMS: 1000})); err == nil {
 		t.Fatal("Run admitted while session owns only slot")
 	}
 	if err := m.openSession(ctx, open); err != nil {

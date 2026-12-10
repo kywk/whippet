@@ -70,10 +70,6 @@ func validAuthorMetadataForMode(a *AuthorTask, script *string, mode authorValida
 	if a.CompanyAgent != nil && (registry == nil || !a.CompanyAgent.valid()) {
 		return errCapability
 	}
-	modern := a.SkillID != nil || a.SkillVersion != nil || a.AllowedTools != nil || a.EditingSessionID != nil || a.ContextRevision != nil || len(a.SourceVersion) > 0 || len(a.ConversationSummary) > 0 || a.ValidationEvidence != nil
-	if !modern {
-		return nil
-	}
 	if a.History != nil {
 		if _, ok := historySequence(a.History.MaxSequence); !ok || !historyAuthor(a) {
 			return errors.New("invalid history pin")
@@ -101,7 +97,7 @@ func validAuthorMetadataForMode(a *AuthorTask, script *string, mode authorValida
 	if d.Decode(&source) != nil {
 		return invalid
 	}
-	if source != nil && (!uuidPattern.MatchString(source.ID) || source.Description != nil && !boundedAuthorText(*source.Description, 16384, false) || source.BackgroundSummary != nil && !boundedAuthorText(*source.BackgroundSummary, 8192, false)) {
+	if source != nil && (!uuidPattern.MatchString(source.ID) || source.Description == nil || !boundedAuthorText(*source.Description, 16384, false) || source.BackgroundSummary == nil || !boundedAuthorText(*source.BackgroundSummary, 8192, false)) {
 		return invalid
 	}
 	if source != nil {
@@ -179,7 +175,7 @@ func validPlaywrightSpec(script string) bool {
 
 func hasAllowedTool(a *AuthorTask, name string) bool {
 	if a == nil || a.AllowedTools == nil {
-		return true
+		return false
 	}
 	for _, tool := range *a.AllowedTools {
 		if tool == name {
@@ -232,14 +228,7 @@ func validAuthorArtifact(taskDir string, a *AuthorTask, context json.RawMessage)
 		if err != nil || snapshot == nil {
 			return false
 		}
-		if len(a.WorkspaceProposal) > 0 {
-			return validWorkspaceProposalOutput(out.Proposal, a.WorkspaceProposal, snapshot)
-		}
-		roles := map[string]bool{}
-		for _, role := range snapshot.RoleRefs {
-			roles[role.RoleID] = true
-		}
-		return validWorkspaceConfig(out.Proposal, roles) == nil
+		return validWorkspaceProposalOutput(out.Proposal, a.WorkspaceProposal, snapshot)
 	}
 	if summaryAuthor(a) {
 		var out struct {
@@ -258,6 +247,7 @@ func validAuthorArtifact(taskDir string, a *AuthorTask, context json.RawMessage)
 		Message             *string         `json:"message"`
 		Script              *string         `json:"script,omitempty"`
 		RequestValidation   *bool           `json:"requestValidation"`
+		NewTestNeeded       bool            `json:"newTestNeeded,omitempty"`
 		ConversationSummary *string         `json:"conversationSummary,omitempty"`
 	}
 	if decoder.Decode(&out) != nil || out.Message == nil || !boundedAuthorText(*out.Message, 128000, true) || utf8.RuneCountInString(*out.Message) > 32000 || out.RequestValidation == nil ||
@@ -265,6 +255,9 @@ func validAuthorArtifact(taskDir string, a *AuthorTask, context json.RawMessage)
 		return false
 	}
 	if len(out.Partial) > 0 && !validPartialArtifact(raw, out.Partial, a, out.Script, *out.RequestValidation) {
+		return false
+	}
+	if out.NewTestNeeded && (out.Script != nil || len(out.Partial) > 0 || *out.RequestValidation) {
 		return false
 	}
 	if out.Script != nil && !hasAllowedTool(a, "update_draft") {

@@ -150,11 +150,11 @@ func TestModuleCredentialLifecycleCollectParseUpload(t *testing.T) {
 		return &http.Response{StatusCode: 201, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(""))}, nil
 	})
 	a := platformAuthorFixture(t, "module-authoring")
-	r := record{RunID: newID(), AttemptID: newID(), Kind: "author", Phase: "accepted", TimeoutMS: 180000, ResultMessageID: newID(), Author: a}
+	r := record{ScriptOrigin: "manual", RunID: newID(), AttemptID: newID(), Kind: "author", Phase: "accepted", TimeoutMS: 180000, ResultMessageID: newID(), Author: a}
 	if err := m.store(r); err != nil {
 		t.Fatal(err)
 	}
-	dispatch := authorDispatch()
+	dispatch := authorDispatch(t)
 	dispatch.Author = a
 	m.runAttempt(ctx, ctx, r, &dispatch)
 	saved := journalRecord(m, r.AttemptID)

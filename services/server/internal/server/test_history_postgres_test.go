@@ -32,8 +32,8 @@ func TestHistoryHTTPPostgres(t *testing.T) {
 	addRun := func(t *testing.T, owner, status string) string {
 		t.Helper()
 		id := NewID()
-		exec(t, `INSERT INTO runs(id,test_id,workspace_id,version_id,script_snapshot,timeout_ms,workspace_settings,status,created_at)
-            SELECT $1,t.id,t.workspace_id,t.published_version_id,'fixture',60000,w.settings,$3,'2026-11-28T10:00:00Z'
+		exec(t, `INSERT INTO runs(script_origin,id,test_id,workspace_id,version_id,script_snapshot,timeout_ms,workspace_settings,status,created_at)
+            SELECT 'manual',$1,t.id,t.workspace_id,t.published_version_id,'fixture',60000,w.settings,$3,'2026-11-28T10:00:00Z'
             FROM tests t JOIN workspaces w ON w.id=t.workspace_id WHERE t.id=$2`, id, owner, status)
 		return id
 	}
@@ -59,9 +59,9 @@ func TestHistoryHTTPPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	validation := NewID()
-	exec(t, `INSERT INTO runs(id,test_id,workspace_id,editing_session_id,draft_revision,kind,script_snapshot,script_hash,
+	exec(t, `INSERT INTO runs(script_origin,id,test_id,workspace_id,editing_session_id,draft_revision,kind,script_snapshot,script_hash,
             timeout_ms,workspace_settings,status)
-          SELECT $1,t.id,t.workspace_id,$3,$4,'validation','fixture','fixture',60000,w.settings,'succeeded'
+          SELECT 'manual',$1,t.id,t.workspace_id,$3,$4,'validation','fixture','fixture',60000,w.settings,'succeeded'
           FROM tests t JOIN workspaces w ON w.id=t.workspace_id WHERE t.id=$2`,
 		validation, testID, session.ID, session.Draft.Revision)
 	const manager = "test-history-fixture"
@@ -69,9 +69,9 @@ func TestHistoryHTTPPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	partial, attempt := NewID(), NewID()
-	exec(t, `INSERT INTO runs(id,test_id,workspace_id,editing_session_id,draft_revision,kind,status,script_snapshot,script_hash,
+	exec(t, `INSERT INTO runs(script_origin,id,test_id,workspace_id,editing_session_id,draft_revision,kind,status,script_snapshot,script_hash,
             timeout_ms,workspace_settings,workspace_context,author_payload,author_partial,attempt_id,manager_id)
-          SELECT $1,t.id,t.workspace_id,$3,$4,'author','succeeded','fixture','fixture',60000,w.settings,
+          SELECT 'ai',$1,t.id,t.workspace_id,$3,$4,'author','succeeded','fixture','fixture',60000,w.settings,
 			jsonb_build_object('workspaceId',w.id),'{"skillId":"test-author"}',
             '{"reason":"budget_exhausted","nextStep":"continue from fixture"}',$5,$6
           FROM tests t JOIN workspaces w ON w.id=t.workspace_id WHERE t.id=$2`, partial, testID, session.ID, session.Draft.Revision, attempt, manager)
@@ -218,9 +218,9 @@ func TestHistoryHTTPPostgres(t *testing.T) {
 		exec(t, `INSERT INTO artifacts(run_id,name,attempt_id,storage_key,size_bytes,sha256)
             VALUES($1,'report.html',$2,'fixture',1,'fixture')`, formal, reportAttempt)
 		for range 25 {
-			exec(t, `INSERT INTO runs(id,test_id,workspace_id,editing_session_id,draft_revision,kind,script_snapshot,script_hash,
+			exec(t, `INSERT INTO runs(script_origin,id,test_id,workspace_id,editing_session_id,draft_revision,kind,script_snapshot,script_hash,
                 timeout_ms,workspace_settings,status)
-                SELECT $1,t.id,t.workspace_id,$3,$4,'validation','fixture','fixture',60000,w.settings,'succeeded'
+                SELECT 'manual',$1,t.id,t.workspace_id,$3,$4,'validation','fixture','fixture',60000,w.settings,'succeeded'
                 FROM tests t JOIN workspaces w ON w.id=t.workspace_id WHERE t.id=$2`, NewID(), testID, session.ID, session.Draft.Revision)
 		}
 		formalPath := runsPath + summary + "&scope=formal&limit=1"

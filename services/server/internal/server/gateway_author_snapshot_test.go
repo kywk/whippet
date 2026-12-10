@@ -37,9 +37,8 @@ func TestGatewayCompanySkillSelection(t *testing.T) {
 	if err != nil || fallback.CompanyAgent == nil || fallback.Skills != nil {
 		t.Fatalf("omitted selection should use the required packaged skills: %v", err)
 	}
-	// A queued Run with legacy pins keeps the same files when adding auxiliaries.
+	// Adding auxiliary skills preserves the frozen primary files.
 	input := base
-	input.SkillFiles = nil
 	company.Skills = []string{"usecase-healer", "test-author", "playwright-authoring", "acceptance-summary"}
 	frozen, err := freezeGatewayAuthor(company, &input)
 	if err != nil {

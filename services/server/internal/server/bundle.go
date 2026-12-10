@@ -27,12 +27,6 @@ type bundleMetadata struct {
 	Dependencies []VersionDependency `json:"dependencies"`
 }
 
-func fileOrigin(origin string) string {
-	if origin == "manual" {
-		return "manual"
-	}
-	return "ai"
-}
 func (b *RunBundle) canonicalize() error {
 	if b.SchemaVersion != 1 || len(b.Files) < 1 || len(b.Files) > 64 {
 		return ErrInvalid
@@ -131,7 +125,7 @@ func bundleForDraft(ctx context.Context, q queryDB, d draftState) (*RunBundle, e
 		return nil, nil
 	}
 	bundle := &RunBundle{SchemaVersion: 1, Stages: d.Stages, Module: d.Module, Files: []RunFile{}, Dependencies: []VersionDependency{}}
-	origin := fileOrigin(d.ScriptOrigin)
+	origin := d.ScriptOrigin
 	switch kind {
 	case "module":
 		if err := validateModule(d.Module, stringValue(slug)); err != nil {
@@ -158,7 +152,7 @@ func bundleForDraft(ctx context.Context, q queryDB, d draftState) (*RunBundle, e
 			if err != nil {
 				return nil, err
 			}
-			bundle.Files = append(bundle.Files, RunFile{Path: "lib/" + pinned.Module.Slug + ".ts", Content: pinned.Script, Origin: fileOrigin(pinned.Origin)})
+			bundle.Files = append(bundle.Files, RunFile{Path: "lib/" + pinned.Module.Slug + ".ts", Content: pinned.Script, Origin: pinned.Origin})
 		}
 	default:
 		return nil, ErrInvalid

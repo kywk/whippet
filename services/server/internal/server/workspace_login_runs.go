@@ -120,7 +120,7 @@ func (p *Postgres) queueWorkspaceLogin(ctx context.Context, workspace, proposalI
 	id := NewID()
 	_, err = tx.ExecContext(ctx, `INSERT INTO runs(id,workspace_id,test_id,kind,script_snapshot,script_hash,script_origin,timeout_ms,
  workspace_settings,workspace_context,authorization_revision,scope_proposal_id,login_verification,login_request_id,login_requested_by,login_requested_bootstrap)
- VALUES($1,$2,NULL,$3,'',$4,'legacy',$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+ VALUES($1,$2,NULL,$3,'',$4,'manual',$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
 		id, workspace, workspaceLoginVerificationKind, scriptHash(""), proposal.Content.TimeoutMS,
 		settingsJSON(&w.WorkspaceSettings), jsonText(workspaceScope), w.AuthorizationRevision, proposal.ID, jsonText(login), request.RequestID, actor.user.ID, actor.bootstrap)
 	if err != nil {

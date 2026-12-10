@@ -269,7 +269,7 @@ func validWorkspaceProposalOutput(raw, previous json.RawMessage, context *worksp
 		return false
 	}
 	var base workspaceConfig
-	if json.Unmarshal(context.Config, &base) != nil {
+	if len(context.Config) > 0 && json.Unmarshal(context.Config, &base) != nil {
 		return false
 	}
 	aliases := make(map[string]string)
@@ -282,13 +282,8 @@ func validWorkspaceProposalOutput(raw, previous json.RawMessage, context *worksp
 			aliases[*role.RoleID], _ = workspaceOrigin(role.LoginOrigin)
 		}
 	}
-	// The frozen Workspace also authorizes a legacy role's original ID as an account ID.
-	legacyAccounts := make(map[string]bool, len(context.RoleRefs))
-	for _, ref := range context.RoleRefs {
-		legacyAccounts[strings.ToLower(ref.RoleID)] = true
-	}
 	for id := range proposal.accounts {
-		if !legacyAccounts[id] && (prior == nil || prior.accounts[id] == nil) {
+		if prior == nil || prior.accounts[id] == nil {
 			return false
 		}
 	}

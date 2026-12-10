@@ -834,8 +834,8 @@ class Acceptance:
                 "-v", "test=" + item["test"], "-v", "version=" + str(uuid.uuid4()), "-v", "script=" + SCRIPT,
                 input=b"""
 BEGIN;
-INSERT INTO test_versions(id,test_id,version,script,timeout_ms,workspace_settings,script_origin)
-SELECT :'version', :'test', 1, :'script', 15000, w.settings, 'manual'
+INSERT INTO test_versions(id,test_id,version,script,timeout_ms,workspace_settings,script_origin,description,background_summary)
+SELECT :'version', :'test', 1, :'script', 15000, w.settings, 'manual', t.description, 'Local Playwright smoke fixture'
 FROM workspaces w JOIN tests t ON t.workspace_id=w.id WHERE t.id=:'test';
 UPDATE tests SET published_version_id=:'version' WHERE id=:'test';
 COMMIT;

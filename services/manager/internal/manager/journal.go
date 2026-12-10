@@ -12,26 +12,26 @@ import (
 // accepted -> running -> collecting -> complete. complete implies container
 // removal and collection of the attempt's artifacts.
 type record struct {
-	Gateway              bool             `json:"agentGateway,omitempty"`
-	LoginVerification    json.RawMessage  `json:"loginVerification,omitempty"`
-	CustomReport         bool             `json:"customReport,omitempty"`
-	CredentialsUsed      bool             `json:"credentialsUsed,omitempty"`
-	CredentialsSanitized bool             `json:"credentialsSanitized,omitempty"`
-	ScriptOrigin         string           `json:"scriptOrigin,omitempty"`
-	RunID                string           `json:"runId"`
-	AttemptID            string           `json:"attemptId"`
-	Phase                string           `json:"phase"`
-	TimeoutMS            int64            `json:"timeoutMs"`
-	Result               *Result          `json:"result,omitempty"`
-	Artifacts            []string         `json:"artifacts,omitempty"`
-	ResultMessageID      string           `json:"resultMessageId"`
-	CancelRequested      bool             `json:"cancelRequested,omitempty"`
-	Reclaimed            bool             `json:"reclaimed,omitempty"`
-	Kind                 string           `json:"kind,omitempty"`
-	Author               *AuthorTask      `json:"author,omitempty"` // Fixed nonsecret input, never provider/environment credentials.
-	WorkspaceID          string           `json:"workspaceId,omitempty"`
-	TestID               json.RawMessage  `json:"testId,omitempty"`
-	WorkspaceContext     json.RawMessage  `json:"workspaceContext,omitempty"`
+	Gateway              bool            `json:"agentGateway,omitempty"`
+	LoginVerification    json.RawMessage `json:"loginVerification,omitempty"`
+	CustomReport         bool            `json:"customReport,omitempty"`
+	CredentialsUsed      bool            `json:"credentialsUsed,omitempty"`
+	CredentialsSanitized bool            `json:"credentialsSanitized,omitempty"`
+	ScriptOrigin         string          `json:"scriptOrigin"`
+	RunID                string          `json:"runId"`
+	AttemptID            string          `json:"attemptId"`
+	Phase                string          `json:"phase"`
+	TimeoutMS            int64           `json:"timeoutMs"`
+	Result               *Result         `json:"result,omitempty"`
+	Artifacts            []string        `json:"artifacts,omitempty"`
+	ResultMessageID      string          `json:"resultMessageId"`
+	CancelRequested      bool            `json:"cancelRequested,omitempty"`
+	Reclaimed            bool            `json:"reclaimed,omitempty"`
+	Kind                 string          `json:"kind,omitempty"`
+	Author               *AuthorTask     `json:"author,omitempty"` // Fixed nonsecret input, never provider/environment credentials.
+	WorkspaceID          string          `json:"workspaceId,omitempty"`
+	TestID               json.RawMessage `json:"testId,omitempty"`
+	WorkspaceContext     json.RawMessage `json:"workspaceContext,omitempty"`
 }
 
 func (r record) holdsSlot() bool { return r.Phase != "complete" && !r.Reclaimed }
@@ -143,10 +143,8 @@ func loadRecords(workDir string) (map[string]record, error) {
 		if err := json.Unmarshal(data, &r); err != nil {
 			return nil, fmt.Errorf("corrupt journal %s: %w", entry.Name(), err)
 		}
-		if r.ScriptOrigin == "" {
-			r.ScriptOrigin = "legacy"
-		}
-		if !validScriptOrigin(r.ScriptOrigin) {
+		cancelBeforeDispatch := r.CancelRequested && r.Kind == "" && r.ScriptOrigin == "" && r.TimeoutMS == 0
+		if !cancelBeforeDispatch && !validScriptOrigin(r.ScriptOrigin) {
 			return nil, errors.New("invalid journal scriptOrigin")
 		}
 		if !uuidPattern.MatchString(r.RunID) || !uuidPattern.MatchString(r.AttemptID) || entry.Name() != r.AttemptID+".json" || !uuidPattern.MatchString(r.ResultMessageID) {

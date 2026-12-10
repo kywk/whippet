@@ -86,16 +86,16 @@ EditingSession 包含所屬 Test、來源版本、對話、狀態及目前 revis
 | POST /api/workspaces/:id/proposals/:proposalId/confirm | `{baseRevision,confirmed:true}` → `{workspace,proposal}`；QA 已檢視範圍／角色，原子套用設定及許可，revision+1／active |
 | POST /api/workspaces/:id/proposals/:proposalId/cancel | `{baseRevision,confirmed:true}` → Proposal權威狀態；取消暫時探索許可、保留現行設定／歷史 |
 
-POST /api/manager/runs/:runId/attempts/:attemptId/history
+`read_conversation_history` 經 `POST /api/manager/runs/:runId/attempts/:attemptId/tools` 呼叫。
 
 - 沿既有Manager認證與目前control session/attempt ownership；HTTPS，不跟redirect，回Cache-Control:no-store。
-- body僅 {cursor:string|null}，首次null。拒絕未知欄位/非法cursor；scope不接受caller自報。
+- 工具參數僅接受 `{cursor:string|null}`，首次傳 null。Server 拒絕未知欄位與無效 cursor，並從凍結的任務快照決定範圍。
 - 只允許目前有效且未取消的author attempt，且Run固定conversation與當前同Workspace的owner相符。test-author的editingSession須active且revision/context仍匹配；workspace-author的設定conversation/revision/context仍匹配。終態、取消、已關閉session、跨owner、summary、缺history都拒絕。
-- 成功200裸物件：
+- 成功回應的 `result` 為下列物件。
   {workspaceId,testId:null|string,runId,attemptId,editingSessionId:null|string,conversationId,maxSequence:string,items:[{sequence:string,role:"user"|"assistant",content:string,offsetBytes:number,hasMoreContent:boolean}],nextCursor:string|null}
 - items從新到舊；只回訊息content，絕不附proposed_script/baseScript、角色機密、provider設定或token。每頁最多6片段，content UTF-8 bytes合計最多8192。大訊息按UTF-8合法邊界切片，不靜默漏字；hasMoreContent標記本訊息尚未讀完。
 - cursor格式sequence:offsetBytes，無新token/HMAC。sequence為非負十進位字串、offsetBytes為非負安全整數。片段未完則nextCursor指同sequence下一byte offset；整筆完才往前查較小sequence。全域sequence有間隙可查較舊同conversation訊息；offset>0必須對應該conversation的確切sequence與合法UTF-8邊界。任何cursor仍受權威cutoff及owner約束，不能藉cursor擴範圍。沒有更多內容nextCursor=null。
-- Server每頁獨立限制大小；Manager/Worker每attempt最多4次（含失敗），不增持久quota表。Manager重啟遵循既有清理與不重跑規則，不為history重啟Run。
+- Server 依工具契約限制每頁大小，並依 Run、attempt 與 callId 記錄讀取結果，供重送時回覆相同頁面。
 
 ## Manager 與 Worker
 
@@ -126,8 +126,8 @@ Whippet 將 Assignment 的公司指引、已核准工具、Skill pins 與預算�
 JSON 訊息：
 - Server→Viewer `{type:"ready",viewerId,iceServers:[]}`。
 - Server→Viewer `{type:"state",state:"waiting"|"connecting"|"streaming"|"unavailable"|"ended",transport?:"webrtc"|"jpeg",reason?:string}`。
-- Runtime→Viewer `{type:"offer",sdp:string}`。
-- Viewer→Runtime `{type:"answer",sdp:string}`。
+- Runtime→Viewer `{type:"offer",offerId:UUID,sdp:string}`。
+- Viewer→Runtime `{type:"answer",offerId:UUID,sdp:string}`。
 - Viewer→Runtime `{type:"mode",mode:"webrtc"|"jpeg"}`。初始 webrtc；前端 20 秒沒有可播放影像或 peer failed 時切 jpeg，也提供手動切換。
 - Viewer→Server `{type:"ping"}`，Server→Viewer `{type:"pong"}`。每 10 秒、30 秒租約。
 - 拒絕／錯誤 `{type:"error",code:string,message:string}`（包括 busy、不支援與無作用中的 attempt）。
@@ -255,3 +255,5 @@ Run Worker 以相同的 account 版 attempt resolver 核對該 Run 的 `accountB
 有效工具及參數以[工具註冊表](tools/registry.json)為準。任務使用已固定的 Skill、工具版本與雜湊。Worker 核對凍結原稿的位元組邊界、執行模型快照及授權帳號。[原稿分頁範例](testdata/author-snapshot.json) · [模型快照範例](testdata/agent-runtime.json) · [逐站帳號範例](testdata/workspace-test-accounts.json)
 
 管理端設定 Project、目標與 Key，依 [Corgi 單軌契約](corgi-single-track-v1.md) 驗證。客製報告另見[報告契約](custom-report-v1.md)。
+
+草稿、版本、Run 與 dispatch 必填 `scriptOrigin`，值為 `ai` 或 `manual`。Workspace 訪談使用 `ai`，固定的登入驗證流程使用 `manual`。Live View 的 answer 須回傳目前 offer 的 UUID。

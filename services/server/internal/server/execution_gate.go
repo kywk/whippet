@@ -11,13 +11,6 @@ import (
 var ErrScopeConfirmation = errors.New("scope_confirmation_required")
 var ErrCredentialUnavailable = errors.New("credential_unavailable")
 
-func effectiveScriptOrigin(origin string) string {
-	if origin == "" {
-		return "legacy"
-	}
-	return origin
-}
-
 type Capability struct {
 	Available bool    `json:"available"`
 	Reason    *string `json:"reason"`
@@ -210,7 +203,7 @@ func executionBinding(w Workspace, origin string, snapshot *WorkspaceContext) (*
 	if offlineManualExecution(origin, snapshot) {
 		return nil, nil, nil
 	}
-	if origin != "manual" && effectiveScriptOrigin(origin) != "ai" && effectiveScriptOrigin(origin) != "legacy" {
+	if origin != "manual" && origin != "ai" {
 		return nil, nil, ErrInvalid
 	}
 	return scopeBinding(w, snapshot, nil)

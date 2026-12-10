@@ -190,7 +190,6 @@ func (a *API) Handler(managerConnect http.Handler) http.Handler {
 	mux.Handle("POST /api/manager/browser-sessions/{sessionId}/leases/{leaseId}/credentials/resolve", boundedRequest(a.ManagerAuth(http.HandlerFunc(a.resolveBrowserSessionCredentials))))
 	mux.Handle("POST /api/manager/runs/{id}/attempts/{attemptId}/tools", boundedRequest(a.ManagerAuth(http.HandlerFunc(a.harnessTool))))
 	mux.Handle("POST /api/manager/runs/{id}/attempts/{attemptId}/agent-gateway/{operation}", boundedRequest(a.ManagerAuth(http.HandlerFunc(a.gatewayWorkerCall))))
-	mux.Handle("POST /api/manager/runs/{id}/attempts/{attemptId}/history", boundedRequest(a.ManagerAuth(http.HandlerFunc(a.conversationHistory))))
 	if managerConnect != nil {
 		mux.Handle("GET /api/manager/connect", a.ManagerAuth(managerConnect))
 	}
@@ -228,18 +227,18 @@ func (a *API) ManagerAuth(next http.Handler) http.Handler {
 		valid := len(headers) == 1 && strings.HasPrefix(headers[0], "Bearer ") && len(headers[0]) > len("Bearer ")
 		if valid {
 			secret := strings.TrimPrefix(headers[0], "Bearer ")
-			legacy := a.token != "" && subtle.ConstantTimeCompare([]byte(secret), []byte(a.token)) == 1
-			principal.Legacy = legacy
-			if p, ok := a.store.(*Postgres); ok && (legacy || r.TLS != nil) {
+			deploymentToken := a.token != "" && subtle.ConstantTimeCompare([]byte(secret), []byte(a.token)) == 1
+			principal.DeploymentToken = deploymentToken
+			if p, ok := a.store.(*Postgres); ok && (deploymentToken || r.TLS != nil) {
 				var err error
-				principal, err = p.authorizeNode(r.Context(), secret, legacy)
+				principal, err = p.authorizeNode(r.Context(), secret, deploymentToken)
 				valid = err == nil
 				if valid && !p.managerTargetAllowed(r, principal) {
 					a.fail(w, ErrNotFound)
 					return
 				}
 			} else {
-				valid = legacy
+				valid = deploymentToken
 			}
 		}
 		if !valid {

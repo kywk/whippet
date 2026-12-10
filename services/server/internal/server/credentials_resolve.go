@@ -72,7 +72,7 @@ func (a *API) resolveCredentials(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var account AccountCredentialRequest
-	var legacy CredentialRequest
+	var roleRequest CredentialRequest
 	switch {
 	case requiredJSONFields(raw, "accountId", "targetOrigin", "secretRef", "secretVersion"):
 		if json.Unmarshal(raw, &account) != nil || !ValidID(account.AccountID) || !ValidID(account.SecretRef) || account.SecretVersion < 1 {
@@ -87,7 +87,7 @@ func (a *API) resolveCredentials(w http.ResponseWriter, r *http.Request) {
 		account.TargetOrigin, account.AccountID = target, strings.ToLower(account.AccountID)
 		account.SecretRef = strings.ToLower(account.SecretRef)
 	case requiredJSONFields(raw, "roleId", "secretRef", "secretVersion"):
-		if json.Unmarshal(raw, &legacy) != nil || !ValidID(legacy.RoleID) || !ValidID(legacy.SecretRef) || legacy.SecretVersion < 1 {
+		if json.Unmarshal(raw, &roleRequest) != nil || !ValidID(roleRequest.RoleID) || !ValidID(roleRequest.SecretRef) || roleRequest.SecretVersion < 1 {
 			a.fail(w, ErrInvalid)
 			return
 		}
@@ -114,7 +114,7 @@ func (a *API) resolveCredentials(w http.ResponseWriter, r *http.Request) {
 		}
 		value, err = p.resolveRunAccountCredentials(r.Context(), manager, id, attempt, account)
 	} else {
-		value, err = a.store.ResolveWorkspaceCredentials(r.Context(), manager, id, attempt, legacy)
+		value, err = a.store.ResolveWorkspaceCredentials(r.Context(), manager, id, attempt, roleRequest)
 	}
 	if err != nil {
 		a.fail(w, err)

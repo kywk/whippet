@@ -75,7 +75,7 @@ func parseVerificationBinding(raw json.RawMessage, context *workspaceContext) (l
 }
 
 func dispatchVerificationValid(d Dispatch) bool {
-	if !uuidPattern.MatchString(d.WorkspaceID) || !bytes.Equal(bytes.TrimSpace(d.TestID), []byte("null")) || d.ScriptOrigin != "legacy" ||
+	if !uuidPattern.MatchString(d.WorkspaceID) || !bytes.Equal(bytes.TrimSpace(d.TestID), []byte("null")) || d.ScriptOrigin != "manual" ||
 		d.Script != "" || d.Files != nil || d.Author != nil || d.ModuleABI != nil || len(d.Retest) != 0 {
 		return false
 	}

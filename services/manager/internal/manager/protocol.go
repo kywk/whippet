@@ -25,23 +25,22 @@ type Envelope struct {
 }
 
 type Dispatch struct {
-	Gateway           bool             `json:"agentGateway,omitempty"`
-	LoginVerification json.RawMessage  `json:"loginVerification,omitempty"`
-	Retest            json.RawMessage  `json:"retest,omitempty"`
-	CustomReport      json.RawMessage  `json:"customReport,omitempty"`
-	Files             []RunFile        `json:"files,omitempty"`
-	ModuleABI         *ModuleABI       `json:"moduleAbi,omitempty"`
-	ScriptOrigin      string           `json:"scriptOrigin,omitempty"`
-	Kind              string           `json:"kind"`
-	Script            string           `json:"script"`
-	TimeoutMS         int64            `json:"timeoutMs"`
-	Author            *AuthorTask      `json:"author,omitempty"`
-	WorkspaceSettings json.RawMessage  `json:"workspaceSettings,omitempty"`
-	WorkspaceID       string           `json:"workspaceId,omitempty"`
-	TestID            json.RawMessage  `json:"testId,omitempty"`
-	VersionID         string           `json:"versionId,omitempty"`
-	Revision          *int64           `json:"revision,omitempty"`
-	WorkspaceContext  json.RawMessage  `json:"workspaceContext,omitempty"`
+	Gateway           bool            `json:"agentGateway,omitempty"`
+	LoginVerification json.RawMessage `json:"loginVerification,omitempty"`
+	Retest            json.RawMessage `json:"retest,omitempty"`
+	CustomReport      json.RawMessage `json:"customReport,omitempty"`
+	Files             []RunFile       `json:"files,omitempty"`
+	ModuleABI         *ModuleABI      `json:"moduleAbi,omitempty"`
+	ScriptOrigin      string          `json:"scriptOrigin"`
+	Kind              string          `json:"kind"`
+	Script            string          `json:"script"`
+	TimeoutMS         int64           `json:"timeoutMs"`
+	Author            *AuthorTask     `json:"author,omitempty"`
+	WorkspaceID       string          `json:"workspaceId,omitempty"`
+	TestID            json.RawMessage `json:"testId,omitempty"`
+	VersionID         string          `json:"versionId,omitempty"`
+	Revision          *int64          `json:"revision,omitempty"`
+	WorkspaceContext  json.RawMessage `json:"workspaceContext,omitempty"`
 }
 
 func (d *Dispatch) UnmarshalJSON(data []byte) error {
@@ -68,7 +67,6 @@ func (d *Dispatch) UnmarshalJSON(data []byte) error {
 				return errWorkspaceSnapshot
 			}
 		}
-		delete(keys, "workspaceSettings")
 		if len(keys) != 8 || !bytes.Equal(keys["script"], []byte(`""`)) {
 			return errWorkspaceSnapshot
 		}
@@ -276,25 +274,24 @@ type AuthorValidation struct {
 }
 
 type WorkerInput struct {
-	Gateway           bool             `json:"agentGateway,omitempty"`
-	LoginVerification json.RawMessage  `json:"loginVerification,omitempty"`
-	Retest            json.RawMessage  `json:"retest,omitempty"`
-	CustomReport      json.RawMessage  `json:"customReport,omitempty"`
-	Files             []RunFile        `json:"files,omitempty"`
-	ModuleABI         *ModuleABI       `json:"moduleAbi,omitempty"`
-	ScriptOrigin      string           `json:"scriptOrigin,omitempty"`
-	RunID             string           `json:"runId"`
-	AttemptID         string           `json:"attemptId"`
-	Script            string           `json:"script"`
-	TimeoutMS         int64            `json:"timeoutMs"`
-	Kind              string           `json:"kind,omitempty"`
-	Author            *AuthorTask      `json:"author,omitempty"`
-	WorkspaceSettings json.RawMessage  `json:"workspaceSettings,omitempty"`
-	WorkspaceID       string           `json:"workspaceId,omitempty"`
-	TestID            json.RawMessage  `json:"testId,omitempty"`
-	VersionID         string           `json:"versionId,omitempty"`
-	Revision          *int64           `json:"revision,omitempty"`
-	WorkspaceContext  json.RawMessage  `json:"workspaceContext,omitempty"`
+	Gateway           bool            `json:"agentGateway,omitempty"`
+	LoginVerification json.RawMessage `json:"loginVerification,omitempty"`
+	Retest            json.RawMessage `json:"retest,omitempty"`
+	CustomReport      json.RawMessage `json:"customReport,omitempty"`
+	Files             []RunFile       `json:"files,omitempty"`
+	ModuleABI         *ModuleABI      `json:"moduleAbi,omitempty"`
+	ScriptOrigin      string          `json:"scriptOrigin"`
+	RunID             string          `json:"runId"`
+	AttemptID         string          `json:"attemptId"`
+	Script            string          `json:"script"`
+	TimeoutMS         int64           `json:"timeoutMs"`
+	Kind              string          `json:"kind,omitempty"`
+	Author            *AuthorTask     `json:"author,omitempty"`
+	WorkspaceID       string          `json:"workspaceId,omitempty"`
+	TestID            json.RawMessage `json:"testId,omitempty"`
+	VersionID         string          `json:"versionId,omitempty"`
+	Revision          *int64          `json:"revision,omitempty"`
+	WorkspaceContext  json.RawMessage `json:"workspaceContext,omitempty"`
 }
 
 type Result struct {

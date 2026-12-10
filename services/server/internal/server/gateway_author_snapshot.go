@@ -123,16 +123,7 @@ func freezeGatewayAuthor(a agentgateway.Assignment, input *AuthorInput) (*gatewa
 	frozen.Skills = slices.Clone(input.Skills)
 	frozen.SkillFiles = maps.Clone(input.SkillFiles)
 	if frozen.SkillFiles == nil {
-		// Older queued Runs may only have pins. Materialize their exact files
-		// before extending the packet, with the same hash checks as the Worker.
-		frozen.SkillFiles = make(SkillFileSnapshot)
-		for _, existing := range frozen.Skills {
-			_, _, files, err := loadSkill(root, existing.ID, registry)
-			if err != nil {
-				return nil, err
-			}
-			frozen.SkillFiles[existing.ID] = files
-		}
+		return nil, ErrSkillUnavailable
 	}
 	for id := range selected {
 		_, pin, files, err := loadSkill(root, id, registry)

@@ -9,7 +9,7 @@ import (
 )
 
 func bundleDispatch() Dispatch {
-	return Dispatch{Kind: "run", TimeoutMS: 20000, Files: []RunFile{{Path: "tests/test.spec.ts", Content: "import '@lib/setup';", Origin: "manual"}, {Path: "lib/setup.ts", Content: "export const x=1", Origin: "manual"}}}
+	return Dispatch{Kind: "run", ScriptOrigin: "manual", TimeoutMS: 20000, Files: []RunFile{{Path: "tests/test.spec.ts", Content: "import '@lib/setup';", Origin: "manual"}, {Path: "lib/setup.ts", Content: "export const x=1", Origin: "manual"}}}
 }
 func TestV10BundleValidationAndMixedOrigin(t *testing.T) {
 	d := bundleDispatch()
@@ -54,7 +54,7 @@ func TestV10BundleWireAndWorkerInput(t *testing.T) {
 	d := bundleDispatch()
 	d.Files[1].Origin = "ai"
 	// Omitted script is legal; an explicitly mismatching or null script is not.
-	raw, _ := json.Marshal(map[string]any{"kind": "run", "files": d.Files, "timeoutMs": 20000})
+	raw, _ := json.Marshal(map[string]any{"kind": "run", "files": d.Files, "scriptOrigin": "ai", "timeoutMs": 20000})
 	var decoded Dispatch
 	if err := json.Unmarshal(raw, &decoded); err != nil {
 		t.Fatal(err)
@@ -63,7 +63,7 @@ func TestV10BundleWireAndWorkerInput(t *testing.T) {
 		t.Fatal("wire normalization failed")
 	}
 	for _, script := range []any{"", nil, "wrong"} {
-		raw, _ := json.Marshal(map[string]any{"kind": "run", "files": d.Files, "script": script, "timeoutMs": 20000})
+		raw, _ := json.Marshal(map[string]any{"kind": "run", "files": d.Files, "scriptOrigin": "ai", "script": script, "timeoutMs": 20000})
 		if json.Unmarshal(raw, new(Dispatch)) == nil {
 			t.Fatal("accepted inconsistent script")
 		}

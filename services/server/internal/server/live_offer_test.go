@@ -129,7 +129,7 @@ func TestLiveOfferSensitivePauseInvalidatesAndResumeKeepsNewOffer(t *testing.T) 
 	if (<-media.Messages).OfferID != next {
 		t.Fatal("resume invalidated the new offer")
 	}
-	if err := hub.MediaMessage(s, media, LiveMessage{Type: "offer", SDP: "anonymous-downgrade"}); err != nil {
+	if err := hub.MediaMessage(s, media, LiveMessage{Type: "offer", SDP: "anonymous-downgrade"}); err == nil {
 		t.Fatal(err)
 	}
 	noLiveMessages(t, s.Viewer)
@@ -158,7 +158,7 @@ func TestLiveOfferModeChangeRejectsLateAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	noLiveMessages(t, s.Viewer)
-	if err := hub.MediaMessage(s, media, LiveMessage{Type: "offer", SDP: "anonymous-downgrade"}); err != nil {
+	if err := hub.MediaMessage(s, media, LiveMessage{Type: "offer", SDP: "anonymous-downgrade"}); err == nil {
 		t.Fatal(err)
 	}
 	noLiveMessages(t, s.Viewer)
@@ -170,22 +170,10 @@ func TestLiveOfferModeChangeRejectsLateAnswer(t *testing.T) {
 	}
 }
 
-func TestLiveOfferLegacyInitialOnlyAndUUIDValidation(t *testing.T) {
+func TestLiveOfferRequiresUUID(t *testing.T) {
 	hub, s, media := liveOfferFixture(t)
-	if err := hub.MediaMessage(s, media, LiveMessage{Type: "offer", SDP: "legacy-initial-offer"}); err != nil {
-		t.Fatal(err)
-	}
-	if (<-s.Viewer.Messages).OfferID != "" {
-		t.Fatal("invented legacy offer identity")
-	}
-	if err := hub.ViewerMessage(s, LiveMessage{Type: "answer", SDP: "legacy-answer"}); err != nil {
-		t.Fatal(err)
-	}
-	if (<-media.Messages).Type != "answer" {
-		t.Fatal("initial legacy path lost compatibility")
-	}
-	if err := hub.MediaMessage(s, media, LiveMessage{Type: "offer", SDP: "second-legacy-offer"}); err != nil {
-		t.Fatal(err)
+	if err := hub.MediaMessage(s, media, LiveMessage{Type: "offer", SDP: "initial"}); err == nil {
+		t.Fatal("accepted offer without ID")
 	}
 	noLiveMessages(t, s.Viewer)
 	if err := hub.MediaMessage(s, media, LiveMessage{Type: "offer", OfferID: "invalid", SDP: "offer"}); err == nil {

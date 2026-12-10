@@ -27,7 +27,7 @@ func TestPlanStageAuthorReceivesPinnedContext(t *testing.T) {
 		t.Fatal(err)
 	}
 	latest := NewID()
-	if _, err = p.DB.ExecContext(ctx, `INSERT INTO test_versions(id,test_id,version,script,timeout_ms,workspace_settings,module,script_origin) SELECT $1,test_id,2,script,timeout_ms,workspace_settings,jsonb_set(module,'{returns}','"WRONG_LATEST"'::jsonb),script_origin FROM test_versions WHERE id=$2`, latest, reuse.ModuleVersionID); err != nil {
+	if _, err = p.DB.ExecContext(ctx, `INSERT INTO test_versions(description,background_summary,id,test_id,version,script,timeout_ms,workspace_settings,module,script_origin) SELECT 'Fixture version','Fixture background',$1,test_id,2,script,timeout_ms,workspace_settings,jsonb_set(module,'{returns}','"WRONG_LATEST"'::jsonb),script_origin FROM test_versions WHERE id=$2`, latest, reuse.ModuleVersionID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = p.DB.ExecContext(ctx, `UPDATE tests SET published_version_id=$1 WHERE id=$2`, latest, plan.Stages[0].ModuleTestID); err != nil {

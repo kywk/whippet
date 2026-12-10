@@ -288,8 +288,8 @@ func TestM9HistoryOwnersAndCutoff(t *testing.T) {
 	input := *a.Author
 	input.SkillID = "acceptance-summary"
 	summary, summaryAttempt := NewID(), NewID()
-	if _, err := p.DB.ExecContext(ctx, `INSERT INTO runs(id,workspace_id,test_id,kind,draft_revision,editing_session_id,script_snapshot,script_hash,timeout_ms,author_payload,workspace_settings,workspace_context,status,manager_id,attempt_id,slot_released)
- SELECT $1,workspace_id,test_id,'author',draft_revision,editing_session_id,script_snapshot,script_hash,timeout_ms,$2,workspace_settings,workspace_context,'running',manager_id,$3,false FROM runs WHERE id=$4`, summary, jsonText(input), summaryAttempt, a.ID); err != nil {
+	if _, err := p.DB.ExecContext(ctx, `INSERT INTO runs(script_origin,id,workspace_id,test_id,kind,draft_revision,editing_session_id,script_snapshot,script_hash,timeout_ms,author_payload,workspace_settings,workspace_context,status,manager_id,attempt_id,slot_released)
+ SELECT 'ai',$1,workspace_id,test_id,'author',draft_revision,editing_session_id,script_snapshot,script_hash,timeout_ms,$2,workspace_settings,workspace_context,'running',manager_id,$3,false FROM runs WHERE id=$4`, summary, jsonText(input), summaryAttempt, a.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := snapshotHistory(p, ctx, manager, summary, summaryAttempt, nil); !errors.Is(err, ErrHistoryUnavailable) {
@@ -370,8 +370,8 @@ func TestM9WorkspaceHistoryAndLegacyDenial(t *testing.T) {
 		input := *a.Author
 		mutate(&input)
 		id, attempt := NewID(), NewID()
-		_, err = p.DB.ExecContext(ctx, `INSERT INTO runs(id,workspace_id,kind,script_snapshot,script_hash,timeout_ms,author_payload,workspace_settings,workspace_context,status,manager_id,attempt_id,slot_released)
- SELECT $1,workspace_id,'author',script_snapshot,script_hash,timeout_ms,$2,workspace_settings,workspace_context,'running',manager_id,$3,false FROM runs WHERE id=$4`, id, jsonText(input), attempt, a.ID)
+		_, err = p.DB.ExecContext(ctx, `INSERT INTO runs(script_origin,id,workspace_id,kind,script_snapshot,script_hash,timeout_ms,author_payload,workspace_settings,workspace_context,status,manager_id,attempt_id,slot_released)
+ SELECT 'ai',$1,workspace_id,'author',script_snapshot,script_hash,timeout_ms,$2,workspace_settings,workspace_context,'running',manager_id,$3,false FROM runs WHERE id=$4`, id, jsonText(input), attempt, a.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -439,7 +439,7 @@ func TestM9SettingsResumeAndRevocation(t *testing.T) {
 	if err != nil || w.CurrentProposal == nil {
 		t.Fatal("proposal", err)
 	}
-	legacyProposal := seedLegacyProposalRole(t, p, ctx, *w.CurrentProposal, config.LoginRoles[0])
+	legacyProposal := seedAssignedProposalRole(t, p, ctx, *w.CurrentProposal, config.LoginRoles[0])
 	w, proposal, err := p.ActWorkspaceProposal(ctx, w.ID, legacyProposal.ID, "confirm", w.Revision)
 	if err != nil {
 		t.Fatal(err)

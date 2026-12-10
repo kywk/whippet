@@ -5,10 +5,9 @@ import "errors"
 // Scoped to one media/viewer connection. Versioned signaling never downgrades
 // after pause/mode changes; old answers are ignored, not applied to a new peer.
 type liveOfferBinding struct {
-	id, sdp   string
-	versioned bool
-	paused    bool
-	retired   map[string]bool
+	id, sdp string
+	paused  bool
+	retired map[string]bool
 }
 
 func safeLiveReason(reason string) string {
@@ -34,24 +33,19 @@ func (b *liveOfferBinding) acceptsAnswer(v liveWire) bool {
 	if b.paused || b.sdp == "" {
 		return false
 	}
-	if b.versioned {
-		return b.id != "" && v.OfferID == b.id
-	}
-	return v.OfferID == ""
+	return b.id != "" && v.OfferID == b.id
 }
 func (b *liveOfferBinding) plan(state liveState, control *liveControl, changed bool) ([]liveWire, bool, error) {
-	if state.OfferID != "" {
+	if state.Offer != "" || state.OfferID != "" {
 		if !uuidPattern.MatchString(state.OfferID) {
 			return nil, false, errors.New("invalid live offerId")
 		}
-		b.versioned = true
 	}
 	dirty := false
 	reason := safeLiveReason(state.Reason)
 	if reason == "sensitive_input" {
 		dirty = !b.paused || b.sdp != "" || control.Answer != "" || control.AnswerOfferID != ""
 		b.paused = true
-		b.versioned = true
 		b.clear(control)
 	}
 	if reason == "sensitive_input_complete" {
@@ -63,7 +57,7 @@ func (b *liveOfferBinding) plan(state liveState, control *liveControl, changed b
 	}
 	var offer *liveWire
 	if state.Offer != "" && !b.paused && !b.retired[state.OfferID] && (state.Offer != b.sdp || state.OfferID != b.id) {
-		if len(state.Offer) > maxLiveSDP || b.versioned && state.OfferID == "" {
+		if len(state.Offer) > maxLiveSDP {
 			return nil, false, errors.New("invalid or downgraded live offer")
 		}
 		b.clear(control)

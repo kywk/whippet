@@ -75,9 +75,6 @@ func (m *Manager) acceptAdminAck(ctx context.Context, conn *websocket.Conn, raw 
 	var ack struct {
 		Admin json.RawMessage `json:"admin"`
 	}
-	if exactAdminFields(raw) && m.currentKeySession() == nil {
-		return nil // An older Server can continue serving legacy work.
-	}
 	var payload struct {
 		ConnectionNonce string `json:"connectionNonce"`
 	}

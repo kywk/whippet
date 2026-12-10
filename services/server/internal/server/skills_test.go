@@ -141,7 +141,7 @@ func TestSkillFilesDispatchAndBounds(t *testing.T) {
 		valid bool
 	}{
 		{"verified", func(*AuthorInput) {}, true},
-		{"legacy", func(a *AuthorInput) { a.SkillFiles = nil }, true},
+		{"missing files", func(a *AuthorInput) { a.SkillFiles = nil }, false},
 		{"wrong skill", func(a *AuthorInput) { a.SkillFiles["extra"] = a.SkillFiles[a.SkillID] }, false},
 		{"missing reference", func(a *AuthorInput) { delete(a.SkillFiles[a.SkillID].References, "stages") }, false},
 		{"modified reference", func(a *AuthorInput) { a.SkillFiles[a.SkillID].References["stages"] += "!" }, false},
@@ -165,7 +165,7 @@ func TestSkillFilesDispatchAndBounds(t *testing.T) {
 	}
 	nullPacket["skillFiles"] = json.RawMessage(`null`)
 	if err := decodeAssignmentAuthor(&Assignment{Run: Run{Kind: "author"}}, jsonText(nullPacket)); err == nil {
-		t.Fatal("explicit null must not dispatch as a legacy snapshot")
+		t.Fatal("explicit null must not dispatch")
 	}
 	// An independently valid, bounded reference can exceed the packet cap once JSON escaped.
 	dir := filepath.Join(root, "usecase-planner")

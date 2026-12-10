@@ -429,7 +429,7 @@ func (m *Manager) accept(ctx context.Context, env Envelope) error {
 		m.mu.Unlock()
 		return errors.New("Worker slot is occupied; MAX_WORKERS reached, including cleanup")
 	}
-	r := record{Gateway: dispatch.Gateway, RunID: env.RunID, AttemptID: env.AttemptID, Phase: "accepted", TimeoutMS: dispatch.TimeoutMS, ResultMessageID: newID(), Kind: dispatch.Kind, Author: dispatch.Author, ScriptOrigin: normalizedScriptOrigin(dispatch.ScriptOrigin),
+	r := record{Gateway: dispatch.Gateway, RunID: env.RunID, AttemptID: env.AttemptID, Phase: "accepted", TimeoutMS: dispatch.TimeoutMS, ResultMessageID: newID(), Kind: dispatch.Kind, Author: dispatch.Author, ScriptOrigin: dispatch.ScriptOrigin,
 		WorkspaceID: dispatch.WorkspaceID, TestID: dispatch.TestID, WorkspaceContext: dispatch.WorkspaceContext, LoginVerification: dispatch.LoginVerification, CustomReport: customReport}
 	// Recovery tracks this attempt by its pins; only its Worker needs inline content.
 	if r.Author != nil && r.Author.SkillFiles != nil {
@@ -644,9 +644,8 @@ func (m *Manager) prepare(r record, dispatch Dispatch) error {
 		Files:             dispatch.Files,
 		ModuleABI:         dispatch.ModuleABI,
 		RunID:             r.RunID, AttemptID: r.AttemptID, Script: dispatch.Script, TimeoutMS: dispatch.TimeoutMS,
-		Kind: dispatch.Kind, Author: dispatch.Author, ScriptOrigin: normalizedScriptOrigin(dispatch.ScriptOrigin),
-		WorkspaceSettings: dispatch.WorkspaceSettings,
-		WorkspaceID:       dispatch.WorkspaceID, TestID: dispatch.TestID, VersionID: dispatch.VersionID, Revision: dispatch.Revision, WorkspaceContext: dispatch.WorkspaceContext,
+		Kind: dispatch.Kind, Author: dispatch.Author, ScriptOrigin: dispatch.ScriptOrigin,
+		WorkspaceID: dispatch.WorkspaceID, TestID: dispatch.TestID, VersionID: dispatch.VersionID, Revision: dispatch.Revision, WorkspaceContext: dispatch.WorkspaceContext,
 	}
 	raw, err := json.Marshal(input)
 	if err != nil || len(raw) > maxWorkerInputBytes {

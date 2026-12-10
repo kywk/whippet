@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strings"
 )
 
 type TestReplacement struct {
@@ -13,23 +12,17 @@ type TestReplacement struct {
 	Test       Test `json:"test"`
 }
 
-func isNewTestRecommendation(flag bool, message string) bool {
-	// Older Workers appended this fixed sentence after detecting the same intent.
-	const legacyGuidance = "\n\n請使用「新增測試」，把這個流程建立成獨立的測試案例。"
-	return flag || strings.HasSuffix(strings.TrimSpace(message), legacyGuidance)
-}
-
 func replacementPrompt(ctx context.Context, tx *sql.Tx, session EditingSession, replyID string, revision int) (string, error) {
-	var prompt, reply string
+	var prompt string
 	var flag bool
-	err := tx.QueryRowContext(ctx, `SELECT requested.content,reply.content,reply.new_test_needed
+	err := tx.QueryRowContext(ctx, `SELECT requested.content,reply.new_test_needed
  FROM messages reply JOIN messages requested ON requested.conversation_id=reply.conversation_id
   AND requested.run_id=reply.run_id AND requested.role='user'
  WHERE reply.id=$1 AND reply.conversation_id=$2 AND reply.role='assistant' AND reply.base_revision=$3
   AND reply.applied_revision IS NULL AND reply.proposed_script IS NULL AND reply.validation_run_id IS NULL
   AND reply.sequence=(SELECT MAX(sequence) FROM messages WHERE conversation_id=$2)`,
-		replyID, session.ConversationID, revision).Scan(&prompt, &reply, &flag)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && !isNewTestRecommendation(flag, reply)) {
+		replyID, session.ConversationID, revision).Scan(&prompt, &flag)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && !flag) {
 		return "", fmt.Errorf("%w: the recommendation no longer matches the conversation", ErrConflict)
 	}
 	if err != nil {

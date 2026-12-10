@@ -11,10 +11,9 @@ import (
 )
 
 type workspaceAuthorOutput struct {
-	testAccountsProvided bool
-	Message              string           `json:"message"`
-	Proposal             *WorkspaceConfig `json:"proposal,omitempty"`
-	ConversationSummary  *string          `json:"conversationSummary,omitempty"`
+	Message             string           `json:"message"`
+	Proposal            *WorkspaceConfig `json:"proposal,omitempty"`
+	ConversationSummary *string          `json:"conversationSummary,omitempty"`
 }
 
 func decodeWorkspaceAuthorOutput(data []byte) (workspaceAuthorOutput, error) {
@@ -37,8 +36,6 @@ func decodeWorkspaceAuthorOutput(data []byte) (workspaceAuthorOutput, error) {
 		if err != nil {
 			return out, err
 		}
-		out.testAccountsProvided = c.TestAccounts != nil
-		setWorkspaceTestDefaults(&c)
 		out.Proposal = &c
 	}
 	return out, nil
@@ -160,7 +157,7 @@ func (p *Postgres) CreateWorkspaceAuthor(ctx context.Context, id, content string
 	}
 	runID := NewID()
 	if _, err = tx.ExecContext(ctx, `INSERT INTO runs(id,workspace_id,test_id,kind,script_snapshot,script_hash,timeout_ms,author_payload,workspace_settings,workspace_context,script_origin,authorization_revision,scope_proposal_id,author_intent_checked)
- VALUES($1,$2,NULL,'author','',$3,$4,$5,$6,$7,'legacy',$8,$9,true)`, runID, id, scriptHash(""), input.Budget.MaxDurationMS, jsonText(input), settingsJSON(&w.WorkspaceSettings), jsonText(snapshot), authorization, scopeProposal); err != nil {
+ VALUES($1,$2,NULL,'author','',$3,$4,$5,$6,$7,'ai',$8,$9,true)`, runID, id, scriptHash(""), input.Budget.MaxDurationMS, jsonText(input), settingsJSON(&w.WorkspaceSettings), jsonText(snapshot), authorization, scopeProposal); err != nil {
 		return AuthorSubmission{}, err
 	}
 	err = p.saveGatewayAuthor(ctx, tx, admission, runID, id, input)
@@ -191,49 +188,25 @@ func (p *Postgres) CreateWorkspaceAuthor(ctx context.Context, id, content string
 	return AuthorSubmission{Run: run, ConversationID: c.ID}, nil
 }
 
-func retainLegacyWorkspaceRoles(w Workspace, proposal *WorkspaceConfig, explicitAccounts bool) {
-	source := w.Settings
-	if previous := w.CurrentProposal; source == nil && previous != nil && previous.BaseRevision == w.Revision &&
-		(previous.Status == "pending" || previous.Status == "stale" && stringValue(previous.InvalidationReason) == "context_changed") {
-		source = &previous.Content
-	}
-	proposal.LoginRoles = []WorkspaceRole{}
-	if source != nil {
-		for _, role := range source.LoginRoles {
-			id := stringValue(role.RoleID)
-			account, before := findTestAccount(proposal, id), findTestAccount(source, id)
-			if explicitAccounts && before != nil && account == nil {
-				continue
-			}
-			if role.RoleID != nil && loginOriginAllowed(proposal, role.LoginOrigin) {
-				proposal.LoginRoles = append(proposal.LoginRoles, role)
-				if !explicitAccounts && before != nil && account == nil {
-					legacy := *before
-					legacy.Sites = []SiteLogin{}
-					for _, site := range before.Sites {
-						if _, scope := accountSite(proposal, "", site.TargetOrigin); scope != "" {
-							legacy.Sites = append(legacy.Sites, site)
-						}
-					}
-					proposal.TestAccounts = append(proposal.TestAccounts, legacy)
-				}
-			}
-		}
-	}
-}
-
 func bindWorkspaceAuthorProposal(w Workspace, previous *WorkspaceInterviewProposal, snapshot *WorkspaceContext, output workspaceAuthorOutput) error {
-	var roles []RoleRef
-	if snapshot != nil {
-		if snapshot.WorkspaceID != w.ID {
-			return configError()
-		}
-		roles = snapshot.RoleRefs
+	if snapshot != nil && snapshot.WorkspaceID != w.ID {
+		return configError()
 	}
-	if err := assignWorkspaceTestAccounts(output.Proposal, previous, roles); err != nil {
+	if err := assignWorkspaceTestAccounts(output.Proposal, previous); err != nil {
 		return err
 	}
-	retainLegacyWorkspaceRoles(w, output.Proposal, output.testAccountsProvided)
+	source := w.Settings
+	if previous != nil {
+		source = &previous.Content
+	}
+	output.Proposal.LoginRoles = []WorkspaceRole{}
+	if source != nil {
+		for _, role := range source.LoginRoles {
+			if role.RoleID != nil && loginOriginAllowed(output.Proposal, role.LoginOrigin) {
+				output.Proposal.LoginRoles = append(output.Proposal.LoginRoles, role)
+			}
+		}
+	}
 	return nil
 }
 

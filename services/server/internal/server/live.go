@@ -203,20 +203,18 @@ func (p *LiveEndpoint) close(final LiveMessage) {
 func (p *LiveEndpoint) Final() LiveMessage { return p.final }
 
 type LiveSession struct {
-	Target           LiveTarget
-	SessionTarget    *BrowserSessionTarget
-	ViewerID         string
-	Viewer           *LiveEndpoint
-	managerEpoch     string
-	media            *LiveEndpoint
-	mode             string
-	offerID          string // Last accepted ID; retained to reject its replay after invalidation.
-	offerPending     bool
-	offerPaused      bool
-	offerIDsRequired bool
-	legacyOfferSeen  bool
-	expiresAt        time.Time
-	jpegStarted      bool
+	Target        LiveTarget
+	SessionTarget *BrowserSessionTarget
+	ViewerID      string
+	Viewer        *LiveEndpoint
+	managerEpoch  string
+	media         *LiveEndpoint
+	mode          string
+	offerID       string // Last accepted ID; retained to reject its replay after invalidation.
+	offerPending  bool
+	offerPaused   bool
+	expiresAt     time.Time
+	jpegStarted   bool
 }
 
 type LiveHub struct {
@@ -391,8 +389,8 @@ func (h *LiveHub) ViewerMessage(s *LiveSession, message LiveMessage) error {
 		if message.Mode != "webrtc" && message.Mode != "jpeg" {
 			return &LiveError{"unsupported", "Unsupported live mode."}
 		}
-		if message.Mode != s.mode || s.offerPending || s.offerID != "" || s.legacyOfferSeen {
-			s.offerPending, s.offerIDsRequired = false, true
+		if message.Mode != s.mode || s.offerPending || s.offerID != "" {
+			s.offerPending = false
 		}
 		s.mode, s.jpegStarted = message.Mode, false
 		// Drop a JPEG left over from a previous mode before negotiating WebRTC.
@@ -412,7 +410,7 @@ func (h *LiveHub) ViewerMessage(s *LiveSession, message LiveMessage) error {
 		}
 		// Stale answers are expected across privacy pauses and mode changes.
 		// Drop them without disconnecting a viewer that is awaiting a fresh offer.
-		if s.mode != "webrtc" || s.offerPaused || !s.offerPending || message.OfferID != s.offerID || (s.offerIDsRequired && message.OfferID == "") {
+		if s.mode != "webrtc" || s.offerPaused || !s.offerPending || message.OfferID != s.offerID {
 			return nil
 		}
 		if s.media != nil && s.media.send(LiveMessage{Type: "answer", SDP: message.SDP, OfferID: message.OfferID}) {
@@ -441,15 +439,10 @@ func (h *LiveHub) MediaMessage(s *LiveSession, media *LiveEndpoint, message Live
 		if len(message.SDP) == 0 || len(message.SDP) > MaxLiveSDPBytes {
 			return &LiveError{"invalid_message", "Invalid live SDP."}
 		}
-		if message.OfferID != "" {
-			if !ValidID(message.OfferID) {
-				return &LiveError{"invalid_message", "Invalid live offer ID."}
-			}
-			s.offerIDsRequired = true
-			if message.OfferID == s.offerID {
-				return nil
-			}
-		} else if s.offerIDsRequired || s.legacyOfferSeen {
+		if !ValidID(message.OfferID) {
+			return &LiveError{"invalid_message", "Invalid live offer ID."}
+		}
+		if message.OfferID == s.offerID {
 			return nil
 		}
 		if s.mode != "webrtc" || s.offerPaused {
@@ -457,7 +450,6 @@ func (h *LiveHub) MediaMessage(s *LiveSession, media *LiveEndpoint, message Live
 		}
 		if s.Viewer.send(LiveMessage{Type: "offer", SDP: message.SDP, OfferID: message.OfferID}) {
 			s.offerID, s.offerPending = message.OfferID, true
-			s.legacyOfferSeen = s.legacyOfferSeen || message.OfferID == ""
 			return nil
 		}
 	case "state":
@@ -474,7 +466,7 @@ func (h *LiveHub) MediaMessage(s *LiveSession, media *LiveEndpoint, message Live
 			return &LiveError{"invalid_message", "Invalid live offer ID."}
 		}
 		if message.State == "waiting" && message.Reason == "sensitive_input" {
-			s.offerPending, s.offerIDsRequired = false, true
+			s.offerPending = false
 			s.offerPaused = true
 		} else if message.State == "waiting" && message.Reason == "sensitive_input_complete" {
 			s.offerPaused = false

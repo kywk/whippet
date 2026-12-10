@@ -40,7 +40,7 @@ func terminalRegistryFixture(t *testing.T, skill string) (Config, record, string
 	if skill != "test-author" {
 		a = platformAuthorFixture(t, skill)
 	}
-	r := record{RunID: newID(), AttemptID: newID(), ResultMessageID: newID(), Phase: "complete", Reclaimed: true, Kind: "author", TimeoutMS: 180000, Author: a, Result: &Result{Status: "timed_out"}}
+	r := record{ScriptOrigin: "manual", RunID: newID(), AttemptID: newID(), ResultMessageID: newID(), Phase: "complete", Reclaimed: true, Kind: "author", TimeoutMS: 180000, Author: a, Result: &Result{Status: "timed_out"}}
 	cfg := Config{ServerURL: "http://synthetic.invalid", Token: "synthetic", ManagerID: "synthetic-manager", WorkerImage: "synthetic-image", WorkDir: filepath.Join(dir, "work"), MaxWorkers: 1}
 	baseline, err := New(cfg)
 	if err != nil {
@@ -82,7 +82,7 @@ func TestTerminalJournalRegistryUpgradePreservesBytesAndSkipsExecution(t *testin
 			}
 			// A fresh current-pin dispatch with the same identity is still deduplicated.
 			a := v10Author(t)
-			dispatch := authorDispatch()
+			dispatch := authorDispatch(t)
 			dispatch.Author = a
 			if validDispatch(dispatch) != nil {
 				t.Fatal("current dispatch fixture invalid")

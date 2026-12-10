@@ -25,7 +25,7 @@ func readPinnedModule(ctx context.Context, q queryDB, workspace, test, version, 
 		if json.Unmarshal(raw, &m.Module) != nil || validateModule(&m.Module, m.Module.Slug) != nil {
 			return m, ErrInvalid
 		}
-		bundle := RunBundle{SchemaVersion: 1, Module: &m.Module, Files: []RunFile{{Path: "tests/test.spec.ts", Content: m.Module.Harness, Origin: fileOrigin(m.Origin)}, {Path: "lib/" + m.Module.Slug + ".ts", Content: m.Script, Origin: fileOrigin(m.Origin)}}}
+		bundle := RunBundle{SchemaVersion: 1, Module: &m.Module, Files: []RunFile{{Path: "tests/test.spec.ts", Content: m.Module.Harness, Origin: m.Origin}, {Path: "lib/" + m.Module.Slug + ".ts", Content: m.Script, Origin: m.Origin}}}
 		actual, e := bundle.hash()
 		if e != nil || actual != hash {
 			return m, ErrConflict

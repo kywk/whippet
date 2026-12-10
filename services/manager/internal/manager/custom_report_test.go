@@ -120,7 +120,7 @@ func TestCustomReportRequiresValidOptInAndCapableImage(t *testing.T) {
 	if strings.Contains(string(m.hello().Payload), "customReportSchemaVersion") {
 		t.Fatal("hello advertised capability without a supported Worker image")
 	}
-	dispatch := Dispatch{Kind: "run", Script: "fixture", TimeoutMS: 1000}
+	dispatch := Dispatch{Kind: "run", ScriptOrigin: "manual", Script: "fixture", TimeoutMS: 1000}
 	for _, bad := range []string{`null`, `true`, `{}`, `{"schemaVersion":2,"items":[]}`, `{"schemaVersion":1,"items":null}`} {
 		dispatch.CustomReport = json.RawMessage(bad)
 		if err := validDispatch(dispatch); !errors.Is(err, errCustomReport) {

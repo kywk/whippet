@@ -73,8 +73,8 @@ func TestSimilarNewTestChoicesAndContextIsolation(t *testing.T) {
 			}
 			foreignVersion := NewID()
 			if _, err := p.DB.ExecContext(ctx, `INSERT INTO test_versions
- (id,test_id,version,source_revision,script,script_hash,timeout_ms,workspace_settings,script_origin)
- SELECT $1,$2,1,source_revision,script,script_hash,timeout_ms,workspace_settings,script_origin FROM test_versions WHERE id=$3`,
+ (description,background_summary,id,test_id,version,source_revision,script,script_hash,timeout_ms,workspace_settings,script_origin)
+ SELECT 'Fixture version','Fixture background',$1,$2,1,source_revision,script,script_hash,timeout_ms,workspace_settings,script_origin FROM test_versions WHERE id=$3`,
 				foreignVersion, foreign.ID, *target.PublishedVersionID); err != nil {
 				t.Fatal(err)
 			}

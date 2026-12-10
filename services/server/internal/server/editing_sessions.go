@@ -16,9 +16,9 @@ type ActiveEditingSession struct {
 }
 
 type SourceVersion struct {
-	ID                string  `json:"id"`
-	Description       *string `json:"description"`
-	BackgroundSummary *string `json:"backgroundSummary"`
+	ID                string `json:"id"`
+	Description       string `json:"description"`
+	BackgroundSummary string `json:"backgroundSummary"`
 }
 
 type EditingSummary struct {
@@ -104,8 +104,8 @@ func scanEditing(row scanner) (EditingSession, error) {
 	var s EditingSession
 	var description, background *string
 	err := row.Scan(&s.ID, &s.TestID, &s.WorkspaceID, &s.Status, &s.SourceVersionID, &s.ConversationID, &s.ConversationSummary, &s.ContextRevision, &s.PublishedVersionID, &s.CreatedAt, &s.ClosedAt, &description, &background, &s.TestDeleted)
-	if s.SourceVersionID != nil {
-		s.SourceVersion = &SourceVersion{*s.SourceVersionID, description, background}
+	if err == nil && s.SourceVersionID != nil {
+		s.SourceVersion = &SourceVersion{*s.SourceVersionID, *description, *background}
 	}
 	s.CreatedAt = s.CreatedAt.UTC()
 	s.PendingRunIDs = []string{}
@@ -219,7 +219,7 @@ func startEditingSessionInTx(ctx context.Context, tx *sql.Tx, testID string, ini
 		}
 		var script, origin string
 		var module, stages []byte
-		if err = tx.QueryRowContext(ctx, `SELECT COALESCE(v.script,''),COALESCE(v.script_origin,'legacy'),COALESCE(v.module,'null'::jsonb),COALESCE(v.stages,'[]'::jsonb) FROM tests t LEFT JOIN test_versions v ON v.id=t.published_version_id WHERE t.id=$1`, testID).Scan(&script, &origin, &module, &stages); err != nil {
+		if err = tx.QueryRowContext(ctx, `SELECT COALESCE(v.script,''),CASE WHEN v.id IS NULL THEN 'ai' ELSE v.script_origin END,COALESCE(v.module,'null'::jsonb),COALESCE(v.stages,'[]'::jsonb) FROM tests t LEFT JOIN test_versions v ON v.id=t.published_version_id WHERE t.id=$1`, testID).Scan(&script, &origin, &module, &stages); err != nil {
 			return s, false, err
 		}
 		if len(initialOrigin) != 0 {

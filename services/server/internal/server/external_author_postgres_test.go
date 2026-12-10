@@ -635,7 +635,7 @@ func TestM11ExternalBrowserBusyRetrySameCallIDMCP(t *testing.T) {
 		t.Fatalf("undispatched busy was not pending: %s %v", state, err)
 	}
 	peer := &browserTestPeer{messages: make(chan Envelope, 16)}
-	manager, err := engine.attachNode(ctx, nodePrincipal{Legacy: true}, "m11-task-browser", peer, ManagerHello{Capacity: 1, GatewayAuthor: true}, nil, true)
+	manager, err := engine.attachNode(ctx, nodePrincipal{DeploymentToken: true}, "m11-task-browser", peer, ManagerHello{Capacity: 1, GatewayAuthor: true}, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}

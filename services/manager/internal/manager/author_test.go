@@ -9,8 +9,16 @@ import (
 	"testing"
 )
 
-func authorDispatch() Dispatch {
-	return Dispatch{Kind: "author", Script: "", TimeoutMS: 180000, Author: &AuthorTask{ConversationID: newID(), BaseRevision: 1, Messages: []AuthorMessage{{Role: "user", Content: "synthetic test goal"}}}}
+func authorDispatch(t *testing.T) Dispatch {
+	skill, version, session, revision := "test-author", "1", newID(), int64(1)
+	tools := []string{"read_draft", "read_validation_report", "update_draft", "request_validation"}
+	d := Dispatch{Kind: "author", ScriptOrigin: "ai", TimeoutMS: 180000, Author: &AuthorTask{
+		ConversationID: newID(), BaseRevision: 1, Messages: []AuthorMessage{{Role: "user", Content: "synthetic test goal"}},
+		SkillID: &skill, SkillVersion: &version, EditingSessionID: &session, ContextRevision: &revision, AllowedTools: &tools,
+		SourceVersion: json.RawMessage("null"), ConversationSummary: json.RawMessage("null"),
+	}}
+	pinAuthorFixture(t, d.Author)
+	return d
 }
 
 func TestAuthorWorkerUsesGatewayWithoutDeploymentCredentials(t *testing.T) {
@@ -41,11 +49,11 @@ func TestM12ContextProgressContainsOnlyBoundedCounts(t *testing.T) {
 
 func TestM3AuthorInputJournalAndArtifactIsolation(t *testing.T) {
 	m, _, ctx := lifecycleManager(t, 1)
-	d := authorDispatch()
+	d := authorDispatch(t)
 	if err := validDispatch(d); err != nil {
 		t.Fatal(err)
 	}
-	r := record{RunID: newID(), AttemptID: newID(), Kind: "author", Phase: "accepted", TimeoutMS: d.TimeoutMS, ResultMessageID: newID()}
+	r := record{ScriptOrigin: d.ScriptOrigin, RunID: newID(), AttemptID: newID(), Kind: "author", Author: d.Author, Phase: "accepted", TimeoutMS: d.TimeoutMS, ResultMessageID: newID()}
 	if err := m.store(r); err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +97,7 @@ func TestM3AuthorInputJournalAndArtifactIsolation(t *testing.T) {
 
 func TestM3AuthorSharesCapacityCancelAndDedup(t *testing.T) {
 	m, d, ctx := lifecycleManager(t, 1)
-	author := authorDispatch()
+	author := authorDispatch(t)
 	dispatch := message("manager-test", "dispatch", newID(), newID(), author)
 	task := d.add(dispatch)
 	_ = m.accept(ctx, dispatch)
@@ -136,7 +144,7 @@ func TestM3AuthorProgressOnlyAllowsFixedMetadata(t *testing.T) {
 }
 
 func TestM3AuthorOptionalValidationSnapshot(t *testing.T) {
-	d := authorDispatch()
+	d := authorDispatch(t)
 	if err := validDispatch(d); err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +153,7 @@ func TestM3AuthorOptionalValidationSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	m, _, _ := lifecycleManager(t, 1)
-	r := record{RunID: newID(), AttemptID: newID(), Kind: "author"}
+	r := record{ScriptOrigin: "manual", RunID: newID(), AttemptID: newID(), Kind: "author"}
 	if err := m.prepare(r, d); err != nil {
 		t.Fatal(err)
 	}

@@ -70,7 +70,7 @@ type nodeConnectionView struct {
 	LastHeartbeat             time.Time
 	FreeSlots                 *int
 	ReportedOccupancy         int
-	Legacy                    bool
+	DeploymentToken           bool
 }
 
 func (v nodeConnectionView) supportsCustomReport() bool {
@@ -97,7 +97,7 @@ func (p *Postgres) activeNodeConnections() []nodeConnectionView {
 func (p *Postgres) defaultNodeConnection() nodeConnectionView {
 	connections := p.activeNodeConnections()
 	for _, conn := range connections {
-		if conn.Legacy {
+		if conn.DeploymentToken {
 			return conn
 		}
 	}

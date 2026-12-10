@@ -62,9 +62,9 @@ func TestWorkspaceRunActivityPostgres(t *testing.T) {
 			managerID = stringPointer(manager)
 		}
 		if _, err := p.DB.ExecContext(ctx, `INSERT INTO runs
- (id,test_id,workspace_id,version_id,script_snapshot,script_hash,timeout_ms,workspace_settings,editing_session_id,draft_revision,
+ (script_origin,id,test_id,workspace_id,version_id,script_snapshot,script_hash,timeout_ms,workspace_settings,editing_session_id,draft_revision,
   kind,status,created_at,started_at,finished_at,author_payload,author_partial,attempt_id,manager_id,error)
- SELECT $1,t.id,t.workspace_id,CASE WHEN $2='run' THEN t.published_version_id END,'fixture','fixture',60000,w.settings,$3,$4,
+ SELECT 'manual',$1,t.id,t.workspace_id,CASE WHEN $2='run' THEN t.published_version_id END,'fixture','fixture',60000,w.settings,$3,$4,
   $2,$5,$6::timestamptz,$6::timestamptz+interval '1 second',
   CASE WHEN $5 IN ('failed','succeeded') THEN $6::timestamptz+interval '2 seconds' END,$7,$8,$9,$10,'full history diagnostic'
  FROM tests t JOIN workspaces w ON w.id=t.workspace_id WHERE t.id=$11`, id, kind, sessionID, revision, status, created, payload, partial, attempt, managerID, testID); err != nil {
@@ -320,8 +320,8 @@ func TestWorkspaceRunActivityPostgres(t *testing.T) {
 		seed := func(first, last int) {
 			t.Helper()
 			if _, err := p.DB.ExecContext(ctx, `INSERT INTO runs
-                (id,test_id,workspace_id,version_id,script_snapshot,timeout_ms,workspace_settings,status,created_at)
-                SELECT md5('activity-fixture-'||i)::uuid,t.id,t.workspace_id,t.published_version_id,'fixture',60000,w.settings,
+                (script_origin,id,test_id,workspace_id,version_id,script_snapshot,timeout_ms,workspace_settings,status,created_at)
+                SELECT 'manual',md5('activity-fixture-'||i)::uuid,t.id,t.workspace_id,t.published_version_id,'fixture',60000,w.settings,
                     CASE i%4 WHEN 1 THEN 'cancelled' WHEN 2 THEN 'failed' ELSE 'succeeded' END,
                     now()-CASE i%4 WHEN 0 THEN interval '10 days' ELSE interval '1 day' END
                 FROM generate_series($1::int,$2::int) i CROSS JOIN tests t JOIN workspaces w ON w.id=t.workspace_id

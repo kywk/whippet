@@ -98,7 +98,7 @@ func TestM10PartialArtifactSchemaHashAndPermission(t *testing.T) {
 func TestM10AuthorArtifact13MiBReadOpenUploadAndRawScriptLimit(t *testing.T) {
 	m, _, _ := lifecycleManager(t, 1)
 	d := m7Dispatch(t, false)
-	r := record{RunID: newID(), AttemptID: newID(), Kind: "author", Author: d.Author}
+	r := record{ScriptOrigin: "manual", RunID: newID(), AttemptID: newID(), Kind: "author", Author: d.Author}
 	dir := m.taskDir(r)
 	if err := os.MkdirAll(filepath.Join(dir, "output"), 0700); err != nil {
 		t.Fatal(err)

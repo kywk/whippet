@@ -18,8 +18,8 @@ func TestM8BScopeAndIndependentCapabilities(t *testing.T) {
 	if _, _, err := executionBinding(w, "manual", snapshot); err != nil {
 		t.Fatal("manual execution required targets/key")
 	}
-	for _, origin := range []string{"ai", "legacy", ""} {
-		if _, _, err := executionBinding(w, origin, snapshot); !errors.Is(err, ErrScopeConfirmation) {
+	for origin, want := range map[string]error{"ai": ErrScopeConfirmation, "invalid": ErrInvalid, "": ErrInvalid} {
+		if _, _, err := executionBinding(w, origin, snapshot); !errors.Is(err, want) {
 			t.Fatal("unknown or AI origin granted manual exemption")
 		}
 	}

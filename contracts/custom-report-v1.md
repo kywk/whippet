@@ -9,7 +9,7 @@
 | `versionId` | 選填。指定同一 Test 的已發佈版本，省略使用目前發佈版本。版本不屬於該 Test 時回傳 `404`。 |
 | `customReport` | 選填布林值。省略時依選定版本是否已設定客製報告決定。`false` 關閉本次取證。版本無設定卻指定 `true` 時回傳 `409 custom_report_not_configured`。 |
 
-Server 建立 Run 時一併固定版本與客製報告快照。CR1 整合測試建立單一 Test 的發佈版本時，在 `test_versions.custom_report` JSONB 欄位預置下方與派送相同的物件。舊版本與舊 Run 的空值視為關閉。驗證、巡檢和複測等其他觸發來源預設關閉。
+Server 建立 Run 時一併固定版本與客製報告快照。CR1 整合測試建立單一 Test 的發佈版本時，在 `test_versions.custom_report` JSONB 欄位預置下方與派送相同的物件。未設定客製報告時，正式 Run 關閉客製報告。驗證、巡檢和複測等其他觸發來源預設關閉。
 
 版本詳情及版本清單回傳 `hasCustomReport`。Run 詳情及測試的 Run 歷史回傳 `customReportEnabled`，可以辨認每次手動執行的選擇。HTML 已保存時另回傳 `customReportUrl`。開啟取證的 Run 另有 `customReportStatus`。
 

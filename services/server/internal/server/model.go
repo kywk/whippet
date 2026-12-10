@@ -23,21 +23,20 @@ type Workspace struct {
 	ID              string `json:"id"`
 	Name            string `json:"name"`
 	WorkspaceSettings
-	Management            workspaceManagement   `json:"management"`
-	Lifecycle             string                `json:"lifecycle"`
-	AuthorizationRevision int64                 `json:"authorizationRevision"`
-	ScopeStatus           string                `json:"scopeStatus"`
-	Settings              *WorkspaceConfig      `json:"settings"`
-	SiteReadiness         []SiteReadiness       `json:"siteReadiness"`
-	ConversationID        string                `json:"conversationId"`
-	ActiveRunID           *string               `json:"activeRunId"`
-	CurrentProposal       *WorkspaceProposal    `json:"currentProposal"`
-	Roles                 []RoleRef             `json:"roles"`
-	SecretsAvailable      bool                  `json:"secretsAvailable"`
-	ExecutionAvailable    bool                  `json:"executionAvailable"`
-	UnavailableReason     *string               `json:"unavailableReason"`
-	Capabilities          WorkspaceCapabilities `json:"capabilities"`
-	Permissions           *workspacePermissions `json:"permissions,omitempty"`
+	Management            workspaceManagement `json:"management"`
+	Lifecycle             string              `json:"lifecycle"`
+	AuthorizationRevision int64               `json:"authorizationRevision"`
+	ScopeStatus           string              `json:"scopeStatus"`
+	Settings              *WorkspaceConfig    `json:"settings"`
+	SiteReadiness         []SiteReadiness     `json:"siteReadiness"`
+	ConversationID        string              `json:"conversationId"`
+	ActiveRunID           *string             `json:"activeRunId"`
+	CurrentProposal       *WorkspaceProposal  `json:"currentProposal"`
+	Roles                 []RoleRef           `json:"roles"`
+	SecretsAvailable      bool                `json:"secretsAvailable"`
+
+	Capabilities WorkspaceCapabilities `json:"capabilities"`
+	Permissions  *workspacePermissions `json:"permissions,omitempty"`
 }
 
 type Test struct {
@@ -113,8 +112,8 @@ type Version struct {
 	Stages                []Stage            `json:"stages,omitempty"`
 	ScriptOrigin          string             `json:"scriptOrigin"`
 	WorkspaceContext      *WorkspaceContext  `json:"workspaceContext,omitempty"`
-	Description           *string            `json:"description"`
-	BackgroundSummary     *string            `json:"backgroundSummary"`
+	Description           string             `json:"description"`
+	BackgroundSummary     string             `json:"backgroundSummary"`
 	SuggestedTags         []string           `json:"suggestedTags,omitempty"`
 	SummaryRunID          *string            `json:"summaryRunId"`
 	EditingSessionID      *string            `json:"editingSessionId"`
@@ -259,8 +258,8 @@ type Assignment struct {
 
 type assignmentState struct {
 	ActiveAttempt
-	Status  string
-	Acked   bool
+	Status string
+	Acked  bool
 }
 
 type ModuleABI struct {
@@ -392,7 +391,7 @@ type Store interface {
 	SaveWorkspaceCredentials(context.Context, string, string, int, credentialValues) (RoleRef, error)
 	RevokeWorkspaceCredentials(context.Context, string, string, int) (RoleRef, error)
 	ResolveWorkspaceCredentials(context.Context, string, string, string, CredentialRequest) (CredentialResolution, error)
-	ConversationHistory(context.Context, string, string, string, *string) (HistoryPage, error)
+
 	Tests(context.Context, string) ([]Test, error)
 	Test(context.Context, string) (Test, error)
 	PatchTestMetadata(context.Context, string, TestMetadataPatch) (Test, error)

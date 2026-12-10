@@ -18,7 +18,7 @@ func moduleSummarySnapshot(d draftState) (*ModuleSummarySnapshot, error) {
 	if d.Module == nil || validateModule(d.Module, d.Module.Slug) != nil || len(d.Script) > MaxScriptBytes {
 		return nil, ErrInvalid
 	}
-	origin := fileOrigin(d.ScriptOrigin)
+	origin := d.ScriptOrigin
 	bundle := RunBundle{SchemaVersion: 1, Module: d.Module, Files: []RunFile{{Path: "tests/test.spec.ts", Content: d.Module.Harness, Origin: origin}, {Path: "lib/" + d.Module.Slug + ".ts", Content: d.Script, Origin: origin}}}
 	hash, err := bundle.hash()
 	if err != nil {

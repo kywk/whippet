@@ -10,8 +10,8 @@ import (
 )
 
 type nodePrincipal struct {
-	ID, TokenID string
-	Legacy      bool
+	ID, TokenID     string
+	DeploymentToken bool
 }
 
 type nodePrincipalKey struct{}
@@ -21,13 +21,13 @@ func nodeFromContext(ctx context.Context) nodePrincipal {
 	return node
 }
 
-func (p *Postgres) authorizeNode(ctx context.Context, secret string, legacy bool) (nodePrincipal, error) {
-	if legacy {
-		node := nodePrincipal{Legacy: true}
+func (p *Postgres) authorizeNode(ctx context.Context, secret string, deploymentToken bool) (nodePrincipal, error) {
+	if deploymentToken {
+		node := nodePrincipal{DeploymentToken: true}
 		var allowed bool
-		err := p.DB.QueryRowContext(ctx, `SELECT id,legacy_allowed FROM managers WHERE legacy_node`).Scan(&node.ID, &allowed)
+		err := p.DB.QueryRowContext(ctx, `SELECT id,deployment_token_enabled FROM managers WHERE deployment_token_node`).Scan(&node.ID, &allowed)
 		if errors.Is(err, sql.ErrNoRows) {
-			return node, nil // The original Bearer may enroll the first legacy node.
+			return node, nil // The deployment token may enroll the deployment node.
 		}
 		if err == nil && !allowed {
 			err = ErrNotFound
@@ -44,7 +44,7 @@ func (p *Postgres) authorizeNode(ctx context.Context, secret string, legacy bool
 }
 
 func (p *Postgres) registerNode(ctx context.Context, principal nodePrincipal, id string, capacity int) error {
-	if !principal.Legacy {
+	if !principal.DeploymentToken {
 		if id != principal.ID || principal.TokenID == "" {
 			return errForbidden
 		}
@@ -59,12 +59,12 @@ func (p *Postgres) registerNode(ctx context.Context, principal nodePrincipal, id
 
 func nodeSessionAuthorized(ctx context.Context, q queryDB, s *Session, lock bool) (bool, error) {
 	query := `SELECT id FROM managers WHERE id=$1 AND
- (CASE WHEN $2 THEN legacy_allowed ELSE access_token_id=NULLIF($3,'')::uuid AND access_token_hash IS NOT NULL END)`
+ (CASE WHEN $2 THEN deployment_token_enabled ELSE access_token_id=NULLIF($3,'')::uuid AND access_token_hash IS NOT NULL END)`
 	if lock {
 		query += ` FOR SHARE`
 	}
 	var id string
-	err := q.QueryRowContext(ctx, query, s.managerID, s.node.Legacy, s.tokenID).Scan(&id)
+	err := q.QueryRowContext(ctx, query, s.managerID, s.node.DeploymentToken, s.tokenID).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}

@@ -113,7 +113,7 @@ func (c authorChainBudget) constrain(input *AuthorInput) error {
 	b.MaxModelRequests = min(b.MaxModelRequests, remaining.MaxModelRequests)
 	b.MaxToolCalls = min(b.MaxToolCalls, remaining.MaxToolCalls)
 	b.MaxDurationMS = min(b.MaxDurationMS, remaining.MaxDurationMS)
-	// Legacy staging needs three calls; the pinned local editor can assemble
+	// Staging in parts needs three calls; the pinned local editor can assemble
 	// and self-test one complete candidate in one. Never refill either route.
 	minimum := 3
 	if slices.Contains(input.AllowedTools, "edit_module_candidate") && slices.Contains(input.AllowedTools, "read_module_candidate_part") && slices.Contains(input.AllowedTools, "commit_module_candidate") {

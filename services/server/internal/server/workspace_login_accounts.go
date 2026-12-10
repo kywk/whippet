@@ -24,25 +24,6 @@ type AccountSiteDescriptor struct {
 	State        string `json:"state"`
 }
 
-func setSavedWorkspaceTestDefaults(config *WorkspaceConfig) {
-	if config != nil && config.TestAccounts == nil {
-		config.TestAccounts = []TestAccount{}
-		for _, role := range config.LoginRoles {
-			if role.RoleID == nil {
-				continue
-			}
-			account := TestAccount{AccountID: role.RoleID, Name: role.Name, Role: role.Name, Sites: []SiteLogin{}}
-			for _, site := range config.Targets {
-				if site.Origin == role.LoginOrigin {
-					account.Sites = append(account.Sites, SiteLogin{TargetOrigin: site.Origin, LoginMethod: &role.LoginMethod})
-				}
-			}
-			config.TestAccounts = append(config.TestAccounts, account)
-		}
-	}
-	setWorkspaceTestDefaults(config)
-}
-
 func setAccountSnapshot(snapshot *WorkspaceContext, config *WorkspaceConfig, bindings []LoginBinding) {
 	snapshot.SchemaVersion, snapshot.TestAccounts, snapshot.AccountBindings = "1", nil, nil
 	if config == nil || len(bindings) == 0 {

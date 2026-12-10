@@ -98,9 +98,6 @@ func (s *SkillFileSnapshot) UnmarshalJSON(raw []byte) error {
 // Old persisted runs have only pins. If files are present each pin must match
 // exactly; never dispatch a partial packet or recover it from the current disk.
 func validSkillFiles(input AuthorInput) bool {
-	if input.SkillFiles == nil {
-		return true
-	}
 	if len(input.SkillFiles) == 0 || len(input.SkillFiles) != len(input.Skills) {
 		return false
 	}

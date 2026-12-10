@@ -366,7 +366,7 @@ func TestM109StageRetryOldSourceCannotSchedule(t *testing.T) {
 }
 
 func TestM109StageRetryCancelHistory(t *testing.T) {
-	for _, mode := range []string{"author_cancel_failed", "validation_cancel_failed", "legacy_unknown"} {
+	for _, mode := range []string{"author_cancel_failed", "validation_cancel_failed"} {
 		t.Run(mode, func(t *testing.T) {
 			p, ctx, plan, body := retryFixture(t, mode == "validation_cancel_failed")
 			run := *plan.Stages[1].AuthorRunID
@@ -377,17 +377,8 @@ func TestM109StageRetryCancelHistory(t *testing.T) {
 			if err := p.DB.QueryRowContext(ctx, `SELECT cancel_requested FROM runs WHERE id=$1`, run).Scan(&marker); err != nil || marker == nil || *marker {
 				t.Fatal("new Run must be explicit false", err)
 			}
-			expected := "cancelled"
-			if mode == "legacy_unknown" {
-				// Simulate the post-migration unknown historical state, never a live override.
-				if _, err := p.DB.ExecContext(ctx, `UPDATE runs SET cancel_requested=NULL WHERE id=$1`, run); err != nil {
-					t.Fatal(err)
-				}
-				expected = "source_unavailable"
-			} else {
-				if _, err := p.DB.ExecContext(ctx, `UPDATE runs SET status='cancelling' WHERE id=$1`, run); err != nil {
-					t.Fatal(err)
-				}
+			if _, err := p.DB.ExecContext(ctx, `UPDATE runs SET status='cancelling' WHERE id=$1`, run); err != nil {
+				t.Fatal(err)
 			}
 			for _, reset := range []string{"false", "NULL"} {
 				if _, err := p.DB.ExecContext(ctx, `UPDATE runs SET status='failed',cancel_requested=`+reset+` WHERE id=$1`, run); err != nil {
@@ -396,16 +387,12 @@ func TestM109StageRetryCancelHistory(t *testing.T) {
 				if err := p.DB.QueryRowContext(ctx, `SELECT cancel_requested FROM runs WHERE id=$1`, run).Scan(&marker); err != nil {
 					t.Fatal(err)
 				}
-				if mode == "legacy_unknown" {
-					if marker != nil {
-						t.Fatal("unknown reset")
-					}
-				} else if marker == nil || !*marker {
-					t.Fatal("true reset")
+				if marker == nil || !*marker {
+					t.Fatal("cleared cancellation history")
 				}
 			}
 			r, err := p.StageRetry(ctx, plan.ID, "repair")
-			if err != nil || r.Eligible || stringValue(r.Reason) != expected {
+			if err != nil || r.Eligible || stringValue(r.Reason) != "cancelled" {
 				t.Fatal(r, err)
 			}
 			if _, err = p.RetryPlanStage(ctx, plan.ID, "repair", body); !errors.Is(err, ErrConflict) {

@@ -106,9 +106,6 @@ func readConversationPage(ctx context.Context, tx *sql.Tx, id string, query conv
 		}
 		m.Sequence = strconv.FormatInt(sequence, 10)
 		m.CreatedAt = m.CreatedAt.UTC()
-		if m.Role == "assistant" && m.RunID != nil && m.BaseRevision != nil && m.AppliedRevision == nil && !m.HasProposedScript && m.ValidationRunID == nil {
-			m.NewTestNeeded = isNewTestRecommendation(m.NewTestNeeded, m.Content)
-		}
 		messages = append(messages, m)
 	}
 	if order == "DESC" {
