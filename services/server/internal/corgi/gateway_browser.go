@@ -103,7 +103,7 @@ func (p *Service) reconcileGatewayBrowser(ctx context.Context, runtime Runtime, 
 	}
 	if b.retryAfter != nil && b.retryAfter.After(time.Now()) {
 		if !b.reclaimed && b.expires != nil && !b.expires.After(time.Now()) {
-			return stopGatewayBrowser(ctx, p.db, b.session)
+			return p.browser.StopOpeningOrReady(ctx, p.db, b.session)
 		}
 		return nil
 	}
@@ -119,7 +119,7 @@ func (p *Service) reconcileGatewayBrowser(ctx context.Context, runtime Runtime, 
 	}
 	if g.consumerBlocked(config, b.lease == nil && !b.started) {
 		if b.expires != nil && b.expires.Before(time.Now()) && !b.reclaimed {
-			return stopGatewayBrowser(ctx, p.db, b.session)
+			return p.browser.StopOpeningOrReady(ctx, p.db, b.session)
 		}
 		return nil
 	}
@@ -138,7 +138,7 @@ func (p *Service) reconcileGatewayBrowser(ctx context.Context, runtime Runtime, 
 			if gatewayAPICode(err, "capacity_exhausted") || !b.started && (gatewayAPICode(err, "not_found") || gatewayAPICode(err, "policy_denied")) {
 				// Acquire never launched the browser. A fresh user request can
 				// try capacity again once this request's tombstone is settled.
-				if err = reclaimUnopenedBrowser(ctx, p.db, b.session); err != nil {
+				if err = p.browser.ReclaimUnopened(ctx, p.db, b.session); err != nil {
 					return err
 				}
 				return settleGatewayBrowser(ctx, p.db, b.session)
@@ -156,7 +156,7 @@ func (p *Service) reconcileGatewayBrowser(ctx context.Context, runtime Runtime, 
 		}
 		b.lease, b.version, b.expires, b.retryAfter = &out.ID, &out.Version, &out.ExpiresAt, nil
 		if out.Status != "active" && !b.reclaimed {
-			return stopGatewayBrowser(ctx, p.db, b.session)
+			return p.browser.StopOpeningOrReady(ctx, p.db, b.session)
 		}
 	}
 	if b.reclaimed {
@@ -193,7 +193,7 @@ func (p *Service) renewGatewayBrowser(ctx context.Context, b gatewayBrowser) err
 	}
 	if g.consumerBlocked(config, false) || b.retryAfter != nil && b.retryAfter.After(time.Now()) {
 		if b.expires.Before(time.Now()) {
-			return errors.Join(ErrUnavailable, stopGatewayBrowser(ctx, p.db, b.session))
+			return errors.Join(ErrUnavailable, p.browser.StopOpeningOrReady(ctx, p.db, b.session))
 		}
 		return ErrUnavailable
 	}
@@ -201,12 +201,12 @@ func (p *Service) renewGatewayBrowser(ctx context.Context, b gatewayBrowser) err
 	if err != nil {
 		writeErr := p.deferGatewayBrowser(callCtx, b, config, classifyGatewayConsumerFailure(err))
 		if gatewayAPICode(err, "stale_lease") || gatewayAPICode(err, "not_found") || gatewayAPICode(err, "policy_denied") || b.expires.Before(time.Now()) {
-			return errors.Join(err, writeErr, stopGatewayBrowser(ctx, p.db, b.session))
+			return errors.Join(err, writeErr, p.browser.StopOpeningOrReady(ctx, p.db, b.session))
 		}
 		return errors.Join(err, writeErr)
 	}
 	if !b.owns(out) || out.Status != "active" || !out.ExpiresAt.After(time.Now()) {
-		return errors.Join(core.ErrConflict, stopGatewayBrowser(ctx, p.db, b.session))
+		return errors.Join(core.ErrConflict, p.browser.StopOpeningOrReady(ctx, p.db, b.session))
 	}
 	err = extendBrowserLease(ctx, p.db, b.session, out.ExpiresAt)
 	return errors.Join(err, p.gatewayConsumerSucceeded(ctx, config, false))

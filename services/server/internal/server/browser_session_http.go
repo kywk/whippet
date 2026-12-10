@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -8,6 +9,13 @@ import (
 
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
+
+type browserSessionService interface {
+	CheckWorkspace(context.Context, string) error
+	BrowserSessions(context.Context, string, string, string) ([]BrowserSessionItem, error)
+	ResolveBrowserSessionCredentials(context.Context, string, string, string, string, string) (BrowserSessionCredentials, error)
+	ResolveBrowserSessionAccountCredentials(context.Context, string, string, string, string, string, string, string) (BrowserSessionAccountCredentials, error)
+}
 
 func (a *API) listBrowserSessions(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
@@ -19,21 +27,20 @@ func (a *API) listBrowserSessions(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	p, ok := a.store.(*Postgres)
-	if !ok || a.engine == nil {
+	if a.browserSessions == nil || a.engine == nil {
 		a.fail(w, ErrConflict)
 		return
 	}
 	manager, epoch, ready := a.engine.workspaceBrowserEndpoint(r.Context(), workspace)
 	if !ready {
-		if _, err := p.Workspace(r.Context(), workspace); err != nil {
+		if err := a.browserSessions.CheckWorkspace(r.Context(), workspace); err != nil {
 			a.fail(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"items": []BrowserSessionItem{}})
 		return
 	}
-	items, err := p.BrowserSessions(r.Context(), workspace, manager, epoch)
+	items, err := a.browserSessions.BrowserSessions(r.Context(), workspace, manager, epoch)
 	if err != nil {
 		a.fail(w, err)
 		return
@@ -93,8 +100,7 @@ func (a *API) resolveBrowserSessionCredentials(w http.ResponseWriter, r *http.Re
 		a.fail(w, ErrInvalid)
 		return
 	}
-	p, ok := a.store.(*Postgres)
-	if !ok || a.engine == nil {
+	if a.browserSessions == nil || a.engine == nil {
 		a.fail(w, ErrCredentialUnavailable)
 		return
 	}
@@ -106,9 +112,9 @@ func (a *API) resolveBrowserSessionCredentials(w http.ResponseWriter, r *http.Re
 	}
 	var value any
 	if request.RoleID != "" {
-		value, err = p.ResolveBrowserSessionCredentials(r.Context(), manager, epoch, sessionID, leaseID, request.RoleID)
+		value, err = a.browserSessions.ResolveBrowserSessionCredentials(r.Context(), manager, epoch, sessionID, leaseID, request.RoleID)
 	} else {
-		value, err = p.resolveBrowserSessionAccountCredentials(r.Context(), manager, epoch, sessionID, leaseID, request.CallID, request.AccountID, request.TargetOrigin)
+		value, err = a.browserSessions.ResolveBrowserSessionAccountCredentials(r.Context(), manager, epoch, sessionID, leaseID, request.CallID, request.AccountID, request.TargetOrigin)
 	}
 	if err != nil {
 		a.fail(w, err)

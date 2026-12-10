@@ -26,6 +26,8 @@ type managerAuthorization interface {
 }
 
 type API struct {
+	browserSessions browserSessionService
+
 	nodes         nodeManagement
 	managerAuth   managerAuthorization
 	store         Store
@@ -49,8 +51,13 @@ func NewAPI(store Store, artifacts ArtifactStorage, engine *Engine, token string
 		store: store, artifacts: artifacts, engine: engine, token: token, log: log,
 		adminSessions: access.NewSessions(), agentLimiter: newAgentRateLimiter(),
 	}
-	if p, ok := store.(*Postgres); ok && p.Nodes != nil {
-		a.nodes, a.managerAuth = p.Nodes, p.Nodes
+	if p, ok := store.(*Postgres); ok {
+		if p.Nodes != nil {
+			a.nodes, a.managerAuth = p.Nodes, p.Nodes
+		}
+		if p.BrowserService != nil {
+			a.browserSessions = p.BrowserService
+		}
 	}
 	return a
 }
