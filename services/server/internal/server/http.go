@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/whippet/whippet/services/server/internal/access"
+	"github.com/whippet/whippet/services/server/internal/customreport"
 	"github.com/whippet/whippet/services/server/internal/node"
 	"github.com/whippet/whippet/services/server/internal/run"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
@@ -38,6 +39,7 @@ type runAPI interface {
 
 type API struct {
 	runService      runAPI
+	customReports   customReportAPI
 	browserSessions browserSessionService
 
 	nodes         nodeManagement
@@ -64,6 +66,7 @@ func NewAPI(store Store, artifacts ArtifactStorage, engine *Engine, token string
 		adminSessions: access.NewSessions(), agentLimiter: newAgentRateLimiter(),
 	}
 	if p, ok := store.(*Postgres); ok {
+		a.customReports = p.customReports.http
 		if p.RunService != nil {
 			a.runService = p.RunService
 		}
@@ -465,7 +468,7 @@ func (a *API) artifact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := r.PathValue("name")
-	if previewID, ok := previewArtifactID(name); ok {
+	if previewID, ok := customreport.PreviewArtifactID(name); ok {
 		a.customReportPreviewPage(w, r, id, previewID, name)
 		return
 	}
@@ -552,9 +555,9 @@ func (a *API) fail(w http.ResponseWriter, err error) {
 		writeError(w, 409, "workspace_setup_incomplete", "請補齊逐站驗證。")
 	case errors.Is(err, errCustomReportNotConfigured):
 		writeError(w, http.StatusConflict, "custom_report_not_configured", "這個版本尚未設定客製報告。請關閉客製報告後再執行。")
-	case errors.Is(err, errCustomReportPreviewStale):
+	case errors.Is(err, customreport.ErrPreviewStale):
 		writeError(w, http.StatusConflict, "custom_report_preview_stale", "草稿或客製報告設定已變更。請重新預覽後再採用。")
-	case errors.Is(err, errCustomReportPreviewIncomplete):
+	case errors.Is(err, customreport.ErrPreviewIncomplete):
 		writeError(w, http.StatusConflict, "custom_report_preview_incomplete", "請先確認試跑成功，且必要取證皆已保存。")
 	case errors.Is(err, ErrAuthorOffTopic):
 		writeError(w, 422, "author_off_topic", "這裡只處理 Playwright 測試、執行結果與測試相關的 Workspace 設定。請描述你要驗證的行為。")

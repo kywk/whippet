@@ -4,10 +4,7 @@ import (
 	"bytes"
 	"io"
 	"net/http"
-	"regexp"
 )
-
-var customReportID = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`)
 
 func readRunOptions(w http.ResponseWriter, r *http.Request) (RunOptions, error) {
 	var options RunOptions

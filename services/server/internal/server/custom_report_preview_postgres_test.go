@@ -17,7 +17,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/whippet/whippet/services/server/internal/customreport"
 	"github.com/whippet/whippet/services/server/internal/node"
+)
+
+const (
+	reportUndecided = customreport.Undecided
+	reportSkip      = customreport.Skip
 )
 
 const (
@@ -117,17 +123,17 @@ func (f cr2Fixture) qa(t *testing.T, method, path string, body any, status int) 
 	return f.request(t, method, path, []byte(jsonText(body)), map[string]string{"X-Whippet-Admin-Token": fixtureAdminKey}, status)
 }
 
-func (f cr2Fixture) state(t *testing.T) customReportSession {
+func (f cr2Fixture) state(t *testing.T) customreport.SessionState {
 	t.Helper()
-	var state customReportSession
+	var state customreport.SessionState
 	cr2Must(t, json.Unmarshal(f.qa(t, "GET", f.api(), nil, 200), &state))
 	return state
 }
 
-func (f cr2Fixture) decision(t *testing.T, state customReportSession, action string, requestID *string, status int) customReportSession {
+func (f cr2Fixture) decision(t *testing.T, state customreport.SessionState, action string, requestID *string, status int) customreport.SessionState {
 	t.Helper()
-	var next customReportSession
-	args := customReportDecision{customReportRevision{state.DraftRevision, state.StateRevision}, action, requestID}
+	var next customreport.SessionState
+	args := customreport.Decision{ExpectedRevision: customreport.ExpectedRevision{Revision: state.DraftRevision, StateRevision: state.StateRevision}, Action: action, RequestID: requestID}
 	raw := f.qa(t, "POST", f.api()+"/decision", args, status)
 	if status == 200 {
 		cr2Must(t, json.Unmarshal(raw, &next))
@@ -135,10 +141,10 @@ func (f cr2Fixture) decision(t *testing.T, state customReportSession, action str
 	return next
 }
 
-func (f cr2Fixture) proposal(t *testing.T, state customReportSession, settings customReportSettings, status int) customReportSession {
+func (f cr2Fixture) proposal(t *testing.T, state customreport.SessionState, settings customReportSettings, status int) customreport.SessionState {
 	t.Helper()
-	var next customReportSession
-	args := customReportProposal{customReportRevision{state.DraftRevision, state.StateRevision}, []byte(jsonText(settings))}
+	var next customreport.SessionState
+	args := customreport.Proposal{ExpectedRevision: customreport.ExpectedRevision{Revision: state.DraftRevision, StateRevision: state.StateRevision}, Settings: []byte(jsonText(settings))}
 	raw := f.qa(t, "PUT", f.api(), args, status)
 	if status == 200 {
 		cr2Must(t, json.Unmarshal(raw, &next))
@@ -242,16 +248,16 @@ func TestCustomReportPreviewPostgres(t *testing.T) {
 	if proposed.Candidate == nil || proposed.StateRevision != configured.StateRevision+1 {
 		t.Fatal("proposal did not become current", proposed)
 	}
-	makePreview := func(args customReportPreviewRequest, status int) customReportPreview {
+	makePreview := func(args customreport.PreviewRequest, status int) customreport.Preview {
 		t.Helper()
-		var preview customReportPreview
+		var preview customreport.Preview
 		raw := f.qa(t, "POST", f.api()+"/previews", args, status)
 		if status == 202 {
 			cr2Must(t, json.Unmarshal(raw, &preview))
 		}
 		return preview
 	}
-	firstRequest := customReportPreviewRequest{customReportRevision{proposed.DraftRevision, proposed.StateRevision}, NewID(), nil}
+	firstRequest := customreport.PreviewRequest{ExpectedRevision: customreport.ExpectedRevision{Revision: proposed.DraftRevision, StateRevision: proposed.StateRevision}, RequestID: NewID(), SourcePreviewID: nil}
 	first := makePreview(firstRequest, 202)
 	if replay := makePreview(firstRequest, 202); replay.ID != first.ID || replay.EvidenceRunID != first.EvidenceRunID {
 		t.Fatal("request replay executed another preview")
@@ -288,7 +294,7 @@ func TestCustomReportPreviewPostgres(t *testing.T) {
 	settings.Items[0], settings.Items[1] = settings.Items[1], settings.Items[0]
 	settings.Items[0].Title = "<重排後總額>"
 	proposed = f.proposal(t, f.state(t), settings, 200)
-	second := makePreview(customReportPreviewRequest{customReportRevision{proposed.DraftRevision, proposed.StateRevision}, NewID(), &first.ID}, 202)
+	second := makePreview(customreport.PreviewRequest{ExpectedRevision: customreport.ExpectedRevision{Revision: proposed.DraftRevision, StateRevision: proposed.StateRevision}, RequestID: NewID(), SourcePreviewID: &first.ID}, 202)
 	if second.ID == first.ID || second.EvidenceRunID != first.EvidenceRunID || second.IndexURL != first.IndexURL || second.Status != "ready" {
 		t.Fatal("regeneration did not reuse the original evidence", second)
 	}
@@ -300,8 +306,8 @@ func TestCustomReportPreviewPostgres(t *testing.T) {
 	}
 	settings.Items[0].Timing = "before"
 	proposed = f.proposal(t, f.state(t), settings, 200)
-	makePreview(customReportPreviewRequest{customReportRevision{proposed.DraftRevision, proposed.StateRevision}, NewID(), &second.ID}, 409)
-	third := makePreview(customReportPreviewRequest{customReportRevision{proposed.DraftRevision, proposed.StateRevision}, NewID(), nil}, 202)
+	makePreview(customreport.PreviewRequest{ExpectedRevision: customreport.ExpectedRevision{Revision: proposed.DraftRevision, StateRevision: proposed.StateRevision}, RequestID: NewID(), SourcePreviewID: &second.ID}, 409)
+	third := makePreview(customreport.PreviewRequest{ExpectedRevision: customreport.ExpectedRevision{Revision: proposed.DraftRevision, StateRevision: proposed.StateRevision}, RequestID: NewID(), SourcePreviewID: nil}, 202)
 	if third.EvidenceRunID == first.EvidenceRunID {
 		t.Fatal("changed capture reused incompatible evidence")
 	}
@@ -446,7 +452,7 @@ func TestCustomReportToolsPostgres(t *testing.T) {
 			}
 			invoke("request_custom_report_preview", map[string]any{"stateRevision": approved.StateRevision, "requestId": NewID()}, false)
 			params := map[string]any{"stateRevision": approved.StateRevision, "requestId": requestID}
-			var first, replay, read customReportPreview
+			var first, replay, read customreport.Preview
 			cr2Must(t, json.Unmarshal(invoke("request_custom_report_preview", params, true), &first))
 			cr2Must(t, json.Unmarshal(invoke("request_custom_report_preview", params, true), &replay))
 			cr2Must(t, json.Unmarshal(invoke("read_custom_report_preview", map[string]string{"previewId": first.ID}, true), &read))

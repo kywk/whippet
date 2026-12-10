@@ -236,7 +236,7 @@ func (p *Postgres) createAuthorInTxForRuntime(ctx context.Context, tx *sql.Tx, d
 	switch testKind {
 	case "test":
 		input.TestName = testName
-		report, err := readCustomReportSession(ctx, tx, d)
+		report, err := p.customReports.authoring.ReadSession(ctx, tx, d)
 		if err != nil {
 			return AuthorSubmission{}, err
 		}

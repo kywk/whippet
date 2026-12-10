@@ -4,6 +4,8 @@ import (
 	"crypto/sha256"
 	"net/http"
 	"time"
+
+	"github.com/whippet/whippet/services/server/internal/customreport"
 )
 
 // Opaque report documents cannot send SameSite cookies on their relative PNG
@@ -28,7 +30,7 @@ func (a *API) reportView(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	name := r.PathValue("name")
-	_, preview := previewArtifactID(name)
+	_, preview := customreport.PreviewArtifactID(name)
 	if name == "report.html" || name == customReportHTML || preview {
 		a.workspaceAPI(workspaceByRun, useTests, a.reportViewPage)(w, r)
 		return
