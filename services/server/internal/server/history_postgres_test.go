@@ -75,7 +75,7 @@ func TestM9HistoryRealHandlerCancelledFixture(t *testing.T) {
 		if r, err := p.Cancel(ctx, submitted.Run.ID); err != nil || r.Status != "cancelling" {
 			t.Fatal("queued fixture cancellation", err)
 		}
-		if err := (&gatewayController{store: p}).reconcile(ctx, submitted.Run.ID); err != nil {
+		if err := fixtureCorgiController(p, false).reconcile(ctx, submitted.Run.ID); err != nil {
 			t.Fatal(err)
 		}
 	}

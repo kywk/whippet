@@ -1,4 +1,4 @@
-package server
+package corgi
 
 import (
 	"bytes"
@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/whippet/whippet/services/server/internal/agentgateway"
+	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 type GatewayWorkspaceTarget struct {
@@ -88,7 +90,7 @@ func (t GatewayWorkspaceTarget) optional() *GatewayWorkspaceTarget {
 	return &t
 }
 
-type gatewayWorkspaceKey struct {
+type SealedProjectKey struct {
 	nonce, ciphertext []byte
 }
 
@@ -96,7 +98,7 @@ func (c GatewayWorkspaceConfig) projectKeyAAD() []byte {
 	return []byte(fmt.Sprintf("whippet:corgi-project-key:%s:%s:%s:%d", c.WorkspaceID, c.CorgiWorkspaceID, c.CorgiProjectID, c.KeyVersion))
 }
 
-func (k *gatewayWorkspaceKey) seal(vault *SecretVault, config GatewayWorkspaceConfig, projectKey string) error {
+func (k *SealedProjectKey) seal(vault *workspace.SecretVault, config GatewayWorkspaceConfig, projectKey string) error {
 	// Corgi IDs may contain colons. Authenticate their boundary as well as the
 	// contract's colon-delimited AAD so shifting a colon cannot rebind a key.
 	var err error
@@ -104,60 +106,30 @@ func (k *gatewayWorkspaceKey) seal(vault *SecretVault, config GatewayWorkspaceCo
 	return err
 }
 
-func (k gatewayWorkspaceKey) open(vault *SecretVault, config GatewayWorkspaceConfig) (string, error) {
+func (k SealedProjectKey) Open(vault *workspace.SecretVault, config GatewayWorkspaceConfig) (string, error) {
 	plaintext, err := vault.OpenModelKey(config.projectKeyAAD(), k.nonce, k.ciphertext)
 	if err != nil {
 		return "", err
 	}
-	workspace, projectKey, ok := strings.Cut(plaintext, "\x00")
-	if !ok || workspace != config.CorgiWorkspaceID || projectKey == "" {
-		return "", ErrSecretsUnavailable
+	keyWorkspace, projectKey, ok := strings.Cut(plaintext, "\x00")
+	if !ok || keyWorkspace != config.CorgiWorkspaceID || projectKey == "" {
+		return "", workspace.ErrSecretsUnavailable
 	}
 	return projectKey, nil
 }
 
-const gatewayWorkspaceConfigColumns = `workspace_id,corgi_workspace_id,corgi_project_id,key_version,key_expires_at,
-	COALESCE(author_target_type,''),COALESCE(author_target_id,''),
-	COALESCE(external_target_type,''),COALESCE(external_target_id,''),
-	COALESCE(browser_target_type,''),COALESCE(browser_target_id,''),
-	last_health_error_code,last_health_checked_at,updated_at`
-
-func scanGatewayWorkspaceConfig(row scanner, key *gatewayWorkspaceKey) (GatewayWorkspaceConfig, error) {
-	var config GatewayWorkspaceConfig
-	var author, external, browser GatewayWorkspaceTarget
-	fields := []any{&config.WorkspaceID, &config.CorgiWorkspaceID, &config.CorgiProjectID, &config.KeyVersion, &config.KeyExpiresAt,
-		&author.Type, &author.ID, &external.Type, &external.ID, &browser.Type, &browser.ID,
-		&config.LastHealthErrorCode, &config.LastHealthCheckedAt, &config.UpdatedAt}
-	if key != nil {
-		fields = append(fields, &key.nonce, &key.ciphertext)
-	}
-	if err := row.Scan(fields...); err != nil {
-		return GatewayWorkspaceConfig{}, dbError(err)
-	}
-	config.AuthorTarget, config.ExternalTarget, config.BrowserTarget = author.optional(), external.optional(), browser.optional()
-	return config, nil
-}
-
-func readGatewayWorkspaceConfig(ctx context.Context, q queryDB, workspaceID string, key *gatewayWorkspaceKey) (GatewayWorkspaceConfig, error) {
-	columns := gatewayWorkspaceConfigColumns
-	if key != nil {
-		columns += `,key_nonce,key_ciphertext`
-	}
-	return scanGatewayWorkspaceConfig(q.QueryRowContext(ctx, `SELECT `+columns+` FROM workspace_gateway_configs WHERE workspace_id=$1`, workspaceID), key)
-}
-
 // GatewayWorkspaceConfig reads routing and health metadata for a configured Workspace.
-func (p *Postgres) GatewayWorkspaceConfig(ctx context.Context, workspaceID string) (GatewayWorkspaceConfig, error) {
-	if !ValidID(workspaceID) {
-		return GatewayWorkspaceConfig{}, ErrInvalid
+func (p *Service) GatewayWorkspaceConfig(ctx context.Context, workspaceID string) (GatewayWorkspaceConfig, error) {
+	if !core.ValidID(workspaceID) {
+		return GatewayWorkspaceConfig{}, core.ErrInvalid
 	}
-	return readGatewayWorkspaceConfig(ctx, p.DB, workspaceID, nil)
+	return readWorkspaceConfig(ctx, p.db, workspaceID, nil)
 }
 
 // SaveGatewayWorkspaceConfig creates, edits or rotates a Workspace configuration.
 // Passing only a ProjectKey rotates it while preserving the current routing.
-func (p *Postgres) SaveGatewayWorkspaceConfig(ctx context.Context, workspaceID string, update GatewayWorkspaceConfigUpdate) (GatewayWorkspaceConfig, error) {
-	tx, err := p.DB.BeginTx(ctx, nil)
+func (p *Service) SaveGatewayWorkspaceConfig(ctx context.Context, workspaceID string, update GatewayWorkspaceConfigUpdate) (GatewayWorkspaceConfig, error) {
+	tx, err := p.db.BeginTx(ctx, nil)
 	if err != nil {
 		return GatewayWorkspaceConfig{}, err
 	}
@@ -172,18 +144,19 @@ func (p *Postgres) SaveGatewayWorkspaceConfig(ctx context.Context, workspaceID s
 	return config, nil
 }
 
-func (p *Postgres) saveGatewayWorkspaceConfig(ctx context.Context, tx *sql.Tx, workspaceID string, update GatewayWorkspaceConfigUpdate) (GatewayWorkspaceConfig, error) {
-	if !ValidID(workspaceID) || (update.Routing != nil && !update.Routing.valid()) || (update.ProjectKey != nil && !validGatewayProjectKey(*update.ProjectKey)) {
-		return GatewayWorkspaceConfig{}, ErrInvalid
+func (p *Service) saveGatewayWorkspaceConfig(ctx context.Context, tx *sql.Tx, workspaceID string, update GatewayWorkspaceConfigUpdate) (GatewayWorkspaceConfig, error) {
+	if !core.ValidID(workspaceID) || (update.Routing != nil && !update.Routing.valid()) || (update.ProjectKey != nil && !validGatewayProjectKey(*update.ProjectKey)) {
+		return GatewayWorkspaceConfig{}, core.ErrInvalid
 	}
 	// Admission holds FOR SHARE on the same Workspace through reservation.
 	// Lock the parent even on first configuration and read after taking the lock.
-	if err := tx.QueryRowContext(ctx, `SELECT id FROM workspaces WHERE id=$1 FOR NO KEY UPDATE`, workspaceID).Scan(&workspaceID); err != nil {
-		return GatewayWorkspaceConfig{}, dbError(err)
+	workspaceID, err := lockConfigWorkspace(ctx, tx, workspaceID)
+	if err != nil {
+		return GatewayWorkspaceConfig{}, core.DBError(err)
 	}
-	var key gatewayWorkspaceKey
-	current, err := readGatewayWorkspaceConfig(ctx, tx, workspaceID, &key)
-	if err != nil && !errors.Is(err, ErrNotFound) {
+	var key SealedProjectKey
+	current, err := readWorkspaceConfig(ctx, tx, workspaceID, &key)
+	if err != nil && !errors.Is(err, core.ErrNotFound) {
 		return GatewayWorkspaceConfig{}, err
 	}
 	next := current
@@ -193,75 +166,59 @@ func (p *Postgres) saveGatewayWorkspaceConfig(ctx context.Context, tx *sql.Tx, w
 	}
 	if current.KeyVersion == 0 && (update.ProjectKey == nil ||
 		(next.AuthorTarget == nil && next.ExternalTarget == nil && next.BrowserTarget == nil)) {
-		return GatewayWorkspaceConfig{}, ErrInvalid
+		return GatewayWorkspaceConfig{}, core.ErrInvalid
 	}
 	if update.KeyExpiresAt != nil {
 		next.KeyExpiresAt = update.KeyExpiresAt
 	}
 	scopeChanged := current.CorgiWorkspaceID != next.CorgiWorkspaceID || current.CorgiProjectID != next.CorgiProjectID
 	if scopeChanged {
-		var pending bool
-		if err := tx.QueryRowContext(ctx, `SELECT
-			EXISTS (SELECT FROM gateway_author_dispatches WHERE workspace_id=$1 AND settled_at IS NULL)
-			OR EXISTS (SELECT FROM gateway_browser_reservations b JOIN agent_browser_leases l USING(session_id)
-				WHERE l.workspace_id=$1 AND b.settled_at IS NULL)`, workspaceID).Scan(&pending); err != nil {
+		pending, err := hasPendingCorgiWork(ctx, tx, workspaceID)
+		if err != nil {
 			return GatewayWorkspaceConfig{}, err
 		}
 		if pending {
-			return GatewayWorkspaceConfig{}, ErrConflict
+			return GatewayWorkspaceConfig{}, core.ErrConflict
 		}
 	}
 	if update.ProjectKey != nil || scopeChanged {
 		if current.KeyVersion == math.MaxInt32 {
-			return GatewayWorkspaceConfig{}, ErrConflict
+			return GatewayWorkspaceConfig{}, core.ErrConflict
 		}
 		var projectKey string
 		if update.ProjectKey != nil {
 			projectKey = *update.ProjectKey
 		} else {
-			projectKey, err = key.open(p.SecretVault(), current)
+			projectKey, err = key.Open(p.vault(), current)
 			if err != nil {
 				return GatewayWorkspaceConfig{}, err
 			}
 		}
 		next.KeyVersion++
-		if err := key.seal(p.SecretVault(), next, projectKey); err != nil {
+		if err := key.seal(p.vault(), next, projectKey); err != nil {
 			return GatewayWorkspaceConfig{}, err
 		}
 	}
 	authorType, authorID := next.AuthorTarget.columns()
 	externalType, externalID := next.ExternalTarget.columns()
 	browserType, browserID := next.BrowserTarget.columns()
-	return scanGatewayWorkspaceConfig(tx.QueryRowContext(ctx, `INSERT INTO workspace_gateway_configs
-		(workspace_id,corgi_workspace_id,corgi_project_id,key_version,key_nonce,key_ciphertext,key_expires_at,
-		 author_target_type,author_target_id,external_target_type,external_target_id,browser_target_type,browser_target_id)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
-		ON CONFLICT (workspace_id) DO UPDATE SET
-		 corgi_workspace_id=EXCLUDED.corgi_workspace_id,corgi_project_id=EXCLUDED.corgi_project_id,
-		 key_version=EXCLUDED.key_version,key_nonce=EXCLUDED.key_nonce,key_ciphertext=EXCLUDED.key_ciphertext,
-		 key_expires_at=EXCLUDED.key_expires_at,author_target_type=EXCLUDED.author_target_type,author_target_id=EXCLUDED.author_target_id,
-		 external_target_type=EXCLUDED.external_target_type,external_target_id=EXCLUDED.external_target_id,
-		 browser_target_type=EXCLUDED.browser_target_type,browser_target_id=EXCLUDED.browser_target_id,updated_at=now()
-		RETURNING `+gatewayWorkspaceConfigColumns, workspaceID, next.CorgiWorkspaceID, next.CorgiProjectID,
-		next.KeyVersion, key.nonce, key.ciphertext, next.KeyExpiresAt, authorType, authorID, externalType, externalID, browserType, browserID), nil)
+	return scanGatewayWorkspaceConfig(upsertWorkspaceConfig(ctx, tx, workspaceID, next.CorgiWorkspaceID, next.CorgiProjectID, next.KeyVersion, key.nonce, key.ciphertext, next.KeyExpiresAt, authorType, authorID, externalType, externalID, browserType, browserID), nil)
 }
 
 // RecordGatewayWorkspaceHealth records a result for the key version used by a
 // Corgi call. An empty error code clears the error. Results for old keys expire.
-func (p *Postgres) RecordGatewayWorkspaceHealth(ctx context.Context, workspaceID string, keyVersion int, errorCode string) error {
-	if !ValidID(workspaceID) || keyVersion < 1 || keyVersion > math.MaxInt32 || (errorCode != "" && !agentgateway.ValidID(errorCode)) {
-		return ErrInvalid
+func (p *Service) RecordGatewayWorkspaceHealth(ctx context.Context, workspaceID string, keyVersion int, errorCode string) error {
+	if !core.ValidID(workspaceID) || keyVersion < 1 || keyVersion > math.MaxInt32 || (errorCode != "" && !agentgateway.ValidID(errorCode)) {
+		return core.ErrInvalid
 	}
-	_, err := p.DB.ExecContext(ctx, `UPDATE workspace_gateway_configs
-		SET last_health_error_code=NULLIF($3,''),last_health_checked_at=now(),updated_at=now()
-		WHERE workspace_id=$1 AND key_version=$2`, workspaceID, keyVersion, errorCode)
+	err := writeWorkspaceHealth(ctx, p.db, workspaceID, keyVersion, errorCode)
 	return err
 }
 
 // GatewayWorkspaceClientCache keeps one consumer client per Workspace for a
 // Store and Corgi endpoint. Each lookup observes the persisted key version.
 type GatewayWorkspaceClientCache struct {
-	store   *Postgres
+	store   *Service
 	baseURL string
 	mu      sync.Mutex
 	clients map[string]gatewayWorkspaceCachedClient
@@ -269,32 +226,32 @@ type GatewayWorkspaceClientCache struct {
 
 type gatewayWorkspaceCachedClient struct {
 	client                           *agentgateway.Client
-	vault                            *SecretVault
+	vault                            *workspace.SecretVault
 	corgiWorkspaceID, corgiProjectID string
 	keyVersion                       int
-	key                              gatewayWorkspaceKey
+	key                              SealedProjectKey
 }
 
-func NewGatewayWorkspaceClientCache(store *Postgres, baseURL string) *GatewayWorkspaceClientCache {
+func NewGatewayWorkspaceClientCache(store *Service, baseURL string) *GatewayWorkspaceClientCache {
 	return &GatewayWorkspaceClientCache{store: store, baseURL: baseURL, clients: make(map[string]gatewayWorkspaceCachedClient)}
 }
 
 // Client returns a credential-bound client and the configuration from the same
 // database snapshot. Use config.KeyVersion when recording a health result.
 func (c *GatewayWorkspaceClientCache) Client(ctx context.Context, workspaceID string) (*agentgateway.Client, GatewayWorkspaceConfig, error) {
-	return c.client(ctx, c.store.DB, workspaceID)
+	return c.client(ctx, c.store.db, workspaceID)
 }
 
-func (c *GatewayWorkspaceClientCache) client(ctx context.Context, q queryDB, workspaceID string) (*agentgateway.Client, GatewayWorkspaceConfig, error) {
-	if !ValidID(workspaceID) {
-		return nil, GatewayWorkspaceConfig{}, ErrInvalid
+func (c *GatewayWorkspaceClientCache) client(ctx context.Context, q core.QueryDB, workspaceID string) (*agentgateway.Client, GatewayWorkspaceConfig, error) {
+	if !core.ValidID(workspaceID) {
+		return nil, GatewayWorkspaceConfig{}, core.ErrInvalid
 	}
-	var key gatewayWorkspaceKey
-	config, err := readGatewayWorkspaceConfig(ctx, q, workspaceID, &key)
+	var key SealedProjectKey
+	config, err := readWorkspaceConfig(ctx, q, workspaceID, &key)
 	if err != nil {
 		return nil, GatewayWorkspaceConfig{}, err
 	}
-	vault := c.store.SecretVault()
+	vault := c.store.vault()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	cached := c.clients[config.WorkspaceID]
@@ -304,7 +261,7 @@ func (c *GatewayWorkspaceClientCache) client(ctx context.Context, q queryDB, wor
 		bytes.Equal(cached.key.nonce, key.nonce) && bytes.Equal(cached.key.ciphertext, key.ciphertext) {
 		return cached.client, config, nil
 	}
-	projectKey, err := key.open(vault, config)
+	projectKey, err := key.Open(vault, config)
 	if err != nil {
 		return nil, config, err
 	}

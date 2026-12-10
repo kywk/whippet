@@ -101,7 +101,7 @@ func testModuleAuthorReclaimValidation(t *testing.T, candidateTool string, manua
 	if countValidation() != 0 {
 		t.Fatal("active worker released")
 	}
-	dispatch, e := scanGatewayDispatch(p.DB.QueryRowContext(ctx, gatewayDispatchSelect+` WHERE g.run_id=$1`, a.ID))
+	dispatch, e := readFixtureDispatch(ctx, p.DB, a.ID, false)
 	if e != nil {
 		t.Fatal(e)
 	}

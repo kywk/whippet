@@ -1,4 +1,4 @@
-package server
+package corgi
 
 import (
 	"context"
@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/whippet/whippet/services/server/internal/agentgateway"
+	"github.com/whippet/whippet/services/server/internal/core"
 )
 
 type gatewayWorkspaceBackoff struct {
@@ -16,13 +17,13 @@ type gatewayWorkspaceBackoff struct {
 	until      time.Time
 }
 
-func (g *gatewayIntegration) workspaceClient(ctx context.Context, q queryDB, workspace, corgiWorkspace, corgiProject string) (*agentgateway.Client, GatewayWorkspaceConfig, error) {
+func (g *gatewayIntegration) workspaceClient(ctx context.Context, q core.QueryDB, workspace, corgiWorkspace, corgiProject string) (*agentgateway.Client, GatewayWorkspaceConfig, error) {
 	client, config, err := g.clients.client(ctx, q, workspace)
-	if errors.Is(err, ErrNotFound) {
-		return nil, config, errGatewayUnavailable
+	if errors.Is(err, core.ErrNotFound) {
+		return nil, config, ErrUnavailable
 	}
 	if err == nil && (config.CorgiWorkspaceID != corgiWorkspace || config.CorgiProjectID != corgiProject) {
-		return nil, config, ErrNotFound
+		return nil, config, core.ErrNotFound
 	}
 	return client, config, err
 }
@@ -35,12 +36,12 @@ func (g *gatewayIntegration) consumerBlocked(config GatewayWorkspaceConfig, subm
 		return true
 	}
 	// The most recent authorization failure also survives a Server restart.
-	code := stringValue(config.LastHealthErrorCode)
+	code := core.StringValue(config.LastHealthErrorCode)
 	return config.LastHealthCheckedAt != nil && time.Since(*config.LastHealthCheckedAt) < time.Minute &&
 		(code == "credential_suspended" || code == "unauthenticated" || submitting && code == "project_suspended")
 }
 
-func (p *Postgres) recordGatewayConsumerHealth(ctx context.Context, config GatewayWorkspaceConfig, code string, delay time.Duration) error {
+func (p *Service) recordGatewayConsumerHealth(ctx context.Context, config GatewayWorkspaceConfig, code string, delay time.Duration) error {
 	g := p.gateway
 	g.backoffMu.Lock()
 	prior := g.backoffs[config.WorkspaceID]
@@ -57,8 +58,8 @@ func (p *Postgres) recordGatewayConsumerHealth(ctx context.Context, config Gatew
 	return p.RecordGatewayWorkspaceHealth(ctx, config.WorkspaceID, config.KeyVersion, code)
 }
 
-func (p *Postgres) gatewayConsumerSucceeded(ctx context.Context, config GatewayWorkspaceConfig, submitted bool) error {
-	code := stringValue(config.LastHealthErrorCode)
+func (p *Service) gatewayConsumerSucceeded(ctx context.Context, config GatewayWorkspaceConfig, submitted bool) error {
+	code := core.StringValue(config.LastHealthErrorCode)
 	if code == "" || code == "project_suspended" && !submitted || p.gateway.consumerBlocked(config, submitted) {
 		return nil
 	}
@@ -99,41 +100,24 @@ func classifyGatewayConsumerFailure(err error) gatewayConsumerFailure {
 
 // Reconcile calls have a short network deadline. Persist their outcome even
 // when that deadline expired, while matching the key used for the call.
-func (p *Postgres) deferGatewayDispatch(ctx context.Context, d gatewayDispatch, config GatewayWorkspaceConfig, failure gatewayConsumerFailure) error {
-	writeCtx, cancel := gatewayCallContext(context.WithoutCancel(ctx))
+func (p *Service) deferGatewayDispatch(ctx context.Context, d Dispatch, config GatewayWorkspaceConfig, failure gatewayConsumerFailure) error {
+	writeCtx, cancel := CallContext(context.WithoutCancel(ctx))
 	defer cancel()
 	var err error
 	if failure.governance {
 		err = p.recordGatewayConsumerHealth(writeCtx, config, failure.code, failure.delay)
 	}
-	_, writeErr := p.DB.ExecContext(writeCtx, `WITH current_key AS (
-		SELECT workspace_id FROM workspace_gateway_configs WHERE workspace_id=$5 AND key_version=$4 FOR SHARE
-	)
-	UPDATE gateway_author_dispatches g SET last_reason_code=$2,
-		retry_after=now()+CASE WHEN $3::double precision>0 THEN $3::double precision*interval '1 second'
-			WHEN g.retry_after IS NOT NULL AND g.last_reason_code='gateway_unavailable'
-			THEN LEAST(interval '30 seconds', GREATEST(interval '2 seconds', 2*(g.retry_after-g.checked_at)))
-			ELSE interval '2 seconds' END, checked_at=now()
-		FROM current_key c WHERE g.run_id=$1 AND g.settled_at IS NULL AND c.workspace_id=g.workspace_id`,
-		d.run, failure.code, failure.delay.Seconds(), config.KeyVersion, d.workspace)
+	writeErr := writeDispatchBackoff(writeCtx, p.db, d.RunID, failure.code, failure.delay.Seconds(), config.KeyVersion, d.workspace)
 	return errors.Join(err, writeErr)
 }
 
-func (p *Postgres) deferGatewayBrowser(ctx context.Context, b gatewayBrowser, config GatewayWorkspaceConfig, failure gatewayConsumerFailure) error {
-	writeCtx, cancel := gatewayCallContext(context.WithoutCancel(ctx))
+func (p *Service) deferGatewayBrowser(ctx context.Context, b gatewayBrowser, config GatewayWorkspaceConfig, failure gatewayConsumerFailure) error {
+	writeCtx, cancel := CallContext(context.WithoutCancel(ctx))
 	defer cancel()
 	var err error
 	if failure.governance {
 		err = p.recordGatewayConsumerHealth(writeCtx, config, failure.code, failure.delay)
 	}
-	_, writeErr := p.DB.ExecContext(writeCtx, `WITH current_key AS (
-		SELECT workspace_id FROM workspace_gateway_configs WHERE workspace_id=$2 AND key_version=$4 FOR SHARE
-	)
-	UPDATE gateway_browser_reservations g SET
-		retry_after=now()+CASE WHEN $3::double precision>0 THEN $3::double precision*interval '1 second'
-			WHEN g.retry_after IS NOT NULL THEN LEAST(interval '30 seconds', GREATEST(interval '2 seconds', 2*(g.retry_after-g.checked_at)))
-			ELSE interval '2 seconds' END, checked_at=now()
-		WHERE g.session_id=$1 AND g.settled_at IS NULL AND EXISTS (SELECT FROM current_key)`,
-		b.session, b.workspace, failure.delay.Seconds(), config.KeyVersion)
+	writeErr := writeBrowserBackoff(writeCtx, p.db, b.session, b.workspace, failure.delay.Seconds(), config.KeyVersion)
 	return errors.Join(err, writeErr)
 }

@@ -3,7 +3,6 @@ package server
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -15,7 +14,7 @@ import (
 	"github.com/whippet/whippet/services/server/internal/core"
 )
 
-var ErrSkillUnavailable = errors.New("skill_unavailable")
+var ErrSkillUnavailable = core.ErrSkillUnavailable
 var referencePath = regexp.MustCompile(`^references/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+$`)
 var modelName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,127}$`)
 

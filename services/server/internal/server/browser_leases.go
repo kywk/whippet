@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/whippet/whippet/services/server/internal/access/audit"
+	"github.com/whippet/whippet/services/server/internal/corgi"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
@@ -387,7 +388,7 @@ func (p *Postgres) ReserveBrowserCall(ctx context.Context, token AgentToken, lea
 	if !locked.DeadlineAt.After(time.Now()) {
 		return false, errBrowserScopeInvalid
 	}
-	if ready, err := gatewayBrowserReady(ctx, tx, locked.SessionID); err != nil || !ready {
+	if ready, err := corgi.BrowserReady(ctx, tx, locked.SessionID); err != nil || !ready {
 		return false, errBrowserScopeInvalid
 	}
 	snapshot, err := browserLeaseScope(ctx, tx, w, locked)
