@@ -24,7 +24,7 @@ type AuthorUsage struct {
 }
 
 func (u *AuthorUsage) UnmarshalJSON(raw []byte) error {
-	if core.StrictJSONNoDuplicates(raw) != nil || !RequiredJSONFields(raw, "modelRequests", "toolCalls", "durationMs") {
+	if core.StrictJSONNoDuplicates(raw) != nil || !core.RequiredJSONFields(raw, "modelRequests", "toolCalls", "durationMs") {
 		return core.ErrInvalid
 	}
 	type plain AuthorUsage
@@ -71,7 +71,7 @@ func NextAuthorChainBudget(c ChainBudget, input AuthorInput, usage *AuthorUsage)
 		return nil, ErrContinuationUsage
 	}
 	b := input.Budget
-	if b.MaxModelRequests > remaining.MaxModelRequests || b.MaxToolCalls > remaining.MaxToolCalls || b.MaxDurationMS > remaining.MaxDurationMS || effectiveOutputTokens(b) > effectiveOutputTokens(&c.Limit) {
+	if b.MaxModelRequests > remaining.MaxModelRequests || b.MaxToolCalls > remaining.MaxToolCalls || b.MaxDurationMS > remaining.MaxDurationMS || EffectiveOutputTokens(b) > EffectiveOutputTokens(&c.Limit) {
 		return nil, ErrContinuationUsage
 	}
 	charged := AuthorUsage{b.MaxModelRequests, b.MaxToolCalls, b.MaxDurationMS}
@@ -99,7 +99,7 @@ func NextAuthorChainBudget(c ChainBudget, input AuthorInput, usage *AuthorUsage)
 	return &c, nil
 }
 
-func effectiveOutputTokens(b *AuthorBudget) int {
+func EffectiveOutputTokens(b *AuthorBudget) int {
 	if b.MaxOutputTokens == nil {
 		return 8192
 	}
@@ -124,7 +124,7 @@ func (c ChainBudget) Constrain(input *AuthorInput) error {
 	if ModuleCheckpointAuthor(*input) && (b.MaxModelRequests < minimum || b.MaxToolCalls < minimum) {
 		return ErrContinuationBudget
 	}
-	output := min(effectiveOutputTokens(&b), effectiveOutputTokens(&c.Limit))
+	output := min(EffectiveOutputTokens(&b), EffectiveOutputTokens(&c.Limit))
 	if output != 8192 || b.MaxOutputTokens != nil || c.Limit.MaxOutputTokens != nil {
 		b.MaxOutputTokens = &output
 	}

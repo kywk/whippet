@@ -11,7 +11,6 @@ import (
 )
 
 type Run struct {
-	gatewayActor          string
 	AuthorEngine          string         `json:"authorEngine"`
 	AuthorPartial         *AuthorPartial `json:"authorPartial,omitempty"`
 	AuthorPartialReason   string         `json:"authorPartialReason,omitempty"`

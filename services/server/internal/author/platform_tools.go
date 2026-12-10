@@ -63,7 +63,7 @@ func (p *Service[R]) harnessPlatform(ctx context.Context, run, attempt string, r
 	if kind != "author" || json.Unmarshal(raw, &input) != nil || input.EditingSessionID != session || ValidateToolSnapshot(input, registry, request.Name) != nil {
 		return nil, ErrHistoryUnavailable
 	}
-	draft, editing, err := testcase.RequireEditingDraft(ctx, tx, test, session, testcase.ExistingWorkspaceWork)
+	draft, editing, err := p.tests.RequireEditingDraft(ctx, tx, test, session, testcase.ExistingWorkspaceWork)
 	if err != nil {
 		return nil, ErrHistoryUnavailable
 	}
@@ -127,7 +127,7 @@ func (p *Service[R]) harnessPlatform(ctx context.Context, run, attempt string, r
 			return nil, core.ErrInvalid
 		}
 		b, e := base64.RawURLEncoding.DecodeString(args.Cursor)
-		var cursor catalogToolCursor
+		var cursor CatalogToolCursor
 		if e != nil || json.Unmarshal(b, &cursor) != nil || cursor.Workspace != workspace || !core.ValidID(cursor.After) {
 			return nil, core.ErrInvalid
 		}
@@ -142,12 +142,12 @@ func (p *Service[R]) harnessPlatform(ctx context.Context, run, attempt string, r
 		}
 		nextArgs, _ = json.Marshal(map[string]any{"query": cursor.Query, "limit": args.Limit, "cursor": args.Cursor})
 	}
-	Hash := core.ScriptHash(request.Name + "\n" + string(canonical))
+	hash := core.ScriptHash(request.Name + "\n" + string(canonical))
 	var priorHash string
 	var result json.RawMessage
 	err = readPlatformReceipt(ctx, tx, run, attempt, request.CallID).Scan(&priorHash, &result)
 	if err == nil {
-		if priorHash != Hash || (token == nil && !authorized()) {
+		if priorHash != hash || (token == nil && !authorized()) {
 			return nil, ErrHistoryUnavailable
 		}
 		if err := p.gateway.AuthorizeTool(ctx, tx, dispatch, request.CallID, request.Name, core.ScriptHash(string(canonical)), true); err != nil {
@@ -242,7 +242,7 @@ func (p *Service[R]) harnessPlatform(ctx context.Context, run, attempt string, r
 	if err != nil || len(result) > tool.Limits.MaxOutputBytes {
 		return nil, ErrHistoryUnavailable
 	}
-	if _, err = insertPlatformReceipt(ctx, tx, run, attempt, request.CallID, Hash, string(result)); err != nil {
+	if _, err = insertPlatformReceipt(ctx, tx, run, attempt, request.CallID, hash, string(result)); err != nil {
 		return nil, err
 	}
 	if token == nil && !authorized() {
@@ -251,7 +251,7 @@ func (p *Service[R]) harnessPlatform(ctx context.Context, run, attempt string, r
 	return result, tx.Commit()
 }
 
-type catalogToolCursor struct{ Workspace, Query, After string }
+type CatalogToolCursor struct{ Workspace, Query, After string }
 
 func SearchToolCatalog(ctx context.Context, tx *sql.Tx, workspace string, raw []byte) (any, error) {
 	var args struct {
@@ -265,7 +265,7 @@ func SearchToolCatalog(ctx context.Context, tx *sql.Tx, workspace string, raw []
 	after := "00000000-0000-0000-0000-000000000000"
 	if args.Cursor != nil {
 		b, e := base64.RawURLEncoding.DecodeString(*args.Cursor)
-		var c catalogToolCursor
+		var c CatalogToolCursor
 		if e != nil || json.Unmarshal(b, &c) != nil || c.Workspace != workspace || c.Query != args.Query || !core.ValidID(c.After) {
 			return nil, core.ErrInvalid
 		}
@@ -285,7 +285,7 @@ func SearchToolCatalog(ctx context.Context, tx *sql.Tx, workspace string, raw []
 			return nil, err
 		}
 		if len(items) == args.Limit {
-			b, _ := json.Marshal(catalogToolCursor{workspace, args.Query, after})
+			b, _ := json.Marshal(CatalogToolCursor{workspace, args.Query, after})
 			c := base64.RawURLEncoding.EncodeToString(b)
 			next = &c
 			break

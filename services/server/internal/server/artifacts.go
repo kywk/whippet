@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/whippet/whippet/services/server/internal/author"
 )
 
 const MaxArtifactBytes int64 = 64 << 20
@@ -219,7 +221,7 @@ func (s *LocalArtifacts) resolve(key string, create bool) (string, error) {
 }
 
 // The stored Run, never artifact contents or HTTP headers, selects the exception.
-const MaxModuleAuthorArtifactBytes int64 = 25 << 20
+const MaxModuleAuthorArtifactBytes = author.MaxModuleAuthorArtifactBytes
 
 func runArtifactLimit(name, kind, primary string) int64 {
 	if name == "author.json" && kind == "author" && primary == "module-authoring" {

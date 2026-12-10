@@ -67,7 +67,7 @@ func TestM12ContinuationPostgresSharedBudgetCASAndReplay(t *testing.T) {
 		if _, err := f.p.ContinueAuthor(f.ctx, currentID, f.sessionID, f.revision); !errors.Is(err, ErrConflict) {
 			t.Fatal("allowed before reclaim", err)
 		}
-		f.finish(t, nil, "succeeded", &AuthorUsage{2, 3, 1000})
+		f.finish(t, nil, "succeeded", &AuthorUsage{ModelRequests: 2, ToolCalls: 3, DurationMS: 1000})
 		if ordinal < 3 {
 			f = m12ContinueAndClaim(t, f)
 			continue
@@ -99,7 +99,7 @@ func TestM12ContinuationPostgresExhaustionMissingUsageAndRollback(t *testing.T) 
 		t.Run(name, func(t *testing.T) {
 			f := setupM10Partial(t)
 			budget := f.assignment.Author.Budget
-			u := &AuthorUsage{1, 0, 1}
+			u := &AuthorUsage{ModelRequests: 1, ToolCalls: 0, DurationMS: 1}
 			switch name {
 			case "models":
 				u.ModelRequests = budget.MaxModelRequests
@@ -149,13 +149,13 @@ func TestM12ContinuationPostgresExhaustionMissingUsageAndRollback(t *testing.T) 
 func TestM12ContinuationPostgresLegacyFailsClosedAndToolsCannotReset(t *testing.T) {
 	m10SkillRoot(t)
 	f := setupM10Partial(t)
-	u := &AuthorUsage{1, f.assignment.Author.Budget.MaxToolCalls, 1}
+	u := &AuthorUsage{ModelRequests: 1, ToolCalls: f.assignment.Author.Budget.MaxToolCalls, DurationMS: 1}
 	f.finish(t, nil, "succeeded", u)
 	f = m12ContinueAndClaim(t, f)
 	if f.assignment.Author.Budget.MaxToolCalls != 0 {
 		t.Fatal("tool quota reset")
 	}
-	f.finish(t, nil, "succeeded", &AuthorUsage{0, 0, 1})
+	f.finish(t, nil, "succeeded", &AuthorUsage{ModelRequests: 0, ToolCalls: 0, DurationMS: 1})
 	if err := f.p.ReleaseSlots(f.ctx, "m10-partial", nil); err != nil {
 		t.Fatal(err)
 	}

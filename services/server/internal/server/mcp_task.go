@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/whippet/whippet/services/server/internal/browser"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
@@ -243,7 +244,7 @@ func (a *API) executeExternalTool(ctx context.Context, p *Postgres, token AgentT
 			if code := workspacedomain.ErrorCode(status.WorkError()); code != "" {
 				return externalToolReceipt{Error: code}
 			}
-			manager, epoch, ready := a.engine.externalBrowserEndpoint(ctx, p, c)
+			manager, epoch, ready := p.WorkspaceBrowserEndpoint(ctx, c.WorkspaceID)
 			if !ready {
 				return externalToolReceipt{Error: "busy", Retryable: true}
 			}
@@ -252,12 +253,12 @@ func (a *API) executeExternalTool(ctx context.Context, p *Postgres, token AgentT
 				return externalToolReceipt{Error: "tool_unavailable"}
 			}
 			var existed bool
-			lease, existed, err = p.OpenExternalBrowserLease(ctx, token, c, manager, epoch, registry)
+			lease, existed, err = p.OpenExternalBrowserLease(ctx, token, browser.ClaimKey{RunID: c.RunID, AttemptID: c.AttemptID, LeaseID: c.LeaseID}, manager, epoch, browserRegistryPin(registry))
 			if err != nil {
 				if code := workspacedomain.ErrorCode(err); code != "" {
 					return externalToolReceipt{Error: code}
 				}
-				if errors.Is(err, errBrowserScopeInvalid) {
+				if errors.Is(err, browser.ErrScopeInvalid) {
 					return externalToolReceipt{Error: "tool_unavailable"}
 				}
 				return externalToolReceipt{Error: "busy", Retryable: true}

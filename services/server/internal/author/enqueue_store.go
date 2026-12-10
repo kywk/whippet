@@ -20,3 +20,10 @@ func insertWorkspaceAuthorRun(ctx context.Context, q core.Execer, run string, wo
 	return q.ExecContext(ctx, `INSERT INTO runs(id,workspace_id,test_id,kind,script_snapshot,script_hash,timeout_ms,author_payload,workspace_settings,workspace_context,script_origin,authorization_revision,scope_proposal_id,author_intent_checked)
  VALUES($1,$2,NULL,'author','',$3,$4,$5,$6,$7,'ai',$8,$9,true)`, run, workspace, hash, timeout, payload, settings, scope, authorization, proposal)
 }
+
+// LoadDispatchInput reads the original payload and Workspace scope binding.
+func LoadDispatchInput(ctx context.Context, q core.QueryDB, run string) (payload, scope []byte, proposal *string, origin string, err error) {
+	err = q.QueryRowContext(ctx, `SELECT author_payload,workspace_context,scope_proposal_id,script_origin FROM runs WHERE id=$1`, run).
+		Scan(&payload, &scope, &proposal, &origin)
+	return
+}

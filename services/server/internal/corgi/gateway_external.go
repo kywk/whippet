@@ -311,7 +311,7 @@ func (p *Service) reconcileExternalGateway(ctx context.Context, client *agentgat
 		if err := cancelExternalClaim(ctx, p.db, d.RunID); err != nil {
 			return err
 		}
-		if err := closeExternalBrowserLeases(ctx, p.db, d.RunID); err != nil {
+		if err := p.browser.CloseForAuthorRun(ctx, p.db, d.RunID); err != nil {
 			return err
 		}
 	}

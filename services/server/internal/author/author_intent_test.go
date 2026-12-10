@@ -1,4 +1,4 @@
-package server
+package author
 
 import (
 	"context"
@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/whippet/whippet/services/server/internal/core"
 )
 
 func TestAuthorIntentGate(t *testing.T) {
@@ -33,10 +35,10 @@ func TestAuthorIntentGate(t *testing.T) {
 	}))
 	defer provider.Close()
 	gate := (authorIntentClient{nil, provider.Client(), provider.URL + "/v1", "synthetic-model", "synthetic-intent-key"}).check
-	if err := gate(context.Background(), "test-author", []ChatMessage{{Role: "assistant", Content: marker}, {Role: "user", Content: latest}}); err != nil {
+	if err := gate(context.Background(), "test-author", []core.ChatMessage{{Role: "assistant", Content: marker}, {Role: "user", Content: latest}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := gate(context.Background(), "test-author", []ChatMessage{{Role: "user", Content: "synthetic-intent-key"}}); !errors.Is(err, ErrAuthorOffTopic) {
+	if err := gate(context.Background(), "test-author", []core.ChatMessage{{Role: "user", Content: "synthetic-intent-key"}}); !errors.Is(err, ErrAuthorOffTopic) {
 		t.Fatal("intent gate sent a known credential", err)
 	}
 	for _, tc := range []struct {
@@ -57,7 +59,7 @@ func TestAuthorIntentGate(t *testing.T) {
 
 func TestNewTestReviewCombinesAdmissionAndPurposeMatching(t *testing.T) {
 	const key = "synthetic-review-key"
-	candidateID := NewID()
+	candidateID := core.NewID()
 	var requests atomic.Int32
 	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
@@ -66,8 +68,8 @@ func TestNewTestReviewCombinesAdmissionAndPurposeMatching(t *testing.T) {
 			Store               *bool
 		}
 		var input struct {
-			Earlier    []ChatMessage          `json:"earlierConversation"`
-			Candidates []similarTestCandidate `json:"candidates"`
+			Earlier    []core.ChatMessage     `json:"earlierConversation"`
+			Candidates []SimilarTestCandidate `json:"candidates"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || json.Unmarshal([]byte(body.Input), &input) != nil ||
 			len(input.Candidates) != 1 || input.Candidates[0].ID != candidateID ||
@@ -79,7 +81,7 @@ func TestNewTestReviewCombinesAdmissionAndPurposeMatching(t *testing.T) {
 		reply := "similar:" + candidateID
 		switch requests.Add(1) {
 		case 2:
-			reply = "similar:" + NewID()
+			reply = "similar:" + core.NewID()
 		case 3:
 			reply = "refuse"
 		}
@@ -87,16 +89,16 @@ func TestNewTestReviewCombinesAdmissionAndPurposeMatching(t *testing.T) {
 	}))
 	defer provider.Close()
 	gate := (authorIntentClient{nil, provider.Client(), provider.URL + "/v1", "synthetic-model", key}).reviewNewTest
-	messages := []ChatMessage{
+	messages := []core.ChatMessage{
 		{Role: "user", Content: "初始目標是確認結帳流程。"},
 		{Role: "assistant", Content: "想核對什麼？"},
 		{Role: "user", Content: "購物車商品有折扣。"},
 		{Role: "assistant", Content: "請說明預期結果。"},
 		{Role: "user", Content: "確認總額加總正確。"},
 	}
-	candidates := []similarTestCandidate{
+	candidates := []SimilarTestCandidate{
 		{ID: candidateID, Name: "購物車", Description: "確認購物車總額", Tags: []string{"結帳"}},
-		{ID: NewID(), Name: "包含模型金鑰的候選", Tags: []string{key}},
+		{ID: core.NewID(), Name: "包含模型金鑰的候選", Tags: []string{key}},
 	}
 	for _, want := range []error{nil, ErrAuthorPolicy, ErrAuthorOffTopic} {
 		id, err := gate(context.Background(), messages, candidates)

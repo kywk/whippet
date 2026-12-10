@@ -34,6 +34,7 @@ func TestM7SummaryOutputAndEditRecapLimits(t *testing.T) {
 }
 
 func TestM7SummaryBindingRejectsOldContextSessionAndSettings(t *testing.T) {
+	authoring := (&Postgres{}).WithAuthor().AuthorService
 	validationID := NewID()
 	s := EditingSession{ID: NewID(), TestID: NewID(), Status: "active", ConversationID: NewID(), ContextRevision: 2}
 	settings := &WorkspaceSettings{Revision: 1, Sites: []WorkspaceSite{}, TimeoutMS: 60000}
@@ -41,7 +42,7 @@ func TestM7SummaryBindingRejectsOldContextSessionAndSettings(t *testing.T) {
 	d.Hash = scriptHash(d.Script)
 	input := editingAuthorInput(s, d, "acceptance-summary", []ChatMessage{})
 	input.ValidationEvidence = &ValidationEvidence{RunID: validationID, AttemptID: NewID(), DraftRevision: 4, ScriptHash: d.Hash, TimeoutMS: 60000, Status: "succeeded", ReportsReady: true, Stats: ValidationStats{Expected: 1}}
-	if !summaryBindingMatches(s, d, input, d.Script, settings) {
+	if !authoring.SummaryBindingMatches(s, d, input, d.Script, settings) {
 		t.Fatal("valid summary binding rejected")
 	}
 	cases := []struct {
@@ -77,7 +78,7 @@ func TestM7SummaryBindingRejectsOldContextSessionAndSettings(t *testing.T) {
 			e := *input.ValidationEvidence
 			a.ValidationEvidence = &e
 			tc.change(&session, &a, &w)
-			if summaryBindingMatches(session, d, a, d.Script, &w) {
+			if authoring.SummaryBindingMatches(session, d, a, d.Script, &w) {
 				t.Fatal("stale or unauthorized summary accepted")
 			}
 		})

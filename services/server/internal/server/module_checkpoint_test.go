@@ -14,7 +14,7 @@ func moduleCheckpointOutput(t *testing.T) (AuthorInput, *ToolRegistry, moduleAut
 	input.Platform.Module = m
 	script := "export function run(){return 1}"
 	digest := moduleCheckpointHash(m)
-	return input, registry, moduleAuthorOutput{Message: stringPointer("unfinished"), Script: &script, Module: m, RequestValidation: new(bool), Partial: &AuthorPartialOutput{Reason: "checkpoint_saved", NextStep: "完成剩餘斷言", Checkpoint: &AuthorCheckpoint{ScriptHash: scriptHash(script), ModuleHash: &digest, SelfTestPassed: true}, Usage: &AuthorUsage{3, 3, 1}}}
+	return input, registry, moduleAuthorOutput{Message: stringPointer("unfinished"), Script: &script, Module: m, RequestValidation: new(bool), Partial: &AuthorPartialOutput{Reason: "checkpoint_saved", NextStep: "完成剩餘斷言", Checkpoint: &AuthorCheckpoint{ScriptHash: scriptHash(script), ModuleHash: &digest, SelfTestPassed: true}, Usage: &AuthorUsage{ModelRequests: 3, ToolCalls: 3, DurationMS: 1}}}
 }
 
 func TestModuleCheckpointArtifactGuards(t *testing.T) {

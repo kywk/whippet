@@ -14,7 +14,7 @@ import (
 	"github.com/whippet/whippet/services/server/internal/testcase"
 )
 
-const initialTestRequests = 3
+const InitialTestRequests = 3
 const similarTestLimit = 6
 
 var ErrSimilarTestDecision = errors.New("similar_test_decision_required")
@@ -153,19 +153,19 @@ func (p *Service[R]) checkNewTestRequest(ctx context.Context, tx *sql.Tx, s test
 	if continuation {
 		return nil, nil
 	}
-	if review == nil && p.newTestReview() != nil {
+	if gate := p.newTestReview(); review == nil && gate != nil {
 		var priorTurns int
-		err = countInitialUserTurns(ctx, tx, s.ConversationID, initialTestRequests).Scan(&priorTurns)
+		err = countInitialUserTurns(ctx, tx, s.ConversationID, InitialTestRequests).Scan(&priorTurns)
 		if err != nil {
 			return nil, err
 		}
-		if priorTurns < initialTestRequests {
+		if priorTurns < InitialTestRequests {
 			candidates, err := shortlistSimilarTests(ctx, tx, s, messages)
 			if err != nil {
 				return nil, err
 			}
 			if len(candidates) > 0 {
-				match, err := p.newTestReview()(IntentContext(ctx, tx, s.WorkspaceID), messages, candidates)
+				match, err := gate(IntentContext(ctx, tx, s.WorkspaceID), messages, candidates)
 				if err != nil || match == "" {
 					return nil, err
 				}
@@ -195,7 +195,7 @@ func (p *Service[R]) DecideSimilarTest(ctx context.Context, testID, sessionID, r
 		return result, err
 	}
 	defer tx.Rollback()
-	d, session, err := testcase.RequireEditingDraft(ctx, tx, testID, sessionID)
+	d, session, err := p.tests.RequireEditingDraft(ctx, tx, testID, sessionID)
 	if err != nil {
 		return result, err
 	}
@@ -230,7 +230,7 @@ func (p *Service[R]) DecideSimilarTest(ctx context.Context, testID, sessionID, r
 		if _, _, err = p.tests.StartEditingSessionInTx(ctx, tx, targetID); err != nil {
 			return result, err
 		}
-		target, err := testcase.ReadTest(ctx, tx, targetID)
+		target, err := p.tests.ReadTest(ctx, tx, targetID)
 		if err != nil {
 			return result, err
 		}

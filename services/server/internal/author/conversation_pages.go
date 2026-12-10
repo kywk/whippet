@@ -9,7 +9,7 @@ import (
 	"github.com/whippet/whippet/services/server/internal/core"
 )
 
-const conversationPageSize = 40
+const ConversationPageSize = 40
 
 type ConversationPageQuery struct {
 	Direction string
@@ -52,7 +52,7 @@ func (p *Service[R]) ConversationPage(ctx context.Context, testID, sessionID str
 		return ConversationPage{}, err
 	}
 	defer tx.Rollback()
-	session, err := readConversationSession(ctx, tx, testID, sessionID)
+	session, err := p.readConversationSession(ctx, tx, testID, sessionID)
 	if err != nil {
 		return ConversationPage{}, err
 	}
@@ -76,10 +76,10 @@ func readConversationPage(ctx context.Context, tx *sql.Tx, id string, query Conv
 		return nil, nil, err
 	}
 	defer rows.Close()
-	messages := make([]ConversationPageMessage, 0, conversationPageSize)
+	messages := make([]ConversationPageMessage, 0, ConversationPageSize)
 	var nextCursor *string
 	for rows.Next() {
-		if len(messages) == conversationPageSize {
+		if len(messages) == ConversationPageSize {
 			nextCursor = core.StringPointer(messages[len(messages)-1].Sequence)
 			break
 		}
@@ -105,7 +105,7 @@ func (p *Service[R]) ConversationScript(ctx context.Context, testID, sessionID, 
 		return ConversationScript{}, err
 	}
 	defer tx.Rollback()
-	session, err := readConversationSession(ctx, tx, testID, sessionID)
+	session, err := p.readConversationSession(ctx, tx, testID, sessionID)
 	if err != nil {
 		return ConversationScript{}, err
 	}

@@ -13,7 +13,7 @@ func insertBrowserReservation(ctx context.Context, q core.Execer, session, proje
 	return err
 }
 
-func BrowserReady(ctx context.Context, q core.QueryDB, session string) (bool, error) {
+func (p *Service) BrowserReservationReady(ctx context.Context, q core.QueryDB, session string) (bool, error) {
 	var v bool
 	err := q.QueryRowContext(ctx, `SELECT NOT EXISTS(SELECT FROM gateway_browser_reservations
 		WHERE session_id=$1 AND (lease_id IS NULL OR expires_at<=now() OR settled_at IS NOT NULL))`, session).Scan(&v)
@@ -38,12 +38,6 @@ func markBrowserAcquireStarted(ctx context.Context, q core.Execer, session strin
 	return err
 }
 
-func reclaimUnopenedBrowser(ctx context.Context, q core.Execer, session string) error {
-	_, err := q.ExecContext(ctx, `UPDATE agent_browser_leases SET state='closed',reclaimed=true
-					WHERE session_id=$1 AND state='opening'`, session)
-	return err
-}
-
 func writeBrowserLease(ctx context.Context, q core.Execer, session, lease string, version int64, expires time.Time) error {
 	_, err := q.ExecContext(ctx, `UPDATE gateway_browser_reservations SET lease_id=$2,lease_version=$3,expires_at=$4,retry_after=NULL,checked_at=now()
 			WHERE session_id=$1 AND lease_id IS NULL`, session, lease, version, expires)
@@ -53,11 +47,6 @@ func writeBrowserLease(ctx context.Context, q core.Execer, session, lease string
 func settleGatewayBrowser(ctx context.Context, q core.Execer, session string) error {
 	_, err := q.ExecContext(ctx, `UPDATE gateway_browser_reservations g SET settled_at=now(),retry_after=NULL
 		FROM agent_browser_leases l WHERE l.session_id=g.session_id AND l.reclaimed AND l.session_id=$1 AND g.settled_at IS NULL`, session)
-	return err
-}
-
-func stopGatewayBrowser(ctx context.Context, q core.Execer, session string) error {
-	_, err := q.ExecContext(ctx, `UPDATE agent_browser_leases SET state='closing' WHERE session_id=$1 AND NOT reclaimed AND state IN ('ready','opening')`, session)
 	return err
 }
 

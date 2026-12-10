@@ -4,72 +4,63 @@ import (
 	"context"
 
 	"github.com/whippet/whippet/services/server/internal/author"
+	"github.com/whippet/whippet/services/server/internal/browser"
 	"github.com/whippet/whippet/services/server/internal/core"
 	"github.com/whippet/whippet/services/server/internal/toolregistry"
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 type AuthorService = author.Service[Run]
 
 type (
-	AuthorInput                = author.AuthorInput
-	AuthorBatch                = author.AuthorBatch
-	AuthorBudget               = author.AuthorBudget
-	AuthorCheckpoint           = author.AuthorCheckpoint
-	AuthorHistory              = author.AuthorHistory
-	AuthorModel                = author.AuthorModel
-	AuthorPartial              = author.AuthorPartial
-	AuthorPartialOutput        = author.AuthorPartialOutput
-	AuthorPlatform             = author.AuthorPlatform
-	AuthorRuntime              = author.AuthorRuntime
-	AuthorRuntimeData          = author.AuthorRuntimeData
-	AuthorUsage                = author.AuthorUsage
-	AuthorValidation           = author.AuthorValidation
-	BatchModule                = author.BatchModule
-	BatchModuleMetadata        = author.BatchModuleMetadata
-	BatchUseCase               = author.BatchUseCase
-	Conversation               = author.Conversation
-	ConversationPage           = author.ConversationPage
-	ConversationPageMessage    = author.ConversationPageMessage
-	ConversationScript         = author.ConversationScript
-	ExternalTask               = author.ExternalTask
-	ExternalTaskBundle         = author.ExternalTaskBundle
-	ExternalSkillContent       = author.ExternalSkillContent
-	ExternalSubmitResult       = author.ExternalSubmitResult
-	HarnessToolRequest         = author.HarnessToolRequest
-	HistoryItem                = author.HistoryItem
-	HistoryPage                = author.HistoryPage
-	ModuleSummarySnapshot      = author.ModuleSummarySnapshot
-	RuntimeSelection           = author.RuntimeSelection
-	SimilarTestSuggestion      = author.SimilarTestSuggestion
-	SkillManifest              = author.SkillManifest
-	SkillReference             = author.SkillReference
-	SkillSnapshot              = author.SkillSnapshot
-	SkillFiles                 = author.SkillFiles
-	SkillFileSnapshot          = author.SkillFileSnapshot
-	ValidationEvidence         = author.ValidationEvidence
-	ValidationStats            = author.ValidationStats
-	VersionConversationMessage = author.VersionConversationMessage
-	VersionConversationPage    = author.VersionConversationPage
-	AuthorIntentGate           = author.AuthorIntentGate
-	NewTestReviewGate          = author.NewTestReviewGate
-	AuthorSubmission           = author.AuthorSubmission[Run]
-	SimilarTestDecision        = author.SimilarTestDecision[Run]
-	authorChainBudget          = author.ChainBudget
-	similarTestCandidate       = author.SimilarTestCandidate
-	customReportSession        = author.CustomReportSession
-	customReportSettings       = author.CustomReportSettings
-	customReportItem           = author.CustomReportItem
-	gatewayAuthorSnapshot      = author.GatewayAuthorSnapshot
-	externalClaim              = author.ExternalClaim
-	externalToolReceipt        = author.ExternalToolReceipt
-	conversationPageQuery      = author.ConversationPageQuery
-	ToolRegistry               = toolregistry.ToolRegistry
-	ToolDefinition             = toolregistry.ToolDefinition
-	ToolLimits                 = toolregistry.ToolLimits
+	AuthorInput             = author.AuthorInput
+	AuthorBatch             = author.AuthorBatch
+	AuthorBudget            = author.AuthorBudget
+	AuthorCheckpoint        = author.AuthorCheckpoint
+	AuthorHistory           = author.AuthorHistory
+	AuthorModel             = author.AuthorModel
+	AuthorPartial           = author.AuthorPartial
+	AuthorPartialOutput     = author.AuthorPartialOutput
+	AuthorPlatform          = author.AuthorPlatform
+	AuthorRuntime           = author.AuthorRuntime
+	AuthorRuntimeData       = author.AuthorRuntimeData
+	AuthorUsage             = author.AuthorUsage
+	BatchModule             = author.BatchModule
+	BatchModuleMetadata     = author.BatchModuleMetadata
+	BatchUseCase            = author.BatchUseCase
+	Conversation            = author.Conversation
+	ConversationPage        = author.ConversationPage
+	ConversationScript      = author.ConversationScript
+	ExternalTask            = author.ExternalTask
+	ExternalSubmitResult    = author.ExternalSubmitResult
+	HarnessToolRequest      = author.HarnessToolRequest
+	HistoryPage             = author.HistoryPage
+	ModuleSummarySnapshot   = author.ModuleSummarySnapshot
+	RuntimeSelection        = author.RuntimeSelection
+	SkillManifest           = author.SkillManifest
+	SkillSnapshot           = author.SkillSnapshot
+	SkillFiles              = author.SkillFiles
+	SkillFileSnapshot       = author.SkillFileSnapshot
+	ValidationEvidence      = author.ValidationEvidence
+	ValidationStats         = author.ValidationStats
+	VersionConversationPage = author.VersionConversationPage
+	AuthorIntentGate        = author.AuthorIntentGate
+	NewTestReviewGate       = author.NewTestReviewGate
+	AuthorSubmission        = author.AuthorSubmission[Run]
+	SimilarTestDecision     = author.SimilarTestDecision[Run]
+	authorChainBudget       = author.ChainBudget
+	similarTestCandidate    = author.SimilarTestCandidate
+	customReportSession     = author.CustomReportSession
+	customReportSettings    = author.CustomReportSettings
+	customReportItem        = author.CustomReportItem
+	externalClaim           = author.ExternalClaim
+	externalToolReceipt     = author.ExternalToolReceipt
+	conversationPageQuery   = author.ConversationPageQuery
+	ToolRegistry            = toolregistry.ToolRegistry
+	ToolDefinition          = toolregistry.ToolDefinition
 )
 
 var (
-	authorSkillRoot                = author.AuthorSkillRoot
 	snapshotAuthor                 = author.SnapshotAuthor
 	snapshotRuntime                = author.SnapshotRuntime
 	validateToolSnapshot           = author.ValidateToolSnapshot
@@ -77,17 +68,12 @@ var (
 	validateUserMessage            = author.ValidateUserMessage
 	validSkillFiles                = author.ValidSkillFiles
 	validAuthorRuntime             = author.ValidAuthorRuntime
-	validPrimaryBudget             = author.ValidPrimaryBudget
-	configuredAuthorModel          = author.ConfiguredAuthorModel
 	loadSkill                      = author.LoadSkill
 	readSkillFile                  = author.ReadSkillFile
-	validAuthorUsage               = author.ValidAuthorUsage
 	readAuthorChainBudget          = author.ReadAuthorChainBudget
-	saveAuthorChainBudget          = author.SaveAuthorChainBudget
 	nextAuthorChainBudget          = author.NextAuthorChainBudget
 	hasBrowserTools                = author.HasBrowserTools
 	platformServerTool             = author.PlatformServerTool
-	customReportTool               = author.CustomReportTool
 	decodeHarnessRequest           = author.DecodeHarnessRequest
 	readAuthorSnapshot             = author.ReadAuthorSnapshot
 	conversationHistorySnapshot    = author.ConversationHistorySnapshot
@@ -98,23 +84,16 @@ var (
 	decodeModuleAuthorOutput       = author.DecodeModuleAuthorOutput
 	decodePlannerAuthorOutput      = author.DecodePlannerAuthorOutput
 	moduleCheckpointAuthor         = author.ModuleCheckpointAuthor
-	standaloneModule               = author.StandaloneModule
 	sameModuleContinuationSnapshot = author.SameModuleContinuationSnapshot
-	validateModulePartial          = author.ValidateModulePartial
 	validationSnapshot             = author.ValidationSnapshot
 	freezeGatewayAuthor            = author.FreezeGatewayAuthor
 	decodeGatewayAuthorSnapshot    = author.DecodeGatewayAuthorSnapshot
-	applyGatewayAuthorSnapshot     = author.ApplyGatewayAuthorSnapshot
-	createEditingConversation      = author.CreateEditingConversation
 	externalTools                  = author.ExternalTools
 	authorIntentErrorCode          = author.AuthorIntentErrorCode
 	scrubExternalContext           = author.ScrubExternalContext
 	runtimeDigest                  = author.RuntimeDigest
 	runtimeProfiles                = author.RuntimeProfiles
-	validRuntimeSelection          = author.ValidRuntimeSelection
 	resolveAuthorRuntime           = author.ResolveAuthorRuntime
-	validRuntimeData               = author.ValidRuntimeData
-	externalTaskDefinitions        = author.ExternalTaskDefinitions
 	intentContext                  = author.IntentContext
 	ErrContinuationBudget          = author.ErrContinuationBudget
 	ErrContinuationUsage           = author.ErrContinuationUsage
@@ -124,9 +103,7 @@ var (
 	ErrSimilarTestDecision         = author.ErrSimilarTestDecision
 	ErrSkillUnavailable            = author.ErrSkillUnavailable
 	ErrHistoryUnavailable          = author.ErrHistoryUnavailable
-	NewAuthorIntentGates           = author.NewAuthorIntentGates
 	loadToolRegistry               = toolregistry.Load
-	decodeToolRegistry             = toolregistry.Decode
 	repositoryFile                 = toolregistry.RepositoryFile
 	validateToolArguments          = toolregistry.ValidateArguments
 	requiredJSONFields             = core.RequiredJSONFields
@@ -135,7 +112,6 @@ var (
 
 const (
 	authorTimeoutMS        = author.AuthorTimeoutMS
-	authorFailureMessage   = author.AuthorFailureMessage
 	maxHarnessFrameBytes   = author.MaxHarnessFrameBytes
 	MaxAuthorArtifactBytes = author.MaxAuthorArtifactBytes
 )
@@ -147,8 +123,8 @@ func (r Run) AuthorDraftRevision() *int { return r.DraftRevision }
 
 func (p *Postgres) WithAuthor() *Postgres {
 	p.AuthorService = author.NewService(p.DB, author.Dependencies[Run]{
-		Tests: p.TestcaseService, Runs: authorRuns{p}, Workspaces: authorWorkspace{p}, Gateway: p.Corgi, Tokens: p.accessTokens,
-		Plans: authorPlans{p}, Reports: authorReports{p}, Browser: externalBrowserSnapshot,
+		Tests: authorTests{p.TestcaseService}, Runs: authorRuns{p}, Workspaces: authorWorkspace{p}, Gateway: authorGateway{p.Corgi}, Tokens: p.accessTokens,
+		Plans: authorPlans{p}, Reports: authorReports{p}, Browser: authorBrowserLeases{},
 		AuthorIntent:  func() AuthorIntentGate { return p.AuthorIntent },
 		NewTestReview: func() NewTestReviewGate { return p.NewTestReview },
 	})
@@ -178,3 +154,9 @@ var (
 )
 
 type summaryOutput = author.SummaryOutput
+
+type authorBrowserLeases struct{ browser.LifecycleStore }
+
+func (authorBrowserLeases) Snapshot(ctx context.Context, q core.QueryDB, workspace workspacedomain.Workspace, token, run string, session *string) (*workspacedomain.WorkspaceContext, error) {
+	return browser.ExternalBrowserSnapshot(ctx, q, workspace, token, run, session)
+}

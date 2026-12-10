@@ -408,3 +408,17 @@ func bumpWorkspaceAuthorization(ctx context.Context, tx *sql.Tx, id string) erro
 	_, err := tx.ExecContext(ctx, `UPDATE workspaces SET authorization_revision=authorization_revision+1 WHERE id=$1`, id)
 	return err
 }
+
+// LockScopeForRead stabilizes the Workspace configuration for lease admission
+// and call reservation without taking an exclusive Workspace lock.
+func LockScopeForRead(ctx context.Context, tx *sql.Tx, id string) (Workspace, error) {
+	var workspaceID string
+	if err := tx.QueryRowContext(ctx, `SELECT id FROM workspaces WHERE id=$1 FOR SHARE`, id).Scan(&workspaceID); err != nil {
+		return Workspace{}, core.DBError(err)
+	}
+	w, proposalID, err := ReadCore(ctx, tx, workspaceID, false)
+	if err != nil {
+		return w, err
+	}
+	return FillWorkspace(ctx, tx, w, proposalID, false)
+}

@@ -89,10 +89,6 @@ func readExternalSubmissionSkill(ctx context.Context, q core.QueryDB, run string
 	return q.QueryRowContext(ctx, `SELECT test_id,author_payload->>'skillId' FROM runs WHERE id=$1 AND workspace_id=$2 AND EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=runs.id AND route.capability='whippet.author.external') AND kind='author'`, run, workspace)
 }
 
-func browserReclaimed(ctx context.Context, q core.QueryDB, session string) *sql.Row {
-	return q.QueryRowContext(ctx, `SELECT reclaimed FROM agent_browser_leases WHERE session_id=$1`, session)
-}
-
 func readExternalAppliedResult(ctx context.Context, q core.QueryDB, run string) *sql.Row {
 	return q.QueryRowContext(ctx, `SELECT applied_revision,validation_run_id FROM messages WHERE run_id=$1 AND role='assistant' ORDER BY sequence DESC LIMIT 1`, run)
 }
@@ -119,10 +115,6 @@ func expireClaimRun(ctx context.Context, q core.Execer, run string, message stri
  WHERE id=$1 AND status IN ('running','cancelling')`, run, message)
 }
 
-func closeClaimBrowser(ctx context.Context, q core.Execer, session string) (sql.Result, error) {
-	return q.ExecContext(ctx, `UPDATE agent_browser_leases SET state='closing' WHERE session_id=$1 AND NOT reclaimed`, session)
-}
-
 func recoverExternalToolCalls(ctx context.Context, q core.Execer) (sql.Result, error) {
 	return q.ExecContext(ctx, `UPDATE external_author_tool_calls t SET state='unknown' WHERE t.state='sent'
 		AND EXISTS (SELECT FROM gateway_author_dispatches g WHERE g.run_id=t.run_id AND g.settled_at IS NULL)`)
@@ -134,4 +126,15 @@ func revokeExternalClaims(ctx context.Context, q core.Execer, token string) (sql
 ) UPDATE runs SET status=CASE WHEN EXISTS(SELECT FROM gateway_author_dispatches g WHERE g.run_id=runs.id) THEN 'cancelling' ELSE 'cancelled' END,
  error='external author token revoked',finished_at=CASE WHEN slot_released THEN now() ELSE finished_at END
  WHERE id IN (SELECT run_id FROM revoked) AND status IN ('running','cancelling')`, token)
+}
+
+func BindBrowser(ctx context.Context, q core.Execer, run, session string) error {
+	_, err := q.ExecContext(ctx, `UPDATE external_author_claims SET browser_session_id=$2 WHERE run_id=$1`, run, session)
+	return err
+}
+
+func HasActiveExternalClaim(ctx context.Context, q core.QueryDB, token string) (bool, error) {
+	var active bool
+	err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM external_author_claims WHERE token_id=$1 AND state='active')`, token).Scan(&active)
+	return active, err
 }

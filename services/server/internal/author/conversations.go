@@ -15,7 +15,7 @@ import (
 )
 
 const AuthorTimeoutMS = 900000
-const versionConversationPageSize = 40
+const VersionConversationPageSize = 40
 
 func (p *Service[R]) Conversation(ctx context.Context, testID, sessionID string) (Conversation, error) {
 	tx, err := p.store.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
@@ -23,7 +23,7 @@ func (p *Service[R]) Conversation(ctx context.Context, testID, sessionID string)
 		return Conversation{}, err
 	}
 	defer tx.Rollback()
-	session, err := readConversationSession(ctx, tx, testID, sessionID)
+	session, err := p.readConversationSession(ctx, tx, testID, sessionID)
 	if err != nil {
 		return Conversation{}, err
 	}
@@ -55,8 +55,8 @@ func (p *Service[R]) Conversation(ctx context.Context, testID, sessionID string)
 	return c, tx.Commit()
 }
 
-func readConversationSession(ctx context.Context, tx *sql.Tx, testID, sessionID string) (testcase.EditingSession, error) {
-	session, err := testcase.ReadEditing(ctx, tx, testID, sessionID)
+func (p *Service[R]) readConversationSession(ctx context.Context, tx *sql.Tx, testID, sessionID string) (testcase.EditingSession, error) {
+	session, err := p.tests.ReadEditing(ctx, tx, testID, sessionID)
 	if session.TestDeleted {
 		return testcase.EditingSession{}, core.ErrNotFound
 	}
@@ -90,14 +90,14 @@ func (p *Service[R]) VersionConversation(ctx context.Context, testID, versionID 
 	if err != nil {
 		return page, core.DBError(err)
 	}
-	rows, err := listVersionMessages(ctx, p.store.db, conversationID, after, versionConversationPageSize+1)
+	rows, err := listVersionMessages(ctx, p.store.db, conversationID, after, VersionConversationPageSize+1)
 	if err != nil {
 		return page, err
 	}
 	defer rows.Close()
 	var lastSequence int64
 	for rows.Next() {
-		if len(page.Messages) == versionConversationPageSize {
+		if len(page.Messages) == VersionConversationPageSize {
 			page.NextCursor = core.StringPointer(strconv.FormatInt(lastSequence, 10))
 			break
 		}
@@ -157,7 +157,7 @@ func (p *Service[R]) CreateAuthor(ctx context.Context, testID, sessionID, conten
 		return AuthorSubmission[R]{}, err
 	}
 	defer tx.Rollback()
-	d, session, err := testcase.RequireEditingDraft(ctx, tx, testID, sessionID)
+	d, session, err := p.tests.RequireEditingDraft(ctx, tx, testID, sessionID)
 	if err != nil {
 		return AuthorSubmission[R]{}, err
 	}
@@ -183,7 +183,7 @@ func (p *Service[R]) CreateAuthorInTxForEngine(ctx context.Context, tx *sql.Tx, 
 }
 
 func (p *Service[R]) createAuthorInTxForRuntime(ctx context.Context, tx *sql.Tx, d testcase.DraftState, session testcase.EditingSession, content, engine string, runtime *AuthorRuntime, chain *ChainBudget, toolCeiling ...[]string) (AuthorSubmission[R], error) {
-	if err := workspacedomain.RequireActiveWorkspace(ctx, tx, session.WorkspaceID); err != nil {
+	if err := p.workspaces.RequireActiveWorkspace(ctx, tx, session.WorkspaceID); err != nil {
 		return AuthorSubmission[R]{}, err
 	}
 	testID, sessionID, revision := d.TestID, session.ID, d.Revision
@@ -328,7 +328,7 @@ func (p *Service[R]) createAuthorInTxForRuntime(ctx context.Context, tx *sql.Tx,
 	if _, err := advanceEditingContext(ctx, tx, sessionID); err != nil {
 		return AuthorSubmission[R]{}, err
 	}
-	if err := testcase.ClearDraftSummary(ctx, tx, testID); err != nil {
+	if err := p.tests.ClearDraftSummary(ctx, tx, testID); err != nil {
 		return AuthorSubmission[R]{}, err
 	}
 	return AuthorSubmission[R]{Run: run, ConversationID: conversationID}, nil

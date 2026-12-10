@@ -28,7 +28,7 @@ func (p *Service[R]) claimExternalGatewayAuthor(ctx context.Context, token core.
 	if err != nil || task == nil {
 		return task, err
 	}
-	if err := corgi.RecordExternalClaimReceipt(ctx, p.store.db, run, token.ID, request); err != nil {
+	if err := p.gateway.RecordExternalClaimReceipt(ctx, p.store.db, run, token.ID, request); err != nil {
 		return nil, err
 	}
 	return task, nil

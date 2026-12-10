@@ -18,7 +18,7 @@ func ValidateArguments(tool ToolDefinition, raw []byte) ([]byte, error) {
 		return nil, core.ErrInvalid
 	}
 	canonical, err := json.Marshal(value)
-	if err != nil || len(canonical) > tool.Limits.MaxInputBytes || !safeJSON(value, 0, 128) || !matchesToolSchema(schema, value) {
+	if err != nil || len(canonical) > tool.Limits.MaxInputBytes || !safeJSON(value, 0, 128) || !MatchesToolSchema(schema, value) {
 		return nil, core.ErrInvalid
 	}
 	return canonical, nil
@@ -76,7 +76,7 @@ func schemaType(t string, v any) bool {
 	}
 	return false
 }
-func matchesToolSchema(s map[string]any, v any) bool {
+func MatchesToolSchema(s map[string]any, v any) bool {
 	if t, ok := s["type"]; ok {
 		valid := false
 		switch x := t.(type) {
@@ -112,7 +112,7 @@ func matchesToolSchema(s map[string]any, v any) bool {
 		n := 0
 		for _, c := range choices {
 			sub, ok := c.(map[string]any)
-			if ok && matchesToolSchema(sub, v) {
+			if ok && MatchesToolSchema(sub, v) {
 				n++
 			}
 		}
@@ -165,7 +165,7 @@ func matchesToolSchema(s map[string]any, v any) bool {
 		}
 		if sub, ok := s["items"].(map[string]any); ok {
 			for _, item := range x {
-				if !matchesToolSchema(sub, item) {
+				if !MatchesToolSchema(sub, item) {
 					return false
 				}
 			}
@@ -191,13 +191,13 @@ func matchesToolSchema(s map[string]any, v any) bool {
 				return false
 			}
 			if sub, ok := s["propertyNames"].(map[string]any); ok {
-				if k == "page" || !matchesToolSchema(sub, k) {
+				if k == "page" || !MatchesToolSchema(sub, k) {
 					return false
 				}
 			}
 			if p, ok := props[k]; ok {
 				sub, ok := p.(map[string]any)
-				if !ok || !matchesToolSchema(sub, val) {
+				if !ok || !MatchesToolSchema(sub, val) {
 					return false
 				}
 				continue
@@ -208,7 +208,7 @@ func matchesToolSchema(s map[string]any, v any) bool {
 					return false
 				}
 			case map[string]any:
-				if !matchesToolSchema(additional, val) {
+				if !MatchesToolSchema(additional, val) {
 					return false
 				}
 			}

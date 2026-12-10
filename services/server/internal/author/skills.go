@@ -117,9 +117,9 @@ func ValidSkillFiles(input AuthorInput) bool {
 			return false
 		}
 		seen[pin.ID] = true
-		for id, Hash := range pin.ReferenceHashes {
+		for id, hash := range pin.ReferenceHashes {
 			data, ok := f.References[id]
-			if !ok || len(data) > 128<<10 || core.ScriptHash(data) != Hash {
+			if !ok || len(data) > 128<<10 || core.ScriptHash(data) != hash {
 				return false
 			}
 		}
@@ -285,8 +285,4 @@ func SnapshotAuthor(input *AuthorInput) error {
 	input.ToolRegistryVersion = registry.Version
 	input.ToolRegistrySHA256 = registry.SHA256
 	return nil
-}
-
-func RequiredJSONFields(raw []byte, keys ...string) bool {
-	return core.RequiredJSONFields(raw, keys...)
 }

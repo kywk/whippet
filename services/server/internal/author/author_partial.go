@@ -27,7 +27,7 @@ type AuthorPartial struct {
 	AppliedRevision *int `json:"appliedRevision,omitempty"`
 }
 
-func validateAuthorPartial(out authorOutput, raw []byte) error {
+func validateAuthorPartial(out AuthorOutput, raw []byte) error {
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(raw, &fields) != nil {
 		return core.ErrInvalid
@@ -85,7 +85,7 @@ func (p *Service[R]) ContinueAuthor(ctx context.Context, sourceID, sessionID str
 	if testID == nil {
 		return AuthorSubmission[R]{}, core.ErrConflict
 	}
-	if _, err = testcase.LockEditingTest(ctx, tx, *testID); err != nil {
+	if _, err = p.tests.LockEditingTest(ctx, tx, *testID); err != nil {
 		return AuthorSubmission[R]{}, err
 	}
 	var kind, status, sourceEngine string
@@ -128,7 +128,7 @@ func (p *Service[R]) ContinueAuthor(ctx context.Context, sourceID, sessionID str
 	if !errors.Is(err, sql.ErrNoRows) {
 		return AuthorSubmission[R]{}, err
 	}
-	d, session, err := testcase.RequireEditingDraft(ctx, tx, *testID, sessionID)
+	d, session, err := p.tests.RequireEditingDraft(ctx, tx, *testID, sessionID)
 	if err != nil {
 		return AuthorSubmission[R]{}, err
 	}
@@ -172,7 +172,7 @@ func (p *Service[R]) ContinueAuthor(ctx context.Context, sourceID, sessionID str
 	return submission, nil
 }
 
-func authorCanUpdateDraft(input AuthorInput) bool {
+func AuthorCanUpdateDraft(input AuthorInput) bool {
 	if input.SkillID != "" && input.SkillID != "test-author" {
 		return false
 	}

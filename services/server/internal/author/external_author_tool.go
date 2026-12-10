@@ -87,15 +87,15 @@ func (p *Service[R]) ReserveExternalToolCall(ctx context.Context, token core.Age
 		if json.Unmarshal(rawAuthor, &author) != nil || ValidateToolSnapshot(author, registry, name) != nil {
 			return c, empty, false, workspacedomain.ErrCredentialUnavailable
 		}
-		w, proposal, err := workspacedomain.ReadCore(ctx, tx, token.WorkspaceID, false)
+		w, proposal, err := p.workspaces.ReadCore(ctx, tx, token.WorkspaceID, false)
 		if err != nil {
 			return c, empty, false, err
 		}
-		w, err = workspacedomain.FillWorkspace(ctx, tx, w, proposal, false)
+		w, err = p.workspaces.FillWorkspace(ctx, tx, w, proposal, false)
 		if err != nil {
 			return c, empty, false, err
 		}
-		snapshot, err := p.browser(ctx, tx, w, token.ID, runID, c.BrowserSessionID)
+		snapshot, err := p.browser.Snapshot(ctx, tx, w, token.ID, runID, c.BrowserSessionID)
 		if err != nil {
 			return c, empty, false, workspacedomain.ErrCredentialUnavailable
 		}
@@ -103,7 +103,7 @@ func (p *Service[R]) ReserveExternalToolCall(ctx context.Context, token core.Age
 		if binding == nil {
 			return c, empty, false, workspacedomain.ErrCredentialUnavailable
 		}
-		if err := workspacedomain.FormalAccountBindingAllowed(ctx, tx, w, *binding); err != nil {
+		if err := p.workspaces.FormalAccountBindingAllowed(ctx, tx, w, *binding); err != nil {
 			return c, empty, false, err
 		}
 	}
@@ -252,7 +252,7 @@ func (p *Service[R]) ExpireExternalClaims(ctx context.Context) error {
 			return err
 		}
 		if v.BrowserSessionID != nil {
-			if _, err = closeClaimBrowser(ctx, tx, *v.BrowserSessionID); err != nil {
+			if err = p.browser.CloseUnreclaimed(ctx, tx, *v.BrowserSessionID); err != nil {
 				return err
 			}
 		}

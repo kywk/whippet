@@ -176,8 +176,8 @@ func (p *Postgres) InteractiveAuthorStart(ctx context.Context, token AgentToken,
 	if err = requireInteractiveWorkspace(ctx, tx, token.WorkspaceID); err != nil {
 		return nil, err
 	}
-	var active bool
-	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM external_author_claims WHERE token_id=$1 AND state='active')`, token.ID).Scan(&active); err != nil {
+	active, err := author.HasActiveExternalClaim(ctx, tx, token.ID)
+	if err != nil {
 		return nil, err
 	}
 	if active {

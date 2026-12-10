@@ -12,7 +12,6 @@ import (
 	"github.com/whippet/whippet/services/server/internal/core"
 	"github.com/whippet/whippet/services/server/internal/testcase"
 	"github.com/whippet/whippet/services/server/internal/toolregistry"
-	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 const historyPageBytes = 8192
@@ -78,7 +77,7 @@ func historyCursor(cursor *string, max int64) (sequence, offset int64, err error
 	return sequence, offset, nil
 }
 
-func historyPosition(sequence, offset int64) *string {
+func HistoryPosition(sequence, offset int64) *string {
 	return core.StringPointer(strconv.FormatInt(sequence, 10) + ":" + strconv.FormatInt(offset, 10))
 }
 
@@ -109,21 +108,21 @@ func historyFragments(rows []historyRow, sequence, offset int64) ([]HistoryItem,
 			continue
 		}
 		if len(items) == historyPageItems || remaining == 0 {
-			return items, historyPosition(row.sequence, start), nil
+			return items, HistoryPosition(row.sequence, start), nil
 		}
 		n := min(len(row.content), remaining)
 		for n > 0 && !utf8.Valid(row.content[:n]) {
 			n--
 		}
 		if n == 0 && row.total > start {
-			return items, historyPosition(row.sequence, start), nil
+			return items, HistoryPosition(row.sequence, start), nil
 		}
 		more := start+int64(n) < row.total
 		items = append(items, HistoryItem{Sequence: strconv.FormatInt(row.sequence, 10), Role: row.role,
 			Content: string(row.content[:n]), OffsetBytes: start, HasMoreContent: more})
 		remaining -= n
 		if more {
-			return items, historyPosition(row.sequence, start+int64(n)), nil
+			return items, HistoryPosition(row.sequence, start+int64(n)), nil
 		}
 	}
 	return items, nil, nil
@@ -145,7 +144,7 @@ func (p *Service[R]) ConversationHistory(ctx context.Context, manager, run, atte
 	}
 	var input AuthorInput
 	if kind != "author" || json.Unmarshal(raw, &input) != nil || input.History == nil ||
-		!core.ValidID(input.ConversationID) || !containsHistoryTool(input.AllowedTools) {
+		!core.ValidID(input.ConversationID) || !ContainsHistoryTool(input.AllowedTools) {
 		return page, ErrHistoryUnavailable
 	}
 	if err := ValidateToolSnapshot(input, registry, request.Name); err != nil {
@@ -166,7 +165,7 @@ func (p *Service[R]) ConversationHistory(ctx context.Context, manager, run, atte
 		if page.EditingSessionID == nil || input.EditingSessionID != *page.EditingSessionID {
 			return page, ErrHistoryUnavailable
 		}
-		d, s, err := testcase.RequireEditingDraft(ctx, tx, *page.TestID, *page.EditingSessionID, testcase.ExistingWorkspaceWork)
+		d, s, err := p.tests.RequireEditingDraft(ctx, tx, *page.TestID, *page.EditingSessionID, testcase.ExistingWorkspaceWork)
 		if err != nil {
 			if errors.Is(err, core.ErrNotFound) || errors.Is(err, core.ErrConflict) {
 				return page, ErrHistoryUnavailable
@@ -180,7 +179,7 @@ func (p *Service[R]) ConversationHistory(ctx context.Context, manager, run, atte
 		if page.EditingSessionID != nil || input.EditingSessionID != "" {
 			return page, ErrHistoryUnavailable
 		}
-		w, _, err := workspacedomain.ReadCore(ctx, tx, page.WorkspaceID, true)
+		w, _, err := p.workspaces.ReadCore(ctx, tx, page.WorkspaceID, true)
 		if err != nil {
 			return page, err
 		}
@@ -287,7 +286,7 @@ func (p *Service[R]) ConversationHistory(ctx context.Context, manager, run, atte
 	return page, nil
 }
 
-func containsHistoryTool(tools []string) bool {
+func ContainsHistoryTool(tools []string) bool {
 	for _, name := range tools {
 		if name == "read_conversation_history" {
 			return true

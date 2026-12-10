@@ -173,7 +173,7 @@ func (f *archiveFixture) lease() BrowserLease {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	lease, _, err := f.store.OpenBrowserLease(f.ctx, f.token, NewID(), f.session.ManagerID(), f.session.Epoch(), registry, workspace)
+	lease, _, err := f.store.OpenBrowserLease(f.ctx, f.token, NewID(), f.session.ManagerID(), f.session.Epoch(), browserRegistryPin(registry), workspace)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -221,7 +221,7 @@ func TestADM1WorkspaceArchivePostgres(t *testing.T) {
 			}
 			f.store.Corgi.SetManagerID(f.session.ManagerID())
 			lease := f.lease()
-			session, author := f.EnqueueAuthor()
+			session, author := f.enqueueAuthor()
 			claimArgs := map[string]string{"requestId": NewID()}
 			var claim struct{ Task ExternalTask }
 			f.decode(f.mcp("task_claim", claimArgs, ""), &claim)
@@ -350,7 +350,7 @@ func TestADM1ArchiveClaimRacePostgres(t *testing.T) {
 	}
 	f.ctx = withActor(f.ctx, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 	managed := f.enqueueRun()
-	_, author := f.EnqueueAuthor()
+	_, author := f.enqueueAuthor()
 	actor := platformActor{user: presentUser("dev-site-admin", "Site Manager", siteAdmin)}
 	start := make(chan struct{})
 	claimResult := make(chan error, 1)

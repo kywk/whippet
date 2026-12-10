@@ -105,8 +105,8 @@ func ValidateToolSnapshot(input AuthorInput, registry *toolregistry.ToolRegistry
 			return ErrHistoryUnavailable
 		}
 		seen[skill.ID] = true
-		for _, Hash := range skill.ReferenceHashes {
-			if !Sha256Hex(Hash) {
+		for _, hash := range skill.ReferenceHashes {
+			if !Sha256Hex(hash) {
 				return ErrHistoryUnavailable
 			}
 		}

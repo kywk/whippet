@@ -24,11 +24,20 @@ type RunStore[R RunReference] interface {
 	EnqueueValidation(context.Context, *sql.Tx, testcase.DraftState, string) (string, error)
 	ValidationProof(context.Context, *sql.Tx, testcase.DraftState) (testcase.PublicationProof, error)
 	ReadArtifactBytes(context.Context, *sql.Tx, string, string, string, int64) ([]byte, error)
+	ReadValidationResults(context.Context, *sql.Tx, string, string) ([]byte, error)
 	RecordArchiveProgress(context.Context, *sql.Tx, string) error
 	Reclaimed(context.Context, core.QueryDB, string) bool
 }
 
 type WorkspaceService interface {
+	ReadCore(context.Context, core.QueryDB, string, bool) (workspace.Workspace, *string, error)
+	FillWorkspace(context.Context, core.QueryDB, workspace.Workspace, *string, bool, ...bool) (workspace.Workspace, error)
+	ForTest(context.Context, core.QueryDB, string) (workspace.Workspace, error)
+	LockWorkStatus(context.Context, *sql.Tx, string) (workspace.ArchiveStatus, error)
+	RequireActiveWorkspace(context.Context, *sql.Tx, string) error
+	ReadConversation(context.Context, core.QueryDB, string) (workspace.WorkspaceConversation, error)
+	RunScopeValid(context.Context, core.QueryDB, workspace.Workspace, string) bool
+	FormalAccountBindingAllowed(context.Context, core.QueryDB, workspace.Workspace, workspace.LoginBinding) error
 	OpenInterview(context.Context, *sql.Tx, string, int, int64) (workspace.Workspace, workspace.WorkspaceConversation, error)
 	RecordInterviewRequest(context.Context, *sql.Tx, workspace.Workspace, workspace.WorkspaceConversation, string, string) error
 	RecordInterviewOutput(context.Context, *sql.Tx, workspace.Workspace, workspace.WorkspaceConversation, string, *workspace.InterviewTurn, string, *string, *workspace.WorkspaceConfig) error
@@ -40,6 +49,14 @@ type WorkspaceService interface {
 }
 
 type Gateway interface {
+	RecordExternalClaimReceipt(context.Context, core.Execer, string, string, string) error
+	ExternalClaimPending(context.Context, core.QueryDB, string) (bool, error)
+	ReserveExternal(context.Context, core.Execer, string, string, string) error
+	HasUnreportedExternalClaim(context.Context, core.QueryDB, string, string) (bool, error)
+	FindExternalReservation(context.Context, core.QueryDB, string, string, string) (string, string, error)
+	LockNextExternalRun(context.Context, core.QueryDB, string, string) (string, error)
+	HasDispatch(context.Context, core.QueryDB, string, string) (bool, error)
+	CheckDispatchActor(context.Context, core.QueryDB, string) error
 	AdmitAuthor(context.Context, *sql.Tx, string, string) (*corgi.Admission, error)
 	SaveDispatch(context.Context, *sql.Tx, corgi.Admission, string, string) error
 	Callback(context.Context, core.QueryDB, string, string, string) (*corgi.Dispatch, error)
@@ -75,9 +92,23 @@ type ReportService interface {
 	ApplyTool(context.Context, *sql.Tx, testcase.DraftState, *CustomReportSession, string, string, []byte) (any, error)
 }
 
-type BrowserSnapshotReader func(context.Context, core.QueryDB, workspace.Workspace, string, string, *string) (*workspace.WorkspaceContext, error)
+type BrowserLeases interface {
+	Snapshot(context.Context, core.QueryDB, workspace.Workspace, string, string, *string) (*workspace.WorkspaceContext, error)
+	IsReclaimed(context.Context, core.QueryDB, string) (bool, error)
+	CloseUnreclaimed(context.Context, core.Execer, string) error
+}
 
 type EditingService interface {
+	LockEditingTest(context.Context, *sql.Tx, string, ...testcase.WorkspaceEditingAccess) (*workspace.WorkspaceSettings, error)
+	ReadEditing(context.Context, core.QueryDB, string, string) (testcase.EditingSession, error)
+	RequireEditingDraft(context.Context, *sql.Tx, string, string, ...testcase.WorkspaceEditingAccess) (testcase.DraftState, testcase.EditingSession, error)
+	LockDraftState(context.Context, *sql.Tx, string) (testcase.DraftState, error)
+	SaveDraftScript(context.Context, *sql.Tx, testcase.DraftState, string, string) (testcase.DraftState, error)
+	ReadTest(context.Context, core.QueryDB, string) (testcase.Test, error)
+	SummaryTargetKind(context.Context, core.QueryDB, string) (string, error)
+	BindDraftSummary(context.Context, *sql.Tx, string, string) error
+	ClearDraftSummary(context.Context, *sql.Tx, string) error
+	SaveDraftSummary(context.Context, *sql.Tx, string, string, testcase.PublicationSummary) error
 	StartEditingSessionInTx(context.Context, *sql.Tx, string, ...string) (testcase.EditingSession, bool, error)
 }
 
@@ -91,7 +122,7 @@ type Dependencies[R RunReference] struct {
 	Reports       ReportService
 	AuthorIntent  func() AuthorIntentGate
 	NewTestReview func() NewTestReviewGate
-	Browser       BrowserSnapshotReader
+	Browser       BrowserLeases
 }
 
 type store struct{ db *sql.DB }
@@ -107,7 +138,7 @@ type Service[R RunReference] struct {
 	reports       ReportService
 	authorIntent  func() AuthorIntentGate
 	newTestReview func() NewTestReviewGate
-	browser       BrowserSnapshotReader
+	browser       BrowserLeases
 }
 
 func NewService[R RunReference](db *sql.DB, deps Dependencies[R]) *Service[R] {
@@ -143,5 +174,4 @@ func zero[R any]() R {
 const (
 	ReportConfigure                    = "configure"
 	MaxModuleAuthorArtifactBytes int64 = 25 << 20
-	maxValidationArtifactBytes   int64 = 64 << 20
 )

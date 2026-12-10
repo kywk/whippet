@@ -108,3 +108,7 @@ func (a authorRuns) RecordArchiveProgress(ctx context.Context, tx *sql.Tx, run s
 func (a authorRuns) Reclaimed(ctx context.Context, q queryDB, run string) bool {
 	return runReclaimed(ctx, q, run)
 }
+
+func (a authorRuns) ReadValidationResults(ctx context.Context, tx *sql.Tx, run, attempt string) ([]byte, error) {
+	return a.store.readArtifactBytes(ctx, tx, run, attempt, "results.json", MaxArtifactBytes)
+}

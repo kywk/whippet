@@ -52,7 +52,7 @@ func (p *Postgres) buildPlanBatch(ctx context.Context, tx *sql.Tx, plan *Plan, d
 	if err != nil {
 		return nil, err
 	}
-	b := &AuthorBatch{SchemaVersion: 1, PlanID: plan.ID, PlanRevision: plan.Revision, UseCase: BatchUseCase{d.TestID, s.ID, d.Revision, s.ContextRevision, hash, evidence}, Modules: []BatchModule{}}
+	b := &AuthorBatch{SchemaVersion: 1, PlanID: plan.ID, PlanRevision: plan.Revision, UseCase: BatchUseCase{TestID: d.TestID, EditingSessionID: s.ID, Revision: d.Revision, ContextRevision: s.ContextRevision, BundleHash: hash, ValidationEvidence: evidence}, Modules: []BatchModule{}}
 	seen := map[string]string{}
 	// Stable Module lock order avoids cross-batch lock inversion.
 	stages := append([]PlanStage{}, plan.Stages...)
@@ -120,7 +120,7 @@ func (p *Postgres) buildPlanBatch(ctx context.Context, tx *sql.Tx, plan *Plan, d
 			return nil, ErrConflict
 		}
 		m := md.Module
-		entry := BatchModule{TestID: stage.ModuleTestID, VersionID: version, Mode: mode, EditingSessionID: editing, Revision: md.Revision, ContextRevision: contextRevision, BundleHash: bundleHash, HarnessHash: scriptHash(m.Harness), ValidationEvidence: proof, Module: BatchModuleMetadata{m.Slug, m.ModuleKind, m.ExportName, m.Signature, m.Inputs, m.Returns, m.Preconditions, m.Postconditions}}
+		entry := BatchModule{TestID: stage.ModuleTestID, VersionID: version, Mode: mode, EditingSessionID: editing, Revision: md.Revision, ContextRevision: contextRevision, BundleHash: bundleHash, HarnessHash: scriptHash(m.Harness), ValidationEvidence: proof, Module: BatchModuleMetadata{Slug: m.Slug, ModuleKind: m.ModuleKind, ExportName: m.ExportName, Signature: m.Signature, Inputs: m.Inputs, Returns: m.Returns, Preconditions: m.Preconditions, Postconditions: m.Postconditions}}
 		if err = tx.QueryRowContext(ctx, `SELECT name,description FROM tests WHERE id=$1`, stage.ModuleTestID).Scan(&entry.Name, &entry.Description); err != nil {
 			return nil, err
 		}

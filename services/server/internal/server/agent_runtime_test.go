@@ -69,7 +69,7 @@ func TestM12RuntimeProfilesAndDigest(t *testing.T) {
 			t.Fatal("smaller window", err)
 		}
 	})
-	p := runtimeProfile{"alternate", "vercel", "openai-responses", "https://provider.example/v1", "configured-model", "high", 131072, 32768}
+	p := runtimeProfile{ID: "alternate", Engine: "vercel", Provider: "openai-responses", BaseURL: "https://provider.example/v1", Model: "configured-model", ReasoningEffort: "high", ContextWindowTokens: 131072, ContextInputTokens: 32768}
 	raw, _ := json.Marshal([]runtimeProfile{p})
 	t.Setenv("WHIPPET_AI_RUNTIME_PROFILES_JSON", string(raw))
 	selection.ProfileID = "alternate"

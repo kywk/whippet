@@ -226,7 +226,7 @@ func (p *Service[R]) SetAgentRuntime(ctx context.Context, workspace string, revi
 		return nil, err
 	}
 	defer tx.Rollback()
-	w, currentProposal, err := workspacedomain.ReadCore(ctx, tx, workspace, true)
+	w, currentProposal, err := p.workspaces.ReadCore(ctx, tx, workspace, true)
 	if err != nil {
 		return nil, err
 	}

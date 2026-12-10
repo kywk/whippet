@@ -84,7 +84,7 @@ func insertEditingConversation(ctx context.Context, q core.Execer, conversation 
 }
 
 func queryConversationPage(ctx context.Context, q core.QueryDB, id string, query ConversationPageQuery) (*sql.Rows, error) {
-	args := []any{id, conversationPageSize + 1}
+	args := []any{id, ConversationPageSize + 1}
 	filter, order := "", "DESC"
 	switch query.Direction {
 	case "before":

@@ -15,7 +15,7 @@ func moduleSummarySnapshot(d draftState) (*ModuleSummarySnapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	snapshot := &ModuleSummarySnapshot{1, *d.Module, hash, scriptHash(d.Script), scriptHash(d.Module.Harness)}
+	snapshot := &ModuleSummarySnapshot{SchemaVersion: 1, Module: *d.Module, BundleHash: hash, BodyHash: scriptHash(d.Script), HarnessHash: scriptHash(d.Module.Harness)}
 	raw, err := json.Marshal(snapshot)
 	if err != nil || int64(len(raw)) > MaxAuthorArtifactBytes {
 		return nil, ErrInvalid

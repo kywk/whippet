@@ -10,11 +10,13 @@ import (
 	"slices"
 	"strings"
 	textscanner "text/scanner"
+
+	"github.com/whippet/whippet/services/server/internal/author"
 )
 
 const (
 	reportUndecided = "undecided"
-	reportConfigure = "configure"
+	reportConfigure = author.ReportConfigure
 	reportSkip      = "skip"
 )
 

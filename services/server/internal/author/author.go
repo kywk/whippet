@@ -20,7 +20,7 @@ import (
 const MaxAuthorArtifactBytes int64 = 13 << 20
 const AuthorFailureMessage = "AI authoring failed. The saved conversation and draft are preserved; you can retry."
 
-type authorOutput struct {
+type AuthorOutput struct {
 	Partial             *AuthorPartialOutput `json:"partial,omitempty"`
 	ConversationSummary *string              `json:"conversationSummary,omitempty"`
 	Message             *string              `json:"message"`
@@ -29,8 +29,8 @@ type authorOutput struct {
 	NewTestNeeded       bool                 `json:"newTestNeeded,omitempty"`
 }
 
-func decodeAuthorOutput(data []byte) (authorOutput, error) {
-	var result authorOutput
+func DecodeAuthorOutput(data []byte) (AuthorOutput, error) {
+	var result AuthorOutput
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if !utf8.Valid(data) || int64(len(data)) > MaxAuthorArtifactBytes || core.StrictJSONNoDuplicates(data) != nil || decoder.Decode(&result) != nil ||
@@ -52,18 +52,18 @@ func decodeAuthorOutput(data []byte) (authorOutput, error) {
 // External clients cannot supply a trusted Worker self-test checkpoint. Keep
 // the ordinary author parser for draft and validation intent, while excluding
 // partial output and duplicate fields at the MCP boundary.
-func decodeExternalAuthorOutput(data []byte) (authorOutput, error) {
+func decodeExternalAuthorOutput(data []byte) (AuthorOutput, error) {
 	if core.StrictJSONNoDuplicates(data) != nil {
-		return authorOutput{}, core.ErrInvalid
+		return AuthorOutput{}, core.ErrInvalid
 	}
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(data, &fields) != nil {
-		return authorOutput{}, core.ErrInvalid
+		return AuthorOutput{}, core.ErrInvalid
 	}
 	if _, present := fields["partial"]; present {
-		return authorOutput{}, core.ErrInvalid
+		return AuthorOutput{}, core.ErrInvalid
 	}
-	return decodeAuthorOutput(data)
+	return DecodeAuthorOutput(data)
 }
 
 type authorPlan struct {
@@ -74,7 +74,7 @@ type authorPlan struct {
 	requestValidation bool
 }
 
-func planAuthorResult(current testcase.Draft, baseRevision int, output authorOutput) (authorPlan, error) {
+func planAuthorResult(current testcase.Draft, baseRevision int, output AuthorOutput) (authorPlan, error) {
 	plan := authorPlan{message: *output.Message, script: current.Script, proposedScript: output.Script}
 	if current.Revision != baseRevision {
 		plan.message += "\n\n草稿已在此回合後修改，建議未自動套用或驗證；請先檢視差異。"
@@ -118,12 +118,12 @@ func authorResultDisposition(currentStatus, priorReported string, incoming Compl
 	return result, false, nil
 }
 
-func (p *Service[R]) readAuthorOutput(ctx context.Context, tx *sql.Tx, runID, attemptID string) (authorOutput, error) {
+func (p *Service[R]) readAuthorOutput(ctx context.Context, tx *sql.Tx, runID, attemptID string) (AuthorOutput, error) {
 	data, err := p.runs.ReadArtifactBytes(ctx, tx, runID, attemptID, "author.json", MaxAuthorArtifactBytes)
 	if err != nil {
-		return authorOutput{}, err
+		return AuthorOutput{}, err
 	}
-	return decodeAuthorOutput(data)
+	return DecodeAuthorOutput(data)
 }
 
 func (p *Service[R]) CompleteAuthor(ctx context.Context, testID, managerID, runID, attemptID string, incoming CompletionResult) error {
@@ -138,7 +138,7 @@ func (p *Service[R]) CompleteAuthorWith(ctx context.Context, testID, runID, atte
 		return err
 	}
 	defer tx.Rollback()
-	if _, err = testcase.LockEditingTest(ctx, tx, testID, testcase.ExistingWorkspaceWork); err != nil {
+	if _, err = p.tests.LockEditingTest(ctx, tx, testID, testcase.ExistingWorkspaceWork); err != nil {
 		return err
 	}
 	status, err := lock(tx)
@@ -161,7 +161,7 @@ func (p *Service[R]) CompleteAuthorWith(ctx context.Context, testID, runID, atte
 	if result.Status == "succeeded" {
 		var session testcase.EditingSession
 		if sessionID != nil {
-			session, err = testcase.ReadEditing(ctx, tx, testID, *sessionID)
+			session, err = p.tests.ReadEditing(ctx, tx, testID, *sessionID)
 		}
 		if err != nil && !errors.Is(err, core.ErrNotFound) {
 			return err
@@ -169,7 +169,7 @@ func (p *Service[R]) CompleteAuthorWith(ctx context.Context, testID, runID, atte
 		if sessionID == nil || err != nil || session.Status != "active" {
 			result = CompletionResult{Status: "cancelled", Error: "The editing session is closed; this result was not applied."}
 		} else {
-			d, readErr := testcase.LockDraftState(ctx, tx, testID)
+			d, readErr := p.tests.LockDraftState(ctx, tx, testID)
 			if readErr != nil && !errors.Is(readErr, core.ErrNotFound) {
 				return readErr
 			}
@@ -234,10 +234,10 @@ func (p *Service[R]) CompleteAuthorWith(ctx context.Context, testID, runID, atte
 						result = CompletionResult{Status: "failed", Error: AuthorFailureMessage}
 					} else {
 						proof, proofErr := p.runs.ValidationProof(ctx, tx, d)
-						if origin != d.ScriptOrigin || proofErr != nil || testcase.CheckPublication(d.Revision, true, d, proof) != nil || !p.summaryBindingMatches(session, d, input, script, settings, runContext) ||
+						if origin != d.ScriptOrigin || proofErr != nil || testcase.CheckPublication(d.Revision, true, d, proof) != nil || !p.SummaryBindingMatches(session, d, input, script, settings, runContext) ||
 							(input.ModuleSummary != nil && !p.runs.Reclaimed(ctx, tx, proof.ID)) || input.ValidationEvidence.AttemptID != proof.AttemptID || d.SummaryRunID == nil || *d.SummaryRunID != runID {
 							result = CompletionResult{Status: "failed", Error: "Acceptance summary no longer matches the current editing session."}
-						} else if err = testcase.SaveDraftSummary(ctx, tx, testID, runID, testcase.PublicationSummary{
+						} else if err = p.tests.SaveDraftSummary(ctx, tx, testID, runID, testcase.PublicationSummary{
 							Description: out.Description, BackgroundSummary: out.BackgroundSummary, Name: out.Name, SuggestedTags: out.SuggestedTags,
 						}); err != nil {
 							return err
@@ -246,14 +246,14 @@ func (p *Service[R]) CompleteAuthorWith(ctx context.Context, testID, runID, atte
 				} else if input.SkillID != "" && (input.SkillID != "test-author" || input.SkillVersion != "1" || input.EditingSessionID != session.ID) {
 					result = CompletionResult{Status: "failed", Error: AuthorFailureMessage}
 				} else {
-					output, outputErr := authorOutput{}, error(nil)
+					output, outputErr := AuthorOutput{}, error(nil)
 					if externalOutput != nil {
 						output, outputErr = decodeExternalAuthorOutput(externalOutput)
 					} else {
 						output, outputErr = p.readAuthorOutput(ctx, tx, runID, attemptID)
 					}
 					var plan authorPlan
-					if outputErr == nil && output.Partial != nil && output.Partial.Checkpoint != nil && !authorCanUpdateDraft(input) {
+					if outputErr == nil && output.Partial != nil && output.Partial.Checkpoint != nil && !AuthorCanUpdateDraft(input) {
 						outputErr = core.ErrInvalid
 					}
 					if outputErr == nil && output.Partial != nil && output.Partial.Usage != nil && !ValidAuthorUsage(output.Partial.Usage, input.Budget) {
@@ -276,7 +276,7 @@ func (p *Service[R]) CompleteAuthorWith(ctx context.Context, testID, runID, atte
 						}
 						var appliedRevision *int
 						if plan.changed {
-							d, err = testcase.SaveDraftScript(ctx, tx, d, plan.script, "ai")
+							d, err = p.tests.SaveDraftScript(ctx, tx, d, plan.script, "ai")
 							if err != nil {
 								return err
 							}
@@ -300,9 +300,9 @@ func (p *Service[R]) CompleteAuthorWith(ctx context.Context, testID, runID, atte
 						}
 						var validationID *string
 						if plan.requestValidation {
-							permissionErr := workspacedomain.RequireActiveWorkspace(ctx, tx, session.WorkspaceID)
+							permissionErr := p.workspaces.RequireActiveWorkspace(ctx, tx, session.WorkspaceID)
 							if permissionErr == nil {
-								_, _, permissionErr = authorExecutionForDraft(ctx, tx, d)
+								_, _, permissionErr = p.executionForDraft(ctx, tx, d)
 							}
 							if permissionErr != nil {
 								switch {
@@ -340,7 +340,7 @@ func (p *Service[R]) CompleteAuthorWith(ctx context.Context, testID, runID, atte
 						if _, err = advanceEditingRecap(ctx, tx, session.ID, recap); err != nil {
 							return err
 						}
-						if err = testcase.ClearDraftSummary(ctx, tx, testID); err != nil {
+						if err = p.tests.ClearDraftSummary(ctx, tx, testID); err != nil {
 							return err
 						}
 					}

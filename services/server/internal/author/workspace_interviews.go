@@ -13,14 +13,14 @@ import (
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
-type workspaceAuthorOutput struct {
+type WorkspaceAuthorOutput struct {
 	Message             string                           `json:"message"`
 	Proposal            *workspacedomain.WorkspaceConfig `json:"proposal,omitempty"`
 	ConversationSummary *string                          `json:"conversationSummary,omitempty"`
 }
 
-func decodeWorkspaceAuthorOutput(data []byte) (workspaceAuthorOutput, error) {
-	var out workspaceAuthorOutput
+func DecodeWorkspaceAuthorOutput(data []byte) (WorkspaceAuthorOutput, error) {
+	var out WorkspaceAuthorOutput
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if len(data) > int(MaxAuthorArtifactBytes) || !utf8.Valid(data) || core.StrictJSONNoDuplicates(data) != nil || dec.Decode(&out) != nil || dec.Decode(new(any)) != io.EOF || ValidateUserMessage(out.Message) != nil ||
@@ -136,11 +136,11 @@ func (p *Service[R]) CompleteWorkspaceAuthorWith(ctx context.Context, workspaceI
 		return err
 	}
 	defer tx.Rollback()
-	w, pid, err := workspacedomain.ReadCore(ctx, tx, workspaceID, true)
+	w, pid, err := p.workspaces.ReadCore(ctx, tx, workspaceID, true)
 	if err != nil {
 		return err
 	}
-	w, err = workspacedomain.FillWorkspace(ctx, tx, w, pid, p.workspaces.HasSecretVault(), p.workspaces.CredentialTransportProtected())
+	w, err = p.workspaces.FillWorkspace(ctx, tx, w, pid, p.workspaces.HasSecretVault(), p.workspaces.CredentialTransportProtected())
 	if err != nil {
 		return err
 	}
@@ -161,13 +161,13 @@ func (p *Service[R]) CompleteWorkspaceAuthorWith(ctx context.Context, workspaceI
 	inputErr := json.Unmarshal(raw, &input)
 	turn := workspacedomain.NewInterviewTurn(w, input.BaseRevision, input.ContextRevision, input.ConversationID)
 	if result.Status == "succeeded" {
-		c, err := workspacedomain.ReadConversation(ctx, tx, workspaceID)
+		c, err := p.workspaces.ReadConversation(ctx, tx, workspaceID)
 		if err != nil {
 			return err
 		}
-		if inputErr != nil || input.SkillID != "workspace-author" || input.SkillVersion != "1" || !workspaceAuthorToolsValid(input.AllowedTools) || input.EditingSessionID != "" || input.SourceVersion != nil || input.ConversationID != c.ID {
+		if inputErr != nil || input.SkillID != "workspace-author" || input.SkillVersion != "1" || !WorkspaceAuthorToolsValid(input.AllowedTools) || input.EditingSessionID != "" || input.SourceVersion != nil || input.ConversationID != c.ID {
 			result = CompletionResult{Status: "failed", Error: "Workspace interview input was invalid."}
-		} else if HasBrowserTools(&input) && !workspacedomain.RunScopeValid(ctx, tx, w, runID) {
+		} else if HasBrowserTools(&input) && !p.workspaces.RunScopeValid(ctx, tx, w, runID) {
 			result = CompletionResult{Status: "failed", Error: "scope_confirmation_required: the interview scope was revoked."}
 		} else if input.BaseRevision != w.Revision || input.ContextRevision != c.ContextRevision {
 			result = CompletionResult{Status: "failed", Error: "Workspace settings or conversation changed; this result was not applied."}
@@ -176,9 +176,9 @@ func (p *Service[R]) CompleteWorkspaceAuthorWith(ctx context.Context, workspaceI
 			if data == nil {
 				data, outputErr = p.runs.ReadArtifactBytes(ctx, tx, runID, attemptID, "author.json", MaxAuthorArtifactBytes)
 			}
-			var output workspaceAuthorOutput
+			var output WorkspaceAuthorOutput
 			if outputErr == nil {
-				output, outputErr = decodeWorkspaceAuthorOutput(data)
+				output, outputErr = DecodeWorkspaceAuthorOutput(data)
 			}
 			if outputErr == nil && output.Proposal != nil {
 				var snapshot *workspacedomain.WorkspaceContext

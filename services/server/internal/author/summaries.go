@@ -122,7 +122,7 @@ func (p *Service[R]) EnqueueAuthorSnapshot(ctx context.Context, tx *sql.Tx, d te
 	return p.runs.ReadRun(ctx, tx, id)
 }
 
-func (p *Service[R]) summaryBindingMatches(s testcase.EditingSession, d testcase.DraftState, input AuthorInput, script string, settings *workspacedomain.WorkspaceSettings, contexts ...*workspacedomain.WorkspaceContext) bool {
+func (p *Service[R]) SummaryBindingMatches(s testcase.EditingSession, d testcase.DraftState, input AuthorInput, script string, settings *workspacedomain.WorkspaceSettings, contexts ...*workspacedomain.WorkspaceContext) bool {
 	e := input.ValidationEvidence
 	var snapshot *workspacedomain.WorkspaceContext
 	if len(contexts) > 0 {
@@ -173,7 +173,7 @@ func (p *Service[R]) ReadEditingSummary(ctx context.Context, q core.QueryDB, s t
 	if input.ValidationEvidence != nil {
 		info.ValidationRunID = input.ValidationEvidence.RunID
 	}
-	info.ValidForCurrentDraft = run.ScriptOrigin == d.ScriptOrigin && core.StringValue(run.TestID) == s.TestID && run.Status == "succeeded" && d.SummaryDescription != nil && d.SummaryBackground != nil && p.summaryBindingMatches(s, d, input, script, settings, run.WorkspaceContext)
+	info.ValidForCurrentDraft = run.ScriptOrigin == d.ScriptOrigin && core.StringValue(run.TestID) == s.TestID && run.Status == "succeeded" && d.SummaryDescription != nil && d.SummaryBackground != nil && p.SummaryBindingMatches(s, d, input, script, settings, run.WorkspaceContext)
 	return info, nil
 }
 
@@ -186,7 +186,7 @@ func (p *Service[R]) AcceptedSummary(ctx context.Context, tx *sql.Tx, s testcase
 	if err != nil {
 		return out, err
 	}
-	if run.ScriptOrigin != d.ScriptOrigin || core.StringValue(run.TestID) != s.TestID || run.Status != "succeeded" || !p.summaryBindingMatches(s, d, input, script, settings, run.WorkspaceContext) || input.ValidationEvidence.AttemptID != proof.AttemptID {
+	if run.ScriptOrigin != d.ScriptOrigin || core.StringValue(run.TestID) != s.TestID || run.Status != "succeeded" || !p.SummaryBindingMatches(s, d, input, script, settings, run.WorkspaceContext) || input.ValidationEvidence.AttemptID != proof.AttemptID {
 		return out, fmt.Errorf("%w: acceptance summary is stale", core.ErrConflict)
 	}
 	return SummaryOutput{Description: *d.SummaryDescription, BackgroundSummary: *d.SummaryBackground, Name: d.SummaryName, SuggestedTags: d.SummarySuggestedTags}, nil
@@ -198,11 +198,11 @@ func (p *Service[R]) CreateSummary(ctx context.Context, testID, sessionID string
 		return zero[R](), err
 	}
 	defer tx.Rollback()
-	d, s, err := testcase.RequireEditingDraft(ctx, tx, testID, sessionID)
+	d, s, err := p.tests.RequireEditingDraft(ctx, tx, testID, sessionID)
 	if err != nil {
 		return zero[R](), err
 	}
-	kind, err := testcase.SummaryTargetKind(ctx, tx, testID)
+	kind, err := p.tests.SummaryTargetKind(ctx, tx, testID)
 	if err != nil {
 		return zero[R](), err
 	}
@@ -227,7 +227,7 @@ func (p *Service[R]) CreateSummary(ctx context.Context, testID, sessionID string
 		if err != nil {
 			return zero[R](), err
 		}
-		if r.ScriptOrigin == d.ScriptOrigin && p.summaryBindingMatches(s, d, input, script, settings, r.WorkspaceContext) && (r.Status == "succeeded" || !core.Terminal(r.Status)) {
+		if r.ScriptOrigin == d.ScriptOrigin && p.SummaryBindingMatches(s, d, input, script, settings, r.WorkspaceContext) && (r.Status == "succeeded" || !core.Terminal(r.Status)) {
 			return p.runs.ReadRun(ctx, tx, r.ID)
 		}
 	}
@@ -238,7 +238,7 @@ func (p *Service[R]) CreateSummary(ctx context.Context, testID, sessionID string
 	if active {
 		return zero[R](), core.ErrConflict
 	}
-	data, err := p.runs.ReadArtifactBytes(ctx, tx, proof.ID, proof.AttemptID, "results.json", maxValidationArtifactBytes)
+	data, err := p.runs.ReadValidationResults(ctx, tx, proof.ID, proof.AttemptID)
 	if err != nil {
 		return zero[R](), fmt.Errorf("%w: validation JSON evidence unavailable", core.ErrConflict)
 	}
@@ -284,7 +284,7 @@ func (p *Service[R]) CreateSummary(ctx context.Context, testID, sessionID string
 	if err != nil {
 		return zero[R](), err
 	}
-	if err := testcase.BindDraftSummary(ctx, tx, testID, run.AuthorRunID()); err != nil {
+	if err := p.tests.BindDraftSummary(ctx, tx, testID, run.AuthorRunID()); err != nil {
 		return zero[R](), err
 	}
 	if err = tx.Commit(); err != nil {

@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/whippet/whippet/services/server/internal/core"
-	"github.com/whippet/whippet/services/server/internal/corgi"
 	"github.com/whippet/whippet/services/server/internal/toolregistry"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
@@ -223,7 +222,7 @@ func (p *Service[R]) ClaimExternalAuthor(ctx context.Context, token core.AgentTo
 		return nil, err
 	}
 	defer tx.Rollback()
-	status, err := workspacedomain.LockWorkStatus(ctx, tx, token.WorkspaceID)
+	status, err := p.workspaces.LockWorkStatus(ctx, tx, token.WorkspaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -249,7 +248,7 @@ func (p *Service[R]) ClaimExternalAuthor(ctx context.Context, token core.AgentTo
 	}
 	if err == nil {
 		// A node heartbeat may bind the remote lease before the MCP caller retries.
-		unreported, err := corgi.HasUnreportedExternalClaim(ctx, tx, c.RunID, token.ID)
+		unreported, err := p.gateway.HasUnreportedExternalClaim(ctx, tx, c.RunID, token.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -258,7 +257,7 @@ func (p *Service[R]) ClaimExternalAuthor(ctx context.Context, token core.AgentTo
 		}
 		return p.replayExternalAuthorClaim(ctx, tx, c, status, requestID)
 	}
-	runID, reservedRequestID, err := corgi.FindExternalReservation(ctx, tx, token.ID, requestID, token.WorkspaceID)
+	runID, reservedRequestID, err := p.gateway.FindExternalReservation(ctx, tx, token.ID, requestID, token.WorkspaceID)
 	if err == nil {
 		if err = tx.Commit(); err != nil {
 			return nil, err
@@ -268,7 +267,7 @@ func (p *Service[R]) ClaimExternalAuthor(ctx context.Context, token core.AgentTo
 	if !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
-	if pending, err := corgi.ExternalClaimPending(ctx, tx, token.ID); err != nil || pending {
+	if pending, err := p.gateway.ExternalClaimPending(ctx, tx, token.ID); err != nil || pending {
 		if err != nil {
 			return nil, err
 		}
@@ -277,14 +276,14 @@ func (p *Service[R]) ClaimExternalAuthor(ctx context.Context, token core.AgentTo
 	if err = p.gateway.RequireTarget(ctx, tx, token.WorkspaceID, true); err != nil {
 		return nil, err
 	}
-	runID, err = corgi.LockNextExternalRun(ctx, tx, token.WorkspaceID, token.ID)
+	runID, err = p.gateway.LockNextExternalRun(ctx, tx, token.WorkspaceID, token.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, tx.Commit()
 	}
 	if err != nil {
 		return nil, err
 	}
-	if err = corgi.ReserveExternal(ctx, tx, runID, token.ID, requestID); err != nil {
+	if err = p.gateway.ReserveExternal(ctx, tx, runID, token.ID, requestID); err != nil {
 		return nil, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -310,7 +309,7 @@ func (p *Service[R]) replayExternalAuthorClaim(ctx context.Context, tx *sql.Tx, 
 			return nil, err
 		}
 		if d != nil {
-			if err := corgi.RecordExternalClaimReceipt(ctx, tx, c.RunID, c.TokenID, requestID); err != nil {
+			if err := p.gateway.RecordExternalClaimReceipt(ctx, tx, c.RunID, c.TokenID, requestID); err != nil {
 				return nil, err
 			}
 		}
@@ -443,12 +442,12 @@ func (p *Service[R]) ExternalLive(ctx context.Context, tx *sql.Tx, c ExternalCla
 			return core.ErrConflict
 		}
 		if HasBrowserTools(&input) {
-			w, pid, e := workspacedomain.ReadCore(ctx, tx, c.WorkspaceID, false)
+			w, pid, e := p.workspaces.ReadCore(ctx, tx, c.WorkspaceID, false)
 			if e != nil {
 				return e
 			}
-			w, e = workspacedomain.FillWorkspace(ctx, tx, w, pid, false)
-			if e != nil || !workspacedomain.RunScopeValid(ctx, tx, w, c.RunID) {
+			w, e = p.workspaces.FillWorkspace(ctx, tx, w, pid, false)
+			if e != nil || !p.workspaces.RunScopeValid(ctx, tx, w, c.RunID) {
 				return core.ErrConflict
 			}
 		}
@@ -549,7 +548,7 @@ func (p *Service[R]) ValidateExternalAuthorSubmission(ctx context.Context, token
 			_, err = DecodePlannerAuthorOutput(raw, input, registry)
 		}
 	case "workspace-author":
-		_, err = decodeWorkspaceAuthorOutput(raw)
+		_, err = DecodeWorkspaceAuthorOutput(raw)
 	default:
 		err = core.ErrInvalid
 	}
@@ -560,7 +559,7 @@ func (p *Service[R]) SubmitExternalAuthor(ctx context.Context, token core.AgentT
 	if !core.ValidID(submitID) {
 		return ExternalSubmitResult{}, core.ErrInvalid
 	}
-	gateway, err := corgi.HasDispatch(ctx, p.store.db, runID, token.WorkspaceID)
+	gateway, err := p.gateway.HasDispatch(ctx, p.store.db, runID, token.WorkspaceID)
 	if err != nil {
 		return ExternalSubmitResult{}, err
 	}
@@ -575,7 +574,7 @@ func (p *Service[R]) CompleteExternalAuthor(ctx context.Context, token core.Agen
 	if err != nil {
 		return ExternalSubmitResult{}, err
 	}
-	Hash, err := externalOutputHash(raw)
+	hash, err := externalOutputHash(raw)
 	if err != nil {
 		return ExternalSubmitResult{}, err
 	}
@@ -586,7 +585,7 @@ func (p *Service[R]) CompleteExternalAuthor(ctx context.Context, token core.Agen
 			return "", e
 		}
 		if c.State == "submitted" {
-			if c.SubmitID == nil || *c.SubmitID != submitID || len(c.SubmitHash) != len(Hash) || !EqualBytes(c.SubmitHash, Hash[:]) {
+			if c.SubmitID == nil || *c.SubmitID != submitID || len(c.SubmitHash) != len(hash) || !EqualBytes(c.SubmitHash, hash[:]) {
 				return "", core.ErrConflict
 			}
 			if json.Unmarshal(c.Result, &result) != nil {
@@ -598,14 +597,13 @@ func (p *Service[R]) CompleteExternalAuthor(ctx context.Context, token core.Agen
 			return "", e
 		}
 		if gateway {
-			if e := corgi.CheckDispatchActor(ctx, tx, runID); e != nil {
+			if e := p.gateway.CheckDispatchActor(ctx, tx, runID); e != nil {
 				return "", e
 			}
 		}
 		if c.BrowserSessionID != nil {
-			var reclaimed bool
-			e = browserReclaimed(ctx, tx, *c.BrowserSessionID).Scan(&reclaimed)
-			if e != nil || !reclaimed {
+			reclaimed, err := p.browser.IsReclaimed(ctx, tx, *c.BrowserSessionID)
+			if err != nil || !reclaimed {
 				return "", core.ErrConflict
 			}
 		}
@@ -624,7 +622,7 @@ func (p *Service[R]) CompleteExternalAuthor(ctx context.Context, token core.Agen
 			result.AppliedRevision = &v
 		}
 		result.ValidationRunID = validation
-		_, e = submitClaim(ctx, tx, runID, submitID, Hash[:], core.JSONText(result))
+		_, e = submitClaim(ctx, tx, runID, submitID, hash[:], core.JSONText(result))
 		if e == nil && gateway {
 			return p.gateway.FinishExternalInTx(ctx, tx, runID)
 		}

@@ -1,4 +1,4 @@
-package server
+package author
 
 import (
 	"bytes"
@@ -6,10 +6,12 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+
+	"github.com/whippet/whippet/services/server/internal/toolregistry"
 )
 
 func TestM11ExternalTaskDefinitionsUsePinnedRegistryAndIntersection(t *testing.T) {
-	registry, err := loadToolRegistry()
+	registry, err := toolregistry.Load()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -18,7 +20,7 @@ func TestM11ExternalTaskDefinitionsUsePinnedRegistryAndIntersection(t *testing.T
 		ToolRegistrySHA256:  registry.SHA256,
 		AllowedTools:        []string{"read_module_draft", "request_module_validation", "catalog_get"},
 	}
-	allowed, definitions, err := externalTaskDefinitions(input, []string{"read_module_draft", "catalog_get", "browser_login"}, registry)
+	allowed, definitions, err := ExternalTaskDefinitions(input, []string{"read_module_draft", "catalog_get", "browser_login"}, registry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +42,7 @@ func TestM11ExternalTaskDefinitionsUsePinnedRegistryAndIntersection(t *testing.T
 		t.Fatal("nested read_module_draft must disclose its zero-argument schema")
 	}
 	input.AllowedTools = []string{}
-	allowed, definitions, err = externalTaskDefinitions(input, []string{}, registry)
+	allowed, definitions, err = ExternalTaskDefinitions(input, []string{}, registry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +51,7 @@ func TestM11ExternalTaskDefinitionsUsePinnedRegistryAndIntersection(t *testing.T
 		t.Fatal("summary task must expose an empty definitions array")
 	}
 	input.ToolRegistrySHA256 = "stale"
-	if _, _, err := externalTaskDefinitions(input, []string{}, registry); !errors.Is(err, ErrHistoryUnavailable) {
+	if _, _, err := ExternalTaskDefinitions(input, []string{}, registry); !errors.Is(err, ErrHistoryUnavailable) {
 		t.Fatal("stale Run registry pin was accepted")
 	}
 }

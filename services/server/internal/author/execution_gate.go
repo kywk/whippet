@@ -30,7 +30,7 @@ func (p *Service[R]) PrepareAuthor(ctx context.Context, q core.QueryDB, d testca
 	if input.SkillID == "acceptance-summary" || input.SkillID == "usecase-planner" {
 		return nil, nil, nil
 	}
-	w, err := workspacedomain.ForTest(ctx, q, d.TestID)
+	w, err := p.workspaces.ForTest(ctx, q, d.TestID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -56,7 +56,7 @@ func (p *Service[R]) PrepareAuthor(ctx context.Context, q core.QueryDB, d testca
 	return rev, pid, nil
 }
 
-func workspaceAuthorToolsValid(tools []string) bool {
+func WorkspaceAuthorToolsValid(tools []string) bool {
 	for _, tool := range tools {
 		found := tool == "browser_login" || tool == core.BrowserLoginAccountTool || tool == "read_conversation_history" || tool == "read_skill_reference" || tool == "record_conversation_memory"
 		for _, allowed := range BrowserTools {
@@ -69,8 +69,8 @@ func workspaceAuthorToolsValid(tools []string) bool {
 	return true
 }
 
-func authorExecutionForDraft(ctx context.Context, q core.QueryDB, d testcase.DraftState) (*int64, *string, error) {
-	w, err := workspacedomain.ForTest(ctx, q, d.TestID)
+func (p *Service[R]) executionForDraft(ctx context.Context, q core.QueryDB, d testcase.DraftState) (*int64, *string, error) {
+	w, err := p.workspaces.ForTest(ctx, q, d.TestID)
 	if err != nil {
 		return nil, nil, err
 	}
