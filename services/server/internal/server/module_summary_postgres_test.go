@@ -3,7 +3,6 @@
 package server
 
 import (
-	"context"
 	"strings"
 	"testing"
 )
@@ -15,7 +14,7 @@ func TestM10PostgresStandaloneModuleSummary(t *testing.T) {
 }
 func runM10ModuleSummary(t *testing.T, mode string, bridge func(*testing.T, *Postgres, *Assignment, *LocalArtifacts)) {
 	p, ctx := workspaceTestDB(t)
-	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
+	ctx = withActor(ctx, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
 	w, err := managedAuthorTestWorkspace(t, ctx, p, "standalone module")
 	if err != nil {

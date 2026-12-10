@@ -50,7 +50,7 @@ func cr2Must(t *testing.T, err error) {
 func newCR2Fixture(t *testing.T) cr2Fixture {
 	t.Helper()
 	p, ctx := workspaceTestDB(t)
-	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
+	ctx = withActor(ctx, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
 	files, err := NewLocalArtifacts(t.TempDir())
 	cr2Must(t, err)

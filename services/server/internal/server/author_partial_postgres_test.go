@@ -26,7 +26,7 @@ type m10PartialFixture struct {
 func setupM10Partial(t *testing.T) m10PartialFixture {
 	t.Helper()
 	p, ctx := workspaceTestDB(t)
-	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
+	ctx = withActor(ctx, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
 	files, err := NewLocalArtifacts(t.TempDir())
 	if err != nil {

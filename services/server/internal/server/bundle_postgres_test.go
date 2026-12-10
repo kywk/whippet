@@ -3,7 +3,6 @@
 package server
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -11,7 +10,7 @@ import (
 
 func TestM10PostgresModuleHarnessBundleGate(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
+	ctx = withActor(ctx, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
 	w, err := managedAuthorTestWorkspace(t, ctx, p, "harness")
 	if err != nil {
@@ -100,7 +99,7 @@ func TestM10PostgresModuleHarnessBundleGate(t *testing.T) {
 }
 func TestM10PostgresUseCasePinnedBundleReplay(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
+	ctx = withActor(ctx, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
 	w, err := managedAuthorTestWorkspace(t, ctx, p, "pinned")
 	if err != nil {

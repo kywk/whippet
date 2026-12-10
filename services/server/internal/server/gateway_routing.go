@@ -211,7 +211,7 @@ func (p *Postgres) changeGatewayRoute(ctx context.Context, actor platformActor, 
 	var projectKey string
 	if args.ProjectKey != nil {
 		projectKey = *args.ProjectKey
-		if !validManagementKey(projectKey) ||
+		if !validGatewayProjectKey(projectKey) ||
 			subtle.ConstantTimeCompare([]byte(projectKey), []byte(p.gateway.config.NodeToken)) == 1 ||
 			subtle.ConstantTimeCompare([]byte(projectKey), []byte(p.gateway.config.ExternalNodeToken)) == 1 {
 			return current, ErrInvalid
@@ -295,8 +295,6 @@ type gatewayAdmission struct {
 	actor, engine, token string
 }
 
-type gatewayTokenActorKey struct{}
-
 func (p *Postgres) gatewayAuthorAdmission(ctx context.Context, tx *sql.Tx, workspace, actorID string) (*gatewayAdmission, error) {
 	if p.gateway == nil {
 		return nil, errGatewayUnavailable
@@ -310,7 +308,7 @@ func (p *Postgres) gatewayAuthorAdmission(ctx context.Context, tx *sql.Tx, works
 	}
 	target := config.AuthorTarget
 	effectiveEngine := "builtin"
-	token, _ := ctx.Value(gatewayTokenActorKey{}).(AgentToken)
+	token := gatewayTokenFromContext(ctx)
 	if target == nil || token.ID != "" {
 		if p.gateway.external == nil {
 			return nil, errGatewayUnavailable
@@ -415,7 +413,7 @@ func (p *Postgres) gatewayValidationAdmission(ctx context.Context, tx *sql.Tx, w
 		err = tx.QueryRowContext(ctx, `SELECT COALESCE(p.gateway_actor_id,'')
 			FROM plans p JOIN tests t ON t.id=p.test_id WHERE p.id=$1 AND t.workspace_id=$2`, source.planID, workspace).Scan(&admission.actor)
 	default:
-		if token, _ := ctx.Value(gatewayTokenActorKey{}).(AgentToken); token.ID != "" {
+		if token := gatewayTokenFromContext(ctx); token.ID != "" {
 			if token.WorkspaceID != workspace {
 				return nil, errForbidden
 			}

@@ -35,7 +35,7 @@ func snapshotHistory(p *Postgres, ctx context.Context, manager, run, attempt str
 // M9 tests checked HTTP and persistence separately, missing this call-site seam.
 func TestM9HistoryRealHandlerCancelledFixture(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
+	ctx = withActor(ctx, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
 	w, err := managedAuthorTestWorkspace(t, ctx, p, "handler fixture")
 	if err != nil {
@@ -92,7 +92,7 @@ func TestM9HistoryRealHandlerCancelledFixture(t *testing.T) {
 		t.Fatal("dispatch fixture context", err)
 	}
 	a := assignments[0]
-	if err := engine.Handle(ctx, session, NewEnvelope("event", "m9-handler", a.ID, a.AttemptID, Event{NewID(), "started", "Worker container starting"})); err != nil {
+	if err := engine.Handle(ctx, session, NewEnvelope("event", "m9-handler", a.ID, a.AttemptID, Event{EventID: NewID(), Kind: "started", Message: "Worker container starting"})); err != nil {
 		t.Fatal(err)
 	}
 	handler := NewAPI(p, nil, engine, "synthetic-m9-token", log).Handler(nil)
@@ -136,7 +136,7 @@ func historyInsert(t *testing.T, p *Postgres, ctx context.Context, conversation,
 
 func TestM9HistoryOwnersAndCutoff(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
+	ctx = withActor(ctx, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
 	w, err := managedAuthorTestWorkspace(t, ctx, p, "M9 history")
 	if err != nil {
@@ -299,7 +299,7 @@ func TestM9HistoryOwnersAndCutoff(t *testing.T) {
 
 func TestM9WorkspaceHistoryAndLegacyDenial(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
+	ctx = withActor(ctx, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
 	w, err := managedAuthorTestWorkspace(t, ctx, p, "M9 workspace history")
 	if err != nil {

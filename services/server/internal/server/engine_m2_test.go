@@ -33,14 +33,14 @@ func TestFIFOAndCapacityHoldUntilCleanup(t *testing.T) {
 		t.Fatalf("FIFO capacity 2: %v %+v", err, peer.messages)
 	}
 	attempt1, attempt2 := peer.messages[0].AttemptID, peer.messages[1].AttemptID
-	testHeartbeat(t, engine, session, []ActiveAttempt{{first.ID, attempt1}, {second.ID, attempt2}})
+	testHeartbeat(t, engine, session, []ActiveAttempt{{RunID: first.ID, AttemptID: attempt1}, {RunID: second.ID, AttemptID: attempt2}})
 	if err := engine.Handle(ctx, session, NewEnvelope("result", "manager-test", first.ID, attempt1, Result{Status: "failed"})); err != nil {
 		t.Fatal(err)
 	}
 	if err := engine.Tick(ctx); err != nil || len(peer.messages) != 2 {
 		t.Fatal("terminal result released capacity before cleanup heartbeat")
 	}
-	testHeartbeat(t, engine, session, []ActiveAttempt{{second.ID, attempt2}})
+	testHeartbeat(t, engine, session, []ActiveAttempt{{RunID: second.ID, AttemptID: attempt2}})
 	if err := engine.Tick(ctx); err != nil || len(peer.messages) != 3 || peer.messages[2].RunID != third.ID {
 		t.Fatalf("third task did not wait for reclamation: %v %+v", err, peer.messages)
 	}

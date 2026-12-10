@@ -12,7 +12,7 @@ import (
 
 func TestPostgresAuthorIntentRejectsBeforeSavingConversation(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
+	ctx = withActor(ctx, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
 	work, err := managedAuthorTestWorkspace(t, ctx, p, "Intent fixture")
 	if err != nil {
@@ -68,7 +68,7 @@ func (p intentTestPeer) Close() error          { return nil }
 
 func TestWorkspaceIntentViaScopedManager(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
+	ctx = withActor(ctx, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
 	w, err := managedAuthorTestWorkspace(t, ctx, p, "Scoped intent")
 	if err != nil {

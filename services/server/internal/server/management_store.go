@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
-	"strings"
 )
 
 type managementError string
@@ -38,30 +37,6 @@ const (
 )
 
 var managementPrimarySkills = []string{"acceptance-summary", "module-authoring", "test-author", "usecase-planner", "workspace-author"}
-
-func validManagementEngine(engine string) bool {
-	return engine == "builtin" || engine == "pi" || engine == "vercel"
-}
-
-func validManagementProvider(provider string) bool {
-	return provider == "opencode" || provider == "openai-responses"
-}
-
-func validManagementModel(model string) bool {
-	return modelName.MatchString(model) && !strings.HasPrefix(model, "opencode-go/")
-}
-
-func validManagementKey(key string) bool {
-	if len(key) < 1 || len(key) > 4096 {
-		return false
-	}
-	for i := range len(key) {
-		if key[i] < 0x21 || key[i] > 0x7e {
-			return false
-		}
-	}
-	return true
-}
 
 func lockManagementSuperAdmin(ctx context.Context, tx *sql.Tx, actor platformActor) error {
 	role, err := lockActorSiteRole(ctx, tx, actor)
@@ -109,10 +84,6 @@ func managementActorKind(actor platformActor) string {
 		return "bootstrap"
 	}
 	return "user"
-}
-
-type managementExecer interface {
-	ExecContext(context.Context, string, ...any) (sql.Result, error)
 }
 
 func recordManagementAudit(ctx context.Context, q managementExecer, kind, actor, action, targetType, target string, workspace, requestID *string, result string, code *string) error {

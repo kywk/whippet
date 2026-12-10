@@ -410,7 +410,7 @@ func enableSeedAuthorGateway(t *testing.T, ctx context.Context, p *Postgres) con
 	if err := configureTestAuthorTarget(t, p, ctx, admWorkspaceID, "builtin"); err != nil {
 		t.Fatal(err)
 	}
-	return context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
+	return withActor(ctx, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 }
 
 func runFixtureBrowserLeases(t *testing.T, ctx context.Context, p *Postgres, manager string, engine *Engine) {

@@ -3,7 +3,6 @@
 package server
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -95,7 +94,7 @@ func TestGatewayAdminRoutingHTTP(t *testing.T) {
 		t.Fatalf("unexpected enabled route: %+v", enabled)
 	}
 	actor := platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)}
-	userCtx := context.WithValue(ctx, actorContextKey{}, actor)
+	userCtx := withActor(ctx, actor)
 	queueCutoverValidation(t, p, userCtx, workspace.ID)
 	put(map[string]any{"corgiProjectId": "new-project"}, 409)
 	put(map[string]any{"projectKey": "rejected"}, 503)
@@ -174,7 +173,7 @@ func TestGatewayWorkspaceGovernanceBackoff(t *testing.T) {
 				t.Fatal(err)
 			}
 			actor := platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)}
-			userCtx := context.WithValue(ctx, actorContextKey{}, actor)
+			userCtx := withActor(ctx, actor)
 			workspace := func(id string) string {
 				t.Helper()
 				w, err := p.CreateWorkspace(ctx, id)
@@ -310,7 +309,7 @@ func TestGatewayGroupRebindsOnlyNotSentAttempt(t *testing.T) {
 	if _, err = p.changeGatewayRoute(ctx, actor, w.ID, cfg); err != nil {
 		t.Fatal(err)
 	}
-	userCtx := context.WithValue(ctx, actorContextKey{}, actor)
+	userCtx := withActor(ctx, actor)
 	run, err := p.CreateWorkspaceAuthor(userCtx, w.ID, "請整理合成測試的範圍。", w.Revision, 0)
 	if err != nil {
 		t.Fatal(err)

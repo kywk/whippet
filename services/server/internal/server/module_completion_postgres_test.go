@@ -3,7 +3,6 @@
 package server
 
 import (
-	"context"
 	"strings"
 	"testing"
 )
@@ -18,7 +17,7 @@ func TestM10PostgresModuleAuthorReclaimValidation(t *testing.T) {
 }
 func testModuleAuthorReclaimValidation(t *testing.T, candidateTool string, manualFirst bool) {
 	p, ctx := workspaceTestDB(t)
-	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
+	ctx = withActor(ctx, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
 	w, e := managedAuthorTestWorkspace(t, ctx, p, "module author")
 	if e != nil {

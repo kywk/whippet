@@ -26,15 +26,6 @@ const (
 	manageExecutionNodes
 )
 
-type workspaceAccess int
-
-const (
-	useTests workspaceAccess = iota
-	manageSettings
-	manageMembers
-	manageAgentTokens
-)
-
 func (p workspacePermissions) allows(operation workspaceAccess) bool {
 	switch operation {
 	case useTests:
@@ -79,32 +70,10 @@ const (
 	workspaceByBrowserLease workspaceResource = "browser-lease"
 )
 
-type actorContextKey struct{}
-type workspaceGrantKey struct{}
-
 type workspaceGrant struct {
 	workspaceID string
 	operation   workspaceAccess
 	permissions workspacePermissions
-}
-
-func actorFromContext(ctx context.Context) platformActor {
-	actor, _ := ctx.Value(actorContextKey{}).(platformActor)
-	return actor
-}
-
-func workspaceGrantFromContext(ctx context.Context) workspaceGrant {
-	grant, _ := ctx.Value(workspaceGrantKey{}).(workspaceGrant)
-	return grant
-}
-
-// Internal Harness calls use their own attempt/token authority. HTTP calls
-// already have a grant and must resolve to the same Workspace in the store.
-func authorizeWorkspace(ctx context.Context, id string) error {
-	if grant, ok := ctx.Value(workspaceGrantKey{}).(workspaceGrant); ok && grant.workspaceID != id {
-		return ErrNotFound
-	}
-	return nil
 }
 
 type platformUserLookup interface {
@@ -185,7 +154,7 @@ func (a *API) siteAPI(access siteAccess, next http.HandlerFunc) http.HandlerFunc
 			a.failManagement(w, r, actor, errForbidden)
 			return
 		}
-		ctx := context.WithValue(r.Context(), actorContextKey{}, actor)
+		ctx := withActor(r.Context(), actor)
 		next(w, r.WithContext(ctx))
 	}
 }
@@ -294,8 +263,8 @@ func (a *API) workspaceAPI(resource workspaceResource, operation workspaceAccess
 			a.failManagement(w, r, actor, err)
 			return
 		}
-		ctx := context.WithValue(r.Context(), actorContextKey{}, actor)
-		ctx = context.WithValue(ctx, workspaceGrantKey{}, grant)
+		ctx := withActor(r.Context(), actor)
+		ctx = withWorkspaceGrant(ctx, grant)
 		next(w, r.WithContext(ctx))
 		if a.engine != nil && resource == workspaceByID && operation == manageSettings && browserWrite(r.Method) &&
 			(r.Method == http.MethodPatch || r.PathValue("roleId") != "" || r.PathValue("proposalId") != "") {

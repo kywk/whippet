@@ -15,12 +15,6 @@ type ActiveEditingSession struct {
 	UpdatedAt     time.Time `json:"updatedAt"`
 }
 
-type SourceVersion struct {
-	ID                string `json:"id"`
-	Description       string `json:"description"`
-	BackgroundSummary string `json:"backgroundSummary"`
-}
-
 type EditingSummary struct {
 	RunID                string   `json:"runId"`
 	Status               string   `json:"status"`
@@ -51,11 +45,6 @@ type EditingSession struct {
 	CreatedAt           time.Time       `json:"createdAt"`
 	ClosedAt            *time.Time      `json:"closedAt"`
 	TestDeleted         bool            `json:"testDeleted,omitempty"`
-}
-
-type queryDB interface {
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }
 
 type workspaceEditingAccess int
@@ -105,7 +94,7 @@ func scanEditing(row scanner) (EditingSession, error) {
 	var description, background *string
 	err := row.Scan(&s.ID, &s.TestID, &s.WorkspaceID, &s.Status, &s.SourceVersionID, &s.ConversationID, &s.ConversationSummary, &s.ContextRevision, &s.PublishedVersionID, &s.CreatedAt, &s.ClosedAt, &description, &background, &s.TestDeleted)
 	if err == nil && s.SourceVersionID != nil {
-		s.SourceVersion = &SourceVersion{*s.SourceVersionID, *description, *background}
+		s.SourceVersion = &SourceVersion{ID: *s.SourceVersionID, Description: *description, BackgroundSummary: *background}
 	}
 	s.CreatedAt = s.CreatedAt.UTC()
 	s.PendingRunIDs = []string{}

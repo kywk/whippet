@@ -78,7 +78,7 @@ func TestPostgresQueueAndAttemptInvariants(t *testing.T) {
 	if err := p.Complete(ctx, a.ManagerID, a.ID, a.AttemptID, Result{Status: "succeeded"}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("success without reports accepted: %v", err)
 	}
-	event := Event{NewID(), "started", "started"}
+	event := Event{EventID: NewID(), Kind: "started", Message: "started"}
 	for i := 0; i < 2; i++ {
 		if err := p.AddEvent(ctx, a.ManagerID, a.ID, a.AttemptID, event); err != nil {
 			t.Fatal(err)
@@ -117,7 +117,7 @@ func TestPostgresQueueAndAttemptInvariants(t *testing.T) {
 	if err != nil || blocked != nil {
 		t.Fatal("completion released a slot before cleanup")
 	}
-	if err := p.ReleaseSlots(ctx, a.ManagerID, []ActiveAttempt{{a.ID, a.AttemptID}}); err != nil {
+	if err := p.ReleaseSlots(ctx, a.ManagerID, []ActiveAttempt{{RunID: a.ID, AttemptID: a.AttemptID}}); err != nil {
 		t.Fatal(err)
 	}
 	blocked, err = p.Claim(ctx, a.ManagerID, 1)

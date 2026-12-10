@@ -212,7 +212,7 @@ func (p *Postgres) InteractiveAuthorStart(ctx context.Context, token AgentToken,
 	} else if kind != "module" && kind != "usecase" {
 		return nil, ErrConflict
 	}
-	authorCtx := context.WithValue(ctx, gatewayTokenActorKey{}, token)
+	authorCtx := withGatewayToken(ctx, token)
 	submission, err := p.createAuthorInTxForEngine(authorCtx, tx, d, session, args.Instruction, "external")
 	if err != nil {
 		return nil, err
@@ -443,7 +443,7 @@ func (p *Postgres) InteractiveValidationRequest(ctx context.Context, token Agent
 		if pending {
 			return map[string]any{"state": "awaiting_reclaim", "runId": nil}, tx.Commit()
 		}
-		run, e := p.enqueueValidation(context.WithValue(ctx, gatewayTokenActorKey{}, token), tx, d, validationSource{})
+		run, e := p.enqueueValidation(withGatewayToken(ctx, token), tx, d, validationSource{})
 		if e != nil {
 			return nil, e
 		}

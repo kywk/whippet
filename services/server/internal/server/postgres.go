@@ -54,8 +54,6 @@ const testColumns = `id,workspace_id,name,
   FROM editing_sessions e JOIN drafts d ON d.editing_session_id=e.id
   WHERE e.test_id=tests.id AND e.status IN ('active','discarding'))`
 
-type scanner interface{ Scan(...any) error }
-
 func scanTest(row scanner) (Test, error) {
 	var t Test
 	var active, tags []byte
@@ -1093,11 +1091,4 @@ func affected(res sql.Result, err error) error {
 		return ErrConflict
 	}
 	return nil
-}
-
-func dbError(err error) error {
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrNotFound
-	}
-	return err
 }
