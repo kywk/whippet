@@ -28,7 +28,7 @@ const browserSessionAuthority = `l.reclaimed=false AND l.deadline_at>now()
  OR (l.author_run_id IS NOT NULL AND w.scope_status<>'revoking' AND EXISTS(
  SELECT 1 FROM external_author_claims c JOIN runs r ON r.id=c.run_id AND r.attempt_id=c.attempt_id AND r.workspace_id=c.workspace_id
  WHERE c.run_id=l.author_run_id AND c.browser_session_id=l.session_id AND c.token_id=l.token_id AND c.workspace_id=l.workspace_id
- AND c.state='active' AND c.expires_at>now() AND c.deadline_at>now() AND r.author_intent_checked AND r.status='running' AND r.author_engine='external'
+ AND c.state='active' AND c.expires_at>now() AND c.deadline_at>now() AND r.author_intent_checked AND r.status='running' AND EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=r.id AND route.capability='whippet.author.external')
  AND r.workspace_context=l.workspace_context)))`
 
 func (p *Postgres) BrowserSessions(ctx context.Context, workspace, managerID, epoch string) ([]BrowserSessionItem, error) {

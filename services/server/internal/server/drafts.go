@@ -264,12 +264,12 @@ func (p *Postgres) enqueueValidationSnapshot(ctx context.Context, tx *sql.Tx, d 
 	if err != nil {
 		return Run{}, err
 	}
-	admission, err := p.gatewayValidationAdmission(ctx, tx, w.ID, source)
-	if err != nil {
-		return Run{}, err
-	}
-	if source.reportPreview != nil && admission != nil {
-		return Run{}, errReportGatewayPreview
+	var admission *gatewayAdmission
+	if source.reportPreview == nil {
+		admission, err = p.gatewayValidationAdmission(ctx, tx, w.ID, source)
+		if err != nil {
+			return Run{}, err
+		}
 	}
 	if bundle != nil && bundle.Module != nil {
 		if _, err := reserveModuleVersion(ctx, tx, d, *bundleHash); err != nil {

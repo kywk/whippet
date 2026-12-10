@@ -26,13 +26,14 @@ type m10PartialFixture struct {
 func setupM10Partial(t *testing.T) m10PartialFixture {
 	t.Helper()
 	p, ctx := workspaceTestDB(t)
+	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
 	files, err := NewLocalArtifacts(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	p.Artifacts = files
-	w, err := p.CreateWorkspace(ctx, "partial")
+	w, err := managedAuthorTestWorkspace(t, ctx, p, "partial")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +56,7 @@ func setupM10Partial(t *testing.T) m10PartialFixture {
 	if err = p.RegisterManager(ctx, "m10-partial", 1); err != nil {
 		t.Fatal(err)
 	}
-	assignment, err := p.Claim(ctx, "m10-partial", 1)
+	assignment, err := claimFixtureAssignment(ctx, p, "m10-partial", 1)
 	if err != nil || assignment == nil || assignment.ID != sub.Run.ID {
 		t.Fatal("claim", err)
 	}
@@ -80,7 +81,7 @@ func (f m10PartialFixture) finish(t *testing.T, script *string, status string, r
 	if err = f.p.SaveArtifact(f.ctx, artifact); err != nil {
 		t.Fatal(err)
 	}
-	if err = f.p.Complete(f.ctx, "m10-partial", f.assignment.ID, f.assignment.AttemptID, Result{Status: status}); err != nil {
+	if err = completeFixtureAssignment(f.ctx, f.p, "m10-partial", f.assignment.ID, f.assignment.AttemptID, Result{Status: status}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -97,6 +98,9 @@ func TestM10PostgresPartialPersistenceAndContinueCAS(t *testing.T) {
 			if checkpoint {
 				script = stringPointer("verified candidate")
 			}
+			if _, err := f.p.ContinueAuthor(f.ctx, f.assignment.ID, f.sessionID, f.revision); !errors.Is(err, ErrConflict) {
+				t.Fatal("continued before Worker reclaimed", err)
+			}
 			f.finish(t, script, "succeeded")
 			run, err := f.p.Run(f.ctx, f.assignment.ID)
 			if err != nil || run.Status != "succeeded" || run.AuthorPartial == nil {
@@ -110,12 +114,6 @@ func TestM10PostgresPartialPersistenceAndContinueCAS(t *testing.T) {
 				}
 			} else if run.AuthorPartial.AppliedRevision != nil {
 				t.Fatal("no checkpoint advanced revision")
-			}
-			if _, err := f.p.ContinueAuthor(f.ctx, run.ID, f.sessionID, expected); !errors.Is(err, ErrConflict) {
-				t.Fatal("continued before Worker reclaimed", err)
-			}
-			if err = f.p.ReleaseSlots(f.ctx, "m10-partial", nil); err != nil {
-				t.Fatal(err)
 			}
 			// Concurrent duplicate UI actions must resolve to a single committed Run.
 			var wg sync.WaitGroup
@@ -159,7 +157,7 @@ func TestM10PostgresPartialPersistenceAndContinueCAS(t *testing.T) {
 			if err = f.p.DB.QueryRowContext(f.ctx, `SELECT count(*) FROM author_continuations WHERE source_run_id=$1`, run.ID).Scan(&count); err != nil || count != 1 {
 				t.Fatal("duplicate relation", err)
 			}
-			if err = f.p.Complete(f.ctx, "m10-partial", run.ID, f.assignment.AttemptID, Result{Status: "succeeded"}); err != nil {
+			if err = completeFixtureAssignment(f.ctx, f.p, "m10-partial", run.ID, f.assignment.AttemptID, Result{Status: "succeeded"}); err != nil {
 				t.Fatal("result replay", err)
 			}
 			// HTTP retains body strictness and returns the same Run, despite moved context.
@@ -261,7 +259,7 @@ func TestM10PostgresPartialInvalidCheckpointNoMutation(t *testing.T) {
 		if err = f.p.SaveArtifact(f.ctx, artifact); err != nil {
 			t.Fatal(err)
 		}
-		if err = f.p.Complete(f.ctx, "m10-partial", f.assignment.ID, f.assignment.AttemptID, Result{Status: "succeeded"}); err != nil {
+		if err = completeFixtureAssignment(f.ctx, f.p, "m10-partial", f.assignment.ID, f.assignment.AttemptID, Result{Status: "succeeded"}); err != nil {
 			t.Fatal(err)
 		}
 		run, err := f.p.Run(f.ctx, f.assignment.ID)

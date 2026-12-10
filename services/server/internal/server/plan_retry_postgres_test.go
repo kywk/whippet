@@ -44,7 +44,7 @@ func retryFixture(t *testing.T, validation bool) (*Postgres, context.Context, *P
 	if err = p.RegisterManager(ctx, "retry-manager", 1); err != nil {
 		t.Fatal(err)
 	}
-	a, err := p.Claim(ctx, "retry-manager", 1)
+	a, err := claimFixtureAssignment(ctx, p, "retry-manager", 1)
 	if err != nil || a == nil {
 		t.Fatal(err)
 	}
@@ -64,18 +64,18 @@ func retryFixture(t *testing.T, validation bool) (*Postgres, context.Context, *P
 		if err = p.SaveArtifact(ctx, artifact); err != nil {
 			t.Fatal(err)
 		}
-		if err = p.Complete(ctx, "retry-manager", a.ID, a.AttemptID, Result{Status: "succeeded"}); err != nil {
+		if err = completeFixtureAssignment(ctx, p, "retry-manager", a.ID, a.AttemptID, Result{Status: "succeeded"}); err != nil {
 			t.Fatal(err)
 		}
 		if err = p.ReleaseSlots(ctx, "retry-manager", nil); err != nil {
 			t.Fatal(err)
 		}
-		a, err = p.Claim(ctx, "retry-manager", 1)
+		a, err = claimFixtureAssignment(ctx, p, "retry-manager", 1)
 		if err != nil || a == nil || a.Kind != "validation" {
 			t.Fatal("validation", err)
 		}
 	}
-	if err = p.Complete(ctx, "retry-manager", a.ID, a.AttemptID, Result{Status: "failed", Error: "synthetic"}); err != nil {
+	if err = completeFixtureAssignment(ctx, p, "retry-manager", a.ID, a.AttemptID, Result{Status: "failed", Error: "synthetic"}); err != nil {
 		t.Fatal(err)
 	}
 	if err = p.ReleaseSlots(ctx, "retry-manager", nil); err != nil {
@@ -286,11 +286,11 @@ func TestM109StageRetryPriorCandidateAndLateValidation(t *testing.T) {
 	if err := p.progressPlan(ctx, plan.ID); err != nil {
 		t.Fatal(err)
 	}
-	a, err := p.Claim(ctx, "retry-manager", 1)
+	a, err := claimFixtureAssignment(ctx, p, "retry-manager", 1)
 	if err != nil || a == nil {
 		t.Fatal(err)
 	}
-	if err = p.Complete(ctx, "retry-manager", a.ID, a.AttemptID, Result{Status: "failed"}); err != nil {
+	if err = completeFixtureAssignment(ctx, p, "retry-manager", a.ID, a.AttemptID, Result{Status: "failed"}); err != nil {
 		t.Fatal(err)
 	}
 	if err = p.ReleaseSlots(ctx, "retry-manager", nil); err != nil {

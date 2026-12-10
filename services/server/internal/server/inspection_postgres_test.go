@@ -3,6 +3,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -13,13 +14,14 @@ import (
 
 func TestInspectionTerminalFeedAndLink(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
+	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
 	files, err := NewLocalArtifacts(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	p.Artifacts = files
-	workspace, err := p.CreateWorkspace(ctx, "inspection fixture")
+	workspace, err := managedAuthorTestWorkspace(t, ctx, p, "inspection fixture")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +121,7 @@ func TestInspectionTerminalFeedAndLink(t *testing.T) {
 	}
 	start := func(run string) *Assignment {
 		t.Helper()
-		item, err := p.Claim(ctx, manager, 4)
+		item, err := claimFixtureAssignment(ctx, p, manager, 4)
 		if err != nil || item == nil || item.ID != run {
 			t.Fatalf("Run not claimed in order: %v", err)
 		}
@@ -149,7 +151,7 @@ func TestInspectionTerminalFeedAndLink(t *testing.T) {
 				}
 			}
 		}
-		if err := p.Complete(ctx, manager, item.ID, item.AttemptID, result); err != nil {
+		if err := completeFixtureAssignment(ctx, p, manager, item.ID, item.AttemptID, result); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -209,7 +211,9 @@ func TestInspectionTerminalFeedAndLink(t *testing.T) {
 // exercises the separate QA publication boundary with saved validation evidence.
 func TestInspectionQAPublicationGuard(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
+	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
+	ctx = enableSeedAuthorGateway(t, ctx, p)
 	manualSeedVersions(t, p, ctx)
 	files, err := NewLocalArtifacts(t.TempDir())
 	if err != nil {

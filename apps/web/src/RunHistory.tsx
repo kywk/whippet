@@ -4,7 +4,6 @@ import { formatDate, Loading, Notice, ReportLink, RunProblem, RunStatusBadge, ru
 import { RunArtifacts } from './RunArtifacts';
 import { CancelRunButton } from './TestActions';
 import { scriptOriginLabel } from './capabilities';
-import { AuthorEngineStatus } from './AuthorEngineStatus';
 import { RefreshIcon } from './icons';
 import { isBadStatus } from './trail';
 import { canWatchRun, isActiveRun } from './types';
@@ -48,7 +47,6 @@ export function RunHistory({ api, apiBase, runs, group, showReportChoice, loadin
         <div className="latest-summary">
           <RunStatusBadge run={latest} />
           {formal ? null : <span>{runKindLabel(latest)}</span>}
-          {latest.kind === 'author' ? <AuthorEngineStatus engine={latest.authorEngine ?? 'builtin'} status={latest.status} /> : null}
           <time dateTime={latest.createdAt}>{formatDate(latest.createdAt)}</time>
           {formal && latest.startedAt ? <span className="latest-duration">{duration(latest)}</span> : null}
           {showReportChoice && latest.customReportEnabled !== undefined ? <span>{reportChoice(latest)}</span> : null}
@@ -72,7 +70,6 @@ export function RunHistory({ api, apiBase, runs, group, showReportChoice, loadin
             <span className="run-origin">{scriptOriginLabel(run.scriptOrigin)}</span>
             {formal && run.versionId ? <span className="run-origin" title={run.versionId}>版本 <code className="identifier">{shortRunId(run.versionId)}</code></span> : null}
             {showReportChoice && run.customReportEnabled !== undefined ? <span className="run-origin">{reportChoice(run)}</span> : null}
-            {run.kind === 'author' ? <AuthorEngineStatus engine={run.authorEngine ?? 'builtin'} status={run.status} /> : null}
             {isBadStatus(run.status) ? <details className="error-details">
               <summary>查看處理建議</summary>
               <RunProblem run={run} />

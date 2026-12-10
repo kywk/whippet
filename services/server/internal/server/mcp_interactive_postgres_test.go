@@ -18,7 +18,7 @@ import (
 )
 
 func TestM11InteractiveMCPAuthorAndWaitingPlan(t *testing.T) {
-	for _, selection := range []string{"legacy", "approved", "unknown"} {
+	for _, selection := range []string{"approved", "unknown"} {
 		t.Run(selection, func(t *testing.T) { testM11InteractiveMCPAuthorAndWaitingPlan(t, selection) })
 	}
 }
@@ -37,7 +37,7 @@ func testM11InteractiveMCPAuthorAndWaitingPlan(t *testing.T, selection string) {
 	}
 	const project, node = "interactive-project", "interactive-node"
 	var assignment agentgateway.Assignment
-	if selection != "legacy" {
+	{
 		assignment = agentgateway.Assignment{Lease: agentgateway.Lease{AttemptID: "interactive-attempt", Version: 1},
 			TaskID: "interactive-task", ProjectID: project, WorkspaceID: fixtureCorgiWorkspace, Capability: gatewayExternalCapability,
 			ModelRoute: "external", ExpiresAt: time.Now().Add(time.Minute),

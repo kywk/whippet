@@ -16,17 +16,9 @@ import (
 
 func TestGatewayToolGrantRecovery(t *testing.T) {
 	p, ctx, item, session, stage := m10PlanFixture(t)
-	submission, err := p.CreateAuthor(ctx, item.ID, session.ID, "Plan the fixture", session.Draft.Revision)
-	if err != nil {
-		t.Fatal(err)
-	}
-	run, attempt := submission.Run.ID, NewID()
 	const project, manager, node = "fixture-project", "fixture-manager", "fixture-node"
 	const taskID, remoteAttempt = "fixture-task", "fixture-attempt"
 	if err := p.RegisterManager(ctx, manager, 1); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.DB.ExecContext(ctx, `UPDATE runs SET status='running',manager_id=$2,attempt_id=$3,slot_released=false WHERE id=$1`, run, manager, attempt); err != nil {
 		t.Fatal(err)
 	}
 	registry, err := loadToolRegistry()
@@ -44,13 +36,20 @@ func TestGatewayToolGrantRecovery(t *testing.T) {
 	gatewayFixtureVault(t, p)
 	route := gatewayFixtureRoute(project, "fixture-consumer", fixtureAuthorAgent, "", "")
 	routing := GatewayWorkspaceRouting{CorgiWorkspaceID: fixtureCorgiWorkspace, CorgiProjectID: project, AuthorTarget: route.AuthorTarget}
+	// The shared Plan fixture already configured this workspace. Change its target
+	// through the same encrypted settings store before admitting the author.
 	if _, err = p.SaveGatewayWorkspaceConfig(ctx, item.WorkspaceID, GatewayWorkspaceConfigUpdate{Routing: &routing, ProjectKey: route.ProjectKey}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.DB.ExecContext(ctx, `INSERT INTO gateway_author_dispatches
-		(run_id,workspace_id,project_id,actor_id,submission,task_id,gateway_attempt_id,lease_version,node_id,corgi_workspace_id,corgi_project_id,target_id)
-		VALUES ($1,$2,$3,$4,'{}',$5,$6,2,$7,$8,$3,$9)`, run, item.WorkspaceID, project, developmentAdmin, taskID, remoteAttempt, node,
-		fixtureCorgiWorkspace, fixtureAuthorAgent); err != nil {
+	submission, err := p.CreateAuthor(ctx, item.ID, session.ID, "Plan the fixture", session.Draft.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, attempt := submission.Run.ID, NewID()
+	if _, err := p.DB.ExecContext(ctx, `UPDATE runs SET status='running',manager_id=$2,attempt_id=$3,slot_released=false WHERE id=$1`, run, manager, attempt); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.DB.ExecContext(ctx, `UPDATE gateway_author_dispatches SET task_id=$2,gateway_attempt_id=$3,lease_version=2,node_id=$4 WHERE run_id=$1`, run, taskID, remoteAttempt, node); err != nil {
 		t.Fatal(err)
 	}
 	call := func(request HarnessToolRequest) (any, error) {

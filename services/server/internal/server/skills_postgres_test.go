@@ -3,6 +3,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 )
@@ -10,8 +11,9 @@ import (
 func TestM10PostgresNormalAuthorSnapshots(t *testing.T) {
 	m10SkillRoot(t)
 	p, ctx := workspaceTestDB(t)
+	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
-	w, err := p.CreateWorkspace(ctx, "snapshot")
+	w, err := managedAuthorTestWorkspace(t, ctx, p, "snapshot")
 	if err != nil {
 		t.Fatal(err)
 	}

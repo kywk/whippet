@@ -151,7 +151,7 @@ func artifactAllowed(r record, name string) bool {
 
 // Values remain only in the docker CLI process environment. --env NAME avoids
 // putting secrets in process arguments, input.json or the Manager journal.
-func workerCLIEnvironment(kind string, parent []string) []string {
+func workerCLIEnvironment(parent []string) []string {
 	filtered := make([]string, 0, len(parent))
 	for _, entry := range parent {
 		name, _, _ := strings.Cut(entry, "=")
@@ -159,7 +159,7 @@ func workerCLIEnvironment(kind string, parent []string) []string {
 		for _, allowed := range authorEnvNames {
 			aiSetting = aiSetting || name == allowed
 		}
-		if !aiSetting || kind == "author" {
+		if !aiSetting {
 			filtered = append(filtered, entry)
 		}
 	}

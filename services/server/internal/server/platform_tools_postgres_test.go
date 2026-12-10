@@ -42,7 +42,7 @@ func m10PlatformCandidateFlow(t *testing.T, mode string) {
 	input.ToolRegistryVersion = registry.Version
 	input.ToolRegistrySHA256 = registry.SHA256
 	input.AllowedTools = []string{"propose_plan", "read_plan", "catalog_get", "catalog_search"}
-	run, err := enqueueAuthorSnapshot(ctx, tx, d, input)
+	run, err := p.enqueueAuthorSnapshot(ctx, tx, d, input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,10 +52,11 @@ func m10PlatformCandidateFlow(t *testing.T, mode string) {
 	if _, err = p.DB.ExecContext(ctx, `INSERT INTO managers(id,capacity) VALUES('m10-platform',1)`); err != nil {
 		t.Fatal(err)
 	}
-	attempt := NewID()
-	if _, err = p.DB.ExecContext(ctx, `UPDATE runs SET status='running',manager_id='m10-platform',attempt_id=$2,slot_released=false WHERE id=$1`, run.ID, attempt); err != nil {
-		t.Fatal(err)
+	assignment, err := claimFixtureAssignment(ctx, p, "m10-platform", 1)
+	if err != nil || assignment == nil {
+		t.Fatalf("claim author: %v", err)
 	}
+	attempt := assignment.AttemptID
 	if mode == "blocker" {
 		files, e := NewLocalArtifacts(t.TempDir())
 		if e != nil {
@@ -69,7 +70,7 @@ func m10PlatformCandidateFlow(t *testing.T, mode string) {
 		if e = p.SaveArtifact(ctx, artifact); e != nil {
 			t.Fatal(e)
 		}
-		if e = p.Complete(ctx, "m10-platform", run.ID, attempt, Result{Status: "succeeded"}); e != nil {
+		if e = completeFixtureAssignment(ctx, p, "m10-platform", run.ID, attempt, Result{Status: "succeeded"}); e != nil {
 			t.Fatal(e)
 		}
 		got, e := p.Run(ctx, run.ID)
@@ -153,7 +154,7 @@ func m10PlatformCandidateFlow(t *testing.T, mode string) {
 		if e = p.SaveArtifact(ctx, artifact); e != nil {
 			t.Fatal(e)
 		}
-		if e = p.Complete(ctx, "m10-platform", run.ID, attempt, Result{Status: "succeeded"}); e != nil {
+		if e = completeFixtureAssignment(ctx, p, "m10-platform", run.ID, attempt, Result{Status: "succeeded"}); e != nil {
 			t.Fatal(e)
 		}
 		completed, e := p.Run(ctx, run.ID)

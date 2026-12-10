@@ -13,50 +13,16 @@ func authorDispatch() Dispatch {
 	return Dispatch{Kind: "author", Script: "", TimeoutMS: 180000, Author: &AuthorTask{ConversationID: newID(), BaseRevision: 1, Messages: []AuthorMessage{{Role: "user", Content: "synthetic test goal"}}}}
 }
 
-func TestM3AuthorWhitelistAndIndependentEntrypoint(t *testing.T) {
+func TestAuthorWorkerUsesGatewayWithoutDeploymentCredentials(t *testing.T) {
 	d := dockerCLI{cfg: Config{WorkerImage: "fixture", ManagerID: "synthetic"}}
-	r := record{RunID: newID(), AttemptID: newID(), Kind: "author"}
-	args := d.createArgs(r, "/synthetic/work")
-	if got := strings.Join(args[len(args)-3:], " "); got != "fixture node dist/author/main.js" {
-		t.Fatalf("unexpected author command: %s", got)
+	r := record{Kind: "author", Gateway: true}
+	args := strings.Join(d.createArgs(r, t.TempDir()), " ")
+	if !strings.HasSuffix(args, "fixture node dist/author/main.js --agent-gateway") || strings.Contains(args, "API_KEY") {
+		t.Fatal("invalid author command", args)
 	}
-	parent := []string{"PATH=/bin", "OPENCODE_API_KEY=synthetic-key", "WHIPPET_AI_ENABLED=true", "MANAGER_TOKEN=not-forwarded"}
-	if strings.Contains(strings.Join(args, " "), "synthetic-key") {
-		t.Fatal("credential was put into process arguments")
-	}
-	for _, name := range authorEnvNames {
-		if !strings.Contains(strings.Join(args, " "), "--env "+name) {
-			t.Fatalf("missing author whitelist entry %s", name)
-		}
-	}
-	r.Kind = "run"
-	if strings.Contains(strings.Join(d.createArgs(r, "/synthetic/work"), " "), "--env") || strings.Contains(strings.Join(workerCLIEnvironment("run", parent), " "), "synthetic-key") {
-		t.Fatal("ordinary run inherited AI configuration/key")
-	}
-	if !strings.Contains(strings.Join(workerCLIEnvironment("author", parent), " "), "OPENCODE_API_KEY=synthetic-key") {
-		t.Fatal("author CLI environment did not receive explicit key")
-	}
-}
-
-func TestM12AdapterEnvironmentAuthorOnly(t *testing.T) {
-	d := dockerCLI{cfg: Config{WorkerImage: "fixture", ManagerID: "synthetic"}}
-	r := record{RunID: newID(), AttemptID: newID(), Kind: "author"}
-	parent := []string{"PATH=/bin", "WHIPPET_AI_ENGINE=vercel", "WHIPPET_AI_PROVIDER=openai-responses", "WHIPPET_AI_API_KEY=synthetic-m12-key", "WHIPPET_AI_CONTEXT_WINDOW_TOKENS=131072", "WHIPPET_AI_CONTEXT_INPUT_TOKENS=65536"}
-	args := strings.Join(d.createArgs(r, "/synthetic/work"), " ")
-	for _, name := range []string{"WHIPPET_AI_ENGINE", "WHIPPET_AI_PROVIDER", "WHIPPET_AI_API_KEY", "WHIPPET_AI_CONTEXT_WINDOW_TOKENS", "WHIPPET_AI_CONTEXT_INPUT_TOKENS"} {
-		if !strings.Contains(args, "--env "+name) {
-			t.Fatalf("missing author setting %s", name)
-		}
-	}
-	if strings.Contains(args, "synthetic-m12-key") {
-		t.Fatal("key value leaked to docker arguments")
-	}
-	r.Kind = "run"
-	if strings.Contains(strings.Join(d.createArgs(r, "/synthetic/work"), " "), "--env") || strings.Contains(strings.Join(workerCLIEnvironment("run", parent), " "), "WHIPPET_AI_") {
-		t.Fatal("ordinary run inherited adapter settings")
-	}
-	if !strings.Contains(strings.Join(workerCLIEnvironment("author", parent), " "), "WHIPPET_AI_API_KEY=synthetic-m12-key") {
-		t.Fatal("explicit provider key was lost")
+	env := workerCLIEnvironment([]string{"PATH=/bin", "WHIPPET_AI_API_KEY=synthetic", "OPENCODE_API_KEY=synthetic"})
+	if strings.Join(env, " ") != "PATH=/bin" {
+		t.Fatal("Docker inherited deployment credentials")
 	}
 }
 

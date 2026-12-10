@@ -4,6 +4,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"errors"
 	"strings"
@@ -12,6 +13,8 @@ import (
 
 func TestM8BServerLifecycle(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
+	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
+	ctx = enableSeedAuthorGateway(t, ctx, p)
 
 	files, err := NewLocalArtifacts(t.TempDir())
 	if err != nil {
@@ -29,7 +32,7 @@ func TestM8BServerLifecycle(t *testing.T) {
 	}
 	claim := func(id string) *Assignment {
 		t.Helper()
-		a, err := p.Claim(ctx, manager, 1)
+		a, err := claimFixtureAssignment(ctx, p, manager, 1)
 		if err != nil || a == nil || a.ID != id {
 			t.Fatalf("claim %s: %+v %v", id, a, err)
 		}
@@ -47,7 +50,7 @@ func TestM8BServerLifecycle(t *testing.T) {
 	}
 	finish := func(a *Assignment, status string) {
 		t.Helper()
-		if err := p.Complete(ctx, manager, a.ID, a.AttemptID, Result{Status: status}); err != nil {
+		if err := completeFixtureAssignment(ctx, p, manager, a.ID, a.AttemptID, Result{Status: status}); err != nil {
 			t.Fatal(err)
 		}
 		if err := p.ReleaseSlots(ctx, manager, nil); err != nil {
@@ -58,7 +61,7 @@ func TestM8BServerLifecycle(t *testing.T) {
 		t.Helper()
 		upload(a, "author.json", body)
 		finish(a, "succeeded")
-		if err := p.Complete(ctx, manager, a.ID, a.AttemptID, Result{Status: "succeeded"}); err != nil {
+		if err := completeFixtureAssignment(ctx, p, manager, a.ID, a.AttemptID, Result{Status: "succeeded"}); err != nil {
 			t.Fatal("result replay", err)
 		}
 	}
@@ -67,11 +70,11 @@ func TestM8BServerLifecycle(t *testing.T) {
 		upload(a, "report.html", "<!doctype html><h1>real fixture report</h1>")
 		upload(a, "results.json", `{"stats":{"expected":1,"unexpected":0,"flaky":0,"skipped":0,"duration":1},"errors":[]}`)
 	}
-	workspace, err := p.CreateWorkspace(ctx, "來源與角色測試")
+	workspace, err := managedAuthorTestWorkspace(t, ctx, p, "來源與角色測試")
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := p.CreateWorkspace(ctx, "其他工作區")
+	other, err := managedAuthorTestWorkspace(t, ctx, p, "其他工作區")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -12,7 +12,7 @@ func jsonText(value any) string { data, _ := json.Marshal(value); return string(
 
 const workspaceCoreColumns = `w.id,COALESCE(w.management_name,w.name),w.settings,w.lifecycle,w.canonical_config,w.authorization_revision,w.scope_status,
  (SELECT c.id FROM conversations c WHERE c.workspace_id=w.id AND c.owner_type='workspace'),
- (SELECT r.id FROM runs r WHERE r.workspace_id=w.id AND r.test_id IS NULL AND r.kind='author' AND r.status IN ('queued','dispatched','running','collecting','cancelling')),w.current_proposal_id,w.author_engine,w.login_state,` + workspaceManagementColumns
+ (SELECT r.id FROM runs r WHERE r.workspace_id=w.id AND r.test_id IS NULL AND r.kind='author' AND r.status IN ('queued','dispatched','running','collecting','cancelling')),w.current_proposal_id,w.login_state,` + workspaceManagementColumns
 
 func readWorkspaceCore(ctx context.Context, q queryDB, id string, lock bool) (Workspace, *string, error) {
 	stmt := `SELECT ` + workspaceCoreColumns + ` FROM workspaces w WHERE w.id=$1`
@@ -57,7 +57,7 @@ func scanWorkspaceCore(row scanner, extra ...any) (Workspace, *string, error) {
 	var w Workspace
 	var legacy, config, loginState []byte
 	var proposalID *string
-	fields := []any{&w.ID, &w.Name, &legacy, &w.Lifecycle, &config, &w.AuthorizationRevision, &w.ScopeStatus, &w.ConversationID, &w.ActiveRunID, &proposalID, &w.AuthorEngine, &loginState}
+	fields := []any{&w.ID, &w.Name, &legacy, &w.Lifecycle, &config, &w.AuthorizationRevision, &w.ScopeStatus, &w.ConversationID, &w.ActiveRunID, &proposalID, &loginState}
 	fields = append(fields, w.Management.scanFields()...)
 	if err := row.Scan(append(fields, extra...)...); err != nil {
 		return w, nil, dbError(err)

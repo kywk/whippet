@@ -43,7 +43,7 @@ func runM12ReferenceWorkerFlow(t *testing.T, frozen bool, engine string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w, err = p.SetAuthorEngine(ctx, w.ID, w.Revision, "external")
+	err = configureTestAuthorTarget(t, p, ctx, w.ID, "external")
 	if err != nil {
 		t.Fatal(err)
 	}

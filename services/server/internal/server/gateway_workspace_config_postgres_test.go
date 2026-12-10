@@ -272,8 +272,8 @@ func addGatewayConfigDispatch(t *testing.T, p *Postgres, ctx context.Context, wo
 	run := NewID()
 	gatewayConfigExec(t, ctx, p.DB, `INSERT INTO runs(id,workspace_id,kind,script_snapshot,timeout_ms,workspace_settings,author_payload)
 		VALUES($1,$2,'author','',60000,'{}','{"skillId":"workspace-author","skillVersion":"1"}')`, run, workspace)
-	gatewayConfigExec(t, ctx, p.DB, `INSERT INTO gateway_author_dispatches(run_id,workspace_id,project_id,actor_id,submission,corgi_workspace_id,corgi_project_id,target_id)
-		VALUES($1,$2,'legacy-project',$3,'{}','fixture-workspace','legacy-project','fixture-target')`, run, workspace, developmentAdmin)
+	gatewayConfigExec(t, ctx, p.DB, `INSERT INTO gateway_author_dispatches(run_id,workspace_id,project_id,actor_id,submission,corgi_workspace_id,corgi_project_id,target_id,capability)
+		VALUES($1,$2,'legacy-project',$3,'{}','fixture-workspace','legacy-project','fixture-target','whippet.author')`, run, workspace, developmentAdmin)
 	return run
 }
 

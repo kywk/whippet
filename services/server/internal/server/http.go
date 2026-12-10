@@ -131,7 +131,6 @@ func (a *API) Handler(managerConnect http.Handler) http.Handler {
 	workspace("PUT /api/workspaces/{id}/roles/{roleId}/credentials", manageSettings, a.workspaceCredentials)
 	workspace("DELETE /api/workspaces/{id}/roles/{roleId}/credentials", manageSettings, a.workspaceCredentials)
 	workspace("GET /api/workspaces/{id}", useTests, a.workspace)
-	workspace("PATCH /api/workspaces/{id}/author-engine", manageSettings, a.patchAuthorEngine)
 	workspace("GET /api/workspaces/{id}/agent-runtime", manageSettings, a.agentRuntime)
 	workspace("PATCH /api/workspaces/{id}/agent-runtime", manageSettings, a.agentRuntime)
 	workspace("PATCH /api/workspaces/{id}", manageSettings, a.patchWorkspace)
@@ -524,9 +523,7 @@ func (a *API) fail(w http.ResponseWriter, err error) {
 	var loginRequirement loginPrecondition
 	switch {
 	case errors.Is(err, errGatewayUnavailable):
-		writeError(w, 503, "agent_gateway_unavailable", "Agent Gateway 暫時無法執行這項工作。")
-	case errors.Is(err, errGatewayDraining):
-		writeError(w, 409, "agent_gateway_draining", "工作區正在排空 Gateway 任務。")
+		writeError(w, 503, "gateway_unavailable", "Agent Gateway 暫時無法執行這項工作。")
 	case errors.As(err, &loginRequirement):
 		writeError(w, 409, string(loginRequirement), "請先補齊該站的登入驗證資料。")
 	case errors.Is(err, ErrContinuationBudget):
@@ -543,8 +540,6 @@ func (a *API) fail(w http.ResponseWriter, err error) {
 		writeError(w, 409, "workspace_setup_incomplete", "請補齊逐站驗證。")
 	case errors.Is(err, errCustomReportNotConfigured):
 		writeError(w, http.StatusConflict, "custom_report_not_configured", "這個版本尚未設定客製報告。請關閉客製報告後再執行。")
-	case errors.Is(err, errReportGatewayPreview):
-		writeError(w, http.StatusConflict, "custom_report_preview_unavailable", "目前工作區的執行路徑尚未支援客製報告試跑。")
 	case errors.Is(err, errCustomReportPreviewStale):
 		writeError(w, http.StatusConflict, "custom_report_preview_stale", "草稿或客製報告設定已變更。請重新預覽後再採用。")
 	case errors.Is(err, errCustomReportPreviewIncomplete):

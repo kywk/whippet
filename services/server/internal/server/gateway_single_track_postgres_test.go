@@ -29,10 +29,10 @@ func TestGatewayAdminRoutingHTTP(t *testing.T) {
 	path := "/api/admin/workspaces/" + workspace.ID + "/agent-gateway"
 	f.cookie = f.platform("POST", "/api/dev-login", `{"userId":"dev-site-admin"}`, 200).Result().Cookies()[0]
 	f.platform("GET", path, "", 403)
-	f.platform("PUT", path, `{"mode":"gateway"}`, 403)
+	f.platform("PUT", path, `{}`, 403)
 	f.cookie = nil
 	f.cookie = f.platform("POST", "/api/dev-login", `{"userId":"dev-admin"}`, 200).Result().Cookies()[0]
-	f.platform("PUT", path, `{"mode":"gateway"}`, 503)
+	f.platform("PUT", path, `{}`, 503)
 
 	var mu sync.Mutex
 	var keys []string
@@ -62,7 +62,7 @@ func TestGatewayAdminRoutingHTTP(t *testing.T) {
 	if err := p.ConfigureAgentGateway(AgentGatewayConfig{URL: gateway.URL, NodeID: "managed", NodeToken: "node", ManagerID: "manager", ModelIDs: []string{"model"}}); err != nil {
 		t.Fatal(err)
 	}
-	f.platform("PUT", path, `{"mode":"gateway"}`, 400)
+	f.platform("PUT", path, `{}`, 400)
 	update := func(key string) gatewayRouteUpdate {
 		out := gatewayFixtureRoute("scope", key, "", "", "author-chain")
 		out.AuthorTarget = &GatewayWorkspaceTarget{Type: "group", ID: "author-chain"}
@@ -81,7 +81,7 @@ func TestGatewayAdminRoutingHTTP(t *testing.T) {
 		}
 		return current
 	}
-	input := map[string]any{"mode": "gateway", "corgiWorkspaceId": fixtureCorgiWorkspace, "corgiProjectId": "scope",
+	input := map[string]any{"corgiWorkspaceId": fixtureCorgiWorkspace, "corgiProjectId": "scope",
 		"authorTarget": update("").AuthorTarget, "browserTarget": update("").BrowserTarget, "projectKey": "unpublished"}
 	put(input, 404)
 	input["projectKey"] = "rejected"
@@ -97,12 +97,11 @@ func TestGatewayAdminRoutingHTTP(t *testing.T) {
 	actor := platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)}
 	userCtx := context.WithValue(ctx, actorContextKey{}, actor)
 	queueCutoverValidation(t, p, userCtx, workspace.ID)
-	put(map[string]any{"mode": "gateway", "corgiProjectId": "new-project"}, 409)
-	put(map[string]any{"mode": "legacy"}, 409)
-	put(map[string]any{"mode": "gateway", "projectKey": "rejected"}, 503)
+	put(map[string]any{"corgiProjectId": "new-project"}, 409)
+	put(map[string]any{"projectKey": "rejected"}, 503)
 	until := time.Now().UTC().Add(14 * 24 * time.Hour).Truncate(time.Second)
-	rotated := put(map[string]any{"mode": "gateway", "projectKey": "fixture-rotation-key", "keyExpiresAt": until}, 200)
-	if rotated.KeyVersion != 2 || rotated.PendingTasks != 1 || rotated.CorgiProjectID != "scope" ||
+	rotated := put(map[string]any{"projectKey": "fixture-rotation-key", "keyExpiresAt": until}, 200)
+	if rotated.KeyVersion != 2 || rotated.CorgiProjectID != "scope" ||
 		rotated.KeyExpiresAt == nil || !rotated.KeyExpiresAt.Equal(until) || *rotated.AuthorTarget != *enabled.AuthorTarget {
 		t.Fatalf("rotation did not preserve the route and in-flight Run: %+v", rotated)
 	}
@@ -324,7 +323,7 @@ func TestGatewayGroupRebindsOnlyNotSentAttempt(t *testing.T) {
 		return agentgateway.Assignment{Lease: agentgateway.Lease{AttemptID: attempt, Version: version}, TaskID: taskID,
 			ProjectID: project, WorkspaceID: fixtureCorgiWorkspace, UserID: developmentAdmin, Capability: gatewayAuthorCapability,
 			AgentID: member, ModelID: model, ModelRoute: "gateway", ExpiresAt: time.Now().Add(time.Minute),
-			Input: json.RawMessage(jsonText(gatewayAuthorInput{RunID: run.Run.ID})), Harness: "Fixture guidance for " + member,
+			Input: json.RawMessage(jsonText(gatewayAuthorInput{RunID: run.Run.ID})), Harness: "builtin",
 		}
 	}
 	show := func(a agentgateway.Assignment, attempts ...agentgateway.DispatchAttempt) {

@@ -4,6 +4,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"encoding/pem"
 	"io"
@@ -19,8 +20,9 @@ import (
 
 func TestM106ModuleServerBridge(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
+	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
-	w, err := p.CreateWorkspace(ctx, "Module bridge")
+	w, err := managedAuthorTestWorkspace(t, ctx, p, "Module bridge")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +64,7 @@ func TestM106ModuleServerBridge(t *testing.T) {
 	if validateToolSnapshot(inputAuthor, registry, "commit_module_candidate") != nil {
 		t.Fatal("invalid fixture snapshot")
 	}
-	run, err := enqueueAuthorSnapshot(ctx, tx, d, inputAuthor)
+	run, err := p.enqueueAuthorSnapshot(ctx, tx, d, inputAuthor)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +188,7 @@ func TestM106ModuleServerBridge(t *testing.T) {
 	if err = p.DB.QueryRowContext(ctx, `SELECT count(*) FROM runs WHERE test_id=$1 AND kind='validation'`, item.ID).Scan(&count); err != nil || count != 1 {
 		t.Fatal("missing reclaimed validation", err)
 	}
-	validation, err := p.Claim(ctx, "m10-bridge", 1)
+	validation, err := claimFixtureAssignment(ctx, p, "m10-bridge", 1)
 	if err != nil || validation == nil || len(validation.Files) != 2 {
 		t.Fatal("formal bundle missing", err)
 	}

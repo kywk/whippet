@@ -265,29 +265,9 @@ func (p *Postgres) ExpireExternalClaims(ctx context.Context) error {
 }
 
 func (p *Postgres) RecoverExternalClaims(ctx context.Context) error {
-	tx, err := p.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	const legacyClaims = ` FROM external_author_claims c JOIN runs r ON r.id=c.run_id WHERE c.state='active'
-	AND NOT EXISTS(SELECT FROM gateway_author_dispatches g WHERE g.run_id=r.id)`
-	if _, err = tx.ExecContext(ctx, `UPDATE external_author_tool_calls t SET state='unknown' WHERE t.state='sent'
-		AND EXISTS (SELECT FROM gateway_author_dispatches g WHERE g.run_id=t.run_id AND g.settled_at IS NULL)`); err != nil {
-		return err
-	}
-	if _, err = tx.ExecContext(ctx, `UPDATE runs SET status='interrupted',error='external author lease interrupted',finished_at=now()
- WHERE id IN (SELECT c.run_id`+legacyClaims+`) AND status='running'`); err != nil {
-		return err
-	}
-	if _, err = tx.ExecContext(ctx, `UPDATE agent_browser_leases SET state='closing'
- WHERE session_id IN (SELECT c.browser_session_id`+legacyClaims+`) AND NOT reclaimed`); err != nil {
-		return err
-	}
-	if _, err = tx.ExecContext(ctx, `UPDATE external_author_claims SET state='cancelled' WHERE run_id IN (SELECT c.run_id`+legacyClaims+`)`); err != nil {
-		return err
-	}
-	return tx.Commit()
+	_, err := p.DB.ExecContext(ctx, `UPDATE external_author_tool_calls t SET state='unknown' WHERE t.state='sent'
+		AND EXISTS (SELECT FROM gateway_author_dispatches g WHERE g.run_id=t.run_id AND g.settled_at IS NULL)`)
+	return err
 }
 
 func (p *Postgres) RevokeExternalClaims(ctx context.Context, tx *sql.Tx, tokenID string) error {

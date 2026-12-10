@@ -3,6 +3,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -10,8 +11,9 @@ import (
 
 func TestM10PostgresModuleHarnessBundleGate(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
+	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
-	w, err := p.CreateWorkspace(ctx, "harness")
+	w, err := managedAuthorTestWorkspace(t, ctx, p, "harness")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +38,7 @@ func TestM10PostgresModuleHarnessBundleGate(t *testing.T) {
 	if err = p.RegisterManager(ctx, "m10-bundle", 1); err != nil {
 		t.Fatal(err)
 	}
-	a, err := p.Claim(ctx, "m10-bundle", 1)
+	a, err := claimFixtureAssignment(ctx, p, "m10-bundle", 1)
 	if err != nil || a == nil || a.ID != run.ID || a.Script != metadata.Harness || len(a.Files) != 2 {
 		t.Fatal("harness not dispatched", err)
 	}
@@ -98,8 +100,9 @@ func TestM10PostgresModuleHarnessBundleGate(t *testing.T) {
 }
 func TestM10PostgresUseCasePinnedBundleReplay(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
+	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
-	w, err := p.CreateWorkspace(ctx, "pinned")
+	w, err := managedAuthorTestWorkspace(t, ctx, p, "pinned")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +163,7 @@ func TestM10PostgresUseCasePinnedBundleReplay(t *testing.T) {
 	if err = p.RegisterManager(ctx, "m10-pinned", 1); err != nil {
 		t.Fatal(err)
 	}
-	a, err := p.Claim(ctx, "m10-pinned", 1)
+	a, err := claimFixtureAssignment(ctx, p, "m10-pinned", 1)
 	if err != nil || a == nil || a.ID != run.ID {
 		t.Fatal("claim pinned bundle", err)
 	}

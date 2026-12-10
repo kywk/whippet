@@ -39,15 +39,7 @@ func (b gatewayBrowser) owns(l agentgateway.ResourceLease) bool {
 
 func (p *Postgres) saveGatewayBrowser(ctx context.Context, tx *sql.Tx, lease BrowserLease) error {
 	// A task-bound external browser uses the seat of its author attempt.
-	// Pre-cutover external attempts retain their original local reservation.
 	if lease.AuthorRunID != nil {
-		return nil
-	}
-	var mode string
-	if err := tx.QueryRowContext(ctx, `SELECT gateway_mode FROM workspaces WHERE id=$1`, lease.WorkspaceID).Scan(&mode); err != nil {
-		return err
-	}
-	if mode == "legacy" {
 		return nil
 	}
 	g := p.gateway
@@ -55,10 +47,7 @@ func (p *Postgres) saveGatewayBrowser(ctx context.Context, tx *sql.Tx, lease Bro
 		return errGatewayUnavailable
 	}
 	if lease.ManagerID != g.config.ManagerID {
-		return nil // This Manager has a separate physical pool.
-	}
-	if mode == "draining" {
-		return errGatewayDraining
+		return errGatewayUnavailable
 	}
 	config, err := readGatewayWorkspaceConfig(ctx, tx, lease.WorkspaceID, nil)
 	if errors.Is(err, ErrNotFound) {
@@ -66,6 +55,9 @@ func (p *Postgres) saveGatewayBrowser(ctx context.Context, tx *sql.Tx, lease Bro
 	}
 	if err != nil {
 		return err
+	}
+	if config.BrowserTarget == nil {
+		return errGatewayUnavailable
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO gateway_browser_reservations(session_id,project_id,node_id,corgi_workspace_id,corgi_project_id)
 		VALUES($1,$2,$3,$4,$2)`, lease.SessionID, config.CorgiProjectID, g.config.NodeID, config.CorgiWorkspaceID)

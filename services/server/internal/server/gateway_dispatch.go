@@ -34,7 +34,7 @@ type gatewayDispatch struct {
 }
 
 const gatewayDispatchSelect = `SELECT g.run_id,g.workspace_id,g.corgi_workspace_id,g.corgi_project_id,
-	COALESCE(g.actor_id,'whippet-mcp:'||g.actor_token_id::text),r.author_engine,r.kind,g.actor_token_id,r.test_id,r.manager_id,r.attempt_id,
+	COALESCE(g.actor_id,'whippet-mcp:'||g.actor_token_id::text),CASE WHEN g.capability='whippet.author.external' THEN 'external' ELSE 'builtin' END,r.kind,g.actor_token_id,r.test_id,r.manager_id,r.attempt_id,
 	g.task_id,g.gateway_attempt_id,g.node_id,g.lease_version,r.status,COALESCE(g.rejected_capability,''),g.submit_started,g.remote_cancelling,
 	g.worker_result,g.submission,g.target_type,g.target_id,COALESCE(g.assigned_agent_id,''),COALESCE(g.assignment_model_id,''),
 	COALESCE(g.author_snapshot->>'sourceSha256',''),g.retry_after
@@ -126,24 +126,27 @@ func (d gatewayDispatch) resultRef() string {
 }
 
 func gatewayActorAllowed(ctx context.Context, q queryDB, d gatewayDispatch) (bool, error) {
+	// A draining workspace permits already bound attempts to finish.
+	const available = "(w.archive_status='active' OR (w.archive_status='archiving' AND w.archive_mode='drain' AND $3))"
+	bound := d.hostAttempt != nil
 	if d.actorToken != nil {
 		var allowed bool
 		err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM agent_tokens t JOIN workspaces w ON w.id=t.workspace_id
-			WHERE t.id=$1 AND w.id=$2 AND t.revoked_at IS NULL AND w.archive_status='active')`, *d.actorToken, d.workspace).Scan(&allowed)
+			WHERE t.id=$1 AND w.id=$2 AND t.revoked_at IS NULL AND `+available+`)`, *d.actorToken, d.workspace, bound).Scan(&allowed)
 		return allowed, err
 	}
 	var site siteRole
 	var member memberRole
-	var workspace workspaceArchiveStatus
-	err := q.QueryRowContext(ctx, `SELECT u.site_role,COALESCE(m.role,'none'),w.archive_status
+	var workspaceAvailable bool
+	err := q.QueryRowContext(ctx, `SELECT u.site_role,COALESCE(m.role,'none'),`+available+`
 		FROM platform_users u JOIN workspaces w ON w.id=$2
 		LEFT JOIN workspace_memberships m ON m.user_id=u.id AND m.workspace_id=w.id
-		WHERE u.id=$1`, d.actor, d.workspace).Scan(&site, &member, &workspace)
+		WHERE u.id=$1`, d.actor, d.workspace, bound).Scan(&site, &member, &workspaceAvailable)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
 	permissions := permissionsForWorkspace(site, member)
-	return workspace == workspaceActive && (d.test != nil && permissions.ManageTests || d.test == nil && permissions.ManageSettings), err
+	return workspaceAvailable && (d.test != nil && permissions.ManageTests || d.test == nil && permissions.ManageSettings), err
 }
 
 func (c *gatewayController) step(ctx context.Context) error {
@@ -158,7 +161,7 @@ func (c *gatewayController) step(ctx context.Context) error {
 	// Queued runs still need polling after receipt, since remote cancellation
 	// can settle a task before the node ever sees an assignment for it.
 	rows, err := p.DB.QueryContext(ctx, `SELECT g.run_id FROM gateway_author_dispatches g JOIN runs r ON r.id=g.run_id
-		WHERE g.settled_at IS NULL AND r.author_engine=$1
+		WHERE g.settled_at IS NULL AND (g.capability='whippet.author.external')=($1='external')
 		AND (g.retry_after IS NULL OR g.retry_after<=now() OR g.remote_cancelling
 		  OR (NOT g.submit_started AND r.status IN ('cancelling','cancelled','failed','timed_out','interrupted')))
 		AND (g.task_id IS NULL OR g.worker_result IS NOT NULL
@@ -602,6 +605,13 @@ func (p *Postgres) stageGatewayWorkerResult(ctx context.Context, manager, run, a
 }
 
 func (p *Postgres) settleGatewayDispatch(ctx context.Context, d gatewayDispatch, status string) error {
+	if err := p.finishGatewayDispatch(ctx, d, status); err != nil {
+		return err
+	}
+	return p.progressPlanWork(ctx, []string{d.run}, nil)
+}
+
+func (p *Postgres) finishGatewayDispatch(ctx context.Context, d gatewayDispatch, status string) error {
 	finish := func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `UPDATE runs SET slot_released=true WHERE id=$1`, d.run); err != nil {
 			return err

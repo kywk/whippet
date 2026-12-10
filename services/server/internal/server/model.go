@@ -22,7 +22,6 @@ type Workspace struct {
 	accountBindings []LoginBinding
 	ID              string `json:"id"`
 	Name            string `json:"name"`
-	AuthorEngine    string `json:"authorEngine"`
 	WorkspaceSettings
 	Management            workspaceManagement   `json:"management"`
 	Lifecycle             string                `json:"lifecycle"`
@@ -59,7 +58,6 @@ type Test struct {
 type Run struct {
 	chainBudget           *authorChainBudget
 	gatewayActor          string
-	legacyDispatch        bool
 	AuthorEngine          string         `json:"authorEngine"`
 	AuthorPartial         *AuthorPartial `json:"authorPartial,omitempty"`
 	AuthorPartialReason   string         `json:"authorPartialReason,omitempty"`

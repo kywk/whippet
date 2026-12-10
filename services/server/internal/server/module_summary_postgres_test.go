@@ -3,6 +3,7 @@
 package server
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
@@ -14,8 +15,9 @@ func TestM10PostgresStandaloneModuleSummary(t *testing.T) {
 }
 func runM10ModuleSummary(t *testing.T, mode string, bridge func(*testing.T, *Postgres, *Assignment, *LocalArtifacts)) {
 	p, ctx := workspaceTestDB(t)
+	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
-	w, err := p.CreateWorkspace(ctx, "standalone module")
+	w, err := managedAuthorTestWorkspace(t, ctx, p, "standalone module")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +46,7 @@ func runM10ModuleSummary(t *testing.T, mode string, bridge func(*testing.T, *Pos
 	if err = p.RegisterManager(ctx, "m10-module-summary", 1); err != nil {
 		t.Fatal(err)
 	}
-	a, err := p.Claim(ctx, "m10-module-summary", 1)
+	a, err := claimFixtureAssignment(ctx, p, "m10-module-summary", 1)
 	if err != nil || a == nil {
 		t.Fatal(err)
 	}
@@ -68,7 +70,7 @@ func runM10ModuleSummary(t *testing.T, mode string, bridge func(*testing.T, *Pos
 	if _, err = p.CreateSummary(ctx, item.ID, session.ID, draft.Revision, validation.ID); err == nil {
 		t.Fatal("validation not reclaimed")
 	}
-	if err = p.ReleaseSlots(ctx, "m10-module-summary", nil); err != nil {
+	if err = settleFixtureResult(ctx, p, a.ID, "succeeded"); err != nil {
 		t.Fatal(err)
 	}
 	summary, err := p.CreateSummary(ctx, item.ID, session.ID, draft.Revision, validation.ID)
@@ -79,7 +81,7 @@ func runM10ModuleSummary(t *testing.T, mode string, bridge func(*testing.T, *Pos
 	if err != nil || again.ID != summary.ID {
 		t.Fatal("summary duplicate", err)
 	}
-	a, err = p.Claim(ctx, "m10-module-summary", 1)
+	a, err = claimFixtureAssignment(ctx, p, "m10-module-summary", 1)
 	if err != nil || a == nil {
 		t.Fatal(err)
 	}
@@ -107,6 +109,12 @@ func runM10ModuleSummary(t *testing.T, mode string, bridge func(*testing.T, *Pos
 	if err = p.Complete(ctx, "m10-module-summary", a.ID, a.AttemptID, Result{Status: "succeeded"}); err != nil {
 		t.Fatal(err)
 	}
+	if _, e := p.Publish(ctx, item.ID, session.ID, draft.Revision, summary.ID, true); e == nil {
+		t.Fatal("unsettled summary published")
+	}
+	if err = settleFixtureResult(ctx, p, a.ID, "succeeded"); err != nil {
+		t.Fatal(err)
+	}
 	completed, err := p.Run(ctx, a.ID)
 	if mode == "metadata_during" {
 		if err != nil || completed.Status != "failed" {
@@ -116,12 +124,6 @@ func runM10ModuleSummary(t *testing.T, mode string, bridge func(*testing.T, *Pos
 	}
 	if err != nil || completed.Status != "succeeded" {
 		t.Fatal("summary completion", err)
-	}
-	if _, err = p.Publish(ctx, item.ID, session.ID, draft.Revision, summary.ID, true); err == nil {
-		t.Fatal("summary not reclaimed")
-	}
-	if err = p.ReleaseSlots(ctx, "m10-module-summary", nil); err != nil {
-		t.Fatal(err)
 	}
 	if mode != "publish" {
 		copy := *metadata

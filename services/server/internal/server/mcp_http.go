@@ -218,11 +218,8 @@ func mcpToolDenial(name string) *mcp.CallToolResult {
 }
 
 func mcpWorkspaceWorkError(err error) *mcp.CallToolResult {
-	if errors.Is(err, errGatewayDraining) {
-		return mcpErrorCode("agent_gateway_draining")
-	}
 	if errors.Is(err, errGatewayUnavailable) {
-		return mcpErrorCode("agent_gateway_unavailable")
+		return mcpErrorCode("gateway_unavailable")
 	}
 	if errors.Is(err, errManagementClaimPaused) || errors.Is(err, errManagementNotReady) {
 		return mcpErrorCode(err.Error())

@@ -18,12 +18,13 @@ import (
 // substitute for the later real bundle validation/publication acceptance flow.
 func TestM10PostgresModuleCatalogAndDependencies(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
+	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
-	w, err := p.CreateWorkspace(ctx, "M10 isolated")
+	w, err := managedAuthorTestWorkspace(t, ctx, p, "M10 isolated")
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := p.CreateWorkspace(ctx, "other")
+	other, err := managedAuthorTestWorkspace(t, ctx, p, "other")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +163,7 @@ func TestM10PostgresModuleCatalogAndDependencies(t *testing.T) {
 
 func m10HistoryFixture(t *testing.T, p *Postgres, ctx context.Context, modelRequests ...int) (string, string) {
 	t.Helper()
-	w, err := p.CreateWorkspace(ctx, "M10 IPC")
+	w, err := managedAuthorTestWorkspace(t, ctx, p, "M10 IPC")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +199,7 @@ func m10HistoryFixture(t *testing.T, p *Postgres, ctx context.Context, modelRequ
 	if len(modelRequests) > 0 {
 		input.Budget.MaxModelRequests = modelRequests[0]
 	}
-	run, err := enqueueAuthorSnapshot(ctx, tx, d, input)
+	run, err := p.enqueueAuthorSnapshot(ctx, tx, d, input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,6 +210,7 @@ func m10HistoryFixture(t *testing.T, p *Postgres, ctx context.Context, modelRequ
 }
 func TestM10PostgresHarnessAttemptAndReplay(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
+	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
 	runID, _ := m10HistoryFixture(t, p, ctx)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -221,6 +223,9 @@ func TestM10PostgresHarnessAttemptAndReplay(t *testing.T) {
 	if err := engine.Handle(ctx, session, NewEnvelope("heartbeat", "m10-manager", "", "", struct {
 		Active []ActiveAttempt `json:"active"`
 	}{[]ActiveAttempt{}})); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := claimFixtureAssignment(ctx, p, "m10-manager", 1); err != nil {
 		t.Fatal(err)
 	}
 	if err := engine.Tick(ctx); err != nil {
