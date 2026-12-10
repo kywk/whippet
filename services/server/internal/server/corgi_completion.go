@@ -15,7 +15,7 @@ func (a corgiRunCallbacks) LockAttempt(ctx context.Context, tx *sql.Tx, manager,
 }
 
 func (a corgiRunCallbacks) ProgressPlan(ctx context.Context, run string) error {
-	return a.store.progressPlanWork(ctx, []string{run}, nil)
+	return a.store.ProgressWork(ctx, []string{run}, nil)
 }
 
 func (a corgiRunCallbacks) CompleteValidation(ctx context.Context, d corgi.Completion, status string,
@@ -26,7 +26,7 @@ func (a corgiRunCallbacks) CompleteValidation(ctx context.Context, d corgi.Compl
 		ActorAllowed: allowed,
 		Finish:       finish,
 		RefreshPlan: func(tx *sql.Tx, testID string) error {
-			return refreshPlanOutcomes(ctx, tx, testID)
+			return a.store.RefreshOutcomesInTx(ctx, tx, testID)
 		},
 	})
 }

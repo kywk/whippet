@@ -86,7 +86,7 @@ func (a testcaseAuthor) AcceptedSummary(ctx context.Context, tx *sql.Tx, session
 }
 
 func (p *Postgres) modulePublicationEvidence(ctx context.Context, tx *sql.Tx, d draftState) (string, error) {
-	_, hash, err := p.batchEvidence(ctx, tx, d)
+	_, hash, err := p.BatchEvidence(ctx, tx, d)
 	return hash, err
 }
 

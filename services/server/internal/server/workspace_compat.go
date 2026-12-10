@@ -89,7 +89,7 @@ func NewSecretVault(encoded string) (*SecretVault, error) {
 func jsonText(value any) string { return core.JSONText(value) }
 
 func (p *Postgres) WithWorkspace(config workspace.Config) *Postgres {
-	p.WorkspaceService = workspace.NewService(p.DB, config, p.accessRoles, p.accessAudits, p, p, workspaceWorkStore{browser: browser.LifecycleStore{}})
+	p.WorkspaceService = workspace.NewService(p.DB, config, p.accessRoles, p.accessAudits, p, p, workspaceWorkStore{browser: browser.LifecycleStore{}, plans: p})
 	return p
 }
 

@@ -109,7 +109,7 @@ func TestPostgresArchivedModuleStillRunsInPinnedUseCase(t *testing.T) {
 	stagesInput := []PlanStageInput{{
 		ID: "prepare", Title: "Prepare", Action: "modify", ModuleVersionID: moduleVersion, Args: map[string]StageArgument{},
 	}}
-	if _, err = preparePlanStages(ctx, tx, w.ID, stagesInput); !errors.Is(err, ErrInvalid) {
+	if _, err = p.PrepareStages(ctx, tx, w.ID, stagesInput); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("Plan accepted modifying an archived Module: %v", err)
 	}
 	if err = tx.Commit(); err != nil {

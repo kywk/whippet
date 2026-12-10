@@ -1,4 +1,4 @@
-package server
+package plan
 
 import (
 	"context"
@@ -7,7 +7,10 @@ import (
 	"errors"
 	"sort"
 
+	"github.com/whippet/whippet/services/server/internal/author"
+	"github.com/whippet/whippet/services/server/internal/core"
 	"github.com/whippet/whippet/services/server/internal/testcase"
+	"github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 type StageRetryRequest struct {
@@ -42,7 +45,7 @@ func retryCancelled(status string) bool {
 }
 
 // Pure SELECTs only. In POST the caller first locks the Workspace, Tests and Plan.
-func (p *Postgres) inspectStageRetry(ctx context.Context, tx *sql.Tx, plan *Plan, stageID string) (StageRetry, error) {
+func (p *Service) inspectStageRetry(ctx context.Context, tx *sql.Tx, plan *Plan, stageID string) (StageRetry, error) {
 	r := StageRetry{PlanRevision: plan.Revision}
 	index := -1
 	for i, s := range plan.Stages {
@@ -51,7 +54,7 @@ func (p *Postgres) inspectStageRetry(ctx context.Context, tx *sql.Tx, plan *Plan
 		}
 	}
 	if index < 0 {
-		return r, ErrNotFound
+		return r, core.ErrNotFound
 	}
 	stage := plan.Stages[index]
 	if policy, _, e := readStageSplit(ctx, tx, plan.ID, stage.ID); e != nil {
@@ -59,21 +62,21 @@ func (p *Postgres) inspectStageRetry(ctx context.Context, tx *sql.Tx, plan *Plan
 	} else if policy != nil {
 		return retryReason(r, "split_budget_reserved"), nil
 	}
-	var workspace string
-	if err := tx.QueryRowContext(ctx, `SELECT t.workspace_id FROM tests t JOIN editing_sessions e ON e.test_id=t.id WHERE t.id=$1 AND e.id=$2 AND t.kind='usecase'`, plan.TestID, plan.EditingSessionID).Scan(&workspace); err != nil {
-		return r, dbError(err)
+	workspaceID, err := p.tests.ReadUseCaseEditingWorkspace(ctx, tx, plan.TestID, plan.EditingSessionID)
+	if err != nil {
+		return r, core.DBError(err)
 	}
-	if err := authorizeWorkspace(ctx, workspace); err != nil {
+	if err := core.AuthorizeWorkspace(ctx, workspaceID); err != nil {
 		return r, err
 	}
 	if plan.Status != "stopped" {
 		return retryReason(r, "plan_not_stopped"), nil
 	}
 	var cancelled bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM plan_operations WHERE plan_id=$1 AND operation='cancel' AND request_revision >= COALESCE((SELECT MAX(request_revision) FROM plan_operations WHERE plan_id=$1 AND operation='confirm'),0))`, plan.ID).Scan(&cancelled); err != nil {
+	if err := checkPlanCancellation(ctx, tx, plan.ID).Scan(&cancelled); err != nil {
 		return r, err
 	}
-	if cancelled || stringValue(plan.Error) == "cancelled" {
+	if cancelled || core.StringValue(plan.Error) == "cancelled" {
 		return retryReason(r, "cancelled"), nil
 	}
 	composeRepair := stage.Status == "ready" && index == len(plan.Stages)-1 && plan.ValidationRunID != nil
@@ -81,8 +84,7 @@ func (p *Postgres) inspectStageRetry(ctx context.Context, tx *sql.Tx, plan *Plan
 		return retryReason(r, "stage_not_retryable"), nil
 	}
 	if composeRepair {
-		var failed bool
-		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM runs WHERE id=$1 AND kind='validation' AND test_id=$2 AND editing_session_id=$3 AND workspace_id=$4 AND draft_revision=$5 AND status IN ('failed','timed_out') AND NOT cancel_requested)`, *plan.ValidationRunID, plan.TestID, plan.EditingSessionID, workspace, plan.BaseRevision).Scan(&failed)
+		failed, err := p.runs.HasPlanComposeFailure(ctx, tx, *plan.ValidationRunID, plan.TestID, plan.EditingSessionID, workspaceID, plan.BaseRevision)
 		if err != nil {
 			return r, err
 		}
@@ -98,21 +100,17 @@ func (p *Postgres) inspectStageRetry(ctx context.Context, tx *sql.Tx, plan *Plan
 	if stage.AuthorRunID == nil || stage.ModuleTestID == "" {
 		return retryReason(r, "source_unavailable"), nil
 	}
-	var raw []byte
-	var source StageRetrySource
-	var released bool
-	var cancelRequested bool
-	var authorRevision int
-	var runWorkspace, kind string
-	err := tx.QueryRowContext(ctx, `SELECT r.test_id,r.editing_session_id,r.status,r.slot_released,r.author_payload,r.draft_revision,r.workspace_id,t.kind,r.cancel_requested FROM runs r JOIN tests t ON t.id=r.test_id WHERE r.id=$1`, *stage.AuthorRunID).Scan(&source.ModuleTestID, &source.EditingSessionID, &source.AuthorStatus, &released, &raw, &authorRevision, &runWorkspace, &kind, &cancelRequested)
+	run, err := p.runs.ReadPlanRetrySource(ctx, tx, *stage.AuthorRunID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return retryReason(r, "source_unavailable"), nil
 	}
 	if err != nil {
 		return r, err
 	}
-	var input AuthorInput
-	if json.Unmarshal(raw, &input) != nil || input.SkillID != "module-authoring" || input.Platform == nil || stringValue(input.Platform.PlanID) != plan.ID || stringValue(input.Platform.StageID) != stage.ID || input.EditingSessionID != source.EditingSessionID || source.ModuleTestID != stage.ModuleTestID || runWorkspace != workspace || kind != "module" || input.BaseRevision != authorRevision {
+	source := StageRetrySource{ModuleTestID: run.Test, EditingSessionID: run.Session, AuthorStatus: run.Status}
+	released, cancelRequested := run.Released, run.Cancelled
+	var input author.AuthorInput
+	if json.Unmarshal(run.Input, &input) != nil || input.SkillID != "module-authoring" || input.Platform == nil || core.StringValue(input.Platform.PlanID) != plan.ID || core.StringValue(input.Platform.StageID) != stage.ID || input.EditingSessionID != source.EditingSessionID || source.ModuleTestID != stage.ModuleTestID || run.Workspace != workspaceID || run.Kind != "module" || input.BaseRevision != run.DraftRevision {
 		return retryReason(r, "source_unavailable"), nil
 	}
 	if cancelRequested {
@@ -131,7 +129,7 @@ func (p *Postgres) inspectStageRetry(ctx context.Context, tx *sql.Tx, plan *Plan
 		}
 		var vr string
 		var validationReleased bool
-		err = tx.QueryRowContext(ctx, `SELECT c.revision,c.context_revision,c.bundle_hash,r.status,r.slot_released,r.cancel_requested FROM plan_module_candidates c JOIN module_validation_requests q ON q.source_run_id=c.source_run_id JOIN runs r ON r.id=q.validation_run_id WHERE c.id=$1 AND c.plan_id=$2 AND c.stage_id=$3 AND c.source_run_id=$4 AND c.test_id=$5 AND c.editing_session_id=$6 AND r.id=$7 AND r.test_id=c.test_id AND r.editing_session_id=c.editing_session_id AND r.draft_revision=c.revision AND q.revision=c.revision AND q.context_revision=c.context_revision AND q.resolved`, *stage.CandidateVersionID, plan.ID, stage.ID, source.AuthorRunID, source.ModuleTestID, source.EditingSessionID, *stage.ValidationRunID).Scan(&source.ModuleRevision, &source.ModuleContextRevision, &candidateHash, &vr, &validationReleased, &cancelRequested)
+		err = readRetryCandidate(ctx, tx, *stage.CandidateVersionID, plan.ID, stage.ID, source.AuthorRunID, source.ModuleTestID, source.EditingSessionID, *stage.ValidationRunID).Scan(&source.ModuleRevision, &source.ModuleContextRevision, &candidateHash, &vr, &validationReleased, &cancelRequested)
 		if errors.Is(err, sql.ErrNoRows) {
 			return retryReason(r, "source_unavailable"), nil
 		}
@@ -154,37 +152,37 @@ func (p *Postgres) inspectStageRetry(ctx context.Context, tx *sql.Tx, plan *Plan
 		return retryReason(r, "stage_not_retryable"), nil
 	}
 	r.Source = &source
-	ms, err := readEditing(ctx, tx, source.ModuleTestID, source.EditingSessionID)
-	if errors.Is(err, ErrNotFound) || (err == nil && (ms.Status != "active" || ms.WorkspaceID != workspace)) {
+	ms, err := p.tests.ReadEditing(ctx, tx, source.ModuleTestID, source.EditingSessionID)
+	if errors.Is(err, core.ErrNotFound) || (err == nil && (ms.Status != "active" || ms.WorkspaceID != workspaceID)) {
 		return retryReason(r, "session_closed"), nil
 	}
 	if err != nil {
 		return r, err
 	}
-	us, err := readEditing(ctx, tx, plan.TestID, plan.EditingSessionID)
+	us, err := p.tests.ReadEditing(ctx, tx, plan.TestID, plan.EditingSessionID)
 	if err != nil {
 		return r, err
 	}
 	if us.Status != "active" {
 		return retryReason(r, "session_closed"), nil
 	}
-	var pending bool
-	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM runs WHERE editing_session_id IN ($1,$2) AND (status NOT IN ('succeeded','failed','timed_out','cancelled','interrupted') OR NOT slot_released))`, ms.ID, us.ID).Scan(&pending); err != nil {
+	pending, err := p.runs.HasPlanRetryWork(ctx, tx, ms.ID, us.ID)
+	if err != nil {
 		return r, err
 	}
 	source.Reclaimed = released && !pending
 	if !source.Reclaimed {
 		return retryReason(r, "reclaim_pending"), nil
 	}
-	md, err := testcase.ReadDraftState(ctx, tx, source.ModuleTestID)
-	if errors.Is(err, ErrNotFound) {
+	md, err := p.tests.ReadDraftState(ctx, tx, source.ModuleTestID)
+	if errors.Is(err, core.ErrNotFound) {
 		return retryReason(r, "snapshot_mismatch"), nil
 	}
 	if err != nil {
 		return r, err
 	}
-	ud, err := testcase.ReadDraftState(ctx, tx, plan.TestID)
-	if errors.Is(err, ErrNotFound) {
+	ud, err := p.tests.ReadDraftState(ctx, tx, plan.TestID)
+	if errors.Is(err, core.ErrNotFound) {
 		return retryReason(r, "snapshot_mismatch"), nil
 	}
 	if err != nil {
@@ -194,22 +192,22 @@ func (p *Postgres) inspectStageRetry(ctx context.Context, tx *sql.Tx, plan *Plan
 		return retryReason(r, "snapshot_mismatch"), nil
 	}
 	if candidateHash != "" {
-		snap, e := moduleSummarySnapshot(md)
+		snap, e := ModuleSummarySnapshot(md)
 		if e != nil || snap.BundleHash != candidateHash || md.ValidationRunID == nil || *md.ValidationRunID != *source.ValidationRunID {
 			return retryReason(r, "snapshot_mismatch"), nil
 		}
 	}
-	if composeRepair && p.retryPriorStage(ctx, tx, plan, stage, workspace) != nil {
+	if composeRepair && p.retryPriorStage(ctx, tx, plan, stage, workspaceID) != nil {
 		return retryReason(r, "snapshot_mismatch"), nil
 	}
 	for _, prior := range plan.Stages[:index] {
-		if prior.Status != "ready" || p.retryPriorStage(ctx, tx, plan, prior, workspace) != nil {
+		if prior.Status != "ready" || p.retryPriorStage(ctx, tx, plan, prior, workspaceID) != nil {
 			return retryReason(r, "prior_stage_invalid"), nil
 		}
 	}
-	probe := editingAuthorInput(ms, md, "module-authoring", nil)
-	if _, _, err = p.PrepareAuthor(ctx, tx, md, &probe); err != nil {
-		if errors.Is(err, ErrScopeConfirmation) || errors.Is(err, ErrConflict) {
+	probe := author.EditingAuthorInput(ms, md, "module-authoring", nil)
+	if _, _, err = p.authors.PrepareAuthor(ctx, tx, md, &probe); err != nil {
+		if errors.Is(err, workspace.ErrScopeConfirmation) || errors.Is(err, core.ErrConflict) {
 			return retryReason(r, "scope_unavailable"), nil
 		}
 		return r, err
@@ -218,49 +216,49 @@ func (p *Postgres) inspectStageRetry(ctx context.Context, tx *sql.Tx, plan *Plan
 	return r, nil
 }
 
-func (p *Postgres) retryPriorStage(ctx context.Context, tx *sql.Tx, plan *Plan, stage PlanStage, workspace string) error {
+func (p *Service) retryPriorStage(ctx context.Context, tx *sql.Tx, plan *Plan, stage PlanStage, workspace string) error {
 	if stage.Action == "reuse" {
-		_, err := resolveModuleDependencies(ctx, tx, workspace, []Stage{{ID: stage.ID, Title: stage.Title, Kind: "module", ModuleTestID: stage.ModuleTestID, ModuleVersionID: stage.ModuleVersionID, Args: map[string]StageArgument{}}})
+		_, err := p.versions.ResolveModuleDependencies(ctx, tx, workspace, []testcase.Stage{{ID: stage.ID, Title: stage.Title, Kind: "module", ModuleTestID: stage.ModuleTestID, ModuleVersionID: stage.ModuleVersionID, Args: map[string]testcase.StageArgument{}}})
 		return err
 	}
 	if stage.CandidateVersionID == nil || stage.ValidationRunID == nil || stage.AuthorRunID == nil {
-		return ErrConflict
+		return core.ErrConflict
 	}
 	var sid, hash string
 	var rev int
 	var cr int64
-	if err := tx.QueryRowContext(ctx, `SELECT c.editing_session_id,c.revision,c.context_revision,c.bundle_hash FROM plan_module_candidates c JOIN tests t ON t.id=c.test_id WHERE c.id=$1 AND c.plan_id=$2 AND c.stage_id=$3 AND c.test_id=$4 AND c.source_run_id=$5 AND t.workspace_id=$6`, *stage.CandidateVersionID, plan.ID, stage.ID, stage.ModuleTestID, *stage.AuthorRunID, workspace).Scan(&sid, &rev, &cr, &hash); err != nil {
+	if err := readPriorCandidate(ctx, tx, *stage.CandidateVersionID, plan.ID, stage.ID, stage.ModuleTestID, *stage.AuthorRunID, workspace).Scan(&sid, &rev, &cr, &hash); err != nil {
 		return err
 	}
-	s, err := readEditing(ctx, tx, stage.ModuleTestID, sid)
+	s, err := p.tests.ReadEditing(ctx, tx, stage.ModuleTestID, sid)
 	if err != nil {
 		return err
 	}
-	d, err := testcase.ReadDraftState(ctx, tx, stage.ModuleTestID)
+	d, err := p.tests.ReadDraftState(ctx, tx, stage.ModuleTestID)
 	if err != nil {
 		return err
 	}
-	if s.Status != "active" || s.ContextRevision != cr || d.EditingSessionID != sid || d.Revision != rev || d.ValidationRunID == nil || *d.ValidationRunID != *stage.ValidationRunID || !runReclaimed(ctx, tx, *stage.AuthorRunID) || !runReclaimed(ctx, tx, *stage.ValidationRunID) {
-		return ErrConflict
+	if s.Status != "active" || s.ContextRevision != cr || d.EditingSessionID != sid || d.Revision != rev || d.ValidationRunID == nil || *d.ValidationRunID != *stage.ValidationRunID || !p.runs.RunReclaimed(ctx, tx, *stage.AuthorRunID) || !p.runs.RunReclaimed(ctx, tx, *stage.ValidationRunID) {
+		return core.ErrConflict
 	}
-	snap, err := moduleSummarySnapshot(d)
+	snap, err := ModuleSummarySnapshot(d)
 	if err != nil || snap.BundleHash != hash {
-		return ErrConflict
+		return core.ErrConflict
 	}
-	proof, err := p.ReadValidationProof(ctx, tx, d, false)
+	proof, err := p.runs.ReadValidationProof(ctx, tx, d, false)
 	if err != nil {
 		return err
 	}
-	return checkPublication(rev, true, d, proof)
+	return testcase.CheckPublication(rev, true, d, proof)
 }
 
-func (p *Postgres) StageRetry(ctx context.Context, id, stage string) (StageRetry, error) {
-	tx, err := p.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+func (p *Service) StageRetry(ctx context.Context, id, stage string) (StageRetry, error) {
+	tx, err := p.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 	if err != nil {
 		return StageRetry{}, err
 	}
 	defer tx.Rollback()
-	plan, err := scanPlan(tx.QueryRowContext(ctx, `SELECT `+planColumns+` FROM plans WHERE id=$1`, id))
+	plan, err := readByID(ctx, tx, id)
 	if err != nil {
 		return StageRetry{}, err
 	}
@@ -271,46 +269,46 @@ func (p *Postgres) StageRetry(ctx context.Context, id, stage string) (StageRetry
 	return r, tx.Commit()
 }
 
-func (p *Postgres) RetryPlanStage(ctx context.Context, id, stageID string, request StageRetryRequest) (*Plan, error) {
-	if request.PlanRevision < 1 || request.ModuleRevision < 1 || request.ModuleContextRevision < 0 || !request.Confirmed || validateUserMessage(request.Content) != nil {
-		return nil, ErrInvalid
+func (p *Service) RetryPlanStage(ctx context.Context, id, stageID string, request StageRetryRequest) (*Plan, error) {
+	if request.PlanRevision < 1 || request.ModuleRevision < 1 || request.ModuleContextRevision < 0 || !request.Confirmed || author.ValidateUserMessage(request.Content) != nil {
+		return nil, core.ErrInvalid
 	}
-	tx, err := p.DB.BeginTx(ctx, nil)
+	tx, err := p.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
 	// Lock the Use Case first, as all existing Plan operations do. Module locks are
 	// stable ordered; no Module completion acquires a Plan row lock in reverse.
-	plan, err := scanPlan(tx.QueryRowContext(ctx, `SELECT `+planColumns+` FROM plans WHERE id=$1`, id))
+	plan, err := readByID(ctx, tx, id)
 	if err != nil {
 		return nil, err
 	}
-	var workspace string
-	if err = tx.QueryRowContext(ctx, `SELECT t.workspace_id FROM tests t JOIN editing_sessions e ON e.test_id=t.id WHERE t.id=$1 AND e.id=$2 AND t.kind='usecase'`, plan.TestID, plan.EditingSessionID).Scan(&workspace); err != nil {
-		return nil, dbError(err)
+	workspaceID, err := p.tests.ReadUseCaseEditingWorkspace(ctx, tx, plan.TestID, plan.EditingSessionID)
+	if err != nil {
+		return nil, core.DBError(err)
 	}
-	if err = authorizeWorkspace(ctx, workspace); err != nil {
+	if err = core.AuthorizeWorkspace(ctx, workspaceID); err != nil {
 		return nil, err
 	}
-	if _, err = lockEditingTest(ctx, tx, plan.TestID); err != nil {
+	if _, err = p.tests.LockEditingTest(ctx, tx, plan.TestID); err != nil {
 		return nil, err
 	}
-	plan, err = scanPlan(tx.QueryRowContext(ctx, `SELECT `+planColumns+` FROM plans WHERE id=$1 FOR UPDATE`, id))
+	plan, err = lockByID(ctx, tx, id)
 	if err != nil {
 		return nil, err
 	}
 	var oldStage string
 	var oldRequest, result []byte
-	err = tx.QueryRowContext(ctx, `SELECT stage_id,request,result FROM plan_stage_retries WHERE plan_id=$1 AND request_plan_revision=$2`, id, request.PlanRevision).Scan(&oldStage, &oldRequest, &result)
+	err = readRetry(ctx, tx, id, request.PlanRevision).Scan(&oldStage, &oldRequest, &result)
 	if err == nil {
 		var prior StageRetryRequest
 		if json.Unmarshal(oldRequest, &prior) != nil || prior != request || oldStage != stageID {
-			return nil, ErrConflict
+			return nil, core.ErrConflict
 		}
 		var saved Plan
 		if json.Unmarshal(result, &saved) != nil {
-			return nil, ErrConflict
+			return nil, core.ErrConflict
 		}
 		return &saved, tx.Commit()
 	}
@@ -324,10 +322,10 @@ func (p *Postgres) RetryPlanStage(ctx context.Context, id, stageID string, reque
 		}
 	}
 	if !exists {
-		return nil, ErrNotFound
+		return nil, core.ErrNotFound
 	}
 	if plan.Revision != request.PlanRevision {
-		return nil, ErrConflict
+		return nil, core.ErrConflict
 	}
 	ids := []string{}
 	seen := map[string]bool{}
@@ -339,7 +337,7 @@ func (p *Postgres) RetryPlanStage(ctx context.Context, id, stageID string, reque
 	}
 	sort.Strings(ids)
 	for _, test := range ids {
-		if _, err = lockEditingTest(ctx, tx, test); err != nil {
+		if _, err = p.tests.LockEditingTest(ctx, tx, test); err != nil {
 			return nil, err
 		}
 	}
@@ -349,9 +347,9 @@ func (p *Postgres) RetryPlanStage(ctx context.Context, id, stageID string, reque
 	}
 	source := eligibility.Source
 	if !eligibility.Eligible || source == nil || source.ModuleRevision != request.ModuleRevision || source.ModuleContextRevision != request.ModuleContextRevision {
-		return nil, ErrConflict
+		return nil, core.ErrConflict
 	}
-	d, s, err := requireEditingDraft(ctx, tx, source.ModuleTestID, source.EditingSessionID)
+	d, s, err := p.tests.RequireEditingDraft(ctx, tx, source.ModuleTestID, source.EditingSessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -375,10 +373,10 @@ func (p *Postgres) RetryPlanStage(ctx context.Context, id, stageID string, reque
 	plan.ValidationRunID = nil
 	plan.Revision++
 	plan.Error = nil
-	if _, err = tx.ExecContext(ctx, `UPDATE plans SET status='running',revision=$2,error=NULL,stages=$3,validation_run_id=NULL WHERE id=$1`, id, plan.Revision, jsonText(plan.Stages)); err != nil {
+	if err = restartPlan(ctx, tx, id, plan.Revision, plan.Stages); err != nil {
 		return nil, err
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO plan_stage_retries(plan_id,request_plan_revision,stage_id,request,source_author_run_id,source_validation_run_id,new_author_run_id,result) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, id, request.PlanRevision, stageID, jsonText(request), source.AuthorRunID, source.ValidationRunID, run.ID, jsonText(plan)); err != nil {
+	if err = insertRetry(ctx, tx, id, request.PlanRevision, stageID, core.JSONText(request), source.AuthorRunID, source.ValidationRunID, run.ID, core.JSONText(plan)); err != nil {
 		return nil, err
 	}
 	return plan, tx.Commit()

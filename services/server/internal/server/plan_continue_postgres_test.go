@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	plandomain "github.com/whippet/whippet/services/server/internal/plan"
 )
 
 func stageCheckpointFixture(t *testing.T, engine string, reads int, real bool) (moduleCheckpointFixture, Test, EditingSession, *Plan, StageContinueRequest) {
@@ -76,10 +78,10 @@ func stageCheckpointFixture(t *testing.T, engine string, reads int, real bool) (
 		t.Fatal(err)
 	}
 	plan, err = p.Plan(ctx, item.ID, s.ID)
-	if err != nil || plan.Status != "stopped" || stringValue(plan.Error) != stageCheckpointPause || plan.Stages[1].Status != "authoring" {
+	if err != nil || plan.Status != "stopped" || stringValue(plan.Error) != plandomain.StageCheckpointPause || plan.Stages[1].Status != "authoring" {
 		t.Fatal("Stage not paused", err, plan)
 	}
-	return f, item, s, plan, StageContinueRequest{plan.Revision, a.ID, *r.AuthorPartial.AppliedRevision, true}
+	return f, item, s, plan, StageContinueRequest{PlanRevision: plan.Revision, SourceRunID: a.ID, ModuleRevision: *r.AuthorPartial.AppliedRevision, Confirmed: true}
 }
 
 func TestPlanCheckpointPostgresSplitOneSlotContinuation(t *testing.T) {
@@ -246,7 +248,7 @@ func TestPlanCheckpointPostgresThreeRunCap(t *testing.T) {
 		if err != nil || plan.Status != "stopped" {
 			t.Fatal("pause", err)
 		}
-		request = StageContinueRequest{plan.Revision, a.ID, *r.AuthorPartial.AppliedRevision, true}
+		request = StageContinueRequest{PlanRevision: plan.Revision, SourceRunID: a.ID, ModuleRevision: *r.AuthorPartial.AppliedRevision, Confirmed: true}
 	}
 	if _, err := f.p.ContinuePlanStage(f.ctx, plan.ID, "work-a", request); !errors.Is(err, ErrContinuationBudget) {
 		t.Fatal("fourth Run minted credit", err)

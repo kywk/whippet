@@ -70,7 +70,7 @@ func splitFixture(t *testing.T, candidatePrefix ...bool) (*Postgres, context.Con
 	b := source
 	b.Module = &PlannedModule{Slug: "order-b", ModuleKind: "step", Description: "Verify order and preserve all assertions"}
 	b.Args = map[string]StageArgument{"input": {Kind: "binding", StageID: a.ID, Path: []string{}}}
-	return p, ctx, item, s, plan, StageSplitRequest{plan.Revision, true, []PlanStageInput{a, b}}
+	return p, ctx, item, s, plan, StageSplitRequest{PlanRevision: plan.Revision, Confirmed: true, Stages: []PlanStageInput{a, b}}
 }
 
 func finishSplitStage(t *testing.T, p *Postgres, ctx context.Context, run string, fail bool) *Assignment {
@@ -162,7 +162,7 @@ func TestStageSplitPostgresPreservesPrefixAndResumes(t *testing.T) {
 	if _, err := p.SavePlan(ctx, item.ID, s.ID, s.Draft.Revision, plan.Revision, request.Stages); !errors.Is(err, ErrConflict) {
 		t.Fatal("whole rewrite minted budget", err)
 	}
-	if _, err := p.SplitPlanStage(ctx, plan.ID, "work", StageSplitRequest{plan.Revision, true, request.Stages}); !errors.Is(err, ErrConflict) {
+	if _, err := p.SplitPlanStage(ctx, plan.ID, "work", StageSplitRequest{PlanRevision: plan.Revision, Confirmed: true, Stages: request.Stages}); !errors.Is(err, ErrConflict) {
 		t.Fatal("recursive split", err)
 	}
 	if err := p.RegisterManager(ctx, "split-manager", 1); err != nil {

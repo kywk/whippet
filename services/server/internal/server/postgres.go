@@ -22,6 +22,7 @@ type Postgres struct {
 	*WorkspaceService
 	*TestcaseService
 	*AuthorService
+	*PlanService
 	*BrowserService
 	accessRoles   workspaceRoleStore
 	accessTokens  tokenStateStore
@@ -297,7 +298,7 @@ func (p *Postgres) ReleaseSlots(ctx context.Context, managerID string, active []
 	if err != nil {
 		return err
 	}
-	return p.progressPlanWork(ctx, runs, nil)
+	return p.ProgressWork(ctx, runs, nil)
 }
 
 func affected(res sql.Result, err error) error {

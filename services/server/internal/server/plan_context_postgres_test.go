@@ -73,7 +73,7 @@ func TestPlanStageAuthorReceivesPinnedContext(t *testing.T) {
 	if err != nil || !r.Eligible {
 		t.Fatal(err)
 	}
-	plan, err = p.RetryPlanStage(ctx, plan.ID, "verify", StageRetryRequest{r.PlanRevision, r.Source.ModuleRevision, r.Source.ModuleContextRevision, true, "repair without restating upstream contract"})
+	plan, err = p.RetryPlanStage(ctx, plan.ID, "verify", StageRetryRequest{PlanRevision: r.PlanRevision, ModuleRevision: r.Source.ModuleRevision, ModuleContextRevision: r.Source.ModuleContextRevision, Confirmed: true, Content: "repair without restating upstream contract"})
 	if err != nil {
 		t.Fatal(err)
 	}

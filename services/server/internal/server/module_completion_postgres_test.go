@@ -114,7 +114,7 @@ func testModuleAuthorReclaimValidation(t *testing.T, candidateTool string, manua
 			t.Fatal("existing validation", e)
 		}
 	}
-	if e = p.progressPlanWork(ctx, []string{a.ID}, nil); e != nil {
+	if e = p.ProgressWork(ctx, []string{a.ID}, nil); e != nil {
 		t.Fatal(e)
 	}
 	if count := countValidation(); count != 1 {

@@ -30,7 +30,7 @@ func (a *API) mcpHandler() http.Handler {
 func newMCPService(p *Postgres, engine *Engine) *mcp.Service {
 	deps := mcp.Dependencies{
 		Agents: p.Service, Tokens: p.accessTokens,
-		Workspaces: mcpWorkspaces{p.WorkspaceService}, Tests: mcpTests{p.TestcaseService}, Plans: mcpPlanStore{},
+		Workspaces: mcpWorkspaces{p.WorkspaceService}, Tests: mcpTests{p.TestcaseService}, Plans: mcpPlanStore{plans: p.PlanService},
 		Runs: mcpRuns{p}, Reports: p.customReports.authoring, Gateway: mcpGateway{},
 		Author: mcpAuthor{p}, Browser: p.BrowserService,
 	}
