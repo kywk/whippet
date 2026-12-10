@@ -8,6 +8,7 @@ import (
 	"crypto/sha1"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -49,11 +50,12 @@ func cr2Must(t *testing.T, err error) {
 func newCR2Fixture(t *testing.T) cr2Fixture {
 	t.Helper()
 	p, ctx := workspaceTestDB(t)
+	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
 	files, err := NewLocalArtifacts(t.TempDir())
 	cr2Must(t, err)
 	p.Artifacts = files
-	workspace, err := p.CreateWorkspace(ctx, "Report QA workspace")
+	workspace, err := managedAuthorTestWorkspace(t, ctx, p, "Report QA workspace")
 	cr2Must(t, err)
 	config := WorkspaceConfig{
 		Name: workspace.Name, DefaultTestURL: "https://report.invalid",
@@ -81,7 +83,7 @@ func newCR2Fixture(t *testing.T) cr2Fixture {
 	t.Cleanup(engine.Close)
 	node := context.WithValue(ctx, nodePrincipalKey{}, nodePrincipal{Legacy: true})
 	session, err := engine.AttachAuthenticatedManager(node, cr2ManagerID, peer, ManagerHello{
-		Capacity: 8, CustomReportSchemaVersion: 1,
+		Capacity: 8, GatewayAuthor: true, CustomReportSchemaVersion: 1,
 	}, nil, true, nil)
 	cr2Must(t, err)
 	cr2Must(t, engine.Handle(ctx, session, NewEnvelope("heartbeat", cr2ManagerID, "", "", map[string]any{"active": []ActiveAttempt{}})))
@@ -144,6 +146,12 @@ func (f cr2Fixture) proposal(t *testing.T, state customReportSession, settings c
 
 func (f cr2Fixture) dispatch(t *testing.T, runID string) Envelope {
 	t.Helper()
+	var routed bool
+	cr2Must(t, f.store.DB.QueryRowContext(f.ctx, `SELECT EXISTS(SELECT FROM gateway_author_dispatches WHERE run_id=$1)`, runID).Scan(&routed))
+	if routed {
+		_, err := claimFixtureAssignment(f.ctx, f.store, cr2ManagerID, 8)
+		cr2Must(t, err)
+	}
 	cr2Must(t, f.engine.Tick(f.ctx))
 	for _, frame := range f.peer.messages {
 		if frame.RunID == runID && frame.Type == "dispatch" {
@@ -165,7 +173,18 @@ func (f cr2Fixture) succeed(t *testing.T, frame Envelope) {
 	t.Helper()
 	f.upload(t, frame, "report.html", []byte("<!doctype html><h1>Validation passed</h1>"))
 	f.upload(t, frame, "results.json", []byte(`{"stats":{"expected":1,"unexpected":0,"flaky":0,"skipped":0,"duration":10},"errors":[]}`))
+	f.finish(t, frame)
+}
+
+func (f cr2Fixture) finish(t *testing.T, frame Envelope) {
+	t.Helper()
 	cr2Must(t, f.engine.Handle(f.ctx, f.session, NewEnvelope("result", cr2ManagerID, frame.RunID, frame.AttemptID, Result{Status: "succeeded"})))
+	d, err := scanGatewayDispatch(f.store.DB.QueryRowContext(f.ctx, gatewayDispatchSelect+` WHERE g.run_id=$1`, frame.RunID))
+	if err == nil {
+		cr2Must(t, f.store.settleGatewayDispatch(f.ctx, d, "succeeded"))
+	} else if !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
 	cr2Must(t, f.engine.Handle(f.ctx, f.session, NewEnvelope("heartbeat", cr2ManagerID, "", "", map[string]any{"active": []ActiveAttempt{}})))
 }
 
@@ -358,13 +377,12 @@ func TestCustomReportToolsPostgres(t *testing.T) {
 			}
 			var invoke func(string, any, bool) json.RawMessage
 			if strings.HasPrefix(entrance, "mcp_") {
+				cr2Must(t, configureTestAuthorTarget(t, f.store, f.ctx, workspace.ID, "external"))
 				var result json.RawMessage
 				var denied bool
 				if entrance == "mcp_interactive" {
 					result, denied = f.mcpCall(t, secret, "author_start", start)
 				} else {
-					_, err := f.store.SetAuthorEngine(f.ctx, workspace.ID, workspace.Revision, "external")
-					cr2Must(t, err)
 					author()
 					result, denied = f.mcpCall(t, secret, "task_claim", map[string]string{"requestId": NewID()})
 				}
@@ -395,7 +413,13 @@ func TestCustomReportToolsPostgres(t *testing.T) {
 			} else {
 				_, err := f.store.SetAgentRuntime(f.ctx, workspace.ID, workspace.Revision, RuntimeSelection{ProfileID: "fixture-" + entrance, SkillProfiles: map[string]string{}})
 				cr2Must(t, err)
-				frame := f.dispatch(t, author().Run.ID)
+				submission := author()
+				assignment, err := claimFixtureHarness(f.ctx, f.store, cr2ManagerID, 8, entrance)
+				cr2Must(t, err)
+				if assignment == nil || assignment.ID != submission.Run.ID {
+					t.Fatal("author assignment missing")
+				}
+				frame := f.dispatch(t, submission.Run.ID)
 				var payload struct{ Author *AuthorInput }
 				cr2Must(t, json.Unmarshal(frame.Payload, &payload))
 				if payload.Author == nil || payload.Author.Runtime == nil || payload.Author.Runtime.Engine != entrance ||

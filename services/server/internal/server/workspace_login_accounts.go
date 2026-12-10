@@ -126,8 +126,8 @@ func cancelAccountConsumers(ctx context.Context, tx *sql.Tx, workspace, account,
  WHERE c.run_id=ANY($1::uuid[]) AND c.state='active' AND r.id=c.run_id AND r.team_mode IS NULL`, affected); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE runs SET status=CASE WHEN status='queued' OR author_engine='external' THEN 'cancelled' ELSE 'cancelling' END,
- finished_at=CASE WHEN status='queued' OR author_engine='external' THEN now() ELSE finished_at END,error='credential_unavailable'
+	if _, err := tx.ExecContext(ctx, `UPDATE runs SET status=CASE WHEN status='queued' OR EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=runs.id AND route.capability='whippet.author.external') THEN 'cancelled' ELSE 'cancelling' END,
+ finished_at=CASE WHEN status='queued' OR EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=runs.id AND route.capability='whippet.author.external') THEN now() ELSE finished_at END,error='credential_unavailable'
  WHERE id=ANY($1::uuid[]) AND (team_mode IS NULL OR status='queued') AND status IN ('queued','dispatched','running','collecting')`, affected); err != nil {
 		return err
 	}

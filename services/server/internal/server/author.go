@@ -319,7 +319,7 @@ func (p *Postgres) completeAuthorWith(ctx context.Context, testID, runID, attemp
 						}
 						if plan.requestValidation {
 							validation, err := p.enqueueValidation(ctx, tx, d, validationSource{authorRunID: runID})
-							if errors.Is(err, errGatewayDraining) || errors.Is(err, errForbidden) {
+							if errors.Is(err, errGatewayUnavailable) || errors.Is(err, errForbidden) {
 								plan.message += "\n\n未排入瀏覽器驗證，請由具權限的使用者在工作區恢復派工後執行。"
 							} else if err != nil {
 								return err

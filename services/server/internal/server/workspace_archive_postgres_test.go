@@ -39,7 +39,7 @@ func newArchiveFixture(t *testing.T) *archiveFixture {
 	p, ctx := workspaceTestDB(t)
 
 	manualSeedVersions(t, p, ctx)
-	if _, err := p.DB.ExecContext(ctx, `UPDATE workspaces SET lifecycle='active',scope_status='confirmed',canonical_config=$2,author_engine='external' WHERE id=$1`, admWorkspaceID, jsonText(m8Config())); err != nil {
+	if _, err := p.DB.ExecContext(ctx, `UPDATE workspaces SET lifecycle='active',scope_status='confirmed',canonical_config=$2 WHERE id=$1`, admWorkspaceID, jsonText(m8Config())); err != nil {
 		t.Fatal(err)
 	}
 	files, err := NewLocalArtifacts(t.TempDir())
@@ -54,7 +54,7 @@ func newArchiveFixture(t *testing.T) *archiveFixture {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	engine, peer := NewEngine(p, log), &recordPeer{}
 	t.Cleanup(engine.Close)
-	session, err := engine.Attach(ctx, "manager-test", 2, peer)
+	session, err := engine.attachNode(ctx, nodePrincipal{Legacy: true}, "manager-test", peer, ManagerHello{Capacity: 2, GatewayAuthor: true}, nil, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,6 +183,10 @@ func TestADM1WorkspaceArchivePostgres(t *testing.T) {
 	for _, mode := range []string{"drain", "cancel"} {
 		t.Run(mode, func(t *testing.T) {
 			f := newArchiveFixture(t)
+			if err := configureTestAuthorTarget(t, f.store, f.ctx, admWorkspaceID, "external"); err != nil {
+				t.Fatal(err)
+			}
+			f.ctx = context.WithValue(f.ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 			renamed := f.managed("PATCH", admWorkspacePath, `{"revision":1,"name":"  發行驗收  "}`, 200)
 			if renamed.Workspace.Name != "發行驗收" || renamed.Workspace.Management.Revision != 2 {
 				t.Fatalf("rename: %+v", renamed)
@@ -213,6 +217,7 @@ func TestADM1WorkspaceArchivePostgres(t *testing.T) {
 					}
 				}
 			}
+			f.store.gateway.config.ManagerID = f.session.managerID
 			lease := f.lease()
 			session, author := f.enqueueAuthor()
 			claimArgs := map[string]string{"requestId": NewID()}
@@ -338,6 +343,10 @@ func TestADM1WorkspaceArchivePostgres(t *testing.T) {
 
 func TestADM1ArchiveClaimRacePostgres(t *testing.T) {
 	f := newArchiveFixture(t)
+	if err := configureTestAuthorTarget(t, f.store, f.ctx, admWorkspaceID, "external"); err != nil {
+		t.Fatal(err)
+	}
+	f.ctx = context.WithValue(f.ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 	managed := f.enqueueRun()
 	_, author := f.enqueueAuthor()
 	actor := platformActor{user: presentUser("dev-site-admin", "Site Manager", siteAdmin)}

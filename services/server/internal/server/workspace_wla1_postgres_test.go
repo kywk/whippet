@@ -3,6 +3,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -14,6 +15,7 @@ import (
 
 func TestWLA1WorkspaceProposalHTTP(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
+	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
 	files, err := NewLocalArtifacts(t.TempDir())
 	if err != nil {
@@ -24,7 +26,7 @@ func TestWLA1WorkspaceProposalHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := m7DBHarness{t, p, ctx, files}
-	w, err := p.CreateWorkspace(ctx, "說明中心")
+	w, err := managedAuthorTestWorkspace(t, ctx, p, "說明中心")
 	if err != nil {
 		t.Fatal(err)
 	}

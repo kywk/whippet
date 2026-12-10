@@ -132,11 +132,3 @@ func allTeamKinds(kinds, available []string) bool {
 	}
 	return true
 }
-
-func setQueuedTeamAuthorRoute(ctx context.Context, tx *sql.Tx, id string, selected *siteAIRunBinding) error {
-	if selected != nil {
-		return nil
-	}
-	_, err := tx.ExecContext(ctx, `UPDATE runs SET team_mode=whippet_team_route(workspace_id,kind,author_engine) WHERE id=$1`, id)
-	return err
-}

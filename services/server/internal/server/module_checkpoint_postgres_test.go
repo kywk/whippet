@@ -29,8 +29,9 @@ func setupModuleCheckpoint(t *testing.T, engine string) moduleCheckpointFixture 
 	m10SkillRoot(t)
 	cleanRuntimeEnv(t)
 	p, ctx := workspaceTestDB(t)
+	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
-	w, err := p.CreateWorkspace(ctx, "module checkpoint")
+	w, err := managedAuthorTestWorkspace(t, ctx, p, "module checkpoint")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +68,7 @@ func setupModuleCheckpoint(t *testing.T, engine string) moduleCheckpointFixture 
 	if err = p.RegisterManager(ctx, "module-checkpoint", 1); err != nil {
 		t.Fatal(err)
 	}
-	a, err := p.Claim(ctx, "module-checkpoint", 1)
+	a, err := claimFixtureHarness(ctx, p, "module-checkpoint", 1, engine)
 	if err != nil || a == nil || a.ID != sub.Run.ID {
 		t.Fatal("claim", err)
 	}
@@ -121,7 +122,7 @@ func TestModuleCheckpointPostgresRealSelfTests(t *testing.T) {
 				if json.Unmarshal(raw, &result) != nil || !result.ExpectedFailure || result.CheckpointCreated {
 					t.Fatal("failed self-test receipt")
 				}
-				if err = f.p.Complete(f.ctx, f.a.ManagerID, f.a.ID, f.a.AttemptID, Result{Status: "failed"}); err != nil {
+				if err = completeFixtureAssignment(f.ctx, f.p, f.a.ManagerID, f.a.ID, f.a.AttemptID, Result{Status: "failed"}); err != nil {
 					t.Fatal(err)
 				}
 				after, err := f.p.EditingSession(f.ctx, f.item.ID, f.session.ID)
@@ -142,7 +143,7 @@ func (f moduleCheckpointFixture) finish(t *testing.T, raw []byte, status string)
 	if err = f.p.SaveArtifact(f.ctx, artifact); err != nil {
 		t.Fatal(err)
 	}
-	if err = f.p.Complete(f.ctx, f.a.ManagerID, f.a.ID, f.a.AttemptID, Result{Status: status}); err != nil {
+	if err = completeFixtureAssignment(f.ctx, f.p, f.a.ManagerID, f.a.ID, f.a.AttemptID, Result{Status: status}); err != nil {
 		t.Fatal(err)
 	}
 	r, err := f.p.Run(f.ctx, f.a.ID)
@@ -192,7 +193,7 @@ func TestModuleCheckpointPostgresWorkerContinueAndValidation(t *testing.T) {
 			if _, err = f.p.ContinueAuthor(f.ctx, r.ID, f.session.ID, revision); !errors.Is(err, ErrConflict) {
 				t.Fatal("continue before reclaim", err)
 			}
-			if err = f.p.Complete(f.ctx, "module-checkpoint", r.ID, f.a.AttemptID, Result{Status: "succeeded"}); err != nil {
+			if err = completeFixtureAssignment(f.ctx, f.p, "module-checkpoint", r.ID, f.a.AttemptID, Result{Status: "succeeded"}); err != nil {
 				t.Fatal(err)
 			}
 			again, _ := f.p.EditingSession(f.ctx, f.item.ID, f.session.ID)
@@ -211,7 +212,7 @@ func TestModuleCheckpointPostgresWorkerContinueAndValidation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err = f.p.SetAuthorEngine(f.ctx, w.ID, w.Revision, "external"); err != nil {
+			if err = configureTestAuthorTarget(t, f.p, f.ctx, w.ID, "external"); err != nil {
 				t.Fatal(err)
 			}
 			results := make([]AuthorSubmission, 2)
@@ -228,7 +229,7 @@ func TestModuleCheckpointPostgresWorkerContinueAndValidation(t *testing.T) {
 			if errs[0] != nil || errs[1] != nil || results[0].Run.ID != results[1].Run.ID || results[0].Run.AuthorEngine != "builtin" {
 				t.Fatal("continue CAS/routing", errs)
 			}
-			a, err := f.p.Claim(f.ctx, "module-checkpoint", 1)
+			a, err := claimFixtureAssignment(f.ctx, f.p, "module-checkpoint", 1)
 			if err != nil || a == nil || a.ID != results[0].Run.ID {
 				t.Fatal("next claim", err)
 			}
@@ -288,8 +289,12 @@ func TestModuleCheckpointPostgresRejectsStaleCancelledAndExhausted(t *testing.T)
 			}
 			if mode == "external-output" {
 				external := NewID()
-				if _, err := f.p.DB.ExecContext(f.ctx, `INSERT INTO runs(id,test_id,workspace_id,editing_session_id,kind,status,slot_released,author_payload,draft_revision,script_snapshot,script_hash,timeout_ms,workspace_settings,workspace_context,script_origin,author_engine)
- SELECT $2,test_id,workspace_id,editing_session_id,kind,'failed',true,author_payload,draft_revision,script_snapshot,script_hash,timeout_ms,workspace_settings,workspace_context,script_origin,'external' FROM runs WHERE id=$1`, f.a.ID, external); err != nil {
+				if _, err := f.p.DB.ExecContext(f.ctx, `INSERT INTO runs(id,test_id,workspace_id,editing_session_id,kind,status,slot_released,author_payload,draft_revision,script_snapshot,script_hash,timeout_ms,workspace_settings,workspace_context,script_origin)
+ SELECT $2,test_id,workspace_id,editing_session_id,kind,'failed',true,author_payload,draft_revision,script_snapshot,script_hash,timeout_ms,workspace_settings,workspace_context,script_origin FROM runs WHERE id=$1`, f.a.ID, external); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := f.p.DB.ExecContext(f.ctx, `INSERT INTO gateway_author_dispatches(run_id,workspace_id,project_id,actor_id,submission,corgi_workspace_id,corgi_project_id,target_type,target_id,capability)
+                    SELECT $2,workspace_id,project_id,actor_id,submission,corgi_workspace_id,corgi_project_id,target_type,$3,'whippet.author.external' FROM gateway_author_dispatches WHERE run_id=$1`, f.a.ID, external, fixtureExternalAgent); err != nil {
 					t.Fatal(err)
 				}
 				token := AgentToken{WorkspaceID: f.item.WorkspaceID}
@@ -342,7 +347,7 @@ func TestModuleCheckpointPostgresRejectsStaleCancelledAndExhausted(t *testing.T)
 					if e != nil {
 						t.Fatal(e)
 					}
-					a, e := f.p.Claim(f.ctx, "module-checkpoint", 1)
+					a, e := claimFixtureAssignment(f.ctx, f.p, "module-checkpoint", 1)
 					if e != nil || a == nil || a.ID != sub.Run.ID {
 						t.Fatal("claim", e)
 					}

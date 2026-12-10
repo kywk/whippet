@@ -37,7 +37,7 @@ func TestM102CatalogPages(t *testing.T) {
 	input.ToolRegistryVersion = registry.Version
 	input.ToolRegistrySHA256 = registry.SHA256
 	input.AllowedTools = []string{"propose_plan", "read_plan", "catalog_get", "catalog_search", "catalog_next_page"}
-	run, err := enqueueAuthorSnapshot(ctx, tx, d, input)
+	run, err := p.enqueueAuthorSnapshot(ctx, tx, d, input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,10 +47,11 @@ func TestM102CatalogPages(t *testing.T) {
 	if _, err = p.DB.ExecContext(ctx, `INSERT INTO managers(id,capacity) VALUES('m10-platform',1)`); err != nil {
 		t.Fatal(err)
 	}
-	attempt := NewID()
-	if _, err = p.DB.ExecContext(ctx, `UPDATE runs SET status='running',manager_id='m10-platform',attempt_id=$2,slot_released=false WHERE id=$1`, run.ID, attempt); err != nil {
-		t.Fatal(err)
+	assignment, err := claimFixtureAssignment(ctx, p, "m10-platform", 1)
+	if err != nil || assignment == nil {
+		t.Fatalf("claim author: %v", err)
 	}
+	attempt := assignment.AttemptID
 
 	// Add another published Module without changing immutable source metadata.
 	slug := "setup-second"
@@ -146,7 +147,7 @@ func TestM102CatalogPages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := enqueueAuthorSnapshot(ctx, otherTx, d, input)
+	other, err := p.enqueueAuthorSnapshot(ctx, otherTx, d, input)
 	if err != nil {
 		otherTx.Rollback()
 		t.Fatal(err)

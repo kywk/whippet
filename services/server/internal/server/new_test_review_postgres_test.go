@@ -15,7 +15,9 @@ const similarMetadataMarker = "既有說明専用標記"
 func newTestReviewFixture(t *testing.T, engine string) (m7DBHarness, Test, EditingSession, Test) {
 	t.Helper()
 	p, ctx := workspaceTestDB(t)
+	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
+	ctx = enableSeedAuthorGateway(t, ctx, p)
 	manualSeedVersions(t, p, ctx)
 	files, err := NewLocalArtifacts(t.TempDir())
 	if err != nil {
@@ -41,7 +43,7 @@ func newTestReviewFixture(t *testing.T, engine string) (m7DBHarness, Test, Editi
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := p.SetAuthorEngine(ctx, w.ID, w.Revision, engine); err != nil {
+		if err := configureTestAuthorTarget(t, p, ctx, w.ID, engine); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -61,7 +63,7 @@ func TestSimilarNewTestChoicesAndContextIsolation(t *testing.T) {
 		t.Run(engine, func(t *testing.T) {
 			h, source, session, target := newTestReviewFixture(t, engine)
 			p, ctx := h.p, h.ctx
-			other, err := p.CreateWorkspace(ctx, "其他 Workspace")
+			other, err := managedAuthorTestWorkspace(t, ctx, p, "其他 Workspace")
 			if err != nil {
 				t.Fatal(err)
 			}

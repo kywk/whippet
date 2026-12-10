@@ -28,40 +28,19 @@ func (e *Engine) workspaceBrowserEndpoint(ctx context.Context, workspace string)
 	if !ok {
 		return e.BrowserEndpoint()
 	}
-	var fallback siteAIConnectionView
-	for _, conn := range p.activeNodeConnections() {
-		manager, err := readSiteAIManager(ctx, p.DB, conn.ManagerID, false)
-		if err != nil || !manager.allows(workspace) || !conn.online(time.Now()) {
-			continue
-		}
-		if fallback.ManagerID == "" {
-			fallback = conn
-		}
-		used, err := siteAIManagerOccupancy(ctx, p.DB, conn.ManagerID)
-		if err == nil && conn.available(manager.Capacity, used) > 0 {
-			return conn.ManagerID, conn.Epoch, true
-		}
-	}
-	return fallback.ManagerID, fallback.Epoch, fallback.ManagerID != ""
-}
-
-func (e *Engine) externalBrowserEndpoint(ctx context.Context, p *Postgres, claim externalClaim) (string, string, bool) {
-	var routed bool
-	if err := p.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM gateway_author_dispatches WHERE run_id=$1)`, claim.RunID).Scan(&routed); err != nil {
-		return "", "", false
-	}
-	if !routed {
-		return e.workspaceBrowserEndpoint(ctx, claim.WorkspaceID)
-	}
 	if p.gateway == nil {
 		return "", "", false
 	}
 	manager, err := readSiteAIManager(ctx, p.DB, p.gateway.config.ManagerID, false)
-	if err != nil || !manager.allows(claim.WorkspaceID) {
+	if err != nil || !manager.allows(workspace) {
 		return "", "", false
 	}
 	conn := p.nodeConnection(manager.ID)
 	return manager.ID, conn.Epoch, conn.GatewayAuthor && conn.online(time.Now())
+}
+
+func (e *Engine) externalBrowserEndpoint(ctx context.Context, p *Postgres, claim externalClaim) (string, string, bool) {
+	return e.workspaceBrowserEndpoint(ctx, claim.WorkspaceID)
 }
 
 func (e *Engine) SendBrowserOpen(ctx context.Context, lease BrowserLease) error {

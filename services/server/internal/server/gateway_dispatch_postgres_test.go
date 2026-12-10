@@ -102,10 +102,13 @@ func TestGatewayAuthorRecoversLostReceipts(t *testing.T) {
 	const prompt = "請整理這個工作區的 Playwright 測試範圍。"
 	actor := platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)}
 	userCtx := context.WithValue(ctx, actorContextKey{}, actor)
+	if _, err := p.CreateWorkspaceAuthor(userCtx, workspace.ID, prompt, workspace.Revision, 0); !errors.Is(err, errGatewayUnavailable) {
+		t.Fatalf("workspace without Corgi settings: got %v, want gateway_unavailable", err)
+	}
 	if _, err := p.changeGatewayRoute(ctx, actor, workspace.ID, gatewayFixtureRoute(project, "consumer-fixture", "not-assigned", "", "")); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unassigned company Agent accepted: %v", err)
 	}
-	if route, err := readGatewayRoute(ctx, p.DB, workspace.ID); err != nil || route.Mode != "legacy" {
+	if route, err := readGatewayRoute(ctx, p.DB, workspace.ID); err != nil || route.KeyConfigured {
 		t.Fatalf("failed mapping changed route: %+v %v", route, err)
 	}
 	if _, err := p.changeGatewayRoute(ctx, actor, workspace.ID, gatewayFixtureRoute(project, "consumer-fixture", fixtureAuthorAgent, fixtureExternalAgent, "")); err != nil {
@@ -147,7 +150,7 @@ func TestGatewayAuthorRecoversLostReceipts(t *testing.T) {
 		WorkspaceID: fixtureCorgiWorkspace, UserID: developmentAdmin, AgentID: fixtureAuthorAgent, Capability: gatewayAuthorCapability,
 		Input:     []byte(jsonText(gatewayAuthorInput{RunID: expectedRun})),
 		ExpiresAt: view.Attempt.ExpiresAt, ModelID: "test-model", ModelRoute: "gateway",
-		Harness: "Use the synthetic QA workflow.", DomainInstructions: "Use fixture terminology.", Skills: []string{"workspace-author"},
+		Harness: "builtin", DomainInstructions: "Use fixture terminology.", Skills: []string{"workspace-author"},
 	}
 	wrong := assignment
 	wrong.UserID = developmentQA
@@ -169,12 +172,6 @@ func TestGatewayAuthorRecoversLostReceipts(t *testing.T) {
 		a.Author.CompanyAgent.Harness != assignment.Harness || a.Author.CompanyAgent.DomainInstructions != assignment.DomainInstructions ||
 		jsonText(replayed.Author) != jsonText(a.Author) {
 		t.Fatalf("dispatch replay lost the frozen company snapshot: %v", err)
-	}
-	if _, err := p.changeGatewayRoute(ctx, actor, workspace.ID, gatewayRouteUpdate{Mode: "draining"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.changeGatewayRoute(ctx, actor, workspace.ID, gatewayRouteUpdate{Mode: "legacy"}); !errors.Is(err, ErrConflict) {
-		t.Fatalf("premature rollback: %v", err)
 	}
 	artifact, err := p.Artifacts.Save(expectedRun, a.AttemptID, "author.json", strings.NewReader(`{"message":"已核對測試範圍。"}`))
 	if err != nil {
@@ -203,9 +200,7 @@ func TestGatewayAuthorRecoversLostReceipts(t *testing.T) {
 	if err := p.DB.QueryRowContext(ctx, `SELECT count(*) FROM messages WHERE run_id=$1 AND role='assistant'`, expectedRun).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("candidate was not applied exactly once: %d, %v", count, err)
 	}
-	if route, err := p.changeGatewayRoute(ctx, actor, workspace.ID, gatewayRouteUpdate{Mode: "legacy"}); err != nil || route.PendingTasks != 0 {
-		t.Fatalf("reconciled workspace could not roll back: %+v, %v", route, err)
-	}
+
 }
 
 func TestGatewayReconcilesCancelledQueuedTasksInBatches(t *testing.T) {
@@ -301,9 +296,10 @@ func TestGatewayReconcilesCancelledQueuedTasksInBatches(t *testing.T) {
 					Scan(&status, &unclaimed, &slotReleased); err != nil || status != wantStatus || !unclaimed || (i > 0 && !slotReleased) {
 					t.Fatalf("run %d: want %s without an attempt, got %s (unclaimed=%v, released=%v): %v", i, wantStatus, status, unclaimed, slotReleased, err)
 				}
-				route, err := readGatewayRoute(ctx, p.DB, run.WorkspaceID)
-				if err != nil || route.PendingTasks != wantPending {
-					t.Fatalf("run %d: pending tasks = %d, want %d (%v)", i, route.PendingTasks, wantPending, err)
+				var pending int
+				err := p.DB.QueryRowContext(ctx, `SELECT count(*) FROM gateway_author_dispatches WHERE run_id=$1 AND settled_at IS NULL`, run.ID).Scan(&pending)
+				if err != nil || pending != wantPending {
+					t.Fatalf("run %d: pending tasks = %d, want %d (%v)", i, pending, wantPending, err)
 				}
 			}
 		})
@@ -326,12 +322,6 @@ func gatewayFixtureAuthorWorkspace(t *testing.T, p *Postgres, ctx context.Contex
 	workspace, err := p.CreateWorkspace(ctx, "Gateway fixture")
 	if err != nil {
 		t.Fatal(err)
-	}
-	if engine == "external" {
-		workspace, err = p.SetAuthorEngine(ctx, workspace.ID, workspace.Revision, engine)
-		if err != nil {
-			t.Fatal(err)
-		}
 	}
 	actor := platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)}
 	author, external := fixtureAuthorAgent, ""
@@ -384,10 +374,8 @@ func TestGatewayValidationSnapshotsBrowserAgent(t *testing.T) {
 		}
 		return run
 	}
-	local := validate(userCtx)
-	var routed bool
-	if err := p.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM gateway_author_dispatches WHERE run_id=$1)`, local.ID).Scan(&routed); err != nil || routed {
-		t.Fatal("unexpected legacy dispatch", err)
+	if _, err := p.ValidateDraft(userCtx, test.ID, session.ID, draft.Revision); !errors.Is(err, errGatewayUnavailable) {
+		t.Fatalf("browser validation without Corgi settings: got %v, want gateway_unavailable", err)
 	}
 	gatewayFixtureVault(t, p)
 	if _, err := p.changeGatewayRoute(ctx, actor, w.ID, gatewayFixtureRoute("fixture", "consumer", "", "", browser)); err != nil {
@@ -427,10 +415,5 @@ func TestGatewayValidationSnapshotsBrowserAgent(t *testing.T) {
 	if err := tx.Rollback(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.changeGatewayRoute(ctx, actor, w.ID, gatewayRouteUpdate{Mode: "draining"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.ValidateDraft(userCtx, test.ID, session.ID, draft.Revision); !errors.Is(err, errGatewayDraining) {
-		t.Fatal("draining browser dispatch accepted", err)
-	}
+
 }

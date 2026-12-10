@@ -15,7 +15,7 @@ function historyPage<T extends { id: string }>(items: T[], after?: string, inclu
 
 // 明確 opt-in 的 UI 示範；不與真實 API 自動互相切換。
 export function createMockApi(): WhippetApi {
-  const workspace: Omit<WorkspaceDetail, 'permissions'> = { id: '00000000-0000-4000-8000-000000000001', name: '示範 Workspace', revision: 1, authorEngine: 'builtin', sites: [], defaultTestUrl: '', timeoutMs: 60000, lifecycle: 'needs_confirmation', management: { ...DEFAULT_WORKSPACE_MANAGEMENT }, authorizationRevision: 0, scopeStatus: 'unconfirmed', settings: null, siteReadiness: [], conversationId: 'mock-unavailable', activeRunId: null, currentProposal: null, roles: [], secretsAvailable: false, executionAvailable: false, unavailableReason: 'mock_unavailable' };
+  const workspace: Omit<WorkspaceDetail, 'permissions'> = { id: '00000000-0000-4000-8000-000000000001', name: '示範 Workspace', revision: 1, sites: [], defaultTestUrl: '', timeoutMs: 60000, lifecycle: 'needs_confirmation', management: { ...DEFAULT_WORKSPACE_MANAGEMENT }, authorizationRevision: 0, scopeStatus: 'unconfirmed', settings: null, siteReadiness: [], conversationId: 'mock-unavailable', activeRunId: null, currentProposal: null, roles: [], secretsAvailable: false, executionAvailable: false, unavailableReason: 'mock_unavailable' };
   let currentUserId: string | undefined;
   const siteRoles = new Map<string, SiteRole>([['dev-admin', 'superadmin'], ['dev-site-admin', 'site_admin']]);
   const workspaceRoles = new Map<string, WorkspaceMemberRole>([['dev-workspace-admin', 'workspace_admin'], [DEFAULT_DEV_USER, 'qa']]);
@@ -415,7 +415,6 @@ test('本機頁面', async ({ page }) => {
     async requestSummary() { throw new ApiError('示範模式不產生驗收摘要，請使用真實 API。', 'MOCK_SUMMARY_UNAVAILABLE', 400); },
     async getWorkspace() { throw new ApiError('M8 設定對話請使用真實 API。', 'MOCK_WORKSPACE_UNAVAILABLE', 400); },
     async updateWorkspaceTestAccount() { throw new ApiError('示範模式不會更新測試帳號。', 'MOCK_WORKSPACE_UNAVAILABLE', 400); },
-    async updateWorkspaceAuthorEngine() { throw new ApiError('示範模式不會切換 AI 撰寫引擎。', 'MOCK_WORKSPACE_UNAVAILABLE', 400); },
     async createWorkspace() { throw new ApiError('示範模式不會建立 Workspace。', 'MOCK_WORKSPACE_UNAVAILABLE', 400); },
     async getWorkspaceConversation() { throw new ApiError('示範模式沒有持久設定對話。', 'MOCK_WORKSPACE_UNAVAILABLE', 400); },
     async sendWorkspaceMessage() { throw new ApiError('示範模式不會送出設定訊息。', 'MOCK_WORKSPACE_UNAVAILABLE', 400); },

@@ -15,6 +15,7 @@ func TestReplaceDraftWithNewTest(t *testing.T) {
 func checkDraftReplacement(t *testing.T, published bool) {
 	t.Helper()
 	p, ctx := workspaceTestDB(t)
+	ctx = enableSeedAuthorGateway(t, ctx, p)
 
 	manualSeedVersions(t, p, ctx)
 	files, err := NewLocalArtifacts(t.TempDir())
@@ -97,7 +98,7 @@ func checkDraftReplacement(t *testing.T, published bool) {
 	if first.err != nil || retry.err != nil || first.Test.ID != retry.Test.ID || first.Test.ID == testID {
 		t.Fatalf("replacement replay: %+v %+v", first, retry)
 	}
-	if first.SourceTest.ActiveEditingSession == nil || first.SourceTest.ActiveEditingSession.Status != "discarding" ||
+	if first.SourceTest.ActiveEditingSession != nil ||
 		stringValue(first.SourceTest.PublishedVersionID) != stringValue(source.SourceVersionID) {
 		t.Fatalf("unexpected source after replacement: %+v", first.SourceTest)
 	}
@@ -110,7 +111,11 @@ func checkDraftReplacement(t *testing.T, published bool) {
 		t.Fatalf("new conversation did not retain the exact prompt: %+v %v", newConversation, err)
 	}
 	after, err := p.Tests(ctx, source.WorkspaceID)
-	if err != nil || len(after) != len(before)+1 {
+	expected := len(before)
+	if published {
+		expected++
+	}
+	if err != nil || len(after) != expected {
 		t.Fatalf("replacement created duplicate tests: %d before, %d after, %v", len(before), len(after), err)
 	}
 	h.release()

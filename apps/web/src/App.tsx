@@ -794,7 +794,7 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, mock,
               tags={selected.tags ?? legacyTagsByTest[selected.id] ?? []}
               workspaceTags={workspaceTags}
               capabilities={workspace.capabilities}
-              authorEngine={workspace.authorEngine}
+
             /> : null}
       </main>
     </AppFrame>

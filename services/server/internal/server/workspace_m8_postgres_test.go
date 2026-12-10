@@ -16,6 +16,7 @@ import (
 // helper creates/drops one random schema and has no service-DB fallback.
 func TestM8WorkspaceSliceA(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
+	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
 	legacy, err := p.Workspaces(ctx)
 	if err != nil || len(legacy) != 1 || legacy[0].Lifecycle != "needs_confirmation" || legacy[0].Settings != nil || legacy[0].ScopeStatus != "unconfirmed" {
@@ -29,11 +30,11 @@ func TestM8WorkspaceSliceA(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w1, err := p.CreateWorkspace(ctx, "第一工作區")
+	w1, err := managedAuthorTestWorkspace(t, ctx, p, "第一工作區")
 	if err != nil {
 		t.Fatal(err)
 	}
-	w2, err := p.CreateWorkspace(ctx, "第二工作區")
+	w2, err := managedAuthorTestWorkspace(t, ctx, p, "第二工作區")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +117,7 @@ func TestM8WorkspaceSliceA(t *testing.T) {
 		if _, err := p.CreateWorkspaceAuthor(ctx, w.ID, "重複", current.Revision, c.ContextRevision+1); !errors.Is(err, ErrConflict) {
 			t.Fatal("concurrent workspace task accepted")
 		}
-		a, err := p.Claim(ctx, manager, 1)
+		a, err := claimFixtureAssignment(ctx, p, manager, 1)
 		if err != nil || a == nil || a.ID != s.Run.ID ||
 			(current.Settings == nil && !offlineAuthorAllowed(*a)) ||
 			(current.Settings != nil && !hasBrowserTools(a.Author)) {
@@ -137,10 +138,10 @@ func TestM8WorkspaceSliceA(t *testing.T) {
 		if err := p.SaveArtifact(ctx, artifact); err != nil {
 			t.Fatal(err)
 		}
-		if err := p.Complete(ctx, manager, a.ID, a.AttemptID, Result{Status: "succeeded"}); err != nil {
+		if err := completeFixtureAssignment(ctx, p, manager, a.ID, a.AttemptID, Result{Status: "succeeded"}); err != nil {
 			t.Fatal(err)
 		}
-		if err := p.Complete(ctx, manager, a.ID, a.AttemptID, Result{Status: "succeeded"}); err != nil {
+		if err := completeFixtureAssignment(ctx, p, manager, a.ID, a.AttemptID, Result{Status: "succeeded"}); err != nil {
 			t.Fatalf("duplicate result: %v", err)
 		}
 		if err := p.ReleaseSlots(ctx, manager, nil); err != nil {

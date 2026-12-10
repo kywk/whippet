@@ -118,7 +118,7 @@ func (p *Postgres) ContinuePlanStage(ctx context.Context, id, stageID string, re
 	var runSession, testID, engine, status string
 	var contextRevision *int64
 	var released, cancelled bool
-	err = tx.QueryRowContext(ctx, `SELECT author_payload,author_partial,editing_session_id,test_id,author_engine,status,author_partial_context_revision,slot_released,cancel_requested FROM runs WHERE id=$1 AND kind='author' AND workspace_id=$2 FOR UPDATE`, request.SourceRunID, session.WorkspaceID).Scan(&inputRaw, &partialRaw, &runSession, &testID, &engine, &status, &contextRevision, &released, &cancelled)
+	err = tx.QueryRowContext(ctx, `SELECT author_payload,author_partial,editing_session_id,test_id,CASE WHEN EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=runs.id AND route.capability='whippet.author.external') THEN 'external' ELSE 'builtin' END,status,author_partial_context_revision,slot_released,cancel_requested FROM runs WHERE id=$1 AND kind='author' AND workspace_id=$2 FOR UPDATE`, request.SourceRunID, session.WorkspaceID).Scan(&inputRaw, &partialRaw, &runSession, &testID, &engine, &status, &contextRevision, &released, &cancelled)
 	if err != nil {
 		return nil, dbError(err)
 	}
@@ -215,7 +215,7 @@ func (p *Postgres) ContinuePlanStage(ctx context.Context, id, stageID string, re
 		return nil, err
 	}
 	run, err := p.enqueueAuthorSnapshot(ctx, tx, md, input, Run{authorizationRevision: auth, scopeProposalID: proposal,
-		AuthorEngine: engine, chainBudget: next, legacyDispatch: !plan.gatewayExecution})
+		AuthorEngine: engine, chainBudget: next})
 	if err != nil {
 		return nil, err
 	}

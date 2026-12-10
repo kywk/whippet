@@ -83,7 +83,7 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *Po
 		t.Fatal(err)
 	}
 	plan.Status = "running"
-	if _, err = tx.ExecContext(ctx, `UPDATE plans SET status='running' WHERE id=$1`, plan.ID); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE plans SET status='running',gateway_actor_id=$2 WHERE id=$1`, plan.ID, actorFromContext(ctx).user.ID); err != nil {
 		t.Fatal(err)
 	}
 	run := confirmedRun
@@ -123,7 +123,7 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *Po
 	if err = p.RegisterManager(ctx, "m10-stage", 1); err != nil {
 		t.Fatal(err)
 	}
-	a, err := p.Claim(ctx, "m10-stage", 1)
+	a, err := claimFixtureAssignment(ctx, p, "m10-stage", 1)
 	if err != nil || a == nil || a.ID != run {
 		t.Fatal("claim stage", err)
 	}
@@ -145,6 +145,22 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *Po
 	if err = p.Complete(ctx, "m10-stage", a.ID, a.AttemptID, Result{Status: "succeeded"}); err != nil {
 		t.Fatal(err)
 	}
+	dispatch, err := scanGatewayDispatch(p.DB.QueryRowContext(ctx, gatewayDispatchSelect+` WHERE g.run_id=$1`, a.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode == "create_reconnect" {
+		engine := NewEngine(p, slog.Default())
+		session, e := engine.Attach(ctx, a.ManagerID, 1, &recordPeer{})
+		if e != nil {
+			t.Fatal(e)
+		}
+		engine.Detach(session)
+		engine.Close()
+	}
+	if err = p.finishGatewayDispatch(ctx, dispatch, "succeeded"); err != nil {
+		t.Fatal(err)
+	}
 	finished, err := p.Run(ctx, a.ID)
 	if err != nil || finished.Status != "succeeded" {
 		t.Fatal("stage completion", finished.Status, err)
@@ -161,54 +177,18 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *Po
 	if _, err = p.DB.ExecContext(ctx, `UPDATE plan_module_candidates SET revision=revision+1 WHERE id=$1`, candidate); err == nil {
 		t.Fatal("candidate binding mutable")
 	}
-	switch mode {
-	case "create_reconnect":
-		engine := NewEngine(p, slog.Default())
-		defer engine.Close()
-		session, err := engine.Attach(ctx, a.ManagerID, 1, &recordPeer{})
-		if err != nil {
+	if mode == "create_takeover" {
+		takeover := &Postgres{DB: p.DB, gateway: p.gateway, Secrets: p.Secrets, Artifacts: p.Artifacts}
+		if err = takeover.recoverPlanWork(ctx, &planRecoveryCursor{}); err != nil {
 			t.Fatal(err)
 		}
-		heartbeat := func(session *Session, active []ActiveAttempt) {
-			t.Helper()
-			if err := engine.Handle(ctx, session, NewEnvelope("heartbeat", a.ManagerID, "", "", map[string]any{"active": active})); err != nil {
-				t.Fatal(err)
-			}
-		}
-		heartbeat(session, []ActiveAttempt{{RunID: a.ID, AttemptID: a.AttemptID}})
-		var resolved bool
-		if err := p.DB.QueryRowContext(ctx, `SELECT resolved FROM module_validation_requests WHERE source_run_id=$1`, a.ID).Scan(&resolved); err != nil || resolved {
-			t.Fatal("heartbeat advanced an active author attempt", err)
-		}
-		engine.Detach(session)
-		session, err = engine.Attach(ctx, a.ManagerID, 1, &recordPeer{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		heartbeat(session, []ActiveAttempt{})
-		heartbeat(session, []ActiveAttempt{})
-		if err := p.DB.QueryRowContext(ctx, `SELECT count(*) FROM runs WHERE kind='validation' AND test_id=$1`, *a.TestID).Scan(&count); err != nil || count != 1 {
-			t.Fatal("reconnect must schedule exactly one validation", count, err)
-		}
-	case "create_takeover":
-		// Simulate exit between the durable release and subsequent Plan work.
-		runs, err := p.releaseSlots(ctx, a.ManagerID, nil)
-		if err != nil || len(runs) != 1 || runs[0] != a.ID {
-			t.Fatal("release before takeover", runs, err)
-		}
-		takeover := &Postgres{DB: p.DB}
-		if err := takeover.recoverPlanWork(ctx, &planRecoveryCursor{}); err != nil {
-			t.Fatal(err)
-		}
-	default:
-		if err := p.ReleaseSlots(ctx, "m10-stage", nil); err != nil {
-			t.Fatal(err)
-		}
+	} else if err = p.progressPlanWork(ctx, []string{a.ID}, nil); err != nil {
+		t.Fatal(err)
 	}
 	if err = p.DB.QueryRowContext(ctx, `SELECT count(*) FROM module_validation_requests WHERE source_run_id=$1 AND validation_run_id IS NOT NULL`, a.ID).Scan(&count); err != nil || count != 1 {
 		t.Fatal("candidate not validated after reclaim", err)
 	}
-	validation, err := p.Claim(ctx, "m10-stage", 1)
+	validation, err := claimFixtureAssignment(ctx, p, "m10-stage", 1)
 	if err != nil || validation == nil || validation.Kind != "validation" {
 		t.Fatal("claim validation", err)
 	}
@@ -222,7 +202,7 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *Po
 			t.Fatal(err)
 		}
 	}
-	if err = p.Complete(ctx, "m10-stage", validation.ID, validation.AttemptID, Result{Status: "succeeded"}); err != nil {
+	if err = completeFixtureAssignment(ctx, p, "m10-stage", validation.ID, validation.AttemptID, Result{Status: "succeeded"}); err != nil {
 		t.Fatal(err)
 	}
 	if err = p.ReleaseSlots(ctx, "m10-stage", nil); err != nil {
@@ -233,7 +213,7 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *Po
 		if e != nil || paused.Status != "confirmed" || paused.Stages[0].Status != "ready" || paused.Stages[1].Status != "pending" || paused.Stages[1].AuthorRunID != nil || paused.ValidationRunID != nil {
 			t.Fatal("did not pause after Stage validation", e)
 		}
-		if next, e := p.Claim(ctx, "m10-stage", 1); e != nil || next != nil {
+		if next, e := claimFixtureAssignment(ctx, p, "m10-stage", 1); e != nil || next != nil {
 			t.Fatal("unconfirmed Stage dispatched", e)
 		}
 		limited := any(p).(interface {
@@ -252,7 +232,7 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *Po
 		return
 	}
 	if mode == "create_context" {
-		a, err := p.Claim(ctx, "m10-stage", 1)
+		a, err := claimFixtureAssignment(ctx, p, "m10-stage", 1)
 		if err != nil || a == nil || a.Kind != "author" {
 			t.Fatal("downstream dispatch", err)
 		}
@@ -267,7 +247,7 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *Po
 			}
 		}
 		check(a)
-		if err = p.Complete(ctx, "m10-stage", a.ID, a.AttemptID, Result{Status: "failed", Error: "synthetic"}); err != nil {
+		if err = completeFixtureAssignment(ctx, p, "m10-stage", a.ID, a.AttemptID, Result{Status: "failed", Error: "synthetic"}); err != nil {
 			t.Fatal(err)
 		}
 		if err = p.ReleaseSlots(ctx, "m10-stage", nil); err != nil {
@@ -281,7 +261,7 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *Po
 		if err != nil {
 			t.Fatal(err)
 		}
-		a, err = p.Claim(ctx, "m10-stage", 1)
+		a, err = claimFixtureAssignment(ctx, p, "m10-stage", 1)
 		if err != nil || a == nil {
 			t.Fatal(err)
 		}
@@ -290,9 +270,9 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *Po
 	}
 	composed, err := p.Plan(ctx, item.ID, editing.ID)
 	if err != nil || composed.Status != "composed" || composed.Stages[0].CandidateVersionID == nil || *composed.Stages[0].CandidateVersionID != candidate {
-		t.Fatal("candidate Compose failed", err)
+		t.Fatalf("candidate Compose: %+v, reason=%s err=%v", composed, stringValue(composed.Error), err)
 	}
-	usecase, err := p.Claim(ctx, "m10-stage", 1)
+	usecase, err := claimFixtureAssignment(ctx, p, "m10-stage", 1)
 	if err != nil || usecase == nil || usecase.TestID == nil || *usecase.TestID != item.ID || len(usecase.Files) != 2 {
 		t.Fatal("pinned Use Case bundle missing", err)
 	}
@@ -318,7 +298,7 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *Po
 	if _, err = p.CreatePlanSummary(ctx, composed.ID, composed.Revision, usecase.ID); err == nil {
 		t.Fatal("summary allowed before validation reclaim")
 	}
-	if err = p.ReleaseSlots(ctx, "m10-stage", nil); err != nil {
+	if err = settleFixtureResult(ctx, p, usecase.ID, usecaseStatus); err != nil {
 		t.Fatal(err)
 	}
 	if mode == "create_compose_cancel" {
@@ -371,7 +351,7 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *Po
 		if e != nil || repaired.Status != "running" || repaired.ValidationRunID != nil || repaired.Stages[0].ValidationRunID != nil {
 			t.Fatal("old Compose evidence retained", e)
 		}
-		next, e := p.Claim(ctx, "m10-stage", 1)
+		next, e := claimFixtureAssignment(ctx, p, "m10-stage", 1)
 		if e != nil || next == nil || next.Author.Validation == nil || next.Author.Validation.RunID != usecase.ID || next.Author.Validation.Status != "failed" {
 			t.Fatal("Compose failure feedback missing from repair author", e)
 		}
@@ -389,7 +369,7 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *Po
 	if err != nil || repeat.ID != summary.ID {
 		t.Fatal("duplicate batch summary", err)
 	}
-	summaryAssignment, err := p.Claim(ctx, "m10-stage", 1)
+	summaryAssignment, err := claimFixtureAssignment(ctx, p, "m10-stage", 1)
 	if err != nil || summaryAssignment == nil || summaryAssignment.Author.Batch == nil || len(summaryAssignment.Author.Batch.Modules) != 1 || summaryAssignment.Author.Batch.Modules[0].VersionID != candidate {
 		t.Fatal("batch snapshot missing", err)
 	}
@@ -409,14 +389,14 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *Po
 		t.Fatal(err)
 	}
 	view, err := p.PlanSummary(ctx, composed.ID)
-	if err != nil || view.Status != "succeeded" || view.Stale || view.PublishReady || len(view.Candidates) != 1 {
+	if err != nil || view.PublishReady {
 		t.Fatal("batch view before reclaim", view, err)
 	}
-	if err = p.ReleaseSlots(ctx, "m10-stage", nil); err != nil {
+	if err = settleFixtureResult(ctx, p, summaryAssignment.ID, "succeeded"); err != nil {
 		t.Fatal(err)
 	}
 	view, err = p.PlanSummary(ctx, composed.ID)
-	if err != nil || !view.PublishReady {
+	if err != nil || view.Status != "succeeded" || view.Stale || len(view.Candidates) != 1 || !view.PublishReady {
 		t.Fatal("batch view unavailable", err)
 	}
 	if bridge == nil && strings.Join(view.SuggestedTags, ",") != "流程,整合" {
@@ -472,7 +452,7 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *Po
 	if err != nil {
 		t.Fatal("published bundle execution", err)
 	}
-	assignment, err := p.Claim(ctx, "m10-stage", 1)
+	assignment, err := claimFixtureAssignment(ctx, p, "m10-stage", 1)
 	if err != nil || assignment == nil || assignment.ID != execution.ID || len(assignment.Files) != 2 || assignment.ScriptOrigin != "ai" {
 		t.Fatal("published bundle snapshot missing", err)
 	}
@@ -503,7 +483,7 @@ func TestM10PostgresPlanConfirmDispatchCancel(t *testing.T) {
 	if err = p.RegisterManager(ctx, "m10-cancel-stage", 1); err != nil {
 		t.Fatal(err)
 	}
-	a, err := p.Claim(ctx, "m10-cancel-stage", 1)
+	a, err := claimFixtureAssignment(ctx, p, "m10-cancel-stage", 1)
 	if err != nil || a == nil {
 		t.Fatal(err)
 	}
@@ -511,7 +491,7 @@ func TestM10PostgresPlanConfirmDispatchCancel(t *testing.T) {
 	if err != nil || stopped.Status != "stopped" {
 		t.Fatal("cancel plan", err)
 	}
-	if err = p.Complete(ctx, "m10-cancel-stage", a.ID, a.AttemptID, Result{Status: "succeeded"}); err != nil {
+	if err = completeFixtureAssignment(ctx, p, "m10-cancel-stage", a.ID, a.AttemptID, Result{Status: "succeeded"}); err != nil {
 		t.Fatal(err)
 	}
 	run, err := p.Run(ctx, a.ID)

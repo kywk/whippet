@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runAuthor} from './loop.js';
 import {loadToolRegistry,sha256} from './registry.js';
-import {readAuthorConfig,runtimeDigest,type AuthorRuntime} from './runtime.js';
+import {managedModelConfig,runtimeDigest,type AuthorRuntime} from './runtime.js';
 import type {AuthorInput,AuthorOutput} from './types.js';
 import {envelope,call} from './test-support/fixture.js';
 import {estimateInputTokens} from './engines/context.js';
@@ -29,7 +29,7 @@ function edit(v:AuthorInput,ref:{stagingRevision:number;scriptSha256:string;harn
 }
 const snapshot=(body:any)=>{const item=body.input.find((i:any)=>i.role==='user'&&JSON.stringify(i.content).includes('Saved draft snapshot'));
  const text=typeof item.content==='string'?item.content:item.content[0].text;return JSON.parse(text.slice(text.indexOf('{')));};
-const config=(v:AuthorInput)=>readAuthorConfig({WHIPPET_AI_ENABLED:'true',OPENCODE_API_KEY:'synthetic-module-edit-key'},v.author.runtime);
+const config=(v:AuthorInput)=>managedModelConfig(v.author.runtime!, 'synthetic-module-edit-key');
 
 test('both engines edit >8KiB original parts through frozen references and preserve all untouched bytes inside capacity',async t=>{
  for(const engine of ['builtin','vercel'] as const){

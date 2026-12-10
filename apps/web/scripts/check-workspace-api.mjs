@@ -57,18 +57,6 @@ try {
   check(scriptOriginLabel('legacy').includes('不視為人工'));
   responseBody = { ...workspace, capabilities: undefined };
   check((await api.getWorkspace(wid)).capabilities === undefined);
-  check((await api.getWorkspace(wid)).authorEngine === 'builtin');
-  responseBody = { ...workspace, authorEngine: 'external' };
-  check((await api.getWorkspace(wid)).authorEngine === 'external');
-  responseBody = { ...workspace, authorEngine: 'unknown' };
-  await assert.rejects(api.getWorkspace(wid), (error) => error.code === 'INVALID_RESPONSE'); checks++;
-  responseBody = { ...workspace, authorEngine: null };
-  await assert.rejects(api.getWorkspace(wid), (error) => error.code === 'INVALID_RESPONSE'); checks++;
-  responseBody = { ...workspace, revision: 2, authorEngine: 'external' };
-  const switched = await api.updateWorkspaceAuthorEngine(wid, 1, 'external');
-  check(switched.revision === 2 && switched.authorEngine === 'external');
-  assert.deepEqual(calls.at(-1).body, { revision: 1, authorEngine: 'external' }); checks++;
-  check(calls.at(-1).url === `/api/workspaces/${wid}/author-engine` && calls.at(-1).method === 'PATCH');
   responseBody = { ...workspace, capabilities: { manualExecution: capabilities.manualExecution } };
   const partial = await api.getWorkspace(wid);
   check(partial.capabilities.aiExecution === undefined && partial.capabilities.manualExecution.available);

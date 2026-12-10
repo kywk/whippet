@@ -318,7 +318,7 @@ M6 單一資料層測試為 `TestPostgresEvidenceArtifacts`，同樣只接受明
 
 ## Agent Gateway 撰稿
 
-Gateway 以 Workspace 為單位啟用。每個 Whippet Workspace 綁定自己的 Corgi Project、加密 Project Key 和發布目標。受管節點使用 `manager/gateway`，容量比照 `MAX_WORKERS`。MCP 外部接單使用 `worker/external`，將容量 1 的外部節點授權給一個 Project。節點部署與授權步驟見 [Corgi 維運手冊](../../docs/guides/corgi-operations-runbook.md)。
+每個 Whippet Workspace 綁定自己的 Corgi Project、加密 Project Key 和發布目標。受管節點使用 `manager/gateway`，容量比照 `MAX_WORKERS`。MCP 外部接單使用 `worker/external`，將容量 1 的外部節點授權給一個 Project。節點部署與授權步驟見 [Corgi 維運手冊](../../docs/guides/corgi-operations-runbook.md)。
 
 Whippet Server 的節點與模型設定見 [單軌契約](../../contracts/corgi-single-track-v1.md#一server-全域環境變數變更)。Project Key 由 Whippet Super Admin 透過 Workspace 管理 API 設定。
 
@@ -328,13 +328,7 @@ Manager 可透過 `deploy/compose.runner.ca.yml` 與 `WHIPPET_SERVER_CA_PATH` �
 將 `SERVER_URL` 設為 HTTPS 位址，並提供原有的撰稿意圖判斷設定。[Server 與 Web 的 Compose HTTPS 設定](#compose-https)
 
 Whippet Super Admin 以 `GET` 或 `PUT /api/admin/workspaces/{id}/agent-gateway`
-查詢或切換派工來源。
-
-| JSON body | 效果 |
-| --- | --- |
-| `{"mode":"gateway","corgiWorkspaceId":"whippet","corgiProjectId":"qa","projectKey":"example","authorTarget":{"type":"group","id":"whippet-authors"}}` | 啟用指定發布目標。`externalTarget` 和 `browserTarget` 也接受 `agent` 或 `group`。可單獨更新 `projectKey` 進行熱輪替。 |
-| `{"mode":"draining"}` | 暫停接受新的撰稿及共用瀏覽器租約。在途 Run 可完成或透過 Whippet 取消。 |
-| `{"mode":"legacy"}` | 待 `pendingTasks` 及 `pendingBrowserLeases` 皆為零後，恢復本機派工。 |
+查詢或設定 Corgi Project 與發布目標。一般撰稿優先使用 `authorTarget`，只有 `externalTarget` 時建立外部接單任務，兩者皆未設定時回傳 `gateway_unavailable`。目標接受 `agent` 或 `group`。可單獨更新 `projectKey` 進行熱輪替。
 
 Run ID、草稿、驗證報告與人工發佈沿用 Whippet 原入口。MCP 互動及接單使用
 Workspace Agent Token。外部作者自管模型，透過 Gateway 保留席位；當

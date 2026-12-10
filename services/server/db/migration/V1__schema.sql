@@ -94,12 +94,12 @@ BEGIN
     IF ROW(NEW.id, NEW.test_id, NEW.version_id, NEW.kind, NEW.draft_revision,
            NEW.script_snapshot, NEW.script_hash, NEW.timeout_ms, NEW.created_at, NEW.author_payload, NEW.workspace_settings,
            NEW.editing_session_id, NEW.workspace_id, NEW.workspace_context, NEW.script_origin,
-           NEW.authorization_revision, NEW.scope_proposal_id, NEW.author_engine)
+           NEW.authorization_revision, NEW.scope_proposal_id)
        IS DISTINCT FROM
        ROW(OLD.id, OLD.test_id, OLD.version_id, OLD.kind, OLD.draft_revision,
            OLD.script_snapshot, OLD.script_hash, OLD.timeout_ms, OLD.created_at, OLD.author_payload, OLD.workspace_settings,
            OLD.editing_session_id, OLD.workspace_id, OLD.workspace_context, OLD.script_origin,
-           OLD.authorization_revision, OLD.scope_proposal_id, OLD.author_engine) THEN
+           OLD.authorization_revision, OLD.scope_proposal_id) THEN
         RAISE EXCEPTION 'run snapshot cannot be changed' USING ERRCODE='23514';
     END IF;
     RETURN NEW;
@@ -218,7 +218,7 @@ CREATE FUNCTION public.whippet_team_dispatch_view(d public.team_dispatches, rout
  'reason',CASE WHEN d.cancel_requested_at IS NOT NULL AND d.cancel_resolved_at IS NULL THEN 'cancel_requested' ELSE d.reason END)
 $$;
 
-CREATE FUNCTION public.whippet_team_route(ws uuid, run_kind text, author_engine text) RETURNS text
+CREATE FUNCTION public.whippet_team_route(ws uuid, run_kind text, dispatch_type text) RETURNS text
     LANGUAGE sql STABLE
     AS $_$
  SELECT CASE WHEN $2=ANY(w.team_run_kinds) THEN
@@ -506,6 +506,7 @@ CREATE TABLE public.external_author_tool_calls (
 );
 
 CREATE TABLE public.gateway_author_dispatches (
+    capability text NOT NULL CHECK (capability IN ('whippet.author', 'whippet.author.external', 'whippet.browser.verify')),
     run_id uuid NOT NULL,
     workspace_id uuid NOT NULL,
     project_id text NOT NULL,
@@ -813,7 +814,6 @@ CREATE TABLE public.plans (
     script_origin text DEFAULT 'manual'::text NOT NULL,
     through_stage_id text,
     gateway_actor_id text,
-    gateway_execution boolean DEFAULT false NOT NULL,
     CONSTRAINT plans_base_revision_check CHECK ((base_revision > 0)),
     CONSTRAINT plans_context_revision_check CHECK ((context_revision >= 0)),
     CONSTRAINT plans_revision_check CHECK ((revision > 0)),
@@ -882,7 +882,6 @@ CREATE TABLE public.runs (
     bundle_hash text,
     bundle_metadata jsonb,
     cancel_requested boolean DEFAULT false,
-    author_engine text DEFAULT 'builtin'::text NOT NULL,
     author_intent_checked boolean DEFAULT false NOT NULL,
     login_verification jsonb,
     login_request_id uuid,
@@ -897,13 +896,12 @@ CREATE TABLE public.runs (
     custom_report jsonb,
     CONSTRAINT author_partial_shape CHECK (((author_partial IS NULL) OR ((kind = 'author'::text) AND (test_id IS NOT NULL) AND (jsonb_typeof(author_partial) = 'object'::text)))),
     CONSTRAINT run_bundle_complete CHECK ((((files_snapshot IS NULL) AND (bundle_hash IS NULL) AND (bundle_metadata IS NULL)) OR ((files_snapshot IS NOT NULL) AND (jsonb_typeof(files_snapshot) = 'array'::text) AND ((jsonb_array_length(files_snapshot) >= 1) AND (jsonb_array_length(files_snapshot) <= 64)) AND (bundle_hash IS NOT NULL) AND (bundle_hash ~ '^[a-f0-9]{64}$'::text) AND (bundle_metadata IS NOT NULL) AND (jsonb_typeof(bundle_metadata) = 'object'::text) AND (kind <> 'author'::text)))),
-    CONSTRAINT runs_author_engine_check CHECK ((author_engine = ANY (ARRAY['builtin'::text, 'external'::text]))),
     CONSTRAINT runs_author_reported_status_check CHECK ((author_reported_status = ANY (ARRAY['succeeded'::text, 'failed'::text, 'timed_out'::text, 'cancelled'::text]))),
     CONSTRAINT runs_check CHECK (((custom_report IS NULL) OR (((kind = ANY (ARRAY['run'::text, 'validation'::text])) AND (jsonb_typeof(custom_report) = 'object'::text) AND ((custom_report -> 'schemaVersion'::text) = '1'::jsonb) AND (jsonb_typeof((custom_report -> 'items'::text)) = 'array'::text)) IS TRUE))),
     CONSTRAINT runs_check1 CHECK ((slot_released OR (attempt_id IS NOT NULL))),
-    CONSTRAINT runs_kind_snapshot_check CHECK ((((test_id IS NOT NULL) AND (((kind = 'run'::text) AND (version_id IS NOT NULL) AND (draft_revision IS NULL) AND (author_payload IS NULL)) OR ((kind = 'validation'::text) AND (version_id IS NULL) AND (draft_revision IS NOT NULL) AND (script_hash IS NOT NULL) AND (author_payload IS NULL)) OR ((kind = 'author'::text) AND (version_id IS NULL) AND (draft_revision IS NOT NULL) AND (script_hash IS NOT NULL) AND (author_payload IS NOT NULL)))) OR ((test_id IS NULL) AND (kind = 'author'::text) AND (version_id IS NULL) AND (draft_revision IS NULL) AND (editing_session_id IS NULL) AND (author_payload IS NOT NULL) AND ((author_payload ->> 'skillId'::text) = 'workspace-author'::text) AND ((author_payload ->> 'skillVersion'::text) = '1'::text)) OR ((test_id IS NULL) AND (kind = 'workspace_login_verification'::text) AND (version_id IS NULL) AND (draft_revision IS NULL) AND (editing_session_id IS NULL) AND (author_payload IS NULL) AND (script_snapshot = ''::text) AND (script_origin = 'legacy'::text) AND (scope_proposal_id IS NOT NULL) AND (author_engine = 'builtin'::text) AND (files_snapshot IS NULL) AND (bundle_hash IS NULL) AND (bundle_metadata IS NULL)))),
+    CONSTRAINT runs_kind_snapshot_check CHECK ((((test_id IS NOT NULL) AND (((kind = 'run'::text) AND (version_id IS NOT NULL) AND (draft_revision IS NULL) AND (author_payload IS NULL)) OR ((kind = 'validation'::text) AND (version_id IS NULL) AND (draft_revision IS NOT NULL) AND (script_hash IS NOT NULL) AND (author_payload IS NULL)) OR ((kind = 'author'::text) AND (version_id IS NULL) AND (draft_revision IS NOT NULL) AND (script_hash IS NOT NULL) AND (author_payload IS NOT NULL)))) OR ((test_id IS NULL) AND (kind = 'author'::text) AND (version_id IS NULL) AND (draft_revision IS NULL) AND (editing_session_id IS NULL) AND (author_payload IS NOT NULL) AND ((author_payload ->> 'skillId'::text) = 'workspace-author'::text) AND ((author_payload ->> 'skillVersion'::text) = '1'::text)) OR ((test_id IS NULL) AND (kind = 'workspace_login_verification'::text) AND (version_id IS NULL) AND (draft_revision IS NULL) AND (editing_session_id IS NULL) AND (author_payload IS NULL) AND (script_snapshot = ''::text) AND (script_origin = 'legacy'::text) AND (scope_proposal_id IS NOT NULL) AND (files_snapshot IS NULL) AND (bundle_hash IS NULL) AND (bundle_metadata IS NULL)))),
     CONSTRAINT runs_login_verification_fields CHECK ((((kind = 'workspace_login_verification'::text) AND (login_verification IS NOT NULL) AND (login_request_id IS NOT NULL)) OR ((kind <> 'workspace_login_verification'::text) AND (login_verification IS NULL) AND (login_request_id IS NULL) AND (login_requested_by IS NULL) AND (NOT login_requested_bootstrap) AND (login_result_receipt IS NULL) AND (login_attempt_deadline IS NULL)))),
-    CONSTRAINT runs_manager_id_attempt_id_check CHECK ((((manager_id IS NULL) AND (attempt_id IS NULL)) OR ((manager_id IS NOT NULL) AND (attempt_id IS NOT NULL)) OR ((manager_id IS NULL) AND (attempt_id IS NOT NULL) AND (kind = 'author'::text) AND (author_engine = 'external'::text)))),
+    CONSTRAINT runs_manager_id_attempt_id_check CHECK ((((manager_id IS NULL) AND (attempt_id IS NULL)) OR ((manager_id IS NOT NULL) AND (attempt_id IS NOT NULL)) OR ((manager_id IS NULL) AND (attempt_id IS NOT NULL) AND (kind = 'author'::text)))),
     CONSTRAINT runs_resolved_role_ids_check CHECK ((cardinality(resolved_role_ids) <= 10)),
     CONSTRAINT runs_script_origin_check CHECK ((script_origin = ANY (ARRAY['ai'::text, 'manual'::text, 'legacy'::text]))),
     CONSTRAINT runs_status_check CHECK ((status = ANY (ARRAY['queued'::text, 'dispatched'::text, 'running'::text, 'collecting'::text, 'succeeded'::text, 'failed'::text, 'cancelling'::text, 'cancelled'::text, 'timed_out'::text, 'interrupted'::text]))),
@@ -1341,7 +1339,6 @@ CREATE TABLE public.workspaces (
     authorization_revision bigint DEFAULT 0 NOT NULL,
     scope_status text DEFAULT 'unconfirmed'::text NOT NULL,
     current_proposal_id uuid,
-    author_engine text DEFAULT 'builtin'::text NOT NULL,
     agent_runtime jsonb DEFAULT '{"profileId": "builtin", "skillProfiles": {}}'::jsonb NOT NULL,
     management_name text,
     management_revision integer DEFAULT 1 NOT NULL,
@@ -1353,13 +1350,10 @@ CREATE TABLE public.workspaces (
     login_state jsonb DEFAULT '{}'::jsonb NOT NULL,
     team_routing_revision integer DEFAULT 1 NOT NULL,
     team_run_kinds text[] DEFAULT '{}'::text[] NOT NULL,
-    gateway_mode text DEFAULT 'legacy'::text NOT NULL,
     CONSTRAINT workspace_archive_fields CHECK ((((archive_status = 'active'::text) AND (archive_mode IS NULL) AND (archive_started_at IS NULL) AND (archived_at IS NULL)) OR ((archive_status = 'archiving'::text) AND (archive_mode IS NOT NULL) AND (archive_started_at IS NOT NULL) AND (archived_at IS NULL)) OR ((archive_status = 'archived'::text) AND (archive_mode IS NOT NULL) AND (archive_started_at IS NOT NULL) AND (archived_at IS NOT NULL)))),
     CONSTRAINT workspaces_agent_routing_revision_check CHECK ((agent_routing_revision > 0)),
     CONSTRAINT workspaces_archive_mode_check CHECK ((archive_mode = ANY (ARRAY['drain'::text, 'cancel'::text]))),
     CONSTRAINT workspaces_archive_status_check CHECK ((archive_status = ANY (ARRAY['active'::text, 'archiving'::text, 'archived'::text]))),
-    CONSTRAINT workspaces_author_engine_check CHECK ((author_engine = ANY (ARRAY['builtin'::text, 'external'::text]))),
-    CONSTRAINT workspaces_gateway_mode_check CHECK ((gateway_mode = ANY (ARRAY['legacy'::text, 'gateway'::text, 'draining'::text]))),
     CONSTRAINT workspaces_lifecycle_check CHECK ((lifecycle = ANY (ARRAY['draft'::text, 'needs_confirmation'::text, 'active'::text]))),
     CONSTRAINT workspaces_management_revision_check CHECK ((management_revision > 0)),
     CONSTRAINT workspaces_scope_status_check CHECK ((scope_status = ANY (ARRAY['unconfirmed'::text, 'confirmed'::text, 'revoking'::text]))),

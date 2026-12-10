@@ -17,8 +17,9 @@ import (
 func m10PlanFixture(t *testing.T) (*Postgres, context.Context, Test, EditingSession, PlanStageInput) {
 	t.Helper()
 	p, ctx := workspaceTestDB(t)
+	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
-	w, err := p.CreateWorkspace(ctx, "plan")
+	w, err := managedAuthorTestWorkspace(t, ctx, p, "plan")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +93,7 @@ func TestM10PostgresPlanConfirmCancelAndLateResult(t *testing.T) {
 	if err = p.RegisterManager(ctx, "m10-plan", 1); err != nil {
 		t.Fatal(err)
 	}
-	a, err := p.Claim(ctx, "m10-plan", 1)
+	a, err := claimFixtureAssignment(ctx, p, "m10-plan", 1)
 	if err != nil || a == nil || len(a.Files) != 2 {
 		t.Fatal("Plan bundle not dispatched", err)
 	}
@@ -122,7 +123,7 @@ func TestM10PostgresPlanConfirmCancelAndLateResult(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err = p.Complete(ctx, "m10-plan", a.ID, a.AttemptID, Result{Status: "succeeded"}); err != nil {
+	if err = completeFixtureAssignment(ctx, p, "m10-plan", a.ID, a.AttemptID, Result{Status: "succeeded"}); err != nil {
 		t.Fatal(err)
 	}
 	actual, err := p.Plan(ctx, item.ID, session.ID)
@@ -150,11 +151,11 @@ func TestM10PostgresPlanFailureAndClosedCapabilities(t *testing.T) {
 	if err = p.RegisterManager(ctx, "m10-failed-plan", 1); err != nil {
 		t.Fatal(err)
 	}
-	a, err := p.Claim(ctx, "m10-failed-plan", 1)
+	a, err := claimFixtureAssignment(ctx, p, "m10-failed-plan", 1)
 	if err != nil || a == nil {
 		t.Fatal(err)
 	}
-	if err = p.Complete(ctx, "m10-failed-plan", a.ID, a.AttemptID, Result{Status: "failed", Error: "stage failed"}); err != nil {
+	if err = completeFixtureAssignment(ctx, p, "m10-failed-plan", a.ID, a.AttemptID, Result{Status: "failed", Error: "stage failed"}); err != nil {
 		t.Fatal(err)
 	}
 	stopped, err := p.Plan(ctx, item.ID, session.ID)

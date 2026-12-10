@@ -28,12 +28,6 @@ func TestGatewayMismatchedCapabilityDrains(t *testing.T) {
 				t.Fatal(err)
 			}
 			external := node == "other-node"
-			if external {
-				w, err = p.SetAuthorEngine(ctx, w.ID, w.Revision, "external")
-				if err != nil {
-					t.Fatal(err)
-				}
-			}
 			actor := platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)}
 			userCtx := context.WithValue(ctx, actorContextKey{}, actor)
 			const project, taskID, attemptID = "fixture-project", "fixture-task", "fixture-lease"
@@ -168,14 +162,7 @@ func TestGatewayMismatchedCapabilityDrains(t *testing.T) {
 				t.Errorf("cleanup actions (cancel=%d, finish=%d), want (1, %d)", cancels, finishes, wantFinishes)
 			}
 			mu.Unlock()
-			route, err := p.changeGatewayRoute(ctx, actor, w.ID, gatewayRouteUpdate{Mode: "draining"})
-			if err != nil || (route.PendingTasks == 0) != (node == "") {
-				t.Fatalf("unexpected drain state: %+v (%v)", route, err)
-			}
 			if node != "" {
-				if _, err := p.changeGatewayRoute(ctx, actor, w.ID, gatewayRouteUpdate{Mode: "legacy"}); !errors.Is(err, ErrConflict) {
-					t.Fatal("rollback before confirmed reclamation", err)
-				}
 				mu.Lock()
 				task.Status = "cancelled"
 				original := task.Attempt
@@ -193,9 +180,6 @@ func TestGatewayMismatchedCapabilityDrains(t *testing.T) {
 				if err := restarted.reconcile(ctx, run.ID); err != nil {
 					t.Fatal("could not confirm reclamation", err)
 				}
-			}
-			if route, err = p.changeGatewayRoute(ctx, actor, w.ID, gatewayRouteUpdate{Mode: "legacy"}); err != nil || route.PendingTasks != 0 {
-				t.Fatalf("reclaimed task still blocked rollback: %+v (%v)", route, err)
 			}
 			var status, reason string
 			var released, unclaimed bool
@@ -248,131 +232,6 @@ func enableFixtureBrowserGateway(t *testing.T, p *Postgres, ctx context.Context,
 	if _, err := p.changeGatewayRoute(ctx, actor, workspace, gatewayFixtureRoute("fixture-project", "consumer", "", "", fixtureBrowserAgent)); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func TestLegacyAuthorValidationContinuesThroughGatewayCutover(t *testing.T) {
-	p, ctx := workspaceTestDB(t)
-
-	w, err := p.CreateWorkspace(ctx, "Legacy author")
-	if err != nil {
-		t.Fatal(err)
-	}
-	confirmCutoverFixtureScope(t, p, ctx, w.ID)
-	item, err := p.CreateTest(ctx, w.ID, "synthetic", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	edit, _, err := p.StartEditingSession(ctx, item.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	draft, err := p.SaveDraft(ctx, item.ID, edit.ID, edit.Draft.Revision, "test('synthetic', async () => {});")
-	if err != nil {
-		t.Fatal(err)
-	}
-	author, err := p.CreateAuthor(ctx, item.ID, edit.ID, "確認草稿的結果並驗證", draft.Revision)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h := newCutoverHarness(t, p, ctx)
-	a := h.claim(author.Run.ID)
-	actor := platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)}
-	enableFixtureBrowserGateway(t, p, ctx, w.ID, actor)
-	script := draft.Script + "\n// author candidate"
-	h.upload(a, "author.json", jsonText(map[string]any{"message": "已修改候選稿", "script": script, "requestValidation": true}))
-	h.complete(a, "succeeded")
-	updated, err := p.Draft(ctx, item.ID)
-	if err != nil || updated.Revision != draft.Revision+1 || updated.ValidationRunID == nil {
-		t.Fatalf("legacy author lost its formal validation: %+v (%v)", updated, err)
-	}
-	if queued, err := p.Claim(ctx, "m7-test", 1); err != nil || queued != nil {
-		t.Fatal("formal validation began before the original Worker slot was released", err)
-	}
-	h.release()
-	validation := h.claim(*updated.ValidationRunID)
-	if validation.Gateway || validation.Kind != "validation" || validation.Script != script || validation.authorizationRevision == nil {
-		t.Fatalf("legacy validation lost its source, revision or scope: %+v", validation)
-	}
-	h.complete(validation, "cancelled")
-	h.release()
-}
-
-func TestLegacyPlanValidationContinuesThroughGatewayCutover(t *testing.T) {
-	p, ctx, item, edit, stage := m10PlanFixture(t)
-	confirmCutoverFixtureScope(t, p, ctx, item.WorkspaceID)
-	if _, err := p.DiscardEditingSession(ctx, item.ID, edit.ID, edit.Draft.Revision); err != nil {
-		t.Fatal(err)
-	}
-	edit, _, err := p.StartEditingSession(ctx, item.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	stage.Action = "modify"
-	next := PlanStageInput{ID: "finish", Title: "Finish", Action: "create", Args: map[string]StageArgument{},
-		Module: &PlannedModule{Slug: "finish", ModuleKind: "step", Description: "Synthetic final stage"}}
-	plan, err := p.SavePlan(ctx, item.ID, edit.ID, edit.Draft.Revision, 0, []PlanStageInput{stage, next})
-	if err != nil {
-		t.Fatal(err)
-	}
-	actor := platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)}
-	userCtx := context.WithValue(ctx, actorContextKey{}, actor)
-	plan, err = p.ConfirmPlan(userCtx, plan.ID, plan.Revision)
-	if err != nil || plan.Status != "running" || plan.Stages[0].AuthorRunID == nil {
-		t.Fatalf("legacy Plan did not start: %+v (%v)", plan, err)
-	}
-	h := newCutoverHarness(t, p, ctx)
-	read := func() *Plan {
-		t.Helper()
-		snapshot, err := p.Plan(ctx, item.ID, edit.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return snapshot
-	}
-	for i := range plan.Stages {
-		if plan.Stages[i].AuthorRunID == nil {
-			t.Fatalf("Plan did not continue to Stage %d: %+v", i, plan)
-		}
-		a := h.claim(*plan.Stages[i].AuthorRunID)
-		if i == 0 {
-			enableFixtureBrowserGateway(t, p, ctx, item.WorkspaceID, actor)
-		}
-		meta := *a.Author.Platform.Module
-		meta.ExportName = "prepare"
-		meta.Harness = strings.ReplaceAll(m10BundleSpec, "@lib/setup", "@lib/"+meta.Slug)
-		h.upload(a, "author.json", jsonText(map[string]any{"message": "candidate", "script": m10BundleModule,
-			"module": meta, "requestValidation": true}))
-		h.complete(a, "succeeded")
-		if active := read(); active.Stages[i].Status != "authoring" || active.Stages[i].ValidationRunID != nil {
-			t.Fatal("Plan scheduled validation before reclaiming author Worker")
-		}
-		h.release()
-		plan = read()
-		if plan.Stages[i].Status != "validating" || plan.Stages[i].ValidationRunID == nil {
-			t.Fatalf("legacy Plan did not validate its Module: %+v", plan)
-		}
-		module := h.claim(*plan.Stages[i].ValidationRunID)
-		if module.Gateway || module.authorizationRevision == nil {
-			t.Fatal("Module validation changed its execution source or lost scope")
-		}
-		h.upload(module, "report.html", "<html>synthetic module report</html>")
-		h.upload(module, "results.json", `{"stats":{"expected":1,"unexpected":0,"flaky":0,"skipped":0,"duration":1},"errors":[]}`)
-		h.complete(module, "succeeded")
-		if active := read(); active.Status != "running" || active.ValidationRunID != nil || active.Stages[i].Status != "validating" {
-			t.Fatal("Plan advanced before reclaiming validation Worker")
-		}
-		h.release()
-		plan = read()
-	}
-	if plan.Status != "composed" || plan.ValidationRunID == nil || plan.BaseRevision != edit.Draft.Revision+1 {
-		t.Fatalf("legacy Plan did not compose its verified revision: %+v", plan)
-	}
-	composed := h.claim(*plan.ValidationRunID)
-	if composed.Gateway || composed.authorizationRevision == nil || len(composed.Files) != 3 {
-		t.Fatal("composed validation changed its source, scope or bundle")
-	}
-	h.complete(composed, "cancelled")
-	h.release()
 }
 
 func confirmCutoverFixtureScope(t *testing.T, p *Postgres, ctx context.Context, workspace string) {

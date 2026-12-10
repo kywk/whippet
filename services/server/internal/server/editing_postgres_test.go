@@ -23,7 +23,7 @@ type m7DBHarness struct {
 
 func (h m7DBHarness) claim(id string) *Assignment {
 	h.t.Helper()
-	a, err := h.p.Claim(h.ctx, "m7-test", 1)
+	a, err := claimFixtureAssignment(h.ctx, h.p, "m7-test", 1)
 	if err != nil || a == nil || a.ID != id {
 		h.t.Fatalf("claim %s: %+v %v", id, a, err)
 	}
@@ -41,7 +41,7 @@ func (h m7DBHarness) upload(a *Assignment, name, body string) {
 }
 func (h m7DBHarness) complete(a *Assignment, status string) {
 	h.t.Helper()
-	if err := h.p.Complete(h.ctx, "m7-test", a.ID, a.AttemptID, Result{Status: status}); err != nil {
+	if err := completeFixtureAssignment(h.ctx, h.p, "m7-test", a.ID, a.AttemptID, Result{Status: status}); err != nil {
 		h.t.Fatal(err)
 	}
 }
@@ -54,6 +54,7 @@ func (h m7DBHarness) release() {
 
 func TestM7EditingLifecycle(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
+	ctx = enableSeedAuthorGateway(t, ctx, p)
 
 	manualSeedVersions(t, p, ctx)
 	files, err := NewLocalArtifacts(t.TempDir())
@@ -177,7 +178,7 @@ func TestM7EditingLifecycle(t *testing.T) {
 		t.Fatal("old context summary published")
 	}
 	a = h.claim(edit.Run.ID)
-	if a.Author.SkillID != "test-author" || a.Author.ContextRevision != 1 || !p.CanDispatch(*a) || hasBrowserTools(a.Author) || !containsHistoryTool(a.Author.AllowedTools) || a.Author.History == nil {
+	if a.Author.SkillID != "test-author" || a.Author.ContextRevision != 1 || !a.Gateway || hasBrowserTools(a.Author) || !containsHistoryTool(a.Author.AllowedTools) || a.Author.History == nil {
 		t.Fatalf("wrong edit input: %+v", a.Author)
 	}
 	h.upload(a, "author.json", `{"message":"已理解新目的","requestValidation":false,"conversationSummary":"新目的與原檢查保持不變"}`)
@@ -265,6 +266,9 @@ func TestM7EditingLifecycle(t *testing.T) {
 	if _, err = p.Cancel(ctx, edit.Run.ID); err != nil {
 		t.Fatal(err)
 	}
+	if err := (&gatewayController{store: p}).reconcile(ctx, edit.Run.ID); err != nil {
+		t.Fatal(err)
+	}
 	done, err := p.DiscardEditingSession(ctx, testID, next.ID, next.Draft.Revision)
 	if err != nil || done.Status != "discarded" || done.TestDeleted {
 		t.Fatalf("queued discard: %+v %v", done, err)
@@ -290,7 +294,9 @@ func TestM7EditingLifecycle(t *testing.T) {
 	if err != nil || closing.Status != "discarding" || closing.Draft == nil || !closing.ReclaimPending {
 		t.Fatalf("discard did not wait for cleanup: %+v %v", closing, err)
 	}
-	h.complete(a, "succeeded")
+	if err = p.Complete(ctx, "m7-test", a.ID, a.AttemptID, Result{Status: "succeeded"}); err != nil {
+		t.Fatal(err)
+	}
 	if err = p.FinalizeDiscardingSessions(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -302,6 +308,9 @@ func TestM7EditingLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err = p.FinalizeDiscardingSessions(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err = settleFixtureResult(ctx, p, a.ID, "cancelled"); err != nil {
 		t.Fatal(err)
 	}
 	h.release()
@@ -404,6 +413,7 @@ func assertPublishedTestMetadataPatch(h m7DBHarness, published Version, beforePu
 
 func TestDiscardUnpublishedTest(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
+	ctx = enableSeedAuthorGateway(t, ctx, p)
 
 	const workspaceID = "00000000-0000-4000-8000-000000000001"
 	item, err := p.CreateTest(ctx, workspaceID, "Discard before publication", "")

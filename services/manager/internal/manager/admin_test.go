@@ -321,16 +321,6 @@ func TestADM14ProvisionRestartAndLateDeliveryOnlyReclaim(t *testing.T) {
 
 func TestADM14WorkerArgsAndKeyChannelAreAttemptScoped(t *testing.T) {
 	p := admFixture(t)
-	d := dockerCLI{cfg: Config{ManagerID: "test", WorkerImage: "worker"}}
-	r := record{Kind: "author", ModelCredential: &modelCredential{AgentID: p.AgentID, SecretVersion: p.SecretVersion}}
-	args := strings.Join(d.createArgs(r, t.TempDir()), " ")
-	if !strings.HasSuffix(args, "node dist/author/main.js --managed-model-key") || strings.Contains(args, "API_KEY") {
-		t.Fatal("managed author arguments include deployment credentials or miss the private mode")
-	}
-	r.ModelCredential = nil
-	if !strings.Contains(strings.Join(d.createArgs(r, t.TempDir()), " "), "--env OPENCODE_API_KEY") {
-		t.Fatal("legacy author no longer receives deployment configuration")
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	reader, writer := io.Pipe()

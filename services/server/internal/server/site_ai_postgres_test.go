@@ -214,56 +214,12 @@ func TestADM3ManagedKeyPostgres(t *testing.T) {
 	}
 	path := admAIPath + "/workspaces/" + admWorkspaceID + "/agent-routing"
 	f.platform("PATCH", path, jsonText(map[string]any{"revision": 1, "skillId": "test-author", "agentId": second.ID}), 200)
-	editing, run := f.enqueueAuthor()
-	if stringValue(run.AgentID) != second.ID || run.AuthorEngine != "builtin" {
-		t.Fatalf("author route: %+v", run)
-	}
-	f.tick()
-	var runKey siteAIKeyRequest
-	for _, frame := range f.peer.messages {
-		if frame.Type == "dispatch" && frame.RunID == run.ID {
-			var payload struct {
-				Credential *siteAIModelCredential `json:"modelCredential"`
-				Author     *AuthorInput           `json:"author"`
-			}
-			f.decode(frame.Payload, &payload)
-			if payload.Credential == nil || payload.Credential.AgentID != second.ID || payload.Credential.SecretVersion != 1 || strings.Contains(string(frame.Payload), "fixture-key-") {
-				t.Fatal("dispatch did not pin the nonsecret binding")
-			}
-			if payload.Author == nil || payload.Author.Runtime == nil || payload.Author.Runtime.Engine != "vercel" {
-				t.Fatal("dispatch did not use the selected Vercel engine")
-			}
-			runKey = siteAIKeyRequest{siteAIModelCredential: *payload.Credential, Purpose: "run", RunID: run.ID, AttemptID: frame.AttemptID}
-			if resolve(runKey, 200) != "fixture-key-b" {
-				t.Fatal("Agent rotation changed another Agent's key")
-			}
-			break
-		}
-	}
-	if runKey.RunID == "" {
-		t.Fatal("managed author did not dispatch")
-	}
-
 	f.platform("DELETE", admAIPath+"/agents/"+second.ID+"/model-key", `{"expectedSecretVersion":1,"confirmed":true}`, 200)
-	resolve(runKey, http.StatusConflict)
-	f.manager("result", run.ID, runKey.AttemptID, Result{Status: "cancelled"})
-	response := f.platform("POST", "/api/tests/"+admTestID+"/messages", jsonText(map[string]any{
-		"editingSessionId": editing.ID, "revision": editing.Draft.Revision, "content": "補上付款成功的驗證",
-	}), http.StatusConflict)
-	var denied struct{ Error struct{ Code string } }
-	f.decode(response.Body.Bytes(), &denied)
-	if denied.Error.Code != "agent_not_ready" {
-		t.Fatalf("author enqueue error code = %q, want agent_not_ready", denied.Error.Code)
-	}
-	var queued bool
-	if err := f.store.DB.QueryRowContext(f.ctx, `SELECT EXISTS(SELECT 1 FROM runs WHERE test_id=$1 AND kind='author' AND status='queued')`, admTestID).Scan(&queued); err != nil || queued {
-		t.Fatalf("rejected author turn left a queued Run: queued=%t err=%v", queued, err)
-	}
+
 }
 
 func TestADM3SelfManagedClaimPostgres(t *testing.T) {
 	f := newSiteAIFixture(t)
-	legacy := f.secret
 	body := siteAINewAgent{RequestID: NewID(), WorkspaceID: admWorkspaceID, Name: "External Fixture", Mode: siteAISelfManaged,
 		Engine: "pi", Provider: "openai-responses", Model: "fixture-model"}
 	var created, replay siteAIAgentCreation
@@ -309,33 +265,10 @@ func TestADM3SelfManagedClaimPostgres(t *testing.T) {
 		t.Fatalf("probe readiness: %+v", result)
 	}
 	f.platform("PATCH", admAIPath+"/workspaces/"+admWorkspaceID+"/agent-routing", jsonText(map[string]any{"revision": 1, "skillId": "test-author", "agentId": created.Agent.ID}), 200)
-	_, run := f.enqueueAuthor()
-	f.secret = legacy
-	if task := claim(NewID(), ""); task != nil {
-		t.Fatal("legacy Token claimed an Agent-pinned Run")
-	}
-	f.secret = created.Token
-	request := NewID()
-	task := claim(request, "")
-	if task == nil || task.RunID != run.ID {
-		t.Fatal("the verified Agent did not claim its Run")
-	}
 	resource := admAIPath + "/resources/" + url.PathEscape("mcp:"+stringValue(created.Agent.TokenID))
 	f.platform("POST", resource+"/actions/pause_claim", `{"revision":1}`, 200)
 	reissue := siteAIReissueRequest{Revision: 2, WorkspaceID: admWorkspaceID, RequestID: NewID()}
-	f.platform("POST", resource+"/actions/reissue_access", jsonText(reissue), 409)
-	if next := claim(request, ""); next == nil || next.AttemptID != task.AttemptID {
-		t.Fatal("pause invalidated the in-flight claim")
-	}
 	claim(NewID(), "claim_paused")
-	identity := map[string]any{"runId": task.RunID, "attemptId": task.AttemptID, "leaseId": task.LeaseID}
-	f.mcp("task_heartbeat", identity, "")
-	identity["submitId"] = NewID()
-	identity["output"] = map[string]any{"message": "已確認驗證目標。", "requestValidation": false}
-	first := f.mcp("task_submit", identity, "")
-	if replay := f.mcp("task_submit", identity, ""); string(first) != string(replay) {
-		t.Fatal("submit retry changed the receipt")
-	}
 	f.platform("DELETE", "/api/workspaces/"+admWorkspaceID+"/agent-tokens/"+*created.Agent.TokenID, "", 204)
 	requestBody := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`
 	r := httptest.NewRequest("POST", fixtureOrigin+"/mcp", strings.NewReader(requestBody)).WithContext(f.ctx)

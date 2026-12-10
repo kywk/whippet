@@ -117,7 +117,7 @@ func TestPlatformRolesPostgres(t *testing.T) {
 	check(call("GET", createdPath+"/agent-tool-audit", "", "", site), 403)
 	check(call("GET", createdPath+"/agent-tokens", "", "", super), 200)
 	check(call("GET", createdPath+"/conversation", "", "", qa), 403)
-	check(call("PATCH", createdPath+"/author-engine", `{"revision":1,"authorEngine":"external"}`, "", qa), 403)
+	check(call("PATCH", createdPath+"/author-engine", `{"revision":1,"authorEngine":"external"}`, "", qa), 404)
 	check(call("PUT", createdPath+"/members/dev-qa", `{"role":"workspace_admin"}`, "", workspaceAdminCookie), 403)
 	check(call("PUT", createdPath+"/members/dev-workspace-admin", `{"role":"none"}`, "", workspaceAdminCookie), 403)
 	check(call("PUT", createdPath+"/members/dev-workspace-admin", `{"role":"none"}`, "", site), 200)
@@ -126,6 +126,10 @@ func TestPlatformRolesPostgres(t *testing.T) {
 	check(call("POST", createdPath+"/tests", `{"name":"QA fixture"}`, "", qa), 201)
 	check(call("GET", seedTest+"?workspaceId="+workspace.ID, "", "", qa), 404)
 
+	if err := configureTestAuthorTarget(t, p, ctx, workspace.ID, "builtin"); err != nil {
+		t.Fatal(err)
+	}
+	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 	setupRun, err := p.CreateWorkspaceAuthor(ctx, workspace.ID, "設定測試網站", workspace.Revision, 0)
 	if err != nil {
 		t.Fatal(err)

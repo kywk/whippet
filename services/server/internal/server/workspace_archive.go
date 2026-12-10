@@ -282,8 +282,8 @@ func cancelWorkspaceWork(ctx context.Context, tx *sql.Tx, id string, cancelActiv
 		}
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE runs SET
- status=CASE WHEN status='queued' OR author_engine='external' THEN 'cancelled' ELSE 'cancelling' END,
- finished_at=CASE WHEN status='queued' OR author_engine='external' THEN now() ELSE finished_at END,
+ status=CASE WHEN status='queued' OR EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=runs.id AND route.capability='whippet.author.external') THEN 'cancelled' ELSE 'cancelling' END,
+ finished_at=CASE WHEN status='queued' OR EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=runs.id AND route.capability='whippet.author.external') THEN now() ELSE finished_at END,
  error='workspace_archiving'
  WHERE workspace_id=$1 AND (status='queued' OR ($2 AND team_mode IS NULL AND `+workspaceBusyRun+`))`, id, cancelActive); err != nil {
 		return err

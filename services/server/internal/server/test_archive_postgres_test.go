@@ -122,7 +122,7 @@ func TestPostgresArchivedModuleStillRunsInPinnedUseCase(t *testing.T) {
 	if err = p.RegisterManager(ctx, "archive-verify", 1); err != nil {
 		t.Fatal(err)
 	}
-	assignment, err := p.Claim(ctx, "archive-verify", 1)
+	assignment, err := claimFixtureAssignment(ctx, p, "archive-verify", 1)
 	if err != nil || assignment == nil || assignment.ID != run.ID ||
 		!slices.ContainsFunc(assignment.Files, func(file RunFile) bool { return file.Path == "lib/"+slug+".ts" }) {
 		t.Fatalf("queued Use Case lost its archived dependency: %+v, %v", assignment, err)

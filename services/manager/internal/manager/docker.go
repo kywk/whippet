@@ -65,9 +65,6 @@ func (d dockerCLI) Execute(ctx context.Context, r record, taskDir string, emit f
 		d.cfg.WorkerImage = worker.image
 	}
 	create := dockerCommand(createCtx, d.createArgs(r, taskDir)...)
-	if r.Kind == "author" && r.ModelCredential == nil {
-		create.Env = workerCLIEnvironment(r.Kind, os.Environ())
-	}
 	if out, err := create.CombinedOutput(); err != nil {
 		return execution{ExitCode: -1, Error: fmt.Sprintf("docker create: %v: %s", err, clip(string(out), 2000))}
 	}
@@ -111,23 +108,14 @@ func (d dockerCLI) createArgs(r record, taskDir string) []string {
 		if m109Enabled() {
 			args = append(args, "--env", "WHIPPET_M109_DIAGNOSTICS=1")
 		}
-		if r.ModelCredential != nil {
-			return append(args, d.cfg.WorkerImage, "node", "dist/author/main.js", "--managed-model-key")
-		}
-		if r.Gateway {
-			return append(args, d.cfg.WorkerImage, "node", "dist/author/main.js", "--agent-gateway")
-		}
-		for _, name := range authorEnvNames {
-			args = append(args, "--env", name)
-		}
-		return append(args, d.cfg.WorkerImage, "node", "dist/author/main.js")
+		return append(args, d.cfg.WorkerImage, "node", "dist/author/main.js", "--agent-gateway")
 	}
 	return append(args, d.cfg.WorkerImage)
 }
 
 func dockerCommand(ctx context.Context, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "docker", args...)
-	cmd.Env = workerCLIEnvironment("run", os.Environ())
+	cmd.Env = workerCLIEnvironment(os.Environ())
 	return cmd
 }
 
@@ -179,15 +167,8 @@ func (d dockerCLI) attach(ctx context.Context, r record, emit func(string, strin
 	history := &historyChannel{ctx: runCtx, cfg: d.cfg, r: r, input: input, client: client}
 	tools := &toolChannel{ctx: runCtx, cfg: d.cfg, r: r, input: input, client: client}
 	gateway := &gatewayWorkerChannel{ctx: runCtx, cfg: d.cfg, r: r, input: input, client: client}
-	key := &modelKeyChannel{ctx: runCtx, input: input}
-	if r.ModelCredential != nil && d.resolveModelKey != nil && d.rememberModelKey != nil {
-		key.credential = *r.ModelCredential
-		request := modelKeyRequest{modelCredential: *r.ModelCredential, Purpose: "run", RunID: r.RunID, AttemptID: r.AttemptID}
-		key.resolve = func(ctx context.Context) (string, error) { return d.resolveModelKey(ctx, request, r.WorkspaceID) }
-		key.remember = func(value string) error { return d.rememberModelKey(r, value) }
-	}
 	cmd.Stdout = &lineWriter{emit: touchActivity, toolFrames: r.Author != nil && len(r.Author.Skills) > 0, gatewayFrames: r.Gateway, intercept: func(line string) bool {
-		return gateway.handle(line) || key.handle(line) || channel.handle(line) || history.handle(line) || tools.handle(line)
+		return gateway.handle(line) || channel.handle(line) || history.handle(line) || tools.handle(line)
 	}}
 	cmd.Stderr = &lineWriter{emit: touchActivity, stderr: true}
 	if err := cmd.Start(); err != nil {

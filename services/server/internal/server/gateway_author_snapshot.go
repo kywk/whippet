@@ -72,6 +72,9 @@ func gatewayAuthorSkill(primary, id string) (known, supplemental bool) {
 
 func freezeGatewayAuthor(a agentgateway.Assignment, input *AuthorInput) (*gatewayAuthorSnapshot, error) {
 	frozen := &gatewayAuthorSnapshot{SourceSHA256: gatewayAuthorSource(a)}
+	if a.Capability == gatewayAuthorCapability && !slices.Contains([]string{"builtin", "vercel", "pi"}, a.Harness) {
+		return nil, ErrSkillUnavailable
+	}
 	if a.Capability == gatewayExternalCapability && a.Tools != nil {
 		frozen.ExternalTools = &a.Tools
 	}
@@ -163,6 +166,15 @@ func applyGatewayAuthorSnapshot(input *AuthorInput, frozen *gatewayAuthorSnapsho
 		}
 	}
 	input.CompanyAgent = frozen.CompanyAgent
+	if agent := frozen.CompanyAgent; agent != nil && input.Runtime != nil && slices.Contains([]string{"builtin", "vercel", "pi"}, agent.Harness) {
+		runtime := *input.Runtime
+		runtime.Engine = agent.Harness
+		if runtime.Engine != "builtin" && runtime.ContextWindowTokens == 0 {
+			runtime.ContextWindowTokens = runtime.ContextInputTokens
+		}
+		runtime.SHA256 = runtimeDigest(runtime.AuthorRuntimeData)
+		input.Runtime = &runtime
+	}
 	return nil
 }
 
@@ -206,8 +218,7 @@ func pinGatewayAssignment(ctx context.Context, tx *sql.Tx, d gatewayDispatch, a 
 			originalSource := gatewayAuthorSource(a)
 			if event.Status == "loaded" && (len(harness) > 0 || len(domain) > 0) {
 				if d.kind == "author" {
-					a.Harness = joinGatewayInstructions(harness, a.Harness)
-					a.DomainInstructions = joinGatewayInstructions(domain, a.DomainInstructions)
+					a.DomainInstructions = joinGatewayInstructions(append(harness, domain...), a.DomainInstructions)
 				}
 				if d.kind != "author" || !validCompanyAuthorText(a.Harness) || !validCompanyAuthorText(a.DomainInstructions) {
 					event.Status, event.ErrorCode = "failed", "unsupported_format"

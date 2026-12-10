@@ -89,7 +89,7 @@ func (p *Postgres) harnessPlatform(ctx context.Context, run, attempt string, req
 	var assigned, currentAttempt sql.NullString
 	var status, engine string
 	var released bool
-	if err = tx.QueryRowContext(ctx, `SELECT manager_id,attempt_id,status,slot_released,author_engine FROM runs WHERE id=$1 FOR UPDATE`, run).Scan(&assigned, &currentAttempt, &status, &released, &engine); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT manager_id,attempt_id,status,slot_released,CASE WHEN EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=runs.id AND route.capability='whippet.author.external') THEN 'external' ELSE 'builtin' END FROM runs WHERE id=$1 FOR UPDATE`, run).Scan(&assigned, &currentAttempt, &status, &released, &engine); err != nil {
 		return nil, err
 	}
 	validAuthority := token != nil && engine == "external" && !assigned.Valid && status == "running"

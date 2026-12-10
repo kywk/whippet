@@ -73,7 +73,7 @@ func splitFixture(t *testing.T, candidatePrefix ...bool) (*Postgres, context.Con
 
 func finishSplitStage(t *testing.T, p *Postgres, ctx context.Context, run string, fail bool) *Assignment {
 	t.Helper()
-	a, err := p.Claim(ctx, "split-manager", 1)
+	a, err := claimFixtureAssignment(ctx, p, "split-manager", 1)
 	if err != nil || a == nil || a.ID != run {
 		t.Fatal("claim", err)
 	}
@@ -95,13 +95,13 @@ func finishSplitStage(t *testing.T, p *Postgres, ctx context.Context, run string
 	if err = p.SaveArtifact(ctx, artifact); err != nil {
 		t.Fatal(err)
 	}
-	if err = p.Complete(ctx, "split-manager", a.ID, a.AttemptID, Result{Status: "succeeded"}); err != nil {
+	if err = completeFixtureAssignment(ctx, p, "split-manager", a.ID, a.AttemptID, Result{Status: "succeeded"}); err != nil {
 		t.Fatal(err)
 	}
 	if err = p.ReleaseSlots(ctx, "split-manager", nil); err != nil {
 		t.Fatal(err)
 	}
-	v, err := p.Claim(ctx, "split-manager", 1)
+	v, err := claimFixtureAssignment(ctx, p, "split-manager", 1)
 	if err != nil || v == nil || v.Kind != "validation" {
 		t.Fatal("validation", err)
 	}
@@ -120,7 +120,7 @@ func finishSplitStage(t *testing.T, p *Postgres, ctx context.Context, run string
 			t.Fatal(err)
 		}
 	}
-	if err = p.Complete(ctx, "split-manager", v.ID, v.AttemptID, Result{Status: status}); err != nil {
+	if err = completeFixtureAssignment(ctx, p, "split-manager", v.ID, v.AttemptID, Result{Status: status}); err != nil {
 		t.Fatal(err)
 	}
 	if err = p.ReleaseSlots(ctx, "split-manager", nil); err != nil {
