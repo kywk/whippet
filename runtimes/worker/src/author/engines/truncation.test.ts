@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { builtinEngine } from "../engine.js";
 import { readAIConfig } from "../../ai/config.js";
-import { envelope, call, runInput } from "../spike/fixture.js";
+import { envelope, call, runInput } from "../test-support/fixture.js";
 import { vercelEngine } from "./vercel.js";
 import { AuthorError } from "../types.js";
 

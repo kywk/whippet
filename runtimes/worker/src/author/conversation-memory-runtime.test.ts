@@ -6,7 +6,7 @@ import { loadToolRegistry, sha256 } from "./registry.js";
 import { AuthorError, type AuthorInput, type AuthorOutput } from "./types.js";
 import { runtimeDigest, type AuthorRuntime } from "./runtime.js";
 import { readAIConfig } from "../ai/config.js";
-import { envelope, call, text, type Wire } from "./spike/fixture.js";
+import { envelope, call, text, type Wire } from "./test-support/fixture.js";
 import { estimateInputTokens } from "./engines/context.js";
 import { validateHistoryPage, type HistoryPage } from "./history.js";
 import { KnownSecrets } from "../login/client.js";

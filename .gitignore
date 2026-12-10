@@ -12,3 +12,7 @@ test-results/
 
 # Local Go build output
 /services/server/server
+
+__pycache__/
+*.py[cod]
+/services/server/m10_*

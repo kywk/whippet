@@ -14,7 +14,7 @@ const { values } = parseArgs({ options: { engine: { type: 'string' }, tasks: { t
 const config = readAIConfig(process.env);
 if (!['pi', 'vercel'].includes(values.engine) || !values.out || !config.enabled || !config.apiKey ||
     config.baseURL !== AI_DEFAULTS.baseURL || config.model !== AI_DEFAULTS.model || config.reasoningEffort !== AI_DEFAULTS.reasoningEffort) throw new Error('pinned_configuration_required');
-const tasks = JSON.parse(await readFile(new URL('./golden/m10-golden-v1.json', import.meta.url))).tasks;
+const tasks = JSON.parse(await readFile(new URL('./golden/golden-v1.json', import.meta.url))).tasks;
 const selected = values.tasks?.split(',') ?? [];
 if (!selected.length || new Set(selected).size !== selected.length || selected.some(id => !['G01','G03','G09','G11','G13'].includes(id))) throw new Error('unsupported_subset');
 if (values['with-reference-context'] && selected.join(',') !== 'G11') throw new Error('reference_context_only_for_g11');

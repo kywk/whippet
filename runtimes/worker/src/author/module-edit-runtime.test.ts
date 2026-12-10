@@ -5,7 +5,7 @@ import {runAuthor} from './loop.js';
 import {loadToolRegistry,sha256} from './registry.js';
 import {readAuthorConfig,runtimeDigest,type AuthorRuntime} from './runtime.js';
 import type {AuthorInput,AuthorOutput} from './types.js';
-import {envelope,call} from './spike/fixture.js';
+import {envelope,call} from './test-support/fixture.js';
 import {estimateInputTokens} from './engines/context.js';
 
 const id='11111111-1111-4111-8111-111111111111';

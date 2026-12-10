@@ -12,7 +12,7 @@ import { modelCapacity } from "../../ai/capacity.js";
 import { vercelEngine } from "./vercel.js";
 import { selectAgentEngine } from "./select.js";
 import { estimateInputTokens } from "./context.js";
-import { fixture as httpFixture, envelope, call, text, runInput, type Wire } from "../spike/fixture.js";
+import { fixture as httpFixture, envelope, call, text, runInput, type Wire } from "../test-support/fixture.js";
 
 // Test providers explicitly declare their capacity; do not borrow the production
 // OpenCode profile for an unrelated loopback endpoint.

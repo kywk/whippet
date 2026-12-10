@@ -14,7 +14,6 @@
     "test:ai": "node --test dist/ai/ai.test.js",
     "test:author": "node --test dist/author/author.test.js",
     "author": "node dist/author/main.js",
-    "test:engine-spike": "node --test dist/author/spike/spike.test.js",
     "ai:check": "node dist/ai/cli.js check",
     "ai:probe": "node dist/ai/cli.js probe",
     "test:adapter": "node --test dist/author/engines/*.test.js",
