@@ -170,7 +170,7 @@ func (p *Postgres) resolveRunAccountCredentials(ctx context.Context, manager, ru
 		if err != nil {
 			return result, err
 		}
-		if _, err := lockActorSiteRole(ctx, tx, saved.Actor); err != nil {
+		if _, err := p.accessRoles.LockActorSiteRole(ctx, tx, saved.Actor.identity()); err != nil {
 			if errors.Is(err, ErrNotFound) {
 				return result, ErrCredentialUnavailable
 			}
@@ -203,7 +203,7 @@ func (p *Postgres) resolveRunAccountCredentials(ctx context.Context, manager, ru
 		if binding.AccountID != request.AccountID || binding.TargetOrigin != request.TargetOrigin {
 			return result, ErrCredentialUnavailable
 		}
-		if _, err := activeWorkspaceLogin(ctx, tx, w, current, run, saved.Login, saved.Actor); err != nil {
+		if _, err := p.activeWorkspaceLogin(ctx, tx, w, current, run, saved.Login, saved.Actor); err != nil {
 			if workspaceLoginInactive(err) {
 				return result, ErrCredentialUnavailable
 			}

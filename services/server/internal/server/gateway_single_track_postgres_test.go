@@ -246,7 +246,7 @@ func TestGatewayWorkspaceGovernanceBackoff(t *testing.T) {
 			// Advance this fixture's persisted backoff and reconnect with the same Vault.
 			gatewayConfigExec(t, ctx, p.DB, `UPDATE gateway_author_dispatches SET retry_after=now()-interval '1 second' WHERE run_id=$1`, blockedRun.ID)
 			gatewayConfigExec(t, ctx, p.DB, `UPDATE workspace_gateway_configs SET last_health_checked_at=now()-interval '61 seconds' WHERE workspace_id=$1`, a)
-			restarted := &Postgres{DB: p.DB, Secrets: p.Secrets}
+			restarted := (&Postgres{DB: p.DB, Secrets: p.Secrets}).WithAccess(p.Service, p.accessRoles, p.accessTokens, p.accessAudits)
 			if err := restarted.ConfigureAgentGateway(cfg); err != nil {
 				t.Fatal(err)
 			}

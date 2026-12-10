@@ -22,7 +22,7 @@ func readWorkspaceCore(ctx context.Context, q queryDB, id string, lock bool) (Wo
 	return scanWorkspaceCore(q.QueryRowContext(ctx, stmt, id))
 }
 
-func lockWorkspaceSettings(ctx context.Context, tx *sql.Tx, id string) (Workspace, *string, error) {
+func (p *Postgres) lockWorkspaceSettings(ctx context.Context, tx *sql.Tx, id string) (Workspace, *string, error) {
 	if err := authorizeWorkspace(ctx, id); err != nil {
 		return Workspace{}, nil, err
 	}
@@ -31,15 +31,15 @@ func lockWorkspaceSettings(ctx context.Context, tx *sql.Tx, id string) (Workspac
 		return readWorkspaceCore(ctx, tx, id, true)
 	}
 	// Match membership writes: lock the directory role before the Workspace.
-	role, err := lockActorSiteRole(ctx, tx, actor)
+	role, err := p.accessRoles.LockActorSiteRole(ctx, tx, actor.identity())
 	if err != nil {
 		return Workspace{}, nil, err
 	}
 	w, proposalID, err := readWorkspaceCore(ctx, tx, id, true)
-	if err != nil || role.admin() {
+	if err != nil || isSiteAdmin(role) {
 		return w, proposalID, err
 	}
-	member, err := readMemberRole(ctx, tx, id, actor.user.ID)
+	member, err := p.accessRoles.ReadMemberRole(ctx, tx, id, actor.user.ID)
 	if err != nil {
 		return w, proposalID, err
 	}
@@ -239,7 +239,7 @@ func (p *Postgres) CreateWorkspace(ctx context.Context, name string) (Workspace,
 	}
 	defer tx.Rollback()
 	if actor := actorFromContext(ctx); actor.user.ID != "" {
-		if err := requireSiteManager(ctx, tx, actor); err != nil {
+		if err := p.accessRoles.RequireSiteManager(ctx, tx, actor.identity()); err != nil {
 			return Workspace{}, err
 		}
 	}
@@ -247,8 +247,7 @@ func (p *Postgres) CreateWorkspace(ctx context.Context, name string) (Workspace,
 	if _, err = tx.ExecContext(ctx, `INSERT INTO workspaces(id,name,lifecycle) VALUES($1,$2,'draft')`, id, name); err != nil {
 		return Workspace{}, err
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO workspace_memberships(workspace_id,user_id,role)
-VALUES($1,$2,$3),($1,$4,$5)`, id, developmentWorkspaceAdmin, workspaceAdmin, developmentQA, workspaceQA); err != nil {
+	if err = p.accessRoles.SeedWorkspaceMemberships(ctx, tx, id); err != nil {
 		return Workspace{}, err
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO conversations(id,workspace_id,owner_type) VALUES($1,$2,'workspace')`, conversationID, id); err != nil {
@@ -298,8 +297,8 @@ func roleEligible(w Workspace, id string) bool {
 	}
 	return false
 }
-func lockCredentialRole(ctx context.Context, tx *sql.Tx, workspaceID, roleID string, expected int, secrets bool) (Workspace, RoleRef, error) {
-	w, pid, err := lockWorkspaceSettings(ctx, tx, workspaceID)
+func (p *Postgres) lockCredentialRole(ctx context.Context, tx *sql.Tx, workspaceID, roleID string, expected int, secrets bool) (Workspace, RoleRef, error) {
+	w, pid, err := p.lockWorkspaceSettings(ctx, tx, workspaceID)
 	if err != nil {
 		return w, RoleRef{}, err
 	}
@@ -336,7 +335,7 @@ func (p *Postgres) SaveWorkspaceCredentials(ctx context.Context, workspaceID, ro
 		return RoleRef{}, err
 	}
 	defer tx.Rollback()
-	w, ref, err := lockCredentialRole(ctx, tx, workspaceID, roleID, expected, true)
+	w, ref, err := p.lockCredentialRole(ctx, tx, workspaceID, roleID, expected, true)
 	if err != nil {
 		return ref, err
 	}
@@ -383,7 +382,7 @@ func (p *Postgres) RevokeWorkspaceCredentials(ctx context.Context, workspaceID, 
 		return RoleRef{}, err
 	}
 	defer tx.Rollback()
-	_, ref, err := lockCredentialRole(ctx, tx, workspaceID, roleID, expected, true)
+	_, ref, err := p.lockCredentialRole(ctx, tx, workspaceID, roleID, expected, true)
 	if err != nil {
 		return ref, err
 	}

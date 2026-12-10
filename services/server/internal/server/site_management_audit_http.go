@@ -2,41 +2,18 @@ package server
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"net/http"
+
+	"github.com/whippet/whippet/services/server/internal/access/audit"
 )
 
-type managementAudit struct {
-	actorKind string
-	actorID   string
-	action    string
-	target    string
-	targetID  string
-	workspace *string
-	requestID *string
-}
-
-func platformAudit(actor platformActor, action, target, targetID string, workspace *string) managementAudit {
-	kind, id := "user", actor.user.ID
-	if actor.bootstrap {
-		kind = "bootstrap"
-	} else if id == "" {
-		kind, id = "system", "server"
-	}
-	return managementAudit{actorKind: kind, actorID: id, action: action, target: target, targetID: targetID, workspace: workspace}
-}
-
-func (entry managementAudit) record(ctx context.Context, exec interface {
-	ExecContext(context.Context, string, ...any) (sql.Result, error)
-}, outcome string, code *string) error {
-	_, err := exec.ExecContext(ctx, `INSERT INTO site_management_audit(actor_kind,actor_id,action,target_type,target_id,workspace_id,outcome,code,request_id)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, entry.actorKind, entry.actorID, entry.action, entry.target, entry.targetID, entry.workspace, outcome, code, entry.requestID)
-	return err
+type managementAuditAppender interface {
+	AppendManagementAudit(context.Context, audit.Entry, string, *string) error
 }
 
 func (a *API) failManagement(w http.ResponseWriter, r *http.Request, actor platformActor, err error) {
-	p, ok := a.store.(*Postgres)
+	audits, ok := a.store.(managementAuditAppender)
 	if !ok || actor.user.ID == "" {
 		a.fail(w, err)
 		return
@@ -46,7 +23,7 @@ func (a *API) failManagement(w http.ResponseWriter, r *http.Request, actor platf
 	if ValidID(id) {
 		workspace = &id
 	}
-	var entry managementAudit
+	var entry audit.Entry
 	switch r.Pattern {
 	case "PATCH /api/users/{userId}/role":
 		entry = platformAudit(actor, "set_site_role", "user", r.PathValue("userId"), nil)
@@ -87,8 +64,8 @@ func (a *API) failManagement(w http.ResponseWriter, r *http.Request, actor platf
 	default:
 		outcome = "failed"
 	}
-	if auditErr := entry.record(r.Context(), p.DB, outcome, &code); auditErr != nil {
-		a.log.Error("site management audit failed", "action", entry.action, "code", code)
+	if auditErr := audits.AppendManagementAudit(r.Context(), entry, outcome, &code); auditErr != nil {
+		a.log.Error("site management audit failed", "action", entry.Action, "code", code)
 	}
 	a.fail(w, err)
 }

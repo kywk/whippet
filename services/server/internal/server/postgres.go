@@ -11,9 +11,14 @@ import (
 
 	"github.com/lib/pq"
 	"github.com/whippet/whippet/services/server/db"
+	"github.com/whippet/whippet/services/server/internal/access"
 )
 
 type Postgres struct {
+	*access.Service
+	accessRoles           workspaceRoleStore
+	accessTokens          tokenStateStore
+	accessAudits          transactionAuditAppender
 	AuthorIntent          AuthorIntentGate
 	NewTestReview         NewTestReviewGate
 	DB                    *sql.DB
@@ -343,7 +348,7 @@ func (p *Postgres) Cancel(ctx context.Context, id string) (Run, error) {
 		return Run{}, err
 	}
 	if kind == workspaceLoginVerificationKind {
-		if _, _, err := lockWorkspaceSettings(ctx, tx, workspace); err != nil {
+		if _, _, err := p.lockWorkspaceSettings(ctx, tx, workspace); err != nil {
 			return Run{}, err
 		}
 	} else if _, err := lockWorkspaceWorkStatus(ctx, tx, workspace); err != nil {
@@ -367,7 +372,7 @@ func (p *Postgres) Cancel(ctx context.Context, id string) (Run, error) {
 		return Run{}, err
 	} else if count > 0 {
 		entry := platformAudit(actorFromContext(ctx), "cancel_run", "run", id, &workspace)
-		if err := entry.record(ctx, tx, "succeeded", nil); err != nil {
+		if err := p.accessAudits.Append(ctx, tx, entry, "succeeded", nil); err != nil {
 			return Run{}, err
 		}
 	}

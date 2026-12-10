@@ -8,7 +8,7 @@ import (
 	"net/http"
 )
 
-type agentTokenStore interface {
+type agentTokenService interface {
 	CreateAgentToken(context.Context, string, string) (AgentToken, string, error)
 	AgentTokens(context.Context, string) ([]AgentToken, error)
 	RevokeAgentToken(context.Context, string, string) error
@@ -34,7 +34,7 @@ func (a *API) createAgentToken(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, ErrInvalid)
 		return
 	}
-	store, ok := a.store.(agentTokenStore)
+	store, ok := a.store.(agentTokenService)
 	if !ok {
 		a.fail(w, ErrConflict)
 		return
@@ -53,7 +53,7 @@ func (a *API) listAgentTokens(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	store, ok := a.store.(agentTokenStore)
+	store, ok := a.store.(agentTokenService)
 	if !ok {
 		a.fail(w, ErrConflict)
 		return
@@ -77,7 +77,7 @@ func (a *API) revokeAgentToken(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, ErrInvalid)
 		return
 	}
-	store, ok := a.store.(agentTokenStore)
+	store, ok := a.store.(agentTokenService)
 	if !ok {
 		a.fail(w, ErrConflict)
 		return

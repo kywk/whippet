@@ -166,3 +166,15 @@ func (p *Postgres) Workspace(ctx context.Context, id string) (Workspace, error) 
 func (p *Postgres) PatchWorkspace(context.Context, string, WorkspacePatch) (Workspace, error) {
 	return Workspace{}, ErrProposalRequired
 }
+
+func presentWorkspace(workspace Workspace, permissions workspacePermissions) Workspace {
+	workspace.Permissions = &permissions
+	if !permissions.ManageSettings {
+		workspace.ConversationID = ""
+		workspace.CurrentProposal = nil
+		workspace.ActiveRunID = nil
+		workspace.Roles = []RoleRef{}
+		workspace.SecretsAvailable = false
+	}
+	return workspace
+}

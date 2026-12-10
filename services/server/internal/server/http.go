@@ -13,8 +13,9 @@ import (
 	"os"
 	"path"
 	"strings"
-	"sync"
 	"time"
+
+	"github.com/whippet/whippet/services/server/internal/access"
 )
 
 type API struct {
@@ -24,9 +25,7 @@ type API struct {
 	token         string
 	adminToken    string
 	publicOrigin  string
-	adminSessions *adminSessions
-	viewerMu      sync.Mutex
-	userViewers   map[*viewerGrant]struct{}
+	adminSessions *access.Sessions
 	agentLimiter  *agentRateLimiter
 	inspections   *InspectionConfig
 	log           *slog.Logger
@@ -39,7 +38,7 @@ type API struct {
 func NewAPI(store Store, artifacts ArtifactStorage, engine *Engine, token string, log *slog.Logger) *API {
 	return &API{
 		store: store, artifacts: artifacts, engine: engine, token: token, log: log,
-		adminSessions: newAdminSessions(), userViewers: make(map[*viewerGrant]struct{}), agentLimiter: newAgentRateLimiter(),
+		adminSessions: access.NewSessions(), agentLimiter: newAgentRateLimiter(),
 	}
 }
 
@@ -264,7 +263,7 @@ func (a *API) workspaces(w http.ResponseWriter, r *http.Request) {
 	user := actorFromContext(ctx).user
 	var items []Workspace
 	var err error
-	if user.Role.admin() {
+	if isSiteAdmin(user.Role) {
 		items, err = a.store.Workspaces(ctx)
 		if err == nil {
 			permissions := permissionsForWorkspace(user.Role, noMemberRole)

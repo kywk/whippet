@@ -11,6 +11,9 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/whippet/whippet/services/server/internal/access"
+	"github.com/whippet/whippet/services/server/internal/core"
 )
 
 const requestTimeout = 30 * time.Second
@@ -26,23 +29,8 @@ const (
 	manageExecutionNodes
 )
 
-func (p workspacePermissions) allows(operation workspaceAccess) bool {
+func allowsSite(p core.SitePermissions, operation siteAccess) bool {
 	switch operation {
-	case useTests:
-		return p.ManageTests
-	case manageSettings:
-		return p.ManageSettings
-	case manageMembers:
-		return p.ManageMembers
-	case manageAgentTokens:
-		return p.ManageAgentTokens
-	default:
-		return false
-	}
-}
-
-func (p sitePermissions) allows(access siteAccess) bool {
-	switch access {
 	case signedIn:
 		return true
 	case createWorkspaces:
@@ -77,7 +65,36 @@ type workspaceGrant struct {
 }
 
 type platformUserLookup interface {
-	platformUser(context.Context, string) (platformUser, error)
+	PlatformUser(context.Context, string) (platformUser, error)
+}
+
+type accessDirectory interface {
+	platformUserLookup
+	PlatformUsers(context.Context, string) ([]platformUser, error)
+	SetSiteRole(context.Context, core.Actor, string, siteRole) (platformUser, error)
+	WorkspaceMembers(context.Context, string) ([]workspaceMember, error)
+	SetWorkspaceMember(context.Context, core.Actor, string, string, memberRole) (workspaceMember, error)
+}
+
+type workspaceAccessReader interface {
+	MemberRole(context.Context, string, string) (memberRole, error)
+}
+
+type workspaceScopeResolver interface {
+	ResolveWorkspace(context.Context, string, string) (string, bool, error)
+}
+
+const adminCookieName = access.AdminCookieName
+
+func adminCookie(r *http.Request) (string, bool) {
+	cookies := r.CookiesNamed(adminCookieName)
+	if len(cookies) == 0 {
+		return "", false
+	}
+	if len(cookies) != 1 || len(cookies[0].Value) > 128 {
+		return "", true
+	}
+	return cookies[0].Value, true
 }
 
 func (a *API) adminHeaderValid(r *http.Request) bool {
@@ -106,82 +123,57 @@ func browserWrite(method string) bool {
 	return method != http.MethodGet && method != http.MethodHead && method != http.MethodOptions
 }
 
-func (a *API) authenticatePlatform(w http.ResponseWriter, r *http.Request, viewer bool) (platformActor, adminSession, bool) {
+func (a *API) authenticatePlatform(w http.ResponseWriter, r *http.Request, viewer bool) (platformActor, access.Session, bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	if len(r.Header.Values("Authorization")) != 0 {
 		writeError(w, http.StatusForbidden, "forbidden", "此 API 使用平台登入身分。")
-		return platformActor{}, adminSession{}, false
+		return platformActor{}, access.Session{}, false
 	}
 	cookie, presented := adminCookie(r)
 	bootstrap := !presented && a.adminHeaderValid(r)
-	session, valid := a.adminSessions.lookup(cookie, time.Now())
+	session, valid := a.adminSessions.Lookup(cookie, time.Now())
 	if !valid && !bootstrap {
 		writeError(w, http.StatusUnauthorized, "unauthorized", "請先登入 Whippet。")
-		return platformActor{}, adminSession{}, false
+		return platformActor{}, access.Session{}, false
 	}
 	if !a.platformOriginAllowed(r, viewer || !bootstrap && browserWrite(r.Method)) {
 		writeError(w, http.StatusForbidden, "forbidden", "origin not allowed")
-		return platformActor{}, adminSession{}, false
+		return platformActor{}, access.Session{}, false
 	}
 	if bootstrap {
 		user := presentUser(developmentAdmin, "Super Admin", superAdmin)
-		return platformActor{user: user, bootstrap: true}, adminSession{}, true
+		return platformActor{user: user, bootstrap: true}, access.Session{}, true
 	}
 	users, ok := a.store.(platformUserLookup)
 	if !ok {
 		writeError(w, http.StatusServiceUnavailable, "users_unavailable", "使用者資料暫時無法使用。")
-		return platformActor{}, adminSession{}, false
+		return platformActor{}, access.Session{}, false
 	}
-	user, err := users.platformUser(r.Context(), session.userID)
+	user, err := users.PlatformUser(r.Context(), session.UserID)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
 			writeError(w, http.StatusUnauthorized, "unauthorized", "請先登入 Whippet。")
 		} else {
 			a.fail(w, err)
 		}
-		return platformActor{}, adminSession{}, false
+		return platformActor{}, access.Session{}, false
 	}
 	return platformActor{user: user}, session, true
 }
 
-func (a *API) siteAPI(access siteAccess, next http.HandlerFunc) http.HandlerFunc {
+func (a *API) siteAPI(operation siteAccess, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		actor, _, ok := a.authenticatePlatform(w, r, false)
 		if !ok {
 			return
 		}
-		if !actor.user.Permissions.allows(access) {
+		if !allowsSite(actor.user.Permissions, operation) {
 			a.failManagement(w, r, actor, errForbidden)
 			return
 		}
 		ctx := withActor(r.Context(), actor)
 		next(w, r.WithContext(ctx))
 	}
-}
-
-func (p *Postgres) ResourceWorkspace(ctx context.Context, kind, id string) (string, error) {
-	workspace, _, err := p.resourceWorkspace(ctx, workspaceResource(kind), id)
-	return workspace, err
-}
-
-func (p *Postgres) resourceWorkspace(ctx context.Context, resource workspaceResource, id string) (string, bool, error) {
-	var query string
-	switch resource {
-	case workspaceByID:
-		query = `SELECT id,false FROM workspaces WHERE id=$1`
-	case workspaceByTest:
-		query = `SELECT workspace_id,false FROM tests WHERE id=$1`
-	case workspaceByPlan:
-		query = `SELECT t.workspace_id,false FROM plans p JOIN tests t ON t.id=p.test_id WHERE p.id=$1`
-	case workspaceByRun:
-		query = `SELECT workspace_id,test_id IS NULL FROM runs WHERE id=$1`
-	default:
-		return "", false, ErrNotFound
-	}
-	var workspaceID string
-	var isSettingsRun bool
-	err := p.DB.QueryRowContext(ctx, query, id).Scan(&workspaceID, &isSettingsRun)
-	return workspaceID, isSettingsRun, dbError(err)
 }
 
 func (a *API) scopeWorkspace(r *http.Request, actor platformActor, resource workspaceResource, operation workspaceAccess) (workspaceGrant, error) {
@@ -210,19 +202,23 @@ func (a *API) scopeWorkspace(r *http.Request, actor platformActor, resource work
 	if !permissions.ManageTests {
 		return workspaceGrant{}, ErrNotFound
 	}
-	if !permissions.allows(operation) {
+	if !access.AllowsWorkspace(permissions, operation) {
 		return workspaceGrant{}, errForbidden
 	}
 	return workspaceGrant{workspaceID, operation, permissions}, nil
 }
 
 func (a *API) workspaceOwner(r *http.Request, resource workspaceResource, id string) (string, bool, error) {
-	if p, ok := a.store.(*Postgres); ok {
-		if resource == workspaceByBrowserLease {
-			target, err := p.BrowserSessionLiveTarget(r.Context(), id, r.PathValue("leaseId"))
+	if resource == workspaceByBrowserLease {
+		if browsers, ok := a.store.(interface {
+			BrowserSessionLiveTarget(context.Context, string, string) (BrowserSessionTarget, error)
+		}); ok {
+			target, err := browsers.BrowserSessionLiveTarget(r.Context(), id, r.PathValue("leaseId"))
 			return target.WorkspaceID, false, err
 		}
-		return p.resourceWorkspace(r.Context(), resource, id)
+	}
+	if owner, ok := a.store.(workspaceScopeResolver); ok {
+		return owner.ResolveWorkspace(r.Context(), string(resource), id)
 	}
 	if owner, ok := a.store.(interface {
 		ResourceWorkspace(context.Context, string, string) (string, error)
@@ -237,14 +233,14 @@ func (a *API) workspaceOwner(r *http.Request, resource workspaceResource, id str
 }
 
 func (a *API) workspacePermissions(ctx context.Context, user platformUser, workspaceID string) (workspacePermissions, error) {
-	if user.Role.admin() {
+	if isSiteAdmin(user.Role) {
 		return permissionsForWorkspace(user.Role, noMemberRole), nil
 	}
-	p, ok := a.store.(*Postgres)
+	roles, ok := a.store.(workspaceAccessReader)
 	if !ok {
 		return workspacePermissions{}, errForbidden
 	}
-	member, err := readMemberRole(ctx, p.DB, workspaceID, user.ID)
+	member, err := roles.MemberRole(ctx, workspaceID, user.ID)
 	return permissionsForWorkspace(user.Role, member), err
 }
 
@@ -337,23 +333,18 @@ func (a *API) devLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "users_unavailable", "使用者資料暫時無法使用。")
 		return
 	}
-	user, err := users.platformUser(r.Context(), body.UserID)
+	user, err := users.PlatformUser(r.Context(), body.UserID)
 	if err != nil {
 		a.fail(w, err)
 		return
 	}
 	cookie, _ := adminCookie(r)
-	a.viewerMu.Lock()
-	value, ok := a.adminSessions.issue(time.Now(), user.ID, cookie)
-	if ok {
-		a.closeSessionViewersLocked(cookie)
-	}
-	a.viewerMu.Unlock()
+	value, ok := a.adminSessions.Issue(user.ID, cookie)
 	if !ok {
 		writeError(w, http.StatusServiceUnavailable, "session_capacity", "登入工作階段已滿，請稍後再試。")
 		return
 	}
-	a.setAdminCookie(w, r, value, int(adminSessionLifetime.Seconds()))
+	a.setAdminCookie(w, r, value, int(access.AdminSessionLifetime.Seconds()))
 	writeJSON(w, http.StatusOK, map[string]any{"user": user})
 }
 
@@ -369,10 +360,7 @@ func (a *API) devLogout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cookie, _ := adminCookie(r)
-	a.viewerMu.Lock()
-	a.adminSessions.revoke(cookie)
-	a.closeSessionViewersLocked(cookie)
-	a.viewerMu.Unlock()
+	a.adminSessions.Revoke(cookie)
 	a.setAdminCookie(w, r, "", -1)
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -382,7 +370,7 @@ func (a *API) me(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) users(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.store.(*Postgres)
+	directory, ok := a.store.(accessDirectory)
 	if !ok {
 		a.fail(w, ErrConflict)
 		return
@@ -392,26 +380,16 @@ func (a *API) users(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, ErrInvalid)
 		return
 	}
-	users, err := readPlatformUsers(r.Context(), p.DB, false)
+	users, err := directory.PlatformUsers(r.Context(), search)
 	if err != nil {
 		a.fail(w, err)
 		return
-	}
-	if search != "" {
-		search = strings.ToLower(search)
-		matched := users[:0]
-		for _, user := range users {
-			if strings.Contains(strings.ToLower(user.Name), search) || strings.Contains(strings.ToLower(user.ID), search) {
-				matched = append(matched, user)
-			}
-		}
-		users = matched
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": users})
 }
 
 func (a *API) updateUserRole(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.store.(*Postgres)
+	directory, ok := a.store.(accessDirectory)
 	if !ok {
 		a.fail(w, ErrConflict)
 		return
@@ -425,12 +403,12 @@ func (a *API) updateUserRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, id := r.Context(), r.PathValue("userId")
-	a.viewerMu.Lock()
-	user, err := p.setSiteRole(ctx, actor, id, body.Role)
+	unlock := a.adminSessions.LockViewers()
+	user, err := directory.SetSiteRole(ctx, actor.identity(), id, body.Role)
 	if err == nil {
-		a.recheckUserViewersLocked(user, "")
+		a.adminSessions.RecheckUserViewersLocked(user, a.workspacePermissions)
 	}
-	a.viewerMu.Unlock()
+	unlock()
 	if err != nil {
 		a.failManagement(w, r, actor, err)
 		return
@@ -439,12 +417,12 @@ func (a *API) updateUserRole(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) workspaceMembers(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.store.(*Postgres)
+	directory, ok := a.store.(accessDirectory)
 	if !ok {
 		a.fail(w, ErrConflict)
 		return
 	}
-	members, err := p.workspaceMembers(r.Context(), workspaceGrantFromContext(r.Context()).workspaceID)
+	members, err := directory.WorkspaceMembers(r.Context(), workspaceGrantFromContext(r.Context()).workspaceID)
 	if err != nil {
 		a.fail(w, err)
 		return
@@ -453,7 +431,7 @@ func (a *API) workspaceMembers(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) updateWorkspaceMember(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.store.(*Postgres)
+	directory, ok := a.store.(accessDirectory)
 	if !ok {
 		a.fail(w, ErrConflict)
 		return
@@ -468,12 +446,12 @@ func (a *API) updateWorkspaceMember(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	id := workspaceGrantFromContext(ctx).workspaceID
-	a.viewerMu.Lock()
-	member, err := p.setWorkspaceMember(ctx, actor, id, r.PathValue("userId"), body.Role)
+	unlock := a.adminSessions.LockViewers()
+	member, err := directory.SetWorkspaceMember(ctx, actor.identity(), id, r.PathValue("userId"), body.Role)
 	if err == nil {
-		a.recheckWorkspaceMemberViewersLocked(p, member, id)
+		a.adminSessions.RecheckMemberViewersLocked(directory, member, id)
 	}
-	a.viewerMu.Unlock()
+	unlock()
 	if err != nil {
 		a.failManagement(w, r, actor, err)
 		return

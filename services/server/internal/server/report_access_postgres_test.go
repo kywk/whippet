@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/whippet/whippet/services/server/internal/access"
 )
 
 type reportAccessFixture struct {
@@ -107,7 +109,7 @@ func TestReportAttachmentGrantPostgres(t *testing.T) {
 	call("GET", scoped+"results.json", "", "", nil, 404)
 	call("GET", strings.Replace(scoped+f.png, f.run, NewID(), 1), "", "", nil, 401)
 	call("GET", prefix+"/artifacts/"+f.png, "", "", nil, 401)
-	proof, ok := f.api.adminSessions.reportGrant(qa.Value, f.run, time.Now().Add(-reportGrantLifetime-time.Second))
+	proof, ok := f.api.adminSessions.ReportGrant(qa.Value, f.run, time.Now().Add(-access.ReportGrantLifetime-time.Second))
 	if !ok {
 		t.Fatal("could not generate expired test grant")
 	}

@@ -13,7 +13,7 @@ type m11GateStore struct{ Store }
 
 func (m11GateStore) Workspaces(context.Context) ([]Workspace, error) { return []Workspace{}, nil }
 
-func (m11GateStore) platformUser(_ context.Context, id string) (platformUser, error) {
+func (m11GateStore) PlatformUser(_ context.Context, id string) (platformUser, error) {
 	switch id {
 	case developmentAdmin:
 		return presentUser(id, "Super Admin", superAdmin), nil

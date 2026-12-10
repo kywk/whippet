@@ -117,7 +117,7 @@ func (a *API) registerManagementRoutes(mux *http.ServeMux) {
 }
 
 func (a *API) failNodeManagement(w http.ResponseWriter, r *http.Request, actor platformActor, err error) {
-	if p, ok := a.store.(*Postgres); ok && browserWrite(r.Method) {
+	if audits, ok := a.store.(managementAuditAppender); ok && browserWrite(r.Method) {
 		item := platformAudit(actor, "resource_action", "manager", r.PathValue("resourceId"), nil)
 		outcome, code := "denied", "internal_error"
 		var siteError managementError
@@ -139,8 +139,8 @@ func (a *API) failNodeManagement(w http.ResponseWriter, r *http.Request, actor p
 		default:
 			outcome = "failed"
 		}
-		if err := item.record(r.Context(), p.DB, outcome, &code); err != nil {
-			a.log.Error("Manager audit failed", "action", item.action, "code", code)
+		if err := audits.AppendManagementAudit(r.Context(), item, outcome, &code); err != nil {
+			a.log.Error("Manager audit failed", "action", item.Action, "code", code)
 		}
 	}
 	a.fail(w, err)

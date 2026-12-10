@@ -6,6 +6,9 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+
+	"github.com/whippet/whippet/services/server/internal/access/audit"
+	"github.com/whippet/whippet/services/server/internal/core"
 )
 
 type managementError string
@@ -38,8 +41,10 @@ const (
 
 var managementPrimarySkills = []string{"acceptance-summary", "module-authoring", "test-author", "usecase-planner", "workspace-author"}
 
-func lockManagementSuperAdmin(ctx context.Context, tx *sql.Tx, actor platformActor) error {
-	role, err := lockActorSiteRole(ctx, tx, actor)
+func lockManagementSuperAdmin(ctx context.Context, tx *sql.Tx, roles interface {
+	LockActorSiteRole(context.Context, *sql.Tx, core.Actor) (siteRole, error)
+}, actor platformActor) error {
+	role, err := roles.LockActorSiteRole(ctx, tx, actor.identity())
 	if err != nil {
 		return err
 	}
@@ -86,15 +91,16 @@ func managementActorKind(actor platformActor) string {
 	return "user"
 }
 
-func recordManagementAudit(ctx context.Context, q managementExecer, kind, actor, action, targetType, target string, workspace, requestID *string, result string, code *string) error {
-	return (managementAudit{actorKind: kind, actorID: actor, action: action, target: targetType, targetID: target,
-		workspace: workspace, requestID: requestID}).record(ctx, q, result, code)
+func (p *Postgres) recordManagementAudit(ctx context.Context, q managementExecer, kind, actor, action, targetType, target string, workspace, requestID *string, result string, code *string) error {
+	entry := audit.Entry{ActorKind: kind, ActorID: actor, Action: action, TargetType: targetType, TargetID: target,
+		WorkspaceID: workspace, RequestID: requestID}
+	return p.accessAudits.Append(ctx, q, entry, result, code)
 }
 
-func recordManagementAction(ctx context.Context, q managementExecer, actor platformActor, action, targetType, target string, workspace, requestID *string) error {
+func (p *Postgres) recordManagementAction(ctx context.Context, q managementExecer, actor platformActor, action, targetType, target string, workspace, requestID *string) error {
 	entry := platformAudit(actor, action, targetType, target, workspace)
-	entry.requestID = requestID
-	return entry.record(ctx, q, "succeeded", nil)
+	entry.RequestID = requestID
+	return p.accessAudits.Append(ctx, q, entry, "succeeded", nil)
 }
 
 func managementRequestDigest(value any, key []byte) ([]byte, error) {

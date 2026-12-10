@@ -14,6 +14,15 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+type agentTokenAuthorizer interface {
+	AuthorizeAgentToken(context.Context, string) (AgentToken, error)
+}
+
+type mcpAgentAccess interface {
+	agentTokenAuthorizer
+	RecordAgentToolAudit(context.Context, AgentToken, string, string) error
+}
+
 type agentAuthContextKey struct{}
 type agentAuthContext struct {
 	secret string
@@ -52,7 +61,8 @@ func mcpToolConnected(tool ToolDefinition) bool {
 
 func (a *API) newMCPHandler() http.Handler {
 	p, ok := a.store.(*Postgres)
-	if !ok {
+	agents, available := a.store.(mcpAgentAccess)
+	if !ok || !available {
 		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			writeError(w, http.StatusServiceUnavailable, "disabled", "MCP unavailable")
 		})
@@ -95,7 +105,7 @@ func (a *API) newMCPHandler() http.Handler {
 				}
 			}
 			if name == "unknown" {
-				if auditErr := p.RecordAgentToolAudit(ctx, auth.token, name, "denied"); auditErr != nil {
+				if auditErr := agents.RecordAgentToolAudit(ctx, auth.token, name, "denied"); auditErr != nil {
 					return nil, ErrHistoryUnavailable
 				}
 				return mcpToolError(), nil
@@ -111,7 +121,7 @@ func (a *API) newMCPHandler() http.Handler {
 			if state.failed {
 				decision = "failed"
 			}
-			if auditErr := p.RecordAgentToolAudit(ctx, auth.token, name, decision); auditErr != nil {
+			if auditErr := agents.RecordAgentToolAudit(ctx, auth.token, name, decision); auditErr != nil {
 				return nil, ErrHistoryUnavailable
 			}
 			return result, err
@@ -157,13 +167,13 @@ func (a *API) newMCPHandler() http.Handler {
 			writeError(w, http.StatusUnauthorized, "unauthorized", "Agent bearer token required")
 			return
 		}
-		token, err := p.AuthorizeAgentToken(r.Context(), secret)
+		token, err := agents.AuthorizeAgentToken(r.Context(), secret)
 		if err != nil {
 			writeError(w, http.StatusUnauthorized, "unauthorized", "Agent bearer token required")
 			return
 		}
 		if !a.agentLimiter.allow(token.ID, time.Now()) {
-			_ = p.RecordAgentToolAudit(r.Context(), token, "unknown", "rate_limited")
+			_ = agents.RecordAgentToolAudit(r.Context(), token, "unknown", "rate_limited")
 			w.Header().Set("Retry-After", "1")
 			writeError(w, http.StatusTooManyRequests, "rate_limited", "Agent rate limit exceeded")
 			return
@@ -190,12 +200,12 @@ func (a *API) mcpOriginAllowed(r *http.Request) bool {
 	return len(origins) == 0 || (len(origins) == 1 && a.publicOrigin != "" && origins[0] == a.publicOrigin)
 }
 
-func (a *API) recheckAgent(ctx context.Context, p *Postgres) (AgentToken, error) {
+func (a *API) recheckAgent(ctx context.Context, tokens agentTokenAuthorizer) (AgentToken, error) {
 	auth, ok := ctx.Value(agentAuthContextKey{}).(agentAuthContext)
 	if !ok {
 		return AgentToken{}, ErrNotFound
 	}
-	token, err := p.AuthorizeAgentToken(ctx, auth.secret)
+	token, err := tokens.AuthorizeAgentToken(ctx, auth.secret)
 	if err != nil || token.ID != auth.token.ID || token.WorkspaceID != auth.token.WorkspaceID {
 		return AgentToken{}, ErrNotFound
 	}

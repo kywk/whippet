@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"time"
+
+	"github.com/whippet/whippet/services/server/internal/access/audit"
 )
 
 const browserIdleTimeoutMS = 600000
@@ -93,9 +95,7 @@ func (p *Postgres) openBrowserLease(ctx context.Context, token AgentToken, reque
 	if err != nil {
 		return BrowserLease{}, false, err
 	}
-	var tokenWorkspace string
-	var revoked sql.NullTime
-	if err := tx.QueryRowContext(ctx, `SELECT workspace_id,revoked_at FROM agent_tokens WHERE id=$1 FOR UPDATE`, token.ID).Scan(&tokenWorkspace, &revoked); err != nil || tokenWorkspace != token.WorkspaceID || revoked.Valid {
+	if err := p.accessTokens.LockActiveAgentToken(ctx, tx, token.ID, token.WorkspaceID); err != nil {
 		return BrowserLease{}, false, ErrNotFound
 	}
 	var snapshot *WorkspaceContext
@@ -240,7 +240,7 @@ func (p *Postgres) CloseBrowserLease(ctx context.Context, token AgentToken, sess
 	if _, err := lockWorkspaceWorkStatus(ctx, tx, token.WorkspaceID); err != nil {
 		return BrowserLease{}, err
 	}
-	if err := lockInteractiveToken(ctx, tx, token); err != nil {
+	if err := p.accessTokens.LockActiveAgentToken(ctx, tx, token.ID, token.WorkspaceID); err != nil {
 		return BrowserLease{}, err
 	}
 	lease, err := scanBrowserLease(tx.QueryRowContext(ctx, `SELECT `+browserLeaseColumns+` FROM agent_browser_leases
@@ -252,8 +252,8 @@ func (p *Postgres) CloseBrowserLease(ctx context.Context, token AgentToken, sess
 		if _, err := tx.ExecContext(ctx, `UPDATE agent_browser_leases SET state='closing' WHERE session_id=$1`, sessionID); err != nil {
 			return BrowserLease{}, err
 		}
-		entry := managementAudit{actorKind: "agent_token", actorID: token.ID, action: "close_browser_lease", target: "browser_lease", targetID: lease.LeaseID, workspace: &lease.WorkspaceID}
-		if err := entry.record(ctx, tx, "succeeded", nil); err != nil {
+		entry := audit.Entry{ActorKind: "agent_token", ActorID: token.ID, Action: "close_browser_lease", TargetType: "browser_lease", TargetID: lease.LeaseID, WorkspaceID: &lease.WorkspaceID}
+		if err := p.accessAudits.Append(ctx, tx, entry, "succeeded", nil); err != nil {
 			return BrowserLease{}, err
 		}
 		lease.State = "closing"
@@ -372,8 +372,7 @@ func (p *Postgres) ReserveBrowserCall(ctx context.Context, token AgentToken, lea
 	if err != nil {
 		return false, err
 	}
-	var revoked sql.NullTime
-	if err := tx.QueryRowContext(ctx, `SELECT revoked_at FROM agent_tokens WHERE id=$1 AND workspace_id=$2 FOR UPDATE`, token.ID, token.WorkspaceID).Scan(&revoked); err != nil || revoked.Valid {
+	if err := p.accessTokens.LockScopedAgentToken(ctx, tx, token, true); err != nil {
 		return false, ErrNotFound
 	}
 	locked, err := scanBrowserLease(tx.QueryRowContext(ctx, `SELECT `+browserLeaseColumns+` FROM agent_browser_leases
@@ -445,4 +444,16 @@ func (p *Postgres) CompleteBrowserCall(ctx context.Context, sessionID, callID, f
 func (p *Postgres) UnknownBrowserCall(ctx context.Context, sessionID, callID string) error {
 	_, err := p.DB.ExecContext(ctx, `UPDATE agent_browser_calls SET state='unknown' WHERE session_id=$1 AND call_id=$2 AND state='sent'`, sessionID, callID)
 	return err
+}
+
+func (p *Postgres) RevokeTokenBrowserLeases(ctx context.Context, tx *sql.Tx, id, workspace string) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE agent_browser_leases SET state='closing'
+ WHERE token_id=$1 AND workspace_id=$2 AND NOT reclaimed`, id, workspace); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE agent_browser_calls SET state='unknown' WHERE state='sent' AND session_id IN
+ (SELECT session_id FROM agent_browser_leases WHERE token_id=$1 AND workspace_id=$2 AND NOT reclaimed)`, id, workspace); err != nil {
+		return err
+	}
+	return nil
 }

@@ -166,15 +166,15 @@ func requireActiveWorkspace(ctx context.Context, tx *sql.Tx, id string) error {
 	return status.workError()
 }
 
-func lockManagedWorkspace(ctx context.Context, tx *sql.Tx, actor platformActor, id string, revision int) (workspaceSummary, siteRole, error) {
+func (p *Postgres) lockManagedWorkspace(ctx context.Context, tx *sql.Tx, actor platformActor, id string, revision int) (workspaceSummary, siteRole, error) {
 	if revision < 1 {
 		return workspaceSummary{}, noSiteRole, ErrInvalid
 	}
-	role, err := lockActorSiteRole(ctx, tx, actor)
+	role, err := p.accessRoles.LockActorSiteRole(ctx, tx, actor.identity())
 	if err != nil {
 		return workspaceSummary{}, role, err
 	}
-	if !role.admin() {
+	if !isSiteAdmin(role) {
 		return workspaceSummary{}, role, errForbidden
 	}
 	item, err := scanWorkspaceSummary(tx.QueryRowContext(ctx, `SELECT `+workspaceSummaryColumns+` FROM workspaces w WHERE w.id=$1 FOR NO KEY UPDATE OF w`, id), role)
@@ -194,7 +194,7 @@ func (p *Postgres) renameManagedWorkspace(ctx context.Context, actor platformAct
 		return managedWorkspace{}, err
 	}
 	defer tx.Rollback()
-	current, role, err := lockManagedWorkspace(ctx, tx, actor, id, revision)
+	current, role, err := p.lockManagedWorkspace(ctx, tx, actor, id, revision)
 	if err != nil {
 		return managedWorkspace{}, err
 	}
@@ -202,7 +202,7 @@ func (p *Postgres) renameManagedWorkspace(ctx context.Context, actor platformAct
 		if _, err := tx.ExecContext(ctx, `UPDATE workspaces SET management_name=$2,management_revision=management_revision+1 WHERE id=$1`, id, name); err != nil {
 			return managedWorkspace{}, err
 		}
-		if err := platformAudit(actor, "rename_workspace", "workspace", id, &id).record(ctx, tx, "succeeded", nil); err != nil {
+		if err := p.accessAudits.Append(ctx, tx, platformAudit(actor, "rename_workspace", "workspace", id, &id), "succeeded", nil); err != nil {
 			return managedWorkspace{}, err
 		}
 	}
@@ -218,7 +218,7 @@ func (p *Postgres) archiveWorkspace(ctx context.Context, actor platformActor, id
 		return managedWorkspace{}, err
 	}
 	defer tx.Rollback()
-	current, role, err := lockManagedWorkspace(ctx, tx, actor, id, revision)
+	current, role, err := p.lockManagedWorkspace(ctx, tx, actor, id, revision)
 	if err != nil {
 		return managedWorkspace{}, err
 	}
@@ -253,7 +253,7 @@ func (p *Postgres) archiveWorkspace(ctx context.Context, actor platformActor, id
 	if next == workspaceArchived {
 		outcome = "succeeded"
 	}
-	if err := platformAudit(actor, "archive_workspace", "workspace", id, &id).record(ctx, tx, outcome, nil); err != nil {
+	if err := p.accessAudits.Append(ctx, tx, platformAudit(actor, "archive_workspace", "workspace", id, &id), outcome, nil); err != nil {
 		return managedWorkspace{}, err
 	}
 	return commitManagedWorkspace(ctx, tx, id, role)
@@ -288,7 +288,7 @@ func (p *Postgres) restoreWorkspace(ctx context.Context, actor platformActor, id
 		return managedWorkspace{}, err
 	}
 	defer tx.Rollback()
-	current, role, err := lockManagedWorkspace(ctx, tx, actor, id, revision)
+	current, role, err := p.lockManagedWorkspace(ctx, tx, actor, id, revision)
 	if err != nil {
 		return managedWorkspace{}, err
 	}
@@ -300,7 +300,7 @@ func (p *Postgres) restoreWorkspace(ctx context.Context, actor platformActor, id
  management_revision=management_revision+1 WHERE id=$1`, id); err != nil {
 			return managedWorkspace{}, err
 		}
-		if err := platformAudit(actor, "restore_workspace", "workspace", id, &id).record(ctx, tx, "succeeded", nil); err != nil {
+		if err := p.accessAudits.Append(ctx, tx, platformAudit(actor, "restore_workspace", "workspace", id, &id), "succeeded", nil); err != nil {
 			return managedWorkspace{}, err
 		}
 	}
@@ -355,7 +355,7 @@ func (p *Postgres) finalizeWorkspaceArchives(ctx context.Context) error {
  management_revision=management_revision+1 WHERE id=$1`, id); err != nil {
 			return err
 		}
-		if err := platformAudit(platformActor{}, "archive_workspace", "workspace", id, &id).record(ctx, tx, "succeeded", nil); err != nil {
+		if err := p.accessAudits.Append(ctx, tx, platformAudit(platformActor{}, "archive_workspace", "workspace", id, &id), "succeeded", nil); err != nil {
 			return err
 		}
 	}

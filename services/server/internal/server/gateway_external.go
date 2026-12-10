@@ -97,8 +97,8 @@ func (p *Postgres) claimExternalGateway(ctx context.Context, token AgentToken, r
 		}
 		return nil, err
 	}
-	var tokenActive bool
-	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM agent_tokens WHERE id=$1 AND workspace_id=$2 AND revoked_at IS NULL)`, token.ID, d.workspace).Scan(&tokenActive); err != nil {
+	tokenActive, err := p.accessTokens.AgentTokenActive(ctx, tx, d.workspace, token.ID)
+	if err != nil {
 		return nil, err
 	}
 	if !tokenActive {
@@ -193,7 +193,7 @@ func (p *Postgres) bindExternalGatewayRun(ctx context.Context, d gatewayDispatch
 	if err = tx.QueryRowContext(ctx, `SELECT token_id,request_id FROM gateway_external_requests WHERE run_id=$1`, d.run).Scan(&tokenID, &request); err != nil {
 		return dbError(err)
 	}
-	token, err := scanAgentToken(tx.QueryRowContext(ctx, `SELECT `+agentTokenColumns+` FROM agent_tokens WHERE id=$1 AND workspace_id=$2 FOR UPDATE`, tokenID, d.workspace))
+	token, err := p.accessTokens.FindAgentTokenForUpdate(ctx, tx, d.workspace, tokenID)
 	if err != nil {
 		return err
 	}

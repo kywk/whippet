@@ -92,7 +92,7 @@ func TestManagerHeartbeatLeavesUnrelatedRunningPlanForRecovery(t *testing.T) {
 		t.Fatal("unrelated heartbeat advanced the plan", status, err)
 	}
 	engine.Close()
-	takeover := NewEngine(&Postgres{DB: p.DB, Secrets: p.Secrets, gateway: p.gateway}, slog.Default())
+	takeover := NewEngine((&Postgres{DB: p.DB, Secrets: p.Secrets, gateway: p.gateway}).WithAccess(p.Service, p.accessRoles, p.accessTokens, p.accessAudits), slog.Default())
 	takeoverCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	done := make(chan struct{})
 	go func() {

@@ -220,7 +220,7 @@ func (p *Postgres) setManagementManager(ctx context.Context, actor platformActor
 		return err
 	}
 	defer tx.Rollback()
-	if err = lockManagementSuperAdmin(ctx, tx, actor); err != nil {
+	if err = lockManagementSuperAdmin(ctx, tx, p.accessRoles, actor); err != nil {
 		return err
 	}
 	if action == "assign" {
@@ -272,7 +272,7 @@ func (p *Postgres) setManagementManager(ctx context.Context, actor platformActor
  WHERE id=$1`, id, state, pq.Array(assigned)); err != nil {
 			return err
 		}
-		if err = recordManagementAction(ctx, tx, actor, action, managementManager, id, nil, nil); err != nil {
+		if err = p.recordManagementAction(ctx, tx, actor, action, managementManager, id, nil, nil); err != nil {
 			return err
 		}
 	}
@@ -314,7 +314,7 @@ func (p *Postgres) finalizeDrainingNode(ctx context.Context, id string) error {
  WHERE id=$1`, id); err != nil {
 		return err
 	}
-	if err = recordManagementAudit(ctx, tx, "system", "server", "drain_remove", managementManager, id, nil, nil, "succeeded", nil); err != nil {
+	if err = p.recordManagementAudit(ctx, tx, "system", "server", "drain_remove", managementManager, id, nil, nil, "succeeded", nil); err != nil {
 		return err
 	}
 	return tx.Commit()
