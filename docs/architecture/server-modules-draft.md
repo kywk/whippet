@@ -127,3 +127,15 @@
 | workspace_login_runs | workspace | `readyForWorkspaceLogin`, `queueWorkspaceLogin`, `completeWorkspaceLogin` |
 | workspace_store | workspace | `CreateWorkspace`, `WorkspaceProposal`, `SaveWorkspaceCredentials`, `RevokeWorkspaceCredentials` |
 | workspaces | workspace | `Workspace`, `PatchWorkspace` |
+
+## 第 3 階段後補充（2026-12-11）
+
+STC-3～5、11 合併後重新比對：草案中的檔案均仍存在，以下 8 個新檔或漏列檔補上建議歸屬。
+
+| 檔案 | 建議套件 | 理由 |
+| --- | --- | --- |
+| `node_registry`、`node_capacity`、`node_access`、`node_management` | node | STC-4 抽出的執行節點模組 |
+| `node_management_http` | httpapi | 管理 API handler |
+| `agent_runtime` | author | 撰稿 runtime 選擇與快照（`AuthorRuntime`、`RuntimeSelection`） |
+| `manager_intent` | author | 意圖與新測試審查 gate；透過 node 的 session 介面送往 Manager，不直接持有 Session |
+| `management_store` | workspace | Workspace 管理狀態與 Super Admin 鎖；其中 `validManagementEngine/Provider/Model/Key` 若已無呼叫者，在 STC-9 第 1 步刪除 |
