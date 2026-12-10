@@ -92,21 +92,6 @@ type WorkspaceInterviewProposal struct {
 	SiteReadiness []SiteReadiness `json:"siteReadiness"`
 }
 
-// These defaults are also the read projection for pre-v15 JSONB rows.
-func setWorkspaceTestDefaults(c *WorkspaceConfig) {
-	if c == nil {
-		return
-	}
-	for i := range c.Targets {
-		if c.Targets[i].TestScope == "" {
-			c.Targets[i].TestScope = testScopeUnknown
-		}
-	}
-	if c.TestAccounts == nil {
-		c.TestAccounts = []TestAccount{}
-	}
-}
-
 // The configuration within a WorkspaceContext has the original v8 shape.
 func workspaceScopeConfig(c *WorkspaceConfig) *WorkspaceConfig {
 	if c == nil {
@@ -209,15 +194,12 @@ func validateSiteLogin(site SiteLogin, loginDependencies map[string]bool) error 
 }
 
 // Match the author validator's whitelist from the same frozen input.
-func assignWorkspaceTestAccounts(c *WorkspaceConfig, previous *WorkspaceInterviewProposal, roles []RoleRef) error {
+func assignWorkspaceTestAccounts(c *WorkspaceConfig, previous *WorkspaceInterviewProposal) error {
 	known := make(map[string]bool)
 	if previous != nil {
 		for _, account := range previous.Content.TestAccounts {
 			known[strings.ToLower(stringValue(account.AccountID))] = true
 		}
-	}
-	for _, role := range roles {
-		known[strings.ToLower(role.RoleID)] = true
 	}
 	for i := range c.TestAccounts {
 		account := &c.TestAccounts[i]
@@ -276,7 +258,7 @@ func workspaceSiteReadiness(config *WorkspaceConfig, scopeConfirmed bool) []Site
 }
 
 // Unlike encoding/json's struct matching, these checks require exact keys and
-// distinguish an omitted legacy field from null in a non-null v15 field.
+// check exact names and distinguish missing fields from JSON null.
 func workspaceJSONFields(data []byte, allowed ...string) (map[string]json.RawMessage, bool) {
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(data, &fields) != nil || fields == nil {
@@ -298,18 +280,20 @@ func validWorkspaceProposalFields(data []byte) bool {
 	}
 	if raw, exists := fields["targets"]; exists {
 		var targets []json.RawMessage
-		if json.Unmarshal(raw, &targets) != nil {
+		if json.Unmarshal(raw, &targets) != nil || targets == nil {
 			return false
 		}
 		for _, target := range targets {
-			if _, ok := workspaceJSONFields(target, "name", "purpose", "origin", "testScope"); !ok {
+			if fields, ok := workspaceJSONFields(target, "name", "purpose", "origin", "testScope"); !ok || fields["testScope"] == nil {
 				return false
 			}
 		}
+	} else {
+		return false
 	}
 	raw, exists := fields["testAccounts"]
 	if !exists {
-		return true
+		return false
 	}
 	var accounts []json.RawMessage
 	if json.Unmarshal(raw, &accounts) != nil || accounts == nil || len(accounts) > 10 {

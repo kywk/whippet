@@ -99,7 +99,7 @@ func (p *Postgres) inspectStageRetry(ctx context.Context, tx *sql.Tx, plan *Plan
 	var raw []byte
 	var source StageRetrySource
 	var released bool
-	var cancelRequested sql.NullBool
+	var cancelRequested bool
 	var authorRevision int
 	var runWorkspace, kind string
 	err := tx.QueryRowContext(ctx, `SELECT r.test_id,r.editing_session_id,r.status,r.slot_released,r.author_payload,r.draft_revision,r.workspace_id,t.kind,r.cancel_requested FROM runs r JOIN tests t ON t.id=r.test_id WHERE r.id=$1`, *stage.AuthorRunID).Scan(&source.ModuleTestID, &source.EditingSessionID, &source.AuthorStatus, &released, &raw, &authorRevision, &runWorkspace, &kind, &cancelRequested)
@@ -113,11 +113,8 @@ func (p *Postgres) inspectStageRetry(ctx context.Context, tx *sql.Tx, plan *Plan
 	if json.Unmarshal(raw, &input) != nil || input.SkillID != "module-authoring" || input.Platform == nil || stringValue(input.Platform.PlanID) != plan.ID || stringValue(input.Platform.StageID) != stage.ID || input.EditingSessionID != source.EditingSessionID || source.ModuleTestID != stage.ModuleTestID || runWorkspace != workspace || kind != "module" || input.BaseRevision != authorRevision {
 		return retryReason(r, "source_unavailable"), nil
 	}
-	if cancelRequested.Valid && cancelRequested.Bool {
+	if cancelRequested {
 		return retryReason(r, "cancelled"), nil
-	}
-	if !cancelRequested.Valid {
-		return retryReason(r, "source_unavailable"), nil
 	}
 	source.AuthorRunID = *stage.AuthorRunID
 	source.ModuleRevision = input.BaseRevision
@@ -139,11 +136,8 @@ func (p *Postgres) inspectStageRetry(ctx context.Context, tx *sql.Tx, plan *Plan
 		if err != nil {
 			return r, err
 		}
-		if cancelRequested.Valid && cancelRequested.Bool {
+		if cancelRequested {
 			return retryReason(r, "cancelled"), nil
-		}
-		if !cancelRequested.Valid {
-			return retryReason(r, "source_unavailable"), nil
 		}
 		source.ValidationRunID = stage.ValidationRunID
 		source.ValidationStatus = &vr

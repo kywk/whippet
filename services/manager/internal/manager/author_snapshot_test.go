@@ -21,10 +21,11 @@ func TestM12AuthorSnapshotCapabilityAndProgress(t *testing.T) {
 	if validAuthorMetadata(planner, &script) == nil {
 		t.Fatal("planner received snapshot capability")
 	}
-	legacy := m7Dispatch(t, false).Author
-	*legacy.AllowedTools = append(*legacy.AllowedTools, "read_author_snapshot")
-	if validAuthorMetadata(legacy, &script) == nil {
-		t.Fatal("legacy received new capability")
+	unbound := m7Dispatch(t, false).Author
+	unbound.ToolRegistryVersion = nil
+	*unbound.AllowedTools = append(*unbound.AllowedTools, "read_author_snapshot")
+	if validAuthorMetadata(unbound, &script) == nil {
+		t.Fatal("unbound snapshot received new capability")
 	}
 	for _, status := range []string{"started", "succeeded", "failed", "heartbeat"} {
 		if !authorProgressPattern.MatchString("author:tool:1:read_author_snapshot:" + status) {

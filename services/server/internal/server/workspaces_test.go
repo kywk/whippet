@@ -144,7 +144,8 @@ func TestWorkspaceDispatchCarriesImmutableAuthorAndRunSnapshot(t *testing.T) {
 	for _, kind := range []string{"run", "validation", "author"} {
 		peer := &recordPeer{}
 		session := &Session{managerID: "manager-test", peer: peer, sent: map[string]time.Time{}}
-		a := Assignment{Run: Run{ID: NewID(), Kind: kind, WorkspaceSettings: settings}, AttemptID: NewID(), Script: "fixed script", TimeoutMS: settings.TimeoutMS}
+		snapshot := &WorkspaceContext{WorkspaceID: NewID(), SettingsRevision: settings.Revision}
+		a := Assignment{Run: Run{ID: NewID(), Kind: kind, WorkspaceSettings: settings, WorkspaceContext: snapshot, ScriptOrigin: "ai"}, AttemptID: NewID(), Script: "fixed script", TimeoutMS: settings.TimeoutMS}
 		if kind == "author" {
 			a.TimeoutMS = authorTimeoutMS
 			a.Author = &AuthorInput{ConversationID: NewID(), BaseRevision: 1, Messages: []ChatMessage{{Role: "user", Content: "test"}}}
@@ -153,18 +154,13 @@ func TestWorkspaceDispatchCarriesImmutableAuthorAndRunSnapshot(t *testing.T) {
 			t.Fatal(err)
 		}
 		var payload struct {
-			Kind              string             `json:"kind"`
-			TimeoutMS         int                `json:"timeoutMs"`
-			WorkspaceSettings *WorkspaceSettings `json:"workspaceSettings"`
+			Kind              string            `json:"kind"`
+			TimeoutMS         int               `json:"timeoutMs"`
+			WorkspaceContext  *WorkspaceContext `json:"workspaceContext"`
+			WorkspaceSettings json.RawMessage   `json:"workspaceSettings"`
 		}
-		if err := json.Unmarshal(peer.messages[0].Payload, &payload); err != nil || !sameWorkspaceSettings(settings, payload.WorkspaceSettings) || payload.TimeoutMS != a.TimeoutMS {
+		if err := json.Unmarshal(peer.messages[0].Payload, &payload); err != nil || payload.WorkspaceSettings != nil || !sameWorkspaceContext(snapshot, payload.WorkspaceContext) || payload.TimeoutMS != a.TimeoutMS {
 			t.Fatalf("%s snapshot lost: %+v %v", kind, payload, err)
-		}
-		settingsCopy := *settings
-		settingsCopy.Revision++
-		settingsCopy.DefaultTestURL = "http://changed.example.test/"
-		if sameWorkspaceSettings(&settingsCopy, payload.WorkspaceSettings) {
-			t.Fatal("queued payload changed with Workspace")
 		}
 	}
 }

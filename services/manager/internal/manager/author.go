@@ -52,9 +52,6 @@ func validDispatch(d Dispatch) error {
 	if d.Files != nil && d.ScriptOrigin != "manual" && d.WorkspaceID == "" {
 		return errors.New("scope_confirmation_required")
 	}
-	if err := validWorkspaceSettings(d.WorkspaceSettings); err != nil {
-		return err
-	}
 	if len(d.Script) > maxScriptBytes || d.TimeoutMS < 1 || d.TimeoutMS > 3600000 {
 		return errors.New("dispatch script/timeout out of range")
 	}

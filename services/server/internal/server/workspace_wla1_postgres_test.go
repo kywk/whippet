@@ -114,11 +114,11 @@ func TestWLA1WorkspaceProposalHTTP(t *testing.T) {
 
 	config := WorkspaceConfig{
 		Name: w.Name, Purpose: "驗證說明文章", BackgroundSummary: "網站提供公開說明及登入入口", TimeoutMS: 60000,
-		Targets: []WorkspaceOrigin{{Name: w.Name, Purpose: "查詢文章", Origin: "https://help.example"}},
+		TestAccounts: []TestAccount{}, Targets: []WorkspaceOrigin{{TestScope: testScopeUnknown, Name: w.Name, Purpose: "查詢文章", Origin: "https://help.example"}},
 	}
 	unanswered := interview(config, nil)
 	if unanswered.Content.Targets[0].TestScope != testScopeUnknown || unanswered.AccountCredentials == nil {
-		t.Fatalf("legacy defaults were not exposed: %+v", unanswered)
+		t.Fatalf("explicit unknown scope was not exposed: %+v", unanswered)
 	}
 	assertBlocked(unanswered, "scope_choice_required")
 	var scoped WorkspaceProposal

@@ -12,11 +12,11 @@ func m10PlatformInput(t *testing.T, role string) (AuthorInput, *ToolRegistry) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	m, p, _, e := loadSkill(repositoryFile("runtimes", "worker", "skills"), role, r)
+	m, p, files, e := loadSkill(repositoryFile("runtimes", "worker", "skills"), role, r)
 	if e != nil {
 		t.Fatal(e)
 	}
-	return AuthorInput{SkillID: role, SkillVersion: p.Version, Skills: []SkillSnapshot{p}, Budget: &m.Budget, Model: &m.Model, ToolRegistryVersion: r.Version, ToolRegistrySHA256: r.SHA256, AllowedTools: []string{"update_module_candidate", "request_module_validation", "propose_plan"}, Platform: &AuthorPlatform{}}, r
+	return AuthorInput{SkillID: role, SkillVersion: p.Version, Skills: []SkillSnapshot{p}, SkillFiles: SkillFileSnapshot{p.ID: files}, Budget: &m.Budget, Model: &m.Model, ToolRegistryVersion: r.Version, ToolRegistrySHA256: r.SHA256, AllowedTools: []string{"update_module_candidate", "request_module_validation", "propose_plan"}, Platform: &AuthorPlatform{}}, r
 }
 func TestM10PlatformFinalGuards(t *testing.T) {
 	input, r := m10PlatformInput(t, "module-authoring")

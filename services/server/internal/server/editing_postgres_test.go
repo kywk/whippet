@@ -87,8 +87,8 @@ func TestM7EditingLifecycle(t *testing.T) {
 		t.Fatalf("reads added data: %d %v", count, err)
 	}
 	versions, err := p.Versions(ctx, testID)
-	if err != nil || versions[0].Description != nil || versions[0].BackgroundSummary != nil {
-		t.Fatal("legacy version metadata fabricated", err)
+	if err != nil || versions[0].Description == "" || versions[0].BackgroundSummary == "" {
+		t.Fatal("seed version metadata missing", err)
 	}
 	type started struct {
 		s       EditingSession
@@ -212,7 +212,7 @@ func TestM7EditingLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if published.Description == nil || published.BackgroundSummary == nil || published.SummaryRunID == nil || *published.SummaryRunID != summary.ID ||
+	if published.Description == "" || published.BackgroundSummary == "" || published.SummaryRunID == nil || *published.SummaryRunID != summary.ID ||
 		strings.Join(published.SuggestedTags, ",") != "購物車,回歸" {
 		t.Fatal("published summary missing")
 	}
@@ -226,7 +226,7 @@ func TestM7EditingLifecycle(t *testing.T) {
 	}
 	published = assertPublishedTestMetadataPatch(h, published, tagged.MetadataRevision)
 	next, created, err := p.StartEditingSession(ctx, testID)
-	if err != nil || !created || next.ID == session.ID || next.Draft.Revision <= draft.Revision || next.SourceVersion == nil || next.SourceVersion.Description == nil || *next.SourceVersion.Description != *published.Description {
+	if err != nil || !created || next.ID == session.ID || next.Draft.Revision <= draft.Revision || next.SourceVersion == nil || next.SourceVersion.Description != published.Description {
 		t.Fatalf("new session source: %+v %v", next, err)
 	}
 	edit, err = p.CreateAuthor(ctx, testID, next.ID, "換成忘記密碼流程", next.Draft.Revision)
@@ -235,8 +235,8 @@ func TestM7EditingLifecycle(t *testing.T) {
 	}
 	a = h.claim(edit.Run.ID)
 	if a.Script != next.Draft.Script || a.Script != published.Script || a.Author.TestName != "M7 published name" ||
-		a.Author.SourceVersion == nil || a.Author.SourceVersion.ID != published.ID || stringValue(a.Author.SourceVersion.Description) != *published.Description ||
-		stringValue(a.Author.SourceVersion.BackgroundSummary) != *published.BackgroundSummary {
+		a.Author.SourceVersion == nil || a.Author.SourceVersion.ID != published.ID || a.Author.SourceVersion.Description != published.Description ||
+		a.Author.SourceVersion.BackgroundSummary != published.BackgroundSummary {
 		t.Fatalf("missing revision baseline: %+v", a.Author)
 	}
 	h.upload(a, "author.json", `{"message":"兩者驗證的功能不同。","requestValidation":false,"newTestNeeded":true}`)
@@ -394,12 +394,12 @@ func assertPublishedTestMetadataPatch(h m7DBHarness, published Version, beforePu
 	updated := versions[0]
 	if updated.ID != published.ID || updated.Revision != published.Revision || updated.Script != published.Script ||
 		stringValue(updated.ValidationRunID) != stringValue(published.ValidationRunID) || stringValue(updated.SummaryRunID) != stringValue(published.SummaryRunID) ||
-		stringValue(updated.Description) != body["description"] || stringValue(updated.BackgroundSummary) != body["backgroundSummary"] || versions[1].Description != nil {
+		updated.Description != body["description"] || updated.BackgroundSummary != body["backgroundSummary"] || versions[1].Description != history[1].Description {
 		h.t.Fatalf("metadata edit changed the version or its proof: %+v", updated)
 	}
 	var sourceDescription, sourceBackground string
 	err = h.p.DB.QueryRowContext(h.ctx, `SELECT description,background_summary FROM test_versions WHERE id=$1`, published.ID).Scan(&sourceDescription, &sourceBackground)
-	if err != nil || sourceDescription != stringValue(published.Description) || sourceBackground != stringValue(published.BackgroundSummary) {
+	if err != nil || sourceDescription != published.Description || sourceBackground != published.BackgroundSummary {
 		h.t.Fatalf("metadata edit altered the original acceptance summary: %v", err)
 	}
 	if _, err := h.p.Draft(h.ctx, test.ID); !errors.Is(err, ErrNotFound) {

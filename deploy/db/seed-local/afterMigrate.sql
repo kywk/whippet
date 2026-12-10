@@ -9,8 +9,8 @@ INSERT INTO tests(id, workspace_id, name, description) VALUES
  '固定頁面：斷言失敗範例', '刻意斷言錯誤文字，供整合驗證 failed 狀態與報告。')
 ON CONFLICT DO NOTHING;
 
-INSERT INTO test_versions(id, test_id, version, script, timeout_ms, workspace_settings) VALUES
-('20000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', 1,
+INSERT INTO test_versions(id, test_id, version, description, background_summary, script_origin, script, timeout_ms, workspace_settings) VALUES
+('20000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', 1, '確認本機頁面的標題與按鈕。', '使用固定 HTML，不連線至外部網站。', 'manual',
 $spec$import { test, expect } from '@playwright/test';
 
 test('Whippet local smoke succeeds', async ({ page }) => {
@@ -19,7 +19,7 @@ test('Whippet local smoke succeeds', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Run test' })).toBeVisible();
 });
 $spec$, 60000, '{"revision":1,"sites":[],"defaultTestUrl":"","timeoutMs":60000}'),
-('20000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000002', 1,
+('20000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000002', 1, '驗證失敗斷言會產生報告。', '使用固定 HTML 與刻意不符的標題。', 'manual',
 $spec$import { test, expect } from '@playwright/test';
 
 test('Whippet deliberate assertion failure', async ({ page }) => {

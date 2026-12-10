@@ -216,8 +216,6 @@ func loadWorkspaceListCredentials(ctx context.Context, tx *sql.Tx, items []works
 		return nil, nil
 	}
 
-	// The saved config and proposal have already projected legacy login roles
-	// into TestAccounts. Check only their referenced credential metadata.
 	rows, err := tx.QueryContext(ctx, `SELECT r.workspace_id,r.account_id,r.draft_ref,r.draft_version,
  a.secret_ref,a.secret_version,COALESCE(`+accountCredentialConfigured+`,false),
  EXISTS (SELECT FROM workspace_secrets s WHERE s.workspace_id=r.workspace_id::uuid

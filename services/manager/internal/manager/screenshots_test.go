@@ -35,7 +35,7 @@ func writeScreenshot(t *testing.T, taskDir string, index int) string {
 
 func TestScreenshotUploadsPrecedeReportsAndRetainRelativeName(t *testing.T) {
 	m, _, ctx := lifecycleManager(t, 1)
-	r := record{RunID: newID(), AttemptID: newID(), Kind: "run"}
+	r := record{ScriptOrigin: "manual", RunID: newID(), AttemptID: newID(), Kind: "run"}
 	name := writeScreenshot(t, m.taskDir(r), 1)
 	output := filepath.Join(m.taskDir(r), "output")
 	atomicJSON(filepath.Join(output, "result.json"), Result{Status: "succeeded"})

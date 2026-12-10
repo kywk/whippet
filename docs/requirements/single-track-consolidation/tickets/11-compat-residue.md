@@ -19,8 +19,18 @@
 
 ## 子任務
 
-- [ ] 11a Server、Manager、V1 與契約：`services/`、`contracts/`
+- [x] 11a Server、Manager、V1 與契約：`services/`、`contracts/`
 - [ ] 11b Worker、Skill 與 agent-bridge：`runtimes/`、`skills/`
 - [ ] 11c Web：`apps/web/`
 
 **驗證：** 各子任務跑自身模組的建置與測試（Server 需含整合測試）；`git grep -niE "legacy|compat|相容|舊版|升級前"` 在自己範圍內只剩已列保留理由的項目。
+
+### 11a 搜尋保留理由
+
+- Corgi 上游的公司設定、工具與技能版本、可重用模組的適用條件，以及 Playwright HTML 報告的瀏覽器儲存處理，都是現行介面的一部分。
+- 測試中的舊名稱分別指完整 API 與摘要的回應比較、內建種子、一般 HTTP、Manager 容量與取消、選用的報告能力、首次撰寫尚無驗證結果，以及不同工具組合的預算。這些測試涵蓋目前仍可由正常入口觸發的行為。
+- 錯誤來源、缺少收據或權限、錯誤的 Gateway 派工、已移除的 HTTP 操作與不存在的歷史版本，均保留拒絕案例。
+
+## 交接
+
+11a 已同步 Server、Manager、V1、契約與種子資料，登入驗證派送使用 `manual`，Worker 派送已移除 `workspaceSettings`。Server build、vet、PostgreSQL 整合測試（`stc_w3`，`-race -p 1`）、11b Worker build、Manager build/test，以及 gateway smoke 的 `py_compile` 與 `--help` 均通過。

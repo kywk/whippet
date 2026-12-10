@@ -180,7 +180,7 @@ func (p *Postgres) completeAuthorWith(ctx context.Context, testID, runID, attemp
 				if json.Unmarshal(rawInput, &input) != nil || settingsErr != nil || input.BaseRevision != baseRevision || input.ConversationID != session.ConversationID {
 					result = Result{Status: "failed", Error: authorFailureMessage}
 				} else if input.SkillID == "usecase-planner" || input.SkillID == "module-authoring" {
-					if effectiveScriptOrigin(origin) != effectiveScriptOrigin(d.ScriptOrigin) || script != d.Script || !sameWorkspaceSettings(settings, d.WorkspaceSettings) || !sameWorkspaceContext(runContext, d.WorkspaceContext) {
+					if origin != d.ScriptOrigin || script != d.Script || !sameWorkspaceSettings(settings, d.WorkspaceSettings) || !sameWorkspaceContext(runContext, d.WorkspaceContext) {
 						result = Result{Status: "failed", Error: authorFailureMessage}
 					} else {
 						if _, err = tx.ExecContext(ctx, "SAVEPOINT platform_completion"); err != nil {
@@ -229,7 +229,7 @@ func (p *Postgres) completeAuthorWith(ctx context.Context, testID, runID, attemp
 						result = Result{Status: "failed", Error: authorFailureMessage}
 					} else {
 						proof, proofErr := p.validationProof(ctx, tx, d)
-						if effectiveScriptOrigin(origin) != effectiveScriptOrigin(d.ScriptOrigin) || proofErr != nil || checkPublication(d.Revision, true, d, proof) != nil || !summaryBindingMatches(session, d, input, script, settings, runContext) ||
+						if origin != d.ScriptOrigin || proofErr != nil || checkPublication(d.Revision, true, d, proof) != nil || !summaryBindingMatches(session, d, input, script, settings, runContext) ||
 							(input.ModuleSummary != nil && !runReclaimed(ctx, tx, proof.id)) || input.ValidationEvidence.AttemptID != proof.attemptID || d.summaryRunID == nil || *d.summaryRunID != runID {
 							result = Result{Status: "failed", Error: "Acceptance summary no longer matches the current editing session."}
 						} else if _, err = tx.ExecContext(ctx, `UPDATE drafts SET summary_description=$2,summary_background=$3,summary_name=$4,summary_suggested_tags=$5 WHERE test_id=$1 AND summary_run_id=$6`, testID, out.Description, out.BackgroundSummary, out.Name, tagArrayJSON(out.SuggestedTags), runID); err != nil {
@@ -259,7 +259,7 @@ func (p *Postgres) completeAuthorWith(ctx context.Context, testID, runID, attemp
 						result = Result{Status: "failed", Error: authorFailureMessage}
 					} else {
 						contextMatches := input.SkillID == "" || input.ContextRevision == session.ContextRevision
-						snapshotMatches := effectiveScriptOrigin(origin) == effectiveScriptOrigin(d.ScriptOrigin) && contextMatches && d.Revision == baseRevision && script == d.Script && sameWorkspaceSettings(settings, d.WorkspaceSettings) && sameWorkspaceContext(runContext, d.WorkspaceContext)
+						snapshotMatches := origin == d.ScriptOrigin && contextMatches && d.Revision == baseRevision && script == d.Script && sameWorkspaceSettings(settings, d.WorkspaceSettings) && sameWorkspaceContext(runContext, d.WorkspaceContext)
 						if !snapshotMatches {
 							plan.changed = false
 							plan.requestValidation = false

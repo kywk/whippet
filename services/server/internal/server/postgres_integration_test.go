@@ -18,8 +18,8 @@ func manualSeedVersions(t *testing.T, p *Postgres, ctx context.Context) {
 	t.Helper()
 	for _, seed := range []string{"20000000-0000-4000-8000-000000000001", "20000000-0000-4000-8000-000000000002"} {
 		id := NewID()
-		result, err := p.DB.ExecContext(ctx, `INSERT INTO test_versions(id,test_id,version,script,script_hash,timeout_ms,workspace_settings,workspace_context,script_origin)
- SELECT $1,test_id,2,script,script_hash,timeout_ms,workspace_settings,workspace_context,'manual' FROM test_versions WHERE id=$2`, id, seed)
+		result, err := p.DB.ExecContext(ctx, `INSERT INTO test_versions(description,background_summary,id,test_id,version,script,script_hash,timeout_ms,workspace_settings,workspace_context,script_origin)
+ SELECT 'Fixture version','Fixture background',$1,test_id,2,script,script_hash,timeout_ms,workspace_settings,workspace_context,'manual' FROM test_versions WHERE id=$2`, id, seed)
 		if err != nil {
 			t.Fatal(err)
 		}

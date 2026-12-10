@@ -54,7 +54,7 @@ func newArchiveFixture(t *testing.T) *archiveFixture {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	engine, peer := NewEngine(p, log), &recordPeer{}
 	t.Cleanup(engine.Close)
-	session, err := engine.attachNode(ctx, nodePrincipal{Legacy: true}, "manager-test", peer, ManagerHello{Capacity: 2, GatewayAuthor: true}, nil, true)
+	session, err := engine.attachNode(ctx, nodePrincipal{DeploymentToken: true}, "manager-test", peer, ManagerHello{Capacity: 2, GatewayAuthor: true}, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}

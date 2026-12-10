@@ -35,7 +35,7 @@ type versionSummary struct {
 	CreatedAt         time.Time `json:"createdAt"`
 	ValidationRunID   *string   `json:"validationRunId"`
 	ScriptOrigin      string    `json:"scriptOrigin"`
-	Description       *string   `json:"description"`
+	Description       string    `json:"description"`
 	PreviousVersionID *string   `json:"previousVersionId"`
 	HasCustomReport   bool      `json:"hasCustomReport"`
 }

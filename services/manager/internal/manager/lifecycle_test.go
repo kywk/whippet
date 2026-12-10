@@ -118,7 +118,7 @@ func lifecycleManager(t *testing.T, capacity int) (*Manager, *lifecycleDocker, c
 }
 
 func dispatchForTest() Envelope {
-	return message("manager-test", "dispatch", newID(), newID(), Dispatch{Kind: "run", Script: "synthetic fixture", TimeoutMS: 1000})
+	return message("manager-test", "dispatch", newID(), newID(), Dispatch{Kind: "run", ScriptOrigin: "manual", Script: "synthetic fixture", TimeoutMS: 1000})
 }
 
 func awaitAttempt(t *testing.T, events <-chan string, attemptID string) {
@@ -195,7 +195,7 @@ func TestHeartbeatCapacityTracksPersistedSlotsAcrossRestart(t *testing.T) {
 			t.Fatalf("occupied slots = %d, want %d", occupied, wantAttempts+wantSessions)
 		}
 	}
-	run := record{RunID: newID(), AttemptID: newID(), ResultMessageID: newID(), Phase: "running"}
+	run := record{ScriptOrigin: "manual", RunID: newID(), AttemptID: newID(), ResultMessageID: newID(), Phase: "running"}
 	lease := sessionRecord{SessionID: newID(), LeaseID: newID(), WorkspaceID: newID(), DeadlineAt: time.Now().Add(time.Minute).UnixMilli(), State: "ready"}
 	if err := m.store(run); err != nil {
 		t.Fatal(err)
@@ -203,7 +203,7 @@ func TestHeartbeatCapacityTracksPersistedSlotsAcrossRestart(t *testing.T) {
 	if err := saveSession(lease); err != nil {
 		t.Fatal(err)
 	}
-	history := record{RunID: newID(), AttemptID: newID(), ResultMessageID: newID(), Phase: "complete", Reclaimed: true, Result: &Result{Status: "failed"}}
+	history := record{ScriptOrigin: "manual", RunID: newID(), AttemptID: newID(), ResultMessageID: newID(), Phase: "complete", Reclaimed: true, Result: &Result{Status: "failed"}}
 	if err := m.store(history); err != nil {
 		t.Fatal(err)
 	}
@@ -454,7 +454,7 @@ func TestM2CancelMatchesAttemptAndWaitsForReclamation(t *testing.T) {
 func TestM2CancelDuringCollectionCannotBeOverwritten(t *testing.T) {
 	m, _, ctx := lifecycleManager(t, 1)
 	dispatch := dispatchForTest()
-	stale := record{RunID: dispatch.RunID, AttemptID: dispatch.AttemptID, Phase: "collecting", Reclaimed: true, Result: &Result{Status: "succeeded"}, ResultMessageID: newID()}
+	stale := record{ScriptOrigin: "manual", RunID: dispatch.RunID, AttemptID: dispatch.AttemptID, Phase: "collecting", Reclaimed: true, Result: &Result{Status: "succeeded"}, ResultMessageID: newID()}
 	if err := m.store(stale); err != nil {
 		t.Fatal(err)
 	}
@@ -481,11 +481,11 @@ func TestM2CancelLostDispatchAndRestartNeverReexecute(t *testing.T) {
 	if journalRecord(m, dispatch.AttemptID).Result.Status != "cancelled" {
 		t.Fatal("cancel-before-dispatch did not persist its terminal state")
 	}
-	interrupted := record{RunID: newID(), AttemptID: newID(), Phase: "running", TimeoutMS: 1000, ResultMessageID: newID()}
+	interrupted := record{ScriptOrigin: "manual", RunID: newID(), AttemptID: newID(), Phase: "running", TimeoutMS: 1000, ResultMessageID: newID()}
 	if err := m.store(interrupted); err != nil {
 		t.Fatal(err)
 	}
-	cancelled := record{RunID: newID(), AttemptID: newID(), Phase: "running", TimeoutMS: 1000, ResultMessageID: newID(), CancelRequested: true}
+	cancelled := record{ScriptOrigin: "manual", RunID: newID(), AttemptID: newID(), Phase: "running", TimeoutMS: 1000, ResultMessageID: newID(), CancelRequested: true}
 	if err := m.store(cancelled); err != nil {
 		t.Fatal(err)
 	}

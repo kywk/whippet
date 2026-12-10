@@ -39,7 +39,7 @@ func TestM8WorkspaceSliceA(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Manual execution is available before AI scope confirmation.
-	if w1.ConversationID == w2.ConversationID || !w1.ExecutionAvailable || w1.Revision != 1 || w1.Settings != nil {
+	if w1.ConversationID == w2.ConversationID || !w1.Capabilities.ManualExecution.Available || w1.Revision != 1 || w1.Settings != nil {
 		t.Fatal("workspace isolation/defaults")
 	}
 	test, err := p.CreateTest(ctx, w1.ID, "測試", "")
@@ -156,7 +156,7 @@ func TestM8WorkspaceSliceA(t *testing.T) {
 	if err != nil || pending.CurrentProposal == nil || pending.CurrentProposal.Status != "pending" || pending.Settings != nil || len(pending.Roles) != 0 {
 		t.Fatalf("result auto-applied or missing proposal: %+v %v", pending, err)
 	}
-	proposal := seedLegacyProposalRole(t, p, ctx, *pending.CurrentProposal, config.LoginRoles[0])
+	proposal := seedAssignedProposalRole(t, p, ctx, *pending.CurrentProposal, config.LoginRoles[0])
 	if _, err := p.WorkspaceProposal(ctx, w2.ID, proposal.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatal("cross-workspace proposal exposed")
 	}
@@ -172,7 +172,7 @@ func TestM8WorkspaceSliceA(t *testing.T) {
 		t.Fatalf("scope confirmation: %v", err)
 	}
 	confirmed, applied, err := p.ActWorkspaceProposal(ctx, w1.ID, proposal.ID, "confirm", 1)
-	if err != nil || confirmed.Revision != 2 || confirmed.Lifecycle != "active" || confirmed.Settings == nil || !confirmed.ExecutionAvailable || applied.Status != "applied" {
+	if err != nil || confirmed.Revision != 2 || confirmed.Lifecycle != "active" || confirmed.Settings == nil || !confirmed.Capabilities.ManualExecution.Available || applied.Status != "applied" {
 		t.Fatalf("confirm: %+v %v", confirmed, err)
 	}
 	again, _, err := p.ActWorkspaceProposal(ctx, w1.ID, proposal.ID, "confirm", 1)
@@ -203,8 +203,12 @@ func TestM8WorkspaceSliceA(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.CreateRun(ctx, seedTests[0].ID); !errors.Is(err, ErrScopeConfirmation) {
-		t.Fatal("formal run not gated")
+	run, err := p.CreateRun(ctx, seedTests[0].ID)
+	if err != nil || run.ScriptOrigin != "manual" {
+		t.Fatal("manual seed run", err)
+	}
+	if _, err := p.Cancel(ctx, run.ID); err != nil {
+		t.Fatal(err)
 	}
 	values := credentialValues{"synthetic-user", "synthetic-password"}
 	ref, err := p.SaveWorkspaceCredentials(ctx, w1.ID, role, 0, values)
@@ -326,10 +330,9 @@ func TestM8WorkspaceSliceA(t *testing.T) {
 	}
 }
 
-func seedLegacyProposalRole(t *testing.T, p *Postgres, ctx context.Context, proposal WorkspaceProposal, role WorkspaceRole) WorkspaceProposal {
+func seedAssignedProposalRole(t *testing.T, p *Postgres, ctx context.Context, proposal WorkspaceProposal, role WorkspaceRole) WorkspaceProposal {
 	t.Helper()
-	// Existing v8 drafts may already have an assigned role. v15 author output
-	// can retain that role, but no longer creates aliases for new accounts.
+	// A saved proposal may retain a role with its own ID, independent of test accounts.
 	role.RoleID = stringPointer(NewID())
 	if _, err := p.DB.ExecContext(ctx, `INSERT INTO workspace_roles(id,workspace_id) VALUES($1,$2)`, role.RoleID, proposal.WorkspaceID); err != nil {
 		t.Fatal(err)

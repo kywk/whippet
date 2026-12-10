@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -125,58 +124,7 @@ func historyFragments(rows []historyRow, sequence, offset int64) ([]HistoryItem,
 	return items, nil, nil
 }
 
-func (a *API) conversationHistory(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	if r.TLS == nil {
-		writeError(w, 400, "protected_transport_required", "Manager history requires TLS")
-		return
-	}
-	id, attempt := r.PathValue("id"), r.PathValue("attemptId")
-	if !ValidID(id) || !ValidID(attempt) {
-		a.fail(w, ErrInvalid)
-		return
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, 1024)
-	var body struct {
-		Cursor json.RawMessage `json:"cursor"`
-	}
-	if err := decodeBody(w, r, &body); err != nil {
-		a.fail(w, err)
-		return
-	}
-	var cursor *string
-	if len(body.Cursor) == 0 || json.Unmarshal(body.Cursor, &cursor) != nil {
-		a.fail(w, ErrInvalid)
-		return
-	}
-	if _, _, err := historyCursor(cursor, 9223372036854775807); err != nil {
-		a.fail(w, err)
-		return
-	}
-	node := nodeFromContext(r.Context())
-	manager, epoch, ready := a.engine.credentialManager(node.ID)
-	if !ready {
-		a.fail(w, ErrHistoryUnavailable)
-		return
-	}
-	page, err := a.store.ConversationHistory(r.Context(), manager, id, attempt, cursor)
-	if err != nil {
-		a.fail(w, err)
-		return
-	}
-	current, currentEpoch, ready := a.engine.credentialManager(node.ID)
-	if !ready || current != manager || currentEpoch != epoch {
-		a.fail(w, ErrHistoryUnavailable)
-		return
-	}
-	writeJSON(w, 200, page)
-}
-
-func (p *Postgres) ConversationHistory(ctx context.Context, manager, run, attempt string, cursor *string) (HistoryPage, error) {
-	return p.conversationHistory(ctx, manager, run, attempt, cursor, nil, nil)
-}
-
-func (p *Postgres) conversationHistory(ctx context.Context, manager, run, attempt string, cursor *string, request *HarnessToolRequest, registry *ToolRegistry) (HistoryPage, error) {
+func (p *Postgres) conversationHistory(ctx context.Context, manager, run, attempt string, cursor *string, request HarnessToolRequest, registry *ToolRegistry) (HistoryPage, error) {
 	page := HistoryPage{RunID: run, AttemptID: attempt, Items: []HistoryItem{}}
 	tx, err := p.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -191,17 +139,12 @@ func (p *Postgres) conversationHistory(ctx context.Context, manager, run, attemp
 		return page, dbError(err)
 	}
 	var input AuthorInput
-	if kind != "author" || json.Unmarshal(raw, &input) != nil || (request == nil && input.SkillVersion != "1") || input.History == nil ||
+	if kind != "author" || json.Unmarshal(raw, &input) != nil || input.History == nil ||
 		!ValidID(input.ConversationID) || !containsHistoryTool(input.AllowedTools) {
 		return page, ErrHistoryUnavailable
 	}
-	if request == nil && hasToolSnapshot(input) {
-		return page, ErrHistoryUnavailable
-	}
-	if request != nil {
-		if err := validateToolSnapshot(input, registry, request.Name); err != nil {
-			return page, err
-		}
+	if err := validateToolSnapshot(input, registry, request.Name); err != nil {
+		return page, err
 	}
 	max, err := historySequence(input.History.MaxSequence)
 	if err != nil {
@@ -214,16 +157,8 @@ func (p *Postgres) conversationHistory(ctx context.Context, manager, run, attemp
 	page.ConversationID, page.MaxSequence = input.ConversationID, input.History.MaxSequence
 	// Preserve the existing Workspace -> Test/Conversation -> Draft -> Run lock
 	// order. Cancellation cannot change the checked Run while this page is read.
-	scopeSkill := input.SkillID
-	if request != nil {
-		scopeSkill = "test-author"
-		if page.TestID == nil {
-			scopeSkill = "workspace-author"
-		}
-	}
-	switch scopeSkill {
-	case "test-author":
-		if page.TestID == nil || page.EditingSessionID == nil || input.EditingSessionID != *page.EditingSessionID {
+	if page.TestID != nil {
+		if page.EditingSessionID == nil || input.EditingSessionID != *page.EditingSessionID {
 			return page, ErrHistoryUnavailable
 		}
 		d, s, err := requireEditingDraft(ctx, tx, *page.TestID, *page.EditingSessionID, existingWorkspaceWork)
@@ -236,8 +171,8 @@ func (p *Postgres) conversationHistory(ctx context.Context, manager, run, attemp
 		if s.WorkspaceID != page.WorkspaceID || s.ConversationID != input.ConversationID || d.Revision != input.BaseRevision || s.ContextRevision != input.ContextRevision {
 			return page, ErrHistoryUnavailable
 		}
-	case "workspace-author":
-		if page.TestID != nil || page.EditingSessionID != nil || input.EditingSessionID != "" {
+	} else {
+		if page.EditingSessionID != nil || input.EditingSessionID != "" {
 			return page, ErrHistoryUnavailable
 		}
 		w, _, err := readWorkspaceCore(ctx, tx, page.WorkspaceID, true)
@@ -253,8 +188,6 @@ func (p *Postgres) conversationHistory(ctx context.Context, manager, run, attemp
 		if conversation != input.ConversationID || w.Revision != input.BaseRevision || revision != input.ContextRevision {
 			return page, ErrHistoryUnavailable
 		}
-	default:
-		return page, ErrHistoryUnavailable
 	}
 	var owned bool
 	owner := "test"
@@ -283,38 +216,33 @@ func (p *Postgres) conversationHistory(ctx context.Context, manager, run, attemp
 	if err != nil {
 		return page, err
 	}
-	if dispatch != nil && request == nil {
+	var priorHash string
+	var priorResult []byte
+	err = tx.QueryRowContext(ctx, `SELECT request_hash,result FROM harness_history_calls WHERE run_id=$1 AND attempt_id=$2 AND call_id=$3`, run, attempt, request.CallID).Scan(&priorHash, &priorResult)
+	if err == nil {
+		if priorHash != scriptHash(string(request.Arguments)) {
+			return page, ErrConflict
+		}
+		if err = p.authorizeGatewayTool(ctx, tx, dispatch, request.CallID, request.Name, priorHash, true); err != nil {
+			return page, err
+		}
+		if err = json.Unmarshal(priorResult, &page); err != nil {
+			return page, err
+		}
+		return page, tx.Commit()
+	}
+	if err != sql.ErrNoRows {
+		return page, err
+	}
+	var count, other int
+	if err = tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM harness_history_calls WHERE run_id=$1 AND attempt_id=$2),(SELECT count(*) FROM platform_tool_calls WHERE run_id=$1 AND attempt_id=$2)`, run, attempt).Scan(&count, &other); err != nil {
+		return page, err
+	}
+	if count >= 4 || count+other >= input.Budget.MaxToolCalls {
 		return page, ErrHistoryUnavailable
 	}
-	if request != nil {
-		var priorHash string
-		var priorResult []byte
-		err = tx.QueryRowContext(ctx, `SELECT request_hash,result FROM harness_history_calls WHERE run_id=$1 AND attempt_id=$2 AND call_id=$3`, run, attempt, request.CallID).Scan(&priorHash, &priorResult)
-		if err == nil {
-			if priorHash != scriptHash(string(request.Arguments)) {
-				return page, ErrConflict
-			}
-			if err = p.authorizeGatewayTool(ctx, tx, dispatch, request.CallID, request.Name, priorHash, true); err != nil {
-				return page, err
-			}
-			if err = json.Unmarshal(priorResult, &page); err != nil {
-				return page, err
-			}
-			return page, tx.Commit()
-		}
-		if err != sql.ErrNoRows {
-			return page, err
-		}
-		var count, other int
-		if err = tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM harness_history_calls WHERE run_id=$1 AND attempt_id=$2),(SELECT count(*) FROM platform_tool_calls WHERE run_id=$1 AND attempt_id=$2)`, run, attempt).Scan(&count, &other); err != nil {
-			return page, err
-		}
-		if count >= 4 || count+other >= input.Budget.MaxToolCalls {
-			return page, ErrHistoryUnavailable
-		}
-		if err := p.authorizeGatewayTool(ctx, tx, dispatch, request.CallID, request.Name, scriptHash(string(request.Arguments)), false); err != nil {
-			return page, err
-		}
+	if err := p.authorizeGatewayTool(ctx, tx, dispatch, request.CallID, request.Name, scriptHash(string(request.Arguments)), false); err != nil {
+		return page, err
 	}
 	// Bound database reads as well as response size. Clamp only the extraction
 	// position; historyFragments still rejects an offset beyond the real length.
@@ -343,18 +271,16 @@ func (p *Postgres) conversationHistory(ctx context.Context, manager, run, attemp
 	if err != nil {
 		return page, err
 	}
-	if request != nil {
-		raw, marshalErr := json.Marshal(page)
-		if marshalErr != nil {
-			return page, marshalErr
-		}
-		tool, ok := registry.tool(request.Name)
-		if !ok || len(raw) > tool.Limits.MaxOutputBytes {
-			return page, ErrHistoryUnavailable
-		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO harness_history_calls(run_id,attempt_id,call_id,request_hash,result) VALUES($1,$2,$3,$4,$5)`, run, attempt, request.CallID, scriptHash(string(request.Arguments)), string(raw)); err != nil {
-			return page, err
-		}
+	raw, marshalErr := json.Marshal(page)
+	if marshalErr != nil {
+		return page, marshalErr
+	}
+	tool, ok := registry.tool(request.Name)
+	if !ok || len(raw) > tool.Limits.MaxOutputBytes {
+		return page, ErrHistoryUnavailable
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO harness_history_calls(run_id,attempt_id,call_id,request_hash,result) VALUES($1,$2,$3,$4,$5)`, run, attempt, request.CallID, scriptHash(string(request.Arguments)), string(raw)); err != nil {
+		return page, err
 	}
 	if err = tx.Commit(); err != nil {
 		return page, err

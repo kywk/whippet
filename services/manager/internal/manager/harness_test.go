@@ -109,11 +109,6 @@ func TestM10HarnessRoutingScopeReplayAndActiveAttempt(t *testing.T) {
 	if requests.Load() != 1 {
 		t.Fatal("foreign attempt reached server")
 	}
-	legacy := &historyChannel{ctx: ctx, r: r, input: sink, client: server.Client()}
-	old, _ := json.Marshal(historyRequest{Kind: "history_request", RequestID: newID(), AttemptID: r.AttemptID})
-	if !legacy.handle(string(old)) {
-		t.Fatal("legacy downgrade not consumed")
-	}
 	cancel()
 	channel.handle(encodeTool(t, q))
 	select {

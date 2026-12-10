@@ -245,7 +245,7 @@ func readEditingSummary(ctx context.Context, q queryDB, s EditingSession, d draf
 	if input.ValidationEvidence != nil {
 		info.ValidationRunID = input.ValidationEvidence.RunID
 	}
-	info.ValidForCurrentDraft = effectiveScriptOrigin(run.ScriptOrigin) == effectiveScriptOrigin(d.ScriptOrigin) && stringValue(run.TestID) == s.TestID && run.Status == "succeeded" && d.summaryDescription != nil && d.summaryBackground != nil && summaryBindingMatches(s, d, input, script, settings, run.WorkspaceContext)
+	info.ValidForCurrentDraft = run.ScriptOrigin == d.ScriptOrigin && stringValue(run.TestID) == s.TestID && run.Status == "succeeded" && d.summaryDescription != nil && d.summaryBackground != nil && summaryBindingMatches(s, d, input, script, settings, run.WorkspaceContext)
 	return info, nil
 }
 
@@ -258,7 +258,7 @@ func acceptedSummary(ctx context.Context, tx *sql.Tx, s EditingSession, d draftS
 	if err != nil {
 		return out, err
 	}
-	if effectiveScriptOrigin(run.ScriptOrigin) != effectiveScriptOrigin(d.ScriptOrigin) || stringValue(run.TestID) != s.TestID || run.Status != "succeeded" || !summaryBindingMatches(s, d, input, script, settings, run.WorkspaceContext) || input.ValidationEvidence.AttemptID != proof.attemptID {
+	if run.ScriptOrigin != d.ScriptOrigin || stringValue(run.TestID) != s.TestID || run.Status != "succeeded" || !summaryBindingMatches(s, d, input, script, settings, run.WorkspaceContext) || input.ValidationEvidence.AttemptID != proof.attemptID {
 		return out, fmt.Errorf("%w: acceptance summary is stale", ErrConflict)
 	}
 	return summaryOutput{Description: *d.summaryDescription, BackgroundSummary: *d.summaryBackground, Name: d.summaryName, SuggestedTags: d.summarySuggestedTags}, nil
@@ -299,7 +299,7 @@ func (p *Postgres) CreateSummary(ctx context.Context, testID, sessionID string, 
 		if err != nil {
 			return Run{}, err
 		}
-		if effectiveScriptOrigin(r.ScriptOrigin) == effectiveScriptOrigin(d.ScriptOrigin) && summaryBindingMatches(s, d, input, script, settings, r.WorkspaceContext) && (r.Status == "succeeded" || !Terminal(r.Status)) {
+		if r.ScriptOrigin == d.ScriptOrigin && summaryBindingMatches(s, d, input, script, settings, r.WorkspaceContext) && (r.Status == "succeeded" || !Terminal(r.Status)) {
 			return scanRun(tx.QueryRowContext(ctx, `SELECT `+runColumns+` FROM runs r WHERE r.id=$1`, r.ID))
 		}
 	}

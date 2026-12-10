@@ -78,7 +78,7 @@ func TestM8BServerLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !workspace.Capabilities.ManualExecution.Available || workspace.Capabilities.AIExecution.Available || !workspace.ExecutionAvailable || workspace.UnavailableReason != nil {
+	if !workspace.Capabilities.ManualExecution.Available || workspace.Capabilities.AIExecution.Available {
 		t.Fatal("unconfirmed Workspace locked manual runner")
 	}
 	test, err := p.CreateTest(ctx, workspace.ID, "manual", "")
@@ -90,7 +90,7 @@ func TestM8BServerLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := *session.Draft
-	if d.ScriptOrigin != "legacy" {
+	if d.ScriptOrigin != "ai" {
 		t.Fatal("empty draft fabricated manual origin")
 	}
 	const script = `import {test,expect} from '@playwright/test'; test('manual',async({page})=>{for(const word of ['ok']){await page.setContent('<h1>'+word+'</h1>');await expect(page.getByRole('heading')).toHaveText(word);}});`
@@ -196,7 +196,7 @@ func TestM8BServerLifecycle(t *testing.T) {
 	}
 	config := m8Config()
 	config.Targets[0].TestScope = testScopeGuest
-	proposal := seedLegacyProposalRole(t, p, ctx, interview(workspace.ID, config), config.LoginRoles[0])
+	proposal := seedAssignedProposalRole(t, p, ctx, interview(workspace.ID, config), config.LoginRoles[0])
 	role := *proposal.Content.LoginRoles[0].RoleID
 	ref, err := p.SaveWorkspaceCredentials(ctx, workspace.ID, role, 0, credentialValues{"synthetic-user", "synthetic-password"})
 	if err != nil {
@@ -299,24 +299,11 @@ func TestM8BServerLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	const seedWorkspace = "00000000-0000-4000-8000-000000000001"
-	const seedTest = "10000000-0000-4000-8000-000000000001"
-	if _, err := p.CreateRun(ctx, seedTest); !errors.Is(err, ErrScopeConfirmation) {
-		t.Fatal("legacy treated as manual")
+	seedRun, err := p.CreateRun(ctx, "10000000-0000-4000-8000-000000000001")
+	if err != nil || seedRun.ScriptOrigin != "manual" {
+		t.Fatal("seed script origin", err)
 	}
-	seedProposal := interview(seedWorkspace, config)
-	if _, _, err := p.ActWorkspaceProposal(ctx, seedWorkspace, seedProposal.ID, "confirm", 1); err != nil {
-		t.Fatal(err)
-	}
-	legacyRun, err := p.CreateRun(ctx, seedTest)
-	if err != nil || legacyRun.ScriptOrigin != "legacy" || legacyRun.WorkspaceContext.Config == nil {
-		t.Fatal("legacy fresh run scope", err)
-	}
-	versions, err := p.Versions(ctx, seedTest)
-	if err != nil || versions[0].ScriptOrigin != "legacy" || versions[0].WorkspaceContext != nil {
-		t.Fatal("legacy history rewritten")
-	}
-	if _, err := p.DB.ExecContext(ctx, `UPDATE runs SET script_origin='manual' WHERE id=$1`, legacyRun.ID); err == nil {
+	if _, err := p.DB.ExecContext(ctx, `UPDATE runs SET script_origin='ai' WHERE id=$1`, seedRun.ID); err == nil {
 		t.Fatal("run origin mutable")
 	}
 	if _, err := p.DB.ExecContext(ctx, `UPDATE test_versions SET script_origin='ai' WHERE id=$1`, version.ID); err == nil {

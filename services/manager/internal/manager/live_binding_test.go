@@ -39,16 +39,16 @@ func TestLiveSensitiveOfferBindingRejectsStaleDowngradeAndModeAnswers(t *testing
 			t.Fatal("retired offer reactivated")
 		}
 	}
-	if _, _, err = b.plan(liveState{State: "connecting", Offer: "legacy"}, &c, true); err == nil {
+	if _, _, err = b.plan(liveState{State: "connecting", Offer: "unbound"}, &c, true); err == nil {
 		t.Fatal("downgraded after versioned signaling")
 	}
 }
 
-func TestLiveSensitiveLegacyInitialAndJPEGResumeOrdering(t *testing.T) {
-	legacy := liveOfferBinding{}
+func TestLiveSensitiveInitialAndJPEGResumeOrdering(t *testing.T) {
+	unbound := liveOfferBinding{}
 	c := liveControl{Mode: "webrtc"}
-	if _, _, err := legacy.plan(liveState{State: "connecting", Offer: "legacy"}, &c, true); err != nil || !legacy.acceptsAnswer(liveWire{}) {
-		t.Fatal("legacy first negotiation broke", err)
+	if _, _, err := unbound.plan(liveState{State: "connecting", Offer: "unbound"}, &c, true); err == nil || unbound.acceptsAnswer(liveWire{}) {
+		t.Fatal("accepted offer without ID", err)
 	}
 	b := liveOfferBinding{}
 	c = liveControl{Mode: "jpeg"}

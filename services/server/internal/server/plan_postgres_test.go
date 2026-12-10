@@ -30,7 +30,7 @@ func m10PlanFixture(t *testing.T) (*Postgres, context.Context, Test, EditingSess
 	}
 	metadata := Module{Slug: slug, ModuleKind: "setup", ExportName: "prepare", Harness: m10BundleSpec}
 	version := NewID()
-	if _, err = p.DB.ExecContext(ctx, `INSERT INTO test_versions(id,test_id,version,script,timeout_ms,workspace_settings,module,script_origin) VALUES($1,$2,1,$3,60000,$4,$5,'manual')`, version, module.ID, m10BundleModule, settingsJSON(&w.WorkspaceSettings), jsonText(metadata)); err != nil {
+	if _, err = p.DB.ExecContext(ctx, `INSERT INTO test_versions(description,background_summary,id,test_id,version,script,timeout_ms,workspace_settings,module,script_origin) VALUES('Fixture version','Fixture background',$1,$2,1,$3,60000,$4,$5,'manual')`, version, module.ID, m10BundleModule, settingsJSON(&w.WorkspaceSettings), jsonText(metadata)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = p.DB.ExecContext(ctx, `UPDATE tests SET published_version_id=$2 WHERE id=$1`, module.ID, version); err != nil {

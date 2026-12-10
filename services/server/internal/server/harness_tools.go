@@ -148,5 +148,5 @@ func (p *Postgres) HarnessHistory(ctx context.Context, manager, run, attempt str
 	if err != nil {
 		return HistoryPage{}, err
 	}
-	return p.conversationHistory(ctx, manager, run, attempt, cursor, &request, registry)
+	return p.conversationHistory(ctx, manager, run, attempt, cursor, request, registry)
 }

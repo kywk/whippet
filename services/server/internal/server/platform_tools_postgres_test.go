@@ -20,7 +20,7 @@ func m10PlatformCandidateFlow(t *testing.T, mode string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	manifest, pin, _, err := loadSkill(repositoryFile("runtimes", "worker", "skills"), "usecase-planner", registry)
+	manifest, pin, files, err := loadSkill(repositoryFile("runtimes", "worker", "skills"), "usecase-planner", registry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,6 +36,7 @@ func m10PlatformCandidateFlow(t *testing.T, mode string) {
 	input := editingAuthorInput(s, d, "usecase-planner", []ChatMessage{{Role: "user", Content: "synthetic plan"}})
 	input.SkillVersion = pin.Version
 	input.Skills = []SkillSnapshot{pin}
+	input.SkillFiles = SkillFileSnapshot{pin.ID: files}
 	input.Platform = &AuthorPlatform{}
 	input.Budget = &manifest.Budget
 	input.Model = &manifest.Model

@@ -34,8 +34,8 @@ func TestPublishedVersionConversationHTTP(t *testing.T) {
 	exec(`INSERT INTO messages(id,conversation_id,role,content,base_revision,proposed_script)
  VALUES($1,$2,'assistant','末則回覆',1,'internal candidate')`, NewID(), session.ConversationID)
 	versionID := NewID()
-	exec(`INSERT INTO test_versions(id,test_id,version,source_revision,script,script_hash,timeout_ms,workspace_settings,editing_session_id,script_origin)
- SELECT $1,test_id,2,revision,script,script_hash,timeout_ms,workspace_settings,$2,'ai' FROM draft_revisions WHERE test_id=$3 AND revision=$4`,
+	exec(`INSERT INTO test_versions(description,background_summary,id,test_id,version,source_revision,script,script_hash,timeout_ms,workspace_settings,editing_session_id,script_origin)
+ SELECT 'Fixture version','Fixture background',$1,test_id,2,revision,script,script_hash,timeout_ms,workspace_settings,$2,'ai' FROM draft_revisions WHERE test_id=$3 AND revision=$4`,
 		versionID, session.ID, testID, session.Draft.Revision)
 
 	const adminToken = "synthetic-version-history-admin"

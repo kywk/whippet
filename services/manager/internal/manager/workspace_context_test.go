@@ -15,14 +15,16 @@ func m8Config() map[string]any {
 }
 func m8Dispatch(t *testing.T) Dispatch {
 	t.Helper()
-	d := authorDispatch()
+	d := authorDispatch(t)
 	d.WorkspaceID = newID()
 	d.TestID = json.RawMessage(`null`)
 	payload := map[string]any{"conversationId": newID(), "baseRevision": 1, "messages": []AuthorMessage{{Role: "user", Content: "訪談用途與設定"}}, "skillId": "workspace-author", "skillVersion": "1", "editingSessionId": nil, "sourceVersion": nil, "contextRevision": 0, "conversationSummary": nil, "allowedTools": []string{}}
 	data, _ := json.Marshal(payload)
+	d.Author = nil
 	if err := json.Unmarshal(data, &d.Author); err != nil {
 		t.Fatal(err)
 	}
+	pinAuthorFixture(t, d.Author)
 	d.WorkspaceContext, _ = json.Marshal(map[string]any{"schemaVersion": "1", "workspaceId": d.WorkspaceID, "settingsRevision": 1, "config": nil, "roleRefs": []any{}})
 	return d
 }
@@ -61,7 +63,7 @@ func TestWLA1WorkspaceProposalForwardingAndGuestArtifact(t *testing.T) {
 			if err := validDispatch(dispatch); err != nil {
 				t.Fatal(err)
 			}
-			r := record{RunID: env.RunID, AttemptID: env.AttemptID, Kind: "author", Phase: "accepted", ResultMessageID: newID(),
+			r := record{ScriptOrigin: "manual", RunID: env.RunID, AttemptID: env.AttemptID, Kind: "author", Phase: "accepted", ResultMessageID: newID(),
 				Author: dispatch.Author, WorkspaceID: d.WorkspaceID, TestID: d.TestID, WorkspaceContext: d.WorkspaceContext}
 			if err := m.prepare(r, dispatch); err != nil {
 				t.Fatal(err)
@@ -137,7 +139,7 @@ func TestWLA1WorkspaceProposalReadinessCannotAuthorizeBrowserOrForgeEvidence(t *
 	}
 }
 
-func TestWLA3WorkspaceProposalRetainsFrozenLegacyAccountID(t *testing.T) {
+func TestWLA3WorkspaceProposalRejectsRoleAsAccountID(t *testing.T) {
 	id, ref := newID(), newID()
 	base := m8Config()
 	base["loginRoles"] = []any{map[string]any{"roleId": id, "name": "原會員", "loginMethod": "form", "loginOrigin": "https://example.test"}}
@@ -154,23 +156,8 @@ func TestWLA3WorkspaceProposalRetainsFrozenLegacyAccountID(t *testing.T) {
 		body, _ := json.Marshal(proposal)
 		return validWorkspaceProposalOutput(body, json.RawMessage("null"), scope)
 	}
-	if !check(context) {
-		t.Fatal("rejected the Workspace's frozen legacy role as an account ID")
-	}
-	ungranted := *context
-	ungranted.RoleRefs = []workspaceRoleRef{}
-	if check(&ungranted) {
-		t.Fatal("accepted a legacy account ID absent from roleRefs")
-	}
-	account["accountId"] = newID()
 	if check(context) {
-		t.Fatal("accepted a foreign account ID")
-	}
-	account["accountId"] = id
-	proposal["dependencies"] = []any{map[string]string{"name": "Other login", "purpose": "login", "origin": "https://other.test"}}
-	proposal["loginRoles"] = []any{map[string]any{"roleId": id, "name": "原會員", "loginMethod": "form", "loginOrigin": "https://other.test"}}
-	if check(context) {
-		t.Fatal("repointed the legacy alias to a different origin")
+		t.Fatal("accepted role ID as account ID")
 	}
 }
 
@@ -313,7 +300,7 @@ func TestM8WorkspaceRejectsUnknownSecretAuthorizationAndInvalidScope(t *testing.
 func TestM8WorkspaceArtifactUsesJournalOwnerAndOnlyProposalSchema(t *testing.T) {
 	m, _, _ := lifecycleManager(t, 1)
 	d := m8Dispatch(t)
-	r := record{RunID: newID(), AttemptID: newID(), Kind: "author", Phase: "collecting", Result: &Result{Status: "succeeded"}, ResultMessageID: newID(), Reclaimed: true, Author: d.Author, WorkspaceID: d.WorkspaceID, TestID: d.TestID, WorkspaceContext: d.WorkspaceContext}
+	r := record{ScriptOrigin: "manual", RunID: newID(), AttemptID: newID(), Kind: "author", Phase: "collecting", Result: &Result{Status: "succeeded"}, ResultMessageID: newID(), Reclaimed: true, Author: d.Author, WorkspaceID: d.WorkspaceID, TestID: d.TestID, WorkspaceContext: d.WorkspaceContext}
 	if err := m.store(r); err != nil {
 		t.Fatal(err)
 	}
@@ -325,7 +312,7 @@ func TestM8WorkspaceArtifactUsesJournalOwnerAndOnlyProposalSchema(t *testing.T) 
 	output := filepath.Join(m.taskDir(r), "output")
 	os.MkdirAll(output, 0700)
 	atomicJSON(filepath.Join(output, "result.json"), Result{Status: "succeeded"})
-	good := map[string]any{"message": "待人工檢視，未探索網站", "proposal": m8Config(), "conversationSummary": "保留訪談背景"}
+	good := map[string]any{"message": "待人工檢視，未探索網站", "proposal": wlaProposal("guest"), "conversationSummary": "保留訪談背景"}
 	file := filepath.Join(output, "author.json")
 	atomicJSON(file, good)
 	result, names := collectAttemptResult(r, m.taskDir(r), execution{ExitCode: 0})

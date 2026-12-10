@@ -43,7 +43,7 @@ type AuthorBudget struct {
 	MaxOutputTokens  *int `json:"maxOutputTokens,omitempty"`
 }
 
-// Decode only the legacy three fields or those fields plus an explicit token cap.
+// The output-token cap is optional in the current skill manifest.
 // Missing stays missing in stored/forwarded snapshots; null is never a default.
 func (b *AuthorBudget) UnmarshalJSON(raw []byte) error {
 	dec := json.NewDecoder(bytes.NewReader(raw))
@@ -204,8 +204,4 @@ func sha256Hex(s string) bool {
 		}
 	}
 	return true
-}
-
-func hasToolSnapshot(input AuthorInput) bool {
-	return input.Skills != nil || input.Budget != nil || input.Model != nil || input.ToolRegistryVersion != "" || input.ToolRegistrySHA256 != ""
 }

@@ -77,7 +77,7 @@ func checkPublication(revision int, confirmed bool, d draftState, v validationEv
 		v.kind != "validation" || v.revision != d.Revision || v.script != expectedScript ||
 		v.hash != scriptHash(expectedScript) || d.hash != scriptHash(d.Script) || v.timeoutMS != d.timeoutMS ||
 		d.WorkspaceSettings == nil || v.settings == nil || d.WorkspaceSettings.TimeoutMS != d.timeoutMS ||
-		effectiveScriptOrigin(expectedOrigin) != effectiveScriptOrigin(v.scriptOrigin) || !sameWorkspaceSettings(d.WorkspaceSettings, v.settings) || !sameWorkspaceContext(d.WorkspaceContext, v.workspaceContext) || (d.EditingSessionID != "" && (v.sessionID == nil || *v.sessionID != d.EditingSessionID)) {
+		expectedOrigin != v.scriptOrigin || !sameWorkspaceSettings(d.WorkspaceSettings, v.settings) || !sameWorkspaceContext(d.WorkspaceContext, v.workspaceContext) || (d.EditingSessionID != "" && (v.sessionID == nil || *v.sessionID != d.EditingSessionID)) {
 		return fmt.Errorf("%w: validation must match the current draft snapshot", ErrConflict)
 	}
 	if v.status != "succeeded" {

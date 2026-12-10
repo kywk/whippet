@@ -190,13 +190,13 @@ func (e *Engine) AttachNode(ctx context.Context, managerID string, capacity int,
 }
 
 func (e *Engine) AttachManager(ctx context.Context, managerID string, capacity int, peer Peer, caps *NodeCapabilities, secure, authorIntent bool) (*Session, error) {
-	return e.attachNode(ctx, nodePrincipal{Legacy: true}, managerID, peer, ManagerHello{Capacity: capacity, AuthorIntent: authorIntent}, caps, secure)
+	return e.attachNode(ctx, nodePrincipal{DeploymentToken: true}, managerID, peer, ManagerHello{Capacity: capacity, AuthorIntent: authorIntent}, caps, secure)
 }
 
 func (e *Engine) AttachAuthenticatedManager(ctx context.Context, managerID string, peer Peer, hello ManagerHello, caps *NodeCapabilities, secure bool) (*Session, error) {
 	principal := nodeFromContext(ctx)
 	if _, ok := e.store.(*Postgres); !ok && principal.ID == "" && principal.TokenID == "" {
-		principal.Legacy = true
+		principal.DeploymentToken = true
 	}
 	return e.attachNode(ctx, principal, managerID, peer, hello, caps, secure)
 }
@@ -230,7 +230,7 @@ func (e *Engine) attachNode(ctx context.Context, principal nodePrincipal, manage
 	if err != nil {
 		return nil, err
 	}
-	conn.Legacy = principal.Legacy
+	conn.DeploymentToken = principal.DeploymentToken
 	conn.GatewayAuthor = secure && hello.GatewayAuthor
 	conn.CustomReportSchemaVersion = hello.CustomReportSchemaVersion
 	if p, ok := e.store.(*Postgres); ok {
@@ -319,7 +319,7 @@ func (e *Engine) nodeSession(id string) *Session {
 	var fallback *Session
 	for _, s := range e.orderedNodeSessions() {
 		if s.ready.Load() {
-			if s.node.Legacy {
+			if s.node.DeploymentToken {
 				return s
 			}
 			if fallback == nil {
@@ -677,24 +677,24 @@ func (e *Engine) send(ctx context.Context, s *Session, a Assignment, kind string
 			versionID, revision = a.VersionID, a.DraftRevision
 		}
 		payload = struct {
-			Gateway           bool                   `json:"agentGateway,omitempty"`
-			ScriptOrigin      string                 `json:"scriptOrigin"`
-			WorkspaceID       string                 `json:"workspaceId"`
-			TestID            *string                `json:"testId"`
-			WorkspaceContext  *WorkspaceContext      `json:"workspaceContext,omitempty"`
-			Kind              string                 `json:"kind"`
-			Script            string                 `json:"script"`
-			Files             []RunFile              `json:"files,omitempty"`
-			ModuleABI         *ModuleABI             `json:"moduleAbi,omitempty"`
-			Retest            *retestTarget          `json:"retest,omitempty"`
-			TimeoutMS         int                    `json:"timeoutMs"`
-			Author            *AuthorInput           `json:"author,omitempty"`
-			WorkspaceSettings *WorkspaceSettings     `json:"workspaceSettings,omitempty"`
-			LoginVerification *LoginVerification     `json:"loginVerification,omitempty"`
-			CustomReport      *customReportSettings  `json:"customReport,omitempty"`
-			VersionID         *string                `json:"versionId,omitempty"`
-			Revision          *int                   `json:"revision,omitempty"`
-		}{a.Gateway, effectiveScriptOrigin(a.ScriptOrigin), a.WorkspaceID, a.TestID, a.WorkspaceContext, taskKind, a.Script, a.Files, a.ModuleABI, a.Retest, a.TimeoutMS, a.Author, a.WorkspaceSettings, a.LoginVerification, a.CustomReport, versionID, revision}
+			Gateway          bool              `json:"agentGateway,omitempty"`
+			ScriptOrigin     string            `json:"scriptOrigin"`
+			WorkspaceID      string            `json:"workspaceId"`
+			TestID           *string           `json:"testId"`
+			WorkspaceContext *WorkspaceContext `json:"workspaceContext,omitempty"`
+			Kind             string            `json:"kind"`
+			Script           string            `json:"script"`
+			Files            []RunFile         `json:"files,omitempty"`
+			ModuleABI        *ModuleABI        `json:"moduleAbi,omitempty"`
+			Retest           *retestTarget     `json:"retest,omitempty"`
+			TimeoutMS        int               `json:"timeoutMs"`
+			Author           *AuthorInput      `json:"author,omitempty"`
+
+			LoginVerification *LoginVerification    `json:"loginVerification,omitempty"`
+			CustomReport      *customReportSettings `json:"customReport,omitempty"`
+			VersionID         *string               `json:"versionId,omitempty"`
+			Revision          *int                  `json:"revision,omitempty"`
+		}{a.Gateway, a.ScriptOrigin, a.WorkspaceID, a.TestID, a.WorkspaceContext, taskKind, a.Script, a.Files, a.ModuleABI, a.Retest, a.TimeoutMS, a.Author, a.LoginVerification, a.CustomReport, versionID, revision}
 	}
 	frame := NewEnvelope(kind, s.managerID, a.ID, a.AttemptID, payload)
 	err := s.peer.Send(frame)

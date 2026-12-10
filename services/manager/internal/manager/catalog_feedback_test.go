@@ -29,7 +29,7 @@ func TestCatalogSearchFeedbackBoundary(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			r := record{RunID: newID(), AttemptID: newID()}
+			r := record{ScriptOrigin: "manual", RunID: newID(), AttemptID: newID()}
 			q := toolRequest{RequestID: newID(), AttemptID: r.AttemptID, Name: tc.tool, Arguments: []byte(`{}`)}
 			client := &http.Client{Transport: liveRoundTripFunc(func(*http.Request) (*http.Response, error) {
 				if tc.cancel {

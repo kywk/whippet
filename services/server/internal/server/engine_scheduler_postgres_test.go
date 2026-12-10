@@ -32,7 +32,7 @@ func TestEngineAcknowledgedRunSkipsBundleReplay(t *testing.T) {
 	}
 	peer := &recordPeer{}
 	engine := NewEngine(p, slog.Default())
-	session, err := engine.attachNode(ctx, nodePrincipal{Legacy: true}, "manager-test", peer, ManagerHello{Capacity: 1, GatewayAuthor: true}, nil, true)
+	session, err := engine.attachNode(ctx, nodePrincipal{DeploymentToken: true}, "manager-test", peer, ManagerHello{Capacity: 1, GatewayAuthor: true}, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}

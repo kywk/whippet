@@ -1,12 +1,6 @@
 package server
 
 import (
-	"context"
-	"crypto/tls"
-	"encoding/json"
-	"io"
-	"log/slog"
-	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
@@ -94,76 +88,6 @@ func TestM9HistoryUTF8Pagination(t *testing.T) {
 	items, next, err = historyFragments(nil, 0, 0)
 	if err != nil || items == nil || len(items) != 0 || next != nil {
 		t.Fatal("empty page is not []/null")
-	}
-}
-
-type historyHTTPStore struct {
-	Store
-	calls int
-	page  HistoryPage
-	after func()
-}
-
-func (s *historyHTTPStore) ConversationHistory(_ context.Context, manager, run, attempt string, cursor *string) (HistoryPage, error) {
-	s.calls++
-	if manager != "m9-manager" || run != s.page.RunID || attempt != s.page.AttemptID {
-		return HistoryPage{}, ErrHistoryUnavailable
-	}
-	if s.after != nil {
-		s.after()
-	}
-	return s.page, nil
-}
-
-func TestM9HistoryHTTP(t *testing.T) {
-	store := &historyHTTPStore{page: HistoryPage{WorkspaceID: NewID(), RunID: NewID(), AttemptID: NewID(), ConversationID: NewID(), MaxSequence: "0", Items: []HistoryItem{}}}
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	engine := NewEngine(store, log)
-	session := &Session{managerID: "m9-manager", liveEpoch: NewID(), peer: &recordPeer{}}
-	session.ready.Store(true)
-	engine.sessions[session.managerID] = session
-	defer engine.Close()
-	handler := NewAPI(store, nil, engine, "synthetic-token", log).Handler(nil)
-	request := func(secure, auth bool, body string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest("POST", "http://localhost/api/manager/runs/"+store.page.RunID+"/attempts/"+store.page.AttemptID+"/history", strings.NewReader(body))
-		r.Header.Set("X-Forwarded-Proto", "https")
-		if secure {
-			r.TLS = &tls.ConnectionState{}
-		}
-		if auth {
-			r.Header.Set("Authorization", "Bearer synthetic-token")
-		}
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, r)
-		return w
-	}
-	if w := request(true, false, `{"cursor":null}`); w.Code != 401 {
-		t.Fatal("Manager token not required")
-	}
-	if w := request(false, true, `{"cursor":null}`); w.Code != 400 || !strings.Contains(w.Body.String(), "protected_transport_required") {
-		t.Fatal("plaintext/forwarded HTTPS accepted")
-	}
-	for _, body := range []string{`{}`, `null`, `{"cursor":1}`, `{"cursor":"x"}`, `{"cursor":null,"workspaceId":"other"}`, `{"cursor":null} {}`} {
-		if w := request(true, true, body); w.Code != 400 {
-			t.Fatalf("invalid body accepted: %s", body)
-		}
-	}
-	if store.calls != 0 {
-		t.Fatal("invalid request reached storage")
-	}
-	w := request(true, true, `{"cursor":null}`)
-	var body map[string]json.RawMessage
-	if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" || json.Unmarshal(w.Body.Bytes(), &body) != nil || len(body) != 9 || string(body["items"]) != "[]" || string(body["testId"]) != "null" || string(body["editingSessionId"]) != "null" || string(body["nextCursor"]) != "null" {
-		t.Fatalf("response shape/status: %d %s", w.Code, w.Body.String())
-	}
-	session.ready.Store(false)
-	if w := request(true, true, `{"cursor":null}`); w.Code != 409 || store.calls != 1 {
-		t.Fatal("not-ready control allowed history")
-	}
-	session.ready.Store(true)
-	store.after = func() { session.liveEpoch = NewID() }
-	if w := request(true, true, `{"cursor":null}`); w.Code != 409 || strings.Contains(w.Body.String(), "items") {
-		t.Fatal("response escaped after control epoch changed")
 	}
 }
 

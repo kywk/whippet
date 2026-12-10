@@ -279,9 +279,6 @@ func (p *Postgres) createPublishedRun(ctx context.Context, testID string, option
 		bundleHash = &digest
 	}
 	snapshot := v.WorkspaceContext
-	if v.ScriptOrigin == "legacy" && (snapshot == nil || snapshot.Config == nil) {
-		snapshot, _ = selectedContext(w, false)
-	}
 	if extension != nil && (!confirmedCanonical(w) || !extension.matches(w.ID, v.ID, v.WorkspaceContext)) {
 		return Run{}, ErrConflict
 	}
@@ -384,9 +381,9 @@ func (p *Postgres) Cancel(ctx context.Context, id string) (Run, error) {
 }
 
 func (p *Postgres) RegisterManager(ctx context.Context, id string, capacity int) error {
-	res, err := p.DB.ExecContext(ctx, `INSERT INTO managers(id,capacity,legacy_node,legacy_allowed)
- VALUES($1,$2,true,true) ON CONFLICT (legacy_node) WHERE legacy_node DO UPDATE
- SET capacity=EXCLUDED.capacity,last_seen_at=now() WHERE managers.id=EXCLUDED.id AND managers.legacy_allowed`, id, capacity)
+	res, err := p.DB.ExecContext(ctx, `INSERT INTO managers(id,capacity,deployment_token_node,deployment_token_enabled)
+ VALUES($1,$2,true,true) ON CONFLICT (deployment_token_node) WHERE deployment_token_node DO UPDATE
+ SET capacity=EXCLUDED.capacity,last_seen_at=now() WHERE managers.id=EXCLUDED.id AND managers.deployment_token_enabled`, id, capacity)
 	var pg *pq.Error
 	if errors.As(err, &pg) && pg.Code == "23505" {
 		return ErrConflict

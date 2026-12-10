@@ -55,15 +55,15 @@ func lockWorkspaceSettings(ctx context.Context, tx *sql.Tx, id string) (Workspac
 
 func scanWorkspaceCore(row scanner, extra ...any) (Workspace, *string, error) {
 	var w Workspace
-	var legacy, config, loginState []byte
+	var rawSettings, config, loginState []byte
 	var proposalID *string
-	fields := []any{&w.ID, &w.Name, &legacy, &w.Lifecycle, &config, &w.AuthorizationRevision, &w.ScopeStatus, &w.ConversationID, &w.ActiveRunID, &proposalID, &loginState}
+	fields := []any{&w.ID, &w.Name, &rawSettings, &w.Lifecycle, &config, &w.AuthorizationRevision, &w.ScopeStatus, &w.ConversationID, &w.ActiveRunID, &proposalID, &loginState}
 	fields = append(fields, w.Management.scanFields()...)
 	if err := row.Scan(append(fields, extra...)...); err != nil {
 		return w, nil, dbError(err)
 	}
 	w.Management.setUTC()
-	s, err := decodeSettings(legacy)
+	s, err := decodeSettings(rawSettings)
 	if err != nil {
 		return w, nil, err
 	}
@@ -74,10 +74,8 @@ func scanWorkspaceCore(row scanner, extra ...any) (Workspace, *string, error) {
 	if err := json.Unmarshal(loginState, &w.loginState); err != nil {
 		return w, nil, fmt.Errorf("invalid saved Workspace login state")
 	}
-	setSavedWorkspaceTestDefaults(w.Settings)
 	w.SiteReadiness = workspaceSiteReadiness(w.Settings, confirmedCanonical(w))
 	w.Roles = []RoleRef{}
-	w.ExecutionAvailable = true
 	return w, proposalID, nil
 }
 
@@ -105,7 +103,6 @@ func scanWorkspaceProposal(row scanner) (WorkspaceProposal, error) {
 	if json.Unmarshal(raw, &p.Content) != nil || json.Unmarshal(loginState, &p.loginState) != nil {
 		return p, fmt.Errorf("invalid saved Workspace proposal")
 	}
-	setSavedWorkspaceTestDefaults(&p.Content)
 	p.CreatedAt = p.CreatedAt.UTC()
 	return p, nil
 }
@@ -189,15 +186,10 @@ func setWorkspaceAvailability(w *Workspace, secrets, tls bool) {
 	if reason := workspaceErrorCode(w.Management.State.workError()); reason != "" {
 		unavailable := capability(false, reason)
 		w.Capabilities = WorkspaceCapabilities{AIExploration: unavailable, AIExecution: unavailable, ManualExecution: unavailable, CredentialLogin: unavailable}
-		w.ExecutionAvailable = false
-		w.UnavailableReason = &reason
 		return
 	}
 	w.Capabilities = workspaceCapabilities(*w, secrets, tls)
-	w.ExecutionAvailable = w.Capabilities.AIExecution.Available || w.Capabilities.ManualExecution.Available
-	if !w.ExecutionAvailable {
-		w.UnavailableReason = stringPointer("security_unavailable")
-	}
+
 }
 
 func workspaceContext(w Workspace) *WorkspaceContext {

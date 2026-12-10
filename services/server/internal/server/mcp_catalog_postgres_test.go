@@ -224,7 +224,7 @@ func m11PublishedModule(t *testing.T, p *Postgres, ctx context.Context, workspac
 	}
 	version := NewID()
 	module := &Module{Slug: slug, ModuleKind: "step", ExportName: "fixture", Signature: "fixture({page})", Harness: "test('fixture', async ({page}) => {});"}
-	if _, err := p.DB.ExecContext(ctx, `INSERT INTO test_versions(id,test_id,version,script,timeout_ms,module,workspace_settings) VALUES($1,$2,1,'fixture module content',30000,$3,$4)`, version, item.ID, jsonText(module), `{}`); err != nil {
+	if _, err := p.DB.ExecContext(ctx, `INSERT INTO test_versions(description,background_summary,script_origin,id,test_id,version,script,timeout_ms,module,workspace_settings) VALUES('Fixture version','Fixture background','manual',$1,$2,1,'fixture module content',30000,$3,$4)`, version, item.ID, jsonText(module), `{}`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := p.DB.ExecContext(ctx, `UPDATE tests SET published_version_id=$2 WHERE id=$1`, item.ID, version); err != nil {

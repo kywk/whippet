@@ -204,7 +204,10 @@ func TestAuthorValidationSnapshotIsBoundedAndOptional(t *testing.T) {
 	if utf8.RuneCountInString(snapshot.Error) != 4000 || snapshot.Status != "failed" || utf8.RuneCountInString(fullError) != 4001 {
 		t.Fatal("validation error must be a fixed 4000-character snapshot")
 	}
-	input := AuthorInput{ConversationID: NewID(), BaseRevision: 2, Messages: []ChatMessage{{"user", "fix this"}}, Validation: snapshot}
+	input := AuthorInput{ConversationID: NewID(), BaseRevision: 2, Messages: []ChatMessage{{"user", "fix this"}}, Validation: snapshot, SkillID: "test-author"}
+	if err := snapshotAuthor(&input); err != nil {
+		t.Fatal(err)
+	}
 	data, err := json.Marshal(input)
 	if err != nil {
 		t.Fatal(err)

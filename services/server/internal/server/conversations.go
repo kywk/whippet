@@ -41,9 +41,6 @@ func (p *Postgres) Conversation(ctx context.Context, testID, sessionID string) (
 			return Conversation{}, err
 		}
 		m.CreatedAt = m.CreatedAt.UTC()
-		if m.Role == "assistant" && m.RunID != nil && m.BaseRevision != nil && m.AppliedRevision == nil && m.ProposedScript == nil && m.ValidationRunID == nil {
-			m.NewTestNeeded = isNewTestRecommendation(m.NewTestNeeded, m.Content)
-		}
 		c.Messages = append(c.Messages, m)
 	}
 	err = rows.Err()

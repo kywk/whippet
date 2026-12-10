@@ -18,7 +18,8 @@ import (
 
 func m8Config() WorkspaceConfig {
 	return WorkspaceConfig{Name: "工作區", Purpose: "驗收", BackgroundSummary: "本機測試背景", TimeoutMS: 60000,
-		Targets:        []WorkspaceOrigin{{Name: "網站", Origin: "https://example.test", Purpose: "測試"}},
+		TestAccounts:   []TestAccount{},
+		Targets:        []WorkspaceOrigin{{TestScope: testScopeGuest, Name: "網站", Origin: "https://example.test", Purpose: "測試"}},
 		Dependencies:   []WorkspaceOrigin{{Name: "登入", Purpose: "login", Origin: "https://login.example.test"}},
 		LoginRoles:     []WorkspaceRole{{Name: "測試角色", LoginMethod: "form", LoginOrigin: "https://login.example.test"}},
 		DefaultTestURL: "https://example.test/start"}
@@ -203,7 +204,7 @@ func TestM8CredentialHTTPAndOwner(t *testing.T) {
 
 func TestM8WorkspaceDispatchAndExecutionGate(t *testing.T) {
 	w := Workspace{ID: NewID(), Roles: []RoleRef{}, WorkspaceSettings: WorkspaceSettings{Revision: 1, Sites: []WorkspaceSite{}, TimeoutMS: 60000}}
-	a := Assignment{Run: Run{ID: NewID(), WorkspaceID: w.ID, Kind: "author", WorkspaceContext: workspaceContext(w), WorkspaceSettings: &w.WorkspaceSettings}, AttemptID: NewID(), Author: &AuthorInput{SkillID: "workspace-author", SkillVersion: "1", AllowedTools: []string{}, Messages: []ChatMessage{{Role: "user", Content: "訪談"}}}}
+	a := Assignment{Run: Run{ID: NewID(), WorkspaceID: w.ID, Kind: "author", ScriptOrigin: "ai", WorkspaceContext: workspaceContext(w), WorkspaceSettings: &w.WorkspaceSettings}, AttemptID: NewID(), Author: &AuthorInput{SkillID: "workspace-author", SkillVersion: "1", AllowedTools: []string{}, Messages: []ChatMessage{{Role: "user", Content: "訪談"}}}}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	peer := &recordPeer{}
 	if err := NewEngine(nil, log).send(context.Background(), &Session{peer: peer, sent: map[string]time.Time{}}, a, "dispatch"); err != nil {
@@ -214,7 +215,7 @@ func TestM8WorkspaceDispatchAndExecutionGate(t *testing.T) {
 		t.Fatal(err)
 	}
 	var author map[string]json.RawMessage
-	if json.Unmarshal(wire["author"], &author) != nil || string(wire["scriptOrigin"]) != `"legacy"` || string(wire["testId"]) != "null" || string(author["editingSessionId"]) != "null" || string(author["allowedTools"]) != "[]" || wire["workspaceContext"] == nil || wire["workspaceId"] == nil {
+	if json.Unmarshal(wire["author"], &author) != nil || string(wire["scriptOrigin"]) != `"ai"` || string(wire["testId"]) != "null" || string(author["editingSessionId"]) != "null" || string(author["allowedTools"]) != "[]" || wire["workspaceContext"] == nil || wire["workspaceId"] == nil {
 		t.Fatalf("wire shape: %s", peer.messages[0].Payload)
 	}
 	for _, forbidden := range []string{"requiredPolicyVersion", "workspaceSnapshot", "owner", "mode", "password"} {

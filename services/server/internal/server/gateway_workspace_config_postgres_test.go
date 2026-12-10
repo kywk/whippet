@@ -270,8 +270,8 @@ func gatewayConfigTestRouting() *GatewayWorkspaceRouting {
 func addGatewayConfigDispatch(t *testing.T, p *Postgres, ctx context.Context, workspace string) string {
 	t.Helper()
 	run := NewID()
-	gatewayConfigExec(t, ctx, p.DB, `INSERT INTO runs(id,workspace_id,kind,script_snapshot,timeout_ms,workspace_settings,author_payload)
-		VALUES($1,$2,'author','',60000,'{}','{"skillId":"workspace-author","skillVersion":"1"}')`, run, workspace)
+	gatewayConfigExec(t, ctx, p.DB, `INSERT INTO runs(script_origin,id,workspace_id,kind,script_snapshot,timeout_ms,workspace_settings,author_payload)
+		VALUES('ai',$1,$2,'author','',60000,'{}','{"skillId":"workspace-author","skillVersion":"1"}')`, run, workspace)
 	gatewayConfigExec(t, ctx, p.DB, `INSERT INTO gateway_author_dispatches(run_id,workspace_id,project_id,actor_id,submission,corgi_workspace_id,corgi_project_id,target_id,capability)
 		VALUES($1,$2,'legacy-project',$3,'{}','fixture-workspace','legacy-project','fixture-target','whippet.author')`, run, workspace, developmentAdmin)
 	return run

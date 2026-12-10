@@ -13,7 +13,7 @@ import (
 
 func m7Dispatch(t *testing.T, summary bool) Dispatch {
 	t.Helper()
-	d := authorDispatch()
+	d := authorDispatch(t)
 	d.Script = "throw new Error('candidate must not execute in author')"
 	mode := "test-author"
 	tools := []string{"read_draft", "update_draft", "request_validation"}
@@ -24,7 +24,7 @@ func m7Dispatch(t *testing.T, summary bool) Dispatch {
 		messages = []AuthorMessage{}
 	}
 	payload := map[string]any{"skillId": mode, "skillVersion": "1", "allowedTools": tools, "editingSessionId": newID(), "contextRevision": 0,
-		"conversationId": newID(), "baseRevision": 3, "messages": messages, "sourceVersion": map[string]any{"id": newID(), "description": "saved version description", "backgroundSummary": nil}, "conversationSummary": nil}
+		"conversationId": newID(), "baseRevision": 3, "messages": messages, "sourceVersion": map[string]any{"id": newID(), "description": "saved version description", "backgroundSummary": "saved background"}, "conversationSummary": nil}
 	if summary {
 		payload["validationEvidence"] = map[string]any{"runId": newID(), "attemptId": newID(), "draftRevision": 3, "scriptHash": fmt.Sprintf("%x", sha256.Sum256([]byte(d.Script))), "timeoutMs": 60000, "status": "succeeded", "reportsReady": true, "stats": map[string]any{"expected": 1, "unexpected": 0, "flaky": 0, "skipped": 0, "duration": 2.5}}
 	}
@@ -36,6 +36,7 @@ func m7Dispatch(t *testing.T, summary bool) Dispatch {
 	if err := json.Unmarshal(raw, &a); err != nil {
 		t.Fatal(err)
 	}
+	pinAuthorFixture(t, &a)
 	d.Author = &a
 	return d
 }
@@ -47,7 +48,7 @@ func TestM7AuthorSnapshotPassesInputAndJournalWithoutLosingNullOrEmptyArrays(t *
 		if err := validDispatch(d); err != nil {
 			t.Fatal(err)
 		}
-		r := record{RunID: newID(), AttemptID: newID(), Kind: "author", Phase: "accepted", TimeoutMS: 180000, ResultMessageID: newID(), Author: d.Author}
+		r := record{ScriptOrigin: "manual", RunID: newID(), AttemptID: newID(), Kind: "author", Phase: "accepted", TimeoutMS: 180000, ResultMessageID: newID(), Author: d.Author}
 		if err := m.store(r); err != nil {
 			t.Fatal(err)
 		}
@@ -79,8 +80,8 @@ func TestM7AuthorSnapshotPassesInputAndJournalWithoutLosingNullOrEmptyArrays(t *
 			t.Fatal("summary lost empty arrays")
 		}
 	}
-	if err := validDispatch(authorDispatch()); err != nil {
-		t.Fatal("legacy author input failed", err)
+	if err := validDispatch(authorDispatch(t)); err != nil {
+		t.Fatal("author input failed", err)
 	}
 }
 
@@ -121,7 +122,7 @@ func TestM7AuthorRejectsPartialPinWrongSchemaAndUnboundEvidence(t *testing.T) {
 func TestM7AuthorArtifactSchemaComesFromSavedInputNotArtifactMetadata(t *testing.T) {
 	d := m7Dispatch(t, true)
 	m, _, _ := lifecycleManager(t, 1)
-	r := record{RunID: newID(), AttemptID: newID(), Kind: "author", Phase: "collecting", Result: &Result{Status: "succeeded"}, ResultMessageID: newID(), Reclaimed: true, Author: d.Author}
+	r := record{ScriptOrigin: "manual", RunID: newID(), AttemptID: newID(), Kind: "author", Phase: "collecting", Result: &Result{Status: "succeeded"}, ResultMessageID: newID(), Reclaimed: true, Author: d.Author}
 	if err := m.store(r); err != nil {
 		t.Fatal(err)
 	}
@@ -173,12 +174,6 @@ func TestM7AuthorArtifactSchemaComesFromSavedInputNotArtifactMetadata(t *testing
 	result, _ = collectAttemptResult(r, m.taskDir(r), execution{ExitCode: 0})
 	if result.Status != "succeeded" {
 		t.Fatal("edit context summary rejected")
-	}
-	r.Author = nil
-	atomicJSON(file, map[string]any{"message": "legacy", "requestValidation": false})
-	result, _ = collectAttemptResult(r, m.taskDir(r), execution{ExitCode: 0})
-	if result.Status != "succeeded" {
-		t.Fatal("legacy output broke")
 	}
 	// Workspace test-author artifacts must only accept valid Playwright specs when a script is emitted
 	r.Author = edit.Author

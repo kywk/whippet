@@ -27,9 +27,9 @@ type containerRuntime interface {
 }
 
 type dockerCLI struct {
-	cfg              Config
-	client           *http.Client
-	remember         func(record, credentialValues) error
+	cfg      Config
+	client   *http.Client
+	remember func(record, credentialValues) error
 }
 
 func (d dockerCLI) name(r record) string {
@@ -144,11 +144,10 @@ func (d dockerCLI) attach(ctx context.Context, r record, emit func(string, strin
 		}
 		return nil
 	}}
-	history := &historyChannel{ctx: runCtx, cfg: d.cfg, r: r, input: input, client: client}
 	tools := &toolChannel{ctx: runCtx, cfg: d.cfg, r: r, input: input, client: client}
 	gateway := &gatewayWorkerChannel{ctx: runCtx, cfg: d.cfg, r: r, input: input, client: client}
 	cmd.Stdout = &lineWriter{emit: touchActivity, toolFrames: r.Author != nil && len(r.Author.Skills) > 0, gatewayFrames: r.Gateway, intercept: func(line string) bool {
-		return gateway.handle(line) || channel.handle(line) || history.handle(line) || tools.handle(line)
+		return gateway.handle(line) || channel.handle(line) || tools.handle(line)
 	}}
 	cmd.Stderr = &lineWriter{emit: touchActivity, stderr: true}
 	if err := cmd.Start(); err != nil {
