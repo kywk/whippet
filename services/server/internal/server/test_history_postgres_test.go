@@ -10,6 +10,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/whippet/whippet/services/server/internal/run"
 )
 
 func TestHistoryHTTPPostgres(t *testing.T) {
@@ -119,10 +121,10 @@ func TestHistoryHTTPPostgres(t *testing.T) {
 		}
 		return res.Body.Bytes()
 	}
-	readList := func(t *testing.T, path string, paged bool) historyPage[map[string]any] {
+	readList := func(t *testing.T, path string, paged bool) run.HistoryPage[map[string]any] {
 		t.Helper()
 		body := get(t, path, qa, 200)
-		var page historyPage[map[string]any]
+		var page run.HistoryPage[map[string]any]
 		var fields map[string]json.RawMessage
 		if json.Unmarshal(body, &page) != nil || json.Unmarshal(body, &fields) != nil ||
 			page.Items == nil || (fields["nextAfter"] != nil) != paged {
@@ -130,7 +132,7 @@ func TestHistoryHTTPPostgres(t *testing.T) {
 		}
 		return page
 	}
-	assertIDs := func(t *testing.T, page historyPage[map[string]any], ids ...string) {
+	assertIDs := func(t *testing.T, page run.HistoryPage[map[string]any], ids ...string) {
 		t.Helper()
 		if len(page.Items) != len(ids) {
 			t.Fatalf("got %d items, want %d", len(page.Items), len(ids))

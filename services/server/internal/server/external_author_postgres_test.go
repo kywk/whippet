@@ -183,7 +183,7 @@ func TestGatewayExternalClaimRecoversReservationWithNewRequestID(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			restarted := (&Postgres{DB: p.DB, Nodes: newFixtureNodeService(p), AuthorIntent: p.AuthorIntent}).WithTestcase().WithAccess(p.Service, p.accessRoles, p.accessTokens, p.accessAudits).WithWorkspace(workspacedomain.Config{Secrets: p.SecretVault()}).WithCorgi().WithBrowser()
+			restarted := (&Postgres{DB: p.DB, Nodes: newFixtureNodeService(p), AuthorIntent: p.AuthorIntent}).WithRun(nil).WithTestcase().WithAccess(p.Service, p.accessRoles, p.accessTokens, p.accessAudits).WithWorkspace(workspacedomain.Config{Secrets: p.SecretVault()}).WithCorgi().WithBrowser()
 			if err := restarted.ConfigureAgentGateway(config); err != nil {
 				t.Fatal(err)
 			}
@@ -270,7 +270,7 @@ func TestM11ExternalSummaryTagSuggestions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.Artifacts = files
+	p.WithRun(files)
 	h := m7DBHarness{t, p, ctx, files}
 	const testID = "10000000-0000-4000-8000-000000000001"
 	item, err := p.Test(ctx, testID)

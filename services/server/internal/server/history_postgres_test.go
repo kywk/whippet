@@ -394,7 +394,7 @@ func TestM9SettingsResumeAndRevocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.Artifacts = files
+	p.WithRun(files)
 	vault, err := NewSecretVault(base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{29}, 32)))
 	if err != nil {
 		t.Fatal(err)

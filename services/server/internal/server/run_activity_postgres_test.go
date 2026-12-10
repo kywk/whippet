@@ -12,6 +12,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/whippet/whippet/services/server/internal/run"
 )
 
 func TestWorkspaceRunActivityPostgres(t *testing.T) {
@@ -182,38 +184,38 @@ func TestWorkspaceRunActivityPostgres(t *testing.T) {
 	if got := items(path + "?testId=" + foreign.ID); len(got) != 0 {
 		t.Fatal("foreign Test was visible")
 	}
-	if got := items(path + "?" + strings.Repeat("testId="+publishedID+"&", maxRunActivityTestIDs)); len(got) != 1 {
+	if got := items(path + "?" + strings.Repeat("testId="+publishedID+"&", run.MaxRunActivityTestIDs)); len(got) != 1 {
 		t.Fatal("maximum number of filter values rejected or duplicated")
 	}
-	call("GET", path+"?"+strings.Repeat("testId="+publishedID+"&", maxRunActivityTestIDs+1), "", qa, 400)
+	call("GET", path+"?"+strings.Repeat("testId="+publishedID+"&", run.MaxRunActivityTestIDs+1), "", qa, 400)
 	call("GET", path+"?testId=", "", qa, 400)
 	call("GET", path+"?testId=%zz", "", qa, 400)
 	call("GET", path+"?workspaceId="+other.ID, "", qa, 404)
 	call("GET", "/api/workspaces/"+other.ID+"/run-activity", "", qa, 404)
 	call("GET", path, "", nil, 401)
 
-	snapshot := func(query string) (runActivitySnapshot, int) {
+	snapshot := func(query string) (run.RunActivitySnapshot, int) {
 		t.Helper()
 		res := call("GET", path+"?view=summary"+query, "", qa, 200)
-		var page runActivitySnapshot
+		var page run.RunActivitySnapshot
 		if err := json.Unmarshal(res.Body.Bytes(), &page); err != nil || page.Items == nil || page.TestIDs == nil {
 			t.Fatalf("invalid snapshot: %s (%v)", res.Body, err)
 		}
 		return page, res.Body.Len()
 	}
-	changes := func(cursor string, limit string) (runActivityChanges, int) {
+	changes := func(cursor string, limit string) (run.RunActivityChanges, int) {
 		t.Helper()
 		res := call("GET", path+"?view=changes&limit="+limit+"&cursor="+url.QueryEscape(cursor), "", qa, 200)
-		var page runActivityChanges
+		var page run.RunActivityChanges
 		if err := json.Unmarshal(res.Body.Bytes(), &page); err != nil || page.Cursor == "" || page.Items == nil || page.Completed == nil || page.TestIDs == nil {
 			t.Fatalf("invalid changes: %s (%v)", res.Body, err)
 		}
 		return page, res.Body.Len()
 	}
-	formalPage := func(query string) (workspaceFormalRunPage, int) {
+	formalPage := func(query string) (run.WorkspaceFormalRunPage, int) {
 		t.Helper()
 		res := call("GET", path+"?view=formal&limit=10"+query, "", qa, 200)
-		var page workspaceFormalRunPage
+		var page run.WorkspaceFormalRunPage
 		if err := json.Unmarshal(res.Body.Bytes(), &page); err != nil || page.Items == nil {
 			t.Fatalf("invalid formal page: %s (%v)", res.Body, err)
 		}
@@ -247,7 +249,7 @@ func TestWorkspaceRunActivityPostgres(t *testing.T) {
 		call("GET", otherPath+"?view=formal&after="+formal, "", root, 400)
 		call("GET", path+"?view=summary&after="+foreign.ID, "", qa, 400)
 		call("GET", path+"?view=changes&cursor=invalid", "", qa, 400)
-		call("GET", path+"?view=changes&cursor="+(activityCursor{WorkspaceID: workspaceID, Since: "invalid"}).encode(), "", qa, 400)
+		call("GET", path+"?view=changes&cursor="+(run.ActivityCursor{WorkspaceID: workspaceID, Since: "invalid"}).Encode(), "", qa, 400)
 
 		pending, err := p.DB.BeginTx(ctx, nil)
 		if err != nil {
@@ -329,7 +331,7 @@ func TestWorkspaceRunActivityPostgres(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		measure := func(size int) (workspaceFormalRunStats, int, int, int) {
+		measure := func(size int) (run.WorkspaceFormalRunStats, int, int, int) {
 			t.Helper()
 			legacy := call("GET", path, "", qa, 200).Body.Len()
 			base, summaryBytes := snapshot("")

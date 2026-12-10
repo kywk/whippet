@@ -129,7 +129,7 @@ func WorkspaceTestDB(t *testing.T) (*Postgres, context.Context) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	store := (&Postgres{DB: db, AuthorIntent: allowFixtureAuthorIntent}).WithTestcase()
+	store := (&Postgres{DB: db, AuthorIntent: allowFixtureAuthorIntent}).WithRun(nil).WithTestcase()
 	audits := audit.Store{}
 	store.WithAccess(access.NewService(db, store, store, audits), access.RoleStore{}, access.TokenStateStore{}, audits)
 	store.Nodes = newFixtureNodeService(store)

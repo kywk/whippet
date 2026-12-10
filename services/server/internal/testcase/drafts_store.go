@@ -251,3 +251,15 @@ func refreshWorkspaceRevisions(ctx context.Context, tx *sql.Tx, id string, w wor
  FROM tests t,editing_sessions e WHERE d.test_id=t.id AND t.workspace_id=$1 AND e.id=d.editing_session_id AND e.status='active'`, id)
 	return err
 }
+
+func ReadPublishedBundleHash(ctx context.Context, q core.QueryDB, id string) (*string, error) {
+	var hash *string
+	err := q.QueryRowContext(ctx, `SELECT bundle_hash FROM test_versions WHERE id=$1`, id).Scan(&hash)
+	return hash, err
+}
+
+func ReadPublishedTestKind(ctx context.Context, q core.QueryDB, id string) (string, error) {
+	var kind string
+	err := q.QueryRowContext(ctx, `SELECT kind FROM tests WHERE id=$1`, id).Scan(&kind)
+	return kind, err
+}

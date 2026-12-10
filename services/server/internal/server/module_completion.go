@@ -38,7 +38,7 @@ func (p *Postgres) completeModule(ctx context.Context, tx *sql.Tx, run, attempt 
 	}
 	data := externalOutput
 	if data == nil {
-		data, err = p.readArtifactBytes(ctx, tx, run, attempt, "author.json", MaxModuleAuthorArtifactBytes)
+		data, err = p.ReadArtifactBytes(ctx, tx, run, attempt, "author.json", MaxModuleAuthorArtifactBytes)
 		if err != nil {
 			return err
 		}
@@ -74,7 +74,7 @@ func (p *Postgres) completeModule(ctx context.Context, tx *sql.Tx, run, attempt 
 		if err != nil {
 			return err
 		}
-		hash, err := bundle.hash()
+		hash, err := bundle.Hash()
 		if err != nil {
 			return err
 		}

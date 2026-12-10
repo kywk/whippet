@@ -13,21 +13,21 @@ const m10BundleModule = "export async function prepare({page}){await page.setCon
 
 func TestM10BundleHashAndDispatch(t *testing.T) {
 	b := RunBundle{SchemaVersion: 1, Files: []RunFile{{Path: "tests/test.spec.ts", Content: m10BundleSpec, Origin: "manual"}, {Path: "lib/setup.ts", Content: m10BundleModule, Origin: "manual"}}}
-	hash, err := b.hash()
+	hash, err := b.Hash()
 	if err != nil {
 		t.Fatal(err)
 	}
 	reverse := RunBundle{SchemaVersion: 1, Files: []RunFile{b.Files[1], b.Files[0]}}
-	same, err := reverse.hash()
+	same, err := reverse.Hash()
 	if err != nil || hash != same {
 		t.Fatal("file order changed hash", err)
 	}
 	b.Files[0].Origin = "ai"
-	changed, err := b.hash()
-	if err != nil || changed == hash || b.origin() != "ai" {
+	changed, err := b.Hash()
+	if err != nil || changed == hash || b.Origin() != "ai" {
 		t.Fatal("origin missing from bundle identity", err)
 	}
-	if _, err := decodeRunBundle([]byte(jsonText(b.Files)), []byte(b.metadata()), &changed, b.entry(), "manual"); err == nil {
+	if _, err := decodeRunBundle([]byte(jsonText(b.Files)), []byte(b.MetadataJSON()), &changed, b.Entry(), "manual"); err == nil {
 		t.Fatal("manual aggregate overrode AI file")
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -35,7 +35,7 @@ func TestM10BundleHashAndDispatch(t *testing.T) {
 	defer engine.Close()
 	peer := &recordPeer{}
 	session := attachDispatchTest(t, engine, "m10", peer)
-	a := Assignment{Run: Run{ID: NewID(), Kind: "validation", ScriptOrigin: "ai"}, AttemptID: NewID(), Script: b.entry(), Files: b.Files, TimeoutMS: 20000}
+	a := Assignment{Run: Run{ID: NewID(), Kind: "validation", ScriptOrigin: "ai"}, AttemptID: NewID(), Script: b.Entry(), Files: b.Files, TimeoutMS: 20000}
 	if err := engine.SendDispatch(session, dispatchFor(a), "dispatch"); err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func TestM10BundleHashAndDispatch(t *testing.T) {
 		Files        []RunFile `json:"files"`
 		ScriptOrigin string    `json:"scriptOrigin"`
 	}
-	if err = json.Unmarshal(peer.messages[0].Payload, &wire); err != nil || wire.Script != b.entry() || len(wire.Files) != 2 || wire.ScriptOrigin != "ai" {
+	if err = json.Unmarshal(peer.messages[0].Payload, &wire); err != nil || wire.Script != b.Entry() || len(wire.Files) != 2 || wire.ScriptOrigin != "ai" {
 		t.Fatal("dispatch bundle lost", err)
 	}
 	if strings.Contains(string(peer.messages[0].Payload), `"moduleAbi"`) {
@@ -66,16 +66,16 @@ func TestM10BundleHashAndDispatch(t *testing.T) {
 func TestM10BundleInvalidInputsAndMetadataGate(t *testing.T) {
 	for _, path := range []string{"../outside.ts", "lib/../outside.ts", "/tmp/x", "lib/x\\y.ts", "lib/a/b.ts"} {
 		b := RunBundle{SchemaVersion: 1, Files: []RunFile{{Path: "tests/test.spec.ts", Content: "test", Origin: "manual"}, {Path: path, Content: "x", Origin: "manual"}}}
-		if _, err := b.hash(); err == nil {
+		if _, err := b.Hash(); err == nil {
 			t.Fatal("invalid file accepted", path)
 		}
 	}
 	b := RunBundle{SchemaVersion: 1, Files: []RunFile{{Path: "tests/test.spec.ts", Content: strings.Repeat("x", MaxScriptBytes+1), Origin: "manual"}}}
-	if _, err := b.hash(); err == nil {
+	if _, err := b.Hash(); err == nil {
 		t.Fatal("oversize file accepted")
 	}
 	b.Files = []RunFile{{Path: "tests/test.spec.ts", Content: "x", Origin: "manual"}, {Path: "tests/test.spec.ts", Content: "y", Origin: "manual"}}
-	if _, err := b.hash(); err == nil {
+	if _, err := b.Hash(); err == nil {
 		t.Fatal("duplicate entry accepted")
 	}
 }

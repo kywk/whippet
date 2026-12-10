@@ -52,7 +52,7 @@ func (p *Postgres) CreatePlanSummary(ctx context.Context, id string, revision in
 	var existing string
 	err = tx.QueryRowContext(ctx, `SELECT r.id FROM plan_summaries ps JOIN runs r ON r.id=ps.run_id WHERE ps.plan_id=$1 AND ps.batch_hash=$2 AND (r.status='succeeded' OR r.status IN ('queued','dispatched','running','collecting')) ORDER BY r.created_at DESC LIMIT 1`, id, batch.BatchHash).Scan(&existing)
 	if err == nil {
-		return scanRun(tx.QueryRowContext(ctx, `SELECT `+runColumns+` FROM runs r WHERE r.id=$1`, existing))
+		return readRunInTx(ctx, tx, existing)
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return Run{}, err
@@ -94,7 +94,7 @@ func (p *Postgres) completePlanSummary(ctx context.Context, tx *sql.Tx, run, att
 	}
 	data := externalOutput
 	if data == nil {
-		data, err = p.readArtifactBytes(ctx, tx, run, attempt, "author.json", MaxAuthorArtifactBytes)
+		data, err = p.ReadArtifactBytes(ctx, tx, run, attempt, "author.json", MaxAuthorArtifactBytes)
 		if err != nil {
 			return err
 		}

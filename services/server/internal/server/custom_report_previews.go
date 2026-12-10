@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/whippet/whippet/services/server/internal/run"
 )
 
 const previewReportPrefix = "custom-report-preview-"
@@ -45,7 +47,7 @@ func previewArtifactID(name string) (string, bool) {
 
 const customReportPreviewSelect = `SELECT p.id,p.draft_revision,p.validation_run_id,p.evidence_run_id,p.source_preview_id,p.settings,p.capture_hash,p.display_hash,
  p.created_at,r.status,r.attempt_id,
- EXISTS(SELECT FROM artifacts a WHERE a.run_id=r.id AND a.attempt_id=r.attempt_id AND a.name='` + customReportHTML + `'),` + runCustomReportIndexStatus + `
+ EXISTS(SELECT FROM artifacts a WHERE a.run_id=r.id AND a.attempt_id=r.attempt_id AND a.name='` + customReportHTML + `'),` + run.CustomReportIndexStatusSQL + `
  FROM custom_report_previews p JOIN runs r
  ON r.id=p.evidence_run_id AND r.editing_session_id=p.editing_session_id AND r.draft_revision=p.draft_revision AND r.custom_report IS NOT NULL`
 
@@ -65,7 +67,7 @@ func scanCustomReportPreview(row scanner) (customReportPreview, error) {
 	preview.CreatedAt = preview.CreatedAt.UTC()
 	run := Run{ID: preview.EvidenceRunID, Status: preview.RunStatus, CustomReportEnabled: true}
 	render := preview.indexStatus != "" && (preview.SourcePreviewID != nil || !hasHTML)
-	run.setCustomReportStatus(hasHTML || render && preview.SourcePreviewID != nil, preview.indexStatus)
+	run.SetCustomReportStatus(hasHTML || render && preview.SourcePreviewID != nil, preview.indexStatus)
 	preview.Status, preview.ReportURL = run.CustomReportStatus, run.CustomReportURL
 	if preview.indexStatus != "" {
 		preview.IndexURL = "/api/runs/" + preview.EvidenceRunID + "/artifacts/" + customReportIndex

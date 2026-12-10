@@ -25,7 +25,7 @@ func (p *Postgres) completePlanner(ctx context.Context, tx *sql.Tx, run, attempt
 	}
 	data := externalOutput
 	if data == nil {
-		data, err = p.readArtifactBytes(ctx, tx, run, attempt, "author.json", MaxAuthorArtifactBytes)
+		data, err = p.ReadArtifactBytes(ctx, tx, run, attempt, "author.json", MaxAuthorArtifactBytes)
 		if err != nil {
 			return err
 		}

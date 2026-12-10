@@ -70,7 +70,7 @@ func TestConversationMemoryPostgresWorkerPersistAndReadBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.Artifacts = files
+	p.WithRun(files)
 	artifact, err := files.Save(a.ID, a.AttemptID, "author.json", strings.NewReader(string(raw)))
 	if err != nil {
 		t.Fatal(err)

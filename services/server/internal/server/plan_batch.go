@@ -82,7 +82,7 @@ func (p *Postgres) batchEvidence(ctx context.Context, tx *sql.Tx, d draftState) 
 	if err = tx.QueryRowContext(ctx, `SELECT slot_released FROM runs WHERE id=$1`, proof.ID).Scan(&released); err != nil || !released {
 		return ValidationEvidence{}, "", ErrConflict
 	}
-	data, err := p.readArtifactBytes(ctx, tx, proof.ID, proof.AttemptID, "results.json", MaxArtifactBytes)
+	data, err := p.ReadArtifactBytes(ctx, tx, proof.ID, proof.AttemptID, "results.json", MaxArtifactBytes)
 	if err != nil {
 		return ValidationEvidence{}, "", ErrConflict
 	}
@@ -152,7 +152,7 @@ func (p *Postgres) buildPlanBatch(ctx context.Context, tx *sql.Tx, plan *Plan, d
 			if err != nil {
 				return nil, err
 			}
-			currentHash, err := current.hash()
+			currentHash, err := current.Hash()
 			if err != nil || currentHash != boundHash {
 				return nil, ErrConflict
 			}

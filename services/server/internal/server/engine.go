@@ -104,7 +104,7 @@ func (w dispatchWork) Complete(ctx context.Context, id, run, attempt string, raw
 		return fmt.Errorf("%w: invalid result", ErrInvalid)
 	}
 	_, allowedLoginFields := workspacedomain.JSONFields(raw, "status", "loginVerification")
-	result.loginShapeInvalid = !allowedLoginFields || strictJSONNoDuplicates(raw) != nil
+	result.LoginShapeInvalid = !allowedLoginFields || strictJSONNoDuplicates(raw) != nil
 	return w.Store.Complete(ctx, id, run, attempt, result)
 }
 

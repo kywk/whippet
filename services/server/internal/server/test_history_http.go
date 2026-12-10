@@ -30,17 +30,17 @@ func historySummaryParams(rawQuery string) (url.Values, error) {
 }
 
 func parseHistoryPageQuery(params url.Values) (historyPageQuery, error) {
-	options := historyPageQuery{limit: defaultHistoryPageSize}
+	options := historyPageQuery{Limit: defaultHistoryPageSize}
 	if params.Has("limit") {
 		limit, err := strconv.Atoi(params.Get("limit"))
 		if err != nil || len(params["limit"]) != 1 || limit < 1 || limit > maxHistoryPageSize {
 			return options, ErrInvalid
 		}
-		options.limit = limit
+		options.Limit = limit
 	}
 	if params.Has("after") {
-		options.after = params.Get("after")
-		if len(params["after"]) != 1 || !ValidID(options.after) {
+		options.After = params.Get("after")
+		if len(params["after"]) != 1 || !ValidID(options.After) {
 			return options, ErrInvalid
 		}
 	}
@@ -58,7 +58,7 @@ func parseRunSummaryQuery(params url.Values) (runSummaryQuery, error) {
 				return runSummaryQuery{}, ErrInvalid
 			}
 		}
-		return runSummaryQuery{historyPageQuery: historyPageQuery{limit: len(ids)}, ids: ids}, nil
+		return runSummaryQuery{HistoryQuery: historyPageQuery{Limit: len(ids)}, IDs: ids}, nil
 	}
 	active := params.Get("active")
 	if params.Has("active") && (len(params["active"]) != 1 || active != "true" && active != "false") {
@@ -73,7 +73,7 @@ func parseRunSummaryQuery(params url.Values) (runSummaryQuery, error) {
 		return runSummaryQuery{}, ErrInvalid
 	}
 	page, err := parseHistoryPageQuery(params)
-	return runSummaryQuery{historyPageQuery: page, active: active == "true", scope: scope, editingSessionID: sessionID}, err
+	return runSummaryQuery{HistoryQuery: page, Active: active == "true", Scope: scope, EditingSessionID: sessionID}, err
 }
 
 func (a *API) runs(w http.ResponseWriter, r *http.Request) {
@@ -87,7 +87,7 @@ func (a *API) runs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if params == nil {
-		items, err := a.store.Runs(r.Context(), id)
+		items, err := a.runService.Runs(r.Context(), id)
 		if err != nil {
 			a.fail(w, err)
 			return
@@ -100,7 +100,7 @@ func (a *API) runs(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
-	page, err := a.store.RunSummaries(r.Context(), id, options)
+	page, err := a.runService.RunSummaries(r.Context(), id, options)
 	if err != nil {
 		a.fail(w, err)
 		return
@@ -133,7 +133,7 @@ func (a *API) versions(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
-	page, err := a.store.VersionSummaries(r.Context(), id, testcase.HistoryQuery{Limit: options.limit, After: options.after})
+	page, err := a.store.VersionSummaries(r.Context(), id, testcase.HistoryQuery{Limit: options.Limit, After: options.After})
 	if err != nil {
 		a.fail(w, err)
 		return

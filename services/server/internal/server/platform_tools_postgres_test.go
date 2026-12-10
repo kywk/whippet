@@ -63,7 +63,7 @@ func m10PlatformCandidateFlow(t *testing.T, mode string) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		p.Artifacts = files
+		p.WithRun(files)
 		artifact, e := files.Save(run.ID, attempt, "author.json", strings.NewReader(`{"message":"請先補充角色，尚未建立 Plan。"}`))
 		if e != nil {
 			t.Fatal(e)
@@ -137,7 +137,7 @@ func m10PlatformCandidateFlow(t *testing.T, mode string) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		p.Artifacts = files
+		p.WithRun(files)
 		if mode == "stale_ref" {
 			req.CallID = NewID()
 			if _, e = call(req, true); e != nil {

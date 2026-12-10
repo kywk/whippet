@@ -1,4 +1,4 @@
-package server
+package run
 
 import (
 	"context"
@@ -10,9 +10,101 @@ import (
 	"time"
 
 	"github.com/lib/pq"
+	"github.com/whippet/whippet/services/server/internal/core"
 )
 
-type activityCursor struct {
+const MaxRunActivityTestIDs = 100
+
+type RunActivityItem struct {
+	ID                string              `json:"id"`
+	TestID            string              `json:"testId"`
+	Status            string              `json:"status"`
+	Kind              string              `json:"kind"`
+	CreatedAt         time.Time           `json:"createdAt"`
+	StartedAt         *time.Time          `json:"startedAt,omitempty"`
+	FinishedAt        *time.Time          `json:"finishedAt,omitempty"`
+	EditingSessionID  *string             `json:"editingSessionId"`
+	DraftRevision     *int                `json:"draftRevision,omitempty"`
+	ReportURL         string              `json:"reportUrl,omitempty"`
+	AuthorMode        string              `json:"authorMode,omitempty"`
+	AuthorEngine      string              `json:"authorEngine"`
+	AuthorPartial     *runActivityPartial `json:"authorPartial,omitempty"`
+	AuthorRepliedOnly bool                `json:"authorRepliedOnly,omitempty"`
+	ProgressEvents    []string            `json:"progressEvents,omitempty"`
+}
+
+type runActivityPartial struct {
+	Reason string `json:"reason"`
+}
+
+func runActivityColumns(progress string) string {
+	return `r.id,r.test_id,r.status,r.kind,r.created_at,r.started_at,r.finished_at,r.editing_session_id,r.draft_revision,` +
+		runReportURL + `,` + runAuthorMode + `,CASE WHEN EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=r.id AND route.capability='whippet.author.external') THEN 'external' ELSE 'builtin' END,
+    CASE WHEN r.author_partial IS NOT NULL THEN COALESCE(r.author_partial->>'reason','') END,` + runAuthorRepliedOnly + `,` + progress
+}
+
+const runActivityActive = `('queued','dispatched','running','collecting','cancelling')`
+const runActivityTerminal = `('succeeded','failed','cancelled','timed_out','interrupted')`
+
+func activeRunProgress(events string) string {
+	return `CASE WHEN r.kind='author' AND r.attempt_id IS NOT NULL AND r.status IN ` + runActivityActive + ` THEN ` + events + ` END`
+}
+
+func (p *store) WorkspaceRunActivity(ctx context.Context, workspaceID string, testIDs []string) ([]RunActivityItem, error) {
+	if err := core.AuthorizeWorkspace(ctx, workspaceID); err != nil {
+		return nil, err
+	}
+	query := `SELECT ` + runActivityColumns(activeRunProgress(runProgressEvents)) + `
+    FROM runs r JOIN tests t ON t.id=r.test_id AND t.workspace_id=r.workspace_id
+    WHERE r.workspace_id=$1 AND t.deleted_at IS NULL`
+	args := []any{workspaceID}
+	if len(testIDs) > 0 {
+		query += ` AND r.test_id=ANY($2::uuid[])`
+		args = append(args, pq.Array(testIDs))
+	}
+	return readRunActivityItems(ctx, p.db, query+` ORDER BY r.queue_seq DESC`, args...)
+}
+
+func readRunActivityItems(ctx context.Context, db core.QueryDB, query string, args ...any) ([]RunActivityItem, error) {
+	rows, err := db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RunActivityItem{}
+	for rows.Next() {
+		item, err := scanRunActivityItem(rows)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
+func scanRunActivityItem(row core.Scanner, extra ...any) (RunActivityItem, error) {
+	var item RunActivityItem
+	var partialReason *string
+	var events []byte
+	fields := []any{&item.ID, &item.TestID, &item.Status, &item.Kind, &item.CreatedAt, &item.StartedAt, &item.FinishedAt,
+		&item.EditingSessionID, &item.DraftRevision, &item.ReportURL, &item.AuthorMode, &item.AuthorEngine,
+		&partialReason, &item.AuthorRepliedOnly, &events}
+	if err := row.Scan(append(fields, extra...)...); err != nil {
+		return item, err
+	}
+	if partialReason != nil {
+		item.AuthorPartial = &runActivityPartial{Reason: *partialReason}
+	}
+	if len(events) > 0 {
+		if err := json.Unmarshal(events, &item.ProgressEvents); err != nil {
+			return item, err
+		}
+	}
+	item.CreatedAt = item.CreatedAt.UTC()
+	return item, nil
+}
+
+type ActivityCursor struct {
 	WorkspaceID string `json:"workspace"`
 	Since       string `json:"since"`
 	Through     string `json:"through,omitempty"`
@@ -20,43 +112,43 @@ type activityCursor struct {
 	Sequence    int64  `json:"seq,omitempty"`
 }
 
-func (c activityCursor) encode() string {
+func (c ActivityCursor) Encode() string {
 	data, _ := json.Marshal(c)
 	return base64.RawURLEncoding.EncodeToString(data)
 }
 
-func parseActivityCursor(value, workspaceID string) (activityCursor, error) {
-	var cursor activityCursor
+func ParseActivityCursor(value, workspaceID string) (ActivityCursor, error) {
+	var cursor ActivityCursor
 	if len(value) > 256*1024 {
-		return cursor, ErrInvalid
+		return cursor, core.ErrInvalid
 	}
 	data, err := base64.RawURLEncoding.DecodeString(value)
 	if err != nil || json.Unmarshal(data, &cursor) != nil || cursor.WorkspaceID != workspaceID || cursor.Since == "" {
-		return cursor, ErrInvalid
+		return cursor, core.ErrInvalid
 	}
 	if cursor.Through == "" {
 		if cursor.XID != "" || cursor.Sequence != 0 {
-			return cursor, ErrInvalid
+			return cursor, core.ErrInvalid
 		}
 	} else if xid, err := strconv.ParseUint(cursor.XID, 10, 64); err != nil || xid == 0 || cursor.Sequence <= 0 {
-		return cursor, ErrInvalid
+		return cursor, core.ErrInvalid
 	}
 	return cursor, nil
 }
 
-type runActivitySnapshot struct {
-	historyPage[runActivityItem]
+type RunActivitySnapshot struct {
+	HistoryPage[RunActivityItem]
 	TestIDs []string `json:"testIds"`
 	Cursor  *string  `json:"cursor"`
 }
 
 type runActivityNamedItem struct {
-	runActivityItem
+	RunActivityItem
 	TestName string `json:"testName"`
 }
 
-type runActivityChanges struct {
-	Items         []runActivityItem      `json:"items"`
+type RunActivityChanges struct {
+	Items         []RunActivityItem      `json:"items"`
 	TestIDs       []string               `json:"testIds"`
 	Completed     []runActivityNamedItem `json:"completed"`
 	FormalChanged bool                   `json:"formalChanged"`
@@ -64,59 +156,59 @@ type runActivityChanges struct {
 	HasMore       bool                   `json:"hasMore"`
 }
 
-type workspaceFormalRunStats struct {
+type WorkspaceFormalRunStats struct {
 	Total        int `json:"total"`
 	Passed       int `json:"passed"`
 	Unsuccessful int `json:"unsuccessful"`
 }
 
-type workspaceFormalRunPage struct {
-	historyPage[runActivityNamedItem]
-	Weekly workspaceFormalRunStats `json:"weekly"`
+type WorkspaceFormalRunPage struct {
+	HistoryPage[runActivityNamedItem]
+	Weekly WorkspaceFormalRunStats `json:"weekly"`
 }
 
-func (p *Postgres) beginRunActivityRead(ctx context.Context, workspaceID string) (*sql.Tx, error) {
-	if err := authorizeWorkspace(ctx, workspaceID); err != nil {
+func (p *store) beginRunActivityRead(ctx context.Context, workspaceID string) (*sql.Tx, error) {
+	if err := core.AuthorizeWorkspace(ctx, workspaceID); err != nil {
 		return nil, err
 	}
-	return p.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	return p.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 }
 
-func (p *Postgres) workspaceRunActivitySnapshot(ctx context.Context, workspaceID string, options historyPageQuery) (runActivitySnapshot, error) {
-	var page runActivitySnapshot
+func (p *store) WorkspaceRunActivitySnapshot(ctx context.Context, workspaceID string, options HistoryQuery) (RunActivitySnapshot, error) {
+	var page RunActivitySnapshot
 	tx, err := p.beginRunActivityRead(ctx, workspaceID)
 	if err != nil {
 		return page, err
 	}
 	defer tx.Rollback()
-	if options.after == "" {
+	if options.After == "" {
 		var snapshot string
 		if err := tx.QueryRowContext(ctx, `SELECT pg_current_snapshot()::text`).Scan(&snapshot); err != nil {
 			return page, err
 		}
-		cursor := (activityCursor{WorkspaceID: workspaceID, Since: snapshot}).encode()
+		cursor := (ActivityCursor{WorkspaceID: workspaceID, Since: snapshot}).Encode()
 		page.Cursor = &cursor
 	} else {
 		var exists bool
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM tests WHERE workspace_id=$1 AND id=$2)`,
-			workspaceID, options.after).Scan(&exists); err != nil {
+			workspaceID, options.After).Scan(&exists); err != nil {
 			return page, err
 		}
 		if !exists {
-			return page, ErrInvalid
+			return page, core.ErrInvalid
 		}
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT id FROM tests WHERE workspace_id=$1 AND deleted_at IS NULL
 	    AND ($2::uuid IS NULL OR id>$2::uuid) ORDER BY id LIMIT $3`,
-		workspaceID, nullableCursorID(options.after), options.limit+1)
+		workspaceID, nullableCursorID(options.After), options.Limit+1)
 	if err != nil {
 		return page, err
 	}
 	defer rows.Close()
 	page.TestIDs = []string{}
 	for rows.Next() {
-		if len(page.TestIDs) == options.limit {
-			page.NextAfter = &page.TestIDs[options.limit-1]
+		if len(page.TestIDs) == options.Limit {
+			page.NextAfter = &page.TestIDs[options.Limit-1]
 			break
 		}
 		var id string
@@ -154,9 +246,9 @@ const boundedRunProgress = `(SELECT jsonb_agg(e.message ORDER BY e.created_at,e.
     ORDER BY created_at DESC,event_id DESC LIMIT 64
 ) e)`
 
-func readRunActivitySummary(ctx context.Context, db queryDB, workspaceID string, testIDs []string) ([]runActivityItem, error) {
+func readRunActivitySummary(ctx context.Context, db core.QueryDB, workspaceID string, testIDs []string) ([]RunActivityItem, error) {
 	if len(testIDs) == 0 {
-		return []runActivityItem{}, nil
+		return []RunActivityItem{}, nil
 	}
 	query := `SELECT ` + runActivityColumns(activeRunProgress(boundedRunProgress)) + `
     FROM tests t
@@ -209,9 +301,9 @@ func activityChangeSelection(column, completion, extraFilter string) string {
     ORDER BY xid,r.queue_seq LIMIT $6)`
 }
 
-func (p *Postgres) workspaceRunActivityChanges(ctx context.Context, workspaceID string, cursor activityCursor, limit int) (runActivityChanges, error) {
-	result := runActivityChanges{
-		Items: []runActivityItem{}, TestIDs: []string{}, Completed: []runActivityNamedItem{},
+func (p *store) WorkspaceRunActivityChanges(ctx context.Context, workspaceID string, cursor ActivityCursor, limit int) (RunActivityChanges, error) {
+	result := RunActivityChanges{
+		Items: []RunActivityItem{}, TestIDs: []string{}, Completed: []runActivityNamedItem{},
 	}
 	tx, err := p.beginRunActivityRead(ctx, workspaceID)
 	if err != nil {
@@ -234,9 +326,9 @@ func (p *Postgres) workspaceRunActivityChanges(ctx context.Context, workspaceID 
 		cursor.XID, cursor.Sequence = last.xid, last.sequence
 		result.HasMore = true
 	} else {
-		cursor = activityCursor{WorkspaceID: workspaceID, Since: cursor.Through}
+		cursor = ActivityCursor{WorkspaceID: workspaceID, Since: cursor.Through}
 	}
-	result.Cursor = cursor.encode()
+	result.Cursor = cursor.Encode()
 	tests := make(map[string]bool)
 	completed := make(map[string]string)
 	completedIDs := []string{}
@@ -262,13 +354,13 @@ func (p *Postgres) workspaceRunActivityChanges(ctx context.Context, workspaceID 
 			return result, err
 		}
 		for _, item := range items {
-			result.Completed = append(result.Completed, runActivityNamedItem{runActivityItem: item, TestName: completed[item.ID]})
+			result.Completed = append(result.Completed, runActivityNamedItem{RunActivityItem: item, TestName: completed[item.ID]})
 		}
 	}
 	return result, tx.Commit()
 }
 
-func readRunActivityPositions(ctx context.Context, tx *sql.Tx, cursor activityCursor, limit int) ([]runActivityPosition, error) {
+func readRunActivityPositions(ctx context.Context, tx *sql.Tx, cursor ActivityCursor, limit int) ([]runActivityPosition, error) {
 	query := activityChangeSelection("r.activity_xid", "false", " AND r.activity_xid IS DISTINCT FROM r.activity_completion_xid") +
 		` UNION ALL ` + activityChangeSelection("r.activity_completion_xid", "true", "") +
 		` ORDER BY xid,queue_seq LIMIT $6`
@@ -276,7 +368,7 @@ func readRunActivityPositions(ctx context.Context, tx *sql.Tx, cursor activityCu
 	if err != nil {
 		var postgres *pq.Error
 		if errors.As(err, &postgres) && postgres.Code.Class() == "22" {
-			return nil, ErrInvalid
+			return nil, core.ErrInvalid
 		}
 		return nil, err
 	}
@@ -292,8 +384,8 @@ func readRunActivityPositions(ctx context.Context, tx *sql.Tx, cursor activityCu
 	return positions, rows.Err()
 }
 
-func (p *Postgres) workspaceFormalRuns(ctx context.Context, workspaceID string, options historyPageQuery) (workspaceFormalRunPage, error) {
-	var page workspaceFormalRunPage
+func (p *store) WorkspaceFormalRuns(ctx context.Context, workspaceID string, options HistoryQuery) (WorkspaceFormalRunPage, error) {
+	var page WorkspaceFormalRunPage
 	tx, err := p.beginRunActivityRead(ctx, workspaceID)
 	if err != nil {
 		return page, err
@@ -308,14 +400,14 @@ func (p *Postgres) workspaceFormalRuns(ctx context.Context, workspaceID string, 
 		return page, err
 	}
 	query := `SELECT ` + runActivityColumns("NULL::jsonb") + `,t.name` + filter
-	args := []any{workspaceID, options.limit + 1}
-	if options.after != "" {
+	args := []any{workspaceID, options.Limit + 1}
+	if options.After != "" {
 		var created time.Time
 		var position int64
 		if err := tx.QueryRowContext(ctx, `SELECT created_at,queue_seq FROM runs WHERE workspace_id=$1 AND id=$2 AND kind='run' AND test_id IS NOT NULL`,
-			workspaceID, options.after).Scan(&created, &position); err != nil {
+			workspaceID, options.After).Scan(&created, &position); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
-				return page, ErrInvalid
+				return page, core.ErrInvalid
 			}
 			return page, err
 		}
@@ -327,14 +419,14 @@ func (p *Postgres) workspaceFormalRuns(ctx context.Context, workspaceID string, 
 		return page, err
 	}
 	defer rows.Close()
-	page.Items = make([]runActivityNamedItem, 0, options.limit)
+	page.Items = make([]runActivityNamedItem, 0, options.Limit)
 	for rows.Next() {
-		if len(page.Items) == options.limit {
-			page.NextAfter = &page.Items[options.limit-1].ID
+		if len(page.Items) == options.Limit {
+			page.NextAfter = &page.Items[options.Limit-1].ID
 			break
 		}
 		var item runActivityNamedItem
-		item.runActivityItem, err = scanRunActivityItem(rows, &item.TestName)
+		item.RunActivityItem, err = scanRunActivityItem(rows, &item.TestName)
 		if err != nil {
 			return page, err
 		}

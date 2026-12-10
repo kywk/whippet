@@ -25,7 +25,8 @@ const fixtureExternalAgent = "fixture-external"
 func TestGatewayAuthorRecoversLostReceipts(t *testing.T) {
 	p, ctx := gatewayConfigTestDB(t)
 	p.AuthorIntent = allowFixtureAuthorIntent
-	p.Artifacts, _ = NewLocalArtifacts(t.TempDir())
+	files, _ := NewLocalArtifacts(t.TempDir())
+	p.WithRun(files)
 
 	const (
 		manager       = "gateway-fixture-manager"

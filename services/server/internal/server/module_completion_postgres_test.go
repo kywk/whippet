@@ -70,7 +70,7 @@ func testModuleAuthorReclaimValidation(t *testing.T, candidateTool string, manua
 	if e != nil {
 		t.Fatal(e)
 	}
-	p.Artifacts = files
+	p.WithRun(files)
 	metadata := *input.Platform.Module
 	metadata.Harness = m10BundleSpec
 	body := jsonText(map[string]any{"message": "self-tested module", "script": m10BundleModule, "module": metadata, "requestValidation": true})

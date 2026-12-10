@@ -78,7 +78,7 @@ func setupModuleCheckpoint(t *testing.T, engine string) moduleCheckpointFixture 
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.Artifacts = files
+	p.WithRun(files)
 	return moduleCheckpointFixture{p, ctx, item, s, a, files}
 }
 
@@ -273,15 +273,15 @@ func TestModuleCheckpointPostgresRejectsStaleCancelledAndExhausted(t *testing.T)
 				if json.Unmarshal(raw, &out) != nil {
 					t.Fatal("fixture")
 				}
-				out.Partial.Usage = &AuthorUsage{8, 3, 1}
+				out.Partial.Usage = &AuthorUsage{ModelRequests: 8, ToolCalls: 3, DurationMS: 1}
 				if mode == "attempt-cap" {
-					out.Partial.Usage = &AuthorUsage{1, 1, 1}
+					out.Partial.Usage = &AuthorUsage{ModelRequests: 1, ToolCalls: 1, DurationMS: 1}
 				}
 				if mode == "insufficient-models" {
-					out.Partial.Usage = &AuthorUsage{8, 3, 1}
+					out.Partial.Usage = &AuthorUsage{ModelRequests: 8, ToolCalls: 3, DurationMS: 1}
 				}
 				if mode == "insufficient-tools" {
-					out.Partial.Usage = &AuthorUsage{3, 12, 1}
+					out.Partial.Usage = &AuthorUsage{ModelRequests: 3, ToolCalls: 12, DurationMS: 1}
 				}
 				raw = []byte(jsonText(out))
 			}

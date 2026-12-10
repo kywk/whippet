@@ -4,6 +4,7 @@ package server
 
 import (
 	"encoding/json"
+	"github.com/whippet/whippet/services/server/internal/run"
 	"io"
 	"log/slog"
 	"net/http/httptest"
@@ -21,7 +22,7 @@ func TestInspectionTerminalFeedAndLink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.Artifacts = files
+	p.WithRun(files)
 	workspace, err := managedAuthorTestWorkspace(t, ctx, p, "inspection fixture")
 	if err != nil {
 		t.Fatal(err)
@@ -64,7 +65,7 @@ func TestInspectionTerminalFeedAndLink(t *testing.T) {
 		FeedbackOrigin: "https://feedback.example", BridgeTokenHash: scriptHash(bridge), ScheduleTokenHash: scriptHash(scheduler),
 		Tests: []inspectionTest{{TestID: test.ID, VersionIDs: []string{version}, CheckKey: "title", TestTitle: "saved title", AssertionTitle: "title is visible"}},
 	}}}
-	if !qaConfig.valid() {
+	if !qaConfig.Valid() {
 		t.Fatal("invalid test source fixture")
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -157,7 +158,7 @@ func TestInspectionTerminalFeedAndLink(t *testing.T) {
 		}
 	}
 	finish(later, Result{Status: "failed", Error: "runner interrupted"}, false)
-	var page inspectionPage
+	var page run.InspectionPage
 	call("GET", root+"?limit=1", bridge, "", 200, &page)
 	if len(page.Items) != 1 || page.Items[0].RunID != second || page.Items[0].Outcome != "infrastructure" || page.NextCursor == "" {
 		t.Fatalf("first terminal page mismatch: %+v", page)
@@ -167,14 +168,14 @@ func TestInspectionTerminalFeedAndLink(t *testing.T) {
 	finish(failure, proof, true)
 	finish(outside, proof, true)
 	call("GET", root+"/"+manual.ID, bridge, "", 404, nil)
-	page = inspectionPage{}
+	page = run.InspectionPage{}
 	call("GET", root+"?after="+cursor, bridge, "", 200, &page)
 	if len(page.Items) != 1 || page.Items[0].RunID != first || page.NextCursor == cursor ||
 		page.Items[0].Outcome != "assertion_failed" || page.Items[0].StartedAt == nil ||
 		page.Items[0].ReportURL != "/api/runs/"+first+"/artifacts/report.html" || page.Items[0].CheckKey != "title" {
 		t.Fatalf("late-finishing assertion evidence mismatch: %+v", page)
 	}
-	var evidence terminalInspectionRun
+	var evidence run.InspectionResult
 	call("GET", root+"/"+first, bridge, "", 200, &evidence)
 	if evidence.AttemptID == nil || *evidence.AttemptID != failure.AttemptID ||
 		evidence.VersionID != version || evidence.FailureSignature != page.Items[0].FailureSignature {
@@ -194,7 +195,7 @@ func TestInspectionTerminalFeedAndLink(t *testing.T) {
 	call("POST", linkPath, bridge, bodyLink(failure.AttemptID, "other", reportID), 403, nil)
 	call("POST", root+"/"+second+"/links", bridge, bodyLink(later.AttemptID, "qa-fixture", reportID), 409, nil)
 	linkBody := bodyLink(failure.AttemptID, "qa-fixture", reportID)
-	var receipt, replay inspectionLink
+	var receipt, replay run.InspectionLink
 	call("POST", linkPath, bridge, linkBody, 200, &receipt)
 	call("POST", linkPath, bridge, linkBody, 200, &replay)
 	if receipt != replay || receipt.RunID != first || receipt.WorkspaceID != workspace.ID || receipt.ReportPublicID != reportID {
@@ -220,7 +221,7 @@ func TestInspectionQAPublicationGuard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.Artifacts = files
+	p.WithRun(files)
 	h := m7DBHarness{t: t, p: p, ctx: ctx, files: files}
 	if err := p.RegisterManager(ctx, "m7-test", 1); err != nil {
 		t.Fatal(err)

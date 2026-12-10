@@ -53,7 +53,7 @@ func retryFixture(t *testing.T, validation bool) (*Postgres, context.Context, *P
 		if err != nil {
 			t.Fatal(err)
 		}
-		p.Artifacts = files
+		p.WithRun(files)
 		meta := *a.Author.Platform.Module
 		meta.ExportName = "prepare"
 		meta.Harness = strings.ReplaceAll(m10BundleSpec, "@lib/setup", "@lib/repair")

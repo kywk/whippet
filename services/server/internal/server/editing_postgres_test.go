@@ -63,7 +63,7 @@ func TestM7EditingLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.Artifacts = files
+	p.WithRun(files)
 	h := m7DBHarness{t, p, ctx, files}
 	const testID = "10000000-0000-4000-8000-000000000001"
 	const otherID = "10000000-0000-4000-8000-000000000002"
@@ -316,7 +316,7 @@ func TestM7EditingLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.release()
-	restarted := (&Postgres{DB: p.DB, Artifacts: files}).WithTestcase().WithWorkspace(workspacedomain.Config{}).WithCorgi()
+	restarted := (&Postgres{DB: p.DB}).WithRun(files).WithTestcase().WithWorkspace(workspacedomain.Config{}).WithCorgi()
 	if err = restarted.FinalizeDiscardingSessions(ctx); err != nil {
 		t.Fatal(err)
 	}

@@ -20,6 +20,7 @@ import (
 	"github.com/whippet/whippet/services/server/internal/access/audit"
 	"github.com/whippet/whippet/services/server/internal/gateway"
 	"github.com/whippet/whippet/services/server/internal/node"
+	"github.com/whippet/whippet/services/server/internal/run"
 	"github.com/whippet/whippet/services/server/internal/server"
 	"github.com/whippet/whippet/services/server/internal/workspace"
 )
@@ -51,7 +52,7 @@ func Run(cfg Config, log *slog.Logger) error {
 	db.SetMaxOpenConns(10)
 	db.SetMaxIdleConns(5)
 	db.SetConnMaxLifetime(30 * time.Minute)
-	store := (&server.Postgres{DB: db}).WithTestcase()
+	store := (&server.Postgres{DB: db}).WithRun(nil).WithTestcase()
 	roles := access.RoleStore{}
 	audits := audit.Store{}
 	store.WithAccess(access.NewService(db, store, store, audits), roles, access.TokenStateStore{}, audits)
@@ -81,17 +82,17 @@ func Run(cfg Config, log *slog.Logger) error {
 	if err := store.RecoverExternalClaims(startupCtx); err != nil {
 		return fmt.Errorf("external author recovery: %w", err)
 	}
-	artifacts, err := server.NewLocalArtifacts(cfg.ArtifactDir)
+	artifacts, err := run.NewLocalArtifacts(cfg.ArtifactDir)
 	if err != nil {
 		return fmt.Errorf("artifact directory: %w", err)
 	}
-	store.Artifacts = artifacts
+	store.WithRun(artifacts)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	engine := server.NewEngine(store, log)
 	store.AuthorIntent, store.NewTestReview = engine.ManagerAuthorIntentGates()
 	defer engine.Close()
-	liveHub := server.NewLiveHub(store, engine, cfg.ICEServers)
+	liveHub := run.NewLiveHub(store, engine, cfg.ICEServers)
 	engine.SetLiveHub(liveHub)
 	defer liveHub.Close()
 	api := server.NewAPI(store, artifacts, engine, cfg.ManagerToken, log)

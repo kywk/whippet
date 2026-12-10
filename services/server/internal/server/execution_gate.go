@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
@@ -65,7 +66,7 @@ func (p *Postgres) assignmentAllowed(ctx context.Context, q queryDB, a *Assignme
 	login, err := p.CheckAssignment(ctx, q, workspacedomain.AssignmentScope{
 		ID: a.ID, Kind: a.Kind, Status: a.Status, WorkspaceID: a.WorkspaceID,
 		Acked: a.Acked, UsesBrowserTools: hasBrowserTools(a.Author), ScriptOrigin: a.ScriptOrigin,
-		WorkspaceContext: a.WorkspaceContext, ScopeProposalID: a.scopeProposalID,
+		WorkspaceContext: a.WorkspaceContext, ScopeProposalID: a.ScopeProposalID,
 	})
 	if login != nil {
 		a.LoginVerification = login

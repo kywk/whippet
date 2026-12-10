@@ -158,7 +158,7 @@ func (a corgiAuthorCallbacks) AssignmentPolicy(ctx context.Context, q core.Query
 	assignment.ID, assignment.Kind, assignment.WorkspaceID, assignment.Status = active.ID, active.Kind, active.WorkspaceID, active.Status
 	var author, scope []byte
 	if err := q.QueryRowContext(ctx, `SELECT author_payload,workspace_context,scope_proposal_id,script_origin FROM runs WHERE id=$1`, active.ID).
-		Scan(&author, &scope, &assignment.scopeProposalID, &assignment.ScriptOrigin); err != nil {
+		Scan(&author, &scope, &assignment.ScopeProposalID, &assignment.ScriptOrigin); err != nil {
 		return corgi.ToolPolicy{}, err
 	}
 	if err := decodeAssignmentAuthor(&assignment, string(author)); err != nil {

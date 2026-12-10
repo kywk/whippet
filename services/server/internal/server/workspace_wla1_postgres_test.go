@@ -20,7 +20,7 @@ func TestWLA1WorkspaceProposalHTTP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.Artifacts = files
+	p.WithRun(files)
 	if err := p.RegisterManager(ctx, "m7-test", 1); err != nil {
 		t.Fatal(err)
 	}

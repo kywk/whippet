@@ -183,7 +183,7 @@ func (p *Postgres) decideCustomReport(ctx context.Context, tx *sql.Tx, draft dra
 }
 
 func (p *Postgres) checkCustomReportValidation(ctx context.Context, tx *sql.Tx, draft draftState) error {
-	proof, err := p.readValidationProof(ctx, tx, draft, false)
+	proof, err := p.ReadValidationProof(ctx, tx, draft, false)
 	if err != nil {
 		return err
 	}

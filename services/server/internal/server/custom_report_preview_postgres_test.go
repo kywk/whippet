@@ -56,7 +56,7 @@ func newCR2Fixture(t *testing.T) cr2Fixture {
 
 	files, err := NewLocalArtifacts(t.TempDir())
 	cr2Must(t, err)
-	p.Artifacts = files
+	p.WithRun(files)
 	workspace, err := managedAuthorTestWorkspace(t, ctx, p, "Report QA workspace")
 	cr2Must(t, err)
 	config := WorkspaceConfig{

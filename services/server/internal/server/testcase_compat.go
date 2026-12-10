@@ -8,8 +8,8 @@ import (
 	"fmt"
 
 	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/run"
 	"github.com/whippet/whippet/services/server/internal/testcase"
-
 	"github.com/whippet/whippet/services/server/internal/workspace"
 )
 
@@ -139,8 +139,7 @@ func validateModuleArguments(m *Module) error {
 
 func readPinnedModule(ctx context.Context, q queryDB, workspace, test, version, plan string) (testcase.PinnedModule, error) {
 	return testcase.ReadPinnedModule(ctx, q, workspace, test, version, plan, validateModuleArguments, func(m testcase.PinnedModule) (string, error) {
-		bundle := RunBundle{SchemaVersion: 1, Module: &m.Module, Files: []RunFile{{Path: "tests/test.spec.ts", Content: m.Module.Harness, Origin: m.Origin}, {Path: "lib/" + m.Module.Slug + ".ts", Content: m.Script, Origin: m.Origin}}}
-		return bundle.hash()
+		return run.ModuleBundleHash(&m.Module, m.Script, m.Origin, validateModuleArguments)
 	})
 }
 

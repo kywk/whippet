@@ -1,4 +1,4 @@
-package server
+package run
 
 import (
 	"crypto/sha256"
@@ -13,14 +13,15 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
+	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 type InspectionConfig struct {
-	Sources []inspectionSource `json:"sources"`
+	Sources []InspectionSource `json:"sources"`
 }
 
-type inspectionSource struct {
+type InspectionSource struct {
 	WorkspaceID         string           `json:"workspaceId"`
 	Environment         string           `json:"environment"`
 	ProjectSlug         string           `json:"projectSlug"`
@@ -29,16 +30,16 @@ type inspectionSource struct {
 	FeedbackOrigin      string           `json:"feedbackDeskOrigin"`
 	BridgeTokenHash     string           `json:"bridgeTokenSha256"`
 	ScheduleTokenHash   string           `json:"scheduleTokenSha256"`
-	Tests               []inspectionTest `json:"tests"`
+	Tests               []InspectionTest `json:"tests"`
 }
 
-type inspectionTest struct {
+type InspectionTest struct {
 	TestID         string              `json:"testId"`
 	VersionIDs     []string            `json:"versionIds"`
 	CheckKey       string              `json:"checkKey"`
 	TestTitle      string              `json:"testTitle"`
 	AssertionTitle string              `json:"assertionTitle"`
-	RetestChecks   []retestCheckConfig `json:"retestChecks,omitempty"`
+	RetestChecks   []RetestCheckConfig `json:"retestChecks,omitempty"`
 }
 
 var (
@@ -65,14 +66,14 @@ func LoadInspectionConfig(path string) (*InspectionConfig, error) {
 	var config InspectionConfig
 	dec := json.NewDecoder(io.LimitReader(f, 256<<10))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&config) != nil || dec.Decode(new(any)) != io.EOF || !config.valid() {
+	if dec.Decode(&config) != nil || dec.Decode(new(any)) != io.EOF || !config.Valid() {
 		return nil, errors.New("invalid inspection configuration")
 	}
 	return &config, nil
 }
 
-func inspectionID(id string) bool {
-	return ValidID(id) && strings.ToLower(id) == id
+func ValidInspectionID(id string) bool {
+	return core.ValidID(id) && strings.ToLower(id) == id
 }
 
 func inspectionTitle(title string) bool {
@@ -80,17 +81,17 @@ func inspectionTitle(title string) bool {
 		utf8.ValidString(title) && !strings.ContainsAny(title, "\x00\r\n")
 }
 
-func (c *InspectionConfig) valid() bool {
+func (c *InspectionConfig) Valid() bool {
 	if len(c.Sources) == 0 || len(c.Sources) > 100 {
 		return false
 	}
 	tokens := make(map[string]bool)
 	sourceKeys := make(map[string]bool)
 	for _, source := range c.Sources {
-		target, targetErr := workspacedomain.NormalizeOrigin(source.TargetOrigin)
-		feedback, feedbackErr := workspacedomain.NormalizeOrigin(source.FeedbackOrigin)
+		target, targetErr := workspace.NormalizeOrigin(source.TargetOrigin)
+		feedback, feedbackErr := workspace.NormalizeOrigin(source.FeedbackOrigin)
 		key := source.WorkspaceID + "\x00" + source.Environment
-		if !inspectionID(source.WorkspaceID) || !inspectionIdentifier.MatchString(source.Environment) ||
+		if !ValidInspectionID(source.WorkspaceID) || !inspectionIdentifier.MatchString(source.Environment) ||
 			!inspectionProjectSlug.MatchString(source.ProjectSlug) || targetErr != nil || target != source.TargetOrigin ||
 			feedbackErr != nil || feedback != source.FeedbackOrigin || sourceKeys[key] ||
 			source.DeploymentProofPath != "" && !validInspectionProofPath(source.DeploymentProofPath) ||
@@ -106,7 +107,7 @@ func (c *InspectionConfig) valid() bool {
 		}
 		tests := make(map[string]bool)
 		for _, test := range source.Tests {
-			if !inspectionID(test.TestID) || tests[test.TestID] || !inspectionIdentifier.MatchString(test.CheckKey) ||
+			if !ValidInspectionID(test.TestID) || tests[test.TestID] || !inspectionIdentifier.MatchString(test.CheckKey) ||
 				!inspectionTitle(test.TestTitle) || !inspectionTitle(test.AssertionTitle) ||
 				!validRetestChecks(test) || len(test.VersionIDs) == 0 || len(test.VersionIDs) > 100 {
 				return false
@@ -114,7 +115,7 @@ func (c *InspectionConfig) valid() bool {
 			tests[test.TestID] = true
 			versions := make(map[string]bool)
 			for _, version := range test.VersionIDs {
-				if !inspectionID(version) || versions[version] {
+				if !ValidInspectionID(version) || versions[version] {
 					return false
 				}
 				versions[version] = true
@@ -124,7 +125,7 @@ func (c *InspectionConfig) valid() bool {
 	return true
 }
 
-func (c *InspectionConfig) source(workspace, secret string, schedule bool) *inspectionSource {
+func (c *InspectionConfig) AuthorizeSource(workspace, secret string, schedule bool) *InspectionSource {
 	if c == nil || !inspectionBearer.MatchString(secret) {
 		return nil
 	}
@@ -143,16 +144,16 @@ func (c *InspectionConfig) source(workspace, secret string, schedule bool) *insp
 	return nil
 }
 
-func (s *inspectionSource) test(id string) (inspectionTest, bool) {
+func (s *InspectionSource) test(id string) (InspectionTest, bool) {
 	for _, test := range s.Tests {
 		if test.TestID == id {
 			return test, true
 		}
 	}
-	return inspectionTest{}, false
+	return InspectionTest{}, false
 }
 
-type retestCheckConfig struct {
+type RetestCheckConfig struct {
 	CheckKey       string `json:"checkKey"`
 	TestTitle      string `json:"testTitle"`
 	AssertionTitle string `json:"assertionTitle"`
@@ -162,16 +163,16 @@ func validInspectionProofPath(value string) bool {
 	return inspectionProofPath.MatchString(value) && path.Clean(value) == value
 }
 
-func (t inspectionTest) checks() map[string]string {
-	checks := map[string]string{t.CheckKey: scriptHash(t.TestTitle + "\x00" + t.AssertionTitle)}
+func (t InspectionTest) Checks() map[string]string {
+	checks := map[string]string{t.CheckKey: core.ScriptHash(t.TestTitle + "\x00" + t.AssertionTitle)}
 	for _, check := range t.RetestChecks {
-		checks[check.CheckKey] = scriptHash(check.TestTitle + "\x00" + check.AssertionTitle)
+		checks[check.CheckKey] = core.ScriptHash(check.TestTitle + "\x00" + check.AssertionTitle)
 	}
 	return checks
 }
 
-func validRetestChecks(t inspectionTest) bool {
-	if len(t.RetestChecks) > maxRetestChecks-1 {
+func validRetestChecks(t InspectionTest) bool {
+	if len(t.RetestChecks) > MaxRetestChecks-1 {
 		return false
 	}
 	keys := map[string]bool{t.CheckKey: true}
@@ -183,7 +184,7 @@ func validRetestChecks(t inspectionTest) bool {
 		keys[check.CheckKey] = true
 	}
 	digests := make(map[string]bool)
-	for _, digest := range t.checks() {
+	for _, digest := range t.Checks() {
 		if digests[digest] {
 			return false
 		}
