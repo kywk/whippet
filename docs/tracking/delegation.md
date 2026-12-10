@@ -4,7 +4,7 @@
 
 ## Corgi 單軌串接與消費端治理
 
-依[需求規格](../requirements/corgi-single-track/spec.md)與[契約介面 v1](../../contracts/corgi-single-track-v1.md)派工，進度與完成條件見[實作計畫](implementation.md#corgi-單軌串接與消費端治理)。CST-0 已固定契約，CST-1 與 CST-2 可在各自寫入範圍並行開工，再由 CST-3 整合對帳並進入 CST-4／CST-5 驗收。
+以下保留開發期間的分工。三個波次均已完成，結案結果見[實作計畫](implementation.md#corgi-單軌串接與消費端治理)，部署試行見 [PM 交接](../requirements/corgi-single-track/pm-prompt.md)。
 
 | 負責角色 | 任務與寫入範圍 | 交接成果與最小驗證 |
 | --- | --- | --- |
@@ -13,7 +13,7 @@
 | Server 路由與資料 Agent | CST-2；`services/server/migrations/060_*.sql`、`services/server/internal/server/gateway_routing.go`、`services/server/cmd/server/`、刪除 `gateway_direct_*.go` | 交付 Migration 060（含排空守門）、`SecretVault` 加密 Project Key 存讀與快取、新版管理 API（含熱輪替與在途鎖定）。最小驗證：隔離 PostgreSQL 驗證遷移守門、加密存讀、熱輪替與拒絕例。 |
 | Server 調度與韌性 Agent | CST-3、CST-4；`services/server/internal/server/gateway_dispatch.go`、`gateway_external.go`、`gateway_browser.go`、`gateway_callbacks.go`、`gateway_author_snapshot.go`、`gateway_*_postgres_test.go`、`scripts/test/gateway-whippet-smoke.py` | 交付逐 Workspace Client 調度、Group 成員對帳與重綁、治理錯誤退避、外部接單 Outbound Session 續租與更新後的測試／Smoke 腳本。最小驗證：`go test -tags=integration -race -count=1 ./internal/server -run 'TestGateway'` 與單軌 Smoke 通過。 |
 
-### 可直接派出的開工任務卡
+### 開發期間使用的任務卡
 
 ```text
 目標：完成 CST-1（Corgi 單軌消費端與 Outbound Session 傳輸層）。

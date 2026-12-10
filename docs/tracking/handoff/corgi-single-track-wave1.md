@@ -1,6 +1,8 @@
 # Corgi 單軌串接 Wave 1 交接紀錄（2026-12-10 16:25 Asia/Taipei）
 
-## 一、目前狀態總覽
+> 本文保留 Wave 1 結束當時的環境與派工紀錄。後續波次已完成，原測試容器已移除。[結案與試行交接](../../requirements/corgi-single-track/pm-prompt.md)
+
+## 一、Wave 1 結束時的狀態
 
 - **主整合分支**：`feature/corgi-single-track`（基準 `develop @ c4868e4`）
 - **已完成並合併至 `feature/corgi-single-track`**：

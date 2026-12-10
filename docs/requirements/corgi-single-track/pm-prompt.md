@@ -1,32 +1,11 @@
-# Corgi 單軌串接 — 下任 PM Agent 接手 Prompt
+# Corgi 單軌串接 PM 交接
 
-將以下整段內容交給下一任 PM Agent 即可無縫接手 Wave 2（Ticket 03）與 Wave 3（Ticket 05）：
+2026-12-10，Ticket 01–05 已合併至 `develop`，結案提交為 `a55f3b0`。任務分支、worktree 與隔離資料庫 `whippet-cst-testdb` 均已清理。[Ticket 05 結案紀錄](tickets/05-e2e-integration-and-docs.md)
 
-```text
-你接手 Whippet 的「Corgi 單軌串接與消費端治理」總指揮（PM）任務，目前位於分支 feature/corgi-single-track（Wave 1 的 Ticket 01、02、04 已完成並合併）。
+A1–A6 在 Corgi `7f273b2`、Whippet Server／Manager 與 Docker Worker 上完成，使用合成模型。完整 PostgreSQL 整合測試已開啟競態偵測並通過。[逐項實測結果](../../guides/agent-gateway-integration.md#2026-12-10-單軌實測結果)
 
-請先讀：
-1. AGENTS.md
-2. docs/tracking/handoff/corgi-single-track-wave1.md（必讀：含目前狀態、已合併介面、測試 DB 資訊與 Corgi 7f273b2 節點報到注意事項）
-3. docs/requirements/corgi-single-track/spec.md
-4. contracts/corgi-single-track-v1.md
-5. docs/requirements/corgi-single-track/tickets/03-dispatch-external-browser-resilience.md
-6. docs/requirements/corgi-single-track/tickets/05-e2e-integration-and-docs.md
+## 下一步：測試 Workspace 試行
 
-執行計畫與規則：
-1. 確認目前工作樹在 feature/corgi-single-track 分支且無未提交改動（忽略原本就存在的 untracked 檔 scripts/test/manual/cp-login.py），確認隔離測試 DB 容器 whippet-cst-testdb（127.0.0.1:55433）運行中。
-2. 啟動 Wave 2（Ticket 03）：
-   - 建立 worktree：~/workspace/worktree/whippet/cst-t03（分支 feature/corgi-single-track-t03，以 feature/corgi-single-track 為基準）。
-   - 使用 herdr-core (hc) 背景啟動 Codex sub-agent（gpt-6.2-sol / max）：
-     hc run --bg --parent $HC_TERMINAL_ID --name cst-t03 --cwd /Users/kywk/workspace/worktree/whippet/cst-t03 -- /opt/homebrew/bin/codex --no-daemon -m gpt-6.2-sol -c 'model_reasoning_effort="max"' --approve-for-me -c 'sandbox_workspace_write.network_access=true' --add-dir /Users/kywk/kywk/project/whippet/.git --add-dir /Users/kywk/go --add-dir /Users/kywk/Library/Caches --add-dir /Users/kywk/workspace/corgi -C /Users/kywk/workspace/worktree/whippet/cst-t03 "<任務指令>"
-   - 提醒 cst-t03 先核對 handoff 中提到的 Corgi 7f273b2 節點報到／資源收據細節與 scripts/test/gateway-whippet-smoke.py 的節點配置，再完成 cmd/server、gateway_routing.go、gateway_dispatch.go、gateway_external.go、gateway_browser.go、gateway_callbacks.go、gateway_author_snapshot.go 遷移、刪除 gateway_direct_*.go，並更新通過 gateway_*_postgres_test.go、go build ./... 與 go vet ./...。
-   - 任務僅做必要驗證，避免重複過度驗證。
-3. Wave 2 完成後：
-   - 合併 feature/corgi-single-track-t03 回 feature/corgi-single-track，清理 cst-t03 終端、worktree 與子分支。
-   - 執行整合驗證：TEST_DATABASE_URL="postgres://whippet:whippet@127.0.0.1:55433/whippet_test?sslmode=disable" go -C services/server test -tags=integration -race -count=1 ./internal/agentgateway/... ./internal/server -run 'TestGateway|TestMigration060'。
-4. 啟動 Wave 3（Ticket 05 完整整合驗收與收尾）：
-   - 建置真實 whippet-server、whippet-manager 與 ../corgi 二進位檔（以及所需 worker image），執行 scripts/test/gateway-whippet-smoke.py 驗證 A1–A6；若實跑發現煙霧腳本或節點接線小問題，於整合分支修正並重跑確認通過。
-   - 更新 docs/tracking/implementation.md、docs/guides/agent-gateway-integration.md 與 Ticket 05 狀態，依 .agent-rules/commit-message.md 提交。
-   - 將 feature/corgi-single-track 合併回 develop（不 push），刪除 feature/corgi-single-track 分支、任何剩餘暫存 worktree 以及測試容器 whippet-cst-testdb。
-5. 沒有真正阻塞問題前請持續推進直到收尾完成。
-```
+1. 維運負責人選定測試 Workspace，確認部署版本、對應的 Corgi Project、節點授權與可用的 Agent／Group。[Workspace 開通流程](../../guides/corgi-operations-runbook.md)
+2. 若升級既有環境，先將已啟用 Gateway 的 Workspace 切至 `draining`。確認全站未結清的派工與瀏覽器租約均為零後，再套用 migration 060。[排空條件](../../../contracts/corgi-single-track-v1.md)
+3. 由 Super Admin 設定試行 Workspace 的 Project Key 與目標。從正常對話入口送出撰稿並執行 Playwright 驗證，核對 Corgi Project 歸屬，記錄 Run ID、task ID 與報告結果。若須回切，依整合指南排空後切回 `legacy`。[部署與回切](../../guides/agent-gateway-integration.md#單軌部署與回切)
