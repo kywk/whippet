@@ -8,12 +8,14 @@
 
 | 任務 | 狀態 | 依賴 | 交付與完成條件 |
 | --- | --- | --- | --- |
-| CST-0 規格、契約與維運手冊 | 完成（2026-12-10，總指揮） | Corgi `develop @ 7f273b2` | 完成單軌串接規格（A1–A6）、`corgi-single-track-v1.md`（Migration 060、管理 API、錯誤退避矩陣）、維運手冊與給 Corgi 的消費端調整建議。 |
-| CST-1 消費端與 Outbound Session 傳輸層 | 待辦 | CST-0 | 更新 `services/server/internal/agentgateway`：改用 `/v1/targets`、具型別 `target`、`{task, dispatch?}` 解碼、資源租約移除 `workspace_id`、解析 `Retry-After` 與新錯誤碼；移除 `direct_model.go`；將 `node.go` 遷移至 Outbound Session（WS + Long-Poll 自動退化、心跳、`wake` 與 `session_superseded`）。模擬伺服器測試覆蓋正反例。 |
-| CST-2 Migration 060 與多租戶加密路由 API | 待辦 | CST-0（整合依 CST-1） | 新增 `060_gateway_single_track.sql`（含未結清排空守門、`workspace_gateway_configs` 與派工／租約欄位擴充）；實作 `SecretVault` 加密存讀與快取；更新 `GET/PUT /api/admin/workspaces/{id}/agent-gateway` 支援 `corgiWorkspaceId`/`corgiProjectId`、`agent`/`group` target 與免重啟 Key 熱輪替；移除舊全域 Project／`node_direct` 環境變數與 `gateway_direct_lease.go`。 |
-| CST-3 調度、外部接單、瀏覽器租約與韌性對帳 | 待辦 | CST-1、CST-2 | 更新 `gateway_dispatch.go`、`gateway_external.go`、`gateway_browser.go`、`gateway_callbacks.go`、`gateway_author_snapshot.go`：全部改用逐 Workspace Client 與 `corgiWorkspaceId`/`corgiProjectId` 比對；支援 Group 派工實際成員對帳與 `not_sent` 重綁；實作 `401 credential_suspended`、`403 project_suspended`、`429 rate_limited` 退避與排隊原因寫回；外部接單續租改走 Outbound Session。 |
-| CST-4 隔離 PostgreSQL 測試與 Smoke 腳本更新 | 待辦 | CST-3 | 更新 `gateway_*_postgres_test.go` 並重寫 `scripts/test/gateway-whippet-smoke.py` 對接單軌 Corgi（雙 Workspace 獨立 Project Key、雙人覆核發布、Group 目標、Key 熱輪替、移除 `--node-direct-image`）。 |
-| CST-5 端到端整合驗收與文件回填 | 待辦 | CST-4 | 以真實 Corgi 單軌二進位檔、隔離 PostgreSQL、Whippet Server／Manager／Docker Worker 跑完 A1–A6（含 builtin／Vercel／Pi、MCP 互動與外部接單、WS 與 Long-Poll 降級、排空回切），記錄實測證據與剩餘缺口並同步更新 `docs/guides/agent-gateway-integration.md`。 |
+| CST-0 規格、契約與維運手冊 | 完成（2026-12-10，總指揮，`c4868e4`） | Corgi `develop @ 7f273b2` | 完成單軌串接規格（A1–A6）、`corgi-single-track-v1.md`（Migration 060、管理 API、錯誤退避矩陣）、維運手冊與給 Corgi 的消費端調整建議。 |
+| CST-1 消費端與 Outbound Session 傳輸層（Ticket 01） | 完成（2026-12-10，Herdr `cst-t01` GPT-6.2-Sol max，`e965627`） | CST-0 | 完成單軌 `agentgateway`（`/v1/targets`、具型別 `target`、`{task, dispatch?}`、`Result`、資源租約移除 `workspace_id`、`Retry-After` 與治理判斷）、刪除 `direct_model*`、重構 Outbound Session（WS `/stream` + Long-Poll `/poll`、心跳、`wake`、`session_superseded`/`session_expired`）。合併後 `go -C services/server test -race -count=1 ./internal/agentgateway/...` 通過（3.716s）。 |
+| CST-2 Migration 060 與多租戶加密持久層（Ticket 02） | 持久層完成（2026-12-10，Herdr `cst-t02` GPT-6.2-Sol max，`45ea86c`）；管理 API 接線併入 CST-3 | CST-0 | 完成 `060_gateway_single_track.sql`（排空守門、`workspace_gateway_configs` 與派工／租約增量）、`gateway_workspace_config.go`（`SecretVault` 加密存讀、`key_version` 快取與熱輪替、健康狀態寫回）與 `gateway_workspace_config_postgres_test.go`。合併前隔離 PostgreSQL 競態測試（5.077s）與 `go build ./...` 通過。 |
+| CST-3 Server 路由、調度、外部接單、瀏覽器租約與韌性整合（Ticket 03） | 待辦（Wave 2） | CST-1、CST-2 | 更新 `cmd/server`、`gateway_routing.go`、`gateway_dispatch.go`、`gateway_external.go`、`gateway_browser.go`、`gateway_callbacks.go`、`gateway_author_snapshot.go` 並刪除 `gateway_direct_*.go`；改用逐 Workspace Client、Group 成員對帳、Outbound Session 續租與治理錯誤退避；更新 `gateway_*_postgres_test.go`。 |
+| CST-4 單軌 Smoke 腳本更新（Ticket 04） | 腳本完成（2026-12-10，Herdr `cst-t04` GPT-6.2-Sol max，`ab7ddb2`）；實跑併入 CST-5 | CST-0 | 重寫 `scripts/test/gateway-whippet-smoke.py` 對接單軌 Corgi 管理 API（雙 Project、雙人覆核發布、Group 換模、Key 熱輪替、401 暫停恢復、三引擎、Playwright、MCP 與排空回切），移除 `--node-direct-image`。合併後 `py_compile` 與 `--help` 通過。 |
+| CST-5 端到端整合驗收、文件回填與合併（Ticket 05） | 待辦（Wave 3） | CST-3、CST-4 | 以真實 Corgi 單軌二進位檔、隔離 PostgreSQL、Whippet Server／Manager／Docker Worker 跑完 A1–A6，更新 `docs/tracking/implementation.md` 與 `docs/guides/agent-gateway-integration.md`，合併回 `develop` 並清除暫存環境。 |
+
+Wave 1 交接與下個 PM 接手指令見 [Wave 1 交接紀錄](handoff/corgi-single-track-wave1.md) 與 [PM 接手 Prompt](../requirements/corgi-single-track/pm-prompt.md)。
 
 ## 程式碼審查修正與效能
 
