@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run GW-3 through the Whippet HTTP and MCP entrypoints with synthetic data."""
+"""Smoke-test Whippet against single-track Corgi through HTTP and MCP."""
 
 import argparse
 import base64
@@ -9,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import socket
 import ssl
@@ -17,12 +18,17 @@ import tempfile
 import threading
 import time
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.parse import urlencode
+from urllib.request import HTTPCookieProcessor, Request, build_opener, urlopen
 import uuid
 
 REPO = Path(__file__).resolve().parents[2]
+CORGI_WORKSPACE = "whippet"
+CORGI_ADMIN_WORKSPACE = f"/workspaces/{CORGI_WORKSPACE}"
 MODEL = "synthetic"
 REPLACEMENT_MODEL = "synthetic-next"
+EXTERNAL_MODEL = "synthetic-external"
+MODEL_PROVIDER_EXTENSION = "com.github.whippet.corgi/model-provider"
 AUTHOR_CAPABILITY = "whippet.author"
 EXTERNAL_CAPABILITY = "whippet.author.external"
 BROWSER_CAPABILITY = "whippet.browser.verify"
@@ -38,19 +44,26 @@ test('GW-3 synthetic heading', async ({ page }) => {
 """
 
 
-def request(origin, method, path, body=None, headers=None, expected=(200,), tls=None, raw=False):
+def request(origin, method, path, body=None, headers=None, expected=(200,), tls=None, raw=False, opener=None):
     headers = dict(headers or {})
     if body is not None:
         headers["Content-Type"] = "application/json"
     call = Request(origin + path, data=None if body is None else json.dumps(body).encode(), headers=headers, method=method)
     try:
-        response = urlopen(call, timeout=20, context=tls)
+        response = opener.open(call, timeout=20) if opener else urlopen(call, timeout=20, context=tls)
     except HTTPError as error:
         response = error
     with response:
         payload = response.read()
         if response.status not in expected:
-            raise AssertionError(f"{method} {path}: HTTP {response.status}: {payload[:500]!r}")
+            # Keep one-time credentials out of assertion output.
+            code = ""
+            if response.status >= 400:
+                try:
+                    code = json.loads(payload)["error"]["code"]
+                except (ValueError, KeyError, TypeError):
+                    pass
+            raise AssertionError(f"{method} {path}: HTTP {response.status} {code}, expected {expected}")
         if raw:
             return payload
         return json.loads(payload) if payload else None
@@ -87,17 +100,20 @@ def stop(process):
         process.wait()
 
 
-def service(stack, root, name, executable, values):
-    # Keep the Docker client configuration, and use only the fixture's product credentials.
+def service_env(values):
     host = {key: value for key, value in os.environ.items()
             if key in {"PATH", "HOME", "TMPDIR", "SSL_CERT_FILE", "SSL_CERT_DIR"} or key.startswith("DOCKER_")}
+    return {**host, **values}
+
+
+def service(stack, root, name, executable, values):
     with (root / (name + ".log")).open("wb") as log:
-        process = subprocess.Popen([executable], env={**host, **values}, cwd=REPO, stdout=log, stderr=subprocess.STDOUT)
+        process = subprocess.Popen([executable], env=service_env(values), cwd=REPO, stdout=log, stderr=subprocess.STDOUT)
     stack.callback(stop, process)
     return process
 
 
-def http_fixture(stack, cert, key):
+def http_fixture(stack, cert, key, external_provider_id):
     class Fixture(BaseHTTPRequestHandler):
         def log_message(self, *_):
             pass
@@ -112,24 +128,38 @@ def http_fixture(stack, cert, key):
                 pass  # Cancellation closes the synthetic provider request.
 
         def do_GET(self):
+            if self.server is provider:
+                if self.path == "/v1/models" and self.headers.get("Authorization") == "Bearer " + model_key:
+                    self.reply(200, {"data": [{"id": model} for model in (MODEL, REPLACEMENT_MODEL)]})
+                else:
+                    self.reply(403, {})
+                return
             self.reply(200, b"<!doctype html><h1>GW-3 synthetic site</h1>", "text/html; charset=utf-8")
 
         def do_POST(self):
             data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            if self.path == "/intent/responses":
+            if self.server is https and self.path == "/intent/responses":
                 text = "allow"
                 self.reply(200, {"status": "completed", "output": [{"type": "message", "content": [{"type": "output_text", "text": text}]}]})
                 return
-            if self.server is not provider or self.path != "/v1/chat/completions" or self.headers.get("Authorization") != "Bearer " + model_key:
+            if self.server is not provider or self.headers.get("Authorization") != "Bearer " + model_key:
                 self.reply(403, {})
+                return
+            if self.path == "/mcp":
+                self.manager_catalog(data)
+                return
+            if self.path != "/v1/chat/completions":
+                self.reply(404, {})
                 return
             calls.append(data)
             rendered = json.dumps(data["messages"])
             tools = {item["function"]["name"] for item in data.get("tools", [])}
             called_tools = {call["function"]["name"] for entry in data["messages"] for call in entry.get("tool_calls", [])}
-            if "GW3-CANCEL" in rendered:
+            if "GW3-HOLD" in rendered:
                 held.set()
-                time.sleep(12)
+                if not release_hold.wait(45):
+                    self.reply(504, {})
+                    return
             tool = None
             if "read_draft" in tools and not called_tools:
                 tool, arguments = "read_draft", {}
@@ -152,8 +182,24 @@ def http_fixture(stack, cert, key):
                              "choices": [{"index": 0, "message": message, "finish_reason": finish}],
                              "usage": {"prompt_tokens": 64, "completion_tokens": 32, "total_tokens": 96}})
 
+        def manager_catalog(self, data):
+            # The external Worker supplies its own output via Whippet MCP.
+            if data["method"] == "server/discover":
+                result = {
+                    "supportedVersions": ["2026-07-28"],
+                    "capabilities": {"extensions": {
+                        MODEL_PROVIDER_EXTENSION: {"version": 1, "manager_id": external_provider_id},
+                    }},
+                }
+            elif data["method"] == "corgi/models/list" and data["params"]["manager_id"] == external_provider_id:
+                result = {"manager_id": external_provider_id, "revision": 1, "models": [EXTERNAL_MODEL]}
+            else:
+                self.reply(404, {})
+                return
+            self.reply(200, {"jsonrpc": "2.0", "id": data["id"], "result": {"resultType": "complete", **result}})
+
     calls = []
-    held = threading.Event()
+    held, release_hold = threading.Event(), threading.Event()
     model_key = secrets.token_urlsafe(32)
     http = ThreadingHTTPServer(("0.0.0.0", 0), Fixture)
     https = ThreadingHTTPServer(("127.0.0.1", 0), Fixture)
@@ -165,196 +211,293 @@ def http_fixture(stack, cert, key):
         threading.Thread(target=server.serve_forever, daemon=True).start()
         stack.callback(server.server_close)
         stack.callback(server.shutdown)
-    return http.server_port, https.server_port, provider.server_port, model_key, calls, held
+    stack.callback(release_hold.set)
+    return http.server_port, https.server_port, provider.server_port, model_key, calls, held, release_hold
+
+
+class Corgi:
+    def __init__(self, origin, publisher_token, reviewer_token, bootstrap_token=None):
+        self.origin = origin
+        self.bootstrap_token = bootstrap_token
+        self.publisher, self.publisher_id = self.login(publisher_token)
+        self.reviewer, self.reviewer_id = self.login(reviewer_token)
+        assert self.publisher_id != self.reviewer_id, "Corgi publication requires two named actors"
+
+    def login(self, token):
+        opener = build_opener(HTTPCookieProcessor())
+
+        def login_ready():
+            try:
+                return request(self.origin, "POST", "/v1/admin/session", {
+                    "admin_token": token, "reason": "Synthetic Whippet single-track smoke",
+                }, opener=opener)
+            except (ConnectionError, URLError):
+                return None
+
+        actor = until("Corgi named admin login", login_ready, 30)["actor"]
+        assert actor["kind"] == "human" and actor["id"], "Corgi publication requires a named admin session"
+        return opener, actor["id"]
+
+    def admin(self, method, path, body=None, expected=(200,)):
+        headers = {"Authorization": "Bearer " + self.bootstrap_token} if self.bootstrap_token else None
+        return request(self.origin, method, "/v1/admin" + path, body, headers, expected,
+                       opener=None if headers else self.publisher)
+
+    def consume(self, token, method, path, body=None, expected=(200,), user="dev-admin"):
+        return request(self.origin, method, "/v1" + path, body, {
+            "Authorization": "Bearer " + token, "X-Gateway-User-ID": user,
+        }, expected)
+
+    def publish(self, project, settings, reason):
+        path = "/v1/admin" + project.path + "/publication/drafts"
+        draft = request(self.origin, "POST", path, {
+            "base_revision": project.revision, "change_reason_code": reason, "settings": settings,
+        }, expected=(201,), opener=self.publisher)
+        assert draft["author_id"] == self.publisher_id
+        path += "/" + draft["draft_id"]
+        preflight = request(self.origin, "POST", path + "/preflight", {
+            "expected_draft_version": draft["draft_version"],
+        }, opener=self.publisher)
+        assert not preflight["blocked"] and preflight["approval_required"], preflight
+        version = {"expected_draft_version": preflight["draft_version"]}
+        denied = request(self.origin, "POST", path + "/approve", version, expected=(403,), opener=self.publisher)
+        assert denied["error"]["code"] == "forbidden"
+        review = request(self.origin, "POST", path + "/approve", version, opener=self.reviewer)
+        assert review["actor_id"] == self.reviewer_id and review["reason_code"] == "approved"
+        published = request(self.origin, "POST", path + "/publish", version, opener=self.publisher)
+        assert published["published_by"] == self.publisher_id and published["review"]["actor_id"] == self.reviewer_id
+        assert published["target"] == project.scope and published["revision"] == project.revision + 1
+        project.revision, project.settings = published["revision"], settings
+        print(json.dumps({"entry": "corgi-publication", "projectId": project.id, "revision": project.revision,
+                          "publisher": self.publisher_id, "reviewer": self.reviewer_id}), flush=True)
+
+    def configure_providers(self, origin, model_key, managed_provider, external_provider):
+        for provider_id, kind, suffix, expected_models in (
+            (managed_provider, "openai_compatible", "/v1", {MODEL, REPLACEMENT_MODEL}),
+            (external_provider, "mcp_manager", "/mcp", {EXTERNAL_MODEL}),
+        ):
+            path = f"/providers/{provider_id}"
+            self.admin("PUT", path, {
+                "kind": kind, "name": provider_id, "endpoint": origin + suffix,
+                "enabled": True, "expected_version": 0, "credential": model_key,
+            })
+            synced = self.admin("POST", path + "/sync", {})
+            assert synced["available"], (provider_id, synced.get("sync_error_code"))
+            models = self.admin("GET", path + "/models")["models"]
+            assert {model["model_id"] for model in models if model["enabled"] and model["present"]} == expected_models
+            self.admin("PUT", f"{CORGI_ADMIN_WORKSPACE}/provider-grants/{provider_id}", {"enabled": True})
+
+    def register_node(self, node_id, kind, mode, model_route, pool, projects):
+        scopes = [project.scope for project in projects]
+        issued = self.admin("POST", "/nodes", {
+            "id": node_id, "name": node_id, "kind": kind, "mode": mode, "model_route": model_route,
+            "pool_id": pool, "capacity": 1, "projects": scopes,
+        }, expected=(201,))
+        assert issued["node"]["projects"] == scopes and issued["node"]["model_route"] == model_route
+        return issued["token"]
+
+    def wait_for_nodes(self, node_ids):
+        def connected():
+            nodes = self.admin("GET", "/nodes")["nodes"]
+            online = {node["node_id"]: node for node in nodes if node["connection_state"] == "connected"
+                      and node["status"] in {"online", "busy"}}
+            return online if all(node_id in online for node_id in node_ids) else None
+
+        nodes = until("Whippet nodes on Corgi Outbound Sessions", connected, 45)
+        for node_id in node_ids:
+            capabilities = nodes[node_id].get("agent_resource_capabilities") or {}
+            assert capabilities.get("manifest_versions") == [2] and "layered_load" in capabilities.get("runtime_capabilities", []), (
+                f"Whippet node {node_id} must advertise Corgi Agent resource manifest v2 and layered_load"
+            )
+
+
+class CorgiProject:
+    def __init__(self, project_id):
+        self.id = project_id
+        self.scope = {"workspace_id": CORGI_WORKSPACE, "project_id": project_id}
+        self.path = f"{CORGI_ADMIN_WORKSPACE}/projects/{project_id}"
+        self.query = urlencode(self.scope)
+        self.primary, self.backup = f"{project_id}-primary", f"{project_id}-backup"
+        self.author = {"type": "group", "id": f"{project_id}-authors"}
+        self.external = {"type": "agent", "id": f"{project_id}-external"}
+        self.browser = {"type": "agent", "id": f"{project_id}-verify"}
+        self.revision = 0
+        self.settings = None
+        self.key = None
+
+    def setup(self, corgi, pool_id, managed_provider, external_provider, tools, company_snapshot):
+        policy = {
+            "capabilities": [AUTHOR_CAPABILITY, EXTERNAL_CAPABILITY, BROWSER_CAPABILITY],
+            "tools": tools, "resource_pools": [pool_id], "model_ids": [MODEL, REPLACEMENT_MODEL, EXTERNAL_MODEL],
+            "max_concurrency": 1, "model_request_budget": 200,
+        }
+        project = corgi.admin("POST", CORGI_ADMIN_WORKSPACE + "/projects", {
+            "id": self.id, "name": self.id, "policy": policy, "limits": policy,
+        }, expected=(201,))
+        assert project["workspace_id"] == CORGI_WORKSPACE and project["id"] == self.id
+
+        pins = {}
+        for agent_id, capability, provider_id, model_id, route, budget in (
+            (self.primary, AUTHOR_CAPABILITY, managed_provider, MODEL, "gateway", 8),
+            (self.backup, AUTHOR_CAPABILITY, managed_provider, REPLACEMENT_MODEL, "gateway", 8),
+            (self.external["id"], EXTERNAL_CAPABILITY, external_provider, EXTERNAL_MODEL, "external", 0),
+            (self.browser["id"], BROWSER_CAPABILITY, managed_provider, MODEL, "gateway", 1),
+        ):
+            customize = company_snapshot and capability != BROWSER_CAPABILITY
+            config = {
+                "id": agent_id, "name": capability, "enabled": True, "capability": capability,
+                "provider_id": provider_id, "model_id": model_id, "model_route": route, "model_requests": budget,
+                "tools": [] if capability == BROWSER_CAPABILITY else tools,
+                "pricing": {"kind": "free", "amount_minor": 0, "currency": ""},
+            }
+            if customize:
+                config.update(harness=COMPANY_HARNESS, skills=COMPANY_SKILLS)
+            company = corgi.admin("POST", "/company-agents", config, expected=(201,))
+            assignment_path = self.path + "/agents/" + agent_id
+            assignment = corgi.admin("PUT", assignment_path, {"allow_project_customization": customize})
+            if customize:
+                assignment = corgi.admin("PATCH", assignment_path, {
+                    "domain_instructions": COMPANY_DOMAIN, "skills": COMPANY_SKILLS,
+                })
+            pins[agent_id] = {"company_revision": company["revision"], "assignment_revision": assignment["revision"]}
+
+        corgi.publish(self, {
+            "direct_agent_ids": [self.external["id"], self.browser["id"]],
+            "groups": {self.author["id"]: {"strategy": "ordered", "agent_ids": [self.primary, self.backup]}},
+            "agents": pins,
+        }, "smoke-initial")
+        self.key = corgi.admin("POST", self.path + "/keys", {
+            "name": "Whippet smoke", "environment": "non_prod", "owner_actor_id": corgi.publisher_id,
+            "owning_team": CORGI_WORKSPACE,
+        }, expected=(201,))
+        assert self.key["key"]["environment"] == "non_prod"
+        assert {field: self.key["key"][field] for field in self.scope} == self.scope
+
+        catalog = corgi.consume(self.key["token"], "GET", "/targets")
+        assert catalog["publication_revision"] == self.revision
+        expected = [self.external, self.browser, {**self.author, "strategy": "ordered"}]
+        assert len(catalog["targets"]) == len(expected) and all(target in catalog["targets"] for target in expected)
+
+    def route_config(self):
+        return {
+            "mode": "gateway", "corgiWorkspaceId": CORGI_WORKSPACE, "corgiProjectId": self.id,
+            "projectKey": self.key["token"], "keyExpiresAt": self.key["key"]["expires_at"],
+            "authorTarget": self.author, "externalTarget": self.external, "browserTarget": self.browser,
+        }
+
+
+def start_corgi(args, stack, root, db_name, port, projects, node_id, external_node_id):
+    if args.gateway_origin:
+        bootstrap = args.gateway_admin_token_file.read_text().strip() if args.gateway_admin_token_file else None
+        return Corgi(args.gateway_origin.rstrip("/"), args.gateway_publisher_token_file.read_text().strip(),
+                     args.gateway_reviewer_token_file.read_text().strip(), bootstrap)
+
+    command("docker", "exec", db_name, "createdb", "-U", "postgres", "gateway")
+    with (root / "corgi-flyway.log").open("wb") as log:
+        subprocess.run([str(args.corgi_root.resolve() / "scripts/flyway.sh"), "migrate"], check=True,
+                       env=service_env({"FLYWAY_URL": f"jdbc:postgresql://127.0.0.1:{port}/gateway",
+                                        "FLYWAY_USER": "postgres", "FLYWAY_PASSWORD": ""}),
+                       stdout=log, stderr=subprocess.STDOUT)
+    gateway_addr = f"127.0.0.1:{free_port()}"
+    tokens = {actor: secrets.token_urlsafe(48) for actor in ("whippet-smoke-publisher", "whippet-smoke-reviewer")}
+    hosts = [(node_id, "gateway", project) for project in projects]
+    hosts.append((external_node_id, "external", projects[0]))
+    service(stack, root, "gateway", args.gateway_binary, {
+        "GATEWAY_ADDR": gateway_addr,
+        "GATEWAY_DATABASE_URL": f"postgres://postgres@127.0.0.1:{port}/gateway?sslmode=disable",
+        "GATEWAY_ENCRYPTION_KEY": base64.b64encode(secrets.token_bytes(32)).decode(),
+        "GATEWAY_ADMIN_CONFIG": json.dumps({
+            "emergency_tokens": tokens,
+            "agent_resource_policy_host_approvals": [{
+                **project.scope, "node_id": host_id, "model_route": route, "runtime_capabilities": ["layered_load"],
+            } for host_id, route, project in hosts],
+        }),
+    })
+    return Corgi("http://" + gateway_addr, tokens["whippet-smoke-publisher"], tokens["whippet-smoke-reviewer"])
 
 
 def run(args, root):
-    run_tag = uuid.uuid4().hex[:12]
+    run_tag = args.run_tag or uuid.uuid4().hex[:12]
     db_name = "whippet-gw3-smoke-" + run_tag
     node_id = args.node_id or "whippet-node-" + run_tag
     external_node_id = "whippet-mcp-node-" + run_tag
-    project_id = "whippet-" + run_tag
+    primary, secondary = (CorgiProject(f"whippet-{run_tag}-{suffix}") for suffix in ("a", "b"))
     pool_id = args.pool_id or "gw3-" + run_tag
+    managed_provider, external_provider = "smoke-openai-" + run_tag, "smoke-mcp-" + run_tag
     with ExitStack() as stack:
-        gateway_ports = ["-p", "127.0.0.1::8080"] if args.node_direct_image else []
-        command("docker", "run", "-d", "--rm", "--name", db_name, *gateway_ports,
+        command("docker", "run", "-d", "--rm", "--name", db_name,
                 "--tmpfs", "/var/lib/postgresql/data", "-e", "POSTGRES_HOST_AUTH_METHOD=trust",
                 "-p", "127.0.0.1::5432", "postgres:16.11-bookworm")
         stack.callback(lambda: subprocess.run(["docker", "stop", "-t", "1", db_name], capture_output=True, check=False))
         port = command("docker", "port", db_name, "5432").split(":")[-1]
+
         def db_ready():
-            status = subprocess.run(["docker", "exec", db_name, "pg_isready", "-q", "-h", "127.0.0.1", "-U", "postgres"], capture_output=True)
+            status = subprocess.run(["docker", "exec", db_name, "pg_isready", "-q", "-h", "127.0.0.1", "-U", "postgres"],
+                                    capture_output=True)
             return True if status.returncode == 0 else None
+
         until("PostgreSQL", db_ready, 30)
-        dsn = f"postgres://postgres@127.0.0.1:{port}/"
         cert, key = root / "localhost.crt", root / "localhost.key"
         command("openssl", "req", "-x509", "-nodes", "-newkey", "rsa:2048", "-subj", "/CN=127.0.0.1",
                 "-addext", "subjectAltName=IP:127.0.0.1", "-days", "1", "-out", str(cert), "-keyout", str(key))
-        site_port, intent_port, provider_port, model_key, model_calls, held = http_fixture(stack, cert, key)
+        site_port, intent_port, provider_port, model_key, model_calls, held, release_hold = http_fixture(
+            stack, cert, key, external_provider,
+        )
         tls = ssl.create_default_context(cafile=str(cert))
-        if args.gateway_origin:
-            gateway_origin = args.gateway_origin.rstrip("/")
-            gateway_key = args.gateway_admin_token_file.read_text().strip()
-        else:
-            gateway_port = free_port()
-            gateway_origin = f"http://127.0.0.1:{gateway_port}"
-            gateway_key = secrets.token_urlsafe(48)
-            command("docker", "exec", db_name, "createdb", "-U", "postgres", "gateway")
-            gateway_values = {
-                "GATEWAY_ADDR": f"127.0.0.1:{gateway_port}", "GATEWAY_ADMIN_TOKEN": gateway_key,
-                "GATEWAY_DATABASE_URL": dsn + "gateway?sslmode=disable",
-                "GATEWAY_ENCRYPTION_KEY": base64.b64encode(secrets.token_bytes(32)).decode(),
-            }
-            if args.node_direct_image:
-                # Corgi shares only the disposable database container's network namespace.
-                gateway_name = "corgi-direct-" + run_tag
-                gateway_port = command("docker", "port", db_name, "8080").split(":")[-1]
-                gateway_origin = f"http://127.0.0.1:{gateway_port}"
-                gateway_values.update(GATEWAY_ADDR="0.0.0.0:8080",
-                                      GATEWAY_DATABASE_URL="postgres://postgres@127.0.0.1:5432/gateway?sslmode=disable")
-                env_flags = [arg for name in gateway_values for arg in ("-e", name)]
-                subprocess.run(["docker", "run", "--rm", "-d", "--name", gateway_name, "--network",
-                                "container:" + db_name, *env_flags, args.node_direct_image],
-                               env={**os.environ, **gateway_values}, check=True, stdout=subprocess.DEVNULL)
-                stack.callback(lambda: subprocess.run(["docker", "stop", "-t", "1", gateway_name], capture_output=True))
-                # Verify both directions before accepting "unreachable" as evidence.
-                command("docker", "exec", db_name, "bash", "-c", "echo > /dev/tcp/127.0.0.1/5432")
-                with socket.create_connection(("127.0.0.1", provider_port), timeout=2):
-                    pass
-                probe = subprocess.run(["docker", "exec", db_name, "bash", "-c",
-                                        f"echo > /dev/tcp/127.0.0.1/{provider_port}"], capture_output=True)
-                assert probe.returncode == 1 and b"Connection refused" in probe.stderr, "provider isolation probe failed"
-            else:
-                service(stack, root, "gateway", args.gateway_binary, gateway_values)
-        def gateway(method, path, body=None, expected=(200,), user=None, consumer=None):
-            headers = {"Authorization": "Bearer " + (consumer or gateway_key)}
-            if user:
-                headers["X-Gateway-User-ID"] = user
-            return request(gateway_origin, method, "/v1" + path, body, headers, expected)
-        def gateway_ready():
-            try:
-                return gateway("GET", "/admin/projects")
-            except (ConnectionError, URLError):
-                return None
-        until("Gateway", gateway_ready, 30)
-        if not args.gateway_origin:
-            gateway("PUT", f"/admin/resource-pools/{pool_id}", {"capacity": 1})
-        base_policy = {
-            "workspace_ids": [], "capabilities": [AUTHOR_CAPABILITY, EXTERNAL_CAPABILITY, BROWSER_CAPABILITY], "tools": [],
-            "resource_pools": [pool_id], "model_ids": [MODEL, REPLACEMENT_MODEL], "max_concurrency": 1, "model_request_budget": 200,
-        }
-        gateway("POST", "/admin/projects", {"id": project_id, "name": "Whippet A4", "policy": base_policy, "limits": base_policy}, (201,))
-        managed_route = "node_direct" if args.node_direct_image else "gateway"
-        node_route = {"model_route": managed_route}
-        node = gateway("POST", "/admin/nodes", {"id": node_id, "name": "Whippet Manager", **node_route, "kind": "manager", "mode": "managed",
-                      "pool_id": pool_id, "capacity": 1, "project_ids": [project_id]}, (201,))
-        external_node = gateway("POST", "/admin/nodes", {"id": external_node_id, "name": "Whippet MCP", "kind": "worker", "mode": "self_managed",
-                                "pool_id": pool_id, "capacity": 1, "project_ids": [project_id]}, (201,))
-        endpoint = f"http://127.0.0.1:{provider_port}/v1/chat/completions"
-        binding = {"routes": ["node_direct"]} if args.node_direct_image else {
-            "endpoint": endpoint, "model": MODEL, "credential": model_key,
-        }
-        configured = gateway("PUT", f"/admin/projects/{project_id}/models/{MODEL}",
-                             {"name": "GW-3 synthetic", "enabled": True, **binding})
-        next_binding = binding if args.node_direct_image else {**binding, "model": REPLACEMENT_MODEL}
-        gateway("PUT", f"/admin/projects/{project_id}/models/{REPLACEMENT_MODEL}",
-                {"name": "GW-3 replacement", "enabled": True, **next_binding})
-        if args.node_direct_image:
-            assert configured["routes"] == ["node_direct"] and not configured["credential_configured"]
-            assert not configured["endpoint"] and not configured["model"]
+        corgi = start_corgi(args, stack, root, db_name, port, (primary, secondary), node_id, external_node_id)
+        workspace_record = corgi.admin("GET", CORGI_ADMIN_WORKSPACE, expected=(200, 404))
+        if workspace_record.get("error", {}).get("code") == "not_found":
+            workspace_record = corgi.admin("POST", "/workspaces", {"id": CORGI_WORKSPACE, "name": "Whippet"}, expected=(201,))
+        assert workspace_record["id"] == CORGI_WORKSPACE and workspace_record["status"] == "active"
+        owns_pool = not args.gateway_origin or not args.pool_id
+        if owns_pool:
+            corgi.admin("PUT", f"/resource-pools/{pool_id}", {"capacity": 1})
+        corgi.configure_providers(f"http://127.0.0.1:{provider_port}", model_key, managed_provider, external_provider)
+        registry = json.loads((REPO / "contracts/tools/registry.json").read_text())
+        tools = sorted(tool["name"] for tool in registry["tools"])
+        for project in (primary, secondary):
+            project.setup(corgi, pool_id, managed_provider, external_provider, tools, args.company_snapshot)
+        assert primary.key["key"]["lineage_id"] != secondary.key["key"]["lineage_id"]
+
+        managed_token = corgi.register_node(node_id, "manager", "managed", "gateway", pool_id, (primary, secondary))
+        # Corgi external Workers are limited to a single Project.
+        external_token = corgi.register_node(external_node_id, "worker", "self_managed", "external", pool_id, (primary,))
 
         manager_token, whippet_admin = secrets.token_urlsafe(48), secrets.token_urlsafe(48)
         api_port = free_port()
         api_origin = f"https://127.0.0.1:{api_port}"
         server_values = {
-            "DATABASE_URL": dsn + "postgres?sslmode=disable", "MANAGER_TOKEN": manager_token,
+            "DATABASE_URL": f"postgres://postgres@127.0.0.1:{port}/postgres?sslmode=disable", "MANAGER_TOKEN": manager_token,
             "WHIPPET_ADMIN_TOKEN": whippet_admin, "WHIPPET_BIND_HOST": "127.0.0.1", "PORT": str(api_port),
             "TLS_CERT_FILE": str(cert), "TLS_KEY_FILE": str(key),
             "WHIPPET_SECRET_MASTER_KEY": base64.b64encode(secrets.token_bytes(32)).decode(),
             "ARTIFACT_DIR": str(root / "artifacts"), "WHIPPET_TOOL_REGISTRY_PATH": str(REPO / "contracts/tools/registry.json"),
             "WHIPPET_SKILLS_PATH": str(REPO / "runtimes/worker/skills"),
-            "WHIPPET_AGENT_GATEWAY_URL": gateway_origin, "WHIPPET_AGENT_GATEWAY_PROJECT_ID": project_id,
-            "WHIPPET_AGENT_GATEWAY_NODE_ID": node_id,
-            "WHIPPET_AGENT_GATEWAY_NODE_TOKEN": node["token"], "WHIPPET_AGENT_GATEWAY_MANAGER_ID": node_id,
+            "WHIPPET_AGENT_GATEWAY_URL": corgi.origin, "WHIPPET_AGENT_GATEWAY_NODE_ID": node_id,
+            "WHIPPET_AGENT_GATEWAY_NODE_TOKEN": managed_token, "WHIPPET_AGENT_GATEWAY_MANAGER_ID": node_id,
             "WHIPPET_AGENT_GATEWAY_MODEL_IDS": ",".join((MODEL, REPLACEMENT_MODEL)),
-            "WHIPPET_AGENT_GATEWAY_EXTERNAL_NODE_ID": external_node_id, "WHIPPET_AGENT_GATEWAY_EXTERNAL_NODE_TOKEN": external_node["token"],
+            "WHIPPET_AGENT_GATEWAY_EXTERNAL_NODE_ID": external_node_id, "WHIPPET_AGENT_GATEWAY_EXTERNAL_NODE_TOKEN": external_token,
         }
-        bootstrap = service(stack, root, "bootstrap", args.server_binary, {
-            name: value for name, value in server_values.items() if not name.startswith("WHIPPET_AGENT_GATEWAY_")
-        })
+
         def api(method, path, body=None, expected=(200,), raw=False):
             return request(api_origin, method, "/api" + path, body, {"X-Whippet-Admin-Token": whippet_admin}, expected, tls, raw)
+
         def api_ready():
             try:
                 return request(api_origin, "GET", "/readyz", tls=tls)
             except (ConnectionError, URLError):
                 return None
-        until("Whippet", api_ready, 30)
-        workspace = api("POST", "/workspaces", {"name": "GW-3 integrated workspace"}, (201,))["id"]
-        other = api("POST", "/workspaces", {"name": "Other workspace"}, (201,))["id"]
-        configure_workspace(db_name, workspace, site_port)
-        gateway("PUT", f"/admin/projects/{project_id}/workspaces/{workspace}", {"name": "GW-3 integrated workspace", "enabled": True})
-        gateway("PUT", f"/admin/projects/{project_id}/workspaces/{other}", {"name": "Unassigned workspace", "enabled": True})
-        registry = json.loads((REPO / "contracts/tools/registry.json").read_text())
-        policy = {**base_policy, "workspace_ids": [workspace, other], "tools": sorted(tool["name"] for tool in registry["tools"])}
-        project = gateway("GET", f"/admin/projects/{project_id}")
-        gateway("PUT", f"/admin/projects/{project_id}/policy", {"expected_version": project["policy_version"], "limits": policy, "policy": policy})
-        project_key = gateway("POST", f"/admin/projects/{project_id}/keys", {
-            "name": "Whippet server", "workspace_ids": [workspace],
-        }, (201,))["token"]
-        other_key = gateway("POST", f"/admin/projects/{project_id}/keys", {
-            "name": "Unassigned consumer", "workspace_ids": [other],
-        }, (201,))["token"]
-        managed_id, external_id, browser_id = "author-" + run_tag, "external-" + run_tag, "verify-" + run_tag
-        for agent_id, capability, model_route, model_id, budget in (
-            (managed_id, AUTHOR_CAPABILITY, managed_route, MODEL, 8),
-            # The Whippet MCP bridge claims on behalf of its own agent. Its Corgi node has no model.
-            (external_id, EXTERNAL_CAPABILITY, "none", "", 0),
-            # Managed node routes require a positive reservation; browser verification makes no model call.
-            (browser_id, BROWSER_CAPABILITY, managed_route, MODEL, 1),
-        ):
-            config = {
-                "id": agent_id, "name": capability, "enabled": True, "capability": capability,
-                "model_route": model_route, "model_id": model_id, "model_requests": budget,
-                "tools": [] if capability == BROWSER_CAPABILITY else policy["tools"],
-                "pricing": {"kind": "free", "amount_minor": 0, "currency": ""},
-            }
-            customize = args.company_snapshot and capability != BROWSER_CAPABILITY
-            if customize:
-                config.update(harness=COMPANY_HARNESS, skills=COMPANY_SKILLS)
-            gateway("POST", "/admin/company-agents", config, (201,))
-            assignment = f"/admin/projects/{project_id}/workspaces/{workspace}/agents/{agent_id}"
-            gateway("PUT", assignment, {"allow_project_customization": customize})
-            if customize:
-                gateway("PATCH", assignment, {"domain_instructions": COMPANY_DOMAIN, "skills": COMPANY_SKILLS})
-        assigned = gateway("GET", f"/agents?workspace_id={workspace}", user="dev-admin", consumer=project_key)["agents"]
-        assert {agent["id"] for agent in assigned} == {managed_id, external_id, browser_id}
-        assert not gateway("GET", f"/agents?workspace_id={other}", user="dev-qa", consumer=other_key)["agents"]
-        for agent in assigned:
-            denied = gateway("POST", "/tasks", {"workspace_id": other, "agent_id": agent["id"],
-                             "input": {"run_id": run_tag}, "idempotency_key": run_tag},
-                             (404,), user="dev-qa", consumer=other_key)
-            assert denied["error"]["code"] == "not_found"
-        override = gateway("POST", "/tasks", {"workspace_id": workspace, "agent_id": managed_id, "input": {"run_id": run_tag},
-                           "idempotency_key": run_tag, "model_id": REPLACEMENT_MODEL}, (400,), user="dev-admin", consumer=project_key)
-        assert override["error"]["code"] == "invalid_request"
-        print(json.dumps({"entry": "workspace-assignment", "assignedAgents": len(assigned), "unassigned": 404,
-                          "modelOverride": 400}), flush=True)
-        stop(bootstrap)
-        server_values["WHIPPET_AGENT_GATEWAY_PROJECT_KEY"] = project_key
-        if args.node_direct_image:
-            server_values.update(WHIPPET_AGENT_GATEWAY_MODEL_ROUTE="node_direct",
-                                 WHIPPET_AGENT_GATEWAY_DIRECT_MODELS=json.dumps({
-                                     model: {"endpoint": endpoint, "model": model, "credential_env": "SMOKE_PROVIDER_KEY"}
-                                     for model in (MODEL, REPLACEMENT_MODEL)
-                                 }), SMOKE_PROVIDER_KEY=model_key)
+
         server_process = service(stack, root, "whippet", args.server_binary, server_values)
-        until("Whippet with Gateway", api_ready, 30)
+        until("Whippet", api_ready, 30)
+
         def restart_whippet():
             nonlocal server_process
             stop(server_process)
             server_process = service(stack, root, "whippet-restart", args.server_binary, server_values)
             until("Whippet restart", api_ready, 30)
+            corgi.wait_for_nodes((node_id, external_node_id))
+
         service(stack, root, "manager", args.manager_binary, {
             "SERVER_URL": api_origin, "SERVER_CA_FILE": str(cert), "MANAGER_TOKEN": manager_token,
             "MANAGER_ID": node_id, "WORKER_IMAGE": args.worker_image, "WORK_DIR": str(root / "work"),
@@ -364,14 +507,14 @@ def run(args, root):
             "WHIPPET_AUTHOR_INTENT_API_KEY": secrets.token_urlsafe(32), "WHIPPET_AUTHOR_INTENT_MODEL": MODEL,
             "WHIPPET_AUTHOR_INTENT_CA_FILE": str(cert),
         })
-        def node_ready():
-            agents = gateway("GET", "/admin/nodes")["nodes"]
-            ready_ids = {item["node_id"] for item in agents if item["status"] in ("online", "busy")}
-            return True if {node_id, external_node_id} <= ready_ids else None
-        until("Whippet Manager connected to Gateway", node_ready, 45)
+        workspace = api("POST", "/workspaces", {"name": "GW-3 primary workspace"}, (201,))["id"]
+        other = api("POST", "/workspaces", {"name": "GW-3 isolated workspace"}, (201,))["id"]
+        for workspace_id, name in ((workspace, "GW-3 primary workspace"), (other, "GW-3 isolated workspace")):
+            configure_workspace(db_name, workspace_id, name, site_port)
 
-        check = Acceptance(api, gateway, api_origin, tls, workspace, other, project_id, project_key, model_calls, pool_id,
-                           external_id if args.company_snapshot else None)
+        check = Acceptance(api, corgi, api_origin, tls, workspace, other, primary, db_name, model_calls, pool_id, args.company_snapshot)
+        other_check = Acceptance(api, corgi, api_origin, tls, other, workspace, secondary, db_name, model_calls, pool_id, args.company_snapshot)
+        check.check_project_isolation(other_check)
         old_validation = None
         if not args.external_only:
             legacy = check.new_test("GW3 legacy report")
@@ -380,55 +523,55 @@ def run(args, root):
             })
             old_validation = check.validate(legacy, initial)
             old_report = check.report_digest(old_validation)
-        route = f"/admin/workspaces/{workspace}/agent-gateway"
         old_claim = check.start_legacy_claim() if args.external_only else None
-        mapping = {"mode": "gateway", "authorAgentId": managed_id, "externalAgentId": external_id, "browserAgentId": browser_id}
-        api("PUT", route, {**mapping, "browserAgentId": "unassigned-" + run_tag}, (404,))
-        assert api("GET", route)["mode"] == "legacy"
-        api("PUT", route, mapping)
+        check.enable_gateway(other_check)
+        other_check.enable_gateway(check)
+        corgi.wait_for_nodes((node_id, external_node_id))
         if old_claim:
             check.finish_legacy_claim(*old_claim)
-        print(json.dumps({"phase": "ready", "projectId": project_id, "workspaceId": workspace, "nodeId": node_id, "poolId": pool_id,
-                          "legacyValidationRunId": old_validation}), flush=True)
+
+        ready = {"gatewayOrigin": corgi.origin, "corgiWorkspaceId": CORGI_WORKSPACE, "projectId": primary.id,
+                 "otherProjectId": secondary.id, "workspaceId": workspace, "otherWorkspaceId": other,
+                 "nodeId": node_id, "poolId": pool_id}
+        print(json.dumps({"phase": "ready", **ready, "legacyValidationRunId": old_validation}), flush=True)
         if args.before_author_ready_file:
-            ready = {"gatewayOrigin": gateway_origin, "projectId": project_id, "workspaceId": workspace, "nodeId": node_id, "poolId": pool_id}
             args.before_author_ready_file.write_text(json.dumps(ready))
         if args.start_author_file:
             until("parent author start signal", lambda: True if args.start_author_file.is_file() else None, 300)
+
         if not args.external_only:
-            for engine in ("builtin", "vercel", "pi"):
-                start = len(model_calls)
-                run_id, task = check.managed(engine, node_id if args.node_direct_image else None, browser_id)
-                assert task["agent_id"] == managed_id
-                expected_model = MODEL if engine == "builtin" else REPLACEMENT_MODEL
-                assert any(call["model"] == expected_model for call in model_calls[start:])
-                body = json.loads(command("docker", "exec", db_name, "psql", "-U", "postgres", "-Atc",
-                                  f"SELECT submission FROM gateway_author_dispatches WHERE run_id='{uuid.UUID(run_id)}'"))
-                assert body == {"workspace_id": workspace, "agent_id": managed_id, "input": {"run_id": run_id},
-                                "idempotency_key": run_id}
-                if engine == "builtin":
-                    gateway("PATCH", f"/admin/company-agents/{managed_id}", {"model_id": REPLACEMENT_MODEL})
-                    replay = gateway("POST", "/tasks", body, (202,), user="dev-admin", consumer=project_key)
-                    assert replay["task_id"] == task["task_id"]
-                    print(json.dumps({"entry": "model-change-replay", "agentId": managed_id, "taskId": replay["task_id"]}), flush=True)
-        check.mcp_queue(route, restart_whippet if args.external_only else None, not args.gateway_origin)
+            run_id, first = check.managed("builtin", MODEL)
+            check.reorder_group(run_id, first)
+            for engine in ("vercel", "pi"):
+                check.managed(engine, REPLACEMENT_MODEL)
+            check.rotate_key(held, release_hold)
+            assert server_process.poll() is None, "Whippet Server stopped during key rotation"
+            isolated = check.suspend_key(other_check)
+            check.check_task_isolation(other_check, first["task"]["task_id"], isolated["task"]["task_id"])
+
+        check.mcp_queue(restart_whippet if args.external_only else None, owns_pool)
         check.mcp(site_port)
-        if args.node_direct_image or args.external_only:
-            check.expired_submit(db_name)
         if args.external_only:
-            check.drain_external(route)
-            print(json.dumps({"phase": "complete", "externalOnly": True}), flush=True)
+            check.expired_submit()
+            check.drain_external(other_check)
         else:
-            check.drain(route, held)
+            check.drain(held, release_hold, other_check)
             assert check.report_digest(old_validation) == old_report, "legacy validation report changed during cutover"
-            print(json.dumps({"phase": "complete", "oldReportPreserved": True, "legacyValidationRunId": old_validation}), flush=True)
+
+        assert api("GET", other_check.route)["mode"] == "gateway"
+        api("PUT", other_check.route, {"mode": "draining"})
+        other_check.wait_for_drained_route()
+        api("PUT", other_check.route, {"mode": "legacy"})
+        assert api("GET", other_check.route)["mode"] == "legacy"
+        print(json.dumps({"phase": "complete", "externalOnly": args.external_only, "oldReportPreserved": old_validation is not None,
+                          "legacyValidationRunId": old_validation}), flush=True)
 
 
-def configure_workspace(db_name, workspace, site_port):
+def configure_workspace(db_name, workspace, name, site_port):
     # Seed synthetic scope only. Author, validation, publication and browser
     # operations below always use their regular HTTP or MCP entrypoints.
     target = f"http://host.docker.internal:{site_port}"
-    config = json.dumps({"name": "GW-3 integrated workspace", "targets": [{"name": "Synthetic site", "origin": target}],
+    config = json.dumps({"name": name, "targets": [{"name": "Synthetic site", "origin": target}],
                          "dependencies": [], "excludedOrigins": [], "loginRoles": [], "timeoutMs": 15000})
     command("docker", "exec", "-i", db_name, "psql", "-v", "ON_ERROR_STOP=1", "-U", "postgres",
             "-v", "workspace=" + workspace, "-v", "config=" + config, input=b"""
@@ -438,12 +581,54 @@ UPDATE workspaces SET lifecycle='active',scope_status='confirmed',authorization_
 
 
 class Acceptance:
-    def __init__(self, api, gateway, origin, tls, workspace, other, project_id, project_key, model_calls, pool_id, company_external_id):
-        self.api, self.gateway, self.origin, self.tls = api, gateway, origin, tls
-        self.workspace, self.other, self.project_id, self.project_key = workspace, other, project_id, project_key
-        self.model_calls, self.pool_id = model_calls, pool_id
-        self.company_external_id = company_external_id
+    def __init__(self, api, corgi, origin, tls, workspace, other, project, db_name, model_calls, pool_id, company_snapshot):
+        self.api, self.corgi, self.origin, self.tls = api, corgi, origin, tls
+        self.workspace, self.other, self.project, self.db_name = workspace, other, project, db_name
+        self.model_calls, self.pool_id, self.company_snapshot = model_calls, pool_id, company_snapshot
         self.work_path = f"/workspaces/{workspace}"
+        self.route = f"/admin/workspaces/{workspace}/agent-gateway"
+
+    def consume(self, method, path, body=None, expected=(200,), user="dev-admin"):
+        return self.corgi.consume(self.project.key["token"], method, path, body, expected, user)
+
+    def route_state(self):
+        return self.api("GET", self.route)
+
+    def check_route_config(self, state):
+        mapping = self.project.route_config()
+        assert mapping["projectKey"] not in json.dumps(state) and "projectKey" not in state, "Whippet returned the Project Key"
+        for field in ("mode", "corgiWorkspaceId", "corgiProjectId", "authorTarget", "externalTarget", "browserTarget"):
+            assert state[field] == mapping[field], (field, state[field])
+        assert state["keyConfigured"] and state["keyVersion"] > 0 and state["keyExpiresAt"]
+
+    def enable_gateway(self, other):
+        mapping = self.project.route_config()
+        self.api("PUT", self.route, {**mapping, "projectKey": other.project.key["token"]}, (404,))
+        assert self.route_state()["mode"] == "legacy"
+        self.check_route_config(self.api("PUT", self.route, mapping))
+        self.check_route_config(self.route_state())
+
+    def check_project_isolation(self, other):
+        for owner, foreign in ((self, other), (other, self)):
+            body = owner.submission(str(uuid.uuid4()), owner.project.author)
+            denied = foreign.consume("POST", "/tasks", body, (404,))
+            assert denied["error"]["code"] == "not_found"
+        body = self.submission(str(uuid.uuid4()), self.project.author)
+        override = self.consume("POST", "/tasks", {**body, "model_id": REPLACEMENT_MODEL}, (400,))
+        assert override["error"]["code"] == "invalid_request"
+
+    def check_task_isolation(self, other, task_id, other_task_id):
+        for owner, foreign, remote_id in ((self, other, task_id), (other, self, other_task_id)):
+            path = "/tasks/" + remote_id
+            assert owner.consume("GET", path)["task"]["status"] == "succeeded"
+            assert foreign.consume("GET", path, expected=(404,))["error"]["code"] == "not_found"
+            assert owner.consume("GET", path, expected=(404,), user="dev-qa")["error"]["code"] == "not_found"
+        print(json.dumps({"entry": "workspace-isolation", "projectIds": [self.project.id, other.project.id],
+                          "taskIds": [task_id, other_task_id], "crossProject": 404, "crossUser": 404}), flush=True)
+
+    @staticmethod
+    def submission(run_id, target):
+        return {"target": target, "input": {"run_id": run_id}, "idempotency_key": run_id}
 
     def new_test(self, name):
         test = self.api("POST", self.work_path + "/tests", {"name": name, "description": name}, (201,))["id"]
@@ -495,27 +680,55 @@ class Acceptance:
         }, (201,))
         return result["id"]
 
+    def dispatch_row(self, run_id):
+        safe_id = str(uuid.UUID(run_id))
+        row = command("docker", "exec", self.db_name, "psql", "-U", "postgres", "-Atc", f"""
+            SELECT row_to_json(dispatch) FROM (
+                SELECT workspace_id, corgi_workspace_id, corgi_project_id, task_id, assigned_agent_id,
+                       submission, retry_after, retry_after > now() AS backoff_active,
+                       COALESCE(actor_id, 'whippet-mcp:' || actor_token_id::text) AS actor
+                FROM gateway_author_dispatches WHERE run_id='{safe_id}'
+            ) AS dispatch
+        """)
+        return json.loads(row) if row else None
+
+    def wait_task(self, run_id, status):
+        def find_task():
+            local = self.dispatch_row(run_id)
+            if local is None or local["task_id"] is None:
+                return None
+            assert local["workspace_id"] == self.workspace
+            assert local["corgi_workspace_id"] == CORGI_WORKSPACE and local["corgi_project_id"] == self.project.id
+            view = self.consume("GET", "/tasks/" + local["task_id"], user=local["actor"])
+            task = view["task"]
+            assert task["workspace_id"] == CORGI_WORKSPACE and task["project_id"] == self.project.id
+            assert task["user_id"] == local["actor"]
+            assert task["status"] == status or task["status"] not in TERMINAL, task
+            return view if task["status"] == status else None
+
+        return until(f"Corgi task for {run_id} to become {status}", find_task)
+
     def gateway_task(self, run_id):
+        view = self.wait_task(run_id, "succeeded")
+        task = view["task"]
+        assert task["result_ref"].startswith("whippet:" + run_id + ":")
         events, after = [], 0
         while True:
-            batch = self.gateway("GET", f"/admin/audit?project_id={self.project_id}&limit=200&after_id={after}")["events"]
-            events.extend(batch)
+            batch = self.corgi.admin("GET", f"/audit?{self.project.query}&limit=200&after_id={after}")["events"]
+            events.extend(event for event in batch if event.get("task_id") == task["task_id"])
             if len(batch) < 200:
                 break
             after = batch[-1]["id"]
-        tasks = self.gateway("GET", f"/admin/tasks?project_id={self.project_id}")["tasks"]
-        for task in tasks:
-            if task["status"] != "succeeded":
-                continue
-            result = self.gateway("GET", "/tasks/" + task["task_id"], user="dev-admin", consumer=self.project_key)
-            if result.get("result_ref", "").startswith("whippet:" + run_id + ":"):
-                relevant = [event for event in events if event.get("task_id") == result["task_id"]]
-                return result, relevant
-        raise AssertionError("Gateway result mapping missing for " + run_id)
+        assert any(event["action"] == "task.create" and event["outcome"] == "ok" for event in events), task
+        assert all(event["workspace_id"] == CORGI_WORKSPACE and event["project_id"] == self.project.id for event in events)
+        return view, events
 
-    def managed(self, engine, direct_node, browser_id):
+    def set_profile(self, engine):
         current = self.api("GET", self.work_path + "/agent-runtime")
         self.api("PATCH", self.work_path + "/agent-runtime", {"revision": current["revision"], "profileId": engine, "skillProfiles": {}})
+
+    def managed(self, engine, expected_model):
+        self.set_profile(engine)
         item = self.new_test("GW3 " + engine)
         prompt = "請撰寫 Playwright 測試，驗證合成頁面的標題。 " + engine
         self.author(item, prompt, self.other, (404,))
@@ -524,44 +737,153 @@ class Acceptance:
         self.done(run_id)
         draft = self.draft(item)
         assert draft["script"] == SCRIPT and draft["scriptOrigin"] == "ai", "candidate missing for " + engine
-        task, events = self.gateway_task(run_id)
-        assert len(self.model_calls) > counter and task["user_id"] == "dev-admin" and task["workspace_id"] == self.workspace
-        if self.company_external_id:
-            for call in self.model_calls[counter:]:
+        view, events = self.gateway_task(run_id)
+        task, trace = view["task"], view["dispatch"]
+        order = self.project.settings["groups"][self.project.author["id"]]["agent_ids"]
+        assert trace["target"] == self.project.author and trace["publication_revision"] == self.project.revision
+        assert trace["candidate_agent_ids"] == order and task["agent_id"] == order[0]
+        attempt = trace["attempts"][-1]
+        assert attempt["agent_id"] == order[0] and attempt["model_id"] == expected_model
+        assert task["capability"] == AUTHOR_CAPABILITY and task["user_id"] == "dev-admin"
+
+        local = self.dispatch_row(run_id)
+        assert local["assigned_agent_id"] == task["agent_id"]
+        assert local["submission"] == self.submission(run_id, self.project.author)
+        calls = self.model_calls[counter:]
+        assert calls and {call["model"] for call in calls} == {expected_model}
+        if self.company_snapshot:
+            for call in calls:
                 system = call["messages"][0]
                 assert system["role"] == "system"
                 assert all(text in system["content"] for text in (COMPANY_HARNESS, COMPANY_DOMAIN, "# Use Case healer", "Use only explicitly provided tools"))
         assert any(event.get("tool_id") == "update_draft" for event in events), "Gateway grant missing"
-        denied = self.gateway("GET", "/tasks/" + task["task_id"], expected=(404,), user="dev-qa", consumer=self.project_key)
+        denied = self.consume("GET", "/tasks/" + task["task_id"], expected=(404,), user="dev-qa")
         assert denied["error"]["code"] == "not_found"
-        if direct_node:
-            attempt = task["attempt"]["attempt_id"]
-            receipts = [e for e in events if e.get("attempt_id") == attempt and e.get("node_id") == direct_node
-                        and e.get("model_route") == "node_direct"]
-            def requests(action, outcome):
-                return [e["request_id"] for e in receipts if e["action"] == action and e["outcome"] == outcome]
-            reserved = requests("model.reserve", "reserved")
-            settled = requests("model.settle", "succeeded")
-            assert sorted(reserved) == sorted(settled) and len(set(reserved)) == len(reserved) == len(self.model_calls) - counter
-            print(json.dumps({"entry": engine, "modelRoute": "node_direct", "gatewayProviderReachable": False,
-                              "taskId": task["task_id"], "attemptId": attempt, "providerCalls": len(reserved),
-                              "settled": len(settled), "ownerRead": True, "otherUser": 404}), flush=True)
+
         before_validation = len(self.model_calls)
         validation = self.validate(item, draft)
-        browser_task, browser_events = self.gateway_task(validation)
-        assert browser_task["agent_id"] == browser_id and browser_task["capability"] == BROWSER_CAPABILITY
+        browser, browser_events = self.gateway_task(validation)
+        browser_task = browser["task"]
+        assert browser_task["agent_id"] == self.project.browser["id"] and browser_task["capability"] == BROWSER_CAPABILITY
+        assert browser["dispatch"]["target"] == self.project.browser
         assert not any(event["action"].startswith("model.") for event in browser_events)
         assert len(self.model_calls) == before_validation
-        denied_report = self.gateway("GET", "/tasks/" + browser_task["task_id"], expected=(404,),
-                                     user="dev-qa", consumer=self.project_key)
+        denied_report = self.consume("GET", "/tasks/" + browser_task["task_id"], expected=(404,), user="dev-qa")
         assert denied_report["error"]["code"] == "not_found"
-        print(json.dumps({"entry": "browser-verification", "agentId": browser_id, "taskId": browser_task["task_id"],
-                          "validationRunId": validation, "resultRef": browser_task["result_ref"],
+        print(json.dumps({"entry": "browser-verification", "projectId": self.project.id, "agentId": browser_task["agent_id"],
+                          "taskId": browser_task["task_id"], "validationRunId": validation,
                           "reportSha256": self.report_digest(validation), "modelCalls": 0, "otherUser": 404}), flush=True)
         version = self.publish(item, draft, validation)
-        print(json.dumps({"entry": engine, "runId": run_id, "gatewayTaskId": task["task_id"], "attemptId": task["attempt"]["attempt_id"],
-                          "validationRunId": validation, "versionId": version, "denied": 404}), flush=True)
-        return run_id, task
+        print(json.dumps({"entry": engine, "projectId": self.project.id, "runId": run_id, "gatewayTaskId": task["task_id"],
+                          "agentId": attempt["agent_id"], "modelId": expected_model, "attemptId": attempt["attempt_id"],
+                          "validationRunId": validation, "versionId": version}), flush=True)
+        return run_id, view
+
+    def reorder_group(self, run_id, original):
+        group_id = self.project.author["id"]
+        settings = {**self.project.settings, "groups": {
+            group_id: {"strategy": "ordered", "agent_ids": [self.project.backup, self.project.primary]},
+        }}
+        self.corgi.publish(self.project, settings, "smoke-reorder-group")
+        catalog = self.consume("GET", "/targets")
+        assert catalog["publication_revision"] == self.project.revision
+        task_id = original["task"]["task_id"]
+        replay = self.consume("POST", "/tasks", self.submission(run_id, self.project.author), (202,))
+        assert replay["task_id"] == task_id
+        history = self.consume("GET", "/tasks/" + task_id)
+        assert history["task"]["agent_id"] == self.project.primary and history["dispatch"] == original["dispatch"]
+        print(json.dumps({"entry": "group-reordered", "groupId": group_id, "revision": self.project.revision,
+                          "preservedTaskId": task_id}), flush=True)
+
+    def set_key_status(self, key, operation):
+        result = self.corgi.admin("POST", self.project.path + "/keys/" + key["id"] + "/" + operation, {
+            "reason": "Whippet smoke credential check",
+        })
+        assert result["status"] == {"suspend": "suspended", "resume": "active"}[operation]
+
+    def rotate_key(self, held, release_hold):
+        self.set_profile("builtin")
+        self.wait_for_drained_route()
+        old = self.project.key
+        before = self.route_state()
+        item = self.new_test("GW3 in-flight key rotation")
+        held.clear()
+        release_hold.clear()
+        run_id = self.author(item, "請撰寫驗證合成標題的 Playwright 測試。 GW3-HOLD")
+        try:
+            assert held.wait(30), "synthetic provider did not receive the rotation task"
+            active = self.wait_task(run_id, "running")["task"]
+            assert self.route_state()["pendingTasks"] == 1
+            rotated = self.corgi.admin("POST", self.project.path + "/keys/" + old["key"]["id"] + "/rotate", {}, expected=(201,))
+            assert rotated["key"]["lineage_id"] == old["key"]["lineage_id"]
+            assert rotated["key"]["supersedes_key_id"] == old["key"]["id"]
+            assert self.consume("GET", "/tasks/" + active["task_id"])["task"]["task_id"] == active["task_id"]
+            state = self.api("PUT", self.route, {
+                "mode": "gateway", "projectKey": rotated["token"], "keyExpiresAt": rotated["key"]["expires_at"],
+            })
+            self.project.key = rotated
+            self.check_route_config(state)
+            assert state["keyVersion"] == before["keyVersion"] + 1 and state["pendingTasks"] == 1
+            # Suspend the overlapping old Key to prove Whippet switches its cached client.
+            self.set_key_status(old["key"], "suspend")
+            try:
+                denied = self.corgi.consume(old["token"], "GET", "/tasks/" + active["task_id"], expected=(401,))
+                assert denied["error"]["code"] == "credential_suspended"
+                release_hold.set()
+                self.done(run_id)
+                finished, _ = self.gateway_task(run_id)
+                assert finished["task"]["task_id"] == active["task_id"]
+                assert finished["dispatch"]["attempts"][-1]["attempt_id"] == active["attempt"]["attempt_id"]
+                future = self.new_test("GW3 first submission with rotated key")
+                next_run = self.author(future, "請撰寫驗證合成標題的 Playwright 測試。")
+                self.done(next_run)
+                new_task, events = self.gateway_task(next_run)
+                assert any(event["action"] == "task.create" and event.get("credential_id") == rotated["key"]["id"]
+                           for event in events), "Corgi did not receive the rotated credential"
+            finally:
+                self.set_key_status(old["key"], "resume")
+        finally:
+            release_hold.set()
+        print(json.dumps({"entry": "key-rotation", "projectId": self.project.id, "keyVersion": state["keyVersion"],
+                          "inFlightTaskId": active["task_id"], "newTaskId": new_task["task"]["task_id"]}), flush=True)
+
+    def suspend_key(self, other):
+        self.wait_for_drained_route()
+        key = self.project.key["key"]
+        self.set_key_status(key, "suspend")
+        try:
+            denied = self.consume("GET", "/targets", expected=(401,))
+            assert denied["error"]["code"] == "credential_suspended"
+            item = self.new_test("GW3 suspended project key")
+            run_id = self.author(item, "請撰寫驗證合成標題的 Playwright 測試。")
+
+            def backoff():
+                row = self.dispatch_row(run_id)
+                state = self.route_state()
+                return row if row and row["retry_after"] and state.get("lastHealthErrorCode") == "credential_suspended" else None
+
+            paused = until("credential_suspended health and dispatch backoff", backoff, 30)
+            assert paused["backoff_active"] and paused["task_id"] is None
+            assert paused["submission"] == self.submission(run_id, self.project.author)
+            time.sleep(2)
+            assert self.dispatch_row(run_id)["retry_after"] == paused["retry_after"]
+            assert self.api("GET", f"/runs/{run_id}")["status"] == "queued"
+            _, independent = other.managed("builtin", MODEL)
+            assert not other.route_state().get("lastHealthErrorCode")
+            assert self.dispatch_row(run_id)["task_id"] is None and self.api("GET", f"/runs/{run_id}")["status"] == "queued"
+        finally:
+            self.set_key_status(key, "resume")
+
+        self.done(run_id)
+        completed, _ = self.gateway_task(run_id)
+        assert self.dispatch_row(run_id)["submission"] == paused["submission"]
+        replay = self.consume("POST", "/tasks", paused["submission"], (202,))
+        assert replay["task_id"] == completed["task"]["task_id"]
+        until("Workspace Corgi health restored", lambda: True if not self.route_state().get("lastHealthErrorCode") else None)
+        print(json.dumps({"entry": "credential-suspended", "projectId": self.project.id, "runId": run_id,
+                          "taskId": replay["task_id"], "otherProjectTaskId": independent["task"]["task_id"],
+                          "retryAfter": paused["retry_after"], "resumed": True}), flush=True)
+        return independent
 
     def mcp_call(self, token, name, arguments, allow_error=False, metadata=None):
         params = {"name": name, "arguments": arguments}
@@ -588,11 +910,13 @@ class Acceptance:
         return until("MCP claim assignment", lambda: self.mcp_call(token, "task_claim", {"requestId": request_id})[0].get("task"), 25)
 
     def check_company_claim(self, task, primary):
-        if not self.company_external_id:
+        if not self.company_snapshot:
             return
         bundle = task["contextBundle"]
         author = bundle["author"]
-        assert author["companyAgent"] == {"id": self.company_external_id, "harness": COMPANY_HARNESS, "domainInstructions": COMPANY_DOMAIN}
+        assert author["companyAgent"] == {
+            "id": self.project.external["id"], "harness": COMPANY_HARNESS, "domainInstructions": COMPANY_DOMAIN,
+        }
         expected = ["test-author", "playwright-authoring", "usecase-healer"] if primary == "test-author" else [primary, "usecase-healer"]
         assert [pin["id"] for pin in author["skills"]] == expected and "skillFiles" not in author
         for pin in author["skills"]:
@@ -614,11 +938,11 @@ class Acceptance:
         self.mcp_call(token,"task_submit",{**bound,"submitId":str(uuid.uuid4()),
                       "output":{"message":"已完成舊租約。","requestValidation":False}})
         self.done(bound["runId"])
-        assert not self.gateway("GET",f"/admin/tasks?project_id={self.project_id}")["tasks"]
+        assert not self.corgi.admin("GET", f"/tasks?{self.project.query}")["tasks"]
         self.external_engine("builtin")
         print(json.dumps({"entry":"mcp-legacy-drained","runId":bound["runId"]}),flush=True)
 
-    def mcp_queue(self, route, restart, test_pool_limits):
+    def mcp_queue(self, restart, test_pool_limits):
         self.external_engine("external")
         team = f"/admin/ai/team/workspaces/{self.workspace}/routing"
         revision = self.api("GET", team)["revision"]
@@ -626,9 +950,8 @@ class Acceptance:
         token = self.api("POST", self.work_path + "/agent-tokens", {"name": "GW3 external queue"}, (201,))["token"]
         request_id = str(uuid.uuid4())
         item = self.new_test("GW3 external without browser")
-        pool = f"/admin/resource-pools/{self.pool_id}"
         if test_pool_limits:
-            self.gateway("PUT", pool, {"capacity": 0})
+            self.corgi.admin("PUT", f"/resource-pools/{self.pool_id}", {"capacity": 0})
         try:
             run_id = self.author(item, "請撰寫合成頁面的 Playwright 標題測試。")
             run = self.api("GET", f"/runs/{run_id}")
@@ -636,19 +959,19 @@ class Acceptance:
             if test_pool_limits:
                 queued, _ = self.mcp_call(token, "task_claim", {"requestId": request_id})
                 assert queued.get("task") is None and self.api("GET", f"/runs/{run_id}")["status"] == "queued"
-                tasks = self.gateway("GET", f"/admin/tasks?project_id={self.project_id}")["tasks"]
-                assert any(t["capability"] == EXTERNAL_CAPABILITY and t["status"] == "queued" for t in tasks), tasks
+                pending = self.wait_task(run_id, "queued")["task"]
+                assert pending["capability"] == EXTERNAL_CAPABILITY
         finally:
             if test_pool_limits:
-                self.gateway("PUT", pool, {"capacity": 1})
+                self.corgi.admin("PUT", f"/resource-pools/{self.pool_id}", {"capacity": 1})
         task = self.claim_mcp(token, request_id)
         assert task["runId"] == run_id
         self.check_company_claim(task, "test-author")
         bound = {key: task[key] for key in ("runId", "attemptId", "leaseId")}
-        assert self.gateway("GET", pool)["occupied_slots"] == 1
+        assert self.pool_occupancy() == 1
         if restart:
             restart()
-        if restart or self.company_external_id:
+        if restart or self.company_snapshot:
             replay = self.claim_mcp(token, request_id)
             assert all(replay[key] == value for key, value in bound.items())
             assert replay["contextBundle"] == task["contextBundle"]
@@ -661,8 +984,10 @@ class Acceptance:
         self.mcp_call(token, "task_submit", submit)
         self.mcp_call(token, "task_submit", submit)
         self.done(run_id)
-        task, events = self.gateway_task(run_id)
+        view, events = self.gateway_task(run_id)
+        task = view["task"]
         assert task["capability"] == EXTERNAL_CAPABILITY and any(event.get("tool_id") == "read_draft" for event in events)
+        assert view["dispatch"]["target"] == self.project.external and task["agent_id"] == self.project.external["id"]
         self.validate(item, self.draft(item))
         self.external_engine("builtin")
         print(json.dumps({"entry": "mcp-no-browser", "runId": run_id, "gatewayTaskId": task["task_id"], "poolZeroDenied": test_pool_limits,
@@ -673,20 +998,22 @@ class Acceptance:
         request_id = lambda: str(uuid.uuid4())
         token = self.api("POST", self.work_path + "/agent-tokens", {"name": "GW3 scope"}, (201,))["token"]
         other = self.api("POST", f"/workspaces/{self.other}/agent-tokens", {"name": "Other scope"}, (201,))["token"]
+        foreign = self.api("POST", self.work_path + "/agent-tokens", {"name": "GW3 second token"}, (201,))["token"]
         lease, _ = call(token, "browser_session_open", {"requestId": request_id()})
         ids = {k: lease[k] for k in ("sessionId", "leaseId")}
         def browser_state(target):
             actual, _ = call(token, "browser_session_status", ids)
             return actual if actual["state"] == target else None
         until("interactive browser ready", lambda: browser_state("ready"), 20)
-        pool = self.gateway("GET", f"/admin/resource-pools/{self.pool_id}")
-        assert pool["occupied_slots"] == 1, pool
+        occupied = self.pool_occupancy()
+        assert occupied == 1 and self.route_state()["pendingBrowserLeases"] == 1
         assert call(other, "browser_session_status", ids, allow_error=True)[1]
+        assert call(foreign, "browser_session_status", ids, allow_error=True)[1]
         snap, _ = call(token, "browser_navigate", {"url": f"http://host.docker.internal:{site_port}"}, metadata={**ids, "callId": request_id()})
         assert "GW-3 synthetic site" in json.dumps(snap), snap
         call(token, "browser_session_close", ids)
         until("interactive browser reclaimed", lambda: browser_state("closed"))
-        until("Gateway reclaimed browser slot", lambda: True if self.gateway("GET", f"/admin/resource-pools/{self.pool_id}")["occupied_slots"] == 0 else None)
+        self.wait_for_pool_release()
 
         interactive, _ = call(token, "draft_create", {"requestId": request_id(), "kind": "module", "slug": "gw3-module",
                                                     "name": "MCP module", "description": "MCP hosted synthetic module"})
@@ -707,10 +1034,12 @@ class Acceptance:
         }
         call(token, "task_submit", {**bound, "submitId": request_id(), "output": output})
         self.done(task["runId"])
+        module_task, _ = self.gateway_task(task["runId"])
+        assert module_task["dispatch"]["target"] == self.project.external
         interactive_item = {"test": interactive["testId"], "session": interactive["editingSessionId"]}
         self.validate(interactive_item, self.draft(interactive_item))
         print(json.dumps({"entry": "mcp-interactive", "sessionId": ids["sessionId"], "runId": task["runId"], "crossTokenDenied": True,
-                          "gatewayPoolOccupied": pool["occupied_slots"], "browserReclaimed": True}), flush=True)
+                          "gatewayPoolOccupied": occupied, "browserReclaimed": True}), flush=True)
 
         self.external_engine("external")
         token = self.api("POST", self.work_path + "/agent-tokens", {"name": "GW3 external claim"}, (201,))["token"]
@@ -723,6 +1052,7 @@ class Acceptance:
         self.check_company_claim(task, "test-author")
         bound = {k: task[k] for k in ("runId", "attemptId", "leaseId")}
         assert call(other, "task_heartbeat", bound, allow_error=True)[1]
+        assert call(foreign, "task_heartbeat", bound, allow_error=True)[1]
         call(token, "task_heartbeat", bound)
         call(token, "task_tool_call", {**bound, "callId": request_id(), "name": "read_draft", "arguments": {}})
         navigate = {**bound, "callId": request_id(), "name": "browser_navigate",
@@ -735,7 +1065,7 @@ class Acceptance:
             return page
         page = until("claim browser admission", browser_after_admission, 20)
         assert "GW-3 synthetic site" in json.dumps(page), page
-        assert self.gateway("GET", f"/admin/resource-pools/{self.pool_id}")["occupied_slots"] == 1
+        assert self.pool_occupancy() == 1
         submit = {**bound, "submitId": request_id(), "output": {"message": "提供合成標題測試。", "script": SCRIPT, "requestValidation": True}}
         def submit_after_cleanup():
             result, failed = call(token, "task_submit", submit, allow_error=True)
@@ -745,12 +1075,14 @@ class Acceptance:
             return result
         until("claim browser reclaimed and candidate accepted", submit_after_cleanup)
         self.done(run_id)
+        claimed, _ = self.gateway_task(run_id)
+        assert claimed["dispatch"]["target"] == self.project.external
         validation = self.validate(item, self.draft(item))
         self.external_engine("builtin")
         print(json.dumps({"entry": "mcp-claim", "runId": run_id, "attemptId": task["attemptId"],
                           "validationRunId": validation, "crossTokenDenied": True, "browserReclaimed": True}), flush=True)
 
-    def expired_submit(self, db_name):
+    def expired_submit(self):
         self.external_engine("external")
         token = self.api("POST", self.work_path + "/agent-tokens", {"name": "GW3 expired lease"}, (201,))["token"]
         item = self.new_test("GW3 expired submission")
@@ -759,7 +1091,7 @@ class Acceptance:
         task = self.claim_mcp(token, str(uuid.uuid4()))
         assert task["runId"] == run_id
         # Advance only this fixture claim's clock, then submit via the normal product endpoint.
-        rows = command("docker", "exec", "-i", db_name, "psql", "-At", "-v", "ON_ERROR_STOP=1", "-U", "postgres",
+        rows = command("docker", "exec", "-i", self.db_name, "psql", "-At", "-v", "ON_ERROR_STOP=1", "-U", "postgres",
                        "-v", "attempt=" + task["attemptId"], input=b"""
 UPDATE external_author_claims SET expires_at=now()-interval '1 second'
 WHERE attempt_id=:'attempt' AND state='active';
@@ -769,58 +1101,76 @@ WHERE attempt_id=:'attempt' AND state='active';
         late = {**bound, "submitId": str(uuid.uuid4()), "output": {"message": "late", "script": SCRIPT, "requestValidation": False}}
         assert self.mcp_call(token, "task_submit", late, allow_error=True)[1]
         assert self.draft(item)["script"] == original
-        until("expired external slot reclaimed",
-              lambda: True if self.gateway("GET", f"/admin/resource-pools/{self.pool_id}")["occupied_slots"] == 0 else None)
+        self.wait_for_pool_release()
         self.external_engine("builtin")
         print(json.dumps({"entry": "mcp-expired", "runId": run_id, "attemptId": task["attemptId"],
                           "lateSubmitDenied": True, "draftPreserved": True}), flush=True)
 
-    def drain_external(self, route):
+    def drain_external(self, other):
         self.external_engine("external")
         token = self.api("POST", self.work_path + "/agent-tokens", {"name": "GW3 external drain"}, (201,))["token"]
         item = self.new_test("GW3 external cancellation")
         run_id = self.author(item, "請撰寫合成標題測試。")
         task = self.claim_mcp(token,str(uuid.uuid4()))
         assert task["runId"] == run_id
-        self.api("PUT", route, {"mode": "draining"})
-        self.api("PUT", route, {"mode": "legacy"}, (409,))
-        blocked = self.new_test("GW3 external rejected while draining")
-        assert self.author(blocked, "請驗證標題。", expected=(409,))["error"]["code"] == "agent_gateway_draining"
+        self.enter_draining(other)
         self.api("POST", f"/runs/{run_id}/cancel", {}, (200, 202))
         self.done(run_id,"cancelled")
         bound = {key: task[key] for key in ("runId", "attemptId", "leaseId")}
         assert self.mcp_call(token,"task_heartbeat",bound,allow_error=True)[1]
         late = {**bound, "submitId": str(uuid.uuid4()), "output": {"message": "late", "requestValidation": False}}
         assert self.mcp_call(token, "task_submit", late, allow_error=True)[1]
-        assert self.gateway("GET", f"/admin/resource-pools/{self.pool_id}")["occupied_slots"] == 0
-        self.api("PUT",route,{"mode":"legacy"})
+        self.return_to_legacy()
         print(json.dumps({"entry":"mcp-rollback","cancelledRunId":run_id,"pending":0}),flush=True)
 
-    def wait_for_drained_route(self, route):
+    def pool_occupancy(self):
+        return self.corgi.admin("GET", f"/resource-pools/{self.pool_id}")["occupied_slots"]
+
+    def wait_for_pool_release(self):
+        until("Gateway reclaimed pool slot", lambda: True if self.pool_occupancy() == 0 else None)
+
+    def wait_for_drained_route(self):
         def drained():
-            state = self.api("GET", route)
+            state = self.route_state()
             return state if state["pendingTasks"] == state["pendingBrowserLeases"] == 0 else None
 
         return until("Whippet Gateway tasks and browser leases settled", drained, 30)
 
-    def drain(self, route, held):
-        self.wait_for_drained_route(route)
-        item = self.new_test("GW3 cancellation")
-        run_id = self.author(item, "請使用 Playwright 撰寫標題測試。 GW3-CANCEL")
-        assert held.wait(30), "synthetic provider did not receive cancellable task"
-        draining = self.api("PUT", route, {"mode": "draining"})
-        assert draining["pendingTasks"] == 1, draining
-        self.api("PUT", route, {"mode": "legacy"}, (409,))
+    def enter_draining(self, other):
+        self.api("PUT", self.route, other.project.route_config(), (409,))
+        self.api("PUT", self.route, {"mode": "legacy"}, (409,))
+        draining = self.api("PUT", self.route, {"mode": "draining"})
+        assert draining["mode"] == "draining" and draining["pendingTasks"] == 1
+        self.api("PUT", self.route, {"mode": "legacy"}, (409,))
         blocked = self.new_test("GW3 rejected while draining")
         assert self.author(blocked, "請驗證標題。", expected=(409,))["error"]["code"] == "agent_gateway_draining"
-        self.api("POST", f"/runs/{run_id}/cancel", {}, (200, 202))
+        return blocked
+
+    def return_to_legacy(self):
+        self.wait_for_drained_route()
+        self.wait_for_pool_release()
+        self.api("PUT", self.route, {"mode": "legacy"})
+        assert self.route_state()["mode"] == "legacy"
+
+    def drain(self, held, release_hold, other):
+        self.set_profile("builtin")
+        self.wait_for_drained_route()
+        item = self.new_test("GW3 cancellation")
+        held.clear()
+        release_hold.clear()
+        run_id = self.author(item, "請使用 Playwright 撰寫標題測試。 GW3-HOLD")
+        try:
+            assert held.wait(30), "synthetic provider did not receive cancellable task"
+            blocked = self.enter_draining(other)
+            self.api("POST", f"/runs/{run_id}/cancel", {}, (200, 202))
+        finally:
+            release_hold.set()
         self.done(run_id, "cancelled")
-        self.wait_for_drained_route(route)
-        self.api("PUT", route, {"mode": "legacy"})
-        assert self.gateway("GET", f"/admin/resource-pools/{self.pool_id}")["occupied_slots"] == 0
+        self.return_to_legacy()
         after = self.author(blocked, "請驗證合成標題。")
         queued = self.api("GET", f"/runs/{after}")
         assert queued["authorEngine"] == "builtin"
+        assert self.dispatch_row(after) is None
         self.api("POST", f"/runs/{after}/cancel", {}, (200, 202))
         self.done(after, "cancelled")
         print(json.dumps({"entry": "rollback", "cancelledRunId": run_id, "legacyRunId": after, "pending": 0}), flush=True)
@@ -831,22 +1181,29 @@ def main():
     parser.add_argument("--server-binary", required=True)
     parser.add_argument("--manager-binary", required=True)
     parser.add_argument("--worker-image", required=True)
-    parser.add_argument("--node-direct-image", help="run this Corgi Gateway image isolated from the host-only provider")
-    parser.add_argument("--gateway-binary")
-    parser.add_argument("--gateway-origin")
-    parser.add_argument("--gateway-admin-token-file", type=Path)
+    gateway = parser.add_mutually_exclusive_group(required=True)
+    gateway.add_argument("--gateway-binary", help="single-track Corgi binary to start against a disposable database")
+    gateway.add_argument("--gateway-origin", help="origin of a preconfigured scratch Corgi reachable on the fixture host")
+    parser.add_argument("--corgi-root", type=Path, default=Path.home() / "workspace" / "corgi",
+                        help="matching Corgi checkout for Flyway when starting --gateway-binary")
+    parser.add_argument("--gateway-admin-token-file", type=Path, help="optional bootstrap credential for --gateway-origin setup")
+    parser.add_argument("--gateway-publisher-token-file", type=Path, help="named Corgi publisher credential for --gateway-origin")
+    parser.add_argument("--gateway-reviewer-token-file", type=Path, help="distinct named Corgi reviewer credential for --gateway-origin")
+    parser.add_argument("--run-tag", help="fixture ID suffix for preapproving exact Corgi Project and node scopes")
     parser.add_argument("--pool-id")
     parser.add_argument("--node-id")
     parser.add_argument("--work-root", type=Path)
     parser.add_argument("--before-author-ready-file", type=Path)
     parser.add_argument("--start-author-file", type=Path)
-    parser.add_argument("--external-only",action="store_true")
-    parser.add_argument("--company-snapshot", action="store_true", help="use nonempty company Agent skills and Workspace customization")
+    parser.add_argument("--external-only", action="store_true", help="focus on MCP and replay an external claim across a Whippet restart")
+    parser.add_argument("--company-snapshot", action="store_true", help="use company Agent skills and Project Agent customization")
     args = parser.parse_args()
-    if args.node_direct_image and (args.gateway_origin or args.gateway_binary or args.external_only):
-        parser.error("--node-direct-image runs a dedicated managed smoke with its own Gateway")
-    if bool(args.gateway_origin) != bool(args.gateway_admin_token_file) or not (args.gateway_origin or args.gateway_binary or args.node_direct_image):
-        parser.error("supply --node-direct-image, --gateway-binary, or --gateway-origin and --gateway-admin-token-file")
+    if args.gateway_origin and not all((args.gateway_publisher_token_file, args.gateway_reviewer_token_file, args.run_tag)):
+        parser.error("--gateway-origin requires --gateway-publisher-token-file, --gateway-reviewer-token-file and --run-tag")
+    if args.gateway_binary and any((args.gateway_admin_token_file, args.gateway_publisher_token_file, args.gateway_reviewer_token_file)):
+        parser.error("Gateway credential files are used with --gateway-origin")
+    if args.run_tag is not None and not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", args.run_tag):
+        parser.error("--run-tag must be 1–40 lowercase letters, digits or hyphens and start with a letter or digit")
     root = args.work_root or Path(tempfile.mkdtemp(prefix="whippet-gw3-smoke-", dir="/private/tmp" if os.path.isdir("/private/tmp") else None))
     if args.work_root:
         root.mkdir(mode=0o700, parents=True, exist_ok=False)
