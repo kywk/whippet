@@ -41,6 +41,7 @@ type API struct {
 	runService      runAPI
 	customReports   customReportAPI
 	browserSessions browserSessionService
+	mcpService      mcpService
 
 	nodes         nodeManagement
 	managerAuth   managerAuthorization
@@ -51,7 +52,6 @@ type API struct {
 	adminToken    string
 	publicOrigin  string
 	adminSessions *access.Sessions
-	agentLimiter  *agentRateLimiter
 	inspections   *InspectionConfig
 	log           *slog.Logger
 	liveViewer    http.Handler
@@ -63,9 +63,10 @@ type API struct {
 func NewAPI(store Store, artifacts ArtifactStorage, engine *Engine, token string, log *slog.Logger) *API {
 	a := &API{
 		store: store, runService: store, artifacts: artifacts, engine: engine, token: token, log: log,
-		adminSessions: access.NewSessions(), agentLimiter: newAgentRateLimiter(),
+		adminSessions: access.NewSessions(),
 	}
 	if p, ok := store.(*Postgres); ok {
+		a.mcpService = newMCPService(p, engine)
 		a.customReports = p.customReports.http
 		if p.RunService != nil {
 			a.runService = p.RunService
@@ -128,7 +129,7 @@ func (a *API) Handler(managerConnect http.Handler) http.Handler {
 		}
 		writeJSON(w, 200, map[string]string{"status": "ready"})
 	})
-	mux.Handle("/mcp", boundedRequest(a.newMCPHandler()))
+	mux.Handle("/mcp", boundedRequest(a.mcpHandler()))
 	a.registerManagementRoutes(mux)
 	site("GET /api/admin/workspaces/{id}/agent-gateway", manageExecutionNodes, a.gatewayRouting)
 	site("PUT /api/admin/workspaces/{id}/agent-gateway", manageExecutionNodes, a.gatewayRouting)

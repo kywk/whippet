@@ -83,6 +83,11 @@ func ReadWorkspaceTest(ctx context.Context, q core.QueryDB, id, workspaceID stri
 	return scanTest(q.QueryRowContext(ctx, `SELECT `+testColumns+` FROM tests WHERE id=$1 AND workspace_id=$2`, id, workspaceID))
 }
 
+func RequireTestOwner(ctx context.Context, q core.QueryDB, id, workspaceID string) error {
+	err := q.QueryRowContext(ctx, `SELECT id FROM tests WHERE id=$1 AND workspace_id=$2`, id, workspaceID).Scan(&id)
+	return core.DBError(err)
+}
+
 func TestKind(ctx context.Context, q core.QueryDB, id string) (string, error) {
 	var kind string
 	err := q.QueryRowContext(ctx, `SELECT kind FROM tests WHERE id=$1`, id).Scan(&kind)

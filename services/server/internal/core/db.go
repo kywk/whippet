@@ -47,4 +47,9 @@ func DBError(err error) error {
 
 type ManagementError string
 
+const (
+	ErrManagementNotReady    ManagementError = "agent_not_ready"
+	ErrManagementClaimPaused ManagementError = "claim_paused"
+)
+
 func (e ManagementError) Error() string { return string(e) }

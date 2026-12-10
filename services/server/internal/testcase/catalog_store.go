@@ -11,6 +11,23 @@ func (s *Service) Catalog(ctx context.Context, workspace string) ([]CatalogModul
 	return s.store.catalog(ctx, workspace)
 }
 
+type CatalogVersion struct {
+	TestID, VersionID, Script, ScriptOrigin string
+	Module                                  json.RawMessage
+}
+
+func (s *Service) ReadPublishedCatalogVersion(ctx context.Context, version, workspace string) (CatalogVersion, error) {
+	return s.store.readPublishedCatalogVersion(ctx, version, workspace)
+}
+
+func (s store) readPublishedCatalogVersion(ctx context.Context, version, workspace string) (CatalogVersion, error) {
+	var item CatalogVersion
+	err := s.db.QueryRowContext(ctx, `SELECT t.id,v.id,v.script,v.script_origin,v.module FROM test_versions v JOIN tests t ON t.id=v.test_id
+			WHERE v.id=$1 AND t.workspace_id=$2 AND t.kind='module' AND t.published_version_id IS NOT NULL AND v.module IS NOT NULL`, version, workspace).
+		Scan(&item.TestID, &item.VersionID, &item.Script, &item.ScriptOrigin, &item.Module)
+	return item, err
+}
+
 func (s store) catalog(ctx context.Context, workspace string) ([]CatalogModule, error) {
 	var exists bool
 	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM workspaces WHERE id=$1)`, workspace).Scan(&exists); err != nil {
