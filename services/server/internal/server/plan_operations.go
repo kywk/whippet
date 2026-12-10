@@ -96,9 +96,8 @@ func (p *Postgres) ConfirmPlanThrough(ctx context.Context, id string, revision i
 	}
 	plan.Status = "running"
 	plan.Revision++
-	if err = tx.QueryRowContext(ctx, `UPDATE plans SET status='running',revision=$2,through_stage_id=$3,gateway_actor_id=NULLIF($4,''),
-		gateway_execution=(SELECT gateway_mode<>'legacy' FROM workspaces WHERE id=$5) WHERE id=$1 RETURNING gateway_execution`,
-		plan.ID, plan.Revision, plan.ThroughStageID, actorFromContext(ctx).user.ID, s.WorkspaceID).Scan(&plan.gatewayExecution); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE plans SET status='running',revision=$2,through_stage_id=$3,gateway_actor_id=NULLIF($4,'') WHERE id=$1`,
+		plan.ID, plan.Revision, plan.ThroughStageID, actorFromContext(ctx).user.ID); err != nil {
 		return nil, err
 	}
 	if err = p.advancePlanInTx(ctx, tx, plan, d, s); err != nil {

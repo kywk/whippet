@@ -32,11 +32,14 @@ func TestEngineAcknowledgedRunSkipsBundleReplay(t *testing.T) {
 	}
 	peer := &recordPeer{}
 	engine := NewEngine(p, slog.Default())
-	session, err := engine.Attach(ctx, "manager-test", 1, peer)
+	session, err := engine.attachNode(ctx, nodePrincipal{Legacy: true}, "manager-test", peer, ManagerHello{Capacity: 1, GatewayAuthor: true}, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	testHeartbeat(t, engine, session, nil)
+	if _, err := claimFixtureAssignment(ctx, p, "manager-test", 1); err != nil {
+		t.Fatal(err)
+	}
 	if err := engine.Tick(ctx); err != nil || len(peer.messages) != 1 || peer.messages[0].RunID != *plan.ValidationRunID {
 		t.Fatalf("dispatch bundled validation: %d frames, %v", len(peer.messages), err)
 	}
@@ -78,7 +81,7 @@ func TestManagerHeartbeatLeavesUnrelatedRunningPlanForRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.DB.ExecContext(ctx, `UPDATE plans SET status='running' WHERE id=$1`, plan.ID); err != nil {
+	if _, err := p.DB.ExecContext(ctx, `UPDATE plans SET status='running',gateway_actor_id='dev-admin' WHERE id=$1`, plan.ID); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 2; i++ {
@@ -89,7 +92,7 @@ func TestManagerHeartbeatLeavesUnrelatedRunningPlanForRecovery(t *testing.T) {
 		t.Fatal("unrelated heartbeat advanced the plan", status, err)
 	}
 	engine.Close()
-	takeover := NewEngine(&Postgres{DB: p.DB}, slog.Default())
+	takeover := NewEngine(&Postgres{DB: p.DB, Secrets: p.Secrets, gateway: p.gateway}, slog.Default())
 	takeoverCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	done := make(chan struct{})
 	go func() {
@@ -135,7 +138,7 @@ func TestPlanRecoveryAdvancesOnePageAtATime(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := p.DB.ExecContext(ctx, `UPDATE plans SET status='running'`); err != nil {
+	if _, err := p.DB.ExecContext(ctx, `UPDATE plans SET status='running',gateway_actor_id='dev-admin'`); err != nil {
 		t.Fatal(err)
 	}
 	var cursor planRecoveryCursor

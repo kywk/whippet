@@ -88,7 +88,7 @@ Manager 沿用 `POST /api/manager/runs/{id}/artifacts/{name}`、節點授權與 
 - `authorize_preview` 接受 QA 指定的 `requestId`。同次候選設定的一次性試跑權限會進入下一次 author 快照。設定有變動或完成試跑即清除授權。QA 也可以直接使用 `POST /previews` 啟動試跑。
 - `settings.items` 的每個 `stepId` 都須對應草稿的 `await reportStep(page, "literal-id", …)` 取證點。空陣列適用摘要預覽。
 
-預覽回傳 `{id,draftRevision,evidenceRunId,settings,status,runStatus,reportUrl?,indexUrl?,sourcePreviewId?,createdAt}`。`status` 採前述 `pending`、`ready`、`partial` 或 `unavailable`，可與同次測試結果 `runStatus` 一起閱讀。新試跑沿用正式驗證的腳本、站點、角色、期限、派送及取消；既有正式驗證證據與發布綁定保留。派送維持 `kind:"run"`，自草稿預覽附頂層 `revision` 並省略 `versionId`，Worker 索引與 HTML 顯示該草稿 revision。需要 Gateway 執行路徑的工作區在 CR2 回 `409 custom_report_preview_unavailable`。
+預覽回傳 `{id,draftRevision,evidenceRunId,settings,status,runStatus,reportUrl?,indexUrl?,sourcePreviewId?,createdAt}`。`status` 採前述 `pending`、`ready`、`partial` 或 `unavailable`，可與同次測試結果 `runStatus` 一起閱讀。新試跑沿用正式驗證的腳本、站點、角色、期限及取消；既有正式驗證證據與發布綁定保留。派送維持 `kind:"run"`，自草稿預覽附頂層 `revision` 並省略 `versionId`，Worker 索引與 HTML 顯示該草稿 revision。預覽只執行 Playwright，由支援客製報告的受管 Manager 從本地佇列領取，所有 Workspace 均可使用，無須設定 Corgi。
 
 重製時提供相同草稿的 `sourcePreviewId`。完成的證據 Run 有索引，且項目 ID、步驟、時機、截圖範圍、定位目標及框線設定相同時，沿用該 Run 的索引及 PNG，依目前標題、說明與順序產生新預覽。索引的 `steps[].assertion.expected` 和 `actual` 仍來自同一次執行。附件缺漏會在預覽顯示。修改取證設定後建立新的試跑。
 

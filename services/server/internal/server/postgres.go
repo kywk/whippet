@@ -141,7 +141,7 @@ const runAuthorRepliedOnly = `CASE WHEN r.kind='author' AND r.status='succeeded'
 
 const runSummaryColumns = `r.id,r.test_id,r.status,r.created_at,r.started_at,r.finished_at,r.error,` + runReportURL + `,
     r.kind,r.draft_revision,r.version_id,r.editing_session_id,r.workspace_id,` + runAuthorMode + `,
-    r.script_origin,r.author_engine,` + runAuthorRepliedOnly + `,COALESCE((SELECT l.report_url FROM inspection_report_links l WHERE l.run_id=r.id AND l.attempt_id=r.attempt_id),''),
+    r.script_origin,CASE WHEN EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=r.id AND route.capability='whippet.author.external') THEN 'external' ELSE 'builtin' END,` + runAuthorRepliedOnly + `,COALESCE((SELECT l.report_url FROM inspection_report_links l WHERE l.run_id=r.id AND l.attempt_id=r.attempt_id),''),
     r.custom_report IS NOT NULL,
     r.custom_report IS NOT NULL AND EXISTS(SELECT FROM artifacts a WHERE a.run_id=r.id AND a.attempt_id=r.attempt_id AND a.name='` + customReportHTML + `'),
 	` + runCustomReportIndexStatus + `,
@@ -358,8 +358,8 @@ func (p *Postgres) Cancel(ctx context.Context, id string) (Run, error) {
 		return Run{}, err
 	}
 	changed, err := tx.ExecContext(ctx, `UPDATE runs SET
-		status=CASE WHEN NOT $2 AND (status='queued' OR author_engine='external') THEN 'cancelled' ELSE 'cancelling' END,
-		finished_at=CASE WHEN NOT $2 AND (status='queued' OR author_engine='external') THEN now() ELSE finished_at END
+		status=CASE WHEN NOT $2 AND (status='queued' OR EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=runs.id AND route.capability='whippet.author.external')) THEN 'cancelled' ELSE 'cancelling' END,
+		finished_at=CASE WHEN NOT $2 AND (status='queued' OR EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=runs.id AND route.capability='whippet.author.external')) THEN now() ELSE finished_at END
         WHERE id=$1 AND status IN ('queued','dispatched','running','collecting')`, id, gateway)
 	if err != nil {
 		return Run{}, err
@@ -583,7 +583,7 @@ func (p *Postgres) Claim(ctx context.Context, managerID string, capacity int) (*
 	var workspaces pq.StringArray
 	if err := tx.QueryRowContext(ctx, `SELECT ARRAY(
  SELECT w.id::text FROM workspaces w WHERE w.archive_status='active'
- AND EXISTS (SELECT FROM runs r WHERE r.workspace_id=w.id AND r.status='queued' AND r.author_engine='builtin'
+ AND EXISTS (SELECT FROM runs r WHERE r.workspace_id=w.id AND r.status='queued' AND (r.kind IN ('run','workspace_login_verification') OR (r.kind='validation' AND r.custom_report IS NOT NULL))
  AND NOT EXISTS(SELECT FROM gateway_author_dispatches g WHERE g.run_id=r.id))
  ORDER BY w.id FOR SHARE OF w SKIP LOCKED
 )`).Scan(&workspaces); err != nil {
@@ -628,7 +628,7 @@ func (p *Postgres) claimManagedRun(ctx context.Context, tx *sql.Tx, managerID st
 	var bundleHash *string
 	err := tx.QueryRowContext(ctx, `SELECT r.id,r.script_snapshot,r.timeout_ms,r.kind,COALESCE(r.author_payload::text,''),r.workspace_settings,r.workspace_id,r.test_id,r.workspace_context,r.script_origin,r.authorization_revision,r.scope_proposal_id,r.files_snapshot,r.bundle_hash,r.bundle_metadata,r.version_id,r.draft_revision,r.custom_report
         FROM runs r
-        WHERE r.status='queued' AND r.author_engine='builtin' AND r.workspace_id=ANY($1::uuid[])
+        WHERE r.status='queued' AND (r.kind IN ('run','workspace_login_verification') OR (r.kind='validation' AND r.custom_report IS NOT NULL)) AND r.workspace_id=ANY($1::uuid[])
         AND NOT EXISTS(SELECT FROM gateway_author_dispatches g WHERE g.run_id=r.id)
         AND (r.kind<>'workspace_login_verification' OR $2)
 		AND (r.custom_report IS NULL OR $3)

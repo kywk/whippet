@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runAuthor } from './loop.js';
 import { loadToolRegistry, sha256 } from './registry.js';
-import { readAuthorConfig, runtimeDigest, type AuthorRuntime } from './runtime.js';
+import { managedModelConfig, runtimeDigest, type AuthorRuntime } from './runtime.js';
 import { AuthorError, type AuthorInput, type AuthorOutput } from './types.js';
 import { envelope, call } from './test-support/fixture.js';
 import { KnownSecrets } from '../login/client.js';
@@ -32,7 +32,7 @@ const sequence = (pause: boolean) => [
   ['stage_module_candidate_part', { part: 'harness', content: harness, stagingRevision: 1 }],
   ['commit_module_candidate', { stagingRevision: 2, metadata, ...(pause ? { nextStep: '補齊另一個付款斷言；原限制與證據不能省略。' } : {}) }],
 ] as const;
-const config = (v: AuthorInput) => readAuthorConfig({ WHIPPET_AI_ENABLED: 'true', OPENCODE_API_KEY: 'synthetic-module-checkpoint-key' }, v.author.runtime);
+const config = (v: AuthorInput) => managedModelConfig(v.author.runtime!, 'synthetic-module-checkpoint-key');
 
 test('both engines pause a verified standalone Module and complete a second Run within the original allocation', async t => {
   for (const engine of ['builtin', 'vercel'] as const) {

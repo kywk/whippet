@@ -65,7 +65,7 @@ func runM106PlatformServerBridge(t *testing.T, live bool) {
 	if validateToolSnapshot(inputAuthor, registry, "propose_plan") != nil {
 		t.Fatal("invalid fixture snapshot")
 	}
-	run, err := enqueueAuthorSnapshot(ctx, tx, d, inputAuthor)
+	run, err := p.enqueueAuthorSnapshot(ctx, tx, d, inputAuthor)
 	if err != nil {
 		t.Fatal(err)
 	}

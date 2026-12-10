@@ -27,12 +27,12 @@ func TestGatewayCompanySkillSelection(t *testing.T) {
 		{"duplicate", []string{"test-author", "playwright-authoring", "test-author"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if _, err := freezeGatewayAuthor(agentgateway.Assignment{AgentID: "fixture", Skills: test.skills}, &base); !errors.Is(err, ErrSkillUnavailable) {
+			if _, err := freezeGatewayAuthor(agentgateway.Assignment{AgentID: "fixture", Capability: gatewayAuthorCapability, Harness: "builtin", Skills: test.skills}, &base); !errors.Is(err, ErrSkillUnavailable) {
 				t.Fatalf("skill selection should be rejected: %v", err)
 			}
 		})
 	}
-	company := agentgateway.Assignment{AgentID: "fixture", Harness: "Use the team checklist.", DomainInstructions: "Use the workspace terms."}
+	company := agentgateway.Assignment{AgentID: "fixture", Harness: "builtin", Capability: gatewayAuthorCapability, DomainInstructions: "Use the workspace terms."}
 	fallback, err := freezeGatewayAuthor(company, &base)
 	if err != nil || fallback.CompanyAgent == nil || fallback.Skills != nil {
 		t.Fatalf("omitted selection should use the required packaged skills: %v", err)
@@ -60,6 +60,12 @@ func TestGatewayCompanySkillSelection(t *testing.T) {
 	company.DomainInstructions = "Different workspace terms."
 	if gatewayAuthorSource(company) == frozen.SourceSHA256 {
 		t.Fatal("instruction drift should change the source")
+	}
+	for _, harness := range []string{"", "unrecognized"} {
+		company.Harness = harness
+		if _, err := freezeGatewayAuthor(company, &base); !errors.Is(err, ErrSkillUnavailable) {
+			t.Fatalf("accepted unavailable harness %q", harness)
+		}
 	}
 	company.Harness = strings.Repeat("測", 10923)
 	if _, err := freezeGatewayAuthor(company, &base); !errors.Is(err, ErrSkillUnavailable) {

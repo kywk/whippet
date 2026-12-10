@@ -12,8 +12,9 @@ import (
 
 func TestPostgresAuthorIntentRejectsBeforeSavingConversation(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
+	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
-	work, err := p.CreateWorkspace(ctx, "Intent fixture")
+	work, err := managedAuthorTestWorkspace(t, ctx, p, "Intent fixture")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,21 +57,6 @@ func TestPostgresAuthorIntentRejectsBeforeSavingConversation(t *testing.T) {
 		t.Fatal("eligible run lacks an intent receipt", err)
 	}
 
-	// Exercise a queued Run that existed before the receipt was introduced.
-	if _, err := p.DB.ExecContext(ctx, `UPDATE runs SET author_intent_checked=false WHERE id=$1`, accepted.Run.ID); err != nil {
-		t.Fatal(err)
-	}
-	p.AuthorIntent = func(context.Context, string, []ChatMessage) error { return ErrAuthorOffTopic }
-	if err := p.RegisterManager(ctx, "intent-fixture", 1); err != nil {
-		t.Fatal(err)
-	}
-	if assignment, err := p.Claim(ctx, "intent-fixture", 1); err != nil || assignment != nil {
-		t.Fatal("unchecked queued conversation was dispatched", err)
-	}
-	var status, errorCode string
-	if err := p.DB.QueryRowContext(ctx, `SELECT status,error FROM runs WHERE id=$1`, accepted.Run.ID).Scan(&status, &errorCode); err != nil || status != "failed" || errorCode != ErrAuthorOffTopic.Error() {
-		t.Fatal("legacy admission denial was not recorded", err)
-	}
 }
 
 type intentTestPeer struct {
@@ -82,8 +68,9 @@ func (p intentTestPeer) Close() error          { return nil }
 
 func TestWorkspaceIntentViaScopedManager(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
+	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
-	w, err := p.CreateWorkspace(ctx, "Scoped intent")
+	w, err := managedAuthorTestWorkspace(t, ctx, p, "Scoped intent")
 	if err != nil {
 		t.Fatal(err)
 	}

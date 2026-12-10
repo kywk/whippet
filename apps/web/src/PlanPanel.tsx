@@ -3,11 +3,10 @@ import { ApiError, errorMessage } from './api';
 import { Notice, RunStatusBadge, StatusBadge, SuggestedTags } from './components';
 import { batchPublishReady, editableStage, parseStageEditor, PLAN_ACTIVE_POLL_MS, PLAN_IDLE_POLL_MS } from './plan';
 import { isActiveRun } from './types';
-import type { AuthorEngine, Draft, EditingSession, Plan, PlanSummary, StageRetryInput, Run, Version, WhippetApi } from './types';
+import type { Draft, EditingSession, Plan, PlanSummary, StageRetryInput, Run, Version, WhippetApi } from './types';
 import './platform-preview.css';
 import { StageRetryForm } from './StageRetryForm';
 import { StageSplitForm } from './StageSplitForm';
-import { AuthorEngineStatus } from './AuthorEngineStatus';
 import { VersionMarkdown } from './VersionMarkdown';
 
 const planLabels = { draft: '待確認', confirmed: '已暫停，等待繼續確認', running: '逐階段執行中', composed: '已組合，等待驗證／摘要', done: '整批已發佈', stopped: '已停止' };
@@ -18,11 +17,11 @@ function hasPlanActivity(plan: Plan | null | undefined, summary?: PlanSummary | 
 }
 
 interface Props {
-  api: WhippetApi; testId: string; session: EditingSession; draft: Draft; runs: Run[]; authorEngine: AuthorEngine; blocked: boolean; visible: boolean;
+  api: WhippetApi; testId: string; session: EditingSession; draft: Draft; runs: Run[]; blocked: boolean; visible: boolean;
   onGuardChange: (guarded: boolean) => void; onRun: (run: Run) => void;
   onPublished: (version: Version) => void; onRefresh: () => void;
 }
-export function PlanPanel({ api, testId, session, draft, runs, authorEngine, blocked, visible, onGuardChange, onRun, onPublished, onRefresh }: Props) {
+export function PlanPanel({ api, testId, session, draft, runs, blocked, visible, onGuardChange, onRun, onPublished, onRefresh }: Props) {
   const [plan, setPlan] = useState<Plan | null>();
   const [summary, setSummary] = useState<PlanSummary | null>();
   const [validation, setValidation] = useState<Run>();
@@ -120,7 +119,6 @@ export function PlanPanel({ api, testId, session, draft, runs, authorEngine, blo
   const mayPublish = !disabled && !editor && !splitEditor && publishReady;
   const validationReady = validation?.status === 'succeeded' && validation.id === plan?.validationRunId;
   const maySummarize = !disabled && !editor && !splitEditor && plan?.status === 'composed' && plan.stages.every((stage) => stage.status === 'ready') && validationReady && !(summary && isActiveRun(summary));
-  const summaryRun = summary ? runs.find((run) => run.id === summary.runId && run.kind === 'author' && run.authorMode === 'summary') : undefined;
 
   function beginMutation() {
     lock.current = true; sequence.current++;
@@ -239,7 +237,7 @@ export function PlanPanel({ api, testId, session, draft, runs, authorEngine, blo
         <p className="identifier">{stage.module?.slug ?? stage.moduleTestId ?? '待建立 Module'} · 固定來源版本 {stage.moduleVersionId ?? '新建'}</p>
         {stage.candidateVersionId ? <p className="identifier">候選版本 {stage.candidateVersionId}（尚未發佈）</p> : null}
         <details><summary>參數與回傳綁定</summary><pre className="plan-json">{JSON.stringify(stage.args, null, 2)}</pre><p>綁定別名：{stage.bind || '未設定'}</p></details>
-        {stage.authorRunId ? <p className="identifier">Author Run {stage.authorRunId}{authorRun ? <> · <AuthorEngineStatus engine={authorRun.authorEngine ?? 'builtin'} status={authorRun.status} /></> : null}</p> : null}{stage.validationRunId ? <p className="identifier">Validation Run {stage.validationRunId}</p> : null}
+        {stage.authorRunId ? <p className="identifier">Author Run {stage.authorRunId}</p> : null}{stage.validationRunId ? <p className="identifier">Validation Run {stage.validationRunId}</p> : null}
         {stage.error ? <Notice message={stage.error} /> : null}
         {checkpointPaused && stage.status === 'authoring' && authorRun?.authorPartial?.reason === 'checkpoint_saved' ? <section className="platform-card" aria-label="Stage 候選續接"><h5>候選已保存，等待人工續接</h5><p className="summary-content">{authorRun.authorPartial.nextStep}</p><p>沿原 Stage、已驗前段與父契約繼續，只使用原剩餘額度；自試通過尚未代表正式驗證或可發佈。</p><button className="button primary" disabled={disabled || Boolean(editor) || Boolean(splitEditor)} onClick={() => { void continueStage(stage.id, authorRun); }}>確認續接此 Stage</button><p>Server 已在回收後暫停；送出時仍會重新核對。</p></section> : null}
         {stage.decomposition ? <p>由 {stage.decomposition.sourceStageId} 拆分 · 第 {stage.decomposition.ordinal}／{stage.decomposition.count} 段 · 上限 {stage.decomposition.budget.maxModelRequests} 次模型請求、{stage.decomposition.budget.maxToolCalls} 次工具、{stage.decomposition.budget.maxDurationMs / 1000} 秒。</p> : null}
@@ -265,7 +263,7 @@ export function PlanPanel({ api, testId, session, draft, runs, authorEngine, blo
       {validation ? <RunStatusBadge run={validation} /> : <p>尚未取得 Use Case 真實驗證結果。</p>}
       {summaryError ? <Notice message={summaryError} /> : null}
       <button className="button secondary" disabled={!maySummarize} onClick={() => { void mutate('summary'); }}>要求整批摘要</button>
-      <p className="inline-hint">新整批摘要：{authorEngine === 'external' ? '外部 Agent 接單' : '內建引擎'}。{summaryRun ? `此摘要 Run 來源：${summaryRun.authorEngine === 'external' ? '外部 Agent' : '內建引擎'}。` : '實際來源以新建 Run 快照為準。'}只請求摘要，不重跑驗證；Server 仍核對每個候選與 Worker 回收狀態。</p>
+      <p className="inline-hint">只請求摘要，不重跑驗證；Server 仍核對每個候選與 Worker 回收狀態。</p>
       {summary ? <><StatusBadge status={summary.status} /><p className="identifier">摘要 Run {summary.runId} · Plan r{summary.planRevision}</p>
         {summary.stale || summary.planRevision !== plan.revision || summary.planId !== plan.id ? <p className="blocked-hint">此摘要已過期或不屬於目前 Plan，不可發佈。</p> : null}
         <h4>本批次候選 Module（{summary.candidates.length}）</h4>

@@ -127,7 +127,7 @@ func (p *Postgres) ContinueAuthor(ctx context.Context, sourceID, sessionID strin
 	var rawPartial, rawInput []byte
 	var expectedContext *int64
 	var base int
-	err = tx.QueryRowContext(ctx, `SELECT kind,status,editing_session_id,slot_released,author_partial,author_partial_context_revision,author_payload,COALESCE(draft_revision,0),author_engine FROM runs WHERE id=$1 FOR UPDATE`, sourceID).Scan(&kind, &status, &sourceSession, &released, &rawPartial, &expectedContext, &rawInput, &base, &sourceEngine)
+	err = tx.QueryRowContext(ctx, `SELECT kind,status,editing_session_id,slot_released,author_partial,author_partial_context_revision,author_payload,COALESCE(draft_revision,0),CASE WHEN EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=runs.id AND route.capability='whippet.author.external') THEN 'external' ELSE 'builtin' END FROM runs WHERE id=$1 FOR UPDATE`, sourceID).Scan(&kind, &status, &sourceSession, &released, &rawPartial, &expectedContext, &rawInput, &base, &sourceEngine)
 	if err != nil {
 		return AuthorSubmission{}, dbError(err)
 	}

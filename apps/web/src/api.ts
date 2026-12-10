@@ -304,7 +304,7 @@ function parseAiPage<T>(value: unknown, parse: (item: unknown) => T): { items: T
 function parseWorkspaceDetail(value: unknown): WorkspaceDetail {
   const data = record(value);
   const result: WorkspaceDetail = {
-    ...parseWorkspaceSettings(data), authorEngine: parseAuthorEngine(data.authorEngine), lifecycle: choice(data.lifecycle, ['draft', 'needs_confirmation', 'active'] as const),
+    ...parseWorkspaceSettings(data), lifecycle: choice(data.lifecycle, ['draft', 'needs_confirmation', 'active'] as const),
     management: data.management === undefined ? { ...DEFAULT_WORKSPACE_MANAGEMENT } : parseWorkspaceManagement(data.management),
     authorizationRevision: revision(data.authorizationRevision), scopeStatus: choice(data.scopeStatus, ['unconfirmed', 'confirmed', 'revoking'] as const),
     settings: data.settings === null ? null : parseWorkspaceConfig(data.settings), conversationId: string(data.conversationId), activeRunId: nullableString(data.activeRunId),
@@ -1243,11 +1243,6 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
       if (workspace.id !== workspaceId || !workspace.settings?.testAccounts.some((account) => account.accountId === accountId)) {
         throw new ApiError('測試帳號或所屬 Workspace 不符。', 'WORKSPACE_CONFLICT');
       }
-      return workspace;
-    },
-    async updateWorkspaceAuthorEngine(workspaceId, revision, authorEngine, signal) {
-      const workspace = parseWorkspaceDetail(await request(`/workspaces/${id(workspaceId)}/author-engine`, 'PATCH', signal, { revision, authorEngine }));
-      if (workspace.id !== workspaceId) throw new ApiError('Workspace 回應不符。', 'WORKSPACE_CONFLICT');
       return workspace;
     },
     async getWorkspaceAgentRuntime(workspaceId, signal) {

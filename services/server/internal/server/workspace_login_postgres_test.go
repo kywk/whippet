@@ -20,6 +20,7 @@ import (
 
 func TestWLAWorkspaceLoginPostgres(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
+	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
 	files, err := NewLocalArtifacts(t.TempDir())
 	if err != nil {
@@ -36,7 +37,7 @@ func TestWLAWorkspaceLoginPostgres(t *testing.T) {
 	defer engine.Close()
 	peer := &browserTestPeer{messages: make(chan Envelope, 20)}
 	caps := &NodeCapabilities{Version: 1, Engines: []string{"builtin"}, Skills: []string{"test-author"}, WorkerRevision: strings.Repeat("a", 64)}
-	session, err := engine.attachNode(ctx, nodePrincipal{Legacy: true}, "m7-test", peer, ManagerHello{Capacity: 2}, caps, true)
+	session, err := engine.attachNode(ctx, nodePrincipal{Legacy: true}, "m7-test", peer, ManagerHello{Capacity: 2, GatewayAuthor: true}, caps, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +81,7 @@ func TestWLAWorkspaceLoginPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	w, err := p.CreateWorkspace(ctx, "登入驗證")
+	w, err := managedAuthorTestWorkspace(t, ctx, p, "登入驗證")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -328,6 +329,7 @@ func verifyWorkspaceAccountMCP(t *testing.T, ctx context.Context, p *Postgres, e
 		t.Log("set WHIPPET_TOOL_REGISTRY_PATH to registry 17.0 for account tool coverage")
 		return
 	}
+	runFixtureBrowserLeases(t, ctx, p, "m7-test", engine)
 	_, token, err := p.CreateAgentToken(ctx, w.ID, "synthetic interactive agent")
 	if err != nil {
 		t.Fatal(err)
@@ -464,7 +466,7 @@ func verifyWorkspaceAccountMCP(t *testing.T, ctx context.Context, p *Postgres, e
 	enableWorkspaceLoginTestSkill(t)
 	claim := func(workspace Workspace, token string) ExternalTask {
 		t.Helper()
-		if _, err := p.SetAuthorEngine(ctx, workspace.ID, workspace.Revision, "external"); err != nil {
+		if err := configureTestAuthorTarget(t, p, ctx, workspace.ID, "external"); err != nil {
 			t.Fatal(err)
 		}
 		test, err := p.CreateTest(ctx, workspace.ID, "訂單頁驗證", "")
@@ -524,7 +526,7 @@ func verifyWorkspaceAccountMCP(t *testing.T, ctx context.Context, p *Postgres, e
 	taskArgs["callId"] = successfulCallID
 	denied("claimed revoked account", mcp(claimToken, "task_tool_call", taskArgs, nil))
 
-	guest, err := p.CreateWorkspace(ctx, "訪客訂單")
+	guest, err := managedAuthorTestWorkspace(t, ctx, p, "訪客訂單")
 	if err != nil {
 		t.Fatal(err)
 	}

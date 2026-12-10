@@ -70,7 +70,7 @@ func TestM12RuntimePostgresCASAndFrozenDispatch(t *testing.T) {
 	if err != nil || replay.Run.ID != continued.Run.ID {
 		t.Fatal("continue replay", err)
 	}
-	assignment, err := f.p.Claim(f.ctx, "m10-partial", 1)
+	assignment, err := claimFixtureAssignment(f.ctx, f.p, "m10-partial", 1)
 	if err != nil || assignment == nil || assignment.ID != continued.Run.ID || *assignment.Author.Runtime != *source.Runtime {
 		t.Fatal("dispatch drift", err)
 	}

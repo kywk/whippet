@@ -44,7 +44,7 @@ func TestM10ClosedPlanReadOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	foreign, err := p.CreateWorkspace(ctx, "foreign")
+	foreign, err := managedAuthorTestWorkspace(t, ctx, p, "foreign")
 	if err != nil {
 		t.Fatal(err)
 	}

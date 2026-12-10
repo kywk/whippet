@@ -93,7 +93,7 @@ func TestPlanCheckpointPostgresSplitOneSlotContinuation(t *testing.T) {
 				t.Fatal(err)
 			}
 			// A Workspace preference change affects new work, never this bound chain.
-			if _, err := f.p.DB.ExecContext(f.ctx, `UPDATE workspaces SET author_engine='external',agent_runtime='{"profileId":"builtin","skillProfiles":{}}'::jsonb WHERE id=$1`, item.WorkspaceID); err != nil {
+			if _, err := f.p.DB.ExecContext(f.ctx, `UPDATE workspaces SET agent_runtime='{"profileId":"builtin","skillProfiles":{}}'::jsonb WHERE id=$1`, item.WorkspaceID); err != nil {
 				t.Fatal(err)
 			}
 			var children [2]*Plan

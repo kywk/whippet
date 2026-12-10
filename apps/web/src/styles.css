@@ -725,7 +725,6 @@ td time { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .workspace-login-results li { border-bottom: 0; display: grid; gap: 4px; justify-items: start; }
 .workspace-config-view h4 { margin: 14px 0 6px; }
 .workspace-proposal, .workspace-credentials, .workspace-snapshot { display: grid; gap: 10px; }
-.author-engine-status { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .workspace-agent-access { display: grid; gap: 12px; padding: 16px 0; border-top: 1px solid var(--line); }
 .workspace-agent-access h3, .workspace-agent-access h4 { margin: 0; }
 .workspace-agent-runtime { display: grid; gap: 12px; padding: 16px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }

@@ -142,7 +142,7 @@ func (p *Postgres) scheduleModuleValidation(ctx context.Context, run, test, sess
 		}
 		queued, e := p.enqueueValidation(ctx, tx, d, validationSource{authorRunID: run})
 		if e != nil {
-			if !errors.Is(e, ErrScopeConfirmation) && !errors.Is(e, ErrConflict) && !errors.Is(e, errGatewayDraining) && !errors.Is(e, errForbidden) {
+			if !errors.Is(e, ErrScopeConfirmation) && !errors.Is(e, ErrConflict) && !errors.Is(e, errGatewayUnavailable) && !errors.Is(e, errForbidden) {
 				return e
 			}
 			if _, err = tx.ExecContext(ctx, "ROLLBACK TO SAVEPOINT module_validation"); err != nil {

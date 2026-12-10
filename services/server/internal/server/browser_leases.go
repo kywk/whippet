@@ -196,7 +196,7 @@ func externalBrowserSnapshot(ctx context.Context, q queryDB, w Workspace, tokenI
  FROM external_author_claims c JOIN runs r ON r.id=c.run_id AND r.attempt_id=c.attempt_id AND r.workspace_id=c.workspace_id
  WHERE c.run_id=$1 AND c.token_id=$2 AND c.workspace_id=$3 AND ($4::uuid IS NULL OR c.browser_session_id=$4)
  AND c.state='active' AND c.expires_at>now() AND c.deadline_at>now()
- AND r.author_intent_checked AND r.status='running' AND r.author_engine='external'`, runID, tokenID, w.ID, sessionID).Scan(&raw, &proposalID)
+ AND r.author_intent_checked AND r.status='running' AND EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=r.id AND route.capability='whippet.author.external')`, runID, tokenID, w.ID, sessionID).Scan(&raw, &proposalID)
 	if err != nil {
 		return nil, errBrowserScopeInvalid
 	}

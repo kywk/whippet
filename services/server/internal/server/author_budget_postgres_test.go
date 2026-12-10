@@ -45,7 +45,7 @@ func m12ContinueAndClaim(t *testing.T, f m10PartialFixture) m10PartialFixture {
 	if errs[0] != nil || errs[1] != nil || results[0].Run.ID != results[1].Run.ID {
 		t.Fatal("CAS duplicate continuation", errs)
 	}
-	next, err := f.p.Claim(f.ctx, "m10-partial", 1)
+	next, err := claimFixtureAssignment(f.ctx, f.p, "m10-partial", 1)
 	if err != nil || next == nil || next.ID != results[0].Run.ID {
 		t.Fatal("claim", err)
 	}
@@ -64,10 +64,10 @@ func TestM12ContinuationPostgresSharedBudgetCASAndReplay(t *testing.T) {
 		if input.Budget.MaxModelRequests != root.Budget.MaxModelRequests-(ordinal-1)*2 || input.Budget.MaxToolCalls != root.Budget.MaxToolCalls-(ordinal-1)*3 || input.Budget.MaxDurationMS != root.Budget.MaxDurationMS-(ordinal-1)*1000 || *input.Runtime != *root.Runtime {
 			t.Fatal("runtime/budget reset")
 		}
-		f.finish(t, nil, "succeeded", &AuthorUsage{2, 3, 1000})
 		if _, err := f.p.ContinueAuthor(f.ctx, currentID, f.sessionID, f.revision); !errors.Is(err, ErrConflict) {
 			t.Fatal("allowed before reclaim", err)
 		}
+		f.finish(t, nil, "succeeded", &AuthorUsage{2, 3, 1000})
 		if ordinal < 3 {
 			f = m12ContinueAndClaim(t, f)
 			continue
@@ -160,8 +160,8 @@ func TestM12ContinuationPostgresLegacyFailsClosedAndToolsCannotReset(t *testing.
 		t.Fatal(err)
 	}
 	legacy := NewID()
-	_, err := f.p.DB.ExecContext(f.ctx, `INSERT INTO runs(id,test_id,workspace_id,editing_session_id,kind,status,slot_released,author_partial,author_partial_context_revision,author_payload,draft_revision,script_snapshot,script_hash,timeout_ms,workspace_settings,workspace_context,script_origin,author_engine)
- SELECT $2,test_id,workspace_id,editing_session_id,kind,status,slot_released,author_partial,author_partial_context_revision,author_payload,draft_revision,script_snapshot,script_hash,timeout_ms,workspace_settings,workspace_context,script_origin,author_engine FROM runs WHERE id=$1`, f.assignment.ID, legacy)
+	_, err := f.p.DB.ExecContext(f.ctx, `INSERT INTO runs(id,test_id,workspace_id,editing_session_id,kind,status,slot_released,author_partial,author_partial_context_revision,author_payload,draft_revision,script_snapshot,script_hash,timeout_ms,workspace_settings,workspace_context,script_origin)
+ SELECT $2,test_id,workspace_id,editing_session_id,kind,status,slot_released,author_partial,author_partial_context_revision,author_payload,draft_revision,script_snapshot,script_hash,timeout_ms,workspace_settings,workspace_context,script_origin FROM runs WHERE id=$1`, f.assignment.ID, legacy)
 	if err != nil {
 		t.Fatal(err)
 	}

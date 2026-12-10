@@ -291,35 +291,36 @@ func (p *Postgres) ClaimExternalAuthor(ctx context.Context, token AgentToken, re
 		}
 		return nil, tx.Commit()
 	}
-	var raw []byte
-	var gateway bool
-	err = tx.QueryRowContext(ctx, `SELECT r.id,r.author_payload,g.run_id IS NOT NULL FROM runs r
- LEFT JOIN gateway_author_dispatches g ON g.run_id=r.id
- WHERE r.workspace_id=$1 AND r.kind='author' AND r.author_engine='external' AND r.status='queued'
+	config, err := readGatewayWorkspaceConfig(ctx, tx, token.WorkspaceID, nil)
+	if errors.Is(err, ErrNotFound) || p.gateway == nil || p.gateway.external == nil {
+		return nil, errGatewayUnavailable
+	}
+	if err != nil {
+		return nil, err
+	}
+	if config.ExternalTarget == nil {
+		return nil, errGatewayUnavailable
+	}
+	err = tx.QueryRowContext(ctx, `SELECT r.id FROM runs r
+ JOIN gateway_author_dispatches g ON g.run_id=r.id
+ WHERE r.workspace_id=$1 AND r.kind='author' AND EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=r.id AND route.capability='whippet.author.external') AND r.status='queued'
  AND (g.actor_token_id IS NULL OR g.actor_token_id=$2)
  AND NOT EXISTS(SELECT FROM gateway_external_requests x WHERE x.run_id=r.id)
  AND r.author_payload->>'skillId' IN ('test-author','acceptance-summary','module-authoring','usecase-planner','workspace-author')
- ORDER BY r.queue_seq FOR UPDATE OF r SKIP LOCKED LIMIT 1`, token.WorkspaceID, token.ID).Scan(&runID, &raw, &gateway)
+ ORDER BY r.queue_seq FOR UPDATE OF r SKIP LOCKED LIMIT 1`, token.WorkspaceID, token.ID).Scan(&runID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, tx.Commit()
 	}
 	if err != nil {
 		return nil, err
 	}
-	if gateway {
-		if err = p.reserveExternalGateway(ctx, tx, runID, token.ID, requestID); err != nil {
-			return nil, err
-		}
-		if err = tx.Commit(); err != nil {
-			return nil, err
-		}
-		return p.claimExternalGatewayAuthor(ctx, token, runID, requestID, requestID)
-	}
-	task, err := p.claimExternalRunInTx(ctx, tx, token, requestID, runID, raw)
-	if err != nil {
+	if err = p.reserveExternalGateway(ctx, tx, runID, token.ID, requestID); err != nil {
 		return nil, err
 	}
-	return task, tx.Commit()
+	if err = tx.Commit(); err != nil {
+		return nil, err
+	}
+	return p.claimExternalGatewayAuthor(ctx, token, runID, requestID, requestID)
 }
 
 func (p *Postgres) replayExternalAuthorClaim(ctx context.Context, tx *sql.Tx, c externalClaim, status workspaceArchiveStatus, requestID string) (*ExternalTask, error) {
@@ -410,7 +411,7 @@ func (p *Postgres) claimExternalRunInTx(ctx context.Context, tx *sql.Tx, token A
 	}
 	c := externalClaim{RunID: runID, AttemptID: NewID(), LeaseID: NewID(), TokenID: token.ID, WorkspaceID: token.WorkspaceID, State: "active", ExpiresAt: expires, DeadlineAt: deadline, ContextRevision: contextRevision, AllowedTools: tools}
 	result, err := tx.ExecContext(ctx, `UPDATE runs SET status='running',attempt_id=$2,started_at=now(),slot_released=NOT $4
-	WHERE id=$1 AND status='queued' AND author_engine='external' AND workspace_id=$3 AND $4 = EXISTS(
+	WHERE id=$1 AND status='queued' AND EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=runs.id AND route.capability='whippet.author.external') AND workspace_id=$3 AND $4 = EXISTS(
 	 SELECT FROM gateway_author_dispatches g JOIN gateway_external_requests x ON x.run_id=g.run_id
 	 WHERE g.run_id=runs.id AND g.gateway_attempt_id IS NOT NULL AND x.token_id=$5 AND g.settled_at IS NULL AND NOT g.remote_cancelling)
 	AND ($4 OR NOT EXISTS(SELECT FROM gateway_author_dispatches WHERE run_id=runs.id))`, runID, c.AttemptID, token.WorkspaceID, gateway, token.ID)
@@ -470,7 +471,7 @@ func (p *Postgres) externalLive(ctx context.Context, tx *sql.Tx, c externalClaim
 		var attempt *string
 		var revision int
 		var contextRevision int64
-		err := tx.QueryRowContext(ctx, `SELECT r.status,r.attempt_id,r.author_engine,(w.settings->>'revision')::integer,c.context_revision FROM runs r JOIN workspaces w ON w.id=r.workspace_id JOIN conversations c ON c.id=(r.author_payload->>'conversationId')::uuid AND c.workspace_id=w.id AND c.owner_type='workspace' WHERE r.id=$1 AND r.workspace_id=$2 AND r.test_id IS NULL FOR UPDATE OF r`, c.RunID, c.WorkspaceID).Scan(&status, &attempt, &engine, &revision, &contextRevision)
+		err := tx.QueryRowContext(ctx, `SELECT r.status,r.attempt_id,CASE WHEN EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=r.id AND route.capability='whippet.author.external') THEN 'external' ELSE 'builtin' END,(w.settings->>'revision')::integer,c.context_revision FROM runs r JOIN workspaces w ON w.id=r.workspace_id JOIN conversations c ON c.id=(r.author_payload->>'conversationId')::uuid AND c.workspace_id=w.id AND c.owner_type='workspace' WHERE r.id=$1 AND r.workspace_id=$2 AND r.test_id IS NULL FOR UPDATE OF r`, c.RunID, c.WorkspaceID).Scan(&status, &attempt, &engine, &revision, &contextRevision)
 		if err != nil {
 			return dbError(err)
 		}
@@ -492,7 +493,7 @@ func (p *Postgres) externalLive(ctx context.Context, tx *sql.Tx, c externalClaim
 	var status, sessionStatus, origin string
 	var attempt *string
 	var revision int64
-	err := tx.QueryRowContext(ctx, `SELECT r.status,r.attempt_id,e.status,e.context_revision,r.script_origin FROM runs r JOIN editing_sessions e ON e.id=r.editing_session_id WHERE r.id=$1 AND r.workspace_id=$2 AND r.author_engine='external' FOR UPDATE OF r`, c.RunID, c.WorkspaceID).Scan(&status, &attempt, &sessionStatus, &revision, &origin)
+	err := tx.QueryRowContext(ctx, `SELECT r.status,r.attempt_id,e.status,e.context_revision,r.script_origin FROM runs r JOIN editing_sessions e ON e.id=r.editing_session_id WHERE r.id=$1 AND r.workspace_id=$2 AND EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=r.id AND route.capability='whippet.author.external') FOR UPDATE OF r`, c.RunID, c.WorkspaceID).Scan(&status, &attempt, &sessionStatus, &revision, &origin)
 	if err != nil {
 		return dbError(err)
 	}
@@ -547,7 +548,7 @@ func externalOutputHash(data []byte) ([32]byte, error) {
 func (p *Postgres) validateExternalAuthorSubmission(ctx context.Context, token AgentToken, runID string, raw []byte) (string, error) {
 	var testID sql.NullString
 	var skillID string
-	err := p.DB.QueryRowContext(ctx, `SELECT test_id,author_payload->>'skillId' FROM runs WHERE id=$1 AND workspace_id=$2 AND author_engine='external' AND kind='author'`, runID, token.WorkspaceID).Scan(&testID, &skillID)
+	err := p.DB.QueryRowContext(ctx, `SELECT test_id,author_payload->>'skillId' FROM runs WHERE id=$1 AND workspace_id=$2 AND EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=runs.id AND route.capability='whippet.author.external') AND kind='author'`, runID, token.WorkspaceID).Scan(&testID, &skillID)
 	if err != nil {
 		return "", dbError(err)
 	}

@@ -4,6 +4,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -23,6 +24,7 @@ func TestGatewayExternalClaimRecoversReservationWithNewRequestID(t *testing.T) {
 	for _, crash := range []string{"after_reservation", "after_remote_claim", "after_heartbeat_recovery"} {
 		t.Run(crash, func(t *testing.T) {
 			p, ctx := workspaceTestDB(t)
+			ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
 			const project, node, taskID = "whippet-fixture", "external", "task-external-fixture"
 			assignment := agentgateway.Assignment{
@@ -259,6 +261,7 @@ func TestGatewayExternalClaimRecoversReservationWithNewRequestID(t *testing.T) {
 
 func TestM11ExternalSummaryTagSuggestions(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
+	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
 	manualSeedVersions(t, p, ctx)
 	files, err := NewLocalArtifacts(t.TempDir())
@@ -276,7 +279,7 @@ func TestM11ExternalSummaryTagSuggestions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = p.SetAuthorEngine(ctx, w.ID, w.Revision, "external"); err != nil {
+	if err = configureTestAuthorTarget(t, p, ctx, w.ID, "external"); err != nil {
 		t.Fatal(err)
 	}
 	s, _, err := p.StartEditingSession(ctx, item.ID)
@@ -350,17 +353,14 @@ func TestM11ExternalSummaryTagSuggestions(t *testing.T) {
 
 func TestM11ExternalAuthorClaimAndImmutableSnapshot(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
+	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
-	w, err := p.CreateWorkspace(ctx, "external author")
+	w, err := managedAuthorTestWorkspace(t, ctx, p, "external author")
 	if err != nil {
 		t.Fatal(err)
 	}
-	w, err = p.SetAuthorEngine(ctx, w.ID, w.Revision, "external")
-	if err != nil || w.AuthorEngine != "external" || w.Revision != 2 {
-		t.Fatalf("set engine: %+v %v", w, err)
-	}
-	if _, err = p.SetAuthorEngine(ctx, w.ID, 1, "builtin"); err == nil {
-		t.Fatal("stale engine revision accepted")
+	if err = configureTestAuthorTarget(t, p, ctx, w.ID, "external"); err != nil {
+		t.Fatal(err)
 	}
 	test, err := p.CreateTest(ctx, w.ID, "external test", "")
 	if err != nil {
@@ -380,7 +380,7 @@ func TestM11ExternalAuthorClaimAndImmutableSnapshot(t *testing.T) {
 	if err = p.RegisterManager(ctx, "m11-external-manager", 1); err != nil {
 		t.Fatal(err)
 	}
-	managerTask, err := p.Claim(ctx, "m11-external-manager", 1)
+	managerTask, err := claimFixtureAssignment(ctx, p, "m11-external-manager", 1)
 	if err != nil || managerTask != nil {
 		t.Fatalf("Manager stole external Run: %+v %v", managerTask, err)
 	}
@@ -422,6 +422,9 @@ func TestM11ExternalAuthorClaimAndImmutableSnapshot(t *testing.T) {
 	if err = p.ExpireExternalClaims(ctx); err != nil {
 		t.Fatal(err)
 	}
+	if err := (&gatewayController{store: p}).reconcile(ctx, task.RunID); err != nil {
+		t.Fatal(err)
+	}
 	run, err := p.Run(ctx, task.RunID)
 	if err != nil || run.Status != "timed_out" {
 		t.Fatalf("expired run: %+v %v", run, err)
@@ -429,7 +432,7 @@ func TestM11ExternalAuthorClaimAndImmutableSnapshot(t *testing.T) {
 	if _, err = p.HeartbeatExternalAuthor(ctx, token, task.RunID, task.AttemptID, task.LeaseID); err == nil {
 		t.Fatal("expired heartbeat accepted")
 	}
-	for _, column := range []string{"editing_session_id", "workspace_id", "workspace_context", "author_engine"} {
+	for _, column := range []string{"editing_session_id", "workspace_id", "workspace_context"} {
 		var query string
 		switch column {
 		case "editing_session_id":
@@ -438,12 +441,10 @@ func TestM11ExternalAuthorClaimAndImmutableSnapshot(t *testing.T) {
 			query = `UPDATE runs SET workspace_id=$2 WHERE id=$1`
 		case "workspace_context":
 			query = `UPDATE runs SET workspace_context='{}'::jsonb WHERE id=$1`
-		case "author_engine":
-			query = `UPDATE runs SET author_engine='builtin' WHERE id=$1`
 		}
 		var e error
 		if column == "workspace_id" {
-			otherWorkspace, ce := p.CreateWorkspace(ctx, "other")
+			otherWorkspace, ce := managedAuthorTestWorkspace(t, ctx, p, "other")
 			if ce != nil {
 				t.Fatal(ce)
 			}
@@ -459,12 +460,13 @@ func TestM11ExternalAuthorClaimAndImmutableSnapshot(t *testing.T) {
 
 func TestM11ExternalWorkspaceTaskHasNullTestID(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
+	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
-	w, err := p.CreateWorkspace(ctx, "external workspace author")
+	w, err := managedAuthorTestWorkspace(t, ctx, p, "external workspace author")
 	if err != nil {
 		t.Fatal(err)
 	}
-	w, err = p.SetAuthorEngine(ctx, w.ID, w.Revision, "external")
+	err = configureTestAuthorTarget(t, p, ctx, w.ID, "external")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -550,8 +552,9 @@ func assertExternalTaskTestID(t *testing.T, task ExternalTask, expected *string)
 
 func TestM11ExternalBrowserBusyRetrySameCallIDMCP(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
+	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
-	w, err := p.CreateWorkspace(ctx, "external browser")
+	w, err := managedAuthorTestWorkspace(t, ctx, p, "external browser")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -559,7 +562,7 @@ func TestM11ExternalBrowserBusyRetrySameCallIDMCP(t *testing.T) {
 	if _, err = p.DB.ExecContext(ctx, `UPDATE workspaces SET lifecycle='active',scope_status='confirmed',authorization_revision=1,canonical_config=$2 WHERE id=$1`, w.ID, jsonText(config)); err != nil {
 		t.Fatal(err)
 	}
-	w, err = p.SetAuthorEngine(ctx, w.ID, w.Revision, "external")
+	err = configureTestAuthorTarget(t, p, ctx, w.ID, "external")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -632,7 +635,7 @@ func TestM11ExternalBrowserBusyRetrySameCallIDMCP(t *testing.T) {
 		t.Fatalf("undispatched busy was not pending: %s %v", state, err)
 	}
 	peer := &browserTestPeer{messages: make(chan Envelope, 16)}
-	manager, err := engine.Attach(ctx, "m11-task-browser", 1, peer)
+	manager, err := engine.attachNode(ctx, nodePrincipal{Legacy: true}, "m11-task-browser", peer, ManagerHello{Capacity: 1, GatewayAuthor: true}, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -641,6 +644,7 @@ func TestM11ExternalBrowserBusyRetrySameCallIDMCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	nextBrowserMessage(t, peer, "heartbeat_ack")
+	runFixtureBrowserLeases(t, ctx, p, "m11-task-browser", engine)
 	retried := make(chan *httptest.ResponseRecorder, 1)
 	go func() { retried <- post("task_tool_call", args) }()
 	opened := nextBrowserMessage(t, peer, "session.open")

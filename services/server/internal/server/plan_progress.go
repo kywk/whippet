@@ -73,6 +73,9 @@ func (p *Postgres) advancePlanInTx(ctx context.Context, tx *sql.Tx, plan *Plan, 
 				if _, e := tx.ExecContext(ctx, "ROLLBACK TO SAVEPOINT stage_dispatch"); e != nil {
 					return e
 				}
+				if errors.Is(err, errGatewayUnavailable) {
+					return err
+				}
 				stage.Status = "failed"
 				return stop("Module dispatch unavailable; check active editing session, slug and confirmed scope")
 			}
@@ -185,6 +188,9 @@ func (p *Postgres) advancePlanInTx(ctx context.Context, tx *sql.Tx, plan *Plan, 
 	if err != nil {
 		if _, e := tx.ExecContext(ctx, "ROLLBACK TO SAVEPOINT compose_candidate"); e != nil {
 			return e
+		}
+		if errors.Is(err, errGatewayUnavailable) {
+			return err
 		}
 		return stop("Compose scope, candidate or validation binding unavailable")
 	}

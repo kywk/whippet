@@ -217,25 +217,10 @@ func (p *Postgres) InteractiveAuthorStart(ctx context.Context, token AgentToken,
 	if err != nil {
 		return nil, err
 	}
-	var raw []byte
-	var gateway bool
-	if err = tx.QueryRowContext(ctx, `SELECT author_payload,EXISTS(SELECT FROM gateway_author_dispatches WHERE run_id=runs.id)
-	FROM runs WHERE id=$1 AND workspace_id=$2 AND author_engine='external'`, submission.Run.ID, token.WorkspaceID).Scan(&raw, &gateway); err != nil {
+	if err := p.reserveExternalGateway(ctx, tx, submission.Run.ID, token.ID, args.RequestID); err != nil {
 		return nil, err
 	}
-	var result any
-	if gateway {
-		if err = p.reserveExternalGateway(ctx, tx, submission.Run.ID, token.ID, args.RequestID); err != nil {
-			return nil, err
-		}
-		result = pendingInteractiveAuthor{submission.Run.ID}
-	} else {
-		task, err := p.claimExternalRunInTx(ctx, tx, token, args.RequestID, submission.Run.ID, raw)
-		if err != nil {
-			return nil, err
-		}
-		result = map[string]any{"task": task}
-	}
+	result := pendingInteractiveAuthor{submission.Run.ID}
 	var authorizationRevision int64
 	if err = tx.QueryRowContext(ctx, `SELECT authorization_revision FROM workspaces WHERE id=$1`, token.WorkspaceID).Scan(&authorizationRevision); err != nil {
 		return nil, err
@@ -274,7 +259,7 @@ func (p *Postgres) replayInteractiveAuthorStart(ctx context.Context, tx *sql.Tx,
 		return nil, err
 	}
 	var currentRevision int64
-	if err := tx.QueryRowContext(ctx, `SELECT w.authorization_revision FROM runs r JOIN workspaces w ON w.id=r.workspace_id WHERE r.id=$1 AND r.workspace_id=$2 AND r.author_engine='external'`, saved.RunID, token.WorkspaceID).Scan(&currentRevision); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT w.authorization_revision FROM runs r JOIN workspaces w ON w.id=r.workspace_id WHERE r.id=$1 AND r.workspace_id=$2 AND EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=r.id AND route.capability='whippet.author.external')`, saved.RunID, token.WorkspaceID).Scan(&currentRevision); err != nil {
 		return nil, dbError(err)
 	}
 	if saved.AuthorizationRevision != currentRevision {

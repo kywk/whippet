@@ -40,7 +40,7 @@ func TestPlanStageAuthorReceivesPinnedContext(t *testing.T) {
 	if err = p.RegisterManager(ctx, "context-manager", 1); err != nil {
 		t.Fatal(err)
 	}
-	a, err := p.Claim(ctx, "context-manager", 1)
+	a, err := claimFixtureAssignment(ctx, p, "context-manager", 1)
 	if err != nil || a == nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestPlanStageAuthorReceivesPinnedContext(t *testing.T) {
 		}
 	}
 	check(a)
-	if err = p.Complete(ctx, "context-manager", a.ID, a.AttemptID, Result{Status: "failed", Error: "synthetic"}); err != nil {
+	if err = completeFixtureAssignment(ctx, p, "context-manager", a.ID, a.AttemptID, Result{Status: "failed", Error: "synthetic"}); err != nil {
 		t.Fatal(err)
 	}
 	if err = p.ReleaseSlots(ctx, "context-manager", nil); err != nil {
@@ -77,7 +77,7 @@ func TestPlanStageAuthorReceivesPinnedContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err = p.Claim(ctx, "context-manager", 1)
+	a, err = claimFixtureAssignment(ctx, p, "context-manager", 1)
 	if err != nil || a == nil {
 		t.Fatal(err)
 	}

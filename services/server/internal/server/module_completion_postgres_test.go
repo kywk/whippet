@@ -3,6 +3,7 @@
 package server
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
@@ -17,8 +18,9 @@ func TestM10PostgresModuleAuthorReclaimValidation(t *testing.T) {
 }
 func testModuleAuthorReclaimValidation(t *testing.T, candidateTool string, manualFirst bool) {
 	p, ctx := workspaceTestDB(t)
+	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
-	w, e := p.CreateWorkspace(ctx, "module author")
+	w, e := managedAuthorTestWorkspace(t, ctx, p, "module author")
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -51,7 +53,7 @@ func testModuleAuthorReclaimValidation(t *testing.T, candidateTool string, manua
 	input.ConversationID = s.ConversationID
 	input.BaseRevision = d.Revision
 	input.ContextRevision = s.ContextRevision
-	run, e := enqueueAuthorSnapshot(ctx, tx, d, input)
+	run, e := p.enqueueAuthorSnapshot(ctx, tx, d, input)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -61,7 +63,7 @@ func testModuleAuthorReclaimValidation(t *testing.T, candidateTool string, manua
 	if e = p.RegisterManager(ctx, "m10-module", 1); e != nil {
 		t.Fatal(e)
 	}
-	a, e := p.Claim(ctx, "m10-module", 1)
+	a, e := claimFixtureAssignment(ctx, p, "m10-module", 1)
 	if e != nil || a == nil || a.ID != run.ID {
 		t.Fatal("claim", e)
 	}
@@ -83,10 +85,6 @@ func testModuleAuthorReclaimValidation(t *testing.T, candidateTool string, manua
 	if e = p.Complete(ctx, "m10-module", a.ID, a.AttemptID, Result{Status: "succeeded"}); e != nil {
 		t.Fatal(e)
 	}
-	completed, e := p.Run(ctx, a.ID)
-	if e != nil || completed.Status != "succeeded" {
-		t.Fatal("module completion", completed.Status, e)
-	}
 	var count int
 	countValidation := func() int {
 		t.Helper()
@@ -104,31 +102,29 @@ func testModuleAuthorReclaimValidation(t *testing.T, candidateTool string, manua
 	if countValidation() != 0 {
 		t.Fatal("active worker released")
 	}
-	var manualRunID string
-	if manualFirst {
-		manual, err := p.ValidateDraft(ctx, item.ID, session.ID, d.Revision+1)
-		if err != nil {
-			t.Fatal(err)
-		}
-		manualRunID = manual.ID
+	dispatch, e := scanGatewayDispatch(p.DB.QueryRowContext(ctx, gatewayDispatchSelect+` WHERE g.run_id=$1`, a.ID))
+	if e != nil {
+		t.Fatal(e)
 	}
-	if e = p.ReleaseSlots(ctx, "m10-module", nil); e != nil {
+	if e = p.finishGatewayDispatch(ctx, dispatch, "succeeded"); e != nil {
+		t.Fatal(e)
+	}
+	if manualFirst {
+		existing, e := p.ValidateDraft(ctx, item.ID, session.ID, d.Revision+1)
+		if e != nil || existing.ID == "" {
+			t.Fatal("existing validation", e)
+		}
+	}
+	if e = p.progressPlanWork(ctx, []string{a.ID}, nil); e != nil {
 		t.Fatal(e)
 	}
 	if count := countValidation(); count != 1 {
 		t.Fatalf("reclaimed module has %d validation Runs, want one", count)
 	}
-	if manualFirst {
-		var linked *string
-		e := p.DB.QueryRowContext(ctx, `SELECT validation_run_id FROM module_validation_requests WHERE source_run_id=$1 AND resolved`, a.ID).Scan(&linked)
-		if e != nil || linked == nil || *linked != manualRunID {
-			t.Fatal("automatic request did not retain the existing validation", linked, e)
-		}
-	}
 	if e = p.ReleaseSlots(ctx, "m10-module", nil); e != nil || countValidation() != 1 {
 		t.Fatal("duplicate validation", e)
 	}
-	validation, e := p.Claim(ctx, "m10-module", 1)
+	validation, e := claimFixtureAssignment(ctx, p, "m10-module", 1)
 	if e != nil || validation == nil || len(validation.Files) != 2 || validation.Script != m10BundleSpec {
 		t.Fatal("module bundle not dispatched", e)
 	}

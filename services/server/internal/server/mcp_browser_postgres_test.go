@@ -45,7 +45,7 @@ func nextBrowserMessage(t *testing.T, peer *browserTestPeer, kind string) Envelo
 func TestM11BrowserLeaseMCPWireAndPersistentDedupe(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
 
-	w, err := p.CreateWorkspace(ctx, "M11 browser")
+	w, err := managedAuthorTestWorkspace(t, ctx, p, "M11 browser")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,8 @@ func TestM11BrowserLeaseMCPWireAndPersistentDedupe(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	engine := NewEngine(p, log)
 	peer := &browserTestPeer{messages: make(chan Envelope, 16)}
-	session, err := engine.Attach(ctx, "m11-browser-test", 1, peer)
+	runFixtureBrowserLeases(t, ctx, p, "m11-browser-test", engine)
+	session, err := engine.attachNode(ctx, nodePrincipal{Legacy: true}, "m11-browser-test", peer, ManagerHello{Capacity: 1, GatewayAuthor: true}, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +227,7 @@ func TestM11BrowserLeaseMCPWireAndPersistentDedupe(t *testing.T) {
 func TestM11BrowserLeaseRevocationAndReconnectConverge(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
 
-	w, err := p.CreateWorkspace(ctx, "M11 revoke")
+	w, err := managedAuthorTestWorkspace(t, ctx, p, "M11 revoke")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +242,8 @@ func TestM11BrowserLeaseRevocationAndReconnectConverge(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	engine := NewEngine(p, log)
 	peer := &browserTestPeer{messages: make(chan Envelope, 16)}
-	session, err := engine.Attach(ctx, "m11-reconnect", 1, peer)
+	runFixtureBrowserLeases(t, ctx, p, "m11-reconnect", engine)
+	session, err := engine.attachNode(ctx, nodePrincipal{Legacy: true}, "m11-reconnect", peer, ManagerHello{Capacity: 1, GatewayAuthor: true}, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -325,7 +327,7 @@ func TestM11BrowserLeaseRevocationAndReconnectConverge(t *testing.T) {
 		t.Fatal("disconnect did not invalidate the old lease")
 	}
 	peer2 := &browserTestPeer{messages: make(chan Envelope, 16)}
-	session2, err := engine.Attach(ctx, "m11-reconnect", 1, peer2)
+	session2, err := engine.attachNode(ctx, nodePrincipal{Legacy: true}, "m11-reconnect", peer2, ManagerHello{Capacity: 1, GatewayAuthor: true}, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}

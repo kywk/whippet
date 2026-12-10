@@ -77,8 +77,7 @@ func TestCustomReportAdoptionPostgres(t *testing.T) {
 		frame := f.dispatch(t, summary.Run.ID)
 		output := summaryOutput{Message: "驗收摘要已完成", Description: "確認訂單金額", BackgroundSummary: "提交前後確認金額"}
 		f.upload(t, frame, "author.json", []byte(jsonText(output)))
-		cr2Must(t, f.engine.Handle(f.ctx, f.session, NewEnvelope("result", cr2ManagerID, frame.RunID, frame.AttemptID, Result{Status: "succeeded"})))
-		cr2Must(t, f.engine.Handle(f.ctx, f.session, NewEnvelope("heartbeat", cr2ManagerID, "", "", map[string]any{"active": []ActiveAttempt{}})))
+		f.finish(t, frame)
 		var version Version
 		body := map[string]any{"editingSessionId": f.draft.EditingSessionID, "revision": f.draft.Revision, "summaryRunId": summary.Run.ID, "confirmed": true}
 		cr2Must(t, json.Unmarshal(call("POST", path+"/publish", body, 201), &version))

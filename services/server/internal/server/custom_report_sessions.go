@@ -18,8 +18,6 @@ const (
 	reportSkip      = "skip"
 )
 
-var errReportGatewayPreview = errors.New("custom report preview requires a compatible managed execution route")
-
 type customReportSession struct {
 	DraftRevision     int                   `json:"draftRevision"`
 	StateRevision     int64                 `json:"stateRevision"`

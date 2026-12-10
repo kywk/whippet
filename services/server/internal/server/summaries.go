@@ -82,10 +82,6 @@ func (p *Postgres) enqueueAuthor(ctx context.Context, tx *sql.Tx, d draftState, 
 	return p.enqueueAuthorSnapshot(ctx, tx, d, input, bindings...)
 }
 
-func enqueueAuthorSnapshot(ctx context.Context, tx *sql.Tx, d draftState, input AuthorInput, bindings ...Run) (Run, error) {
-	return (&Postgres{}).enqueueAuthorSnapshot(ctx, tx, d, input, bindings...)
-}
-
 func (p *Postgres) enqueueAuthorSnapshot(ctx context.Context, tx *sql.Tx, d draftState, input AuthorInput, bindings ...Run) (Run, error) {
 	var workspace string
 	var status workspaceArchiveStatus
@@ -99,36 +95,26 @@ func (p *Postgres) enqueueAuthorSnapshot(ctx context.Context, tx *sql.Tx, d draf
 	if len(bindings) > 0 {
 		binding = bindings[0]
 	}
-	var admission *gatewayAdmission
-	var err error
-	if !binding.legacyDispatch {
-		admission, err = p.gatewayAuthorAdmission(ctx, tx, workspace, binding.AuthorEngine, binding.gatewayActor, input.SkillID)
-		if err != nil {
-			return Run{}, err
-		}
+	admission, err := p.gatewayAuthorAdmission(ctx, tx, workspace, binding.gatewayActor)
+	if err != nil {
+		return Run{}, err
 	}
 	if err = snapshotRuntime(ctx, tx, workspace, &input); err != nil {
 		return Run{}, err
-	}
-	if admission != nil {
-		binding.AuthorEngine = admission.engine
 	}
 	payload, err := json.Marshal(input)
 	if err != nil {
 		return Run{}, err
 	}
 	id := NewID()
-	if _, err = tx.ExecContext(ctx, `INSERT INTO runs(id,test_id,kind,draft_revision,script_snapshot,script_hash,timeout_ms,author_payload,workspace_settings,editing_session_id,workspace_id,workspace_context,script_origin,authorization_revision,scope_proposal_id,author_intent_checked,author_engine)
- SELECT $1,$2,'author',$3,$4,$5,$6,$7,$8,$9,t.workspace_id,$10,$11,$12,$13,true,
- CASE WHEN $15 IN ('builtin','external') THEN $15 WHEN $14 IN ('test-author','acceptance-summary','module-authoring','usecase-planner') THEN w.author_engine ELSE 'builtin' END FROM tests t JOIN workspaces w ON w.id=t.workspace_id WHERE t.id=$2`, id, d.TestID, d.Revision, d.Script, d.hash, input.Budget.MaxDurationMS, string(payload), settingsJSON(d.WorkspaceSettings), d.EditingSessionID, jsonText(d.WorkspaceContext), d.ScriptOrigin, binding.authorizationRevision, binding.scopeProposalID, input.SkillID, binding.AuthorEngine); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO runs(id,test_id,kind,draft_revision,script_snapshot,script_hash,timeout_ms,author_payload,workspace_settings,editing_session_id,workspace_id,workspace_context,script_origin,authorization_revision,scope_proposal_id,author_intent_checked)
+ SELECT $1,$2,'author',$3,$4,$5,$6,$7,$8,$9,t.workspace_id,$10,$11,$12,$13,true FROM tests t WHERE t.id=$2`, id, d.TestID, d.Revision, d.Script, d.hash, input.Budget.MaxDurationMS, string(payload), settingsJSON(d.WorkspaceSettings), d.EditingSessionID, jsonText(d.WorkspaceContext), d.ScriptOrigin, binding.authorizationRevision, binding.scopeProposalID); err != nil {
 		return Run{}, err
 	}
 	if err = saveAuthorChainBudget(ctx, tx, id, input, binding.chainBudget); err != nil {
 		return Run{}, err
 	}
-	if admission != nil {
-		err = p.saveGatewayAuthor(ctx, tx, admission, id, workspace, input)
-	}
+	err = p.saveGatewayAuthor(ctx, tx, admission, id, workspace, input)
 	if err != nil {
 		return Run{}, err
 	}

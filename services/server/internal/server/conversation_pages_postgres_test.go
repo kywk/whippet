@@ -17,6 +17,7 @@ import (
 
 func TestEditingConversationPagesHTTP(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
+	ctx = enableSeedAuthorGateway(t, ctx, p)
 
 	const testID = "10000000-0000-4000-8000-000000000001"
 	const otherTestID = "10000000-0000-4000-8000-000000000002"

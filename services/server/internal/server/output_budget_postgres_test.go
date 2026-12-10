@@ -71,7 +71,7 @@ func TestM109OutputBudgetRetrySnapshot(t *testing.T) {
 	if err := p.DB.QueryRowContext(ctx, `SELECT count(*) FROM plan_stage_retries WHERE plan_id=$1`, plan.ID).Scan(&count); err != nil || count != 1 {
 		t.Fatal("retry count", count, err)
 	}
-	assignment, err := p.Claim(ctx, "retry-manager", 1)
+	assignment, err := claimFixtureAssignment(ctx, p, "retry-manager", 1)
 	if err != nil || assignment == nil || assignment.ID != newID || assignment.Author.Budget.effectiveMaxOutputTokens() != 16384 {
 		t.Fatal("dispatch", err)
 	}

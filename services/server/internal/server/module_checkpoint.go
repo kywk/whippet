@@ -47,7 +47,6 @@ func sameModuleContinuationSnapshot(ctx context.Context, tx *sql.Tx, sourceID, c
  AND s.workspace_settings IS NOT DISTINCT FROM n.workspace_settings
  AND s.authorization_revision IS NOT DISTINCT FROM n.authorization_revision
  AND s.scope_proposal_id IS NOT DISTINCT FROM n.scope_proposal_id
- AND s.author_engine=n.author_engine
  AND s.author_payload->'skills'=n.author_payload->'skills'
  AND s.author_payload->'model'=n.author_payload->'model'
  AND s.author_payload->'runtime' IS NOT DISTINCT FROM n.author_payload->'runtime'

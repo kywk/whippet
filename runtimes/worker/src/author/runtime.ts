@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { AIError, readAIConfig, type AIConfig, type EngineId, type ProviderId, type ReasoningEffort } from "../ai/config.js";
+import { AIError, type AIConfig, type EngineId, type ProviderId, type ReasoningEffort } from "../ai/config.js";
 import { validModelKey } from "./model-key.js";
 
 export interface AuthorRuntime {
@@ -52,16 +52,4 @@ export function managedModelConfig(runtime: AuthorRuntime, key: string): AIConfi
   return { enabled: true, apiKey: key, engine: runtime.engine, provider: runtime.provider,
     baseURL: runtime.baseURL, model: runtime.model, reasoningEffort: runtime.reasoningEffort,
     contextWindowTokens: runtime.contextWindowTokens || undefined, contextInputTokens: runtime.contextInputTokens };
-}
-
-// Resolve nonsecret policy before parsing env, so queued snapshots ignore even
-// malformed later model/engine/capacity environment settings. Enable/key stay local.
-export function readAuthorConfig(env: Readonly<Record<string, string | undefined>>, runtime?: AuthorRuntime): AIConfig {
-  if (!runtime) return readAIConfig(env);
-  if (!validRuntime(runtime)) throw new AIError("invalid_config");
-  const config = readAIConfig({ ...env, WHIPPET_AI_ENGINE: runtime.engine, WHIPPET_AI_PROVIDER: runtime.provider,
-    WHIPPET_AI_BASE_URL: runtime.baseURL, WHIPPET_AI_MODEL: runtime.model, WHIPPET_AI_REASONING_EFFORT: runtime.reasoningEffort,
-    WHIPPET_AI_CONTEXT_WINDOW_TOKENS: runtime.contextWindowTokens ? String(runtime.contextWindowTokens) : undefined,
-    WHIPPET_AI_CONTEXT_INPUT_TOKENS: String(runtime.contextInputTokens) });
-  return runtimeConfig(config, runtime);
 }

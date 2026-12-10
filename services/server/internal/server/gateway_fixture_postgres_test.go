@@ -4,11 +4,16 @@ package server
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"slices"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -37,7 +42,7 @@ func gatewayFixtureRoute(project, key, author, external, browser string) gateway
 		return &GatewayWorkspaceTarget{Type: "agent", ID: id}
 	}
 	workspace := fixtureCorgiWorkspace
-	return gatewayRouteUpdate{Mode: "gateway", CorgiWorkspaceID: &workspace, CorgiProjectID: &project, ProjectKey: &key,
+	return gatewayRouteUpdate{CorgiWorkspaceID: &workspace, CorgiProjectID: &project, ProjectKey: &key,
 		AuthorTarget: target(author), ExternalTarget: target(external), BrowserTarget: target(browser)}
 }
 
@@ -139,4 +144,283 @@ func startGatewayFixtureSession(t *testing.T, p *Postgres, ctx context.Context, 
 			return session.ready
 		})
 	}
+}
+
+func configureTestAuthorTarget(t *testing.T, p *Postgres, ctx context.Context, workspace, engine string) error {
+	t.Helper()
+	if p.gateway == nil {
+		upstream := httptest.NewServer(authorTestGateway(t, p))
+		t.Cleanup(upstream.Close)
+		err := p.ConfigureAgentGateway(AgentGatewayConfig{URL: upstream.URL, NodeID: "managed", NodeToken: "managed-token", ManagerID: "managed",
+			ExternalNodeID: "external", ExternalNodeToken: "external-token", ExternalProviderID: "fixture-provider", ExternalModelID: "fixture-external-model", ModelIDs: []string{"fixture-model"}})
+		if err != nil {
+			return err
+		}
+	}
+	gatewayFixtureVault(t, p)
+	author, external := fixtureAuthorAgent, ""
+	if engine == "external" {
+		author, external = "", fixtureExternalAgent
+	}
+	args := gatewayFixtureRoute(workspace, "fixture-project-key", author, external, fixtureBrowserAgent)
+	args.fields = make(map[string]json.RawMessage)
+	if author == "" {
+		args.fields["authorTarget"] = json.RawMessage("null")
+	} else {
+		args.fields["externalTarget"] = json.RawMessage("null")
+	}
+	_, err := p.changeGatewayRoute(ctx, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)}, workspace, args)
+	if err == nil && engine == "external" {
+		session := &p.gateway.externalSession
+		session.mu.Lock()
+		ready := session.ready
+		session.mu.Unlock()
+		if !ready {
+			startGatewayFixtureSession(t, p, ctx, true)
+		}
+	}
+	return err
+}
+
+// Domain tests can deliver an Assignment without running a separate Corgi process.
+// Dedicated gateway tests cover HTTP submission, receipt recovery and settlement.
+func claimFixtureAssignment(ctx context.Context, p *Postgres, manager string, capacity int) (*Assignment, error) {
+	return claimFixtureHarness(ctx, p, manager, capacity, "builtin")
+}
+
+func claimFixtureHarness(ctx context.Context, p *Postgres, manager string, capacity int, harness string) (*Assignment, error) {
+	local, err := p.Claim(ctx, manager, capacity)
+	if err != nil || local != nil || p.gateway == nil {
+		return local, err
+	}
+	d, err := scanGatewayDispatch(p.DB.QueryRowContext(ctx, gatewayDispatchSelect+` WHERE r.status='queued' AND g.settled_at IS NULL AND g.capability<>'whippet.author.external' ORDER BY r.queue_seq LIMIT 1`))
+	if errors.Is(err, ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	task := d.run
+	if _, err = p.DB.ExecContext(ctx, `UPDATE gateway_author_dispatches SET task_id=$2,submit_started=true WHERE run_id=$1`, d.run, task); err != nil {
+		return nil, err
+	}
+	p.gateway.config.ManagerID = manager
+	conn := p.nodeConnection(manager)
+	conn.ManagerID, conn.GatewayAuthor, conn.LastHeartbeat = manager, true, time.Now()
+	p.nodeConnections.Store(manager, conn)
+	assignment := agentgateway.Assignment{
+		Lease: agentgateway.Lease{AttemptID: NewID(), Version: 1}, TaskID: task, ProjectID: d.corgiProject,
+		WorkspaceID: d.corgiWorkspace, UserID: d.actor, AgentID: d.target.ID, Capability: d.capability(),
+		Input: []byte(jsonText(gatewayAuthorInput{RunID: d.run})), ExpiresAt: time.Now().Add(time.Minute),
+		ModelID: "fixture-model", ModelRoute: "gateway", Harness: harness, Tools: d.allowedTools,
+	}
+	if err := (&gatewayController{store: p}).bind(ctx, assignment); err != nil {
+		return nil, err
+	}
+	items, err := p.Assignments(ctx, manager)
+	for _, item := range items {
+		if item.ID == d.run {
+			return &item, nil
+		}
+	}
+	return nil, err
+}
+
+func completeFixtureAssignment(ctx context.Context, p *Postgres, manager, run, attempt string, result Result) error {
+	if err := p.Complete(ctx, manager, run, attempt, result); err != nil {
+		return err
+	}
+	return settleFixtureResult(ctx, p, run, result.Status)
+}
+
+func settleFixtureResult(ctx context.Context, p *Postgres, run, status string) error {
+	d, err := scanGatewayDispatch(p.DB.QueryRowContext(ctx, gatewayDispatchSelect+` WHERE g.run_id=$1 AND g.settled_at IS NULL`, run))
+	if errors.Is(err, ErrNotFound) || errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return p.settleGatewayDispatch(ctx, d, status)
+}
+
+func managedAuthorTestWorkspace(t *testing.T, ctx context.Context, p *Postgres, name string) (Workspace, error) {
+	t.Helper()
+	w, err := p.CreateWorkspace(ctx, name)
+	if err != nil {
+		return w, err
+	}
+	return w, configureTestAuthorTarget(t, p, ctx, w.ID, "builtin")
+}
+
+func authorTestGateway(t *testing.T, p *Postgres) http.Handler {
+	t.Helper()
+	var mu sync.Mutex
+	active := map[string]agentgateway.Assignment{}
+	grants := map[string]agentgateway.ToolGrant{}
+	tasks := map[string]agentgateway.Task{}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/targets", func(w http.ResponseWriter, _ *http.Request) {
+		gatewayFixtureTargets(w, fixtureAuthorAgent, fixtureExternalAgent, fixtureBrowserAgent)
+	})
+	leases := map[string]agentgateway.ResourceLease{}
+	mux.HandleFunc("POST /v1/resources/leases", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Node string `json:"node_id"`
+			ID   string `json:"idempotency_key"`
+		}
+		if json.NewDecoder(r.Body).Decode(&req) != nil {
+			http.Error(w, "invalid resource request", 400)
+			return
+		}
+		var project string
+		if err := p.DB.QueryRowContext(r.Context(), `SELECT corgi_project_id FROM gateway_browser_reservations WHERE session_id=$1`, req.ID).Scan(&project); err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		l := agentgateway.ResourceLease{ID: req.ID, ProjectID: project, WorkspaceID: fixtureCorgiWorkspace, UserID: r.Header.Get("X-Gateway-User-ID"), NodeID: req.Node, Version: 1, Status: "active", ExpiresAt: time.Now().Add(time.Minute)}
+		leases[l.ID] = l
+		writeJSON(w, 200, l)
+	})
+	mux.HandleFunc("POST /v1/resources/leases/{id}/{op}", func(w http.ResponseWriter, r *http.Request) {
+		l, ok := leases[r.PathValue("id")]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		if r.PathValue("op") == "release" {
+			l.Status = "released"
+		} else {
+			l.ExpiresAt = time.Now().Add(time.Minute)
+		}
+		leases[l.ID] = l
+		writeJSON(w, 200, l)
+	})
+	mux.HandleFunc("POST /v1/tasks", func(w http.ResponseWriter, r *http.Request) {
+		var req agentgateway.Submission
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "invalid submission", 400)
+			return
+		}
+		d, err := scanGatewayDispatch(p.DB.QueryRowContext(r.Context(), gatewayDispatchSelect+` WHERE g.run_id=$1`, req.IdempotencyKey))
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		tasks[d.run] = agentgateway.Task{ID: d.run, WorkspaceID: d.corgiWorkspace, ProjectID: d.corgiProject, UserID: d.actor, AgentID: req.Target.ID, Capability: d.capability(), Status: "queued"}
+		writeJSON(w, 202, map[string]string{"task_id": d.run})
+	})
+	mux.HandleFunc("POST /v1/tasks/{id}/cancel", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		task, ok := tasks[id]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		task.Status = "cancelled"
+		tasks[id] = task
+		delete(active, id)
+		writeJSON(w, 200, task)
+	})
+	mux.HandleFunc("GET /v1/tasks/{id}", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, agentgateway.TaskLookup{Task: tasks[r.PathValue("id")]})
+	})
+	mux.HandleFunc("POST /v1/nodes/external/claim", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Task string `json:"task_id"`
+		}
+		if json.NewDecoder(r.Body).Decode(&req) != nil {
+			http.Error(w, "invalid claim", 400)
+			return
+		}
+		task, ok := tasks[req.Task]
+		if !ok {
+			w.WriteHeader(204)
+			return
+		}
+		a, ok := active[task.ID]
+		if !ok {
+			a = agentgateway.Assignment{Lease: agentgateway.Lease{AttemptID: NewID(), Version: 1}, TaskID: task.ID, ProjectID: task.ProjectID, WorkspaceID: task.WorkspaceID, UserID: task.UserID, AgentID: task.AgentID, Capability: task.Capability, Input: json.RawMessage(jsonText(gatewayAuthorInput{RunID: task.ID})), ModelRoute: "external", ExpiresAt: time.Now().Add(time.Minute)}
+			active[task.ID] = a
+			task.Status = "running"
+			task.Attempt = &agentgateway.Attempt{ID: a.AttemptID, NodeID: "external", Version: 1, ExpiresAt: a.ExpiresAt}
+			tasks[task.ID] = task
+		}
+		writeJSON(w, 200, map[string]any{"assignment": a})
+	})
+	mux.HandleFunc("POST /v1/nodes/{node}/attempts/{attempt}/finish", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Status    string
+			ResultRef string `json:"result_ref"`
+		}
+		if json.NewDecoder(r.Body).Decode(&req) != nil {
+			http.Error(w, "invalid result", 400)
+			return
+		}
+		for id, a := range active {
+			if a.AttemptID == r.PathValue("attempt") {
+				task := tasks[id]
+				task.Status = req.Status
+				task.ResultRef = req.ResultRef
+				tasks[id] = task
+				delete(active, id)
+				writeJSON(w, 200, task)
+				return
+			}
+		}
+		http.NotFound(w, r)
+	})
+	mux.HandleFunc("POST /v1/nodes/{node}/attempts/{attempt}/tool-grants", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Call string `json:"call_id"`
+			Tool string `json:"tool_id"`
+		}
+		if json.NewDecoder(r.Body).Decode(&req) != nil {
+			http.Error(w, "invalid grant", 400)
+			return
+		}
+		d, err := scanGatewayDispatch(p.DB.QueryRowContext(r.Context(), gatewayDispatchSelect+` WHERE g.gateway_attempt_id=$1`, r.PathValue("attempt")))
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		grant := agentgateway.ToolGrant{ID: req.Call, ProjectID: d.corgiProject, WorkspaceID: d.corgiWorkspace, UserID: d.actor, TaskID: stringValue(d.task), AttemptID: r.PathValue("attempt"), ToolID: req.Tool, ExpiresAt: time.Now().Add(time.Minute)}
+		grants[grant.ID] = grant
+		writeJSON(w, 200, grant)
+	})
+	mux.HandleFunc("POST /v1/tool-grants/{id}/consume", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, grants[r.PathValue("id")]) })
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if strings.HasPrefix(r.URL.Path, "/v1/nodes/external/") {
+			var assigned []agentgateway.Assignment
+			for _, a := range active {
+				assigned = append(assigned, a)
+			}
+			if gatewayFixtureSession(t, w, r, "external", "worker", "external", assigned, nil) {
+				return
+			}
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+
+func enableSeedAuthorGateway(t *testing.T, ctx context.Context, p *Postgres) context.Context {
+	t.Helper()
+	if err := configureTestAuthorTarget(t, p, ctx, admWorkspaceID, "builtin"); err != nil {
+		t.Fatal(err)
+	}
+	return context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
+}
+
+func runFixtureBrowserLeases(t *testing.T, ctx context.Context, p *Postgres, manager string, engine *Engine) {
+	t.Helper()
+	p.gateway.config.ManagerID = manager
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		p.runGatewayBrowsers(ctx, engine, slog.Default())
+	}()
+	t.Cleanup(func() { cancel(); <-done })
 }

@@ -14,6 +14,7 @@ func allowFixtureAuthorIntent(context.Context, string, []ChatMessage) error { re
 func TestPostgresWorkspaceSettingsSnapshots(t *testing.T) {
 	t.Run("fresh_001_to_006_and_settings_transaction", func(t *testing.T) {
 		p, ctx := workspaceTestDB(t)
+		ctx = enableSeedAuthorGateway(t, ctx, p)
 
 		manualSeedVersions(t, p, ctx)
 		workspaces, err := p.Workspaces(ctx)
@@ -66,7 +67,7 @@ func TestPostgresWorkspaceSettingsSnapshots(t *testing.T) {
 		}
 		claim := func(id string) *Assignment {
 			t.Helper()
-			a, err := p.Claim(ctx, manager, 1)
+			a, err := claimFixtureAssignment(ctx, p, manager, 1)
 			if err != nil || a == nil || a.ID != id {
 				t.Fatalf("claim %s: %+v %v", id, a, err)
 			}
@@ -84,7 +85,7 @@ func TestPostgresWorkspaceSettingsSnapshots(t *testing.T) {
 		}
 		finish := func(a *Assignment, status string) {
 			t.Helper()
-			if err := p.Complete(ctx, manager, a.ID, a.AttemptID, Result{Status: status}); err != nil {
+			if err := completeFixtureAssignment(ctx, p, manager, a.ID, a.AttemptID, Result{Status: status}); err != nil {
 				t.Fatal(err)
 			}
 			if err := p.ReleaseSlots(ctx, manager, nil); err != nil {
@@ -190,13 +191,14 @@ func TestPostgresWorkspaceSettingsSnapshots(t *testing.T) {
 			t.Fatalf("claim changed queued snapshot: %+v", a)
 		}
 		finish(a, "cancelled")
+		finish(claim(formal.ID), "cancelled")
 		a = claim(author.Run.ID)
 		if a.TimeoutMS != authorTimeoutSnapshot || !sameWorkspaceSettings(a.WorkspaceSettings, &w.WorkspaceSettings) || a.Author.BaseRevision != before.Revision {
 			t.Fatalf("author input snapshot changed: %+v", a)
 		}
 		upload(a, "author.json", `{"message":"candidate","script":"changed candidate","requestValidation":true}`)
 		finish(a, "succeeded")
-		if err := p.Complete(ctx, manager, a.ID, a.AttemptID, Result{Status: "succeeded"}); err != nil {
+		if err := completeFixtureAssignment(ctx, p, manager, a.ID, a.AttemptID, Result{Status: "succeeded"}); err != nil {
 			t.Fatalf("duplicate author result: %v", err)
 		}
 		conflicted, err := p.Draft(ctx, draft.TestID)

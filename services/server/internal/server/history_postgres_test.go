@@ -35,8 +35,9 @@ func snapshotHistory(p *Postgres, ctx context.Context, manager, run, attempt str
 // M9 tests checked HTTP and persistence separately, missing this call-site seam.
 func TestM9HistoryRealHandlerCancelledFixture(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
+	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
-	w, err := p.CreateWorkspace(ctx, "handler fixture")
+	w, err := managedAuthorTestWorkspace(t, ctx, p, "handler fixture")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,12 +70,18 @@ func TestM9HistoryRealHandlerCancelledFixture(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if r, err := p.Cancel(ctx, submitted.Run.ID); err != nil || r.Status != "cancelled" {
+		if r, err := p.Cancel(ctx, submitted.Run.ID); err != nil || r.Status != "cancelling" {
 			t.Fatal("queued fixture cancellation", err)
+		}
+		if err := (&gatewayController{store: p}).reconcile(ctx, submitted.Run.ID); err != nil {
+			t.Fatal(err)
 		}
 	}
 	submitted, err := p.CreateAuthor(ctx, test.ID, s.ID, "read the earliest decision", s.Draft.Revision)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := claimFixtureAssignment(ctx, p, "m9-handler", 1); err != nil {
 		t.Fatal(err)
 	}
 	if err := engine.Tick(ctx); err != nil {
@@ -129,12 +136,13 @@ func historyInsert(t *testing.T, p *Postgres, ctx context.Context, conversation,
 
 func TestM9HistoryOwnersAndCutoff(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
+	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
-	w, err := p.CreateWorkspace(ctx, "M9 history")
+	w, err := managedAuthorTestWorkspace(t, ctx, p, "M9 history")
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := p.CreateWorkspace(ctx, "M9 other")
+	other, err := managedAuthorTestWorkspace(t, ctx, p, "M9 other")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +181,7 @@ func TestM9HistoryOwnersAndCutoff(t *testing.T) {
 	if _, err := snapshotHistory(p, ctx, manager, submitted.Run.ID, NewID(), nil); !errors.Is(err, ErrHistoryUnavailable) {
 		t.Fatal("queued run read history", err)
 	}
-	a, err := p.Claim(ctx, manager, 1)
+	a, err := claimFixtureAssignment(ctx, p, manager, 1)
 	if err != nil || a == nil || a.ID != submitted.Run.ID || a.Author.History == nil || a.Author.History.MaxSequence != strconv.FormatInt(last, 10) || !containsHistoryTool(a.Author.AllowedTools) || !offlineAuthorAllowed(*a) {
 		t.Fatal("test author cutoff/routing", err)
 	}
@@ -291,8 +299,9 @@ func TestM9HistoryOwnersAndCutoff(t *testing.T) {
 
 func TestM9WorkspaceHistoryAndLegacyDenial(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
+	ctx = context.WithValue(ctx, actorContextKey{}, platformActor{user: presentUser(developmentAdmin, "Super Admin", superAdmin)})
 
-	w, err := p.CreateWorkspace(ctx, "M9 workspace history")
+	w, err := managedAuthorTestWorkspace(t, ctx, p, "M9 workspace history")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +313,7 @@ func TestM9WorkspaceHistoryAndLegacyDenial(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := p.Claim(ctx, manager, 1)
+	a, err := claimFixtureAssignment(ctx, p, manager, 1)
 	if err != nil || a == nil || a.ID != s.Run.ID || a.Author.History == nil || a.Author.History.MaxSequence != "0" || !workspaceAuthorToolsValid(a.Author.AllowedTools) {
 		t.Fatal("empty Workspace cutoff", err)
 	}
@@ -320,7 +329,7 @@ func TestM9WorkspaceHistoryAndLegacyDenial(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err = p.Claim(ctx, manager, 1)
+	a, err = claimFixtureAssignment(ctx, p, manager, 1)
 	if err != nil || a == nil || a.ID != s.Run.ID || a.Author.History.MaxSequence != strconv.FormatInt(old, 10) {
 		t.Fatal("follow-up bound", err)
 	}
@@ -346,7 +355,7 @@ func TestM9WorkspaceHistoryAndLegacyDenial(t *testing.T) {
 	if _, err := p.DB.ExecContext(ctx, `UPDATE workspaces SET settings=jsonb_set(settings,'{revision}',to_jsonb($2::integer)) WHERE id=$1`, w.ID, w.Revision); err != nil {
 		t.Fatal(err)
 	}
-	foreign, err := p.CreateWorkspace(ctx, "foreign history owner")
+	foreign, err := managedAuthorTestWorkspace(t, ctx, p, "foreign history owner")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -377,6 +386,7 @@ func TestM9WorkspaceHistoryAndLegacyDenial(t *testing.T) {
 
 func TestM9SettingsResumeAndRevocation(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
+	ctx = enableSeedAuthorGateway(t, ctx, p)
 
 	files, err := NewLocalArtifacts(t.TempDir())
 	if err != nil {
