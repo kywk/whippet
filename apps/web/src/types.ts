@@ -51,12 +51,8 @@ export interface WorkspaceManagement {
   archivedAt: string | null;
 }
 
-export const DEFAULT_WORKSPACE_MANAGEMENT: Readonly<WorkspaceManagement> = {
-  state: 'active', revision: 1, archiveMode: null, archiveStartedAt: null, archivedAt: null,
-};
-
 export interface WorkspaceSummary extends Workspace {
-  lifecycle: 'draft' | 'needs_confirmation' | 'active';
+  lifecycle: 'draft' | 'active';
   management: WorkspaceManagement;
   permissions: WorkspacePermissions;
 }
@@ -209,7 +205,7 @@ export interface AgentToolAudit {
   occurredAt: string;
 }
 
-export type ScriptOrigin = 'ai' | 'manual' | 'legacy';
+export type ScriptOrigin = 'ai' | 'manual';
 export type AuthorEngine = 'builtin' | 'external';
 // Worker model loops are independent of the builtin/external task routing above.
 export type AgentRuntimeEngine = 'builtin' | 'vercel' | 'pi';
@@ -254,7 +250,7 @@ export interface WorkspaceProposal {
   status: 'pending' | 'applied' | 'cancelled' | 'stale' | 'superseded';
   content: WorkspaceConfig;
   siteReadiness: WorkspaceSiteReadiness[];
-  accountCredentials?: WorkspaceAccountCredentials[];
+  accountCredentials: WorkspaceAccountCredentials[];
   scopeHash: string;
   scopeConfirmed: boolean;
   invalidationReason: string | null;
@@ -273,8 +269,6 @@ export interface WorkspaceDetail extends WorkspaceSummary, WorkspaceSettingsSnap
   currentProposal: WorkspaceProposal | null;
   roles: WorkspaceRoleRef[];
   secretsAvailable: boolean;
-  executionAvailable: boolean;
-  unavailableReason: string | null;
   capabilities?: WorkspaceCapabilities;
 }
 
@@ -320,7 +314,7 @@ export interface Test {
   workspaceId: string;
   name: string;
   description: string;
-  tags?: string[] | null;
+  tags: string[];
   metadataRevision?: number;
   publishedVersionId: string | null;
   activeEditingSession?: ActiveEditingSession | null;
@@ -444,7 +438,7 @@ export interface RunActivity {
   finishedAt?: string;
   reportUrl?: string;
   customReportEnabled?: boolean;
-  kind?: 'run' | 'validation' | 'author' | 'workspace_login_verification';
+  kind: 'run' | 'validation' | 'author' | 'workspace_login_verification';
   draftRevision?: number;
   editingSessionId?: string | null;
   authorMode?: 'edit' | 'summary' | 'workspace';
@@ -493,7 +487,7 @@ export interface Run extends RunActivity {
   error?: string;
   versionId?: string;
   workspaceSettings?: WorkspaceSettingsSnapshot;
-  scriptOrigin?: ScriptOrigin;
+  scriptOrigin: ScriptOrigin;
   authorPartial?: AuthorPartial;
 }
 
@@ -509,7 +503,7 @@ export type RunHistoryScope = { scope: 'formal' } | { scope: 'editing'; editingS
 export type RunSummaryQuery = ({ after?: string; active?: boolean } & (RunHistoryScope | { scope?: undefined })) | { ids: readonly string[] };
 
 export function matchesRunHistoryScope(run: RunActivity, scope: RunHistoryScope): boolean {
-  if (scope.scope === 'formal') return !run.kind || run.kind === 'run';
+  if (scope.scope === 'formal') return run.kind === 'run';
   return (run.kind === 'author' || run.kind === 'validation') &&
     (scope.editingSessionId === undefined || run.editingSessionId === scope.editingSessionId);
 }
@@ -525,7 +519,7 @@ export interface Draft {
   reportUrl?: string;
   workspaceSettings?: WorkspaceSettingsSnapshot;
   editingSessionId?: string;
-  scriptOrigin?: ScriptOrigin;
+  scriptOrigin: ScriptOrigin;
 }
 
 export interface Version {
@@ -534,14 +528,14 @@ export interface Version {
   revision: number;
   script: string;
   createdAt: string;
-  validationRunId: string | null;
+  validationRunId: string;
   workspaceSettings?: WorkspaceSettingsSnapshot;
-  description: string | null;
-  backgroundSummary: string | null;
+  description: string;
+  backgroundSummary: string;
   suggestedTags?: string[];
-  summaryRunId: string | null;
-  editingSessionId: string | null;
-  scriptOrigin?: ScriptOrigin;
+  summaryRunId: string;
+  editingSessionId: string;
+  scriptOrigin: ScriptOrigin;
   hasCustomReport?: boolean;
   customReportPreviewId?: string;
 }

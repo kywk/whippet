@@ -12,13 +12,11 @@ export interface LiveState {
 }
 
 export interface LiveOfferHistory {
-  requireId: boolean;
-  legacyAccepted: boolean;
   seenIds: Set<string>;
 }
 
 export function createLiveOfferHistory(): LiveOfferHistory {
-  return { requireId: false, legacyAccepted: false, seenIds: new Set() };
+  return { seenIds: new Set() };
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -188,7 +186,6 @@ export function createLiveSession(options: Options) {
 
   function switchMode(next: LiveMode, reason?: string, allowWhilePaused = false) {
     if (disposed || halted || (sensitivePaused && !allowWhilePaused) || mode === next) return;
-    offerHistory.requireId = true;
     mode = next;
     clearTimeout(fallbackTimer); fallbackTimer = undefined;
     clearVideo(); clearImage(); lastFrameAt = 0;
@@ -209,7 +206,7 @@ export function createLiveSession(options: Options) {
   }
 
   function pauseSensitive() {
-    sensitivePaused = true; resumeOfferAllowed = false; resumeOfferId = undefined; resumeEpochId = undefined; offerHistory.requireId = true;
+    sensitivePaused = true; resumeOfferAllowed = false; resumeOfferId = undefined; resumeEpochId = undefined;
     clearTimeout(reconnectTimer); clearTimeout(connectTimer); clearTimeout(fallbackTimer);
     reconnectTimer = undefined; connectTimer = undefined; fallbackTimer = undefined;
     clearVideo(); clearImage(); lastFrameAt = 0;
@@ -217,12 +214,12 @@ export function createLiveSession(options: Options) {
     emit('paused', '敏感輸入期間已清除監看畫面，等待執行端確認恢復。', { needsPlay: false });
   }
 
-  async function acceptOffer(sdp: string, offerId: string | undefined, currentGeneration: number) {
+  async function acceptOffer(sdp: string, offerId: string, currentGeneration: number) {
     if (mode !== 'webrtc' || !ready || sensitivePaused || disposed || suspended || halted) return;
     clearVideo();
     const controller = new AbortController(); negotiation = controller;
     const epoch = mediaEpoch;
-    const offerKey = offerId?.toLowerCase() ?? 'legacy'; activeOffer = offerKey;
+    const offerKey = offerId.toLowerCase(); activeOffer = offerKey;
     emit('waiting', '正在協商新的 WebRTC 畫面，等待可播放影格。', { needsPlay: false });
     let currentPeer: RTCPeerConnection | undefined;
     const valid = () => !disposed && !suspended && !halted && !sensitivePaused && !controller.signal.aborted && negotiation === controller && generation === currentGeneration && mediaEpoch === epoch && activeOffer === offerKey && peer === currentPeer && mode === 'webrtc' && ready;
@@ -308,23 +305,18 @@ export function createLiveSession(options: Options) {
         break;
       case 'pong': lastPong = Date.now(); break;
       case 'offer': {
-        let offerId: string | undefined;
-        if (message.offerId !== undefined) {
-          offerHistory.requireId = true;
-          if (typeof message.offerId !== 'string' || !UUID.test(message.offerId)) return;
-          offerId = message.offerId;
-          const key = offerId.toLowerCase();
-          if (offerHistory.seenIds.has(key)) return;
-          if (offerHistory.seenIds.size >= 1024) { finish('error', '媒體協商次數超過上限，請關閉後重開監看。'); return; }
-          offerHistory.seenIds.add(key);
-        } else if (offerHistory.requireId || offerHistory.legacyAccepted || sensitivePaused) return;
+        const offerId = message.offerId;
+        if (typeof offerId !== 'string' || !UUID.test(offerId)) return;
+        const key = offerId.toLowerCase();
+        if (offerHistory.seenIds.has(key)) return;
+        if (offerHistory.seenIds.size >= 1024) { finish('error', '媒體協商次數超過上限，請關閉後重開監看。'); return; }
+        offerHistory.seenIds.add(key);
         if (!ready || suspended || mode !== 'webrtc' || typeof message.sdp !== 'string' || !message.sdp) return;
         if (sensitivePaused) {
-          if (!resumeOfferAllowed || !offerId || (resumeOfferId && offerId.toLowerCase() !== resumeOfferId)) return;
+          if (!resumeOfferAllowed || (resumeOfferId && offerId.toLowerCase() !== resumeOfferId)) return;
           sensitivePaused = false; resumeOfferAllowed = false; resumeOfferId = undefined;
           emit('waiting', '敏感輸入已結束，正在等待新 WebRTC 影格。', { needsPlay: false });
         }
-        if (!offerId) offerHistory.legacyAccepted = true;
         lastPong = Date.now();
         clearTimeout(fallbackTimer); fallbackTimer = undefined;
         void acceptOffer(message.sdp, offerId, currentGeneration);

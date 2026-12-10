@@ -11,17 +11,16 @@ const draftRevision = 7, conversationId = 'cr2-conversation';
 const workspacePath = `/api/workspaces/${workspaceId}`, testPath = `/api/tests/${testId}`;
 const sessionPath = `${testPath}/editing-sessions/${sessionId}`, reportPath = `${sessionPath}/custom-report`;
 const user = { id: 'dev-qa', name: 'QA', role: 'none', permissions: { createWorkspace: false, manageUsers: false, manageSuperAdmins: false } };
-const workspace = {
+const workspace = { siteReadiness: [], management: { state: 'active', revision: 1, archiveMode: null, archiveStartedAt: null, archivedAt: null },
   id: workspaceId, name: 'CR2 Fixture', revision: 1, authorizationRevision: 1, lifecycle: 'active', scopeStatus: 'confirmed',
   settings: null, conversationId: 'workspace-chat', activeRunId: null, currentProposal: null, sites: [], defaultTestUrl: '', timeoutMs: 60000,
-  roles: [], secretsAvailable: false, executionAvailable: true, unavailableReason: null,
-  permissions: { manageTests: true, manageSettings: false, manageMembers: false, manageWorkspaceAdmins: false, manageAgentTokens: false },
+  roles: [], secretsAvailable: false, permissions: { manageTests: true, manageSettings: false, manageMembers: false, manageWorkspaceAdmins: false, manageAgentTokens: false },
   capabilities: Object.fromEntries(['aiExploration', 'aiExecution', 'manualExecution', 'credentialLogin'].map((key) => [key, { available: true, reason: null }])),
 };
-const test = { id: testId, workspaceId, kind: 'test', name: '訂單提交驗證', description: '', publishedVersionId: versionId,
+const test = { id: testId, workspaceId, kind: 'test', name: '訂單提交驗證', description: '', tags: [], publishedVersionId: versionId,
   activeEditingSession: { id: sessionId, status: 'active', draftRevision, updatedAt: at } };
 const script = '// Synthetic order scenario';
-const version = { id: versionId, testId, revision: 6, script, createdAt: at, validationRunId: null, previousVersionId: null, scriptOrigin: 'manual' };
+const version = { id: versionId, testId, revision: 6, script, createdAt: at, description: '訂單提交', backgroundSummary: '訂單驗證', summaryRunId: uuid(901), editingSessionId: sessionId, validationRunId: uuid(900), previousVersionId: null, scriptOrigin: 'manual' };
 const state = { draftRevision, stateRevision: 0, validationReady: false, behaviorConfirmed: false, decision: 'undecided' };
 const itemA = { id: 'before', stepId: 'submit-order', timing: 'before', title: '提交前的購物車', capture: 'page' };
 const itemB = { id: 'after', stepId: 'submit-order', timing: 'after', title: '訂單總額', capture: 'element', target: '#receipt', highlight: '#order-total' };
@@ -30,7 +29,7 @@ const runs = [];
 function addRun(fields) {
   const number = ++serial;
   const run = { id: uuid(number), testId, workspaceId, editingSessionId: sessionId, draftRevision,
-    kind: 'validation', status: 'succeeded', createdAt: new Date(Date.parse(at) + number * 1000).toISOString(), scriptOrigin: 'manual', ...fields };
+    kind: 'validation', authorEngine: 'builtin', status: 'succeeded', createdAt: new Date(Date.parse(at) + number * 1000).toISOString(), scriptOrigin: 'manual', ...fields };
   runs.unshift(run);
   return run;
 }

@@ -7,16 +7,15 @@ const at = '2026-11-28T00:00:00Z';
 const uuid = (number) => `00000000-0000-4000-8000-${String(number).padStart(12, '0')}`;
 const workspaceId = uuid(1), testId = uuid(2), archivedId = uuid(3), sessionId = uuid(4);
 const user = { id: 'dev-qa', name: 'QA', role: 'none', permissions: { createWorkspace: false, manageUsers: false, manageSuperAdmins: false } };
-const workspace = {
+const workspace = { siteReadiness: [], management: { state: 'active', revision: 1, archiveMode: null, archiveStartedAt: null, archivedAt: null },
   id: workspaceId, name: '歷史測試 Workspace', revision: 1, authorizationRevision: 1, lifecycle: 'active', scopeStatus: 'confirmed',
   settings: null, conversationId: 'workspace-chat', activeRunId: null, currentProposal: null, sites: [], defaultTestUrl: '', timeoutMs: 60000,
-  roles: [], secretsAvailable: false, executionAvailable: true, unavailableReason: null,
-  permissions: { manageTests: true, manageSettings: false, manageMembers: false, manageWorkspaceAdmins: false, manageAgentTokens: false },
+  roles: [], secretsAvailable: false, permissions: { manageTests: true, manageSettings: false, manageMembers: false, manageWorkspaceAdmins: false, manageAgentTokens: false },
   capabilities: Object.fromEntries(['aiExploration', 'aiExecution', 'manualExecution', 'credentialLogin'].map((key) => [key, { available: true, reason: null }])),
 };
 
 function run(owner, number, age, fields = {}) {
-  return { id: uuid(number), testId: owner, workspaceId, kind: 'run', status: 'succeeded',
+  return { id: uuid(number), testId: owner, workspaceId, kind: 'run', authorEngine: 'builtin', status: 'succeeded',
     createdAt: new Date(Date.parse(at) - age * 1000).toISOString(), scriptOrigin: 'manual', ...fields };
 }
 
@@ -46,15 +45,15 @@ const summary = { runId: summaryRun.id, status: 'succeeded', revision: draft.rev
 function versions(owner, start) {
   return Array.from({ length: 26 }, (_, index) => {
     const revision = 26 - index;
-    return { id: uuid(start + index), testId: owner, revision, createdAt: at, validationRunId: owner === testId && revision === 2 ? validation.id : null,
-      scriptOrigin: 'manual', description: `## 版本 ${revision}\n\n覆寫後的完整說明 ${revision}`, backgroundSummary: `完整背景 ${revision}`,
+    return { id: uuid(start + index), testId: owner, revision, createdAt: at, validationRunId: owner === testId && revision === 2 ? validation.id : uuid(start + index + 2000),
+      summaryRunId: summaryRun.id, editingSessionId: sessionId, scriptOrigin: 'manual', description: `## 版本 ${revision}\n\n覆寫後的完整說明 ${revision}`, backgroundSummary: `完整背景 ${revision}`,
       script: `共用內容\n版本 ${revision}`, previousVersionId: revision > 1 ? uuid(start + index + 1) : null,
       workspaceSettings: { revision, sites: [], defaultTestUrl: '', timeoutMs: 60000 } };
   });
 }
 
 const testVersions = versions(testId, 1000), archivedVersions = versions(archivedId, 1100);
-const test = { id: testId, workspaceId, kind: 'test', name: '執行與稿件歷史', description: '', publishedVersionId: testVersions[0].id,
+const test = { id: testId, workspaceId, kind: 'test', name: '執行與稿件歷史', description: '', tags: [], publishedVersionId: testVersions[0].id,
   activeEditingSession: { id: sessionId, status: 'active', draftRevision: draft.revision, updatedAt: at } };
 const archived = { ...test, id: archivedId, name: '唯讀封存案例', archived: true, publishedVersionId: archivedVersions[0].id, activeEditingSession: null };
 

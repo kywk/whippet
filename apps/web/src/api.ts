@@ -1,5 +1,5 @@
 import { validRepairContent, editableStage } from './plan';
-import { AGENT_RUNTIME_SKILLS, DEFAULT_WORKSPACE_MANAGEMENT, HISTORY_PAGE_SIZE, matchesRunHistoryScope, RUN_STATUSES, RUN_SUMMARY_BATCH_SIZE, SITE_ROLES, WORKSPACE_ARCHIVE_MODES, WORKSPACE_FORMAL_RUN_PAGE_SIZE, WORKSPACE_MANAGEMENT_STATES, WORKSPACE_MEMBER_ROLES, WORKSPACE_TEST_SCOPES, WORKSPACE_VERIFICATION_REASONS } from './types';
+import { AGENT_RUNTIME_SKILLS, HISTORY_PAGE_SIZE, matchesRunHistoryScope, RUN_STATUSES, RUN_SUMMARY_BATCH_SIZE, SITE_ROLES, WORKSPACE_ARCHIVE_MODES, WORKSPACE_FORMAL_RUN_PAGE_SIZE, WORKSPACE_MANAGEMENT_STATES, WORKSPACE_MEMBER_ROLES, WORKSPACE_TEST_SCOPES, WORKSPACE_VERIFICATION_REASONS } from './types';
 import type { ManagedWorkspace, WorkspaceManagement, WorkspacePermissions, WorkspaceSiteLogin, WorkspaceSiteReadiness, WorkspaceSummary } from './types';
 import type { ManagerStatus } from './managerTypes';
 import type { HistoryPage, RunActivity, SimilarTestSuggestion, VersionConversationMessage, VersionSummary, WorkspaceAgentRuntime, WorkspaceMember, WorkspaceNamedRunActivity, WorkspaceRunActivity } from './types';
@@ -57,7 +57,7 @@ function parseStatus(value: unknown): RunStatus {
 }
 
 function parseAuthorEngine(value: unknown): AuthorEngine {
-  return value === undefined ? 'builtin' : choice(value, ['builtin', 'external'] as const);
+  return choice(value, ['builtin', 'external'] as const);
 }
 
 function parseWorkspaceAgentRuntime(value: unknown, workspaceId: string): WorkspaceAgentRuntime {
@@ -154,7 +154,7 @@ function parseWorkspaceSiteLogin(value: unknown): WorkspaceSiteLogin {
 }
 
 function parseWorkspaceSiteReadiness(value: unknown): WorkspaceSiteReadiness[] {
-  return value === undefined ? [] : array(value, (entry) => {
+  return array(value, (entry) => {
     const site = record(entry);
     return {
       targetOrigin: string(site.targetOrigin), testScope: choice(site.testScope, WORKSPACE_TEST_SCOPES), ready: bool(site.ready),
@@ -181,13 +181,13 @@ function parseWorkspaceConfig(value: unknown): WorkspaceConfig {
       const item = record(value);
       return {
         name: string(item.name), purpose: string(item.purpose), origin: string(item.origin),
-        testScope: item.testScope === undefined ? 'unknown' : choice(item.testScope, WORKSPACE_TEST_SCOPES),
+        testScope: choice(item.testScope, WORKSPACE_TEST_SCOPES),
       };
     }),
     dependencies: array(data.dependencies, (value) => { const item = record(value); return { name: string(item.name), purpose: choice(item.purpose, ['login', 'api', 'cdn'] as const), origin: string(item.origin) }; }),
     excludedOrigins: array(data.excludedOrigins, string), exclusions: string(data.exclusions),
     loginRoles: array(data.loginRoles, (value) => { const item = record(value); return { roleId: nullableString(item.roleId), name: string(item.name), loginMethod: choice(item.loginMethod, ['form'] as const), loginOrigin: string(item.loginOrigin) }; }),
-    testAccounts: data.testAccounts === undefined ? [] : array(data.testAccounts, (value) => {
+    testAccounts: array(data.testAccounts, (value) => {
       const account = record(value);
       return { accountId: string(account.accountId), name: string(account.name), role: string(account.role), purpose: string(account.purpose), sites: array(account.sites, parseWorkspaceSiteLogin) };
     }),
@@ -217,7 +217,7 @@ function parseWorkspaceProposal(value: unknown): WorkspaceProposal {
     baseRevision: revision(data.baseRevision), contextRevision: revision(data.contextRevision),
     status: choice(data.status, ['pending', 'applied', 'cancelled', 'stale', 'superseded'] as const), content: parseWorkspaceConfig(data.content),
     siteReadiness: parseWorkspaceSiteReadiness(data.siteReadiness),
-    accountCredentials: data.accountCredentials === undefined ? undefined : array(data.accountCredentials, parseWorkspaceAccountCredentials),
+    accountCredentials: array(data.accountCredentials, parseWorkspaceAccountCredentials),
     scopeHash: string(data.scopeHash), scopeConfirmed: bool(data.scopeConfirmed), invalidationReason: nullableString(data.invalidationReason),
     appliedRevision: data.appliedRevision === null ? null : revision(data.appliedRevision), createdAt: string(data.createdAt),
   };
@@ -246,7 +246,7 @@ function parseWorkspaceManagement(value: unknown): WorkspaceManagement {
 function parseWorkspaceSummary(value: unknown): WorkspaceSummary {
   const data = record(value);
   return {
-    id: string(data.id), name: string(data.name), lifecycle: choice(data.lifecycle, ['draft', 'needs_confirmation', 'active'] as const),
+    id: string(data.id), name: string(data.name), lifecycle: choice(data.lifecycle, ['draft', 'active'] as const),
     management: parseWorkspaceManagement(data.management), permissions: parseWorkspacePermissions(data.permissions),
   };
 }
@@ -304,13 +304,13 @@ function parseAiPage<T>(value: unknown, parse: (item: unknown) => T): { items: T
 function parseWorkspaceDetail(value: unknown): WorkspaceDetail {
   const data = record(value);
   const result: WorkspaceDetail = {
-    ...parseWorkspaceSettings(data), lifecycle: choice(data.lifecycle, ['draft', 'needs_confirmation', 'active'] as const),
-    management: data.management === undefined ? { ...DEFAULT_WORKSPACE_MANAGEMENT } : parseWorkspaceManagement(data.management),
+    ...parseWorkspaceSettings(data), lifecycle: choice(data.lifecycle, ['draft', 'active'] as const),
+    management: parseWorkspaceManagement(data.management),
     authorizationRevision: revision(data.authorizationRevision), scopeStatus: choice(data.scopeStatus, ['unconfirmed', 'confirmed', 'revoking'] as const),
     settings: data.settings === null ? null : parseWorkspaceConfig(data.settings), conversationId: string(data.conversationId), activeRunId: nullableString(data.activeRunId),
     siteReadiness: parseWorkspaceSiteReadiness(data.siteReadiness),
     currentProposal: data.currentProposal === null ? null : parseWorkspaceProposal(data.currentProposal), roles: array(data.roles, parseWorkspaceRole),
-    secretsAvailable: bool(data.secretsAvailable), executionAvailable: bool(data.executionAvailable), unavailableReason: nullableString(data.unavailableReason),
+    secretsAvailable: bool(data.secretsAvailable),
     capabilities: parseCapabilities(data.capabilities),
     permissions: parseWorkspacePermissions(data.permissions),
   };
@@ -346,7 +346,7 @@ function parseTest(value: unknown): Test {
     slug: data.kind === 'module' ? string(data.slug) : optionalString(data.slug),
     kind: data.kind == null ? 'test' : choice(data.kind, ['test', 'module', 'usecase'] as const),
     description: optionalString(data.description) ?? '',
-    tags: data.tags == null ? null : array(data.tags, string),
+    tags: array(data.tags, string),
     metadataRevision: data.metadataRevision == null ? undefined : revision(data.metadataRevision),
     publishedVersionId: optionalString(data.publishedVersionId) || null,
     activeEditingSession: data.activeEditingSession === undefined ? undefined : data.activeEditingSession === null ? null : parseActiveSession(data.activeEditingSession),
@@ -448,7 +448,7 @@ function parseCatalogItem(value: unknown): CatalogItem {
 }
 
 function parseRunActivityFields(data: Record<string, unknown>): Omit<RunActivity, 'testId' | 'authorPartial'> {
-  if (data.kind != null && data.kind !== 'run' && data.kind !== 'validation' && data.kind !== 'author' && data.kind !== 'workspace_login_verification') {
+  if (data.kind !== 'run' && data.kind !== 'validation' && data.kind !== 'author' && data.kind !== 'workspace_login_verification') {
     throw new ApiError('API Run kind 格式不符。', 'INVALID_RESPONSE');
   }
   if (data.authorMode != null && data.authorMode !== 'edit' && data.authorMode !== 'summary' && data.authorMode !== 'workspace') throw new ApiError('authorMode 格式不符。', 'INVALID_RESPONSE');
@@ -501,7 +501,7 @@ function parseRun(value: unknown): Run {
     customReportUrl: optionalString(data.customReportUrl),
     customReportStatus: optionalString(data.customReportStatus),
     workspaceSettings: data.workspaceSettings == null ? undefined : parseWorkspaceSnapshot(data.workspaceSettings),
-    scriptOrigin: data.scriptOrigin == null ? undefined : choice(data.scriptOrigin, ['ai', 'manual', 'legacy'] as const),
+    scriptOrigin: choice(data.scriptOrigin, ['ai', 'manual'] as const),
     authorPartial: data.authorPartial == null ? undefined : parseAuthorPartial(data.authorPartial),
     authorPartialReason: data.authorPartialReason == null ? undefined : choice(data.authorPartialReason, ['budget_exhausted', 'checkpoint_saved'] as const),
   };
@@ -524,22 +524,21 @@ function parseDraft(value: unknown): Draft {
     reportUrl: optionalString(data.reportUrl),
     workspaceSettings: data.workspaceSettings == null ? undefined : parseWorkspaceSnapshot(data.workspaceSettings),
     editingSessionId: optionalString(data.editingSessionId),
-    scriptOrigin: data.scriptOrigin == null ? undefined : choice(data.scriptOrigin, ['ai', 'manual', 'legacy'] as const),
+    scriptOrigin: choice(data.scriptOrigin, ['ai', 'manual'] as const),
   };
 }
 
-function parseVersion(value: unknown, historical = false): Version {
+function parseVersion(value: unknown): Version {
   const data = record(value);
   return {
     id: string(data.id), testId: string(data.testId), revision: revision(data.revision),
     script: string(data.script), createdAt: string(data.createdAt),
-    // M1 seed versions predate validation_run_id; only history may contain null.
-    validationRunId: historical ? nullableString(data.validationRunId) : string(data.validationRunId),
+    validationRunId: string(data.validationRunId),
     workspaceSettings: data.workspaceSettings == null ? undefined : parseWorkspaceSnapshot(data.workspaceSettings),
-    description: optionalString(data.description) ?? null, backgroundSummary: optionalString(data.backgroundSummary) ?? null,
+    description: string(data.description), backgroundSummary: string(data.backgroundSummary),
     suggestedTags: data.suggestedTags == null ? undefined : array(data.suggestedTags, string),
-    summaryRunId: optionalString(data.summaryRunId) ?? null, editingSessionId: optionalString(data.editingSessionId) ?? null,
-    scriptOrigin: data.scriptOrigin == null ? undefined : choice(data.scriptOrigin, ['ai', 'manual', 'legacy'] as const),
+    summaryRunId: string(data.summaryRunId), editingSessionId: string(data.editingSessionId),
+    scriptOrigin: choice(data.scriptOrigin, ['ai', 'manual'] as const),
     hasCustomReport: data.hasCustomReport == null ? undefined : bool(data.hasCustomReport),
     customReportPreviewId: optionalString(data.customReportPreviewId),
   };
@@ -549,9 +548,9 @@ function parseVersionSummary(value: unknown): VersionSummary {
   const data = record(value);
   return {
     id: string(data.id), testId: string(data.testId), revision: revision(data.revision),
-    createdAt: string(data.createdAt), validationRunId: nullableString(data.validationRunId),
-    description: optionalString(data.description) ?? null,
-    scriptOrigin: data.scriptOrigin == null ? undefined : choice(data.scriptOrigin, ['ai', 'manual', 'legacy'] as const),
+    createdAt: string(data.createdAt), validationRunId: string(data.validationRunId),
+    description: string(data.description),
+    scriptOrigin: choice(data.scriptOrigin, ['ai', 'manual'] as const),
     previousVersionId: nullableString(data.previousVersionId),
     hasCustomReport: data.hasCustomReport == null ? undefined : bool(data.hasCustomReport),
   };
@@ -1114,7 +1113,7 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
       return parseVersion(await request(`/tests/${id(testId)}/publish`, 'POST', signal, { editingSessionId, revision, summaryRunId, confirmed: true }));
     },
     async listVersions(testId, signal) {
-      return items(await request(`/tests/${id(testId)}/versions`, 'GET', signal), (value) => parseVersion(value, true));
+      return items(await request(`/tests/${id(testId)}/versions`, 'GET', signal), parseVersion);
     },
     async listVersionSummaries(testId, after, signal) {
       const search = new URLSearchParams({ view: 'summary', limit: String(HISTORY_PAGE_SIZE) });
@@ -1122,7 +1121,7 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
       return historyPage(await request(`/tests/${id(testId)}/versions?${search}`, 'GET', signal), parseVersionSummary, testId, after);
     },
     async getVersion(testId, versionId, signal) {
-      const version = parseVersion(await request(`/tests/${id(testId)}/versions/${id(versionId)}`, 'GET', signal), true);
+      const version = parseVersion(await request(`/tests/${id(testId)}/versions/${id(versionId)}`, 'GET', signal));
       if (version.testId !== testId || version.id !== versionId) throw new ApiError('版本明細與查詢不符。', 'INVALID_RESPONSE');
       return version;
     },

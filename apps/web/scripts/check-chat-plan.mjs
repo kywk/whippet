@@ -8,11 +8,10 @@ const at = '2026-12-01T00:00:00Z';
 const uuid = (number) => `00000000-0000-4000-8000-${String(number).padStart(12, '0')}`;
 const workspaceId = uuid(1);
 const user = { id: 'dev-qa', name: 'QA User', role: 'none', permissions: { createWorkspace: false, manageUsers: false, manageSuperAdmins: false } };
-const workspace = {
+const workspace = { siteReadiness: [], management: { state: 'active', revision: 1, archiveMode: null, archiveStartedAt: null, archivedAt: null },
   id: workspaceId, name: '合成對話及計畫', revision: 1, authorizationRevision: 1, lifecycle: 'active', scopeStatus: 'confirmed',
   settings: null, conversationId: uuid(2), activeRunId: null, currentProposal: null, sites: [], defaultTestUrl: '', timeoutMs: 60_000,
-  roles: [], secretsAvailable: false, executionAvailable: true, unavailableReason: null,
-  permissions: { manageTests: true, manageSettings: false, manageMembers: false, manageWorkspaceAdmins: false, manageAgentTokens: false },
+  roles: [], secretsAvailable: false, permissions: { manageTests: true, manageSettings: false, manageMembers: false, manageWorkspaceAdmins: false, manageAgentTokens: false },
   capabilities: Object.fromEntries(['aiExploration', 'aiExecution', 'manualExecution', 'credentialLogin'].map((key) => [key, { available: true, reason: null }])),
 };
 
@@ -24,7 +23,7 @@ function editingTest(number, name, kind) {
     messages: [],
     runs: [],
     resource() {
-      return { id, workspaceId, kind, name, publishedVersionId: null,
+      return { id, workspaceId, kind, name, tags: [], publishedVersionId: null,
         activeEditingSession: { id: sessionId, status: 'active', draftRevision: this.draft.revision, updatedAt: at } };
     },
     session() {
@@ -39,7 +38,7 @@ const chat = editingTest(100, '對話候選續接', 'test');
 const useCase = editingTest(200, 'Plan 輪詢', 'usecase');
 const reportUrl = '/fixture-report.html';
 const authorRun = (id, fields = {}) => ({
-  id: uuid(id), testId: chat.id, workspaceId, kind: 'author', authorMode: 'edit',
+  scriptOrigin: 'ai', id: uuid(id), testId: chat.id, workspaceId, kind: 'author', authorMode: 'edit',
   authorEngine: 'builtin', status: 'succeeded', createdAt: at, editingSessionId: chat.sessionId, draftRevision: 7, ...fields,
 });
 const candidate = authorRun(300, { createdAt: '2026-11-30T22:00:00Z' });

@@ -227,7 +227,7 @@ export function useActivity(api: WhippetApi, workspaceId: string, tests: Test[],
         }
       } else if (test.publishedVersionId) {
         stages = publishedTrail;
-        const formal = runs.find((run) => !run.kind || run.kind === 'run');
+        const formal = runs.find((run) => run.kind === 'run');
         bad = Boolean(formal && !isActiveRun(formal) && formal.status !== 'succeeded');
         label = running ? '已發佈 · 正在執行' : bad ? '已發佈 · 最近執行未通過' : formal ? '已發佈 · 最近執行通過' : '已發佈';
       } else {

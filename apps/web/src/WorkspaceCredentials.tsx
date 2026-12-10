@@ -12,13 +12,12 @@ export function WorkspaceCredentials({ api, apiBase, workspace, contextRevision,
   const [selected, setSelected] = useState<string>();
   const guard = useRef({ dirty: false, busy: false });
   const reportGuard = useCallback((state: { dirty: boolean; busy: boolean }) => { guard.current = state; onGuardChange(state); }, [onGuardChange]);
-  const proposal = workspace.currentProposal;
-  const draft = proposal && (proposal.accountCredentials !== undefined || proposal.content.testAccounts.length > 0) ? proposal : null;
+  const draft = workspace.currentProposal;
   const editable = !draft || (draft.status === 'pending' && draft.baseRevision === workspace.revision && draft.contextRevision === contextRevision);
   const definitions = [...(workspace.settings?.loginRoles ?? []), ...(workspace.currentProposal?.content.loginRoles ?? [])];
   const accounts = draft ? draft.content.testAccounts.map((account) => ({
     id: account.accountId, label: `${account.name} · ${account.role}`, purpose: account.purpose,
-    status: draft.accountCredentials?.find((item) => item.accountId === account.accountId),
+    status: draft.accountCredentials.find((item) => item.accountId === account.accountId),
   })) : workspace.roles.map((role) => ({
     id: role.roleId, label: definitions.find((definition) => definition.roleId === role.roleId)?.name ?? role.roleId,
     purpose: '', status: role,
@@ -42,7 +41,7 @@ export function WorkspaceCredentials({ api, apiBase, workspace, contextRevision,
       </label>
       {account.purpose ? <p className="summary-content">{account.purpose}</p> : null}
       <p className="identifier version-id">{draft ? '帳號 ID' : '角色'} {account.id}</p>
-      {account.status ? <CredentialForm key={`${draft?.id ?? 'legacy'}:${account.id}`} status={account.status}
+      {account.status ? <CredentialForm key={`${draft?.id ?? 'workspace'}:${account.id}`} status={account.status}
         canSave={workspace.secretsAvailable} blocked={blockedWrite || !protectedTransport} draft={Boolean(draft)}
         onSave={(input, signal) => draft
           ? api.saveWorkspaceProposalCredentials(workspace.id, draft.id, account.id, { ...input, baseRevision: draft.baseRevision }, signal)
