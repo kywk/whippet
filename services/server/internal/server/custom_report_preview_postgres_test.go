@@ -49,7 +49,7 @@ func cr2Must(t *testing.T, err error) {
 func newCR2Fixture(t *testing.T) cr2Fixture {
 	t.Helper()
 	p, ctx := workspaceTestDB(t)
-	cr2Must(t, p.Migrate(ctx))
+
 	files, err := NewLocalArtifacts(t.TempDir())
 	cr2Must(t, err)
 	p.Artifacts = files

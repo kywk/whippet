@@ -12,9 +12,7 @@ import (
 
 func TestPostgresAuthorIntentRejectsBeforeSavingConversation(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	work, err := p.CreateWorkspace(ctx, "Intent fixture")
 	if err != nil {
 		t.Fatal(err)
@@ -84,9 +82,7 @@ func (p intentTestPeer) Close() error          { return nil }
 
 func TestWorkspaceIntentViaScopedManager(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	w, err := p.CreateWorkspace(ctx, "Scoped intent")
 	if err != nil {
 		t.Fatal(err)

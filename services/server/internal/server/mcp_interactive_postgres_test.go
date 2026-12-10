@@ -26,9 +26,7 @@ func TestM11InteractiveMCPAuthorAndWaitingPlan(t *testing.T) {
 func testM11InteractiveMCPAuthorAndWaitingPlan(t *testing.T, selection string) {
 	t.Helper()
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	w, err := p.CreateWorkspace(ctx, "interactive")
 	if err != nil {
 		t.Fatal(err)

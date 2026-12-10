@@ -14,9 +14,7 @@ import (
 
 func TestM11AgentTokenLifecycleHTTP(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	a, err := p.CreateWorkspace(ctx, "M11 A")
 	if err != nil {
 		t.Fatal(err)

@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,7 +16,7 @@ import (
 	"time"
 )
 
-// All outputs belong to a new explicitly selected directory and random schema.
+// All outputs belong to a new explicitly selected directory and random database.
 // Longer orchestration time permits several Runs, not a larger per-Run policy.
 func TestM12RepresentativeUseCaseFlow(t *testing.T) {
 	mode, out, image := os.Getenv("WHIPPET_M12_USECASE_MODE"), os.Getenv("WHIPPET_M12_USECASE_OUT"), os.Getenv("WHIPPET_M12_USECASE_IMAGE")
@@ -42,9 +41,6 @@ func TestM12RepresentativeUseCaseFlow(t *testing.T) {
 	p, _ := workspaceTestDB(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
 	defer cancel()
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
 	w, err := p.CreateWorkspace(ctx, "M12 owned representative")
 	if err != nil {
 		t.Fatal(err)
@@ -420,20 +416,10 @@ func TestM12RepresentativeUseCaseFlow(t *testing.T) {
 	}
 	save("plan-ready.json", plan)
 	save("summary-ready.json", view)
-	// The UI uses a candidate Server against this one disposable schema.
-	var schema string
-	if err = p.DB.QueryRowContext(ctx, `SELECT current_schema()`).Scan(&schema); err != nil {
-		t.Fatal(err)
-	}
-	dsn, err := url.Parse(os.Getenv("TEST_DATABASE_URL"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	q := dsn.Query()
-	q.Set("search_path", schema)
-	dsn.RawQuery = q.Encode()
+	// The UI uses a candidate Server against this one disposable database.
+	dsn := fixtureDatabaseURL(t, ctx, p)
 	command := exec.CommandContext(ctx, "node", repositoryFile("scripts", "test", "m12-usecase-publish-ui.mjs"), os.Getenv("WHIPPET_M12_USECASE_SERVER"), filepath.Join(out, "ui"))
-	command.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "TEST_DATABASE_URL=" + dsn.String()}
+	command.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "TEST_DATABASE_URL=" + dsn}
 	command.Stdin = strings.NewReader(jsonText(map[string]any{"testId": item.ID, "sessionId": editing.ID, "planId": plan.ID, "planRevision": plan.Revision, "summaryRunId": summary.ID, "artifactDir": files.root, "newModules": newModules, "wave": wave}))
 	raw, err := command.CombinedOutput()
 	if err != nil {

@@ -22,9 +22,7 @@ func TestM10HarnessServerBridge(t *testing.T) { runM10ServerBridge(t, false) }
 func TestM10PartialServerBridge(t *testing.T) { runM10ServerBridge(t, true) }
 func runM10ServerBridge(t *testing.T, partial bool) {
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	var runID string
 	if partial {
 		runID, _ = m10HistoryFixture(t, p, ctx, 1)

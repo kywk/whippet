@@ -37,9 +37,7 @@ type archiveFixture struct {
 func newArchiveFixture(t *testing.T) *archiveFixture {
 	t.Helper()
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	manualSeedVersions(t, p, ctx)
 	if _, err := p.DB.ExecContext(ctx, `UPDATE workspaces SET lifecycle='active',scope_status='confirmed',canonical_config=$2,author_engine='external' WHERE id=$1`, admWorkspaceID, jsonText(m8Config())); err != nil {
 		t.Fatal(err)

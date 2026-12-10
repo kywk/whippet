@@ -15,9 +15,7 @@ const similarMetadataMarker = "既有說明専用標記"
 func newTestReviewFixture(t *testing.T, engine string) (m7DBHarness, Test, EditingSession, Test) {
 	t.Helper()
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	manualSeedVersions(t, p, ctx)
 	files, err := NewLocalArtifacts(t.TempDir())
 	if err != nil {

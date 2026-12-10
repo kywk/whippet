@@ -16,9 +16,7 @@ import (
 
 func TestPlatformRolesPostgres(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	manualSeedVersions(t, p, ctx)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	engine := NewEngine(p, log)
@@ -168,9 +166,7 @@ func TestPlatformRolesPostgres(t *testing.T) {
 	if after, err := p.Run(ctx, run.ID); err != nil || after.Status != "queued" {
 		t.Fatal("membership revocation changed an existing Run", err)
 	}
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	after := check(call("GET", "/api/workspaces", "", "", qa), 200)
 	if err := json.Unmarshal(after.Body.Bytes(), &saved); err != nil || len(saved.Items) != 1 || saved.Items[0].ID != workspace.ID {
 		t.Fatalf("revoked membership was restored or another Workspace disappeared: %s", after.Body)

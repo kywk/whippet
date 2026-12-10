@@ -16,9 +16,7 @@ import (
 
 func TestWorkspaceRunActivityPostgres(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	const workspaceID = "00000000-0000-4000-8000-000000000001"
 	const publishedID = "10000000-0000-4000-8000-000000000001"
 	const archivedID = "10000000-0000-4000-8000-000000000002"

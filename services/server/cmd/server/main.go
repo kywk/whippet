@@ -166,8 +166,8 @@ func run(log *slog.Logger) error {
 	if err := store.Ping(startupCtx); err != nil {
 		return fmt.Errorf("database connection: %w", err)
 	}
-	if err := store.Migrate(startupCtx); err != nil {
-		return fmt.Errorf("database migrations: %w", err)
+	if err := store.CheckSchemaVersion(startupCtx); err != nil {
+		return fmt.Errorf("database schema: %w", err)
 	}
 	if err := store.RecoverBrowserLeases(startupCtx); err != nil {
 		return fmt.Errorf("browser lease recovery: %w", err)

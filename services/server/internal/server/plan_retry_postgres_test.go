@@ -414,39 +414,3 @@ func TestM109StageRetryCancelHistory(t *testing.T) {
 		})
 	}
 }
-
-func TestM109StageRetryMigrationHistoricalMarkers(t *testing.T) {
-	for _, status := range []string{"failed", "cancelling", "cancelled"} {
-		t.Run(status, func(t *testing.T) {
-			p, ctx, plan, _ := retryFixture(t, false)
-			source := *plan.Stages[1].AuthorRunID
-			// Recreate the 018 schema shape in this disposable test schema, then apply
-			// the actual embedded 019 to existing rows (not a hand-written backfill).
-			for _, statement := range []string{`DROP TRIGGER preserve_run_cancel_history ON runs`, `DROP FUNCTION whippet_preserve_cancel_history()`, `ALTER TABLE runs DROP COLUMN cancel_requested`, `DROP TABLE plan_stage_retries`, `DELETE FROM schema_migrations WHERE name='019_plan_stage_retries.sql'`} {
-				if _, err := p.DB.ExecContext(ctx, statement); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if _, err := p.DB.ExecContext(ctx, `UPDATE runs SET status=$2 WHERE id=$1`, source, status); err != nil {
-				t.Fatal(err)
-			}
-			if err := p.Migrate(ctx); err != nil {
-				t.Fatal(err)
-			}
-			var marker *bool
-			if err := p.DB.QueryRowContext(ctx, `SELECT cancel_requested FROM runs WHERE id=$1`, source).Scan(&marker); err != nil {
-				t.Fatal(err)
-			}
-			if status == "failed" {
-				if marker != nil {
-					t.Fatal("historical false invented")
-				}
-			} else if marker == nil || !*marker {
-				t.Fatal("cancel history lost")
-			}
-			if err := p.Migrate(ctx); err != nil {
-				t.Fatal("migration replay", err)
-			}
-		})
-	}
-}

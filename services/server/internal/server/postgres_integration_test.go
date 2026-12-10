@@ -4,13 +4,9 @@ package server
 
 import (
 	"context"
-	"database/sql"
 	"errors"
-	"net/url"
-	"os"
 	"strings"
 	"testing"
-	"time"
 
 	_ "github.com/lib/pq"
 )
@@ -43,47 +39,8 @@ func manualSeedVersions(t *testing.T, p *Postgres, ctx context.Context) {
 }
 
 func TestPostgresQueueAndAttemptInvariants(t *testing.T) {
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("set TEST_DATABASE_URL to a disposable PostgreSQL database")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	u, err := url.Parse(dsn)
-	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") {
-		t.Fatal("TEST_DATABASE_URL must be a PostgreSQL URL")
-	}
-	admin, err := sql.Open("postgres", dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer admin.Close()
-	schema := "whippet_test_" + strings.ReplaceAll(NewID(), "-", "")
-	if _, err := admin.ExecContext(ctx, `CREATE SCHEMA `+schema); err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		cleanup, done := context.WithTimeout(context.Background(), 5*time.Second)
-		defer done()
-		if _, err := admin.ExecContext(cleanup, `DROP SCHEMA `+schema+` CASCADE`); err != nil {
-			t.Errorf("remove test schema: %v", err)
-		}
-	}()
-	query := u.Query()
-	query.Set("search_path", schema)
-	u.RawQuery = query.Encode()
-	db, err := sql.Open("postgres", u.String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	p := &Postgres{DB: db, AuthorIntent: allowFixtureAuthorIntent}
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatalf("idempotent migration: %v", err)
-	}
+	p, ctx := workspaceTestDB(t)
+	db := p.DB
 	manualSeedVersions(t, p, ctx)
 	workspaces, err := p.Workspaces(ctx)
 	if err != nil || len(workspaces) != 1 {

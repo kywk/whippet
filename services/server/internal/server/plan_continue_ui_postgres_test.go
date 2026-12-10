@@ -4,7 +4,6 @@ package server
 
 import (
 	"encoding/json"
-	"net/url"
 	"os"
 	"os/exec"
 	"strings"
@@ -17,23 +16,13 @@ func TestPlanCheckpointPostgresUI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var schema string
-	if err = f.p.DB.QueryRowContext(f.ctx, `SELECT current_schema()`).Scan(&schema); err != nil {
-		t.Fatal(err)
-	}
-	dsn, err := url.Parse(os.Getenv("TEST_DATABASE_URL"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	q := dsn.Query()
-	q.Set("search_path", schema)
-	dsn.RawQuery = q.Encode()
+	dsn := fixtureDatabaseURL(t, f.ctx, f.p)
 	binary, out := os.Getenv("WHIPPET_M12_PLAN_UI_SERVER"), os.Getenv("WHIPPET_M12_PLAN_UI_OUT")
 	if binary == "" || out == "" {
 		t.Fatal("explicit candidate Server and evidence output required")
 	}
 	command := exec.CommandContext(f.ctx, "node", repositoryFile("scripts", "test", "m12-plan-checkpoint-ui.mjs"), binary, out)
-	command.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "TEST_DATABASE_URL=" + dsn.String()}
+	command.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "TEST_DATABASE_URL=" + dsn}
 	command.Stdin = strings.NewReader(jsonText(map[string]any{"testId": item.ID, "sessionId": s.ID, "planId": plan.ID, "stageId": "work-a", "planRevision": plan.Revision, "sourceRunId": f.a.ID, "moduleTestId": f.a.TestID, "moduleSessionId": ms.ID, "moduleRevision": request.ModuleRevision, "script": ms.Draft.Script, "module": ms.Draft.Module, "prefix": plan.Stages[0], "suffix": plan.Stages[2:], "artifactDir": f.files.root}))
 	raw, err := command.CombinedOutput()
 	if err != nil {

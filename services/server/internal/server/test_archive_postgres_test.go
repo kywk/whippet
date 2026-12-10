@@ -11,9 +11,7 @@ import (
 
 func TestPostgresArchiveKeepsPublishedHistory(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	manualSeedVersions(t, p, ctx)
 	const workspace = "00000000-0000-4000-8000-000000000001"
 	const id = "10000000-0000-4000-8000-000000000001"
@@ -66,9 +64,7 @@ func TestPostgresArchiveKeepsPublishedHistory(t *testing.T) {
 
 func TestPostgresArchivedModuleStillRunsInPinnedUseCase(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	w, err := p.Workspace(ctx, "00000000-0000-4000-8000-000000000001")
 	if err != nil {
 		t.Fatal(err)

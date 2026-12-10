@@ -44,9 +44,7 @@ func nextBrowserMessage(t *testing.T, peer *browserTestPeer, kind string) Envelo
 
 func TestM11BrowserLeaseMCPWireAndPersistentDedupe(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	w, err := p.CreateWorkspace(ctx, "M11 browser")
 	if err != nil {
 		t.Fatal(err)
@@ -227,9 +225,7 @@ func TestM11BrowserLeaseMCPWireAndPersistentDedupe(t *testing.T) {
 
 func TestM11BrowserLeaseRevocationAndReconnectConverge(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	w, err := p.CreateWorkspace(ctx, "M11 revoke")
 	if err != nil {
 		t.Fatal(err)

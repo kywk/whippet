@@ -17,9 +17,7 @@ func TestM10PostgresModuleAuthorReclaimValidation(t *testing.T) {
 }
 func testModuleAuthorReclaimValidation(t *testing.T, candidateTool string, manualFirst bool) {
 	p, ctx := workspaceTestDB(t)
-	if e := p.Migrate(ctx); e != nil {
-		t.Fatal(e)
-	}
+
 	w, e := p.CreateWorkspace(ctx, "module author")
 	if e != nil {
 		t.Fatal(e)

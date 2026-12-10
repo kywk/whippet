@@ -14,9 +14,7 @@ import (
 
 func TestPublishedVersionConversationHTTP(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	const testID = "10000000-0000-4000-8000-000000000001"
 	const foreignTestID = "10000000-0000-4000-8000-000000000002"
 	const legacyVersionID = "20000000-0000-4000-8000-000000000001"

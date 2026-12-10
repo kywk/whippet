@@ -33,9 +33,7 @@ func runM12ReferenceWorkerFlow(t *testing.T, frozen bool, engine string) {
 	// omits catalog-reuse and therefore correctly disables the entire MCP gate.
 	t.Setenv("WHIPPET_SKILLS_PATH", repositoryFile("runtimes", "worker", "skills"))
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	files, err := NewLocalArtifacts(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

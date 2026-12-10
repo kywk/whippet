@@ -12,8 +12,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"github.com/whippet/whippet/services/server/migrations"
 )
 
 type m7DBHarness struct {
@@ -56,9 +54,7 @@ func (h m7DBHarness) release() {
 
 func TestM7EditingLifecycle(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	manualSeedVersions(t, p, ctx)
 	files, err := NewLocalArtifacts(t.TempDir())
 	if err != nil {
@@ -408,9 +404,7 @@ func assertPublishedTestMetadataPatch(h m7DBHarness, published Version, beforePu
 
 func TestDiscardUnpublishedTest(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	const workspaceID = "00000000-0000-4000-8000-000000000001"
 	item, err := p.CreateTest(ctx, workspaceID, "Discard before publication", "")
 	if err != nil {
@@ -463,110 +457,5 @@ func TestDiscardUnpublishedTest(t *testing.T) {
 		if visible.ID == item.ID {
 			t.Fatal("deleted test is still listed")
 		}
-	}
-}
-
-func TestM7LegacyMigration(t *testing.T) {
-	p, ctx := workspaceTestDB(t)
-	tx, err := p.DB.BeginTx(ctx, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, `CREATE TABLE schema_migrations(name text PRIMARY KEY,applied_at timestamptz NOT NULL DEFAULT now())`); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"001_initial.sql", "002_seed.sql", "003_drafts_and_publication.sql", "004_conversations_and_author.sql", "005_report_screenshots.sql", "006_workspace_settings.sql", "007_failure_evidence.sql"} {
-		body, err := migrations.Files.ReadFile(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err = tx.ExecContext(ctx, string(body)); err != nil {
-			t.Fatal(err)
-		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO schema_migrations(name) VALUES($1)`, name); err != nil {
-			t.Fatal(err)
-		}
-	}
-	const archivedID = "10000000-0000-4000-8000-000000000001"
-	const activeID = "10000000-0000-4000-8000-000000000002"
-	unpublishedID := NewID()
-	if _, err = tx.ExecContext(ctx, `INSERT INTO tests(id,workspace_id,name) VALUES($1,'00000000-0000-4000-8000-000000000001','unpublished')`, unpublishedID); err != nil {
-		t.Fatal(err)
-	}
-	for _, id := range []string{archivedID, activeID, unpublishedID} {
-		var script string
-		if err = tx.QueryRowContext(ctx, `SELECT COALESCE(v.script,'') FROM tests t LEFT JOIN test_versions v ON v.id=t.published_version_id WHERE t.id=$1`, id).Scan(&script); err != nil {
-			t.Fatal(err)
-		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO draft_revisions(test_id,revision,script,script_hash,timeout_ms,workspace_settings)
-         VALUES($1,5,$2,$3,60000,'{"revision":1,"sites":[],"defaultTestUrl":"","timeoutMs":60000}')`, id, script, scriptHash(script)); err != nil {
-			t.Fatal(err)
-		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO drafts(test_id,current_revision) VALUES($1,5)`, id); err != nil {
-			t.Fatal(err)
-		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO conversations(id,test_id) VALUES($1,$2)`, NewID(), id); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err = tx.ExecContext(ctx, `UPDATE tests SET description='not historical version metadata' WHERE id=$1`, archivedID); err != nil {
-		t.Fatal(err)
-	}
-	var conversationID, script string
-	if err = tx.QueryRowContext(ctx, `SELECT c.id,dr.script FROM conversations c JOIN draft_revisions dr ON dr.test_id=c.test_id WHERE c.test_id=$1`, activeID).Scan(&conversationID, &script); err != nil {
-		t.Fatal(err)
-	}
-	input := AuthorInput{ConversationID: conversationID, BaseRevision: 5, Messages: []ChatMessage{{Role: "user", Content: "legacy"}}}
-	payload, _ := json.Marshal(input)
-	runID := NewID()
-	if _, err = tx.ExecContext(ctx, `INSERT INTO runs(id,test_id,kind,draft_revision,script_snapshot,script_hash,timeout_ms,workspace_settings,author_payload)
-       VALUES($1,$2,'author',5,$3,$4,180000,'{"revision":1,"sites":[],"defaultTestUrl":"","timeoutMs":60000}',$5)`, runID, activeID, script, scriptHash(script), string(payload)); err != nil {
-		t.Fatal(err)
-	}
-	if err = tx.Commit(); err != nil {
-		t.Fatal(err)
-	}
-	if err = p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err = p.Migrate(ctx); err != nil {
-		t.Fatal("idempotent migration", err)
-	}
-	if session, err := p.EditingSession(ctx, archivedID, ""); err != nil || session != nil {
-		t.Fatalf("unchanged published legacy draft stayed active: %+v %v", session, err)
-	}
-	if _, err = p.Draft(ctx, archivedID); !errors.Is(err, ErrNotFound) {
-		t.Fatal("unchanged legacy draft pointer retained")
-	}
-	for _, id := range []string{activeID, unpublishedID} {
-		s, err := p.EditingSession(ctx, id, "")
-		if err != nil || s == nil || s.Status != "active" || s.Draft.Revision != 5 || s.SourceVersionID != nil || s.ConversationSummary != nil {
-			t.Fatalf("real/active legacy edits not preserved: %+v %v", s, err)
-		}
-	}
-	var persisted []byte
-	var sid string
-	if err = p.DB.QueryRowContext(ctx, `SELECT author_payload,editing_session_id FROM runs WHERE id=$1`, runID).Scan(&persisted, &sid); err != nil {
-		t.Fatal(err)
-	}
-	var old, newInput any
-	json.Unmarshal(payload, &old)
-	json.Unmarshal(persisted, &newInput)
-	oldJSON, _ := json.Marshal(old)
-	newJSON, _ := json.Marshal(newInput)
-	if string(oldJSON) != string(newJSON) {
-		t.Fatal("migration rewrote legacy author input")
-	}
-	versions, err := p.Versions(ctx, archivedID)
-	if err != nil || versions[0].Description != nil || versions[0].BackgroundSummary != nil {
-		t.Fatal("legacy version fabricated description", err)
-	}
-	opened, _, err := p.StartEditingSession(ctx, archivedID)
-	if err != nil || opened.Draft.Revision != 6 {
-		t.Fatalf("archived revision reused: %+v %v", opened, err)
-	}
-	if _, err = p.DB.ExecContext(ctx, `UPDATE runs SET editing_session_id=NULL WHERE id=$1`, runID); err == nil {
-		t.Fatal("new run/session snapshot binding is mutable")
 	}
 }

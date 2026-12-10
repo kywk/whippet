@@ -14,9 +14,7 @@ func TestM10PostgresStandaloneModuleSummary(t *testing.T) {
 }
 func runM10ModuleSummary(t *testing.T, mode string, bridge func(*testing.T, *Postgres, *Assignment, *LocalArtifacts)) {
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	w, err := p.CreateWorkspace(ctx, "standalone module")
 	if err != nil {
 		t.Fatal(err)

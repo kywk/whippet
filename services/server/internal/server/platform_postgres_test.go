@@ -18,9 +18,7 @@ import (
 // substitute for the later real bundle validation/publication acceptance flow.
 func TestM10PostgresModuleCatalogAndDependencies(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	w, err := p.CreateWorkspace(ctx, "M10 isolated")
 	if err != nil {
 		t.Fatal(err)
@@ -211,9 +209,7 @@ func m10HistoryFixture(t *testing.T, p *Postgres, ctx context.Context, modelRequ
 }
 func TestM10PostgresHarnessAttemptAndReplay(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	runID, _ := m10HistoryFixture(t, p, ctx)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	engine := NewEngine(p, log)

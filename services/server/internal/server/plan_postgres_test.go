@@ -17,9 +17,7 @@ import (
 func m10PlanFixture(t *testing.T) (*Postgres, context.Context, Test, EditingSession, PlanStageInput) {
 	t.Helper()
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	w, err := p.CreateWorkspace(ctx, "plan")
 	if err != nil {
 		t.Fatal(err)

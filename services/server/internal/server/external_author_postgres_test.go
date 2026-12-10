@@ -23,9 +23,7 @@ func TestGatewayExternalClaimRecoversReservationWithNewRequestID(t *testing.T) {
 	for _, crash := range []string{"after_reservation", "after_remote_claim", "after_heartbeat_recovery"} {
 		t.Run(crash, func(t *testing.T) {
 			p, ctx := workspaceTestDB(t)
-			if err := p.Migrate(ctx); err != nil {
-				t.Fatal(err)
-			}
+
 			const project, node, taskID = "whippet-fixture", "external", "task-external-fixture"
 			assignment := agentgateway.Assignment{
 				ModelRoute: "external", ExpiresAt: time.Now().Add(time.Minute),
@@ -261,9 +259,7 @@ func TestGatewayExternalClaimRecoversReservationWithNewRequestID(t *testing.T) {
 
 func TestM11ExternalSummaryTagSuggestions(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	manualSeedVersions(t, p, ctx)
 	files, err := NewLocalArtifacts(t.TempDir())
 	if err != nil {
@@ -354,9 +350,7 @@ func TestM11ExternalSummaryTagSuggestions(t *testing.T) {
 
 func TestM11ExternalAuthorClaimAndImmutableSnapshot(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	w, err := p.CreateWorkspace(ctx, "external author")
 	if err != nil {
 		t.Fatal(err)
@@ -465,9 +459,7 @@ func TestM11ExternalAuthorClaimAndImmutableSnapshot(t *testing.T) {
 
 func TestM11ExternalWorkspaceTaskHasNullTestID(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	w, err := p.CreateWorkspace(ctx, "external workspace author")
 	if err != nil {
 		t.Fatal(err)
@@ -558,9 +550,7 @@ func assertExternalTaskTestID(t *testing.T, task ExternalTask, expected *string)
 
 func TestM11ExternalBrowserBusyRetrySameCallIDMCP(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
-	if err := p.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+
 	w, err := p.CreateWorkspace(ctx, "external browser")
 	if err != nil {
 		t.Fatal(err)
