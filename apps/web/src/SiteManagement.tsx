@@ -16,7 +16,6 @@ interface Props {
   api: WhippetApi;
   apiBase: string;
   user: DevUser;
-  mock: boolean;
   route: SiteManagementRoute;
   workspaces: { data?: WorkspaceDetail[]; loading: boolean; error?: string; retry: () => void };
   onNavigate: (next?: SiteManagementRoute) => void;
@@ -36,7 +35,7 @@ function followLink(event: MouseEvent<HTMLAnchorElement>, navigate: () => void) 
   navigate();
 }
 
-export function SiteManagement({ api, apiBase, user, mock, route, workspaces, onNavigate, onLogout, onCreated, onAccessChanged, onOpenWorkspace }: Props) {
+export function SiteManagement({ api, apiBase, user, route, workspaces, onNavigate, onLogout, onCreated, onAccessChanged, onOpenWorkspace }: Props) {
   const { manageSiteWorkspaces: workspaceAccess, manageSiteRoles: rolesAccess, manageAIResources: aiAccess } = user.permissions;
   const adminApi = api.adminWorkspaces;
   const aiRoute = { page: 'ai', route: { view: !api.aiAdmin && api.aiSupervisors ? 'supervisors' : 'resources' } } as const;
@@ -55,10 +54,6 @@ export function SiteManagement({ api, apiBase, user, mock, route, workspaces, on
     </SurfaceBoundary> : <section className="access-view"><ManagementHeading>AI Manager</ManagementHeading><Notice message="目前無法連線至 AI 管理介面。" /></section>;
   } else if (route.page === 'roles') {
     content = <SiteUsers api={api} user={user} onAccessChanged={onAccessChanged} />;
-  } else if (!adminApi) {
-    content = <section className="access-view"><ManagementHeading>Workspace 管理</ManagementHeading>
-      <Notice message="目前無法連線至 Workspace 管理介面。" />
-    </section>;
   } else if (route.page === 'create') {
     content = <section className="access-view">
       <ManagementHeading>建立 Workspace</ManagementHeading>
@@ -105,7 +100,6 @@ export function SiteManagement({ api, apiBase, user, mock, route, workspaces, on
         <div className="admin-identity"><span>{user.name}{user.name !== siteRoleNames[user.role] && <small>{siteRoleNames[user.role]}</small>}</span>
           <button type="button" onClick={onLogout}><LogOutIcon />登出</button></div>
       </header>
-      {mock && <div className="mock-banner" role="status">示範模式：使用本機 mock 資料，重新整理後資料會清除。</div>}
       {content}
     </div>
   </div>;

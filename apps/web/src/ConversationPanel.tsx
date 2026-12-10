@@ -252,11 +252,11 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
     (partialRun.authorMode === 'edit' || partialRun.authorMode === undefined) &&
     partialRun.testId === testId && partialRun.editingSessionId === editingSessionId &&
     expectedRevision !== undefined && expectedRevision === draft.revision);
-  const canContinue = partialMatches && Boolean(api.continueAuthor) && !blocked && !similarTest &&
+  const canContinue = partialMatches && !blocked && !similarTest &&
     !runs.some(isActiveRun) && !continuedSources.includes(partialRun!.id) && continueConflict !== partialRun!.id;
 
   async function continuePartial() {
-    if (submitLock.current || !canContinue || !partialRun || expectedRevision === undefined || !api.continueAuthor) return;
+    if (submitLock.current || !canContinue || !partialRun || expectedRevision === undefined) return;
     submitLock.current = true; setSubmitting(true); setSubmitError(undefined); setNote(undefined);
     const controller = new AbortController(); submitController.current = controller;
     try {
@@ -422,8 +422,7 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
         <p>{partialRun.authorPartial!.checkpoint?.moduleHash ? '完整 Module 本體、metadata 與 harness 已通過自我試跑並保存；仍須完成剩餘工作與正式驗證。' : partialRun.authorPartial!.checkpoint ? '保留最後自我試跑通過的候選結果；不等於正式驗證通過。' : '沒有自我試跑通過的 checkpoint；此輪不套用新腳本。'}</p>
         <p className="inline-hint">繼續前仍由 Server 核對週期、背景與 Worker 回收狀態。此結果不可直接發佈。</p>
         {!partialMatches ? <p className="blocked-hint">來源 Run 與目前草稿／週期不符，或缺少來源 revision，無法繼續。</p> : null}
-        {!api.continueAuthor ? <p className="blocked-hint">此連線尚未提供繼續功能。</p> : null}
-        {partialMatches && api.continueAuthor ? <button className="button primary" disabled={!canContinue} onClick={() => { void continuePartial(); }}>{submitting ? '處理中…' : '繼續'}</button> : null}
+        {partialMatches ? <button className="button primary" disabled={!canContinue} onClick={() => { void continuePartial(); }}>{submitting ? '處理中…' : '繼續'}</button> : null}
         {continueConflict === partialRun.id ? <div className="action-row">
           <button className="button secondary" disabled={submitting || draftDirty || draftBusy} onClick={() => { void reloadPartial(); }}>重新載入草稿與對話</button>
           {continueChecked === partialRun.id && partialMatches ? <button className="button secondary" disabled={blocked} onClick={() => { setContinueConflict(undefined); setContinueChecked(undefined); setSubmitError(undefined); }}>已檢視草稿，允許再次嘗試</button> : null}

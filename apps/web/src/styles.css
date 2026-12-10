@@ -71,7 +71,6 @@ p { line-height: 1.7; }
 .login-panel .login-form .login-button { margin-top: 2px; }
 .login-form select { min-height: 44px; }
 .login-panel .fine-print { margin-top: 20px; font-size: .78rem; color: var(--muted); }
-.mock-note { margin-top: 16px; padding: 10px 12px; border-radius: var(--radius); background: var(--run-bg); color: var(--run); font-size: .8rem; }
 
 /* App shell */
 .app-shell.rail-collapsed { grid-template-columns: minmax(0, 1fr); }
@@ -246,7 +245,6 @@ p { line-height: 1.7; }
 
 /* Main pane */
 .main-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
-.mock-banner { padding: 7px 18px; background: var(--run-bg); color: var(--run); border-bottom: 1px solid #ebd28f; font-size: .78rem; font-weight: 600; text-align: center; }
 
 /* Test view & header */
 .test-view { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }

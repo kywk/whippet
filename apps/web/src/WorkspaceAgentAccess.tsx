@@ -35,7 +35,6 @@ export function WorkspaceAgentAccess({ api, workspaceId, active }: { api: Whippe
   activeRef.current = active;
 
   const reload = useCallback(async () => {
-    if (!api.listAgentTokens || !api.listAgentToolAudit) { setAvailability('unavailable'); return; }
     request.current?.abort();
     const controller = new AbortController(); request.current = controller;
     const turn = ++generation.current;
@@ -68,7 +67,7 @@ export function WorkspaceAgentAccess({ api, workspaceId, active }: { api: Whippe
 
   async function create(event: FormEvent) {
     event.preventDefault();
-    if (!api.createAgentToken || createLock.current || !activeRef.current) return;
+    if (createLock.current || !activeRef.current) return;
     const trimmed = name.trim();
     if (!trimmed || Array.from(trimmed).length > 100) { setError('名稱需為 1 至 100 個字元。'); return; }
     const controller = new AbortController();
@@ -94,20 +93,20 @@ export function WorkspaceAgentAccess({ api, workspaceId, active }: { api: Whippe
   }
 
   async function revoke(tokenId: string) {
-    if (!api.revokeAgentToken || busy || !window.confirm('撤銷後這個 Agent Token 會立即失效。確定撤銷？')) return;
+    if (busy || !window.confirm('撤銷後這個 Agent Token 會立即失效。確定撤銷？')) return;
     setBusy(true); setError(undefined); setPlainToken('');
     try {
       await api.revokeAgentToken(workspaceId, tokenId);
       if (!activeRef.current) return;
       // 以 Server 清單確認撤銷狀態，不在前端猜測 revokedAt。
-      const next = await api.listAgentTokens?.(workspaceId);
-      if (next) setTokens(next);
+      const next = await api.listAgentTokens(workspaceId);
+      setTokens(next);
     } catch (cause) { if (activeRef.current) setError(`${accessError(cause)} 請重新載入清單確認撤銷狀態。`); }
     finally { setBusy(false); }
   }
 
   async function moreAudit() {
-    if (!cursor || !api.listAgentToolAudit || auditBusy) return;
+    if (!cursor || auditBusy) return;
     setAuditBusy(true); setAuditError(undefined);
     try {
       const next = await api.listAgentToolAudit(workspaceId, cursor);

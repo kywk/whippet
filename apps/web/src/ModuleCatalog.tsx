@@ -1,5 +1,4 @@
 import { type ReactNode, useCallback, useState } from 'react';
-import { ApiError } from './api';
 import { Loading, Notice, StatusBadge } from './components';
 import { useResource } from './hooks';
 import type { WhippetApi } from './types';
@@ -7,7 +6,6 @@ import './platform-preview.css';
 
 export function ModuleCatalog({ api, workspaceId, children }: { api: WhippetApi; workspaceId: string; children?: ReactNode }) {
   const load = useCallback((signal: AbortSignal) => {
-    if (!api.listCatalog) return Promise.reject(new ApiError('此連線尚未提供真實 Catalog，沒有使用合成資料替代。', 'UNAVAILABLE'));
     return api.listCatalog(workspaceId, signal);
   }, [api, workspaceId]);
   const catalog = useResource(load);
