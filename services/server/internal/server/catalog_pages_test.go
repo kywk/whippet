@@ -25,7 +25,7 @@ func TestM102CatalogHandlerAndMinLength(t *testing.T) {
 			t.Fatal("extra cursor not rejected before store")
 		}
 	}
-	next, _ := registry.tool("catalog_next_page")
+	next, _ := registry.Tool("catalog_next_page")
 	if _, err := validateToolArguments(next, []byte(`{"cursor":"","limit":1}`)); err == nil {
 		t.Fatal("empty cursor accepted")
 	}

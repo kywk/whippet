@@ -75,7 +75,7 @@ func (p *Postgres) PublishPlan(ctx context.Context, id string, revision int, sum
 	if json.Unmarshal(inputRaw, &input) != nil || input.Batch == nil || input.Batch.BatchHash != hash || json.Unmarshal(output, &out) != nil {
 		return empty, ErrConflict
 	}
-	snapshotHash, err := input.Batch.hash()
+	snapshotHash, err := input.Batch.Hash()
 	if err != nil || snapshotHash != hash {
 		return empty, ErrConflict
 	}

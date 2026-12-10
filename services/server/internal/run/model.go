@@ -4,12 +4,13 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/whippet/whippet/services/server/internal/author"
 	"github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 type Run struct {
 	AuthorEngine          string                       `json:"authorEngine"`
-	AuthorPartial         *AuthorPartial               `json:"authorPartial,omitempty"`
+	AuthorPartial         *author.AuthorPartial        `json:"authorPartial,omitempty"`
 	AuthorPartialReason   string                       `json:"authorPartialReason,omitempty"`
 	ScriptOrigin          string                       `json:"scriptOrigin"`
 	AuthorizationRevision *int64                       `json:"-"`
@@ -47,6 +48,9 @@ func (r Run) MarshalJSON() ([]byte, error) {
 	return json.Marshal(publicRun(r))
 }
 
+func (r Run) AuthorRunID() string       { return r.ID }
+func (r Run) AuthorDraftRevision() *int { return r.DraftRevision }
+
 type Result struct {
 	LoginVerification json.RawMessage    `json:"loginVerification,omitempty"`
 	LoginShapeInvalid bool               `json:"-"`
@@ -82,20 +86,4 @@ type ArtifactInfo struct {
 type RunOptions struct {
 	VersionID    string `json:"versionId"`
 	CustomReport *bool  `json:"customReport"`
-}
-
-type AuthorCheckpoint struct {
-	ScriptHash     string  `json:"scriptHash"`
-	ModuleHash     *string `json:"moduleHash,omitempty"`
-	SelfTestPassed bool    `json:"selfTestPassed"`
-}
-type AuthorPartialOutput struct {
-	Reason     string            `json:"reason"`
-	NextStep   string            `json:"nextStep"`
-	Checkpoint *AuthorCheckpoint `json:"checkpoint,omitempty"`
-	Usage      *AuthorUsage      `json:"usage,omitempty"`
-}
-type AuthorPartial struct {
-	AuthorPartialOutput
-	AppliedRevision *int `json:"appliedRevision,omitempty"`
 }

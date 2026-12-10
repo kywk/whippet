@@ -173,7 +173,7 @@ func (f *archiveFixture) lease() BrowserLease {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	lease, _, err := f.store.OpenBrowserLease(f.ctx, f.token, NewID(), f.session.ManagerID(), f.session.Epoch(), registry.browserPin(), workspace)
+	lease, _, err := f.store.OpenBrowserLease(f.ctx, f.token, NewID(), f.session.ManagerID(), f.session.Epoch(), browserRegistryPin(registry), workspace)
 	if err != nil {
 		f.t.Fatal(err)
 	}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 
+	"github.com/whippet/whippet/services/server/internal/author"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
@@ -115,7 +116,7 @@ func (p *Postgres) enqueuePlanModuleAuthor(ctx context.Context, tx *sql.Tx, plan
 	}
 
 	input.AllowedTools = []string{"read_module_draft", "read_validation_report", "stage_module_candidate_part", "commit_module_candidate", "read_module_candidate_part", "edit_module_candidate", "request_module_validation"}
-	auth, proposal, err := p.prepareAuthor(ctx, tx, d, &input)
+	auth, proposal, err := p.PrepareAuthor(ctx, tx, d, &input)
 	if err != nil {
 		return Run{}, err
 	}
@@ -130,8 +131,8 @@ func (p *Postgres) enqueuePlanModuleAuthor(ctx context.Context, tx *sql.Tx, plan
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(gateway_actor_id,'') FROM plans WHERE id=$1`, plan.ID).Scan(&actor); err != nil {
 		return Run{}, err
 	}
-	run, err := p.enqueueAuthorSnapshot(ctx, tx, d, input, authorRunBinding{authorizationRevision: auth, scopeProposalID: proposal,
-		gatewayActor: actor})
+	run, err := p.EnqueueAuthorSnapshot(ctx, tx, d, input, author.EnqueueBinding{AuthorizationRevision: auth, ScopeProposalID: proposal,
+		GatewayActor: actor})
 	if err != nil {
 		return Run{}, err
 	}

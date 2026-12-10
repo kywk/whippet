@@ -22,11 +22,6 @@ type (
 	ArtifactStorage = run.ArtifactStorage
 	LocalArtifacts  = run.LocalArtifacts
 
-	AuthorCheckpoint    = run.AuthorCheckpoint
-	AuthorPartialOutput = run.AuthorPartialOutput
-	AuthorPartial       = run.AuthorPartial
-	AuthorUsage         = run.AuthorUsage
-
 	customReportItem     = run.CustomReportItem
 	customReportSettings = run.CustomReportSettings
 

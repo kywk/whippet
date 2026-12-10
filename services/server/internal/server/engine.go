@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/whippet/whippet/services/server/internal/author"
 	"github.com/whippet/whippet/services/server/internal/node"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
@@ -26,7 +27,7 @@ type Engine struct {
 	*node.Engine
 	store   Store
 	log     *slog.Logger
-	intents managerIntentBroker
+	intents *author.ManagerIntentBroker
 }
 
 func NewEngine(store Store, log *slog.Logger) *Engine {
@@ -35,14 +36,13 @@ func NewEngine(store Store, log *slog.Logger) *Engine {
 
 func newEngine(store Store, log *slog.Logger, now func() time.Time) *Engine {
 	e := &Engine{store: store, log: log}
-	hooks := node.Hooks{Intent: &e.intents, Maintain: e.maintain, Now: now}
+	hooks := node.Hooks{Maintain: e.maintain, Now: now}
 	var nodes *node.Service
 	if store != nil {
 		hooks.LiveTarget = store.LiveTarget
 	}
 	if p, ok := store.(*Postgres); ok {
 		nodes = p.Nodes
-		e.intents.capacity = nodes
 		hooks.Browser = browserTransport{p}
 		hooks.BrowserBinding = func(ctx context.Context, session, lease string, start bool) (BrowserSessionTarget, error) {
 			if start {
@@ -54,6 +54,8 @@ func newEngine(store Store, log *slog.Logger, now func() time.Time) *Engine {
 		hooks.RecoverPlans = func(ctx context.Context) { e.runPlanRecovery(ctx, p) }
 		hooks.ProgressPlans = func(ctx context.Context, runs []string) error { return p.progressPlanWork(ctx, runs, nil) }
 	}
+	e.intents = author.NewManagerIntentBroker(nodes)
+	hooks.Intent = e.intents
 	e.Engine = node.NewEngine(nodes, dispatchWork{store}, hooks, log)
 	return e
 }
@@ -146,4 +148,8 @@ func dispatchPayload(a Assignment) any {
 // Refresh the live bindings after changes made by another domain.
 func (e *Engine) refreshLive(ctx context.Context) {
 	e.RefreshLive(ctx)
+}
+
+func (e *Engine) ManagerAuthorIntentGates() (AuthorIntentGate, NewTestReviewGate) {
+	return e.intents.Gates()
 }

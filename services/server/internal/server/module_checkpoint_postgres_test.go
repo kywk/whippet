@@ -300,7 +300,7 @@ func TestModuleCheckpointPostgresRejectsStaleCancelledAndExhausted(t *testing.T)
 					t.Fatal(err)
 				}
 				token := AgentToken{WorkspaceID: f.item.WorkspaceID}
-				if _, err := f.p.validateExternalAuthorSubmission(f.ctx, token, external, raw); !errors.Is(err, ErrInvalid) {
+				if _, err := f.p.ValidateExternalAuthorSubmission(f.ctx, token, external, raw); !errors.Is(err, ErrInvalid) {
 					t.Fatal("external checkpoint preflight accepted", err)
 				}
 				var normal moduleAuthorOutput
@@ -308,7 +308,7 @@ func TestModuleCheckpointPostgresRejectsStaleCancelledAndExhausted(t *testing.T)
 					t.Fatal("fixture")
 				}
 				normal.Partial = nil
-				if _, err := f.p.validateExternalAuthorSubmission(f.ctx, token, external, []byte(jsonText(normal))); err != nil {
+				if _, err := f.p.ValidateExternalAuthorSubmission(f.ctx, token, external, []byte(jsonText(normal))); err != nil {
 					t.Fatal("ordinary external Module rejected", err)
 				}
 				// The external submit path passes output bytes directly; it can never

@@ -10,25 +10,15 @@ import (
 	"slices"
 	"strings"
 	textscanner "text/scanner"
+
+	"github.com/whippet/whippet/services/server/internal/author"
 )
 
 const (
 	reportUndecided = "undecided"
-	reportConfigure = "configure"
+	reportConfigure = author.ReportConfigure
 	reportSkip      = "skip"
 )
-
-type customReportSession struct {
-	DraftRevision     int                   `json:"draftRevision"`
-	StateRevision     int64                 `json:"stateRevision"`
-	ValidationReady   bool                  `json:"validationReady"`
-	BehaviorConfirmed bool                  `json:"behaviorConfirmed"`
-	Decision          string                `json:"decision"`
-	Candidate         *customReportSettings `json:"candidate,omitempty"`
-	LatestPreviewID   *string               `json:"latestPreviewId,omitempty"`
-	AdoptedPreviewID  *string               `json:"adoptedPreviewId,omitempty"`
-	PreviewRequestID  *string               `json:"previewRequestId,omitempty"`
-}
 
 type customReportRevision struct {
 	Revision      int   `json:"revision"`

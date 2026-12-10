@@ -67,7 +67,7 @@ func (p *Postgres) CreatePlanSummary(ctx context.Context, id string, revision in
 	input := editingAuthorInput(s, d, "acceptance-summary", []ChatMessage{{Role: "user", Content: "Summarize this verified Use Case and the complete reused/new/modified Module batch, including coverage and limitations. Do not claim untested behavior."}})
 	input.Batch = batch
 	input.ValidationEvidence = &batch.UseCase.ValidationEvidence
-	run, err := p.enqueueAuthor(ctx, tx, d, input)
+	run, err := p.EnqueueAuthor(ctx, tx, d, input)
 	if err != nil {
 		return Run{}, err
 	}
@@ -88,7 +88,7 @@ func (p *Postgres) completePlanSummary(ctx context.Context, tx *sql.Tx, run, att
 	if err != nil {
 		return err
 	}
-	hash, err := input.Batch.hash()
+	hash, err := input.Batch.Hash()
 	if err != nil || hash != input.Batch.BatchHash || hash != current.BatchHash {
 		return ErrConflict
 	}
@@ -165,7 +165,7 @@ func (p *Postgres) PlanSummary(ctx context.Context, id string) (*PlanSummary, er
 	if err == nil {
 		current, e := p.buildPlanBatch(ctx, tx, plan, d, s)
 		if e == nil {
-			hash, e := batch.hash()
+			hash, e := batch.Hash()
 			result.Stale = e != nil || hash != batch.BatchHash || current.BatchHash != hash
 		}
 	}

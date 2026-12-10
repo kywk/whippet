@@ -38,7 +38,7 @@ func TestM102CatalogPages(t *testing.T) {
 	input.ToolRegistryVersion = registry.Version
 	input.ToolRegistrySHA256 = registry.SHA256
 	input.AllowedTools = []string{"propose_plan", "read_plan", "catalog_get", "catalog_search", "catalog_next_page"}
-	run, err := p.enqueueAuthorSnapshot(ctx, tx, d, input)
+	run, err := p.EnqueueAuthorSnapshot(ctx, tx, d, input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,8 +117,8 @@ func TestM102CatalogPages(t *testing.T) {
 		{"cross_attempt", args, run.ID, NewID(), true},
 		{"epoch", args, run.ID, attempt, false},
 		{"empty", map[string]any{"cursor": "", "limit": 1}, run.ID, attempt, true},
-		{"forged", map[string]any{"cursor": base64.RawURLEncoding.EncodeToString([]byte(jsonText(catalogToolCursor{item.WorkspaceID, "other", module.ID}))), "limit": 1}, run.ID, attempt, true},
-		{"cross_workspace", map[string]any{"cursor": base64.RawURLEncoding.EncodeToString([]byte(jsonText(catalogToolCursor{NewID(), "setup", module.ID}))), "limit": 1}, run.ID, attempt, true},
+		{"forged", map[string]any{"cursor": base64.RawURLEncoding.EncodeToString([]byte(jsonText(catalogToolCursor{Workspace: item.WorkspaceID, Query: "other", After: module.ID}))), "limit": 1}, run.ID, attempt, true},
+		{"cross_workspace", map[string]any{"cursor": base64.RawURLEncoding.EncodeToString([]byte(jsonText(catalogToolCursor{Workspace: NewID(), Query: "setup", After: module.ID}))), "limit": 1}, run.ID, attempt, true},
 	} {
 		t.Run(bad.name, func(t *testing.T) {
 			name := "catalog_next_page"
@@ -148,7 +148,7 @@ func TestM102CatalogPages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := p.enqueueAuthorSnapshot(ctx, otherTx, d, input)
+	other, err := p.EnqueueAuthorSnapshot(ctx, otherTx, d, input)
 	if err != nil {
 		otherTx.Rollback()
 		t.Fatal(err)

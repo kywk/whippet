@@ -183,7 +183,7 @@ func TestGatewayExternalClaimRecoversReservationWithNewRequestID(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			restarted := (&Postgres{DB: p.DB, Nodes: newFixtureNodeService(p), AuthorIntent: p.AuthorIntent}).WithRun(nil).WithTestcase().WithAccess(p.Service, p.accessRoles, p.accessTokens, p.accessAudits).WithWorkspace(workspacedomain.Config{Secrets: p.SecretVault()}).WithCorgi().WithBrowser()
+			restarted := (&Postgres{DB: p.DB, Nodes: newFixtureNodeService(p), AuthorIntent: p.AuthorIntent}).WithRun(nil).WithTestcase().WithAccess(p.Service, p.accessRoles, p.accessTokens, p.accessAudits).WithWorkspace(workspacedomain.Config{Secrets: p.SecretVault()}).WithCorgi().WithBrowser().WithAuthor()
 			if err := restarted.ConfigureAgentGateway(config); err != nil {
 				t.Fatal(err)
 			}
@@ -519,7 +519,7 @@ func assertExternalTaskToolDefinitions(t *testing.T, task ExternalTask) {
 		t.Fatalf("task has %d definitions for %d allowed tools", len(definitions), len(task.ContextBundle.Author.AllowedTools))
 	}
 	for i, name := range task.ContextBundle.Author.AllowedTools {
-		original, found := registry.tool(name)
+		original, found := registry.Tool(name)
 		if !found || !reflect.DeepEqual(definitions[i], original) {
 			t.Fatalf("task definition %d differs from pinned registry tool %s", i, name)
 		}

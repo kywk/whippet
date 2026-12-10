@@ -258,7 +258,7 @@ func TestM11BrowserLeaseRevocationAndReconnectConverge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lease, existed, err := p.OpenBrowserLease(ctx, token, NewID(), "m11-reconnect", session.Epoch(), registry.browserPin(), workspace)
+	lease, existed, err := p.OpenBrowserLease(ctx, token, NewID(), "m11-reconnect", session.Epoch(), browserRegistryPin(registry), workspace)
 	if err != nil || existed {
 		t.Fatalf("open: existed=%v err=%v", existed, err)
 	}
@@ -302,7 +302,7 @@ func TestM11BrowserLeaseRevocationAndReconnectConverge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	newLease, _, err := p.OpenBrowserLease(ctx, second, NewID(), "m11-reconnect", session.Epoch(), registry.browserPin(), workspace)
+	newLease, _, err := p.OpenBrowserLease(ctx, second, NewID(), "m11-reconnect", session.Epoch(), browserRegistryPin(registry), workspace)
 	if err != nil {
 		t.Fatal(err)
 	}

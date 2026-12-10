@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf16"
 
+	"github.com/whippet/whippet/services/server/internal/author"
 	"github.com/whippet/whippet/services/server/internal/core"
 )
 
@@ -25,21 +26,8 @@ const (
 var ErrCustomReportNotConfigured = errors.New("custom report is not configured for this version")
 var customReportID = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`)
 
-type CustomReportSettings struct {
-	SchemaVersion int                `json:"schemaVersion"`
-	Items         []CustomReportItem `json:"items"`
-}
-
-type CustomReportItem struct {
-	ID          string `json:"id"`
-	StepID      string `json:"stepId"`
-	Timing      string `json:"timing"`
-	Title       string `json:"title"`
-	Description string `json:"description,omitempty"`
-	Capture     string `json:"capture,omitempty"`
-	Target      string `json:"target,omitempty"`
-	Highlight   string `json:"highlight,omitempty"`
-}
+type CustomReportSettings = author.CustomReportSettings
+type CustomReportItem = author.CustomReportItem
 
 func DecodeCustomReport(raw []byte) (*CustomReportSettings, error) {
 	if len(raw) == 0 {

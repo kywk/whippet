@@ -84,7 +84,7 @@ func (a *API) callMCPBrowser(ctx context.Context, p *Postgres, tool ToolDefiniti
 		if err != nil {
 			return mcpToolFailure(ctx)
 		}
-		lease, existed, err := p.OpenBrowserLease(ctx, token, args.RequestID, managerID, epoch, registry.browserPin(), workspace)
+		lease, existed, err := p.OpenBrowserLease(ctx, token, args.RequestID, managerID, epoch, browserRegistryPin(registry), workspace)
 		if err != nil {
 			return mcpWorkspaceWorkError(err)
 		}

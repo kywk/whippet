@@ -2,77 +2,9 @@ package server
 
 import (
 	"context"
-	"encoding/json"
-	"time"
 
 	"github.com/whippet/whippet/services/server/internal/testcase"
 )
-
-type Conversation struct {
-	EditingSessionID string                 `json:"editingSessionId"`
-	ID               string                 `json:"id"`
-	TestID           string                 `json:"testId"`
-	Messages         []Message              `json:"messages"`
-	ActiveRunID      *string                `json:"activeRunId,omitempty"`
-	SimilarTest      *SimilarTestSuggestion `json:"similarTest,omitempty"`
-}
-
-type VersionConversationPage struct {
-	TestID     string                       `json:"testId"`
-	VersionID  string                       `json:"versionId"`
-	Messages   []VersionConversationMessage `json:"messages"`
-	NextCursor *string                      `json:"nextCursor"`
-}
-
-type VersionConversationMessage struct {
-	ID        string    `json:"id"`
-	Role      string    `json:"role"`
-	Content   string    `json:"content"`
-	CreatedAt time.Time `json:"createdAt"`
-}
-
-type AuthorInput struct {
-	workspaceProposalPresent bool
-	CompanyAgent             *CompanyAuthorSettings      `json:"companyAgent,omitempty"`
-	CustomReport             *customReportSession        `json:"customReport,omitempty"`
-	WorkspaceProposal        *WorkspaceInterviewProposal `json:"workspaceProposal,omitempty"`
-	SkillFiles               SkillFileSnapshot           `json:"skillFiles,omitempty"`
-	ModuleSummary            *ModuleSummarySnapshot      `json:"moduleSummary,omitempty"`
-	Batch                    *AuthorBatch                `json:"batch,omitempty"`
-	Platform                 *AuthorPlatform             `json:"platform,omitempty"`
-	Skills                   []SkillSnapshot             `json:"skills,omitempty"`
-	Budget                   *AuthorBudget               `json:"budget,omitempty"`
-	Model                    *AuthorModel                `json:"model,omitempty"`
-	Runtime                  *AuthorRuntime              `json:"runtime,omitempty"`
-	ToolRegistryVersion      string                      `json:"toolRegistryVersion,omitempty"`
-	ToolRegistrySHA256       string                      `json:"toolRegistrySha256,omitempty"`
-	SkillID                  string                      `json:"skillId,omitempty"`
-	SkillVersion             string                      `json:"skillVersion,omitempty"`
-	AllowedTools             []string                    `json:"allowedTools"`
-	EditingSessionID         string                      `json:"editingSessionId,omitempty"`
-	ContextRevision          int64                       `json:"contextRevision"`
-	TestName                 string                      `json:"testName,omitempty"`
-	SourceVersion            *SourceVersion              `json:"sourceVersion"`
-	ConversationSummary      *string                     `json:"conversationSummary"`
-	ValidationEvidence       *ValidationEvidence         `json:"validationEvidence,omitempty"`
-	ConversationID           string                      `json:"conversationId"`
-	BaseRevision             int                         `json:"baseRevision"`
-	Messages                 []ChatMessage               `json:"messages"`
-	Validation               *AuthorValidation           `json:"validation,omitempty"`
-	History                  *AuthorHistory              `json:"history,omitempty"`
-}
-
-type AuthorValidation struct {
-	RunID  string `json:"runId"`
-	Status string `json:"status"`
-	Error  string `json:"error,omitempty"`
-}
-
-type AuthorSubmission struct {
-	Run            Run                    `json:"run"`
-	ConversationID string                 `json:"conversationId"`
-	SimilarTest    *SimilarTestSuggestion `json:"-"`
-}
 
 type Assignment struct {
 	Gateway           bool
@@ -89,42 +21,6 @@ type Assignment struct {
 	TimeoutMS int
 	Acked     bool
 	Author    *AuthorInput
-}
-
-func (a AuthorInput) MarshalJSON() ([]byte, error) {
-	type wire AuthorInput
-	if a.SkillID == "workspace-author" {
-		var proposal **WorkspaceInterviewProposal
-		if a.workspaceProposalPresent || a.WorkspaceProposal != nil {
-			proposal = &a.WorkspaceProposal
-		}
-		return json.Marshal(struct {
-			wire
-			EditingSessionID  *string                      `json:"editingSessionId"`
-			WorkspaceProposal **WorkspaceInterviewProposal `json:"workspaceProposal,omitempty"`
-		}{wire(a), nil, proposal})
-	}
-	return json.Marshal(wire(a))
-}
-
-func (a *AuthorInput) UnmarshalJSON(data []byte) error {
-	type wire AuthorInput
-	var fields wire
-	body := struct {
-		*wire
-		Proposal json.RawMessage `json:"workspaceProposal"`
-	}{wire: &fields}
-	if err := json.Unmarshal(data, &body); err != nil {
-		return err
-	}
-	if body.Proposal != nil {
-		fields.workspaceProposalPresent = true
-		if err := json.Unmarshal(body.Proposal, &fields.WorkspaceProposal); err != nil {
-			return err
-		}
-	}
-	*a = AuthorInput(fields)
-	return nil
 }
 
 // Store is the persistent business boundary; PostgreSQL owns queue order and attempts.

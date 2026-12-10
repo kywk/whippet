@@ -180,7 +180,7 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *Po
 		t.Fatal("candidate binding mutable")
 	}
 	if mode == "create_takeover" {
-		takeover := (&Postgres{DB: p.DB, Corgi: p.Corgi}).WithRun(p.Artifacts).WithTestcase().WithWorkspace(workspacedomain.Config{Secrets: p.SecretVault()})
+		takeover := (&Postgres{DB: p.DB, Corgi: p.Corgi}).WithRun(p.Artifacts).WithTestcase().WithWorkspace(workspacedomain.Config{Secrets: p.SecretVault()}).WithAuthor()
 		if err = takeover.recoverPlanWork(ctx, &planRecoveryCursor{}); err != nil {
 			t.Fatal(err)
 		}

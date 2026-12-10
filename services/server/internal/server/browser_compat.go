@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"database/sql"
+	"github.com/whippet/whippet/services/server/internal/author"
 
 	"github.com/whippet/whippet/services/server/internal/browser"
 	"github.com/whippet/whippet/services/server/internal/core"
@@ -32,11 +33,11 @@ func loadBrowserRegistryPin() (browser.RegistryPin, error) {
 	if err != nil {
 		return browser.RegistryPin{}, err
 	}
-	return registry.browserPin(), nil
+	return browserRegistryPin(registry), nil
 }
 
-func (r *ToolRegistry) browserPin() browser.RegistryPin {
-	tool, ok := r.tool(browserLoginAccountTool)
+func browserRegistryPin(r *ToolRegistry) browser.RegistryPin {
+	tool, ok := r.Tool(browserLoginAccountTool)
 	return browser.RegistryPin{Version: r.Version, SHA256: r.SHA256, AccountTool: ok && mcpToolConnected(tool)}
 }
 
@@ -71,17 +72,16 @@ func (w browserWorkspace) RecordResolvedAccount(ctx context.Context, tx *sql.Tx,
 type browserAuthor struct{ store *Postgres }
 
 func (a browserAuthor) LockLiveClaim(ctx context.Context, tx *sql.Tx, token core.AgentToken, key browser.ClaimKey) (browser.LiveClaim, error) {
-	claim, err := a.store.lockExternalClaim(ctx, tx, token, key.RunID, key.AttemptID, key.LeaseID)
+	claim, err := a.store.LockExternalClaim(ctx, tx, token, key.RunID, key.AttemptID, key.LeaseID)
 	if err != nil {
 		return browser.LiveClaim{}, err
 	}
-	if err := a.store.externalLive(ctx, tx, claim); err != nil {
+	if err := a.store.ExternalLive(ctx, tx, claim); err != nil {
 		return browser.LiveClaim{}, err
 	}
 	return browser.LiveClaim{RunID: claim.RunID, BrowserSessionID: claim.BrowserSessionID, DeadlineAt: claim.DeadlineAt}, nil
 }
 
 func (a browserAuthor) BindBrowser(ctx context.Context, tx *sql.Tx, run, session string) error {
-	_, err := tx.ExecContext(ctx, `UPDATE external_author_claims SET browser_session_id=$2 WHERE run_id=$1`, run, session)
-	return err
+	return author.BindBrowser(ctx, tx, run, session)
 }

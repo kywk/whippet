@@ -43,7 +43,7 @@ func TestM109OutputBudgetStrictJSON(t *testing.T) {
 			t.Fatal(raw, err)
 		}
 		encoded, _ := json.Marshal(budget)
-		if extra == "" && (budget.effectiveMaxOutputTokens() != 8192 || strings.Contains(string(encoded), "maxOutputTokens")) {
+		if extra == "" && (budget.EffectiveMaxOutputTokens() != 8192 || strings.Contains(string(encoded), "maxOutputTokens")) {
 			t.Fatal("legacy rewritten")
 		}
 	}
@@ -74,7 +74,7 @@ func TestM109OutputBudgetSnapshotPolicy(t *testing.T) {
 	if err := snapshotAuthor(&next); err != nil {
 		t.Fatal(err)
 	}
-	if next.Budget.effectiveMaxOutputTokens() != 16384 || next.SkillVersion != "1" || next.Skills[0].ManifestSHA256 == old.Skills[0].ManifestSHA256 || next.Budget.MaxModelRequests != 8 || next.Budget.MaxToolCalls != 12 || next.Budget.MaxDurationMS != 180000 {
+	if next.Budget.EffectiveMaxOutputTokens() != 16384 || next.SkillVersion != "1" || next.Skills[0].ManifestSHA256 == old.Skills[0].ManifestSHA256 || next.Budget.MaxModelRequests != 8 || next.Budget.MaxToolCalls != 12 || next.Budget.MaxDurationMS != 180000 {
 		t.Fatal("wrong snapshot")
 	}
 	after, _ := json.Marshal(old)
@@ -92,13 +92,13 @@ func TestM109OutputBudgetSnapshotPolicy(t *testing.T) {
 			t.Fatal("non-primary module cap accepted", id)
 		}
 		setOutputBudget(t, root, id, nil)
-		if err := snapshotAuthor(&input); err != nil || input.Budget.effectiveMaxOutputTokens() != 8192 {
+		if err := snapshotAuthor(&input); err != nil || input.Budget.EffectiveMaxOutputTokens() != 8192 {
 			t.Fatal("legacy policy", id, err)
 		}
 	}
 	setOutputBudget(t, root, "module-authoring", 1024)
 	lower := AuthorInput{SkillID: "module-authoring"}
-	if err := snapshotAuthor(&lower); err != nil || lower.Budget.effectiveMaxOutputTokens() != 1024 {
+	if err := snapshotAuthor(&lower); err != nil || lower.Budget.EffectiveMaxOutputTokens() != 1024 {
 		t.Fatal("lower cap", err)
 	}
 }

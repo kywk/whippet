@@ -74,7 +74,7 @@ func (p *Postgres) planAuthorContext(ctx context.Context, tx *sql.Tx, plan *Plan
 		if json.Unmarshal(raw, &m) != nil {
 			return "", ErrInvalid
 		}
-		upstream = append(upstream, contract{prior.ID, version, BatchModuleMetadata{m.Slug, m.ModuleKind, m.ExportName, m.Signature, m.Inputs, m.Returns, m.Preconditions, m.Postconditions}})
+		upstream = append(upstream, contract{prior.ID, version, BatchModuleMetadata{Slug: m.Slug, ModuleKind: m.ModuleKind, ExportName: m.ExportName, Signature: m.Signature, Inputs: m.Inputs, Returns: m.Returns, Preconditions: m.Preconditions, Postconditions: m.Postconditions}})
 	}
 	if !found {
 		return "", ErrConflict

@@ -43,7 +43,7 @@ func m10PlatformCandidateFlow(t *testing.T, mode string) {
 	input.ToolRegistryVersion = registry.Version
 	input.ToolRegistrySHA256 = registry.SHA256
 	input.AllowedTools = []string{"propose_plan", "read_plan", "catalog_get", "catalog_search"}
-	run, err := p.enqueueAuthorSnapshot(ctx, tx, d, input)
+	run, err := p.EnqueueAuthorSnapshot(ctx, tx, d, input)
 	if err != nil {
 		t.Fatal(err)
 	}

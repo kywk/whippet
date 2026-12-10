@@ -9,61 +9,6 @@ import (
 	"github.com/whippet/whippet/services/server/internal/testcase"
 )
 
-type BatchModuleMetadata struct {
-	Slug           string `json:"slug"`
-	ModuleKind     string `json:"moduleKind"`
-	ExportName     string `json:"exportName"`
-	Signature      string `json:"signature"`
-	Inputs         string `json:"inputs"`
-	Returns        string `json:"returns"`
-	Preconditions  string `json:"preconditions"`
-	Postconditions string `json:"postconditions"`
-}
-type BatchUseCase struct {
-	TestID             string             `json:"testId"`
-	EditingSessionID   string             `json:"editingSessionId"`
-	Revision           int                `json:"revision"`
-	ContextRevision    int64              `json:"contextRevision"`
-	BundleHash         string             `json:"bundleHash"`
-	ValidationEvidence ValidationEvidence `json:"validationEvidence"`
-}
-type BatchModule struct {
-	TestID             string              `json:"testId"`
-	VersionID          string              `json:"versionId"`
-	Mode               string              `json:"mode"`
-	EditingSessionID   *string             `json:"editingSessionId"`
-	Revision           int                 `json:"revision"`
-	ContextRevision    int64               `json:"contextRevision"`
-	BundleHash         string              `json:"bundleHash"`
-	Name               string              `json:"name"`
-	Description        *string             `json:"description"`
-	Module             BatchModuleMetadata `json:"module"`
-	HarnessHash        string              `json:"harnessHash"`
-	ValidationEvidence ValidationEvidence  `json:"validationEvidence"`
-}
-type AuthorBatch struct {
-	SchemaVersion int           `json:"schemaVersion"`
-	PlanID        string        `json:"planId"`
-	PlanRevision  int           `json:"planRevision"`
-	BatchHash     string        `json:"batchHash"`
-	UseCase       BatchUseCase  `json:"usecase"`
-	Modules       []BatchModule `json:"modules"`
-}
-
-func (b AuthorBatch) hash() (string, error) {
-	payload := struct {
-		SchemaVersion int           `json:"schemaVersion"`
-		PlanID        string        `json:"planId"`
-		PlanRevision  int           `json:"planRevision"`
-		UseCase       BatchUseCase  `json:"usecase"`
-		Modules       []BatchModule `json:"modules"`
-	}{b.SchemaVersion, b.PlanID, b.PlanRevision, b.UseCase, b.Modules}
-	raw, err := json.Marshal(payload)
-	if err != nil || len(raw) > 4<<20 {
-		return "", ErrInvalid
-	}
-	return scriptHash(string(raw)), nil
-}
 func (p *Postgres) batchEvidence(ctx context.Context, tx *sql.Tx, d draftState) (ValidationEvidence, string, error) {
 	proof, err := p.validationProof(ctx, tx, d)
 	if err != nil {
@@ -107,7 +52,7 @@ func (p *Postgres) buildPlanBatch(ctx context.Context, tx *sql.Tx, plan *Plan, d
 	if err != nil {
 		return nil, err
 	}
-	b := &AuthorBatch{SchemaVersion: 1, PlanID: plan.ID, PlanRevision: plan.Revision, UseCase: BatchUseCase{d.TestID, s.ID, d.Revision, s.ContextRevision, hash, evidence}, Modules: []BatchModule{}}
+	b := &AuthorBatch{SchemaVersion: 1, PlanID: plan.ID, PlanRevision: plan.Revision, UseCase: BatchUseCase{TestID: d.TestID, EditingSessionID: s.ID, Revision: d.Revision, ContextRevision: s.ContextRevision, BundleHash: hash, ValidationEvidence: evidence}, Modules: []BatchModule{}}
 	seen := map[string]string{}
 	// Stable Module lock order avoids cross-batch lock inversion.
 	stages := append([]PlanStage{}, plan.Stages...)
@@ -175,7 +120,7 @@ func (p *Postgres) buildPlanBatch(ctx context.Context, tx *sql.Tx, plan *Plan, d
 			return nil, ErrConflict
 		}
 		m := md.Module
-		entry := BatchModule{TestID: stage.ModuleTestID, VersionID: version, Mode: mode, EditingSessionID: editing, Revision: md.Revision, ContextRevision: contextRevision, BundleHash: bundleHash, HarnessHash: scriptHash(m.Harness), ValidationEvidence: proof, Module: BatchModuleMetadata{m.Slug, m.ModuleKind, m.ExportName, m.Signature, m.Inputs, m.Returns, m.Preconditions, m.Postconditions}}
+		entry := BatchModule{TestID: stage.ModuleTestID, VersionID: version, Mode: mode, EditingSessionID: editing, Revision: md.Revision, ContextRevision: contextRevision, BundleHash: bundleHash, HarnessHash: scriptHash(m.Harness), ValidationEvidence: proof, Module: BatchModuleMetadata{Slug: m.Slug, ModuleKind: m.ModuleKind, ExportName: m.ExportName, Signature: m.Signature, Inputs: m.Inputs, Returns: m.Returns, Preconditions: m.Preconditions, Postconditions: m.Postconditions}}
 		if err = tx.QueryRowContext(ctx, `SELECT name,description FROM tests WHERE id=$1`, stage.ModuleTestID).Scan(&entry.Name, &entry.Description); err != nil {
 			return nil, err
 		}
@@ -188,6 +133,6 @@ func (p *Postgres) buildPlanBatch(ctx context.Context, tx *sql.Tx, plan *Plan, d
 		b.Modules = append(b.Modules, entry)
 	}
 	sort.Slice(b.Modules, func(i, j int) bool { return b.Modules[i].VersionID < b.Modules[j].VersionID })
-	b.BatchHash, err = b.hash()
+	b.BatchHash, err = b.Hash()
 	return b, err
 }

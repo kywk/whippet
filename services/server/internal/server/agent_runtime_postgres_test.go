@@ -44,7 +44,7 @@ func TestM12RuntimePostgresCASAndFrozenDispatch(t *testing.T) {
 	if _, err = f.p.SetAgentRuntime(f.ctx, workspace, 1, selection); !errors.Is(err, ErrConflict) {
 		t.Fatal("stale CAS accepted", err)
 	}
-	if _, err = f.p.SetAgentRuntime(f.ctx, workspace, 2, RuntimeSelection{"unknown", map[string]string{}}); !errors.Is(err, ErrInvalid) {
+	if _, err = f.p.SetAgentRuntime(f.ctx, workspace, 2, RuntimeSelection{ProfileID: "unknown", SkillProfiles: map[string]string{}}); !errors.Is(err, ErrInvalid) {
 		t.Fatal("unknown profile", err)
 	}
 	if item, err = f.p.SetAgentRuntime(f.ctx, workspace, 2, selection); err != nil || item.(map[string]any)["revision"] != 2 {

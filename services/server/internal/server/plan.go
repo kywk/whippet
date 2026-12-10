@@ -80,7 +80,7 @@ func preparePlanStages(ctx context.Context, q queryDB, workspace string, inputs 
 	if err != nil {
 		return nil, err
 	}
-	tool, ok := registry.tool("propose_plan")
+	tool, ok := registry.Tool("propose_plan")
 	if !ok {
 		return nil, ErrInvalid
 	}
