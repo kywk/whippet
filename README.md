@@ -21,12 +21,12 @@ docker compose --env-file deploy/.env -f deploy/compose.runner.yml build manager
 # 首次或 Worker 程式更新後建置；Worker 不作為常駐服務啟動。
 docker compose --env-file deploy/.env -f deploy/compose.runner.yml build worker
 
-# 先啟動 DB／Server／Web，再啟動同一 Docker daemon 上的 Manager。
-docker compose --env-file deploy/.env -f deploy/compose.server.yml up -d --no-build --wait
+# 先啟動 DB，Flyway 一次性服務 migrate 建庫後才啟動 Server／Web；--profile local 另載入範例種子資料（正式環境不加）。
+docker compose --env-file deploy/.env -f deploy/compose.server.yml --profile local up -d --no-build --wait
 docker compose --env-file deploy/.env -f deploy/compose.runner.yml -f deploy/compose.runner.local.yml up -d --no-build manager
 ```
 
-首次建置需要取得 Docker 基底映像與鎖定依賴。
+首次建置需要取得 Docker 基底映像與鎖定依賴。資料庫 schema 只由 Flyway（`services/server/db/migration/`）建立，Server 啟動時只核對版本；本機要清庫重建時執行 `scripts/db/reset-local.sh`。不提供舊資料遷移。
 
 開啟 **http://localhost:18080**，以預選的 **QA User** 登入，選擇「固定頁面：成功範例」並執行。要管理角色、Workspace 或 MCP Token，請在登入前切換身分。Server readiness 為 **http://localhost:18081/readyz**。Web／Server 綁定 `127.0.0.1`，PostgreSQL 留在 Compose 網路。[角色與權限](contracts/whippet-v1.md)
 
