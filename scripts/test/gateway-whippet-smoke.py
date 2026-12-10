@@ -3,14 +3,18 @@
 
 import argparse
 import base64
-from contextlib import ExitStack
+from contextlib import ExitStack, closing, contextmanager, suppress
+from datetime import datetime
+from email.policy import HTTP
 import hashlib
+from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
 import re
 import secrets
+from select import select
 import socket
 import ssl
 import subprocess
@@ -18,7 +22,7 @@ import tempfile
 import threading
 import time
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPCookieProcessor, Request, build_opener, urlopen
 import uuid
 
@@ -215,6 +219,177 @@ def http_fixture(stack, cert, key, external_provider_id):
     return http.server_port, https.server_port, provider.server_port, model_key, calls, held, release_hold
 
 
+class CorgiProxy(ThreadingHTTPServer):
+    """Observe Whippet's wire traffic to the disposable Corgi process."""
+
+    def __init__(self, stack, upstream_port):
+        super().__init__(("127.0.0.1", 0), CorgiProxyHandler)
+        self.origin = f"http://127.0.0.1:{self.server_port}"
+        self.upstream_port = upstream_port
+        self.lock = threading.Lock()
+        self.traffic = []
+        self.submission_hook = None
+        self.upgrade_errors = {}
+        self.sockets = set()
+        threading.Thread(target=self.serve_forever, daemon=True).start()
+        stack.callback(self.server_close)
+        stack.callback(self.shutdown)
+
+    def observe(self, **exchange):
+        with self.lock:
+            self.traffic.append(exchange)
+
+    def exchanges(self, method, path=None, since=0):
+        with self.lock:
+            return [event for event in self.traffic if event["method"] == method
+                    and (path is None or event["path"] == path) and event["started"] >= since]
+
+    def submissions(self, run_id):
+        attempts = [event for event in self.exchanges("POST", "/v1/tasks")
+                    if event["submission"].get("input") == {"run_id": run_id}
+                    or event["submission"].get("idempotency_key") == run_id]
+        return sorted(attempts, key=lambda event: event["started"])
+
+    @contextmanager
+    def before_next_submission(self, target, action):
+        with self.lock:
+            self.submission_hook = (target, action)
+        try:
+            yield
+        finally:
+            with self.lock:
+                self.submission_hook = None
+
+    def prepare_submission(self, submission):
+        with self.lock:
+            if self.submission_hook and self.submission_hook[0] == submission.get("target"):
+                _, change_project_status = self.submission_hook
+                self.submission_hook = None
+                change_project_status()
+
+    def reject_upgrades(self, errors):
+        with self.lock:
+            since = time.monotonic()
+            self.upgrade_errors.update(errors)
+            for connection in self.sockets:
+                with suppress(OSError):
+                    connection.shutdown(socket.SHUT_RDWR)
+        return since
+
+    def wait_for_polls(self, node_ids, since):
+        def answered():
+            online = {event.get("node") for event in self.exchanges("POST", since=since) if event["status"] == 200}
+            return True if set(node_ids) <= online else None
+
+        until("both Whippet nodes receiving Corgi long-poll responses", answered, 30)
+
+
+class CorgiProxyHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    session_path = re.compile(r"/v1/nodes/([^/]+)/sessions/[^/]+/(stream|poll)")
+    hop_headers = {"connection", "keep-alive", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade"}
+
+    def log_message(self, *_):
+        pass
+
+    @staticmethod
+    def json_object(body):
+        try:
+            data = json.loads(body)
+        except ValueError:
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def reply(self, status, headers=(), body=b""):
+        self.send_response_only(status)
+        for name, value in headers:
+            if name.lower() not in self.hop_headers | {"content-length"}:
+                self.send_header(name, value)
+        if status != 204:
+            self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def forward(self):
+        with suppress(BrokenPipeError, ConnectionResetError):
+            self.exchange()
+
+    do_GET = do_POST = do_DELETE = forward
+
+    def exchange(self):
+        path = urlsplit(self.path).path
+        session = self.session_path.fullmatch(path)
+        started = time.monotonic()
+        event = {"method": self.command, "path": path, "started": started}
+        if session and session[2] == "stream" and self.headers.get("Upgrade", "").lower() == "websocket":
+            self.upgrade(session[1], event)
+            return
+
+        request_body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        submit = self.command == "POST" and path == "/v1/tasks"
+        if submit:
+            submission = self.json_object(request_body)
+            self.server.prepare_submission(submission)
+        headers = {name: value for name, value in self.headers.items() if name.lower() not in self.hop_headers}
+        try:
+            with closing(HTTPConnection("127.0.0.1", self.server.upstream_port, timeout=80)) as upstream:
+                upstream.request(self.command, self.path, body=request_body or None, headers=headers)
+                response = upstream.getresponse()
+                status, response_headers, body = response.status, response.getheaders(), response.read()
+                retry_after = response.getheader("Retry-After")
+        except (OSError, HTTPException):
+            status, response_headers, body, retry_after = 502, (), b"", None
+
+        event.update(status=status, responded=time.monotonic())
+        if submit:
+            payload = self.json_object(body)
+            self.server.observe(**event, submission=submission, code=payload.get("error", {}).get("code"),
+                                retry_after=retry_after, task_id=payload.get("task_id"))
+        elif self.command == "GET" and re.fullmatch(r"/v1/tasks/[^/]+", path):
+            self.server.observe(**event)
+        elif self.command == "POST" and session and session[2] == "poll":
+            self.server.observe(**event, node=session[1])
+        self.reply(status, response_headers, body)
+
+    def upgrade(self, node, event):
+        self.close_connection = True
+        try:
+            with self.server.lock:
+                rejected = self.server.upgrade_errors.get(node)
+                upstream = None
+                if rejected is None:
+                    upstream = socket.create_connection(("127.0.0.1", self.server.upstream_port), timeout=10)
+                    self.server.sockets.add(upstream)
+            if upstream is None:
+                self.server.observe(**event, node=node, status=rejected, rejected=True)
+                self.reply(rejected)
+                return
+            with upstream:
+                try:
+                    upstream.sendall(self.raw_requestline + self.headers.as_bytes(policy=HTTP))
+                    with upstream.makefile("rb", buffering=0) as reader:
+                        status_line = reader.readline(256)
+                    if not status_line:
+                        return
+                    self.server.observe(**event, node=node, status=int(status_line.split()[1]))
+                    self.wfile.write(status_line)
+                    peers = {upstream: self.connection, self.connection: upstream}
+                    while True:
+                        readable, _, _ = select(list(peers), [], [], 75)
+                        if not readable:
+                            return
+                        for source in readable:
+                            data = source.recv(65536)
+                            if not data:
+                                return
+                            peers[source].sendall(data)
+                finally:
+                    with self.server.lock:
+                        self.server.sockets.discard(upstream)
+        except OSError:
+            pass  # An interrupted or rejected upgrade is retried by Whippet.
+
+
 class Corgi:
     def __init__(self, origin, publisher_token, reviewer_token, bootstrap_token=None):
         self.origin = origin
@@ -296,14 +471,14 @@ class Corgi:
         assert issued["node"]["projects"] == scopes and issued["node"]["model_route"] == model_route
         return issued["token"]
 
-    def wait_for_nodes(self, node_ids):
+    def wait_for_nodes(self, node_ids, transport=None):
         def connected():
             nodes = self.admin("GET", "/nodes")["nodes"]
             online = {node["node_id"]: node for node in nodes if node["connection_state"] == "connected"
-                      and node["status"] in {"online", "busy"}}
+                      and node["status"] in {"online", "busy"} and (transport is None or node["transport"] == transport)}
             return online if all(node_id in online for node_id in node_ids) else None
 
-        nodes = until("Whippet nodes on Corgi Outbound Sessions", connected, 45)
+        nodes = until(f"Whippet nodes on Corgi Outbound Sessions ({transport or 'any transport'})", connected, 45)
         for node_id in node_ids:
             capabilities = nodes[node_id].get("agent_resource_capabilities") or {}
             assert capabilities.get("manifest_versions") == [2] and "layered_load" in capabilities.get("runtime_capabilities", []), (
@@ -389,8 +564,9 @@ class CorgiProject:
 def start_corgi(args, stack, root, db_name, port, projects, node_id, external_node_id):
     if args.gateway_origin:
         bootstrap = args.gateway_admin_token_file.read_text().strip() if args.gateway_admin_token_file else None
-        return Corgi(args.gateway_origin.rstrip("/"), args.gateway_publisher_token_file.read_text().strip(),
-                     args.gateway_reviewer_token_file.read_text().strip(), bootstrap)
+        corgi = Corgi(args.gateway_origin.rstrip("/"), args.gateway_publisher_token_file.read_text().strip(),
+                      args.gateway_reviewer_token_file.read_text().strip(), bootstrap)
+        return corgi, None, None
 
     command("docker", "exec", db_name, "createdb", "-U", "postgres", "gateway")
     with (root / "corgi-flyway.log").open("wb") as log:
@@ -398,22 +574,47 @@ def start_corgi(args, stack, root, db_name, port, projects, node_id, external_no
                        env=service_env({"FLYWAY_URL": f"jdbc:postgresql://127.0.0.1:{port}/gateway",
                                         "FLYWAY_USER": "postgres", "FLYWAY_PASSWORD": ""}),
                        stdout=log, stderr=subprocess.STDOUT)
-    gateway_addr = f"127.0.0.1:{free_port()}"
+    gateway_port = free_port()
+    gateway_addr = f"127.0.0.1:{gateway_port}"
+    gateway_origin = "http://" + gateway_addr
     tokens = {actor: secrets.token_urlsafe(48) for actor in ("whippet-smoke-publisher", "whippet-smoke-reviewer")}
     hosts = [(node_id, "gateway", project) for project in projects]
     hosts.append((external_node_id, "external", projects[0]))
-    service(stack, root, "gateway", args.gateway_binary, {
+    values = {
         "GATEWAY_ADDR": gateway_addr,
         "GATEWAY_DATABASE_URL": f"postgres://postgres@127.0.0.1:{port}/gateway?sslmode=disable",
         "GATEWAY_ENCRYPTION_KEY": base64.b64encode(secrets.token_bytes(32)).decode(),
+        # Keep the actual Key bucket empty long enough to observe another Project's submission.
+        "GATEWAY_INSTANCE_COUNT": "10",
         "GATEWAY_ADMIN_CONFIG": json.dumps({
             "emergency_tokens": tokens,
             "agent_resource_policy_host_approvals": [{
                 **project.scope, "node_id": host_id, "model_route": route, "runtime_capabilities": ["layered_load"],
             } for host_id, route, project in hosts],
         }),
-    })
-    return Corgi("http://" + gateway_addr, tokens["whippet-smoke-publisher"], tokens["whippet-smoke-reviewer"])
+    }
+    process = service(stack, root, "gateway", args.gateway_binary, values)
+    corgi = Corgi(gateway_origin, tokens["whippet-smoke-publisher"], tokens["whippet-smoke-reviewer"])
+    proxy = CorgiProxy(stack, gateway_port)
+
+    def restart():
+        nonlocal process
+        assert process.poll() is None, "disposable Corgi exited before the restart test"
+        stop(process)
+        started = time.monotonic()
+        process = service(stack, root, "gateway-restart", args.gateway_binary, values)
+
+        def healthy():
+            try:
+                health = request(gateway_origin, "GET", "/healthz", expected=(200, 503))
+                return True if health["status"] == "ok" else None
+            except (ConnectionError, URLError):
+                return None
+
+        until("disposable Corgi restart", healthy, 20)
+        return started
+
+    return corgi, proxy, restart
 
 
 def run(args, root):
@@ -444,7 +645,8 @@ def run(args, root):
             stack, cert, key, external_provider,
         )
         tls = ssl.create_default_context(cafile=str(cert))
-        corgi = start_corgi(args, stack, root, db_name, port, (primary, secondary), node_id, external_node_id)
+        corgi, proxy, restart_corgi = start_corgi(args, stack, root, db_name, port, (primary, secondary), node_id, external_node_id)
+        node_ids = (node_id, external_node_id)
         workspace_record = corgi.admin("GET", CORGI_ADMIN_WORKSPACE, expected=(200, 404))
         if workspace_record.get("error", {}).get("code") == "not_found":
             workspace_record = corgi.admin("POST", "/workspaces", {"id": CORGI_WORKSPACE, "name": "Whippet"}, expected=(201,))
@@ -473,7 +675,7 @@ def run(args, root):
             "WHIPPET_SECRET_MASTER_KEY": base64.b64encode(secrets.token_bytes(32)).decode(),
             "ARTIFACT_DIR": str(root / "artifacts"), "WHIPPET_TOOL_REGISTRY_PATH": str(REPO / "contracts/tools/registry.json"),
             "WHIPPET_SKILLS_PATH": str(REPO / "runtimes/worker/skills"),
-            "WHIPPET_AGENT_GATEWAY_URL": corgi.origin, "WHIPPET_AGENT_GATEWAY_NODE_ID": node_id,
+            "WHIPPET_AGENT_GATEWAY_URL": proxy.origin if proxy else corgi.origin, "WHIPPET_AGENT_GATEWAY_NODE_ID": node_id,
             "WHIPPET_AGENT_GATEWAY_NODE_TOKEN": managed_token, "WHIPPET_AGENT_GATEWAY_MANAGER_ID": node_id,
             "WHIPPET_AGENT_GATEWAY_MODEL_IDS": ",".join((MODEL, REPLACEMENT_MODEL)),
             "WHIPPET_AGENT_GATEWAY_EXTERNAL_NODE_ID": external_node_id, "WHIPPET_AGENT_GATEWAY_EXTERNAL_NODE_TOKEN": external_token,
@@ -497,7 +699,13 @@ def run(args, root):
             stop(server_process)
             server_process = service(stack, root, "whippet-restart", args.server_binary, server_values)
             until("Whippet restart", api_ready, 30)
-            corgi.wait_for_nodes((node_id, external_node_id))
+            corgi.wait_for_nodes(node_ids)
+
+        def reconnect_corgi():
+            restarted = restart_corgi()
+            proxy.wait_for_polls(node_ids, restarted)
+            corgi.wait_for_nodes(node_ids, "long_poll")
+            assert server_process.poll() is None, "Whippet Server stopped during Corgi restart"
 
         service(stack, root, "manager", args.manager_binary, {
             "SERVER_URL": api_origin, "SERVER_CA_FILE": str(cert), "MANAGER_TOKEN": manager_token,
@@ -527,7 +735,11 @@ def run(args, root):
         old_claim = check.start_legacy_claim() if args.external_only else None
         check.enable_gateway(other_check)
         other_check.enable_gateway(check)
-        corgi.wait_for_nodes((node_id, external_node_id))
+        corgi.wait_for_nodes(node_ids, "websocket" if proxy else None)
+        if proxy:
+            upgraded = {event.get("node") for event in proxy.exchanges("GET") if event["status"] == 101}
+            assert set(node_ids) <= upgraded, "both Outbound Sessions must upgrade through the proxy"
+            print(json.dumps({"entry": "node-websocket", "nodeIds": node_ids, "httpStatus": 101}), flush=True)
         if old_claim:
             check.finish_legacy_claim(*old_claim)
 
@@ -540,6 +752,7 @@ def run(args, root):
         if args.start_author_file:
             until("parent author start signal", lambda: True if args.start_author_file.is_file() else None, 300)
 
+        recover_gateway = None
         if not args.external_only:
             run_id, first = check.managed("builtin", MODEL)
             check.reorder_group(run_id, first)
@@ -549,9 +762,26 @@ def run(args, root):
             assert server_process.poll() is None, "Whippet Server stopped during key rotation"
             isolated = check.suspend_key(other_check)
             check.check_task_isolation(other_check, first["task"]["task_id"], isolated["task"]["task_id"])
+            if proxy:
+                check.suspend_project(other_check, proxy, held, release_hold)
+                check.rate_limit_key(other_check, proxy)
+                upgrade_errors = {node_id: 426, external_node_id: 502}
+                fallback_started = proxy.reject_upgrades(upgrade_errors)
+                proxy.wait_for_polls(node_ids, fallback_started)
+                corgi.wait_for_nodes(node_ids, "long_poll")
+                refused = {(event["node"], event["status"]) for event in proxy.exchanges("GET", since=fallback_started)
+                           if event.get("rejected")}
+                assert set(upgrade_errors.items()) <= refused
+                check.managed_long_poll(node_id, held, release_hold)
+                print(json.dumps({"entry": "node-long-poll", "rejectedUpgrades": upgrade_errors,
+                                  "transport": "long_poll"}), flush=True)
+                recover_gateway = reconnect_corgi
+            else:
+                print(json.dumps({"entry": "corgi-fixture-faults", "skipped": True,
+                                  "requires": "--gateway-binary"}), flush=True)
 
-        check.mcp_queue(restart_whippet if args.external_only else None, owns_pool)
-        check.mcp(site_port)
+        check.mcp_queue(restart_whippet if args.external_only else None, owns_pool, recover_gateway)
+        check.mcp(site_port, other_check)
         if args.external_only:
             check.expired_submit()
             check.drain_external(other_check)
@@ -687,6 +917,7 @@ class Acceptance:
             SELECT row_to_json(dispatch) FROM (
                 SELECT workspace_id, corgi_workspace_id, corgi_project_id, task_id, assigned_agent_id,
                        submission, retry_after, retry_after > now() AS backoff_active,
+                       last_reason_code, EXTRACT(EPOCH FROM (retry_after - checked_at)) AS backoff_seconds,
                        COALESCE(actor_id, 'whippet-mcp:' || actor_token_id::text) AS actor
                 FROM gateway_author_dispatches WHERE run_id='{safe_id}'
             ) AS dispatch
@@ -728,9 +959,7 @@ class Acceptance:
         current = self.api("GET", self.work_path + "/agent-runtime")
         self.api("PATCH", self.work_path + "/agent-runtime", {"revision": current["revision"], "profileId": engine, "skillProfiles": {}})
 
-    def managed(self, engine, expected_model):
-        self.set_profile(engine)
-        item = self.new_test("GW3 " + engine)
+    def managed_author(self, item, engine, expected_model):
         prompt = "請撰寫 Playwright 測試，驗證合成頁面的標題。 " + engine
         self.author(item, prompt, self.other, (404,))
         counter = len(self.model_calls)
@@ -760,7 +989,13 @@ class Acceptance:
         assert any(event.get("tool_id") == "update_draft" for event in events), "Gateway grant missing"
         denied = self.consume("GET", "/tasks/" + task["task_id"], expected=(404,), user="dev-qa")
         assert denied["error"]["code"] == "not_found"
+        return run_id, draft, view
 
+    def managed(self, engine, expected_model):
+        self.set_profile(engine)
+        item = self.new_test("GW3 " + engine)
+        run_id, draft, view = self.managed_author(item, engine, expected_model)
+        task, attempt = view["task"], view["dispatch"]["attempts"][-1]
         before_validation = len(self.model_calls)
         validation = self.validate(item, draft)
         browser, browser_events = self.gateway_task(validation)
@@ -782,19 +1017,31 @@ class Acceptance:
 
     def reorder_group(self, run_id, original):
         group_id = self.project.author["id"]
+        runtime_path = self.work_path + "/agent-runtime"
+        runtime = self.api("GET", runtime_path)
+        route = self.route_state()
+        assert runtime["selection"]["profileId"] == "builtin"
         settings = {**self.project.settings, "groups": {
             group_id: {"strategy": "ordered", "agent_ids": [self.project.backup, self.project.primary]},
         }}
         self.corgi.publish(self.project, settings, "smoke-reorder-group")
         catalog = self.consume("GET", "/targets")
         assert catalog["publication_revision"] == self.project.revision
+        item = self.new_test("GW3 builtin after Corgi Group reorder")
+        _, _, selected = self.managed_author(item, "builtin", REPLACEMENT_MODEL)
+        after = self.api("GET", runtime_path)
+        assert after["selection"]["profileId"] == "builtin" and after["revision"] == runtime["revision"]
+        active_route = self.route_state()
+        for field in ("mode", "corgiWorkspaceId", "corgiProjectId", "authorTarget", "keyVersion"):
+            assert active_route[field] == route[field], f"Group reorder changed Whippet {field}"
         task_id = original["task"]["task_id"]
         replay = self.consume("POST", "/tasks", self.submission(run_id, self.project.author), (202,))
         assert replay["task_id"] == task_id
         history = self.consume("GET", "/tasks/" + task_id)
         assert history["task"]["agent_id"] == self.project.primary and history["dispatch"] == original["dispatch"]
         print(json.dumps({"entry": "group-reordered", "groupId": group_id, "revision": self.project.revision,
-                          "preservedTaskId": task_id}), flush=True)
+                          "preservedTaskId": task_id, "newTaskId": selected["task"]["task_id"],
+                          "modelId": REPLACEMENT_MODEL, "profileId": "builtin"}), flush=True)
 
     def set_key_status(self, key, operation):
         result = self.corgi.admin("POST", self.project.path + "/keys/" + key["id"] + "/" + operation, {
@@ -886,6 +1133,170 @@ class Acceptance:
                           "retryAfter": paused["retry_after"], "resumed": True}), flush=True)
         return independent
 
+    @contextmanager
+    def hold_author(self, name, held, release_hold):
+        self.wait_for_drained_route()
+        item = self.new_test(name)
+        held.clear()
+        release_hold.clear()
+        try:
+            run_id = self.author(item, "請撰寫合成標題測試。 GW3-HOLD")
+            assert held.wait(30), "synthetic provider did not receive the held task"
+            yield run_id, self.wait_task(run_id, "running")["task"]
+        finally:
+            release_hold.set()
+
+    def wait_for_submission(self, run_id):
+        def submitted():
+            row = self.dispatch_row(run_id)
+            return row["task_id"] if row and row["task_id"] else None
+
+        return until("Corgi receipt for Whippet run " + run_id, submitted, 20)
+
+    def check_submission_backoff(self, proxy, run_id, status, code):
+        def backoff():
+            row = self.dispatch_row(run_id)
+            if row and row["last_reason_code"] == code and row["retry_after"] and self.route_state().get("lastHealthErrorCode") == code:
+                return row
+            return None
+
+        paused = until(f"{code} health and dispatch backoff", backoff, 20)
+        attempts = proxy.submissions(run_id)
+        assert attempts, f"no Whippet submission reached Corgi for {code}"
+        rejected = attempts[0]
+        assert (rejected["status"], rejected["code"]) == (status, code)
+        assert rejected["submission"] == paused["submission"] == self.submission(run_id, self.project.author)
+        assert paused["backoff_active"]
+        self.check_unsent_run(proxy, run_id, paused)
+        return paused, rejected
+
+    def check_unsent_run(self, proxy, run_id, paused):
+        row = self.dispatch_row(run_id)
+        assert row["task_id"] is None and row["retry_after"] == paused["retry_after"]
+        assert self.api("GET", f"/runs/{run_id}")["status"] == "queued"
+        assert len(proxy.submissions(run_id)) == 1, "Whippet retried a submission during its backoff"
+
+    def check_resubmitted(self, proxy, run_id, paused, rejected, retry_seconds):
+        self.done(run_id)
+        completed, _ = self.gateway_task(run_id)
+        task_id = completed["task"]["task_id"]
+        attempts = proxy.submissions(run_id)
+        assert len(attempts) >= 2 and attempts[1]["started"] >= rejected["responded"] + retry_seconds
+        assert all(event["submission"] == paused["submission"] for event in attempts)
+        assert {event["task_id"] for event in attempts if event["status"] == 202} == {task_id}
+        assert self.dispatch_row(run_id)["submission"] == paused["submission"]
+        assert self.consume("POST", "/tasks", paused["submission"], (202,))["task_id"] == task_id
+        until("Workspace Corgi health restored", lambda: True if not self.route_state().get("lastHealthErrorCode") else None)
+        return task_id
+
+    def suspend_project(self, other, proxy, held, release_hold):
+        new = self.new_test("GW3 paused Project submission")
+        queued = self.new_test("GW3 new submission during Project A backoff")
+        independent = other.new_test("GW3 Project B during Project A suspension")
+        path = self.project.path + "/status"
+
+        def set_status(status):
+            project = self.corgi.admin("PUT", path, {"status": status, "reason": "Whippet smoke Project check"})
+            assert project["status"] == status
+
+        with self.hold_author("GW3 in-flight Project suspension", held, release_hold) as (old_run, active):
+            try:
+                # A suspended Project loses its /targets entries. Suspend at the
+                # submission boundary after Whippet has completed the real preflight.
+                with proxy.before_next_submission(self.project.author, lambda: set_status("suspended")):
+                    run_id = self.author(new, "請撰寫合成標題測試。")
+                    paused, rejected = self.check_submission_backoff(proxy, run_id, 403, "project_suspended")
+                assert paused["backoff_seconds"] >= 60
+                queued_run = self.author(queued, "請撰寫合成標題測試。")
+                other_run = other.author(independent, "請撰寫合成標題測試。")
+                other_task = other.wait_for_submission(other_run)
+                time.sleep(2)
+                self.check_unsent_run(proxy, run_id, paused)
+                release_hold.set()
+                self.done(old_run)
+                finished, _ = self.gateway_task(old_run)
+                assert finished["task"]["task_id"] == active["task_id"]
+                assert finished["dispatch"]["attempts"][-1]["attempt_id"] == active["attempt"]["attempt_id"]
+                lookups = proxy.exchanges("GET", "/v1/tasks/" + active["task_id"], since=rejected["responded"])
+                assert any(event["status"] == 200 for event in lookups), "Whippet stopped Lookup of the admitted task"
+                assert self.route_state()["lastHealthErrorCode"] == "project_suspended"
+                assert self.api("GET", f"/runs/{queued_run}")["status"] == "queued"
+                assert self.dispatch_row(queued_run)["task_id"] is None and not proxy.submissions(queued_run)
+                assert not other.route_state().get("lastHealthErrorCode")
+            finally:
+                set_status("active")
+
+        self.check_independent_task(other, other_run, other_task)
+        task_id = self.check_resubmitted(proxy, run_id, paused, rejected, 60)
+        self.done(queued_run)
+        queued_result, _ = self.gateway_task(queued_run)
+        print(json.dumps({"entry": "project-suspended", "httpStatus": 403, "runId": run_id, "taskId": task_id,
+                          "lookupTaskId": active["task_id"], "otherProjectTaskId": other_task,
+                          "queuedRunTaskId": queued_result["task"]["task_id"],
+                          "retryAfter": paused["retry_after"], "resumed": True}), flush=True)
+
+    def rate_limit_key(self, other, proxy):
+        self.wait_for_drained_route()
+        new = self.new_test("GW3 rate-limited submission")
+        independent = other.new_test("GW3 Project B during Project A rate limit")
+        key = self.project.key["key"]
+        path = self.project.path + "/keys/" + key["id"]
+        # Corgi spends the only token on Whippet's first GET /targets preflight.
+        limited = self.corgi.admin("PATCH", path, {"rate_limit_rps": 1})
+        try:
+            assert limited["rate_limit_rps"] == 1
+            run_id = self.author(new, "請撰寫合成標題測試。")
+            paused, rejected = self.check_submission_backoff(proxy, run_id, 429, "rate_limited")
+            retry = rejected["retry_after"]
+            assert retry and re.fullmatch(r"[1-9][0-9]*", retry), "Corgi 429 omitted Retry-After seconds"
+            retry_seconds = int(retry)
+            assert retry_seconds > 5, "fixture Retry-After must exceed the default backoff"
+            assert paused["backoff_seconds"] == retry_seconds, "Whippet did not persist the supplied Retry-After"
+            other_run = other.author(independent, "請撰寫合成標題測試。")
+            other_task = other.wait_for_submission(other_run)
+            self.check_unsent_run(proxy, run_id, paused)
+        finally:
+            restored = self.corgi.admin("PATCH", path, {"rate_limit_rps": key["rate_limit_rps"]})
+            assert restored["rate_limit_rps"] == key["rate_limit_rps"]
+
+        self.check_independent_task(other, other_run, other_task)
+        task_id = self.check_resubmitted(proxy, run_id, paused, rejected, retry_seconds)
+        print(json.dumps({"entry": "rate-limited", "httpStatus": 429, "runId": run_id, "taskId": task_id,
+                          "otherProjectTaskId": other_task, "retryAfterSeconds": retry_seconds, "resumed": True}), flush=True)
+
+    @staticmethod
+    def check_independent_task(other, run_id, task_id):
+        other.done(run_id)
+        view, _ = other.gateway_task(run_id)
+        assert view["task"]["task_id"] == task_id and not other.route_state().get("lastHealthErrorCode")
+
+    @staticmethod
+    def lease_identity(task):
+        lease = task["attempt"]
+        return task["task_id"], lease["node_id"], lease["attempt_id"], lease["lease_version"]
+
+    def wait_for_lease_renewal(self, task):
+        expires = datetime.fromisoformat(task["attempt"]["expires_at"].replace("Z", "+00:00"))
+
+        def renewed():
+            current = self.consume("GET", "/tasks/" + task["task_id"], user=task["user_id"])["task"]
+            assert current["status"] == "running" and self.lease_identity(current) == self.lease_identity(task)
+            renewed_until = datetime.fromisoformat(current["attempt"]["expires_at"].replace("Z", "+00:00"))
+            return current if renewed_until > expires else None
+
+        return until("Corgi lease renewal through the node session", renewed, 20)
+
+    def managed_long_poll(self, node_id, held, release_hold):
+        with self.hold_author("GW3 managed long-poll lease", held, release_hold) as (run_id, active):
+            assert active["attempt"]["node_id"] == node_id and self.pool_occupancy() == 1
+            renewed = self.wait_for_lease_renewal(active)
+        self.done(run_id)
+        completed, _ = self.gateway_task(run_id)
+        assert self.lease_identity(completed["task"]) == self.lease_identity(active)
+        self.wait_for_pool_release()
+        print(json.dumps({"entry": "managed-long-poll", "nodeId": node_id, "taskId": active["task_id"],
+                          "attemptId": active["attempt"]["attempt_id"], "renewedUntil": renewed["attempt"]["expires_at"]}), flush=True)
+
     def mcp_call(self, token, name, arguments, allow_error=False, metadata=None):
         params = {"name": name, "arguments": arguments}
         if metadata:
@@ -943,7 +1354,7 @@ class Acceptance:
         self.external_engine("builtin")
         print(json.dumps({"entry":"mcp-legacy-drained","runId":bound["runId"]}),flush=True)
 
-    def mcp_queue(self, restart, test_pool_limits):
+    def mcp_queue(self, restart, test_pool_limits, recover_gateway=None):
         self.external_engine("external")
         team = f"/admin/ai/team/workspaces/{self.workspace}/routing"
         revision = self.api("GET", team)["revision"]
@@ -972,7 +1383,15 @@ class Acceptance:
         assert self.pool_occupancy() == 1
         if restart:
             restart()
-        if restart or self.company_snapshot:
+        if recover_gateway:
+            active = self.wait_task(run_id, "running")["task"]
+            self.mcp_call(token, "task_heartbeat", bound)
+            recover_gateway()
+            restored = self.wait_task(run_id, "running")["task"]
+            assert self.lease_identity(restored) == self.lease_identity(active)
+            assert self.pool_occupancy() == 1
+            renewed = self.wait_for_lease_renewal(restored)
+        if restart or recover_gateway or self.company_snapshot:
             replay = self.claim_mcp(token, request_id)
             assert all(replay[key] == value for key, value in bound.items())
             assert replay["contextBundle"] == task["contextBundle"]
@@ -991,10 +1410,16 @@ class Acceptance:
         assert view["dispatch"]["target"] == self.project.external and task["agent_id"] == self.project.external["id"]
         self.validate(item, self.draft(item))
         self.external_engine("builtin")
+        if recover_gateway:
+            assert len(view["dispatch"]["attempts"]) == 1 and self.lease_identity(task) == self.lease_identity(active)
+            self.wait_for_pool_release()
+            print(json.dumps({"entry": "corgi-restart", "taskId": task["task_id"], "attemptId": active["attempt"]["attempt_id"],
+                              "leaseVersion": active["attempt"]["lease_version"], "mcpLeaseId": bound["leaseId"],
+                              "renewedUntil": renewed["attempt"]["expires_at"], "poolOccupiedAfter": 0}), flush=True)
         print(json.dumps({"entry": "mcp-no-browser", "runId": run_id, "gatewayTaskId": task["task_id"], "poolZeroDenied": test_pool_limits,
                           "restartReplayed": bool(restart), "teamRouteBypassDenied": True}), flush=True)
 
-    def mcp(self, site_port):
+    def mcp(self, site_port, other_check):
         call = self.mcp_call
         request_id = lambda: str(uuid.uuid4())
         token = self.api("POST", self.work_path + "/agent-tokens", {"name": "GW3 scope"}, (201,))["token"]
@@ -1007,7 +1432,11 @@ class Acceptance:
             return actual if actual["state"] == target else None
         until("interactive browser ready", lambda: browser_state("ready"), 20)
         occupied = self.pool_occupancy()
-        assert occupied == 1 and self.route_state()["pendingBrowserLeases"] == 1
+        route = self.route_state()
+        assert occupied == 1 and route["pendingBrowserLeases"] == 1
+        assert route["pendingTasks"] == 0
+        self.api("PUT", self.route, other_check.project.route_config(), (409,))
+        assert self.route_state() == route, "scope changed while an interactive browser held a lease"
         assert call(other, "browser_session_status", ids, allow_error=True)[1]
         assert call(foreign, "browser_session_status", ids, allow_error=True)[1]
         snap, _ = call(token, "browser_navigate", {"url": f"http://host.docker.internal:{site_port}"}, metadata={**ids, "callId": request_id()})
@@ -1040,7 +1469,7 @@ class Acceptance:
         interactive_item = {"test": interactive["testId"], "session": interactive["editingSessionId"]}
         self.validate(interactive_item, self.draft(interactive_item))
         print(json.dumps({"entry": "mcp-interactive", "sessionId": ids["sessionId"], "runId": task["runId"], "crossTokenDenied": True,
-                          "gatewayPoolOccupied": occupied, "browserReclaimed": True}), flush=True)
+                          "gatewayPoolOccupied": occupied, "scopeChangeStatus": 409, "browserReclaimed": True}), flush=True)
 
         self.external_engine("external")
         token = self.api("POST", self.work_path + "/agent-tokens", {"name": "GW3 external claim"}, (201,))["token"]

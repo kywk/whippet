@@ -2,7 +2,49 @@
 
 以下連結使用 Whippet 與 Corgi 同層的 checkout。Corgi 的[安裝與自治入口](../../../corgi/README.md)、[HTTP 契約](../../../corgi/contracts/http-v1.md)、[管理前台與樣板](../../../corgi/ui/README.md)隨專案目錄發布。Whippet 前台使用版本化套件，Recruitment 後端使用 HTTP v1。兩個產品可各自更新。
 
-## 公司 Agent 正式契約與切換
+## 單軌部署與回切
+
+本節適用 Corgi `7f273b2`。升級前先將啟用 Gateway 的 Workspace 切至 `draining`。等派工與瀏覽器租約都結清後，再套用 migration 060。[單軌介面契約](../../contracts/corgi-single-track-v1.md)
+
+1. 為每個 Whippet Workspace 建立獨立的 Corgi Project，發布對應的 Agent 或 Group，並領取該 Project 的 Key。[Corgi 維運手冊](corgi-operations-runbook.md)
+2. 在 Server 設定 `WHIPPET_AGENT_GATEWAY_URL`、受管節點的 ID／Token、Manager ID 與模型 ID 清單。啟用 MCP 外部接單時另設外部節點 ID／Token，以及與已發布 Agent 相符的 `WHIPPET_AGENT_GATEWAY_EXTERNAL_PROVIDER_ID` 和 `WHIPPET_AGENT_GATEWAY_EXTERNAL_MODEL_ID`。受管節點以 `manager/gateway` 報到，外部節點以 `worker/external` 報到並綁定單一 Project。兩者都需宣告 manifest v2 的 `layered_load` 能力，使用資源時回報載入收據。
+3. Super Admin 透過 `PUT /api/admin/workspaces/{id}/agent-gateway` 傳入 `mode=gateway`、`corgiWorkspaceId`、`corgiProjectId`、`projectKey` 與各入口的具型別 target。輪替時透過同一路徑更新 Key，再用 GET 核對 `keyVersion` 與健康狀態。[管理 API 欄位及範例](../../contracts/corgi-single-track-v1.md)
+4. 回切時先送 `{"mode":"draining"}`。以 GET 確認 `pendingTasks` 與 `pendingBrowserLeases` 均為零，再送 `{"mode":"legacy"}` 並重讀歷史報告。
+
+## 重跑單軌驗收
+
+在 Whippet checkout 執行，使用同層的 Corgi checkout、Docker 及測試專用的本機環境。
+
+```sh
+GW_BUILD="$(mktemp -d)"
+go -C services/server build -o "$GW_BUILD/whippet-server" ./cmd/server
+go -C services/manager build -o "$GW_BUILD/whippet-manager" ./cmd/manager
+go -C ../corgi build -o "$GW_BUILD/corgi" ./cmd/gateway
+docker build -t whippet-worker:corgi-smoke -f runtimes/worker/Dockerfile .
+python3 scripts/test/gateway-whippet-smoke.py \
+  --server-binary "$GW_BUILD/whippet-server" --manager-binary "$GW_BUILD/whippet-manager" \
+  --worker-image whippet-worker:corgi-smoke --gateway-binary "$GW_BUILD/corgi" \
+  --corgi-root ../corgi --company-snapshot
+```
+
+### 2026-12-10 單軌實測結果
+
+在 Whippet Server `085e6c5`、Corgi `7f273b2`、真實 Manager 與 Docker Worker 上，以 `--company-snapshot` 完整執行，輸出 `phase=complete`。測試使用合成模型與兩個獨立 Project，fixture ID 為 `5aa92d293b11`。
+
+| 案例 | 實測結果 |
+| --- | --- |
+| A1 | 兩個 Project 的撰稿與瀏覽器驗證均完成，跨 Project 與跨使用者讀取回 404，MCP 拒絕異 Token 操作。 |
+| A2 | 在同一 builtin profile 下重排 ordered Group，後續任務改用 `synthetic-next`，保留舊派工快照。 |
+| A3 | 在途輪替至 Key 版本 2，401 與 403 恢復後以原冪等鍵續送。429 遵守 10 秒退避，另一 Project 仍可送件。 |
+| A4 | 兩節點取得 WS 101，分別遇到 426、502 後以 Long-Poll 續租。Corgi 重啟後核對原 MCP attempt 與租約版本 1，完成後資源池占用歸零。 |
+| A5 | builtin、Vercel、Pi 與 Playwright 都產生驗證結果，MCP 完成互動瀏覽器及外部領交任務。 |
+| A6 | 獨立瀏覽器租約存續時改 Project 回 409。排空後切回 legacy，重讀驗證 Run `3324fb3c-404f-46ba-a2a5-da4775ba1386` 的報告 SHA-256 相同。Migration 060 的未排空拒絕由 PostgreSQL 整合測試驗證。 |
+
+## 舊版整合紀錄
+
+以下保留單軌升級前的契約與歷史驗收資料，重跑新版請使用上節指令。
+
+### 公司 Agent 正式契約與切換
 
 本版依同層 Corgi 的公司 Agent HTTP v1 契約整合，對照版本為 `9e28b36`。平台管理者先建立 Project、以 Whippet 的 Workspace UUID 建立 Workspace，再依用途分配受管撰稿、外部撰稿與瀏覽器驗證 Agent。平台維護能力、模型、計價、工具及節點。需要自訂時，由獲授權的專案管理者在該分配上更新領域指示與核准的 Skill 子集。Whippet 消費端使用限定 Workspace 的 Project key 與原使用者身分。[正式 HTTP 契約](../../../corgi/contracts/http-v1.md) · [平台切換指南](../../../corgi/docs/company-agent-cutover.md)
 
@@ -19,7 +61,7 @@
 
 Whippet 拒絕能力不符的 assignment。當原使用者的可信任務狀態顯示能力錯配，Whippet 會取消該任務並記錄 `gateway_capability_mismatch`。執行中的遠端 attempt 須完成回收後，該 Run 才從 `pendingTasks` 扣除。啟用 `browserAgentId` 後，切換前已派工的本機 author 和已確認的本機 Plan 仍沿原路徑完成自動驗證，沿用既有範圍、版本與 Worker 回收檢查。
 
-## Workspace 路由與任務所有權
+### Workspace 路由與任務所有權
 
 公司 Corgi 根網址為 `https://lab-masa.nanshan.com.tw/corgi`。將含 `/corgi` 的完整值放入 Whippet Server 的 `WHIPPET_AGENT_GATEWAY_URL`，SDK 會附加 `/v1`。跨主機連線須信任部署的 TLS CA。驗收請另開獨立 Gateway、Project、Workspace、pool 與 token。
 
@@ -38,72 +80,6 @@ Workspace 的 `mode=gateway` 把撰稿與共用瀏覽器席位交給 Corgi 調�
 Whippet 的 `task_claim`、`task_submit` 服務 Whippet Workspace 內的候選稿流程。接單回 `task: null` 時用原 `requestId` 重試。團隊執行器透過 `team_worker_register`、`team_worker_heartbeat` 向 Whippet 登記，依主管指派與容量領件。這些操作沿用 Whippet MCP 與既有 token。
 
 Corgi 官方 Worker Skill 與 stdio bridge 供使用者直接領取 Corgi 任務時部署。該模式需另核發 `worker/self_managed/external` 身分、限定 `project_ids` 與 `workspace_ids`、配置自己的結果端點與獨占的狀態目錄。每組 node ID/token 只交給一個註冊程序。Whippet 的現有接單流程使用上述 Whippet MCP；受管撰稿的模型支出繼續計入原受管 attempt。[Corgi 外部 Worker 契約](../../../corgi/contracts/worker-mcp-v1.md)
-
-### Gateway 無法連 provider 時部署受管撰稿
-
-在能同時連到 Corgi 和 provider 的工作站或 DMZ 執行 **Whippet Server**。它內嵌的專用節點執行模型傳輸，Whippet Manager 和 Docker Worker 仍負責領域作業。Corgi 官方 `corgi-node` 的 ChatWorker 會自行領取並完成通用聊天任務；Whippet 的 assignment 只攜帶 `run_id`，還需要 Whippet 的 Manager callback、候選稿與回收確認。因此這個 `whippet.author` 身分由單一 Whippet Server 程序註冊。若要搬移 Server，先排空舊程序及租約，確認舊程序退出再啟動新位置。[Corgi 官方節點部署](../../../corgi/deploy/nodes/manager.md)
-
-1. Corgi 管理者啟用專用 Project 與 Workspace，在 Project policy 核准 `whippet.author`、撰稿所需工具、專用 pool、模型 ID 和正值模型額度。對 `PUT /v1/admin/projects/{project_id}/models/author-model` 送 `{"name":"Whippet author","enabled":true,"routes":["node_direct"]}`。provider 的 URL、模型名稱及金鑰只放在節點。
-2. 呼叫 `POST /v1/admin/nodes` 核發新的身分，將 `pool_id` 與 `project_ids` 替換為管理者核准的值。保存回應中的 token 供該 Server 使用。
-
-   ```json
-   {"id":"whippet-author-direct","name":"Whippet author","kind":"manager","mode":"managed","model_route":"node_direct","pool_id":"whippet-pool","capacity":1,"project_ids":["whippet-project"]}
-   ```
-
-3. 在 Server 環境設定節點與模型對應，並由部署機密管理注入 `WHIPPET_AUTHOR_PROVIDER_TOKEN` 及該節點專用的 `WHIPPET_AGENT_GATEWAY_NODE_TOKEN`。以下 endpoint 和供應商模型名稱需換成部署的實際值。
-
-   ```sh
-   export WHIPPET_AGENT_GATEWAY_URL=https://lab-masa.nanshan.com.tw/corgi
-   export WHIPPET_AGENT_GATEWAY_PROJECT_ID=whippet-project
-   export WHIPPET_AGENT_GATEWAY_NODE_ID=whippet-author-direct
-   export WHIPPET_AGENT_GATEWAY_MODEL_IDS=author-model
-   export WHIPPET_AGENT_GATEWAY_MODEL_ROUTE=node_direct
-   export WHIPPET_AGENT_GATEWAY_DIRECT_MODELS='{"author-model":{"endpoint":"https://provider.example/v1/chat/completions","model":"provider-model","credential_env":"WHIPPET_AUTHOR_PROVIDER_TOKEN"}}'
-   ```
-
-   使用 Compose 時，將 provider 環境變數明確傳給 `server` 服務。可在既有部署的 override 加入下列片段，並與原有 TLS 設定一起啟動。
-
-   ```yaml
-   services:
-     server:
-       environment:
-         WHIPPET_AUTHOR_PROVIDER_TOKEN: ${WHIPPET_AUTHOR_PROVIDER_TOKEN:?required}
-   ```
-
-4. Corgi 管理端查詢 `GET /v1/admin/nodes`，確認新 ID、`kind=manager`、`model_route=node_direct`、心跳與 `ready_models` 中的 Project/model 配對。對應 Whippet Manager 應已上線且啟用 Gateway 撰稿。若任務仍排隊，查核該配對、Project policy、pool 容量和 Manager 是否處於排空狀態。
-5. 直連模型呼叫由節點取得當次 attempt 的放行收據，只有 `dispatch=true` 且租約與期限有效時會送出 provider 請求。用相同 attempt、request ID 與摘要對帳；`dispatch=false` 代表已處理。以原識別碼結算 `succeeded`、`failed` 或 `unknown`。查核時記錄 task、attempt、request ID 與結果碼，保留憑證、提示及原始回應於授權邊界內。[Corgi 模型收據契約](../../../corgi/contracts/agent-nodes-v1.md#受管模型呼叫)
-
-省略 `WHIPPET_AGENT_GATEWAY_MODEL_ROUTE` 時，既有受管節點沿用 `gateway` 模型出口；既有自管外部節點沿用獨立 node ID/token 與 self_managed 路由。Whippet 自己的撰稿意圖審核依既有設定執行。
-
-### 啟用與回切 Workspace
-
-1. 在 Whippet Server 設定 Project ID、限定 Workspace 的 Project key、專用 node ID/token、對應 Whippet Manager ID、允許的模型 ID。啟用外部接單時另設 `WHIPPET_AGENT_GATEWAY_EXTERNAL_NODE_ID` 與 `WHIPPET_AGENT_GATEWAY_EXTERNAL_NODE_TOKEN`。Manager 設 `WHIPPET_AGENT_GATEWAY_AUTHOR=true` 並透過 HTTPS 連回 Server。完整變數見 [Server 部署說明](../../services/server/README.md)。
-2. Whippet Super Admin 以 `PUT /api/admin/workspaces/{id}/agent-gateway` 傳入 `{"mode":"gateway","authorAgentId":"whippet-author","externalAgentId":"whippet-external","browserAgentId":"whippet-browser-verify"}`。從該 Workspace 的測試對話提出撰稿要求，使用原帳號讀取候選稿、執行驗證並人工核准。Corgi 端可用該 Project key、原 `X-Gateway-User-ID` 和 task ID 查核 `result_ref`。
-3. 回切時使用同一管理 API 送 `{"mode":"draining"}`，讓在途任務完成，或從 Whippet 取消並關閉獨立瀏覽器。以 GET 查同一 URL，等 `pendingTasks` 與 `pendingBrowserLeases` 都為零，再送 `{"mode":"legacy"}`。以原 Workspace 帳號重新開啟既有驗證 Run，核對報告與產物。
-4. 若只回切模型出口，先讓直連節點排空並對帳；在 Gateway 有權且可連 provider 時，管理者才啟用 `routes:["gateway"]` 和 Gateway 的供應商綁定，停止持有直連身分的 Server，將其環境中的 `WHIPPET_AGENT_GATEWAY_MODEL_ROUTE` 設為 `gateway`、清空 `WHIPPET_AGENT_GATEWAY_DIRECT_MODELS`，恢復原受管 node ID/token 並重啟；確認原節點心跳，再啟用 Workspace 的 `gateway` 模式。模型版本變更可能取消執行中的 attempt。Gateway 仍無法連 provider 時保留直連模型設定，待合格節點恢復後繼續派工。[節點升級與回切](../../../corgi/contracts/agent-nodes-v1.md)
-
-## 重跑 Whippet 專屬驗收
-
-從 Whippet checkout 執行。準備 Go 1.25 以上、Docker、Python 3 與支援 `-addext` 的 OpenSSL。Docker Worker 須能以 `host.docker.internal` 連到宿主的合成站台，建置時需能取得相依套件、Playwright 基底映像與 PostgreSQL 16.11。以下使用本機同層的 Corgi checkout 建置兩種模式的執行檔與映像。
-
-```sh
-GW_BUILD="$(mktemp -d)"
-go -C services/server build -o "$GW_BUILD/whippet-server" ./cmd/server
-go -C services/manager build -o "$GW_BUILD/whippet-manager" ./cmd/manager
-go -C ../corgi build -o "$GW_BUILD/corgi" ./cmd/gateway
-docker build -t whippet-worker:corgi-smoke -f runtimes/worker/Dockerfile .
-docker build -t corgi:whippet-smoke -f ../corgi/deploy/lab-masa/Dockerfile ../corgi
-
-python3 scripts/test/gateway-whippet-smoke.py \
-  --server-binary "$GW_BUILD/whippet-server" --manager-binary "$GW_BUILD/whippet-manager" \
-  --worker-image whippet-worker:corgi-smoke --node-direct-image corgi:whippet-smoke
-
-python3 scripts/test/gateway-whippet-smoke.py \
-  --server-binary "$GW_BUILD/whippet-server" --manager-binary "$GW_BUILD/whippet-manager" \
-  --worker-image whippet-worker:corgi-smoke --gateway-binary "$GW_BUILD/corgi" --company-snapshot
-```
-
-直連案例將 Gateway 與臨時資料庫置於同一個容器網路命名空間，僅允許宿主上的 Server 連到指定的 loopback provider URL。腳本先驗證從 Gateway 的網路命名空間連該 URL 會遭拒，再從正常 Whippet 對話入口送出合成任務。用每筆輸出的 task、attempt 比對節點放行及結算、provider 呼叫次數、原使用者讀取成功與跨使用者拒絕。第二次使用獨立資料庫、Project 與 token 驗證 Gateway 模型出口、自管接單與公司撰稿快照。可在第二條指令加上 `--external-only`，重跑外部接單在 Server 重啟後取回原租約與快照的驗證。兩次均應完成取消、回切及歷史報告比對，最後輸出 `"phase":"complete"`。
 
 ### 公司 Agent 契約隔離驗收結果
 
