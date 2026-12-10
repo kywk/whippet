@@ -2,6 +2,24 @@
 
 需求與技術邊界見 [MVP 規格](../requirements/mvp.md) 與 [架構設計](../architecture/design.md)。
 
+## 單軌收斂與架構重構
+
+[規格與驗收 R1–R8](../requirements/single-track-consolidation/spec.md) · [任務卡](../requirements/single-track-consolidation/tickets/) · [分工](delegation.md#單軌收斂與架構重構) · [開工交接](../requirements/single-track-consolidation/pm-prompt.md)。分支 `refactor/single-track`，worktree `~/workspace/worktree/whippet/refactor-single-track`。本表為唯一進度來源，開工時登記實際承接者。
+
+| 任務 | 狀態 | 依賴 | 交付與完成條件 |
+| --- | --- | --- | --- |
+| STC-0 規格、計畫、分工與基準 | 進行中（2026-12-11，總指揮） | — | 規格、任務卡 01–10、開工交接已完成；尚待在 worktree 記錄基準測試結果與耗時。 |
+| STC-1 文件與契約收斂（Ticket 01） | 待辦 | STC-0 | 合併為單一 `contracts/whippet-v1.md`，刪除相容條文與歷史文件，更新索引；連結檢查零錯誤。 |
+| STC-2 Flyway baseline（Ticket 02） | 待辦 | STC-1 | `V1__schema.sql`、`migrate` 一次性服務、Server 版本核對、template database 測試輔助；整合測試全綠。 |
+| STC-3 單一 AI 路徑與引擎（Ticket 03） | 待辦 | STC-2 | 刪除 `gateway_mode`、本地 AI 派工、`author_engine`；未設定 Corgi 回 `gateway_unavailable`。 |
+| STC-4 刪除全站 AI 資源、抽出執行節點（Ticket 04） | 待辦 | STC-3 | 只留受管 Manager 登錄、容量與指派；Web 全站管理收斂。 |
+| STC-5 刪除 AI 主管團隊（Ticket 05） | 待辦 | STC-4 | Server、Manager、Web、Skill、工具註冊表中的團隊功能全數刪除。 |
+| STC-6 前端 API 收斂（Ticket 06） | 待辦 | STC-5 | `WhippetApi` 全部必填，刪除 mock；Chrome 主流程通過。 |
+| STC-7 腳本、部署與 Worker 清理（Ticket 07） | 待辦 | STC-2（與 STC-3 並行） | 刪除里程碑腳本與 spike；smoke 改寫為新規格。 |
+| STC-8 領域拆分草案（Ticket 08） | 待辦 | STC-3–7 | 草案寫入架構文件，**須使用者確認**。 |
+| STC-9 依領域拆分 Server（Ticket 09） | 待辦 | STC-8 確認 | 確認後細分子任務；每領域一次提交，整合測試全綠。 |
+| STC-10 端到端驗收與合併（Ticket 10） | 待辦 | STC-9 | 真實 Corgi 上 R1–R8 通過，合併至本機 `develop`，不 push。 |
+
 ## Corgi 單軌串接與消費端治理
 
 [需求與驗收 A1–A6](../requirements/corgi-single-track/spec.md) · [契約介面 v1](../../contracts/corgi-single-track-v1.md) · [分工任務](delegation.md#corgi-單軌串接與消費端治理) · [維運作業手冊](../guides/corgi-operations-runbook.md) · [給 Corgi 的消費端建議](handoff/corgi-consumer-feedback.md)。本表為唯一進度來源，開工時登記實際承接者。

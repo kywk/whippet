@@ -1,0 +1,17 @@
+# 04: 刪除全站 AI 資源管理，抽出執行節點模組（第 3 階段 B）
+
+**What to build:** 刪除 Whippet 端 Agent 設定、供應商金鑰、技能路由、調配提案、AI Token 與 AI MCP 工具。受管 Manager 的登錄、心跳、容量、占用、Workspace 指派與暫停／恢復，抽成獨立的執行節點模組，由 Corgi 受管節點與本地 claim 共用。規格依據見 [spec.md](../spec.md) 的決策 3、5。
+
+**Blocked by:** 03
+
+**Status:** todo
+
+- [ ] 盤點 `site_ai_*` 的符號：受管 Manager 相關（例如 `siteAIManagerOccupancy`、Manager 登錄與指派）搬到新的執行節點檔案群並更名（例如 `node_registry`、`node_capacity`），其餘刪除。
+- [ ] V1：刪除 Agent、金鑰、路由、提案、AI Token 相關資料表與欄位；保留並整理 Manager 登錄、指派與狀態表。
+- [ ] 刪除全站 AI 資源的 HTTP 路由與 MCP 工具，`contracts/tools/registry.json` 同步更新。
+- [ ] Web：刪除 `AiAgents`、`AiAgentCreate`、`AiResources`、`AiRouting`、`AiManager*`、`aiAdminTypes` 與 `ai-manager.css`；全站管理改為顯示 Workspace、成員、角色與 Manager 狀態（沿用既有元件）。
+- [ ] 刪除或改寫對應測試；保留並更名 Manager 容量、占用與指派的測試。
+
+**Owner：** Server 收斂 Agent。**可寫入：** 同 03，另含 `contracts/tools/`。
+
+**驗證：** Server 整合測試全綠；Web 建置通過；Chrome 檢視全站管理頁；已刪除的 API 回 404；`grep -rn "site_ai\|siteAI"` 零命中，或只剩更名前的說明。

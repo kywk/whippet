@@ -2,6 +2,39 @@
 
 依任務編號查詢負責角色與寫入範圍。各任務進度與驗收結果統一記錄於 [實作計畫](implementation.md)。
 
+## 單軌收斂與架構重構
+
+進度見[實作計畫](implementation.md#單軌收斂與架構重構)，任務內容見[任務卡](../requirements/single-track-consolidation/tickets/)。同一時間每個檔案只有一位 owner。
+
+| 負責角色 | 任務與寫入範圍 | 交接成果與最小驗證 |
+| --- | --- | --- |
+| 總指揮／整合 | STC-0、STC-1、STC-8、STC-10；`AGENTS.md`、`.agent-rules/`、`contracts/`、`docs/` | 單一現行規格與契約、領域拆分草案、R1–R8 驗收證據。最小驗證：連結檢查、使用者確認草案、真實 Corgi smoke。 |
+| Server 資料 Agent | STC-2；`services/server/db/`、遷移與建庫測試輔助、`cmd/server/`、`deploy/compose.server*.yml`、`deploy/db/`、`scripts/db/` | Flyway baseline、版本核對、template database 測試輔助。最小驗證：空庫 `migrate` 與 `validate`、版本核對三情境、整合測試（`-race`）全綠。 |
+| Server 收斂 Agent | STC-3→STC-4→STC-5 依序；`services/server/`、`services/manager/`、`runtimes/worker/src/author/`（引擎選擇）、`apps/web/src/` 中被刪功能的檔案、`skills/`、`contracts/tools/`、`V1__schema.sql` | 單一 AI 路徑、執行節點模組、刪除全站 AI 與團隊。最小驗證：各模組測試全綠、Web 建置、刪除清單搜尋零命中。 |
+| Web Agent | STC-6；`apps/web/` | 必填 API、刪除 mock。最小驗證：`tsc`、建置、Chrome 主流程。 |
+| 工具與 Worker Agent | STC-7；`scripts/`（`db/` 除外）、`deploy/`（Compose 檔除外）、`runtimes/worker/`（引擎選擇除外） | 刪除歷史腳本與 spike、smoke 改寫、測試更名。最小驗證：Worker `npm test`、smoke `py_compile` 與 `--help`。 |
+| 領域重構 Agent（STC-8 確認後指派） | STC-9；依草案逐領域分派 | 行為不變的子套件拆分。最小驗證：每次提交整合測試全綠、無循環相依。 |
+
+### 波次
+
+1. STC-1 → STC-2（依序）。
+2. STC-3 → STC-4 → STC-5 → STC-6（依序）；STC-7 在 STC-2 合併後與 STC-3 並行。
+3. STC-8 草案 → 使用者確認 → STC-9。
+4. STC-10。
+
+### 任務卡範本
+
+```text
+目標：完成 STC-N（任務卡標題）。
+Owner：<角色>；可修改：<寫入範圍，取自上表>。
+讀取：AGENTS.md、docs/requirements/single-track-consolidation/spec.md、對應 tickets/NN-*.md。
+依賴：<前置 STC>；以 refactor/single-track 最新提交為基準。
+交付：任務卡所列勾選項目。
+最小驗證：任務卡「驗證」段落。
+邊界：不修改寫入範圍外的檔案；需要動到共用介面或 V1 schema 時，先回報總指揮。
+回報：修改檔案、介面與 schema 差異、實際測試結果、未決刪除項目與剩餘風險。
+```
+
 ## Corgi 單軌串接與消費端治理
 
 以下保留開發期間的分工。三個波次均已完成，結案結果見[實作計畫](implementation.md#corgi-單軌串接與消費端治理)，部署試行見 [PM 交接](../requirements/corgi-single-track/pm-prompt.md)。
