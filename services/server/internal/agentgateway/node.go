@@ -44,6 +44,7 @@ type Assignment struct {
 	ModelRequests      int64           `json:"model_requests,omitempty"`
 	ModelRoute         string          `json:"model_route"`
 	CancelRequested    bool            `json:"cancel_requested"`
+	Reason             string          `json:"reason_code,omitempty"`
 	Harness            string          `json:"harness,omitempty"`
 	DomainInstructions string          `json:"domain_instructions,omitempty"`
 	Skills             []string        `json:"skills,omitempty"`
@@ -52,36 +53,22 @@ type Assignment struct {
 
 type Heartbeat struct {
 	Agent struct {
-		ID    string `json:"node_id"`
-		Kind  string `json:"kind"`
-		Route string `json:"model_route"`
+		ID             string `json:"node_id"`
+		Kind           string `json:"kind"`
+		Route          string `json:"model_route"`
+		Status         string `json:"status"`
+		AvailableSlots int    `json:"available_slots"`
 	} `json:"agent"`
 	Assignments     []Assignment `json:"assignments"`
 	IntervalSeconds int          `json:"heartbeat_interval_seconds"`
+	LeaseTTLSeconds int          `json:"lease_ttl_seconds"`
 }
 
 func (n *Node) Register(ctx context.Context, capabilities, models []string, draining bool) (Heartbeat, error) {
 	var out Heartbeat
 	_, err := n.client.request(ctx, "", http.MethodPost, n.prefix+"/register", map[string]any{
-		"capabilities": capabilities, "ready_model_ids": models, "draining": draining,
-	}, &out)
-	return out, err
-}
-
-// RegisterDirect announces only deployment-bound models within this Project.
-func (n *Node) RegisterDirect(ctx context.Context, capabilities []string, project string, models []string, draining bool) (Heartbeat, error) {
-	var out Heartbeat
-	_, err := n.client.request(ctx, "", http.MethodPost, n.prefix+"/register", map[string]any{
-		"kind": "manager", "model_route": "node_direct", "capabilities": capabilities,
-		"ready_models": map[string][]string{project: append([]string{}, models...)}, "draining": draining,
-	}, &out)
-	return out, err
-}
-
-func (n *Node) Heartbeat(ctx context.Context, leases []Lease, draining bool) (Heartbeat, error) {
-	var out Heartbeat
-	_, err := n.client.request(ctx, "", http.MethodPost, n.prefix+"/heartbeat", map[string]any{
-		"leases": leases, "draining": draining,
+		"capabilities":    append([]string{}, capabilities...),
+		"ready_model_ids": append([]string{}, models...), "draining": draining,
 	}, &out)
 	return out, err
 }
