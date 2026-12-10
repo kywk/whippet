@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/whippet/whippet/services/server/internal/testcase"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
@@ -166,7 +167,7 @@ func (p *Postgres) completeAuthorWith(ctx context.Context, testID, runID, attemp
 		if sessionID == nil || err != nil || session.Status != "active" {
 			result = Result{Status: "cancelled", Error: "The editing session is closed; this result was not applied."}
 		} else {
-			d, readErr := scanDraft(tx.QueryRowContext(ctx, draftSelect+` FOR UPDATE OF d`, testID))
+			d, readErr := testcase.LockDraftState(ctx, tx, testID)
 			if readErr != nil && !errors.Is(readErr, ErrNotFound) {
 				return readErr
 			}
@@ -232,9 +233,11 @@ func (p *Postgres) completeAuthorWith(ctx context.Context, testID, runID, attemp
 					} else {
 						proof, proofErr := p.validationProof(ctx, tx, d)
 						if origin != d.ScriptOrigin || proofErr != nil || checkPublication(d.Revision, true, d, proof) != nil || !summaryBindingMatches(session, d, input, script, settings, runContext) ||
-							(input.ModuleSummary != nil && !runReclaimed(ctx, tx, proof.id)) || input.ValidationEvidence.AttemptID != proof.attemptID || d.summaryRunID == nil || *d.summaryRunID != runID {
+							(input.ModuleSummary != nil && !runReclaimed(ctx, tx, proof.ID)) || input.ValidationEvidence.AttemptID != proof.AttemptID || d.SummaryRunID == nil || *d.SummaryRunID != runID {
 							result = Result{Status: "failed", Error: "Acceptance summary no longer matches the current editing session."}
-						} else if _, err = tx.ExecContext(ctx, `UPDATE drafts SET summary_description=$2,summary_background=$3,summary_name=$4,summary_suggested_tags=$5 WHERE test_id=$1 AND summary_run_id=$6`, testID, out.Description, out.BackgroundSummary, out.Name, tagArrayJSON(out.SuggestedTags), runID); err != nil {
+						} else if err = testcase.SaveDraftSummary(ctx, tx, testID, runID, testcase.PublicationSummary{
+							Description: out.Description, BackgroundSummary: out.BackgroundSummary, Name: out.Name, SuggestedTags: out.SuggestedTags,
+						}); err != nil {
 							return err
 						}
 					}
@@ -336,7 +339,7 @@ func (p *Postgres) completeAuthorWith(ctx context.Context, testID, runID, attemp
 						if _, err = tx.ExecContext(ctx, `UPDATE editing_sessions SET context_revision=context_revision+1,conversation_summary=COALESCE($2,conversation_summary) WHERE id=$1`, session.ID, recap); err != nil {
 							return err
 						}
-						if err = clearDraftSummary(ctx, tx, testID); err != nil {
+						if err = testcase.ClearDraftSummary(ctx, tx, testID); err != nil {
 							return err
 						}
 					}

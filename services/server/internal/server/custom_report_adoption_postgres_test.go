@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/whippet/whippet/services/server/internal/testcase"
 )
 
 func TestCustomReportAdoptionPostgres(t *testing.T) {
@@ -96,7 +98,7 @@ func TestCustomReportAdoptionPostgres(t *testing.T) {
 	_, err = f.store.SaveDraft(f.ctx, f.draft.TestID, f.draft.EditingSessionID, f.draft.Revision, cr2Script+"\n// another tab")
 	cr2Must(t, err)
 	adopt(old, 409, "custom_report_preview_stale")
-	f.draft, err = scanDraft(f.store.DB.QueryRowContext(f.ctx, draftSelect, f.draft.TestID))
+	f.draft, err = testcase.ReadDraftState(f.ctx, f.store.DB, f.draft.TestID)
 	cr2Must(t, err)
 	validationID := f.validate(t)
 	state = f.proposal(t, configure(), cr2Settings(), 200)
@@ -138,7 +140,7 @@ func TestCustomReportAdoptionPostgres(t *testing.T) {
 	}
 	next, _, err := f.store.StartEditingSession(f.ctx, f.draft.TestID)
 	cr2Must(t, err)
-	f.draft, err = scanDraft(f.store.DB.QueryRowContext(f.ctx, draftSelect, next.TestID))
+	f.draft, err = testcase.ReadDraftState(f.ctx, f.store.DB, next.TestID)
 	cr2Must(t, err)
 	nextValidation := f.validate(t)
 	inherited := configure()

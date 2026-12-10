@@ -209,39 +209,3 @@ func (p *Postgres) completeWorkspaceAuthorWith(ctx context.Context, workspaceID,
 	}
 	return tx.Commit()
 }
-
-func (p *Postgres) RefreshWorkspaceDrafts(ctx context.Context, tx *sql.Tx, id string, secrets bool) error {
-	rows, err := tx.QueryContext(ctx, `SELECT id FROM tests WHERE workspace_id=$1 ORDER BY id FOR UPDATE`, id)
-	if err != nil {
-		return err
-	}
-	for rows.Next() {
-		var testID string
-		if err = rows.Scan(&testID); err != nil {
-			rows.Close()
-			return err
-		}
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return err
-	}
-	w, pid, err := workspacedomain.ReadCore(ctx, tx, id, false)
-	if err != nil {
-		return err
-	}
-	w, err = workspacedomain.FillWorkspace(ctx, tx, w, pid, secrets)
-	if err != nil {
-		return err
-	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO draft_revisions(test_id,revision,script,script_hash,timeout_ms,workspace_settings,workspace_context,script_origin,module,stages)
- SELECT dr.test_id,dr.revision+1,dr.script,dr.script_hash,$2,$3,$4,dr.script_origin,dr.module,dr.stages FROM drafts d JOIN tests t ON t.id=d.test_id
- JOIN draft_revisions dr ON dr.test_id=d.test_id AND dr.revision=d.current_revision JOIN editing_sessions e ON e.id=d.editing_session_id
- WHERE t.workspace_id=$1 AND e.status='active'`, id, w.TimeoutMS, workspacedomain.SettingsJSON(&w.WorkspaceSettings), jsonText(workspacedomain.ScopeContext(w))); err != nil {
-		return err
-	}
-	_, err = tx.ExecContext(ctx, `UPDATE drafts d SET current_revision=current_revision+1,validation_run_id=NULL,summary_run_id=NULL,summary_description=NULL,summary_background=NULL,summary_name=NULL,summary_suggested_tags=DEFAULT,updated_at=now()
- FROM tests t,editing_sessions e WHERE d.test_id=t.id AND t.workspace_id=$1 AND e.id=d.editing_session_id AND e.status='active'`, id)
-	return err
-}

@@ -12,12 +12,14 @@ import (
 	"github.com/whippet/whippet/services/server/internal/access"
 	"github.com/whippet/whippet/services/server/internal/core"
 	"github.com/whippet/whippet/services/server/internal/node"
+	"github.com/whippet/whippet/services/server/internal/testcase"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 type Postgres struct {
 	*access.Service
 	*WorkspaceService
+	*TestcaseService
 	accessRoles   workspaceRoleStore
 	accessTokens  tokenStateStore
 	accessAudits  transactionAuditAppender
@@ -49,75 +51,6 @@ func (p *Postgres) CheckSchemaVersion(ctx context.Context) error {
 }
 
 func (p *Postgres) Ping(ctx context.Context) error { return p.DB.PingContext(ctx) }
-
-const testColumns = `id,workspace_id,name,
- COALESCE((SELECT n.description_override FROM test_version_notes n WHERE n.version_id=tests.published_version_id),description),
- published_version_id,kind,slug,deleted_at IS NOT NULL AND archived_at IS NULL,archived_at IS NOT NULL,
- COALESCE(tags,'null'::jsonb),metadata_revision,
- (SELECT json_build_object('id',e.id,'status',e.status,'draftRevision',d.current_revision,'updatedAt',d.updated_at)
-  FROM editing_sessions e JOIN drafts d ON d.editing_session_id=e.id
-  WHERE e.test_id=tests.id AND e.status IN ('active','discarding'))`
-
-func scanTest(row scanner) (Test, error) {
-	var t Test
-	var active, tags []byte
-	err := row.Scan(&t.ID, &t.WorkspaceID, &t.Name, &t.Description, &t.PublishedVersionID, &t.Kind, &t.Slug, &t.Deleted, &t.Archived, &tags, &t.MetadataRevision, &active)
-	if err == nil {
-		err = json.Unmarshal(tags, &t.Tags)
-	}
-	if err == nil && len(active) > 0 {
-		err = json.Unmarshal(active, &t.ActiveEditingSession)
-	}
-	return t, dbError(err)
-}
-
-func (p *Postgres) Tests(ctx context.Context, workspaceID string) ([]Test, error) {
-	return p.listTests(ctx, workspaceID, false)
-}
-
-func (p *Postgres) ArchivedTests(ctx context.Context, workspaceID string) ([]Test, error) {
-	return p.listTests(ctx, workspaceID, true)
-}
-
-func (p *Postgres) listTests(ctx context.Context, workspaceID string, archived bool) ([]Test, error) {
-	var exists bool
-	if err := p.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM workspaces WHERE id=$1)`, workspaceID).Scan(&exists); err != nil {
-		return nil, err
-	}
-	if !exists {
-		return nil, ErrNotFound
-	}
-	filter := "deleted_at IS NULL"
-	if archived {
-		filter = "archived_at IS NOT NULL"
-	}
-	rows, err := p.DB.QueryContext(ctx, `SELECT `+testColumns+` FROM tests WHERE workspace_id=$1 AND `+filter+` ORDER BY id`, workspaceID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []Test{}
-	for rows.Next() {
-		t, err := scanTest(rows)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, t)
-	}
-	return items, rows.Err()
-}
-
-func (p *Postgres) Test(ctx context.Context, id string) (Test, error) {
-	test, err := readTest(ctx, p.DB, id)
-	if test.Deleted {
-		return Test{}, ErrNotFound
-	}
-	return test, err
-}
-
-func readTest(ctx context.Context, q queryDB, id string) (Test, error) {
-	return scanTest(q.QueryRowContext(ctx, `SELECT `+testColumns+` FROM tests WHERE id=$1`, id))
-}
 
 const runReportURL = `CASE WHEN EXISTS(SELECT 1 FROM artifacts a WHERE a.run_id=r.id AND a.attempt_id=r.attempt_id AND a.name='report.html')
     THEN '/api/runs/' || r.id::text || '/artifacts/report.html' ELSE '' END`
@@ -225,8 +158,7 @@ func (p *Postgres) createPublishedRun(ctx context.Context, testID string, option
 	if err != nil {
 		return Run{}, err
 	}
-	v, err := scanVersion(tx.QueryRowContext(ctx, `SELECT `+versionColumns+` FROM test_versions WHERE test_id=$1
- AND id=COALESCE(NULLIF($2,'')::uuid,(SELECT published_version_id FROM tests WHERE id=$1))`, testID, options.VersionID))
+	v, err := testcase.ReadVersionForRun(ctx, tx, testID, options.VersionID)
 	if err != nil {
 		if err == ErrNotFound && options.VersionID == "" {
 			return Run{}, ErrConflict
@@ -250,13 +182,13 @@ func (p *Postgres) createPublishedRun(ctx context.Context, testID string, option
 			if testKind != "test" {
 				return Run{}, errCustomReportNotConfigured
 			}
-			if _, err := decodeCustomReport(v.customReport); err != nil {
+			if _, err := decodeCustomReport(v.CustomReportSnapshot()); err != nil {
 				return Run{}, err
 			}
-			customReport = string(v.customReport)
+			customReport = string(v.CustomReportSnapshot())
 		}
 	}
-	d := draftState{Draft: Draft{TestID: v.TestID, Revision: v.Revision, Script: v.Script, EditingSessionID: stringValue(v.EditingSessionID), ValidationRunID: v.ValidationRunID, Module: v.Module, Stages: v.Stages, WorkspaceSettings: v.WorkspaceSettings, WorkspaceContext: v.WorkspaceContext, ScriptOrigin: v.ScriptOrigin}, hash: scriptHash(v.Script), timeoutMS: v.WorkspaceSettings.TimeoutMS}
+	d := draftState{Draft: Draft{TestID: v.TestID, Revision: v.Revision, Script: v.Script, EditingSessionID: stringValue(v.EditingSessionID), ValidationRunID: v.ValidationRunID, Module: v.Module, Stages: v.Stages, WorkspaceSettings: v.WorkspaceSettings, WorkspaceContext: v.WorkspaceContext, ScriptOrigin: v.ScriptOrigin}, Hash: scriptHash(v.Script), TimeoutMS: v.WorkspaceSettings.TimeoutMS}
 	bundle, err := bundleForDraft(ctx, tx, d)
 	if err != nil {
 		return Run{}, err

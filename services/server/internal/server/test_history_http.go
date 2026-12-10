@@ -5,6 +5,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/whippet/whippet/services/server/internal/testcase"
 )
 
 const (
@@ -131,7 +133,7 @@ func (a *API) versions(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
-	page, err := a.store.VersionSummaries(r.Context(), id, options)
+	page, err := a.store.VersionSummaries(r.Context(), id, testcase.HistoryQuery{Limit: options.limit, After: options.after})
 	if err != nil {
 		a.fail(w, err)
 		return

@@ -3,8 +3,6 @@ package server
 import (
 	"context"
 	"database/sql"
-	"fmt"
-	"strings"
 )
 
 func moduleCheckpointAuthor(input AuthorInput) bool {
@@ -13,16 +11,6 @@ func moduleCheckpointAuthor(input AuthorInput) bool {
 
 func standaloneModule(input AuthorInput) bool {
 	return input.SkillID == "module-authoring" && input.Platform != nil && input.Platform.Module != nil && input.Platform.PlanID == nil && input.Platform.StageID == nil
-}
-
-// Same ordered length-prefixed UTF-8 fields as the Worker and Manager. Includes
-// the complete harness; JSON escaping and object property order are irrelevant.
-func moduleCheckpointHash(m *Module) string {
-	var text strings.Builder
-	for _, value := range []string{m.Slug, m.ModuleKind, m.ExportName, m.Signature, m.Inputs, m.Returns, m.Preconditions, m.Postconditions, m.Harness} {
-		fmt.Fprintf(&text, "%d:%s", len(value), value)
-	}
-	return scriptHash(text.String())
 }
 
 func validateModulePartial(out moduleAuthorOutput, input AuthorInput, registry *ToolRegistry) error {

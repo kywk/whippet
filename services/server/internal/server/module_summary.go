@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 )
 
@@ -44,25 +43,7 @@ func moduleSummaryMatches(d draftState, input AuthorInput) bool {
 	}
 	return jsonText(expected) == jsonText(input.ModuleSummary)
 }
-func reserveModuleVersion(ctx context.Context, tx *sql.Tx, d draftState, hash string) (string, error) {
-	if _, err := tx.ExecContext(ctx, `INSERT INTO module_version_candidates(id,test_id,editing_session_id,revision,bundle_hash) VALUES($1,$2,$3,$4,$5) ON CONFLICT(test_id,editing_session_id,revision,bundle_hash) DO NOTHING`, NewID(), d.TestID, d.EditingSessionID, d.Revision, hash); err != nil {
-		return "", err
-	}
-	var id string
-	err := tx.QueryRowContext(ctx, `SELECT id FROM module_version_candidates WHERE test_id=$1 AND editing_session_id=$2 AND revision=$3 AND bundle_hash=$4`, d.TestID, d.EditingSessionID, d.Revision, hash).Scan(&id)
-	return id, err
-}
 func runReclaimed(ctx context.Context, q queryDB, id string) bool {
 	var released bool
 	return q.QueryRowContext(ctx, `SELECT slot_released FROM runs WHERE id=$1`, id).Scan(&released) == nil && released
-}
-func summaryTargetKind(ctx context.Context, q queryDB, test string) (string, error) {
-	var kind string
-	if err := q.QueryRowContext(ctx, `SELECT kind FROM tests WHERE id=$1`, test).Scan(&kind); err != nil {
-		return "", dbError(err)
-	}
-	if kind != "test" && kind != "module" {
-		return "", ErrConflict
-	}
-	return kind, nil
 }

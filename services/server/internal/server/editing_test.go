@@ -37,10 +37,10 @@ func TestM7SummaryBindingRejectsOldContextSessionAndSettings(t *testing.T) {
 	validationID := NewID()
 	s := EditingSession{ID: NewID(), TestID: NewID(), Status: "active", ConversationID: NewID(), ContextRevision: 2}
 	settings := &WorkspaceSettings{Revision: 1, Sites: []WorkspaceSite{}, TimeoutMS: 60000}
-	d := draftState{Draft: Draft{TestID: s.TestID, EditingSessionID: s.ID, Revision: 4, Script: "fixed script", WorkspaceSettings: settings, ValidationRunID: &validationID}, timeoutMS: 60000}
-	d.hash = scriptHash(d.Script)
+	d := draftState{Draft: Draft{TestID: s.TestID, EditingSessionID: s.ID, Revision: 4, Script: "fixed script", WorkspaceSettings: settings, ValidationRunID: &validationID}, TimeoutMS: 60000}
+	d.Hash = scriptHash(d.Script)
 	input := editingAuthorInput(s, d, "acceptance-summary", []ChatMessage{})
-	input.ValidationEvidence = &ValidationEvidence{RunID: validationID, AttemptID: NewID(), DraftRevision: 4, ScriptHash: d.hash, TimeoutMS: 60000, Status: "succeeded", ReportsReady: true, Stats: ValidationStats{Expected: 1}}
+	input.ValidationEvidence = &ValidationEvidence{RunID: validationID, AttemptID: NewID(), DraftRevision: 4, ScriptHash: d.Hash, TimeoutMS: 60000, Status: "succeeded", ReportsReady: true, Stats: ValidationStats{Expected: 1}}
 	if !summaryBindingMatches(s, d, input, d.Script, settings) {
 		t.Fatal("valid summary binding rejected")
 	}

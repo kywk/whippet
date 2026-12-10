@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"sort"
+
+	"github.com/whippet/whippet/services/server/internal/testcase"
 )
 
 type BatchModuleMetadata struct {
@@ -67,20 +69,20 @@ func (p *Postgres) batchEvidence(ctx context.Context, tx *sql.Tx, d draftState) 
 	if err != nil {
 		return ValidationEvidence{}, "", err
 	}
-	if checkPublication(d.Revision, true, d, proof) != nil || proof.bundle == nil {
+	if checkPublication(d.Revision, true, d, proof) != nil || proof.Bundle == nil {
 		return ValidationEvidence{}, "", ErrConflict
 	}
 	execution := d
-	execution.ScriptOrigin = proof.bundle.origin()
+	execution.ScriptOrigin = proof.Bundle.Origin()
 	if _, _, err = executionForDraft(ctx, tx, execution); err != nil {
 		return ValidationEvidence{}, "", err
 	}
 
 	var released bool
-	if err = tx.QueryRowContext(ctx, `SELECT slot_released FROM runs WHERE id=$1`, proof.id).Scan(&released); err != nil || !released {
+	if err = tx.QueryRowContext(ctx, `SELECT slot_released FROM runs WHERE id=$1`, proof.ID).Scan(&released); err != nil || !released {
 		return ValidationEvidence{}, "", ErrConflict
 	}
-	data, err := p.readArtifactBytes(ctx, tx, proof.id, proof.attemptID, "results.json", MaxArtifactBytes)
+	data, err := p.readArtifactBytes(ctx, tx, proof.ID, proof.AttemptID, "results.json", MaxArtifactBytes)
 	if err != nil {
 		return ValidationEvidence{}, "", ErrConflict
 	}
@@ -91,11 +93,11 @@ func (p *Postgres) batchEvidence(ctx context.Context, tx *sql.Tx, d draftState) 
 	if json.Unmarshal(data, &report) != nil || report.Stats == nil || report.Stats.Expected < 1 || report.Stats.Unexpected != 0 || report.Stats.Flaky < 0 || report.Stats.Skipped < 0 || report.Stats.Duration < 0 || report.Errors == nil || len(report.Errors) != 0 {
 		return ValidationEvidence{}, "", ErrConflict
 	}
-	hash, err := proof.bundle.hash()
+	hash, err := proof.Bundle.Hash()
 	if err != nil {
 		return ValidationEvidence{}, "", err
 	}
-	return ValidationEvidence{RunID: proof.id, AttemptID: proof.attemptID, DraftRevision: d.Revision, ScriptHash: proof.hash, TimeoutMS: proof.timeoutMS, Status: "succeeded", ReportsReady: true, Stats: *report.Stats}, hash, nil
+	return ValidationEvidence{RunID: proof.ID, AttemptID: proof.AttemptID, DraftRevision: d.Revision, ScriptHash: proof.Hash, TimeoutMS: proof.TimeoutMS, Status: "succeeded", ReportsReady: true, Stats: *report.Stats}, hash, nil
 }
 func (p *Postgres) buildPlanBatch(ctx context.Context, tx *sql.Tx, plan *Plan, d draftState, s EditingSession) (*AuthorBatch, error) {
 	if plan.Status != "composed" || plan.BaseRevision != d.Revision || plan.ContextRevision != s.ContextRevision || plan.ValidationRunID == nil || d.ValidationRunID == nil || *plan.ValidationRunID != *d.ValidationRunID {
@@ -155,7 +157,7 @@ func (p *Postgres) buildPlanBatch(ctx context.Context, tx *sql.Tx, plan *Plan, d
 				return nil, ErrConflict
 			}
 		} else {
-			v, e := scanVersion(tx.QueryRowContext(ctx, `SELECT `+versionColumns+` FROM test_versions WHERE id=$1 AND test_id=$2`, version, stage.ModuleTestID))
+			v, e := testcase.ReadFrozenVersion(ctx, tx, stage.ModuleTestID, version)
 			if e != nil {
 				return nil, e
 			}
@@ -163,7 +165,7 @@ func (p *Postgres) buildPlanBatch(ctx context.Context, tx *sql.Tx, plan *Plan, d
 			if err = tx.QueryRowContext(ctx, `SELECT context_revision,timeout_ms FROM test_versions WHERE id=$1`, version).Scan(&contextRevision, &timeout); err != nil {
 				return nil, err
 			}
-			md = draftState{Draft: Draft{TestID: v.TestID, Revision: v.Revision, Script: v.Script, EditingSessionID: stringValue(v.EditingSessionID), ValidationRunID: v.ValidationRunID, Module: v.Module, Stages: v.Stages, WorkspaceSettings: v.WorkspaceSettings, WorkspaceContext: v.WorkspaceContext, ScriptOrigin: v.ScriptOrigin}, hash: scriptHash(v.Script), timeoutMS: timeout}
+			md = draftState{Draft: Draft{TestID: v.TestID, Revision: v.Revision, Script: v.Script, EditingSessionID: stringValue(v.EditingSessionID), ValidationRunID: v.ValidationRunID, Module: v.Module, Stages: v.Stages, WorkspaceSettings: v.WorkspaceSettings, WorkspaceContext: v.WorkspaceContext, ScriptOrigin: v.ScriptOrigin}, Hash: scriptHash(v.Script), TimeoutMS: timeout}
 		}
 		proof, bundleHash, err := p.batchEvidence(ctx, tx, md)
 		if err != nil {

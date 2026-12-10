@@ -6,23 +6,9 @@ import (
 	"regexp"
 	"time"
 
+	"github.com/whippet/whippet/services/server/internal/testcase"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
-
-type Test struct {
-	Kind                 string                `json:"kind"`
-	Slug                 *string               `json:"slug,omitempty"`
-	ID                   string                `json:"id"`
-	WorkspaceID          string                `json:"workspaceId"`
-	Name                 string                `json:"name"`
-	Description          string                `json:"description"`
-	Tags                 []string              `json:"tags"`
-	MetadataRevision     int                   `json:"metadataRevision"`
-	PublishedVersionID   *string               `json:"publishedVersionId"`
-	ActiveEditingSession *ActiveEditingSession `json:"activeEditingSession"`
-	Deleted              bool                  `json:"deleted,omitempty"`
-	Archived             bool                  `json:"archived,omitempty"`
-}
 
 type Run struct {
 	chainBudget           *authorChainBudget
@@ -58,62 +44,12 @@ type Run struct {
 	ProgressEvents        []string           `json:"progressEvents,omitempty"`
 }
 
-type Draft struct {
-	Module            *Module            `json:"module,omitempty"`
-	Stages            []Stage            `json:"stages,omitempty"`
-	ScriptOrigin      string             `json:"scriptOrigin"`
-	WorkspaceContext  *WorkspaceContext  `json:"workspaceContext,omitempty"`
-	EditingSessionID  string             `json:"editingSessionId"`
-	TestID            string             `json:"testId"`
-	Revision          int                `json:"revision"`
-	Script            string             `json:"script"`
-	UpdatedAt         time.Time          `json:"updatedAt"`
-	ValidationRunID   *string            `json:"validationRunId,omitempty"`
-	ValidationStatus  string             `json:"validationStatus,omitempty"`
-	ReportURL         string             `json:"reportUrl,omitempty"`
-	WorkspaceSettings *WorkspaceSettings `json:"workspaceSettings,omitempty"`
-}
-
-type Version struct {
-	customReport          []byte
-	HasCustomReport       bool               `json:"hasCustomReport"`
-	CustomReportPreviewID *string            `json:"customReportPreviewId,omitempty"`
-	Module                *Module            `json:"module,omitempty"`
-	Stages                []Stage            `json:"stages,omitempty"`
-	ScriptOrigin          string             `json:"scriptOrigin"`
-	WorkspaceContext      *WorkspaceContext  `json:"workspaceContext,omitempty"`
-	Description           string             `json:"description"`
-	BackgroundSummary     string             `json:"backgroundSummary"`
-	SuggestedTags         []string           `json:"suggestedTags,omitempty"`
-	SummaryRunID          *string            `json:"summaryRunId"`
-	EditingSessionID      *string            `json:"editingSessionId"`
-	ID                    string             `json:"id"`
-	TestID                string             `json:"testId"`
-	Revision              int                `json:"revision"`
-	Script                string             `json:"script"`
-	CreatedAt             time.Time          `json:"createdAt"`
-	ValidationRunID       *string            `json:"validationRunId"`
-	WorkspaceSettings     *WorkspaceSettings `json:"workspaceSettings,omitempty"`
-}
-
 // Run, Draft and Version are public status views. Dispatch serializes the
 // immutable WorkspaceContext directly for the trusted Manager.
 func (r Run) MarshalJSON() ([]byte, error) {
 	type publicRun Run
 	r.WorkspaceContext = workspacedomain.PublicAccountContext(r.WorkspaceContext)
 	return json.Marshal(publicRun(r))
-}
-
-func (d Draft) MarshalJSON() ([]byte, error) {
-	type publicDraft Draft
-	d.WorkspaceContext = workspacedomain.PublicAccountContext(d.WorkspaceContext)
-	return json.Marshal(publicDraft(d))
-}
-
-func (v Version) MarshalJSON() ([]byte, error) {
-	type publicVersion Version
-	v.WorkspaceContext = workspacedomain.PublicAccountContext(v.WorkspaceContext)
-	return json.Marshal(publicVersion(v))
 }
 
 type Conversation struct {
@@ -291,7 +227,7 @@ type Store interface {
 	ValidateDraft(context.Context, string, string, int) (Run, error)
 	Publish(context.Context, string, string, int, string, bool) (Version, error)
 	Versions(context.Context, string) ([]Version, error)
-	VersionSummaries(context.Context, string, historyPageQuery) (historyPage[versionSummary], error)
+	VersionSummaries(context.Context, string, testcase.HistoryQuery) (testcase.HistoryPage[testcase.VersionSummary], error)
 	Version(context.Context, string, string) (Version, error)
 	VersionConversation(context.Context, string, string, int64) (VersionConversationPage, error)
 	Conversation(context.Context, string, string) (Conversation, error)
