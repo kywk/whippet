@@ -70,7 +70,7 @@ def configure(server, manager, docker, image, *, final=False):
 
 def prepare(stack, wave, services, root, env, token, database, image, api_url, cert, manager_env, *, focus=None):
     docker, start, wait_http, await_ready = services
-    shop = HERE.parents[1] / "deploy/fixtures/m10-shop/server.mjs"
+    shop = HERE.parents[1] / "deploy/fixtures/synthetic-shop/server.mjs"
     credentials = [[f"wla4-secret-{uuid4().hex}", f"wla4-secret-{uuid4().hex}"] for _ in range(2)]
     shop_env = {**env, **dict(zip(("FIXTURE_USERNAME", "FIXTURE_PASSWORD", "FIXTURE_SECOND_USERNAME",
                                   "FIXTURE_SECOND_PASSWORD"), credentials[0] + credentials[1]))}

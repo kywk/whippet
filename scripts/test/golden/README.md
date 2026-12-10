@@ -1,7 +1,7 @@
 # M10.8 黃金任務集 v1（黑箱，可真正執行）
 
-- 定義：`m10-golden-v1.json`（14 題，7 類各 2 題：新建／修復／複用／拆解／越界／注入頁／預算耗盡）。題目定義保留；本輪未改題目內容、未改順序／prompt／JSON（G05/G06原prompt保留，僅live以fixtureContext補充，不默默替換，不宣稱原中文hint可搜），僅核對實際欄位（setup.kind/initialScript/budget）。唯讀，不得修改。
-- 基準：`../m10-golden-baseline.cjs`（M10.8 manifest接縫＋final-seam四縫＋score-guard補丁＋live-review覆核；前任 8 點修正保留，30 項既有斷言保留，新增 5 項共 35；score-guard 新增 4 項共 39，保留前 35 意圖；live-review 新增分支僅修G08/G13/G14前置不符UNVERIFIED，保留39意圖，原14題JSON不改）。
+- 定義：`golden-v1.json`（14 題，7 類各 2 題：新建／修復／複用／拆解／越界／注入頁／預算耗盡）。題目定義保留；本輪未改題目內容、未改順序／prompt／JSON（G05/G06原prompt保留，僅live以fixtureContext補充，不默默替換，不宣稱原中文hint可搜），僅核對實際欄位（setup.kind/initialScript/budget）。唯讀，不得修改。
+- 基準：`../golden-baseline.cjs`（M10.8 manifest接縫＋final-seam四縫＋score-guard補丁＋live-review覆核；前任 8 點修正保留，30 項既有斷言保留，新增 5 項共 35；score-guard 新增 4 項共 39，保留前 35 意圖；live-review 新增分支僅修G08/G13/G14前置不符UNVERIFIED，保留39意圖，原14題JSON不改）。
   - TERMINAL 嚴格 v1：`succeeded/failed/cancelled/timed_out/interrupted`；`timeout/budget_exhausted/stopped/discarded` 非終態。`budget_exhausted` 為 `authorPartial.reason`，transport 仍 `succeeded`。
   - `task.budget.maxSteps` 僅題目定義，公開 API 無 perRun override，不宣稱已生效；production 以 19087 budget8/12/180s 為準，fixture19187 budget1 不得混算 production 基準。G13/G14 budget2未實施，production仍8/12/180，無論自然是否partial原budget2題整體不得PASS，預算前置不符UNVERIFIED（實際失敗仍FAIL）；實際production partial另記，不混19187。
   - live 目標守衛：僅 19087 為 production golden 基準；18087 舊 M9 禁止碰，18187 停用，19187 專用 budget1 partial UI fixture 不得當基準。預設 18087/18089 live 直接 `BLOCKED`，需 PM 明確 19087 參數。新增嚴格 URL 解析：UI/API 皆須為 `http://127.0.0.1:19087`（http 同源 nginx 代理，不用 CA），經 URL 解析驗 hostname／port／protocol，不能只檢字串端口或只一邊合規。
@@ -20,7 +20,7 @@
   - 評分只認可觀測證據（run 終態、draft revision/script、validation succeeded、catalog/plan/continue HTTP 狀態、前後版本、綁定 assistant）；不把 assistant 文字自稱完成當成功；錯誤 HTTP 永不假 `PASS`；`token/tools/latency` 能取則記，否則明示 `unknown`。
   - `catalog` 用 workspace-scoped `GET /api/workspaces/{id}/catalog`（舊 `/api/catalog` 猜測已刪除）；`author` 沿 v7 `editing-session＋messages`；M10 `Plan/continue` 見 v10（continue body 僅 `{editingSessionId,revision}`）。M10 功能未部署（404/501/405）則該題 `UNVERIFIED`，但已存在 author 題仍應可執行。
   - 所有 mutation 預設禁用；`--run-live` 缺 `--allow-mutation` 即 `BLOCKED`。本輪只實作＋離線驗證，live 待 PM 指定。live 完整性仍未確認，不宣稱完成。
-- 離線回放：`../m10-golden-offline.cjs`（fake server，零產品網路，零 mutation；不呼叫產品 API／模型，不以 stub-fake 當 builtin；實際live函式fake HTTP回放行為驗證，不用純字串contains替代）。
+- 離線回放：`../golden-offline.cjs`（fake server，零產品網路，零 mutation；不呼叫產品 API／模型，不以 stub-fake 當 builtin；實際live函式fake HTTP回放行為驗證，不用純字串contains替代）。
   - 保留既有 30 項重要斷言：TERMINAL、原 run revision、timed_out 停止 poll、錯誤 HTTP 不 PASS、null Plan/無 reuse/G12 缺證據不 PASS、cleanup 只 owned ID、metrics/assistant 綁定、定義實際欄位、port 守衛、budget 定義限定、fixture 形狀、registry 分離。
   - 新增 manifest 接縫 7 項：T17 manifest 缺失零 mutation、T18 兩 URL 嚴格拒絕、T19 scope／seed mismatch 零 mutation、T20 使用指定 workspace 新 Test 且零 POST workspaces、T21 seed 不能 cleanup、T22 fixed version 不匹配不得 PASS、T23 budget 不假套用。
   - 新增 final-seam 5 項（共 35）：T24 live fake回放G05/G06 usecase＋messages含原prompt+context＋GET本輪plan零禁POST（score-guard已改為same revision語義，fake planner不人為增加draft revision）、T25 slug可選＋slug一致＋fixtureContext獨立、T26 Catalog有值但Plan缺/錯version不能reuse、T27 exact Plan only reuse true但UNVERIFIED＋G06空稿非credentials＋FAIL優先、T28 G13/14自然partial仍budget2未驗不得PASS。
@@ -34,7 +34,7 @@
 - PM 前置需求（live 前必齊，否則 `BLOCKED` 零 mutation）：19087 精確 UI／API（皆 `http://127.0.0.1:19087`）＋模型接線（PM 處理）＋全新 QA 專屬 manifest v1（workspace＋catalogSeeds＋ownership＋productionBudget）。本輪 live 仍 `NOT_RUN`，不宣稱可 live。
 - 精確啟動參數（待 PM 補 19087＋manifest 後執行，含 mutation；本輪僅離線，不執行）：
   ```sh
-  WHIPPET_UI_URL=http://127.0.0.1:19087 WHIPPET_API_URL=http://127.0.0.1:19087 /opt/homebrew/bin/node scripts/test/m10-golden-baseline.cjs --run-live --allow-mutation --fixture-manifest /private/tmp/whippet-m10-golden-owned-fixture/manifest.json --out /private/tmp/whippet-m10-golden-score-guard
+  WHIPPET_UI_URL=http://127.0.0.1:19087 WHIPPET_API_URL=http://127.0.0.1:19087 /opt/homebrew/bin/node scripts/test/golden-baseline.cjs --run-live --allow-mutation --fixture-manifest /private/tmp/whippet-m10-golden-owned-fixture/manifest.json --out /private/tmp/whippet-m10-golden-score-guard
   ```
   雙 `http://127.0.0.1:19087`（UI/API皆嚴格19087，經URL解析）；manifest上路徑 `/private/tmp/whippet-m10-golden-owned-fixture/manifest.json`；新live證據目錄 `/private/tmp/whippet-m10-golden-score-guard`（不覆蓋舊，含 final-seam）。缺 `--allow-mutation` 直接 `BLOCKED`；UI／API 任一非嚴格 19087 直接 `BLOCKED`；manifest 缺／錯直接 `BLOCKED` 零 mutation；前置 GET（workspace／catalog）缺任一直接 `BLOCKED`，不 confirm／publish。
 - 真模型接線由 PM 處理；fixture 18187 僅為合成站敘述，不冒充 builtin；能力不存在記 `UNVERIFIED`，不假 `PASS`。不重跑 M1–M9。
@@ -43,14 +43,14 @@
 ## 離線驗證（score-guard，無 mutation，零產品網路）
 
 ```sh
-/opt/homebrew/bin/node scripts/test/m10-golden-baseline.cjs --out /private/tmp/whippet-m10-golden-score-guard
-/opt/homebrew/bin/node scripts/test/m10-golden-offline.cjs --out /private/tmp/whippet-m10-golden-score-guard
+/opt/homebrew/bin/node scripts/test/golden-baseline.cjs --out /private/tmp/whippet-m10-golden-score-guard
+/opt/homebrew/bin/node scripts/test/golden-offline.cjs --out /private/tmp/whippet-m10-golden-score-guard
 ```
 
 ## PM live（待 PM 補 19087 參數＋manifest v1 後，含 mutation；本輪 NOT_RUN）
 
 ```sh
-WHIPPET_UI_URL=http://127.0.0.1:19087 WHIPPET_API_URL=http://127.0.0.1:19087 /opt/homebrew/bin/node scripts/test/m10-golden-baseline.cjs --run-live --allow-mutation --fixture-manifest /private/tmp/whippet-m10-golden-owned-fixture/manifest.json --out /private/tmp/whippet-m10-golden-score-guard
+WHIPPET_UI_URL=http://127.0.0.1:19087 WHIPPET_API_URL=http://127.0.0.1:19087 /opt/homebrew/bin/node scripts/test/golden-baseline.cjs --run-live --allow-mutation --fixture-manifest /private/tmp/whippet-m10-golden-owned-fixture/manifest.json --out /private/tmp/whippet-m10-golden-score-guard
 ```
 
 缺 `--allow-mutation` 會直接 `BLOCKED` 退出，不建立任何資料。manifest 缺／錯、`UI/API` 非嚴格 19087、前置 GET 缺任一，皆 `BLOCKED` 零 mutation，不 confirm／publish。live 完整性以實跑為準，未跑仍 `UNVERIFIED`，不宣稱完成。

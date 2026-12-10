@@ -7,7 +7,7 @@ import { runAuthor } from "./loop.js";
 import { loadToolRegistry, sha256 } from "./registry.js";
 import { AuthorError, type AuthorInput } from "./types.js";
 import { managedModelConfig, readAuthorConfig, runtimeConfig, runtimeDigest, validRuntime, type AuthorRuntime } from "./runtime.js";
-import { fixture, envelope, text } from "./spike/fixture.js";
+import { fixture, envelope, text } from "./test-support/fixture.js";
 import { requestModelKey } from "./model-key.js";
 import { runModelProbe } from "./model-probe.js";
 import { GatewayAuthorTransport } from "./gateway-transport.js";

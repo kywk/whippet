@@ -7,7 +7,7 @@ import { loadToolRegistry, sha256 } from "../registry.js";
 import { runtimeDigest, type AuthorRuntime } from "../runtime.js";
 import { readAIConfig, type EngineId } from "../../ai/config.js";
 import { KnownSecrets } from "../../login/client.js";
-import { envelope, call, type Wire } from "../spike/fixture.js";
+import { envelope, call, type Wire } from "../test-support/fixture.js";
 
 const config = readAIConfig({ WHIPPET_AI_ENABLED: "true", OPENCODE_API_KEY: "synthetic-truncation-runtime" });
 const script = "import {test,expect} from '@playwright/test';test('guard',async({page})=>{await expect(page.getByRole('alert')).toHaveText('付款失敗');});";

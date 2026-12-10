@@ -7,7 +7,7 @@ import { runtimeDigest, type AuthorRuntime } from "./runtime.js";
 import { validateAuthorInput, type AuthorInput, type AuthorOutput } from "./types.js";
 import { readAIConfig } from "../ai/config.js";
 import { KnownSecrets } from "../login/client.js";
-import { call, envelope, type Wire } from "./spike/fixture.js";
+import { call, envelope, type Wire } from "./test-support/fixture.js";
 import { estimateInputTokens } from "./engines/context.js";
 
 const config = readAIConfig({ WHIPPET_AI_ENABLED: "true", OPENCODE_API_KEY: "synthetic-snapshot-model" });

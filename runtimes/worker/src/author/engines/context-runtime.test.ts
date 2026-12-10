@@ -9,7 +9,7 @@ import { runtimeDigest, type AuthorRuntime } from "../runtime.js";
 import type { AuthorInput, AuthorOutput } from "../types.js";
 import { readAIConfig, type EngineId } from "../../ai/config.js";
 import { KnownSecrets } from "../../login/client.js";
-import { envelope, call, text, runInput, type Wire } from "../spike/fixture.js";
+import { envelope, call, text, runInput, type Wire } from "../test-support/fixture.js";
 import { builtinEngine } from "../engine.js";
 import { vercelEngine } from "./vercel.js";
 import { estimateInputTokens } from "./context.js";

@@ -5,7 +5,7 @@ import test from "node:test";
 import { readAIConfig } from "../ai/config.js";
 import { runAuthor } from "../author/loop.js";
 import { loadToolRegistry, sha256 } from "../author/registry.js";
-import { call, envelope, text } from "../author/spike/fixture.js";
+import { call, envelope, text } from "../author/test-support/fixture.js";
 import type { AuthorInput } from "../author/types.js";
 import { SessionCredentialClient } from "../session/credentials.js";
 import { SessionWorker, type SessionInput } from "../session/session.js";

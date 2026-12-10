@@ -8,7 +8,7 @@ import { CUSTOM_REPORT_TOOLS, type AuthorCustomReport } from "./custom-report.js
 import { HarnessClient } from "./harness.js";
 import { runAuthor } from "./loop.js";
 import { loadToolRegistry, sha256 } from "./registry.js";
-import { call, envelope, text } from "./spike/fixture.js";
+import { call, envelope, text } from "./test-support/fixture.js";
 import { explorationBrowser } from "./tools.js";
 import { validateAuthorInput, type AuthorInput } from "./types.js";
 

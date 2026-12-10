@@ -6,7 +6,7 @@ import { AuthorError, type AuthorInput, type AuthorOutput } from "./types.js";
 import { readAIConfig, type EngineId } from "../ai/config.js";
 import { runtimeDigest, type AuthorRuntime } from "./runtime.js";
 import { loadToolRegistry, sha256 } from "./registry.js";
-import { envelope, call as fixtureCall } from "./spike/fixture.js";
+import { envelope, call as fixtureCall } from "./test-support/fixture.js";
 
 const config = readAIConfig({ WHIPPET_AI_ENABLED: "true", OPENCODE_API_KEY: "synthetic-continuation-key" });
 function task(engine: EngineId = "builtin"): AuthorInput {
