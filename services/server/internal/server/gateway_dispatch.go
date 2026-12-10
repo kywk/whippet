@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/whippet/whippet/services/server/internal/agentgateway"
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 const gatewayBrowserVerifyCapability = "whippet.browser.verify"
@@ -288,7 +289,7 @@ func (c *gatewayController) bind(ctx context.Context, assignment agentgateway.As
 		return err
 	}
 	defer tx.Rollback()
-	if _, err = lockWorkspaceWorkStatus(ctx, tx, d.workspace); err != nil {
+	if _, err = workspacedomain.LockWorkStatus(ctx, tx, d.workspace); err != nil {
 		return err
 	}
 	manager, err := p.Nodes.DispatchState(ctx, tx, g.config.ManagerID, true)

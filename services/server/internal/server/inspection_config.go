@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 type InspectionConfig struct {
@@ -85,8 +87,8 @@ func (c *InspectionConfig) valid() bool {
 	tokens := make(map[string]bool)
 	sourceKeys := make(map[string]bool)
 	for _, source := range c.Sources {
-		target, targetErr := normalizedOrigin(source.TargetOrigin)
-		feedback, feedbackErr := normalizedOrigin(source.FeedbackOrigin)
+		target, targetErr := workspacedomain.NormalizeOrigin(source.TargetOrigin)
+		feedback, feedbackErr := workspacedomain.NormalizeOrigin(source.FeedbackOrigin)
 		key := source.WorkspaceID + "\x00" + source.Environment
 		if !inspectionID(source.WorkspaceID) || !inspectionIdentifier.MatchString(source.Environment) ||
 			!inspectionProjectSlug.MatchString(source.ProjectSlug) || targetErr != nil || target != source.TargetOrigin ||

@@ -1,22 +1,21 @@
 package server
 
 import (
-	"context"
 	"crypto/hmac"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/json"
 
 	"github.com/whippet/whippet/services/server/internal/core"
 	"github.com/whippet/whippet/services/server/internal/node"
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 type managementError = core.ManagementError
 
 const (
 	errManagementStale                       = node.ErrManagementStale
-	errManagementArchiving   managementError = "workspace_archiving"
-	errManagementArchived    managementError = "workspace_archived"
+	errManagementArchiving                   = workspacedomain.ErrManagementArchiving
+	errManagementArchived                    = workspacedomain.ErrManagementArchived
 	errManagementBusy                        = node.ErrManagementBusy
 	errManagementAction                      = node.ErrManagementAction
 	errManagementNotReady    managementError = "agent_not_ready"
@@ -36,36 +35,6 @@ const (
 	managementFailed      = "failed"
 	managementUnavailable = "disabled"
 )
-
-func managementWorkspaceStatus(ctx context.Context, q queryDB, workspaceID string, lock bool) (state, mode string, err error) {
-	query := `SELECT archive_status,COALESCE(archive_mode,'') FROM workspaces WHERE id=$1`
-	if lock {
-		query += ` FOR NO KEY UPDATE`
-	}
-	err = q.QueryRowContext(ctx, query, workspaceID).Scan(&state, &mode)
-	return state, mode, dbError(err)
-}
-
-func managementWorkspaceError(state string) error {
-	switch state {
-	case "active":
-		return nil
-	case "archiving":
-		return errManagementArchiving
-	case "archived":
-		return errManagementArchived
-	default:
-		return ErrConflict
-	}
-}
-
-func LockActiveManagementWorkspace(ctx context.Context, tx *sql.Tx, workspaceID string) error {
-	state, _, err := managementWorkspaceStatus(ctx, tx, workspaceID, true)
-	if err != nil {
-		return err
-	}
-	return managementWorkspaceError(state)
-}
 
 func managementRequestDigest(value any, key []byte) ([]byte, error) {
 	raw, err := json.Marshal(value)

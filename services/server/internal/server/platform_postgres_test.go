@@ -12,6 +12,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 // Direct SQL versions are fixtures for immutable reference semantics, not a
@@ -69,7 +71,7 @@ func TestM10PostgresModuleCatalogAndDependencies(t *testing.T) {
 	insertVersion := func(test string, version int, metadata *Module) string {
 		t.Helper()
 		id := NewID()
-		_, err := p.DB.ExecContext(ctx, `INSERT INTO test_versions(description,background_summary,script_origin,id,test_id,version,script,timeout_ms,module,workspace_settings) VALUES('Fixture version','Fixture background','manual',$1,$2,$3,'fixture',30000,$4,$5)`, id, test, version, jsonText(metadata), settingsJSON(&w.WorkspaceSettings))
+		_, err := p.DB.ExecContext(ctx, `INSERT INTO test_versions(description,background_summary,script_origin,id,test_id,version,script,timeout_ms,module,workspace_settings) VALUES('Fixture version','Fixture background','manual',$1,$2,$3,'fixture',30000,$4,$5)`, id, test, version, jsonText(metadata), workspacedomain.SettingsJSON(&w.WorkspaceSettings))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -102,7 +104,7 @@ func TestM10PostgresModuleCatalogAndDependencies(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, `INSERT INTO test_versions(description,background_summary,script_origin,id,test_id,version,script,timeout_ms,workspace_settings) VALUES('Fixture version','Fixture background','manual',$1,$2,1,'fixture',30000,$3)`, source, usecase.ID, settingsJSON(&w.WorkspaceSettings)); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO test_versions(description,background_summary,script_origin,id,test_id,version,script,timeout_ms,workspace_settings) VALUES('Fixture version','Fixture background','manual',$1,$2,1,'fixture',30000,$3)`, source, usecase.ID, workspacedomain.SettingsJSON(&w.WorkspaceSettings)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO version_dependencies(version_id,module_version_id) VALUES($1,$2)`, source, first); err != nil {
@@ -121,7 +123,7 @@ func TestM10PostgresModuleCatalogAndDependencies(t *testing.T) {
 			t.Fatal(err)
 		}
 		candidate := NewID()
-		_, err = tx.ExecContext(ctx, `INSERT INTO test_versions(description,background_summary,script_origin,id,test_id,version,script,timeout_ms,workspace_settings) VALUES('Fixture version','Fixture background','manual',$1,$2,3,'fixture',30000,$3)`, candidate, pair.test, settingsJSON(&w.WorkspaceSettings))
+		_, err = tx.ExecContext(ctx, `INSERT INTO test_versions(description,background_summary,script_origin,id,test_id,version,script,timeout_ms,workspace_settings) VALUES('Fixture version','Fixture background','manual',$1,$2,3,'fixture',30000,$3)`, candidate, pair.test, workspacedomain.SettingsJSON(&w.WorkspaceSettings))
 		if err != nil {
 			tx.Rollback()
 			t.Fatal(err)

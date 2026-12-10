@@ -9,6 +9,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 func TestInspectionTerminalFeedAndLink(t *testing.T) {
@@ -43,12 +45,12 @@ func TestInspectionTerminalFeedAndLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	version := NewID()
-	snapshot, _ := selectedContext(workspace, false)
+	snapshot, _ := workspacedomain.SelectedContext(workspace, false)
 	script := "published inspection fixture"
 	if _, err = p.DB.ExecContext(ctx, `INSERT INTO test_versions
 		(description,background_summary,id,test_id,version,script,script_hash,timeout_ms,workspace_settings,workspace_context,script_origin)
 		VALUES ('Fixture version','Fixture background',$1,$2,1,$3,$4,$5,$6,$7,'manual')`, version, test.ID, script, scriptHash(script), workspace.TimeoutMS,
-		settingsJSON(&WorkspaceSettings{Revision: workspace.Revision, Sites: []WorkspaceSite{}, DefaultTestURL: target + "/app", TimeoutMS: workspace.TimeoutMS}),
+		workspacedomain.SettingsJSON(&WorkspaceSettings{Revision: workspace.Revision, Sites: []WorkspaceSite{}, DefaultTestURL: target + "/app", TimeoutMS: workspace.TimeoutMS}),
 		jsonText(snapshot)); err != nil {
 		t.Fatal(err)
 	}

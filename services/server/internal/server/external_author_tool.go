@@ -6,6 +6,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 type externalToolReceipt struct {
@@ -71,8 +73,8 @@ func (p *Postgres) ReserveExternalToolCall(ctx context.Context, token AgentToken
 		return c, empty, false, err
 	}
 	if name == browserLoginAccountTool {
-		account, target, err := decodeAccountToolArguments(args)
-		if err != nil || !p.readyForWorkspaceLogin() {
+		account, target, err := workspacedomain.DecodeAccountToolArguments(args)
+		if err != nil || !p.ReadyForWorkspaceLogin() {
 			return c, empty, false, ErrCredentialUnavailable
 		}
 		var rawAuthor []byte
@@ -83,11 +85,11 @@ func (p *Postgres) ReserveExternalToolCall(ctx context.Context, token AgentToken
 		if json.Unmarshal(rawAuthor, &author) != nil || validateToolSnapshot(author, registry, name) != nil {
 			return c, empty, false, ErrCredentialUnavailable
 		}
-		w, proposal, err := readWorkspaceCore(ctx, tx, token.WorkspaceID, false)
+		w, proposal, err := workspacedomain.ReadCore(ctx, tx, token.WorkspaceID, false)
 		if err != nil {
 			return c, empty, false, err
 		}
-		w, err = fillWorkspace(ctx, tx, w, proposal, false)
+		w, err = workspacedomain.FillWorkspace(ctx, tx, w, proposal, false)
 		if err != nil {
 			return c, empty, false, err
 		}
@@ -95,11 +97,11 @@ func (p *Postgres) ReserveExternalToolCall(ctx context.Context, token AgentToken
 		if err != nil {
 			return c, empty, false, ErrCredentialUnavailable
 		}
-		binding := snapshotAccountBinding(snapshot, w.ID, account, target)
+		binding := workspacedomain.SnapshotAccountBinding(snapshot, w.ID, account, target)
 		if binding == nil {
 			return c, empty, false, ErrCredentialUnavailable
 		}
-		if err := formalAccountBindingAllowed(ctx, tx, w, *binding); err != nil {
+		if err := workspacedomain.FormalAccountBindingAllowed(ctx, tx, w, *binding); err != nil {
 			return c, empty, false, err
 		}
 	}

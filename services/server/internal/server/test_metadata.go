@@ -7,6 +7,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/whippet/whippet/services/server/internal/core"
 )
 
 type TestMetadataPatch struct {
@@ -116,6 +118,4 @@ func (p *Postgres) PatchTestMetadata(ctx context.Context, testID string, patch T
 	return test, tx.Commit()
 }
 
-func validMetadataText(s string, limit int) bool {
-	return len(s) <= limit && utf8.ValidString(s) && !strings.ContainsRune(s, '\x00')
-}
+func validMetadataText(s string, limit int) bool { return core.ValidMetadataText(s, limit) }

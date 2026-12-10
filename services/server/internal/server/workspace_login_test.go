@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 func TestWLA2LoginEvidence(t *testing.T) {
@@ -24,7 +26,7 @@ func TestWLA2LoginEvidence(t *testing.T) {
 		{"timeout", "timed_out", nil, false, "timed_out", "timed_out"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			status, reason := loginResultDisposition(Result{Status: test.status, LoginVerification: test.raw}, target, test.resolved)
+			status, reason := workspacedomain.LoginResultDisposition(workspacedomain.LoginResult{Status: test.status, LoginVerification: test.raw}, target, test.resolved)
 			if status != test.want || reason != test.reason {
 				t.Fatalf("got %s/%s, want %s/%s", status, reason, test.want, test.reason)
 			}
@@ -40,7 +42,7 @@ func TestAccountSnapshotPublicProjection(t *testing.T) {
 		WorkspaceID: NewID(),
 		RoleRefs:    []RoleRef{{RoleID: id, SecretRef: &binding.SecretRef, SecretVersion: &binding.SecretVersion, Configured: true}},
 	}
-	setAccountSnapshot(&snapshot, &config, []LoginBinding{binding})
+	workspacedomain.SetAccountSnapshot(&snapshot, &config, []LoginBinding{binding})
 	public := scrubExternalContext(&snapshot)
 	if public.SchemaVersion != "2" || public.AccountBindings != nil || public.RoleRefs[0].SecretRef != nil ||
 		public.RoleRefs[0].SecretVersion != nil || public.TestAccounts[0].AccountID != id ||

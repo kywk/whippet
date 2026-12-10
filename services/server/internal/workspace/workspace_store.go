@@ -1,4 +1,4 @@
-package server
+package workspace
 
 import (
 	"context"
@@ -6,15 +6,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-)
 
-func jsonText(value any) string { data, _ := json.Marshal(value); return string(data) }
+	"github.com/whippet/whippet/services/server/internal/access"
+	"github.com/whippet/whippet/services/server/internal/core"
+)
 
 const workspaceCoreColumns = `w.id,COALESCE(w.management_name,w.name),w.settings,w.lifecycle,w.canonical_config,w.authorization_revision,w.scope_status,
  (SELECT c.id FROM conversations c WHERE c.workspace_id=w.id AND c.owner_type='workspace'),
  (SELECT r.id FROM runs r WHERE r.workspace_id=w.id AND r.test_id IS NULL AND r.kind='author' AND r.status IN ('queued','dispatched','running','collecting','cancelling')),w.current_proposal_id,w.login_state,` + workspaceManagementColumns
 
-func readWorkspaceCore(ctx context.Context, q queryDB, id string, lock bool) (Workspace, *string, error) {
+func ReadCore(ctx context.Context, q core.QueryDB, id string, lock bool) (Workspace, *string, error) {
 	stmt := `SELECT ` + workspaceCoreColumns + ` FROM workspaces w WHERE w.id=$1`
 	if lock {
 		stmt += " FOR UPDATE OF w"
@@ -22,48 +23,48 @@ func readWorkspaceCore(ctx context.Context, q queryDB, id string, lock bool) (Wo
 	return scanWorkspaceCore(q.QueryRowContext(ctx, stmt, id))
 }
 
-func (p *Postgres) lockWorkspaceSettings(ctx context.Context, tx *sql.Tx, id string) (Workspace, *string, error) {
-	if err := authorizeWorkspace(ctx, id); err != nil {
+func (s *Service) LockSettings(ctx context.Context, tx *sql.Tx, id string) (Workspace, *string, error) {
+	if err := core.AuthorizeWorkspace(ctx, id); err != nil {
 		return Workspace{}, nil, err
 	}
-	actor := actorFromContext(ctx)
-	if actor.user.ID == "" {
-		return readWorkspaceCore(ctx, tx, id, true)
+	actor := core.ActorFromContext(ctx)
+	if actor.User.ID == "" {
+		return ReadCore(ctx, tx, id, true)
 	}
 	// Match membership writes: lock the directory role before the Workspace.
-	role, err := p.accessRoles.LockActorSiteRole(ctx, tx, actor.identity())
+	role, err := s.roles.LockActorSiteRole(ctx, tx, actor)
 	if err != nil {
 		return Workspace{}, nil, err
 	}
-	w, proposalID, err := readWorkspaceCore(ctx, tx, id, true)
-	if err != nil || isSiteAdmin(role) {
+	w, proposalID, err := ReadCore(ctx, tx, id, true)
+	if err != nil || access.IsSiteAdmin(role) {
 		return w, proposalID, err
 	}
-	member, err := p.accessRoles.ReadMemberRole(ctx, tx, id, actor.user.ID)
+	member, err := s.roles.ReadMemberRole(ctx, tx, id, actor.User.ID)
 	if err != nil {
 		return w, proposalID, err
 	}
-	permissions := permissionsForWorkspace(role, member)
+	permissions := access.PermissionsForWorkspace(role, member)
 	if !permissions.ManageTests {
-		return w, proposalID, ErrNotFound
+		return w, proposalID, core.ErrNotFound
 	}
 	if !permissions.ManageSettings {
-		return w, proposalID, errForbidden
+		return w, proposalID, core.ErrForbidden
 	}
 	return w, proposalID, nil
 }
 
-func scanWorkspaceCore(row scanner, extra ...any) (Workspace, *string, error) {
+func scanWorkspaceCore(row core.Scanner, extra ...any) (Workspace, *string, error) {
 	var w Workspace
 	var rawSettings, config, loginState []byte
 	var proposalID *string
 	fields := []any{&w.ID, &w.Name, &rawSettings, &w.Lifecycle, &config, &w.AuthorizationRevision, &w.ScopeStatus, &w.ConversationID, &w.ActiveRunID, &proposalID, &loginState}
 	fields = append(fields, w.Management.scanFields()...)
 	if err := row.Scan(append(fields, extra...)...); err != nil {
-		return w, nil, dbError(err)
+		return w, nil, core.DBError(err)
 	}
 	w.Management.setUTC()
-	s, err := decodeSettings(rawSettings)
+	s, err := DecodeSettings(rawSettings)
 	if err != nil {
 		return w, nil, err
 	}
@@ -74,14 +75,14 @@ func scanWorkspaceCore(row scanner, extra ...any) (Workspace, *string, error) {
 	if err := json.Unmarshal(loginState, &w.loginState); err != nil {
 		return w, nil, fmt.Errorf("invalid saved Workspace login state")
 	}
-	w.SiteReadiness = workspaceSiteReadiness(w.Settings, confirmedCanonical(w))
+	w.SiteReadiness = SiteReadinessForConfig(w.Settings, ConfirmedCanonical(w))
 	w.Roles = []RoleRef{}
 	return w, proposalID, nil
 }
 
 const workspaceProposalColumns = `id,workspace_id,conversation_id,source_run_id,base_revision,context_revision,status,content,scope_hash,scope_confirmed,invalidation_reason,applied_revision,created_at,login_state`
 
-func readProposal(ctx context.Context, q queryDB, workspaceID, id string, lock bool) (WorkspaceProposal, error) {
+func readProposal(ctx context.Context, q core.QueryDB, workspaceID, id string, lock bool) (WorkspaceProposal, error) {
 	stmt := `SELECT ` + workspaceProposalColumns + ` FROM workspace_proposals WHERE id=$1 AND workspace_id=$2`
 	if lock {
 		stmt += " FOR UPDATE"
@@ -94,11 +95,11 @@ func readProposal(ctx context.Context, q queryDB, workspaceID, id string, lock b
 	return p, err
 }
 
-func scanWorkspaceProposal(row scanner) (WorkspaceProposal, error) {
+func scanWorkspaceProposal(row core.Scanner) (WorkspaceProposal, error) {
 	var p WorkspaceProposal
 	var raw, loginState []byte
 	if err := row.Scan(&p.ID, &p.WorkspaceID, &p.ConversationID, &p.SourceRunID, &p.BaseRevision, &p.ContextRevision, &p.Status, &raw, &p.ScopeHash, &p.ScopeConfirmed, &p.InvalidationReason, &p.AppliedRevision, &p.CreatedAt, &loginState); err != nil {
-		return p, dbError(err)
+		return p, core.DBError(err)
 	}
 	if json.Unmarshal(raw, &p.Content) != nil || json.Unmarshal(loginState, &p.loginState) != nil {
 		return p, fmt.Errorf("invalid saved Workspace proposal")
@@ -107,19 +108,19 @@ func scanWorkspaceProposal(row scanner) (WorkspaceProposal, error) {
 	return p, nil
 }
 
-func populateProposalLogin(ctx context.Context, q queryDB, p *WorkspaceProposal, lookup workspaceCredentialLookup) error {
+func populateProposalLogin(ctx context.Context, q core.QueryDB, p *WorkspaceProposal, lookup workspaceCredentialLookup) error {
 	var err error
 	p.SiteReadiness, p.AccountCredentials, _, err = projectWorkspaceLogin(ctx, q, p.WorkspaceID, &p.Content, p.loginState, p.ScopeConfirmed, lookup)
 	return err
 }
 
-func populateWorkspaceLogin(ctx context.Context, q queryDB, w *Workspace, lookup workspaceCredentialLookup) error {
+func populateWorkspaceLogin(ctx context.Context, q core.QueryDB, w *Workspace, lookup workspaceCredentialLookup) error {
 	var err error
-	w.SiteReadiness, _, w.accountBindings, err = projectWorkspaceLogin(ctx, q, w.ID, w.Settings, w.loginState, confirmedCanonical(*w), lookup)
+	w.SiteReadiness, _, w.accountBindings, err = projectWorkspaceLogin(ctx, q, w.ID, w.Settings, w.loginState, ConfirmedCanonical(*w), lookup)
 	return err
 }
 
-func fillWorkspace(ctx context.Context, q queryDB, w Workspace, proposalID *string, secrets bool, tls ...bool) (Workspace, error) {
+func FillWorkspace(ctx context.Context, q core.QueryDB, w Workspace, proposalID *string, secrets bool, tls ...bool) (Workspace, error) {
 	if err := populateWorkspaceLogin(ctx, q, &w, nil); err != nil {
 		return w, err
 	}
@@ -174,7 +175,7 @@ func workspaceRoleIDs(w Workspace) map[string]bool {
 
 const workspaceRoleColumns = `id,secret_ref,secret_version,configured`
 
-func scanWorkspaceRole(row scanner, extra ...any) (RoleRef, error) {
+func scanWorkspaceRole(row core.Scanner, extra ...any) (RoleRef, error) {
 	var ref RoleRef
 	fields := []any{&ref.RoleID, &ref.SecretRef, &ref.SecretVersion, &ref.Configured}
 	err := row.Scan(append(fields, extra...)...)
@@ -183,22 +184,22 @@ func scanWorkspaceRole(row scanner, extra ...any) (RoleRef, error) {
 
 func setWorkspaceAvailability(w *Workspace, secrets, tls bool) {
 	w.SecretsAvailable = secrets
-	if reason := workspaceErrorCode(w.Management.State.workError()); reason != "" {
+	if reason := ErrorCode(w.Management.State.WorkError()); reason != "" {
 		unavailable := capability(false, reason)
 		w.Capabilities = WorkspaceCapabilities{AIExploration: unavailable, AIExecution: unavailable, ManualExecution: unavailable, CredentialLogin: unavailable}
 		return
 	}
-	w.Capabilities = workspaceCapabilities(*w, secrets, tls)
+	w.Capabilities = Capabilities(*w, secrets, tls)
 
 }
 
-func workspaceContext(w Workspace) *WorkspaceContext {
-	scope := &WorkspaceContext{WorkspaceID: w.ID, SettingsRevision: w.Revision, Config: workspaceScopeConfig(w.Settings), RoleRefs: w.Roles}
-	setAccountSnapshot(scope, w.Settings, w.accountBindings)
+func ScopeContext(w Workspace) *WorkspaceContext {
+	scope := &WorkspaceContext{WorkspaceID: w.ID, SettingsRevision: w.Revision, Config: ScopeConfig(w.Settings), RoleRefs: w.Roles}
+	SetAccountSnapshot(scope, w.Settings, w.accountBindings)
 	return scope
 }
 
-func decodeWorkspaceContext(raw []byte) (*WorkspaceContext, error) {
+func DecodeContext(raw []byte) (*WorkspaceContext, error) {
 	var c *WorkspaceContext
 	if len(raw) == 0 {
 		return nil, nil
@@ -208,56 +209,48 @@ func decodeWorkspaceContext(raw []byte) (*WorkspaceContext, error) {
 	}
 	return c, nil
 }
-func sameWorkspaceContext(a, b *WorkspaceContext) bool { return jsonText(a) == jsonText(b) }
-func contextForTest(ctx context.Context, q queryDB, testID string) (*WorkspaceContext, error) {
-	var id string
-	if err := q.QueryRowContext(ctx, `SELECT workspace_id FROM tests WHERE id=$1`, testID).Scan(&id); err != nil {
-		return nil, dbError(err)
-	}
-	w, pid, err := readWorkspaceCore(ctx, q, id, false)
+func SameContext(a, b *WorkspaceContext) bool { return core.JSONText(a) == core.JSONText(b) }
+func ContextForTest(ctx context.Context, q core.QueryDB, testID string) (*WorkspaceContext, error) {
+	w, err := ForTest(ctx, q, testID)
 	if err != nil {
 		return nil, err
 	}
-	w, err = fillWorkspace(ctx, q, w, pid, false)
-	if err != nil {
-		return nil, err
-	}
-	return workspaceContext(w), nil
+	return ScopeContext(w), nil
 }
 
-func (p *Postgres) CreateWorkspace(ctx context.Context, name string) (Workspace, error) {
+func (s *Service) CreateWorkspace(ctx context.Context, name string) (Workspace, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		name = "未命名工作區"
 	}
 	if !configName(name) {
-		return Workspace{}, configError()
+		return Workspace{}, ConfigError()
 	}
-	tx, err := p.DB.BeginTx(ctx, nil)
+	tx, err := s.store.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Workspace{}, err
 	}
 	defer tx.Rollback()
-	if actor := actorFromContext(ctx); actor.user.ID != "" {
-		if err := p.accessRoles.RequireSiteManager(ctx, tx, actor.identity()); err != nil {
+	if actor := core.ActorFromContext(ctx); actor.User.ID != "" {
+		if err := s.roles.RequireSiteManager(ctx, tx, actor); err != nil {
 			return Workspace{}, err
 		}
 	}
-	id, conversationID := NewID(), NewID()
-	if _, err = tx.ExecContext(ctx, `INSERT INTO workspaces(id,name,lifecycle) VALUES($1,$2,'draft')`, id, name); err != nil {
+	id, conversationID := core.NewID(), core.NewID()
+	if err = insertDraftWorkspace(ctx, tx, id, name); err != nil {
 		return Workspace{}, err
 	}
-	if err = p.accessRoles.SeedWorkspaceMemberships(ctx, tx, id); err != nil {
+	if err = s.roles.SeedWorkspaceMemberships(ctx, tx, id); err != nil {
 		return Workspace{}, err
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO conversations(id,workspace_id,owner_type) VALUES($1,$2,'workspace')`, conversationID, id); err != nil {
+	if err = insertWorkspaceConversation(ctx, tx, id, conversationID); err != nil {
 		return Workspace{}, err
 	}
-	w, proposal, err := readWorkspaceCore(ctx, tx, id, false)
+	w, proposal, err := ReadCore(ctx, tx, id, false)
 	if err != nil {
 		return w, err
 	}
-	w, err = fillWorkspace(ctx, tx, w, proposal, p.Secrets != nil, p.CredentialTLS)
+	w, err = FillWorkspace(ctx, tx, w, proposal, s.config.Secrets != nil, s.config.CredentialTLS)
 	if err != nil {
 		return w, err
 	}
@@ -267,8 +260,8 @@ func (p *Postgres) CreateWorkspace(ctx context.Context, name string) (Workspace,
 	return w, nil
 }
 
-func (p *Postgres) WorkspaceProposal(ctx context.Context, workspaceID, id string) (WorkspaceProposal, error) {
-	tx, err := p.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+func (s *Service) WorkspaceProposal(ctx context.Context, workspaceID, id string) (WorkspaceProposal, error) {
+	tx, err := s.store.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
 		return WorkspaceProposal{}, err
 	}
@@ -280,90 +273,89 @@ func (p *Postgres) WorkspaceProposal(ctx context.Context, workspaceID, id string
 	return proposal, tx.Commit()
 }
 
-func roleEligible(w Workspace, id string) bool {
+func RoleEligible(w Workspace, id string) bool {
 	if w.Settings != nil {
 		for _, r := range w.Settings.LoginRoles {
-			if stringValue(r.RoleID) == id {
+			if core.StringValue(r.RoleID) == id {
 				return true
 			}
 		}
 	}
 	if w.CurrentProposal != nil && (w.CurrentProposal.Status == "pending" || confirmedProposal(w)) {
 		for _, r := range w.CurrentProposal.Content.LoginRoles {
-			if stringValue(r.RoleID) == id {
+			if core.StringValue(r.RoleID) == id {
 				return true
 			}
 		}
 	}
 	return false
 }
-func (p *Postgres) lockCredentialRole(ctx context.Context, tx *sql.Tx, workspaceID, roleID string, expected int, secrets bool) (Workspace, RoleRef, error) {
-	w, pid, err := p.lockWorkspaceSettings(ctx, tx, workspaceID)
+func (s *Service) lockCredentialRole(ctx context.Context, tx *sql.Tx, workspaceID, roleID string, expected int, secrets bool) (Workspace, RoleRef, error) {
+	w, pid, err := s.LockSettings(ctx, tx, workspaceID)
 	if err != nil {
 		return w, RoleRef{}, err
 	}
-	w, err = fillWorkspace(ctx, tx, w, pid, secrets)
+	w, err = FillWorkspace(ctx, tx, w, pid, secrets)
 	if err != nil {
 		return w, RoleRef{}, err
 	}
-	if !roleEligible(w, roleID) {
-		return w, RoleRef{}, ErrNotFound
+	if !RoleEligible(w, roleID) {
+		return w, RoleRef{}, core.ErrNotFound
 	}
-	var r RoleRef
-	err = tx.QueryRowContext(ctx, `SELECT id,secret_ref,secret_version,configured FROM workspace_roles WHERE id=$1 AND workspace_id=$2 FOR UPDATE`, roleID, workspaceID).Scan(&r.RoleID, &r.SecretRef, &r.SecretVersion, &r.Configured)
+	r, err := lockCredentialRole(ctx, tx, workspaceID, roleID)
 	if err != nil {
-		return w, r, dbError(err)
+		return w, r, err
 	}
 	current := 0
 	if r.SecretVersion != nil {
 		current = *r.SecretVersion
 	}
 	if current != expected {
-		return w, r, ErrConflict
+		return w, r, core.ErrConflict
 	}
 	return w, r, nil
 }
-func (p *Postgres) SaveWorkspaceCredentials(ctx context.Context, workspaceID, roleID string, expected int, values credentialValues) (RoleRef, error) {
-	if p.Secrets == nil {
+func (s *Service) SaveWorkspaceCredentials(ctx context.Context, workspaceID, roleID string, expected int, values CredentialValues) (RoleRef, error) {
+	if s.config.Secrets == nil {
 		return RoleRef{}, ErrSecretsUnavailable
 	}
-	if expected < 0 || !validOutputText(values.Username, 4096) || !validOutputText(values.Password, 4096) {
-		return RoleRef{}, fmt.Errorf("%w: invalid credential fields", ErrInvalid)
+	if expected < 0 || !core.ValidOutputText(values.Username, 4096) || !core.ValidOutputText(values.Password, 4096) {
+		return RoleRef{}, fmt.Errorf("%w: invalid credential fields", core.ErrInvalid)
 	}
-	tx, err := p.DB.BeginTx(ctx, nil)
+	tx, err := s.store.db.BeginTx(ctx, nil)
 	if err != nil {
 		return RoleRef{}, err
 	}
 	defer tx.Rollback()
-	w, ref, err := p.lockCredentialRole(ctx, tx, workspaceID, roleID, expected, true)
+	w, ref, err := s.lockCredentialRole(ctx, tx, workspaceID, roleID, expected, true)
 	if err != nil {
 		return ref, err
 	}
-	if err := w.Management.State.workError(); err != nil {
+	if err := w.Management.State.WorkError(); err != nil {
 		return ref, err
 	}
 	workspaceID, roleID = w.ID, ref.RoleID
-	if _, err = tx.ExecContext(ctx, `UPDATE workspace_secrets SET revoked_at=COALESCE(revoked_at,now()) WHERE role_id=$1 AND workspace_id=$2`, roleID, workspaceID); err != nil {
+	if err = revokeRoleSecrets(ctx, tx, workspaceID, roleID); err != nil {
 		return ref, err
 	}
-	secretRef, version, err := p.sealAccountSecret(ctx, tx, workspaceID, roleID, values)
+	secretRef, version, err := s.sealAccountSecret(ctx, tx, workspaceID, roleID, values)
 	if err != nil {
 		return ref, err
 	}
 	ref.SecretRef = &secretRef
-	if _, err = tx.ExecContext(ctx, `UPDATE workspace_roles SET secret_ref=$3,secret_version=$4,configured=true WHERE id=$1 AND workspace_id=$2`, roleID, workspaceID, *ref.SecretRef, version); err != nil {
+	if err = configureWorkspaceRole(ctx, tx, workspaceID, roleID, *ref.SecretRef, version); err != nil {
 		return ref, err
 	}
 	if err = bumpWorkspaceAuthorization(ctx, tx, workspaceID); err != nil {
 		return ref, err
 	}
-	if err = cancelRoleRuns(ctx, tx, workspaceID, roleID); err != nil {
+	if err = s.work.CancelRoleRuns(ctx, tx, workspaceID, roleID); err != nil {
 		return ref, err
 	}
-	if err = cancelAccountConsumers(ctx, tx, workspaceID, roleID, "", true); err != nil {
+	if err = s.work.CancelAccountConsumers(ctx, tx, workspaceID, roleID, "", true); err != nil {
 		return ref, err
 	}
-	if err = refreshWorkspaceDrafts(ctx, tx, workspaceID, true); err != nil {
+	if err = s.drafts.RefreshWorkspaceDrafts(ctx, tx, workspaceID, true); err != nil {
 		return ref, err
 	}
 	ref.SecretVersion = &version
@@ -373,33 +365,33 @@ func (p *Postgres) SaveWorkspaceCredentials(ctx context.Context, workspaceID, ro
 	}
 	return ref, nil
 }
-func (p *Postgres) RevokeWorkspaceCredentials(ctx context.Context, workspaceID, roleID string, expected int) (RoleRef, error) {
-	if p.Secrets == nil {
+func (s *Service) RevokeWorkspaceCredentials(ctx context.Context, workspaceID, roleID string, expected int) (RoleRef, error) {
+	if s.config.Secrets == nil {
 		return RoleRef{}, ErrSecretsUnavailable
 	}
-	tx, err := p.DB.BeginTx(ctx, nil)
+	tx, err := s.store.db.BeginTx(ctx, nil)
 	if err != nil {
 		return RoleRef{}, err
 	}
 	defer tx.Rollback()
-	_, ref, err := p.lockCredentialRole(ctx, tx, workspaceID, roleID, expected, true)
+	_, ref, err := s.lockCredentialRole(ctx, tx, workspaceID, roleID, expected, true)
 	if err != nil {
 		return ref, err
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE workspace_secrets SET revoked_at=COALESCE(revoked_at,now()) WHERE role_id=$1 AND workspace_id=$2`, roleID, workspaceID); err != nil {
+	if err = revokeRoleSecrets(ctx, tx, workspaceID, roleID); err != nil {
 		return ref, err
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE workspace_roles SET configured=false WHERE id=$1 AND workspace_id=$2`, roleID, workspaceID); err != nil {
+	if err = disableWorkspaceRole(ctx, tx, workspaceID, roleID); err != nil {
 		return ref, err
 	}
 	if ref.Configured {
-		if err = cancelRoleRuns(ctx, tx, workspaceID, roleID); err != nil {
+		if err = s.work.CancelRoleRuns(ctx, tx, workspaceID, roleID); err != nil {
 			return ref, err
 		}
-		if err = cancelAccountConsumers(ctx, tx, workspaceID, roleID, "", true); err != nil {
+		if err = s.work.CancelAccountConsumers(ctx, tx, workspaceID, roleID, "", true); err != nil {
 			return ref, err
 		}
-		if err = refreshWorkspaceDrafts(ctx, tx, workspaceID, true); err != nil {
+		if err = s.drafts.RefreshWorkspaceDrafts(ctx, tx, workspaceID, true); err != nil {
 			return ref, err
 		}
 		if err = bumpWorkspaceAuthorization(ctx, tx, workspaceID); err != nil {

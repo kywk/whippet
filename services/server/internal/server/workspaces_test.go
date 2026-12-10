@@ -9,6 +9,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 func TestWorkspacePatchValidatesAndKeepsNoOpRevision(t *testing.T) {
@@ -17,19 +19,19 @@ func TestWorkspacePatchValidatesAndKeepsNoOpRevision(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"revision":3,"sites":[{"name":" 網站 ","url":"http://localhost:18080/"}],"timeoutMs":12345}`), &patch); err != nil {
 		t.Fatal(err)
 	}
-	next, changed, err := applyWorkspacePatch(current, patch)
-	if err != nil || changed || !sameWorkspaceSettings(&next, &current) {
+	next, changed, err := workspacedomain.ApplyPatch(current, patch)
+	if err != nil || changed || !workspacedomain.SameSettings(&next, &current) {
 		t.Fatalf("no-op changed settings/revision: %+v %v %v", next, changed, err)
 	}
 	url := "https://example.test/new?view=test#form"
-	next, changed, err = applyWorkspacePatch(current, WorkspacePatch{Revision: 3, DefaultTestURL: &url})
+	next, changed, err = workspacedomain.ApplyPatch(current, WorkspacePatch{Revision: 3, DefaultTestURL: &url})
 	if err != nil || !changed || next.Revision != 4 || next.TimeoutMS != 12345 || next.DefaultTestURL != url {
 		t.Fatalf("partial update lost previous settings: %+v %v %v", next, changed, err)
 	}
 	if current.DefaultTestURL != "" || current.Revision != 3 || current.Sites[0].Name != "網站" {
 		t.Fatal("updating settings mutated the original snapshot")
 	}
-	if _, _, err := applyWorkspacePatch(current, WorkspacePatch{Revision: 2}); !errors.Is(err, ErrConflict) {
+	if _, _, err := workspacedomain.ApplyPatch(current, WorkspacePatch{Revision: 2}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("stale revision accepted: %v", err)
 	}
 	for _, raw := range []string{
@@ -41,25 +43,25 @@ func TestWorkspacePatchValidatesAndKeepsNoOpRevision(t *testing.T) {
 		if err := json.Unmarshal([]byte(raw), &patch); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := applyWorkspacePatch(current, patch); !errors.Is(err, ErrInvalid) {
+		if _, _, err := workspacedomain.ApplyPatch(current, patch); !errors.Is(err, ErrInvalid) {
 			t.Fatalf("invalid settings accepted: %s %v", raw, err)
 		}
 		patch = WorkspacePatch{}
 	}
 	sites := make([]WorkspaceSite, 21)
-	if _, _, err := applyWorkspacePatch(current, WorkspacePatch{Revision: 3, Sites: &sites}); !errors.Is(err, ErrInvalid) {
+	if _, _, err := workspacedomain.ApplyPatch(current, WorkspacePatch{Revision: 3, Sites: &sites}); !errors.Is(err, ErrInvalid) {
 		t.Fatal("more than 20 sites accepted")
 	}
 }
 
 func TestWorkspaceWebsiteURLBoundaries(t *testing.T) {
 	for _, raw := range []string{"https://example.test/path", "http://127.0.0.1:18080/", "http://[::1]:18080/", "https://測試.example/路徑"} {
-		if !validWebsiteURL(raw) {
+		if !workspacedomain.ValidWebsiteURL(raw) {
 			t.Fatalf("valid URL rejected: %q", raw)
 		}
 	}
 	for _, raw := range []string{"", "/relative", "https:opaque", "https:///path", "https://user@example.test/", "javascript:alert(1)", "https://example.test/a b", "https://example.test/\n", "https://example.test:99999/", "https://example.test:/", "https://example.test/" + strings.Repeat("a", 2048)} {
-		if validWebsiteURL(raw) {
+		if workspacedomain.ValidWebsiteURL(raw) {
 			t.Fatalf("invalid URL accepted: %q", raw)
 		}
 	}
@@ -82,7 +84,7 @@ func (s *workspaceHTTPStore) PatchWorkspace(ctx context.Context, id string, patc
 	if err != nil {
 		return w, err
 	}
-	w.WorkspaceSettings, _, err = applyWorkspacePatch(w.WorkspaceSettings, patch)
+	w.WorkspaceSettings, _, err = workspacedomain.ApplyPatch(w.WorkspaceSettings, patch)
 	if err == nil {
 		s.w = w
 	}
@@ -158,7 +160,7 @@ func TestWorkspaceDispatchCarriesImmutableAuthorAndRunSnapshot(t *testing.T) {
 			WorkspaceContext  *WorkspaceContext `json:"workspaceContext"`
 			WorkspaceSettings json.RawMessage   `json:"workspaceSettings"`
 		}
-		if err := json.Unmarshal(peer.messages[0].Payload, &payload); err != nil || payload.WorkspaceSettings != nil || !sameWorkspaceContext(snapshot, payload.WorkspaceContext) || payload.TimeoutMS != a.TimeoutMS {
+		if err := json.Unmarshal(peer.messages[0].Payload, &payload); err != nil || payload.WorkspaceSettings != nil || !workspacedomain.SameContext(snapshot, payload.WorkspaceContext) || payload.TimeoutMS != a.TimeoutMS {
 			t.Fatalf("%s snapshot lost: %+v %v", kind, payload, err)
 		}
 	}

@@ -1,4 +1,4 @@
-package server
+package workspace
 
 import (
 	"encoding/json"
@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/whippet/whippet/services/server/internal/core"
 )
 
 type WorkspaceOrigin struct {
@@ -93,19 +95,21 @@ type WorkspaceConversation struct {
 	ActiveRunID         *string   `json:"activeRunId"`
 }
 
-func configError() error { return fmt.Errorf("%w: invalid Workspace configuration fields", ErrInvalid) }
-func normalizedOrigin(raw string) (string, error) {
-	if !validWebsiteURL(raw) {
-		return "", configError()
+func ConfigError() error {
+	return fmt.Errorf("%w: invalid Workspace configuration fields", core.ErrInvalid)
+}
+func NormalizeOrigin(raw string) (string, error) {
+	if !ValidWebsiteURL(raw) {
+		return "", ConfigError()
 	}
 	u, err := url.Parse(raw)
 	if err != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || (u.Path != "" && u.Path != "/") || strings.Contains(u.Host, "*") || strings.Contains(u.Host, "%") {
-		return "", configError()
+		return "", ConfigError()
 	}
 	host := strings.ToLower(u.Hostname())
 	for _, c := range host {
 		if c > 127 {
-			return "", configError()
+			return "", ConfigError()
 		}
 	}
 	if ip := net.ParseIP(host); ip != nil {
@@ -113,7 +117,7 @@ func normalizedOrigin(raw string) (string, error) {
 	} else {
 		for _, c := range host {
 			if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '-') {
-				return "", configError()
+				return "", ConfigError()
 			}
 		}
 	}
@@ -132,25 +136,25 @@ func normalizedOrigin(raw string) (string, error) {
 	}
 	return u.Scheme + "://" + host, nil
 }
-func workspaceURLOrigin(raw string) (string, error) {
-	if !validWebsiteURL(raw) {
-		return "", configError()
+func URLOrigin(raw string) (string, error) {
+	if !ValidWebsiteURL(raw) {
+		return "", ConfigError()
 	}
 	u, _ := url.Parse(raw)
-	return normalizedOrigin(u.Scheme + "://" + u.Host)
+	return NormalizeOrigin(u.Scheme + "://" + u.Host)
 }
 
-func configText(value string, limit int) bool {
+func ConfigText(value string, limit int) bool {
 	return utf8.ValidString(value) && len(value) <= limit && !strings.ContainsRune(value, '\x00')
 }
-func configName(value string) bool { return validOutputText(value, 200) }
-func normalizeConfig(c WorkspaceConfig, confirm bool) (WorkspaceConfig, error) {
+func configName(value string) bool { return core.ValidOutputText(value, 200) }
+func NormalizeConfig(c WorkspaceConfig, confirm bool) (WorkspaceConfig, error) {
 	c.Name = strings.TrimSpace(c.Name)
-	if !configName(c.Name) || !configText(c.Purpose, 8192) || !configText(c.BackgroundSummary, 8192) || !configText(c.Exclusions, 8192) || len(c.Targets) > 20 || len(c.Dependencies) > 20 || len(c.LoginRoles) > 10 || len(c.ExcludedOrigins) > 40 || c.TimeoutMS < 1 || c.TimeoutMS > 3600000 {
-		return c, configError()
+	if !configName(c.Name) || !ConfigText(c.Purpose, 8192) || !ConfigText(c.BackgroundSummary, 8192) || !ConfigText(c.Exclusions, 8192) || len(c.Targets) > 20 || len(c.Dependencies) > 20 || len(c.LoginRoles) > 10 || len(c.ExcludedOrigins) > 40 || c.TimeoutMS < 1 || c.TimeoutMS > 3600000 {
+		return c, ConfigError()
 	}
 	if confirm && (len(c.Targets) == 0 || strings.TrimSpace(c.Purpose) == "" || strings.TrimSpace(c.BackgroundSummary) == "") {
-		return c, configError()
+		return c, ConfigError()
 	}
 	if c.Targets == nil {
 		c.Targets = []WorkspaceOrigin{}
@@ -170,12 +174,12 @@ func normalizeConfig(c WorkspaceConfig, confirm bool) (WorkspaceConfig, error) {
 	for group, items := range [][]WorkspaceOrigin{c.Targets, c.Dependencies} {
 		for i := range items {
 			items[i].Name = strings.TrimSpace(items[i].Name)
-			origin, err := normalizedOrigin(items[i].Origin)
-			if err != nil || !configName(items[i].Name) || !configText(items[i].Purpose, 8192) || all[origin] {
-				return c, configError()
+			origin, err := NormalizeOrigin(items[i].Origin)
+			if err != nil || !configName(items[i].Name) || !ConfigText(items[i].Purpose, 8192) || all[origin] {
+				return c, ConfigError()
 			}
 			if group == 1 && (items[i].TestScope != "" || items[i].Purpose != "login" && items[i].Purpose != "api" && items[i].Purpose != "cdn") {
-				return c, configError()
+				return c, ConfigError()
 			}
 			items[i].Origin = origin
 			all[origin] = true
@@ -189,9 +193,9 @@ func normalizeConfig(c WorkspaceConfig, confirm bool) (WorkspaceConfig, error) {
 	}
 	seenExclusions := map[string]bool{}
 	for i, raw := range c.ExcludedOrigins {
-		origin, err := normalizedOrigin(raw)
+		origin, err := NormalizeOrigin(raw)
 		if err != nil || all[origin] || seenExclusions[origin] {
-			return c, configError()
+			return c, ConfigError()
 		}
 		seenExclusions[origin] = true
 		c.ExcludedOrigins[i] = origin
@@ -200,22 +204,22 @@ func normalizeConfig(c WorkspaceConfig, confirm bool) (WorkspaceConfig, error) {
 	for i := range c.LoginRoles {
 		r := &c.LoginRoles[i]
 		r.Name = strings.TrimSpace(r.Name)
-		origin, err := normalizedOrigin(r.LoginOrigin)
+		origin, err := NormalizeOrigin(r.LoginOrigin)
 		if err != nil || !configName(r.Name) || r.LoginMethod != "form" || !login[origin] {
-			return c, configError()
+			return c, ConfigError()
 		}
 		r.LoginOrigin = origin
 		if r.RoleID != nil {
-			if !ValidID(*r.RoleID) || seenRoles[*r.RoleID] {
-				return c, configError()
+			if !core.ValidID(*r.RoleID) || seenRoles[*r.RoleID] {
+				return c, ConfigError()
 			}
 			seenRoles[*r.RoleID] = true
 		}
 	}
 	if c.DefaultTestURL != "" {
-		origin, err := workspaceURLOrigin(c.DefaultTestURL)
+		origin, err := URLOrigin(c.DefaultTestURL)
 		if err != nil || !targets[origin] {
-			return c, configError()
+			return c, ConfigError()
 		}
 	}
 	if err := normalizeWorkspaceTestAccounts(&c, targets); err != nil {
@@ -223,7 +227,7 @@ func normalizeConfig(c WorkspaceConfig, confirm bool) (WorkspaceConfig, error) {
 	}
 	return c, nil
 }
-func workspaceScopeHash(c WorkspaceConfig) string {
+func ScopeHash(c WorkspaceConfig) string {
 	parts := []string{}
 	for _, t := range c.Targets {
 		parts = append(parts, "target:"+t.Origin)
@@ -235,8 +239,8 @@ func workspaceScopeHash(c WorkspaceConfig) string {
 		parts = append(parts, "exclude:"+x)
 	}
 	for _, r := range c.LoginRoles {
-		parts = append(parts, "login:"+stringValue(r.RoleID)+":"+r.LoginOrigin)
+		parts = append(parts, "login:"+core.StringValue(r.RoleID)+":"+r.LoginOrigin)
 	}
 	sort.Strings(parts)
-	return scriptHash(strings.Join(parts, "\n"))
+	return core.ScriptHash(strings.Join(parts, "\n"))
 }

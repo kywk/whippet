@@ -10,6 +10,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 func TestDeploymentRetestBinding(t *testing.T) {
@@ -43,13 +45,13 @@ func TestDeploymentRetestBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 	version, staleVersion := NewID(), NewID()
-	snapshot, _ := selectedContext(workspace, false)
+	snapshot, _ := workspacedomain.SelectedContext(workspace, false)
 	for i, id := range []string{staleVersion, version} {
 		script := "deployment test fixture"
 		if _, err = p.DB.ExecContext(ctx, `INSERT INTO test_versions
 			(description,background_summary,id,test_id,version,script,script_hash,timeout_ms,workspace_settings,workspace_context,script_origin)
 			VALUES ('Fixture version','Fixture background',$1,$2,$3,$4,$5,$6,$7,$8,'manual')`, id, item.ID, i+1, script, scriptHash(script), workspace.TimeoutMS,
-			settingsJSON(&WorkspaceSettings{Revision: workspace.Revision, Sites: []WorkspaceSite{},
+			workspacedomain.SettingsJSON(&WorkspaceSettings{Revision: workspace.Revision, Sites: []WorkspaceSite{},
 				DefaultTestURL: target + "/app", TimeoutMS: workspace.TimeoutMS}), jsonText(snapshot)); err != nil {
 			t.Fatal(err)
 		}

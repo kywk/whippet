@@ -13,6 +13,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 func m8Config() WorkspaceConfig {
@@ -27,7 +29,7 @@ func m8Config() WorkspaceConfig {
 func TestM8ConfigurationBoundaries(t *testing.T) {
 	c := m8Config()
 	c.Targets[0].Origin = "https://EXAMPLE.test:0443/"
-	valid, err := normalizeConfig(c, true)
+	valid, err := workspacedomain.NormalizeConfig(c, true)
 	if err != nil || valid.Targets[0].Origin != "https://example.test" {
 		t.Fatalf("origin normalization: %+v %v", valid, err)
 	}
@@ -53,15 +55,15 @@ func TestM8ConfigurationBoundaries(t *testing.T) {
 	} {
 		c := m8Config()
 		change(&c)
-		if _, err := normalizeConfig(c, false); !errors.Is(err, ErrInvalid) {
+		if _, err := workspacedomain.NormalizeConfig(c, false); !errors.Is(err, ErrInvalid) {
 			t.Fatalf("invalid config accepted: %+v %v", c, err)
 		}
 	}
 	incomplete := WorkspaceConfig{Name: "訪談中", TimeoutMS: 60000}
-	if _, err := normalizeConfig(incomplete, false); err != nil {
+	if _, err := workspacedomain.NormalizeConfig(incomplete, false); err != nil {
 		t.Fatalf("incomplete interview proposal: %v", err)
 	}
-	if _, err := normalizeConfig(incomplete, true); !errors.Is(err, ErrInvalid) {
+	if _, err := workspacedomain.NormalizeConfig(incomplete, true); !errors.Is(err, ErrInvalid) {
 		t.Fatal("incomplete configuration confirmed")
 	}
 	for _, body := range []string{
@@ -80,29 +82,29 @@ func TestM8SecretVaultBinding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	values := credentialValues{"synthetic-user", "synthetic-password"}
-	nonce, sealed, err := vault.seal("workspace", "role", "ref", 1, values)
+	values := credentialValues{Username: "synthetic-user", Password: "synthetic-password"}
+	nonce, sealed, err := vault.Seal("workspace", "role", "ref", 1, values)
 	if err != nil || bytes.Contains(sealed, []byte(values.Password)) {
 		t.Fatal("plaintext or failed seal")
 	}
-	opened, err := vault.open("workspace", "role", "ref", 1, nonce, sealed)
+	opened, err := vault.Open("workspace", "role", "ref", 1, nonce, sealed)
 	if err != nil || opened != values {
 		t.Fatal("synthetic AEAD round trip failed")
 	}
-	otherNonce, _, err := vault.seal("workspace", "role", "ref", 1, values)
+	otherNonce, _, err := vault.Seal("workspace", "role", "ref", 1, values)
 	if err != nil || bytes.Equal(nonce, otherNonce) {
 		t.Fatal("nonce reused")
 	}
 	for _, parts := range [][3]string{{"other", "role", "ref"}, {"workspace", "other", "ref"}, {"workspace", "role", "other"}} {
-		if _, err := vault.open(parts[0], parts[1], parts[2], 1, nonce, sealed); err == nil {
+		if _, err := vault.Open(parts[0], parts[1], parts[2], 1, nonce, sealed); err == nil {
 			t.Fatal("cross-scope ciphertext accepted")
 		}
 	}
-	if _, err := vault.open("workspace", "role", "ref", 2, nonce, sealed); err == nil {
+	if _, err := vault.Open("workspace", "role", "ref", 2, nonce, sealed); err == nil {
 		t.Fatal("old secret version accepted")
 	}
 	sealed[0] ^= 1
-	if _, err := vault.open("workspace", "role", "ref", 1, nonce, sealed); err == nil {
+	if _, err := vault.Open("workspace", "role", "ref", 1, nonce, sealed); err == nil {
 		t.Fatal("tampered ciphertext accepted")
 	}
 	if v, err := NewSecretVault(""); v != nil || err != nil {
@@ -111,7 +113,7 @@ func TestM8SecretVaultBinding(t *testing.T) {
 	if _, err := NewSecretVault("invalid"); !errors.Is(err, ErrSecretsUnavailable) {
 		t.Fatal("invalid key accepted")
 	}
-	if _, err := (&Postgres{}).SaveWorkspaceCredentials(context.Background(), NewID(), NewID(), 0, values); !errors.Is(err, ErrSecretsUnavailable) {
+	if _, err := workspacedomain.NewService(nil, workspacedomain.Config{}, nil, nil, nil, nil, nil).SaveWorkspaceCredentials(context.Background(), NewID(), NewID(), 0, values); !errors.Is(err, ErrSecretsUnavailable) {
 		t.Fatal("missing key did not fail closed")
 	}
 }
@@ -203,7 +205,7 @@ func TestM8CredentialHTTPAndOwner(t *testing.T) {
 
 func TestM8WorkspaceDispatchAndExecutionGate(t *testing.T) {
 	w := Workspace{ID: NewID(), Roles: []RoleRef{}, WorkspaceSettings: WorkspaceSettings{Revision: 1, Sites: []WorkspaceSite{}, TimeoutMS: 60000}}
-	a := Assignment{Run: Run{ID: NewID(), WorkspaceID: w.ID, Kind: "author", ScriptOrigin: "ai", WorkspaceContext: workspaceContext(w), WorkspaceSettings: &w.WorkspaceSettings}, AttemptID: NewID(), Author: &AuthorInput{SkillID: "workspace-author", SkillVersion: "1", AllowedTools: []string{}, Messages: []ChatMessage{{Role: "user", Content: "訪談"}}}}
+	a := Assignment{Run: Run{ID: NewID(), WorkspaceID: w.ID, Kind: "author", ScriptOrigin: "ai", WorkspaceContext: workspacedomain.ScopeContext(w), WorkspaceSettings: &w.WorkspaceSettings}, AttemptID: NewID(), Author: &AuthorInput{SkillID: "workspace-author", SkillVersion: "1", AllowedTools: []string{}, Messages: []ChatMessage{{Role: "user", Content: "訪談"}}}}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	peer := &recordPeer{}
 	engine := NewEngine(newFlowStore(), log)

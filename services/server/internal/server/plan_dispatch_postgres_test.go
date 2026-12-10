@@ -9,6 +9,8 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 func TestM10PostgresPlanModuleDispatchIsolation(t *testing.T) {
@@ -19,7 +21,7 @@ func TestM10PostgresPlanModuleDispatchIsolation(t *testing.T) {
 func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *Postgres, *Assignment, *LocalArtifacts)) {
 
 	p, ctx, item, editing, stage := m10PlanFixture(t)
-	config, err := normalizeConfig(WorkspaceConfig{Name: "scope", Purpose: "test", BackgroundSummary: "synthetic", TimeoutMS: 60000, Targets: []WorkspaceOrigin{{Name: "target", Origin: "https://example.test", Purpose: "test"}}}, true)
+	config, err := workspacedomain.NormalizeConfig(WorkspaceConfig{Name: "scope", Purpose: "test", BackgroundSummary: "synthetic", TimeoutMS: 60000, Targets: []WorkspaceOrigin{{Name: "target", Origin: "https://example.test", Purpose: "test"}}}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +180,7 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *Po
 		t.Fatal("candidate binding mutable")
 	}
 	if mode == "create_takeover" {
-		takeover := &Postgres{DB: p.DB, gateway: p.gateway, Secrets: p.Secrets, Artifacts: p.Artifacts}
+		takeover := (&Postgres{DB: p.DB, gateway: p.gateway, Artifacts: p.Artifacts}).WithWorkspace(workspacedomain.Config{Secrets: p.SecretVault()})
 		if err = takeover.recoverPlanWork(ctx, &planRecoveryCursor{}); err != nil {
 			t.Fatal(err)
 		}
@@ -461,7 +463,7 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *Po
 
 func TestM10PostgresPlanConfirmDispatchCancel(t *testing.T) {
 	p, ctx, item, editing, _ := m10PlanFixture(t)
-	config, err := normalizeConfig(WorkspaceConfig{Name: "scope", Purpose: "test", BackgroundSummary: "synthetic", TimeoutMS: 60000, Targets: []WorkspaceOrigin{{Name: "target", Origin: "https://example.test", Purpose: "test"}}}, true)
+	config, err := workspacedomain.NormalizeConfig(WorkspaceConfig{Name: "scope", Purpose: "test", BackgroundSummary: "synthetic", TimeoutMS: 60000, Targets: []WorkspaceOrigin{{Name: "target", Origin: "https://example.test", Purpose: "test"}}}, true)
 	if err != nil {
 		t.Fatal(err)
 	}

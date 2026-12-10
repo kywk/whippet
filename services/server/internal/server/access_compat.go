@@ -7,6 +7,7 @@ import (
 	"github.com/whippet/whippet/services/server/internal/access"
 	"github.com/whippet/whippet/services/server/internal/access/audit"
 	"github.com/whippet/whippet/services/server/internal/core"
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 // Bridge the domains still in server to access while their packages move out.
@@ -89,10 +90,10 @@ func (p *Postgres) ResourceWorkspace(ctx context.Context, kind, id string) (stri
 }
 
 func (p *Postgres) RequireActiveWorkspace(ctx context.Context, tx *sql.Tx, id string) error {
-	return requireActiveWorkspace(ctx, tx, id)
+	return workspacedomain.RequireActiveWorkspace(ctx, tx, id)
 }
 
 func (p *Postgres) LockWorkspaceForTokenRevocation(ctx context.Context, tx *sql.Tx, id string) error {
-	_, err := lockWorkspaceWorkStatus(ctx, tx, id)
+	_, err := workspacedomain.LockWorkStatus(ctx, tx, id)
 	return err
 }

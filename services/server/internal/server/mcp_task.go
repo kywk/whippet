@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 func (a *API) callMCPTask(ctx context.Context, p *Postgres, tool ToolDefinition, token AgentToken, canonical []byte) *mcp.CallToolResult {
@@ -239,7 +240,7 @@ func (a *API) executeExternalTool(ctx context.Context, p *Postgres, token AgentT
 			if err := p.DB.QueryRowContext(ctx, `SELECT archive_status FROM workspaces WHERE id=$1`, c.WorkspaceID).Scan(&status); err != nil {
 				return externalToolReceipt{Error: "tool_unavailable"}
 			}
-			if code := workspaceErrorCode(status.workError()); code != "" {
+			if code := workspacedomain.ErrorCode(status.WorkError()); code != "" {
 				return externalToolReceipt{Error: code}
 			}
 			manager, epoch, ready := a.engine.externalBrowserEndpoint(ctx, p, c)
@@ -253,7 +254,7 @@ func (a *API) executeExternalTool(ctx context.Context, p *Postgres, token AgentT
 			var existed bool
 			lease, existed, err = p.OpenExternalBrowserLease(ctx, token, c, manager, epoch, registry)
 			if err != nil {
-				if code := workspaceErrorCode(err); code != "" {
+				if code := workspacedomain.ErrorCode(err); code != "" {
 					return externalToolReceipt{Error: code}
 				}
 				if errors.Is(err, errBrowserScopeInvalid) {

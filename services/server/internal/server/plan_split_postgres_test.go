@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 func splitFixture(t *testing.T, candidatePrefix ...bool) (*Postgres, context.Context, Test, EditingSession, *Plan, StageSplitRequest) {
@@ -18,7 +20,7 @@ func splitFixture(t *testing.T, candidatePrefix ...bool) (*Postgres, context.Con
 	m10SkillRoot(t)
 	cleanRuntimeEnv(t)
 	p, ctx, item, s, prefix := m10PlanFixture(t)
-	config, configErr := normalizeConfig(WorkspaceConfig{Name: "split", Purpose: "synthetic split", BackgroundSummary: "synthetic context", TimeoutMS: 60000, Targets: []WorkspaceOrigin{{Name: "target", Origin: "https://example.test", Purpose: "synthetic"}}}, true)
+	config, configErr := workspacedomain.NormalizeConfig(WorkspaceConfig{Name: "split", Purpose: "synthetic split", BackgroundSummary: "synthetic context", TimeoutMS: 60000, Targets: []WorkspaceOrigin{{Name: "target", Origin: "https://example.test", Purpose: "synthetic"}}}, true)
 	if configErr != nil {
 		t.Fatal(configErr)
 	}

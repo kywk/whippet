@@ -8,6 +8,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/whippet/whippet/services/server/internal/node"
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 func mcpBrowserResult(value any, limit int) *mcp.CallToolResult {
@@ -66,7 +67,7 @@ func (a *API) callMCPBrowser(ctx context.Context, p *Postgres, tool ToolDefiniti
 		if err != nil {
 			return mcpToolFailure(ctx)
 		}
-		if err := workspace.Management.State.workError(); err != nil {
+		if err := workspace.Management.State.WorkError(); err != nil {
 			return mcpWorkspaceWorkError(err)
 		}
 		config, err := readGatewayWorkspaceConfig(ctx, p.DB, token.WorkspaceID, nil)
@@ -147,8 +148,8 @@ func (a *API) callMCPBrowser(ctx context.Context, p *Postgres, tool ToolDefiniti
 func (p *Postgres) browserLeaseResult(ctx context.Context, lease BrowserLease, limit int) *mcp.CallToolResult {
 	lease.TestAccounts = []AccountDescriptor{}
 	if lease.State == "ready" && !lease.Reclaimed && lease.DeadlineAt.After(time.Now()) &&
-		p.readyForWorkspaceLogin() && lease.accountToolPinned() {
-		w, _, err := readWorkspaceCore(ctx, p.DB, lease.WorkspaceID, false)
+		p.ReadyForWorkspaceLogin() && lease.accountToolPinned() {
+		w, _, err := workspacedomain.ReadCore(ctx, p.DB, lease.WorkspaceID, false)
 		if err != nil {
 			return mcpToolFailure(ctx)
 		}
@@ -158,8 +159,8 @@ func (p *Postgres) browserLeaseResult(ctx context.Context, lease BrowserLease, l
 				filtered := descriptor
 				filtered.Sites = []AccountSiteDescriptor{}
 				for _, site := range descriptor.Sites {
-					binding := snapshotAccountBinding(snapshot, w.ID, descriptor.AccountID, site.TargetOrigin)
-					if binding != nil && formalAccountBindingAllowed(ctx, p.DB, w, *binding) == nil {
+					binding := workspacedomain.SnapshotAccountBinding(snapshot, w.ID, descriptor.AccountID, site.TargetOrigin)
+					if binding != nil && workspacedomain.FormalAccountBindingAllowed(ctx, p.DB, w, *binding) == nil {
 						filtered.Sites = append(filtered.Sites, site)
 					}
 				}
@@ -185,7 +186,7 @@ func (a *API) callMCPBrowserActionOwned(ctx context.Context, p *Postgres, tool T
 		return mcpToolDenial(tool.Name)
 	}
 	if tool.Name == browserLoginAccountTool {
-		account, target, err := decodeAccountToolArguments(canonical)
+		account, target, err := workspacedomain.DecodeAccountToolArguments(canonical)
 		if err != nil {
 			return mcpToolError()
 		}

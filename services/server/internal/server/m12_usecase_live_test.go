@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 // All outputs belong to a new explicitly selected directory and random database.
@@ -49,7 +51,7 @@ func TestM12RepresentativeUseCaseFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config, err := normalizeConfig(WorkspaceConfig{Name: "M12 representative", Purpose: "owned offline DOM fixture", BackgroundSummary: "Published setup returns {name:alpha}; all page content is local synthetic fixture", TimeoutMS: 60000, Targets: []WorkspaceOrigin{{Name: "fixture", Purpose: "test", Origin: "https://example.test"}}}, true)
+	config, err := workspacedomain.NormalizeConfig(WorkspaceConfig{Name: "M12 representative", Purpose: "owned offline DOM fixture", BackgroundSummary: "Published setup returns {name:alpha}; all page content is local synthetic fixture", TimeoutMS: 60000, Targets: []WorkspaceOrigin{{Name: "fixture", Purpose: "test", Origin: "https://example.test"}}}, true)
 	if err != nil {
 		t.Fatal(err)
 	}

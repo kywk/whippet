@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/whippet/whippet/services/server/internal/agentgateway"
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 const gatewayModelFrameLimit = 1 << 20
@@ -50,7 +51,7 @@ func (p *Postgres) gatewayActiveRun(ctx context.Context, q queryDB, run, attempt
 	if err = decodeAssignmentAuthor(&a, string(author)); err != nil {
 		return nil, err
 	}
-	if a.WorkspaceContext, err = decodeWorkspaceContext(scope); err != nil {
+	if a.WorkspaceContext, err = workspacedomain.DecodeContext(scope); err != nil {
 		return nil, err
 	}
 	if err = p.assignmentAllowed(ctx, q, &a); err != nil {

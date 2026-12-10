@@ -7,6 +7,8 @@ import (
 	"errors"
 	"slices"
 	"testing"
+
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 func TestPostgresArchiveKeepsPublishedHistory(t *testing.T) {
@@ -167,7 +169,7 @@ func insertArchiveFixtureVersion(t *testing.T, ctx context.Context, p *Postgres,
 	if _, err = tx.ExecContext(ctx, `INSERT INTO test_versions(description,background_summary,id,test_id,version,script,script_hash,timeout_ms,
  workspace_settings,script_origin,module,stages,editing_session_id,source_revision,bundle_hash)
  VALUES('Fixture version','Fixture background',$1,$2,1,$3,$4,$5,$6,'manual',$7,$8,$9,$10,$11)`,
-		version, test, script, scriptHash(script), w.TimeoutMS, settingsJSON(&w.WorkspaceSettings), jsonText(module), stagesJSON(stages), session.ID, session.Draft.Revision, hash); err != nil {
+		version, test, script, scriptHash(script), w.TimeoutMS, workspacedomain.SettingsJSON(&w.WorkspaceSettings), jsonText(module), stagesJSON(stages), session.ID, session.Draft.Revision, hash); err != nil {
 		t.Fatal(err)
 	}
 	for _, stage := range stages {

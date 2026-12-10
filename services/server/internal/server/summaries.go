@@ -8,6 +8,9 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/whippet/whippet/services/server/internal/core"
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 type ValidationStats struct {
@@ -36,9 +39,7 @@ type summaryOutput struct {
 	SuggestedTags     []string `json:"suggestedTags,omitempty"`
 }
 
-func validOutputText(s string, limit int) bool {
-	return strings.TrimSpace(s) != "" && validMetadataText(s, limit)
-}
+func validOutputText(s string, limit int) bool { return core.ValidOutputText(s, limit) }
 func decodeSummaryOutput(data []byte) (summaryOutput, error) {
 	var out summaryOutput
 	dec := json.NewDecoder(bytes.NewReader(data))
@@ -88,7 +89,7 @@ func (p *Postgres) enqueueAuthorSnapshot(ctx context.Context, tx *sql.Tx, d draf
 	if err := tx.QueryRowContext(ctx, `SELECT w.id,w.archive_status FROM workspaces w JOIN tests t ON t.workspace_id=w.id WHERE t.id=$1 FOR SHARE OF w`, d.TestID).Scan(&workspace, &status); err != nil {
 		return Run{}, dbError(err)
 	}
-	if err := status.workError(); err != nil {
+	if err := status.WorkError(); err != nil {
 		return Run{}, err
 	}
 	var binding Run
@@ -108,7 +109,7 @@ func (p *Postgres) enqueueAuthorSnapshot(ctx context.Context, tx *sql.Tx, d draf
 	}
 	id := NewID()
 	if _, err = tx.ExecContext(ctx, `INSERT INTO runs(id,test_id,kind,draft_revision,script_snapshot,script_hash,timeout_ms,author_payload,workspace_settings,editing_session_id,workspace_id,workspace_context,script_origin,authorization_revision,scope_proposal_id,author_intent_checked)
- SELECT $1,$2,'author',$3,$4,$5,$6,$7,$8,$9,t.workspace_id,$10,$11,$12,$13,true FROM tests t WHERE t.id=$2`, id, d.TestID, d.Revision, d.Script, d.hash, input.Budget.MaxDurationMS, string(payload), settingsJSON(d.WorkspaceSettings), d.EditingSessionID, jsonText(d.WorkspaceContext), d.ScriptOrigin, binding.authorizationRevision, binding.scopeProposalID); err != nil {
+ SELECT $1,$2,'author',$3,$4,$5,$6,$7,$8,$9,t.workspace_id,$10,$11,$12,$13,true FROM tests t WHERE t.id=$2`, id, d.TestID, d.Revision, d.Script, d.hash, input.Budget.MaxDurationMS, string(payload), workspacedomain.SettingsJSON(d.WorkspaceSettings), d.EditingSessionID, jsonText(d.WorkspaceContext), d.ScriptOrigin, binding.authorizationRevision, binding.scopeProposalID); err != nil {
 		return Run{}, err
 	}
 	if err = saveAuthorChainBudget(ctx, tx, id, input, binding.chainBudget); err != nil {
@@ -158,13 +159,13 @@ func (p *Postgres) readValidationProof(ctx context.Context, tx *sql.Tx, d draftS
 	if err != nil {
 		return v, err
 	}
-	v.settings, err = decodeSettings(settings)
+	v.settings, err = workspacedomain.DecodeSettings(settings)
 	if err == nil {
-		v.workspaceContext, err = decodeWorkspaceContext(context)
+		v.workspaceContext, err = workspacedomain.DecodeContext(context)
 	}
 	v.reportReady = p.reportReady(key, size)
 	if err == nil {
-		err = loadRunRoles(ctx, tx, v.id)
+		err = workspacedomain.LoadRunRoles(ctx, tx, v.id)
 	}
 	return v, err
 }
@@ -196,7 +197,7 @@ func summaryBindingMatches(s EditingSession, d draftState, input AuthorInput, sc
 	if len(contexts) > 0 {
 		snapshot = contexts[0]
 	}
-	if !sameWorkspaceContext(d.WorkspaceContext, snapshot) || !moduleSummaryMatches(d, input) {
+	if !workspacedomain.SameContext(d.WorkspaceContext, snapshot) || !moduleSummaryMatches(d, input) {
 		return false
 	}
 	expectedHash := d.hash
@@ -205,7 +206,7 @@ func summaryBindingMatches(s EditingSession, d draftState, input AuthorInput, sc
 	}
 	return s.Status == "active" && s.ID == d.EditingSessionID && input.SkillID == "acceptance-summary" && input.SkillVersion == "1" && len(input.AllowedTools) == 0 &&
 		input.EditingSessionID == s.ID && input.ConversationID == s.ConversationID && input.ContextRevision == s.ContextRevision && input.BaseRevision == d.Revision &&
-		script == d.Script && sameWorkspaceSettings(settings, d.WorkspaceSettings) && e != nil && d.ValidationRunID != nil && e.RunID == *d.ValidationRunID &&
+		script == d.Script && workspacedomain.SameSettings(settings, d.WorkspaceSettings) && e != nil && d.ValidationRunID != nil && e.RunID == *d.ValidationRunID &&
 		ValidID(e.AttemptID) && e.DraftRevision == d.Revision && e.ScriptHash == expectedHash && e.TimeoutMS == d.timeoutMS && e.Status == "succeeded" && e.ReportsReady
 }
 
@@ -226,9 +227,9 @@ func readSummaryRun(ctx context.Context, q queryDB, id string, lock bool) (Run, 
 	if json.Unmarshal(raw, &input) != nil {
 		return run, input, script, nil, ErrConflict
 	}
-	ws, err := decodeSettings(settings)
+	ws, err := workspacedomain.DecodeSettings(settings)
 	if err == nil {
-		run.WorkspaceContext, err = decodeWorkspaceContext(context)
+		run.WorkspaceContext, err = workspacedomain.DecodeContext(context)
 	}
 	return run, input, script, ws, err
 }

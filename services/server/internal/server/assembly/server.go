@@ -21,6 +21,7 @@ import (
 	"github.com/whippet/whippet/services/server/internal/gateway"
 	"github.com/whippet/whippet/services/server/internal/node"
 	"github.com/whippet/whippet/services/server/internal/server"
+	"github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 type Config struct {
@@ -50,19 +51,21 @@ func Run(cfg Config, log *slog.Logger) error {
 	db.SetMaxOpenConns(10)
 	db.SetMaxIdleConns(5)
 	db.SetConnMaxLifetime(30 * time.Minute)
-	store := &server.Postgres{DB: db, CredentialTLS: cfg.TLSConfig != nil,
-		WorkspaceLoginEnabled: cfg.WorkspaceLoginEnabled}
+	store := &server.Postgres{DB: db}
 	roles := access.RoleStore{}
 	audits := audit.Store{}
 	store.WithAccess(access.NewService(db, store, store, audits), roles, access.TokenStateStore{}, audits)
-	store.Nodes = node.NewService(db, roles, audits, server.LockActiveManagementWorkspace)
+	store.Nodes = node.NewService(db, roles, audits, workspace.LockActiveManagementWorkspace)
 	if err := store.ConfigureAgentGateway(cfg.AgentGateway); err != nil {
 		return err
 	}
-	store.Secrets, err = cfg.LoadSecretVault()
+	vault, err := cfg.LoadSecretVault()
 	if err != nil {
 		log.Warn("Workspace credential storage unavailable", "reason", err)
 	}
+	store.WithWorkspace(workspace.Config{
+		Secrets: vault, CredentialTLS: cfg.TLSConfig != nil, WorkspaceLoginEnabled: cfg.WorkspaceLoginEnabled,
+	})
 	startupCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if err := store.Ping(startupCtx); err != nil {

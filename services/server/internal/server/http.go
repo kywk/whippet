@@ -17,6 +17,7 @@ import (
 
 	"github.com/whippet/whippet/services/server/internal/access"
 	"github.com/whippet/whippet/services/server/internal/node"
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 type managerAuthorization interface {
@@ -280,11 +281,11 @@ func (a *API) workspaces(w http.ResponseWriter, r *http.Request) {
 		if err == nil {
 			permissions := permissionsForWorkspace(user.Role, noMemberRole)
 			for i := range items {
-				items[i] = presentWorkspace(items[i], permissions)
+				items[i] = workspacedomain.Present(items[i], permissions)
 			}
 		}
 	} else if p, ok := a.store.(*Postgres); ok {
-		items, err = p.memberWorkspaces(ctx, user.ID)
+		items, err = p.MemberWorkspaces(ctx, user.ID)
 	} else {
 		err = errForbidden
 	}

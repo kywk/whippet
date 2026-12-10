@@ -12,22 +12,21 @@ import (
 	"github.com/whippet/whippet/services/server/internal/access"
 	"github.com/whippet/whippet/services/server/internal/core"
 	"github.com/whippet/whippet/services/server/internal/node"
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 type Postgres struct {
 	*access.Service
-	accessRoles           workspaceRoleStore
-	accessTokens          tokenStateStore
-	accessAudits          transactionAuditAppender
-	AuthorIntent          AuthorIntentGate
-	NewTestReview         NewTestReviewGate
-	DB                    *sql.DB
-	Artifacts             ArtifactStorage
-	Secrets               *SecretVault
-	CredentialTLS         bool
-	WorkspaceLoginEnabled bool
-	Nodes                 *node.Service
-	gateway               *gatewayIntegration
+	*WorkspaceService
+	accessRoles   workspaceRoleStore
+	accessTokens  tokenStateStore
+	accessAudits  transactionAuditAppender
+	AuthorIntent  AuthorIntentGate
+	NewTestReview NewTestReviewGate
+	DB            *sql.DB
+	Artifacts     ArtifactStorage
+	Nodes         *node.Service
+	gateway       *gatewayIntegration
 }
 
 func (p *Postgres) CheckSchemaVersion(ctx context.Context) error {
@@ -176,9 +175,9 @@ func scanRun(row scanner) (Run, error) {
 		return r, err
 	}
 	var err error
-	r.WorkspaceSettings, err = decodeSettings(settings)
+	r.WorkspaceSettings, err = workspacedomain.DecodeSettings(settings)
 	if err == nil {
-		r.WorkspaceContext, err = decodeWorkspaceContext(workspaceContext)
+		r.WorkspaceContext, err = workspacedomain.DecodeContext(workspaceContext)
 	}
 	if err == nil {
 		if len(progressEvents) > 0 {
@@ -222,7 +221,7 @@ func (p *Postgres) createPublishedRun(ctx context.Context, testID string, option
 	if _, err = lockEditingTest(ctx, tx, testID); err != nil {
 		return Run{}, err
 	}
-	w, err := workspaceForTest(ctx, tx, testID)
+	w, err := workspacedomain.ForTest(ctx, tx, testID)
 	if err != nil {
 		return Run{}, err
 	}
@@ -282,16 +281,16 @@ func (p *Postgres) createPublishedRun(ctx context.Context, testID string, option
 		bundleHash = &digest
 	}
 	snapshot := v.WorkspaceContext
-	if extension != nil && (!confirmedCanonical(w) || !extension.matches(w.ID, v.ID, v.WorkspaceContext)) {
+	if extension != nil && (!workspacedomain.ConfirmedCanonical(w) || !extension.matches(w.ID, v.ID, v.WorkspaceContext)) {
 		return Run{}, ErrConflict
 	}
-	auth, proposal, err := executionBinding(w, origin, snapshot)
+	auth, proposal, err := workspacedomain.ExecutionBinding(w, origin, snapshot)
 	if err != nil {
 		return Run{}, err
 	}
 	id := NewID()
 	if _, err = tx.ExecContext(ctx, `INSERT INTO runs(id,test_id,workspace_id,version_id,script_snapshot,script_hash,timeout_ms,workspace_settings,workspace_context,script_origin,authorization_revision,scope_proposal_id,files_snapshot,bundle_hash,bundle_metadata,custom_report)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`, id, testID, w.ID, v.ID, script, scriptHash(script), v.WorkspaceSettings.TimeoutMS, settingsJSON(v.WorkspaceSettings), jsonText(snapshot), origin, auth, proposal, files, bundleHash, metadata, customReport); err != nil {
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`, id, testID, w.ID, v.ID, script, scriptHash(script), v.WorkspaceSettings.TimeoutMS, workspacedomain.SettingsJSON(v.WorkspaceSettings), jsonText(snapshot), origin, auth, proposal, files, bundleHash, metadata, customReport); err != nil {
 		return Run{}, err
 	}
 	if extension != nil {
@@ -348,10 +347,10 @@ func (p *Postgres) Cancel(ctx context.Context, id string) (Run, error) {
 		return Run{}, err
 	}
 	if kind == workspaceLoginVerificationKind {
-		if _, _, err := p.lockWorkspaceSettings(ctx, tx, workspace); err != nil {
+		if _, _, err := p.LockSettings(ctx, tx, workspace); err != nil {
 			return Run{}, err
 		}
-	} else if _, err := lockWorkspaceWorkStatus(ctx, tx, workspace); err != nil {
+	} else if _, err := workspacedomain.LockWorkStatus(ctx, tx, workspace); err != nil {
 		return Run{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE external_author_claims SET state='cancelled' WHERE run_id=$1 AND state='active'`, id); err != nil {
@@ -396,7 +395,7 @@ func (p *Postgres) AssignmentStates(ctx context.Context, managerID string) ([]as
 		if !Terminal(c.State.Status) && c.State.Status != "cancelling" {
 			a := Assignment{Run: Run{ID: c.State.RunID, Kind: c.Kind, WorkspaceID: c.WorkspaceID, ScriptOrigin: c.Origin, Status: c.State.Status, scopeProposalID: c.ProposalID},
 				AttemptID: c.State.AttemptID, ManagerID: managerID, Acked: c.State.Acked}
-			a.WorkspaceContext, err = decodeWorkspaceContext(c.WorkspaceContext)
+			a.WorkspaceContext, err = workspacedomain.DecodeContext(c.WorkspaceContext)
 			if err != nil {
 				return nil, err
 			}
@@ -476,11 +475,11 @@ func scanAssignmentPayload(row interface{ Scan(...any) error }, managerID string
 		return a, err
 	}
 	a.CustomReportEnabled = a.CustomReport != nil
-	a.WorkspaceSettings, err = decodeSettings(settings)
+	a.WorkspaceSettings, err = workspacedomain.DecodeSettings(settings)
 	if err != nil {
 		return a, err
 	}
-	a.WorkspaceContext, err = decodeWorkspaceContext(scope)
+	a.WorkspaceContext, err = workspacedomain.DecodeContext(scope)
 	if err != nil {
 		return a, err
 	}
@@ -542,7 +541,7 @@ func (p *Postgres) claimManagedRun(ctx context.Context, tx *sql.Tx, managerID st
 	var authorPayload string
 	var settings, context, files, metadata, customReport []byte
 	var bundleHash *string
-	err := p.Nodes.QueuedLocalRun(ctx, tx, workspaces, p.readyForWorkspaceLogin(), customReportAllowed).Scan(
+	err := p.Nodes.QueuedLocalRun(ctx, tx, workspaces, p.ReadyForWorkspaceLogin(), customReportAllowed).Scan(
 		&a.ID, &a.Script, &a.TimeoutMS, &a.Kind, &authorPayload, &settings, &a.WorkspaceID, &a.TestID,
 		&context, &a.ScriptOrigin, &a.authorizationRevision, &a.scopeProposalID, &files, &bundleHash,
 		&metadata, &a.VersionID, &a.DraftRevision, &customReport,
@@ -558,9 +557,9 @@ func (p *Postgres) claimManagedRun(ctx context.Context, tx *sql.Tx, managerID st
 		return nil, false, err
 	}
 	a.CustomReportEnabled = a.CustomReport != nil
-	a.WorkspaceSettings, err = decodeSettings(settings)
+	a.WorkspaceSettings, err = workspacedomain.DecodeSettings(settings)
 	if err == nil {
-		a.WorkspaceContext, err = decodeWorkspaceContext(context)
+		a.WorkspaceContext, err = workspacedomain.DecodeContext(context)
 	}
 	if err != nil {
 		return nil, false, err

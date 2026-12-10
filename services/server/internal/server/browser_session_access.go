@@ -4,10 +4,10 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"errors"
 	"time"
 
 	"github.com/whippet/whippet/services/server/internal/node"
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 type BrowserSessionItem struct {
@@ -92,14 +92,14 @@ func (p *Postgres) lockBrowserCredentialLease(ctx context.Context, tx *sql.Tx, m
 	if err := tx.QueryRowContext(ctx, `SELECT token_id,workspace_id FROM agent_browser_leases WHERE session_id=$1 AND lease_id=$2`, sessionID, leaseID).Scan(&tokenID, &workspaceID); err != nil {
 		return Workspace{}, BrowserLease{}, nil, dbError(err)
 	}
-	w, proposalID, err := readWorkspaceCore(ctx, tx, workspaceID, true)
+	w, proposalID, err := workspacedomain.ReadCore(ctx, tx, workspaceID, true)
 	if err != nil {
 		return w, BrowserLease{}, nil, err
 	}
 	if err := p.accessTokens.LockActiveAgentToken(ctx, tx, tokenID, workspaceID); err != nil {
 		return w, BrowserLease{}, nil, ErrCredentialUnavailable
 	}
-	w, err = fillWorkspace(ctx, tx, w, proposalID, true, p.CredentialTLS)
+	w, err = workspacedomain.FillWorkspace(ctx, tx, w, proposalID, true, p.CredentialTransportProtected())
 	if err != nil {
 		return w, BrowserLease{}, nil, err
 	}
@@ -120,7 +120,7 @@ func (p *Postgres) lockBrowserCredentialLease(ctx context.Context, tx *sql.Tx, m
 
 func (p *Postgres) ResolveBrowserSessionCredentials(ctx context.Context, managerID, epoch, sessionID, leaseID, roleID string) (BrowserSessionCredentials, error) {
 	var result BrowserSessionCredentials
-	if p.Secrets == nil {
+	if p.SecretVault() == nil {
 		return result, ErrSecretsUnavailable
 	}
 	if !ValidID(sessionID) || !ValidID(leaseID) || !ValidID(roleID) || !ValidID(epoch) || managerID == "" {
@@ -147,36 +147,14 @@ func (p *Postgres) ResolveBrowserSessionCredentials(ctx context.Context, manager
 	if request.SecretRef == "" || request.SecretVersion < 1 {
 		return result, ErrCredentialUnavailable
 	}
-	role, err := taskRole(snapshot, request)
-	if err != nil || !confirmedLogin(w, roleID, role.LoginOrigin) {
-		return result, ErrCredentialUnavailable
-	}
-	var configured bool
-	var ref sql.NullString
-	var version sql.NullInt64
-	if err := tx.QueryRowContext(ctx, `SELECT configured,secret_ref,secret_version FROM workspace_roles WHERE id=$1 AND workspace_id=$2 FOR UPDATE`, roleID, workspaceID).
-		Scan(&configured, &ref, &version); err != nil {
-		return result, dbError(err)
-	}
-	if !configured || !ref.Valid || ref.String != request.SecretRef || !version.Valid || version.Int64 != int64(request.SecretVersion) {
-		return result, ErrCredentialUnavailable
-	}
-	var nonce, sealed []byte
-	err = tx.QueryRowContext(ctx, `SELECT nonce,ciphertext FROM workspace_secrets WHERE workspace_id=$1 AND role_id=$2 AND secret_ref=$3 AND secret_version=$4 AND revoked_at IS NULL`, workspaceID, roleID, request.SecretRef, request.SecretVersion).Scan(&nonce, &sealed)
-	if errors.Is(err, sql.ErrNoRows) {
-		return result, ErrCredentialUnavailable
-	}
+	values, origin, err := p.ResolveBrowserRole(ctx, tx, w, snapshot, request)
 	if err != nil {
 		return result, err
-	}
-	values, err := p.Secrets.open(workspaceID, roleID, request.SecretRef, request.SecretVersion, nonce, sealed)
-	if err != nil || !validOutputText(values.Username, 4096) || !validOutputText(values.Password, 4096) {
-		return result, ErrSecretsUnavailable
 	}
 	if err := tx.Commit(); err != nil {
 		return result, err
 	}
-	return BrowserSessionCredentials{sessionID, leaseID, workspaceID, roleID, role.LoginOrigin, values.Username, values.Password}, nil
+	return BrowserSessionCredentials{sessionID, leaseID, workspaceID, roleID, origin, values.Username, values.Password}, nil
 }
 
 type BrowserSessionAccountCredentials struct {
@@ -193,10 +171,10 @@ type BrowserSessionAccountCredentials struct {
 
 func (p *Postgres) resolveBrowserSessionAccountCredentials(ctx context.Context, manager, epoch, sessionID, leaseID, callID, accountID, target string) (BrowserSessionAccountCredentials, error) {
 	var result BrowserSessionAccountCredentials
-	if p.Secrets == nil {
+	if p.SecretVault() == nil {
 		return result, ErrSecretsUnavailable
 	}
-	if !p.readyForWorkspaceLogin() {
+	if !p.ReadyForWorkspaceLogin() {
 		return result, ErrCredentialUnavailable
 	}
 	tx, err := p.DB.BeginTx(ctx, nil)
@@ -208,7 +186,7 @@ func (p *Postgres) resolveBrowserSessionAccountCredentials(ctx context.Context, 
 	if err != nil {
 		return result, err
 	}
-	binding := snapshotAccountBinding(snapshot, w.ID, accountID, target)
+	binding := workspacedomain.SnapshotAccountBinding(snapshot, w.ID, accountID, target)
 	if binding == nil || !lease.accountToolPinned() {
 		return result, ErrCredentialUnavailable
 	}
@@ -222,14 +200,14 @@ func (p *Postgres) resolveBrowserSessionAccountCredentials(ctx context.Context, 
 	if callState != "sent" || !bytes.Equal(prior, expected[:]) {
 		return result, ErrCredentialUnavailable
 	}
-	if err := formalAccountBindingAllowed(ctx, tx, w, *binding); err != nil {
+	if err := workspacedomain.FormalAccountBindingAllowed(ctx, tx, w, *binding); err != nil {
 		return result, err
 	}
-	values, err := p.openAccountSecret(ctx, tx, w.ID, *binding)
+	values, err := p.OpenAccountSecret(ctx, tx, w.ID, *binding)
 	if err != nil {
 		return result, err
 	}
-	origin, err := workspaceURLOrigin(binding.EntryURL)
+	origin, err := workspacedomain.URLOrigin(binding.EntryURL)
 	if err != nil {
 		return result, ErrCredentialUnavailable
 	}
@@ -239,7 +217,7 @@ func (p *Postgres) resolveBrowserSessionAccountCredentials(ctx context.Context, 
 			*lease.AuthorRunID, w.ID).Scan(&attemptID); err != nil {
 			return result, dbError(err)
 		}
-		if err := recordResolvedAccount(ctx, tx, *lease.AuthorRunID, attemptID, *binding); err != nil {
+		if err := workspacedomain.RecordResolvedAccount(ctx, tx, *lease.AuthorRunID, attemptID, *binding); err != nil {
 			return result, err
 		}
 	}

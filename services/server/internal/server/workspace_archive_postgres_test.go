@@ -370,7 +370,7 @@ func TestADM1ArchiveClaimRacePostgres(t *testing.T) {
 		managerResult <- managerClaim{assignment, err}
 	}()
 	close(start)
-	_, err := f.store.archiveWorkspace(f.ctx, actor, admWorkspaceID, 1, "drain")
+	_, err := f.store.ArchiveWorkspace(f.ctx, actor.identity(), admWorkspaceID, 1, "drain")
 	if err != nil {
 		t.Fatal(err)
 	}

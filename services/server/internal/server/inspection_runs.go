@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/lib/pq"
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 type inspectionSchedule struct {
@@ -48,14 +49,14 @@ func (s inspectionSchedule) matches(workspace, version string, snapshot *Workspa
 		return false
 	}
 	cfg := snapshot.Config
-	if len(cfg.Targets) != 1 || cfg.Targets[0].Origin != s.source.TargetOrigin || !validWebsiteURL(cfg.DefaultTestURL) {
+	if len(cfg.Targets) != 1 || cfg.Targets[0].Origin != s.source.TargetOrigin || !workspacedomain.ValidWebsiteURL(cfg.DefaultTestURL) {
 		return false
 	}
 	u, err := url.Parse(cfg.DefaultTestURL)
 	if err != nil {
 		return false
 	}
-	origin, err := normalizedOrigin(u.Scheme + "://" + u.Host)
+	origin, err := workspacedomain.NormalizeOrigin(u.Scheme + "://" + u.Host)
 	return err == nil && origin == s.source.TargetOrigin
 }
 

@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 // Ordered fields are the cross-language digest input. Keys/credentials are never
@@ -64,7 +66,7 @@ func validRuntimeURL(value string) bool {
 		}
 	}
 	u, err := url.Parse(value)
-	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && u.RawQuery == "" && u.Fragment == "" && u.Opaque == "" && !strings.HasSuffix(u.Path, "/responses") && validWebsiteURL(value)
+	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && u.RawQuery == "" && u.Fragment == "" && u.Opaque == "" && !strings.HasSuffix(u.Path, "/responses") && workspacedomain.ValidWebsiteURL(value)
 }
 func validRuntimeData(r AuthorRuntimeData) bool {
 	return r.SchemaVersion == 1 && moduleSlug.MatchString(r.ProfileID) && len(r.ProfileID) <= 63 &&
@@ -223,11 +225,11 @@ func (p *Postgres) SetAgentRuntime(ctx context.Context, workspace string, revisi
 		return nil, err
 	}
 	defer tx.Rollback()
-	w, currentProposal, err := readWorkspaceCore(ctx, tx, workspace, true)
+	w, currentProposal, err := workspacedomain.ReadCore(ctx, tx, workspace, true)
 	if err != nil {
 		return nil, err
 	}
-	if err := w.Management.State.workError(); err != nil {
+	if err := w.Management.State.WorkError(); err != nil {
 		return nil, err
 	}
 	if err = checkRevision(revision, w.Revision); err != nil {
@@ -245,7 +247,7 @@ func (p *Postgres) SetAgentRuntime(ctx context.Context, workspace string, revisi
 		if _, err = tx.ExecContext(ctx, `UPDATE workspaces SET agent_runtime=$2,settings=jsonb_set(settings,'{revision}',to_jsonb($3::integer)) WHERE id=$1`, workspace, jsonText(selection), revision+1); err != nil {
 			return nil, err
 		}
-		if err := invalidateWorkspaceLoginProposal(ctx, tx, workspace, currentProposal); err != nil {
+		if err := p.InvalidateLoginProposal(ctx, tx, workspace, currentProposal); err != nil {
 			return nil, err
 		}
 	}

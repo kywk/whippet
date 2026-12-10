@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/lib/pq"
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 func (p *Postgres) advancePlanInTx(ctx context.Context, tx *sql.Tx, plan *Plan, d draftState, session EditingSession) error {
@@ -30,7 +31,7 @@ func (p *Postgres) advancePlanInTx(ctx context.Context, tx *sql.Tx, plan *Plan, 
 	if d.Revision != plan.BaseRevision || session.ContextRevision != plan.ContextRevision {
 		return stop("Use Case context changed")
 	}
-	archiveStatus, err := lockWorkspaceWorkStatus(ctx, tx, session.WorkspaceID)
+	archiveStatus, err := workspacedomain.LockWorkStatus(ctx, tx, session.WorkspaceID)
 	if err != nil {
 		return err
 	}

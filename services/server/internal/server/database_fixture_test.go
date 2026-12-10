@@ -18,6 +18,7 @@ import (
 	"github.com/whippet/whippet/services/server/internal/access"
 	"github.com/whippet/whippet/services/server/internal/access/audit"
 	"github.com/whippet/whippet/services/server/internal/node"
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 var templateName string
@@ -132,11 +133,12 @@ func WorkspaceTestDB(t *testing.T) (*Postgres, context.Context) {
 	audits := audit.Store{}
 	store.WithAccess(access.NewService(db, store, store, audits), access.RoleStore{}, access.TokenStateStore{}, audits)
 	store.Nodes = newFixtureNodeService(store)
+	store.WithWorkspace(workspacedomain.Config{})
 	return store, ctx
 }
 
 func newFixtureNodeService(store *Postgres) *node.Service {
-	return node.NewService(store.DB, store.accessRoles, store.accessAudits, LockActiveManagementWorkspace)
+	return node.NewService(store.DB, store.accessRoles, store.accessAudits, workspacedomain.LockActiveManagementWorkspace)
 }
 
 func workspaceTestDB(t *testing.T) (*Postgres, context.Context) {

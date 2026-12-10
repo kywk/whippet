@@ -8,6 +8,8 @@ import (
 	"errors"
 	"slices"
 	"time"
+
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 const externalLeaseDuration = 120 * time.Second
@@ -123,17 +125,7 @@ func externalTaskDefinitions(input AuthorInput, claimTools []string, registry *T
 }
 
 func scrubExternalContext(c *WorkspaceContext) *WorkspaceContext {
-	if c == nil {
-		return nil
-	}
-	clone := *c
-	clone.AccountBindings = nil
-	clone.RoleRefs = append([]RoleRef{}, c.RoleRefs...)
-	for i := range clone.RoleRefs {
-		clone.RoleRefs[i].SecretRef = nil
-		clone.RoleRefs[i].SecretVersion = nil
-	}
-	return &clone
+	return workspacedomain.ScrubExternalContext(c)
 }
 
 func (p *Postgres) externalTask(ctx context.Context, q queryDB, c externalClaim) (ExternalTask, error) {
@@ -181,11 +173,11 @@ func (p *Postgres) externalTask(ctx context.Context, q queryDB, c externalClaim)
 		}
 	}
 	input.SkillFiles = nil
-	settings, err := decodeSettings(rawSettings)
+	settings, err := workspacedomain.DecodeSettings(rawSettings)
 	if err != nil {
 		return ExternalTask{}, err
 	}
-	wc, err := decodeWorkspaceContext(rawContext)
+	wc, err := workspacedomain.DecodeContext(rawContext)
 	if err != nil {
 		return ExternalTask{}, err
 	}
@@ -230,7 +222,7 @@ func (p *Postgres) ClaimExternalAuthor(ctx context.Context, token AgentToken, re
 		return nil, err
 	}
 	defer tx.Rollback()
-	status, err := lockWorkspaceWorkStatus(ctx, tx, token.WorkspaceID)
+	status, err := workspacedomain.LockWorkStatus(ctx, tx, token.WorkspaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -249,7 +241,7 @@ func (p *Postgres) ClaimExternalAuthor(ctx context.Context, token AgentToken, re
 	if !errors.Is(err, ErrNotFound) {
 		return nil, err
 	}
-	if err := status.workError(); err != nil {
+	if err := status.WorkError(); err != nil {
 		return nil, err
 	}
 	c, err = scanExternalClaim(tx.QueryRowContext(ctx, `SELECT `+externalClaimColumns+` FROM external_author_claims WHERE token_id=$1 AND state='active'`, token.ID))
@@ -476,12 +468,12 @@ func (p *Postgres) externalLive(ctx context.Context, tx *sql.Tx, c externalClaim
 			return ErrConflict
 		}
 		if hasBrowserTools(&input) {
-			w, pid, e := readWorkspaceCore(ctx, tx, c.WorkspaceID, false)
+			w, pid, e := workspacedomain.ReadCore(ctx, tx, c.WorkspaceID, false)
 			if e != nil {
 				return e
 			}
-			w, e = fillWorkspace(ctx, tx, w, pid, false)
-			if e != nil || !workspaceRunScopeValid(ctx, tx, w, c.RunID) {
+			w, e = workspacedomain.FillWorkspace(ctx, tx, w, pid, false)
+			if e != nil || !workspacedomain.RunScopeValid(ctx, tx, w, c.RunID) {
 				return ErrConflict
 			}
 		}

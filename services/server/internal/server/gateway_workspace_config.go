@@ -100,12 +100,12 @@ func (k *gatewayWorkspaceKey) seal(vault *SecretVault, config GatewayWorkspaceCo
 	// Corgi IDs may contain colons. Authenticate their boundary as well as the
 	// contract's colon-delimited AAD so shifting a colon cannot rebind a key.
 	var err error
-	k.nonce, k.ciphertext, err = vault.sealModelKey(config.projectKeyAAD(), config.CorgiWorkspaceID+"\x00"+projectKey)
+	k.nonce, k.ciphertext, err = vault.SealModelKey(config.projectKeyAAD(), config.CorgiWorkspaceID+"\x00"+projectKey)
 	return err
 }
 
 func (k gatewayWorkspaceKey) open(vault *SecretVault, config GatewayWorkspaceConfig) (string, error) {
-	plaintext, err := vault.openModelKey(config.projectKeyAAD(), k.nonce, k.ciphertext)
+	plaintext, err := vault.OpenModelKey(config.projectKeyAAD(), k.nonce, k.ciphertext)
 	if err != nil {
 		return "", err
 	}
@@ -219,13 +219,13 @@ func (p *Postgres) saveGatewayWorkspaceConfig(ctx context.Context, tx *sql.Tx, w
 		if update.ProjectKey != nil {
 			projectKey = *update.ProjectKey
 		} else {
-			projectKey, err = key.open(p.Secrets, current)
+			projectKey, err = key.open(p.SecretVault(), current)
 			if err != nil {
 				return GatewayWorkspaceConfig{}, err
 			}
 		}
 		next.KeyVersion++
-		if err := key.seal(p.Secrets, next, projectKey); err != nil {
+		if err := key.seal(p.SecretVault(), next, projectKey); err != nil {
 			return GatewayWorkspaceConfig{}, err
 		}
 	}
@@ -294,7 +294,7 @@ func (c *GatewayWorkspaceClientCache) client(ctx context.Context, q queryDB, wor
 	if err != nil {
 		return nil, GatewayWorkspaceConfig{}, err
 	}
-	vault := c.store.Secrets
+	vault := c.store.SecretVault()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	cached := c.clients[config.WorkspaceID]

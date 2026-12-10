@@ -1,15 +1,13 @@
-package server
+package workspace
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"time"
 
-	"github.com/lib/pq"
+	"github.com/whippet/whippet/services/server/internal/core"
 )
 
-const workspaceLoginVerificationKind = "workspace_login_verification"
+const WorkspaceLoginVerificationKind = "workspace_login_verification"
 
 type LoginBinding struct {
 	AccountID          string        `json:"accountId"`
@@ -58,14 +56,14 @@ type proposalCredential struct {
 }
 
 func (d proposalCredential) matchesBase(official RoleRef) bool {
-	return secretVersion(d.BaseVersion) == secretVersion(official.SecretVersion) && d.BaseConfigured == official.Configured
+	return SecretVersion(d.BaseVersion) == SecretVersion(official.SecretVersion) && d.BaseConfigured == official.Configured
 }
 
 func (d proposalCredential) candidateRef(account string, official RoleRef) RoleRef {
 	return RoleRef{RoleID: account, SecretRef: d.SecretRef, SecretVersion: d.SecretVersion, Configured: d.Configured && d.matchesBase(official)}
 }
 
-func secretVersion(version *int) int {
+func SecretVersion(version *int) int {
 	if version == nil {
 		return 0
 	}
@@ -84,7 +82,7 @@ func accountSite(config *WorkspaceConfig, accountID, target string) (*SiteLogin,
 		}
 	}
 	for _, account := range config.TestAccounts {
-		if stringValue(account.AccountID) == accountID {
+		if core.StringValue(account.AccountID) == accountID {
 			for i := range account.Sites {
 				if account.Sites[i].TargetOrigin == target {
 					return &account.Sites[i], scope
@@ -96,15 +94,15 @@ func accountSite(config *WorkspaceConfig, accountID, target string) (*SiteLogin,
 }
 
 func testsAuthenticated(scope TestScope) bool {
-	return scope == testScopeAuthenticated || scope == testScopeBoth
+	return scope == TestScopeAuthenticated || scope == TestScopeBoth
 }
 
 func completeLoginForm(site SiteLogin) bool {
-	return stringValue(site.LoginMethod) == "form" && site.EntryURL != nil && site.Form != nil && site.Success != nil
+	return core.StringValue(site.LoginMethod) == "form" && site.EntryURL != nil && site.Form != nil && site.Success != nil
 }
 
 func currentLoginBinding(accountID string, site SiteLogin, current loginSiteState, ref RoleRef) (LoginBinding, bool) {
-	if !ValidID(current.Version) || !completeLoginForm(site) || !ref.Configured || ref.SecretRef == nil || secretVersion(ref.SecretVersion) < 1 {
+	if !core.ValidID(current.Version) || !completeLoginForm(site) || !ref.Configured || ref.SecretRef == nil || SecretVersion(ref.SecretVersion) < 1 {
 		return LoginBinding{}, false
 	}
 	return LoginBinding{
@@ -115,75 +113,12 @@ func currentLoginBinding(accountID string, site SiteLogin, current loginSiteStat
 }
 
 func (state loginSiteState) verified(ref RoleRef) bool {
-	return state.RunID != nil && state.Proof != nil && ref.Configured && state.Proof.SecretRef == stringValue(ref.SecretRef) &&
-		state.Proof.SecretVersion == secretVersion(ref.SecretVersion)
+	return state.RunID != nil && state.Proof != nil && ref.Configured && state.Proof.SecretRef == core.StringValue(ref.SecretRef) &&
+		state.Proof.SecretVersion == SecretVersion(ref.SecretVersion)
 }
 
-const accountCredentialConfigured = `a.configured AND EXISTS (SELECT FROM workspace_secrets s
- WHERE s.workspace_id=a.workspace_id AND s.role_id=a.id AND s.secret_ref=a.secret_ref
- AND s.secret_version=a.secret_version AND s.revoked_at IS NULL)`
-
-func accountCredential(ctx context.Context, q queryDB, workspace, account string) (RoleRef, error) {
-	ref, err := scanWorkspaceRole(q.QueryRowContext(ctx, `SELECT a.id,a.secret_ref,a.secret_version,`+accountCredentialConfigured+`
- FROM workspace_roles a WHERE a.workspace_id=$1 AND a.id=$2`, workspace, account))
-	if errors.Is(err, sql.ErrNoRows) {
-		return RoleRef{RoleID: account}, nil
-	}
-	return ref, err
-}
-
-func effectiveProposalCredential(ctx context.Context, q queryDB, workspace, account string, draft *proposalCredential) (RoleRef, error) {
-	official, err := accountCredential(ctx, q, workspace, account)
-	if err != nil || draft == nil {
-		return official, err
-	}
-	ref := draft.candidateRef(account, official)
-	if ref.Configured {
-		err = q.QueryRowContext(ctx, `SELECT EXISTS (SELECT FROM workspace_secrets WHERE workspace_id=$1 AND role_id=$2
- AND secret_ref=$3 AND secret_version=$4 AND revoked_at IS NULL)`, workspace, account, ref.SecretRef, ref.SecretVersion).Scan(&ref.Configured)
-	}
-	return ref, err
-}
-
-type loginRunStatus struct {
-	status string
-	reason *string
-}
-
-func workspaceLoginProgress(ctx context.Context, q queryDB, workspace string, state workspaceLoginState) (map[string]loginRunStatus, error) {
-	out := make(map[string]loginRunStatus)
-	var runIDs []string
-	for _, sites := range state.Sites {
-		for _, site := range sites {
-			if site.RunID != nil && site.Proof == nil {
-				runIDs = append(runIDs, *site.RunID)
-			}
-		}
-	}
-	if len(runIDs) == 0 {
-		return out, nil
-	}
-	rows, err := q.QueryContext(ctx, `SELECT id,status,error FROM runs WHERE workspace_id=$1 AND id=ANY($2::uuid[]) AND kind=$3`,
-		workspace, pq.Array(runIDs), workspaceLoginVerificationKind)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id string
-		var run loginRunStatus
-		if err := rows.Scan(&id, &run.status, &run.reason); err != nil {
-			return nil, err
-		}
-		out[id] = run
-	}
-	return out, rows.Err()
-}
-
-type workspaceCredentialLookup func(workspace, account string, draft *proposalCredential) (RoleRef, error)
-
-func projectWorkspaceLogin(ctx context.Context, q queryDB, workspace string, config *WorkspaceConfig, state workspaceLoginState, scopeConfirmed bool, lookup workspaceCredentialLookup) ([]SiteReadiness, []AccountCredentialStatus, []LoginBinding, error) {
-	readiness := workspaceSiteReadiness(config, scopeConfirmed)
+func projectWorkspaceLogin(ctx context.Context, q core.QueryDB, workspace string, config *WorkspaceConfig, state workspaceLoginState, scopeConfirmed bool, lookup workspaceCredentialLookup) ([]SiteReadiness, []AccountCredentialStatus, []LoginBinding, error) {
+	readiness := SiteReadinessForConfig(config, scopeConfirmed)
 	credentials := []AccountCredentialStatus{}
 	bindings := []LoginBinding{}
 	if config == nil || len(config.TestAccounts) == 0 {
@@ -196,7 +131,7 @@ func projectWorkspaceLogin(ctx context.Context, q queryDB, workspace string, con
 	}
 	refs := make(map[string]RoleRef)
 	for _, account := range config.TestAccounts {
-		id := stringValue(account.AccountID)
+		id := core.StringValue(account.AccountID)
 		var draft *proposalCredential
 		if saved, ok := state.Credentials[id]; ok {
 			draft = &saved
@@ -218,7 +153,7 @@ func projectWorkspaceLogin(ctx context.Context, q queryDB, workspace string, con
 			account := &site.Accounts[j]
 			current := state.Sites[account.AccountID][site.TargetOrigin]
 			ref := refs[account.AccountID]
-			if scopeConfirmed && ref.Configured && stringValue(account.Reason) == "credentials_required" {
+			if scopeConfirmed && ref.Configured && core.StringValue(account.Reason) == "credentials_required" {
 				account.Reason = nil
 			}
 			if !scopeConfirmed || !testsAuthenticated(site.TestScope) || current.RunID == nil {
@@ -236,17 +171,17 @@ func projectWorkspaceLogin(ctx context.Context, q queryDB, workspace string, con
 			}
 			if run, ok := progress[*current.RunID]; ok {
 				account.RunID, account.State, account.Reason = current.RunID, "running", nil
-				if Terminal(run.status) {
+				if core.Terminal(run.status) {
 					account.State = "failed"
 					switch run.status {
 					case "cancelled", "timed_out", "interrupted":
-						account.Reason = stringPointer(run.status)
+						account.Reason = core.StringPointer(run.status)
 					default:
-						reason := stringValue(run.reason)
+						reason := core.StringValue(run.reason)
 						if !validLoginFailure(reason) {
 							reason = "invalid_evidence"
 						}
-						account.Reason = stringPointer(reason)
+						account.Reason = core.StringPointer(reason)
 					}
 				}
 			}

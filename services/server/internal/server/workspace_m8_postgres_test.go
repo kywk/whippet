@@ -10,6 +10,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 // Opt in only with TEST_DATABASE_URL for an isolated database. The shared
@@ -26,10 +28,11 @@ func TestM8WorkspaceSliceA(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.Secrets, err = NewSecretVault(base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{23}, 32)))
+	vault, err := NewSecretVault(base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{23}, 32)))
 	if err != nil {
 		t.Fatal(err)
 	}
+	p.WithWorkspace(workspacedomain.Config{Secrets: vault})
 	w1, err := managedAuthorTestWorkspace(t, ctx, p, "第一工作區")
 	if err != nil {
 		t.Fatal(err)
@@ -164,7 +167,7 @@ func TestM8WorkspaceSliceA(t *testing.T) {
 		t.Fatal("cross-workspace confirmation accepted")
 	}
 	role := *proposal.Content.LoginRoles[0].RoleID
-	if _, err := p.SaveWorkspaceCredentials(ctx, w2.ID, role, 0, credentialValues{"synthetic", "synthetic"}); !errors.Is(err, ErrNotFound) {
+	if _, err := p.SaveWorkspaceCredentials(ctx, w2.ID, role, 0, credentialValues{Username: "synthetic", Password: "synthetic"}); !errors.Is(err, ErrNotFound) {
 		t.Fatal("cross-workspace role accepted")
 	}
 	_, scoped, err := p.ActWorkspaceProposal(ctx, w1.ID, proposal.ID, "confirm-scope", 1)
@@ -210,7 +213,7 @@ func TestM8WorkspaceSliceA(t *testing.T) {
 	if _, err := p.Cancel(ctx, run.ID); err != nil {
 		t.Fatal(err)
 	}
-	values := credentialValues{"synthetic-user", "synthetic-password"}
+	values := credentialValues{Username: "synthetic-user", Password: "synthetic-password"}
 	ref, err := p.SaveWorkspaceCredentials(ctx, w1.ID, role, 0, values)
 	if err != nil || !ref.Configured || ref.SecretVersion == nil || *ref.SecretVersion != 1 {
 		t.Fatalf("first credential save: %+v %v", ref, err)
@@ -230,13 +233,13 @@ func TestM8WorkspaceSliceA(t *testing.T) {
 	if err := p.DB.QueryRowContext(ctx, `SELECT nonce,ciphertext FROM workspace_secrets WHERE role_id=$1 AND secret_version=2`, role).Scan(&nonce, &sealed); err != nil {
 		t.Fatal(err)
 	}
-	opened, err := p.Secrets.open(w1.ID, role, *ref.SecretRef, 2, nonce, sealed)
+	opened, err := p.SecretVault().Open(w1.ID, role, *ref.SecretRef, 2, nonce, sealed)
 	if err != nil || opened != values || bytes.Contains(sealed, []byte(values.Password)) {
 		t.Fatal("AEAD persisted values invalid")
 	}
 	// Listing must preserve current proposals and the role-derived capabilities
 	// while still applying each member's projection after capability evaluation.
-	p.CredentialTLS = true
+	p.WithWorkspace(workspacedomain.Config{Secrets: p.SecretVault(), CredentialTLS: true})
 	detail, err := p.Workspace(ctx, w1.ID)
 	if err != nil || !detail.Capabilities.CredentialLogin.Available {
 		t.Fatal("expected configured credential capability", err)
@@ -260,12 +263,12 @@ func TestM8WorkspaceSliceA(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkList(items, detail)
-	items, err = p.memberWorkspaces(ctx, developmentQA)
+	items, err = p.MemberWorkspaces(ctx, developmentQA)
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkList(items, presentWorkspace(detail, permissionsForWorkspace(noSiteRole, workspaceQA)))
-	p.Secrets = nil
+	checkList(items, workspacedomain.Present(detail, permissionsForWorkspace(noSiteRole, workspaceQA)))
+	p.WithWorkspace(workspacedomain.Config{CredentialTLS: p.CredentialTransportProtected()})
 	if _, err := p.SaveWorkspaceCredentials(ctx, w1.ID, role, 2, values); !errors.Is(err, ErrSecretsUnavailable) {
 		t.Fatal("missing key fallback")
 	}
@@ -339,7 +342,7 @@ func seedAssignedProposalRole(t *testing.T, p *Postgres, ctx context.Context, pr
 	}
 	proposal.Content.LoginRoles = append(proposal.Content.LoginRoles, role)
 	if _, err := p.DB.ExecContext(ctx, `UPDATE workspace_proposals SET content=$2,scope_hash=$3 WHERE id=$1`,
-		proposal.ID, jsonText(proposal.Content), workspaceScopeHash(proposal.Content)); err != nil {
+		proposal.ID, jsonText(proposal.Content), workspacedomain.ScopeHash(proposal.Content)); err != nil {
 		t.Fatal(err)
 	}
 	return proposal

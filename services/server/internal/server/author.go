@@ -10,6 +10,8 @@ import (
 	"io"
 	"strings"
 	"unicode/utf8"
+
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 const MaxAuthorArtifactBytes int64 = 13 << 20
@@ -172,15 +174,15 @@ func (p *Postgres) completeAuthorWith(ctx context.Context, testID, runID, attemp
 				result = Result{Status: "cancelled", Error: "The editing session is closed; this result was not applied."}
 			} else {
 				var input AuthorInput
-				settings, settingsErr := decodeSettings(rawSettings)
-				runContext, contextErr := decodeWorkspaceContext(rawContext)
+				settings, settingsErr := workspacedomain.DecodeSettings(rawSettings)
+				runContext, contextErr := workspacedomain.DecodeContext(rawContext)
 				if settingsErr == nil {
 					settingsErr = contextErr
 				}
 				if json.Unmarshal(rawInput, &input) != nil || settingsErr != nil || input.BaseRevision != baseRevision || input.ConversationID != session.ConversationID {
 					result = Result{Status: "failed", Error: authorFailureMessage}
 				} else if input.SkillID == "usecase-planner" || input.SkillID == "module-authoring" {
-					if origin != d.ScriptOrigin || script != d.Script || !sameWorkspaceSettings(settings, d.WorkspaceSettings) || !sameWorkspaceContext(runContext, d.WorkspaceContext) {
+					if origin != d.ScriptOrigin || script != d.Script || !workspacedomain.SameSettings(settings, d.WorkspaceSettings) || !workspacedomain.SameContext(runContext, d.WorkspaceContext) {
 						result = Result{Status: "failed", Error: authorFailureMessage}
 					} else {
 						if _, err = tx.ExecContext(ctx, "SAVEPOINT platform_completion"); err != nil {
@@ -259,7 +261,7 @@ func (p *Postgres) completeAuthorWith(ctx context.Context, testID, runID, attemp
 						result = Result{Status: "failed", Error: authorFailureMessage}
 					} else {
 						contextMatches := input.SkillID == "" || input.ContextRevision == session.ContextRevision
-						snapshotMatches := origin == d.ScriptOrigin && contextMatches && d.Revision == baseRevision && script == d.Script && sameWorkspaceSettings(settings, d.WorkspaceSettings) && sameWorkspaceContext(runContext, d.WorkspaceContext)
+						snapshotMatches := origin == d.ScriptOrigin && contextMatches && d.Revision == baseRevision && script == d.Script && workspacedomain.SameSettings(settings, d.WorkspaceSettings) && workspacedomain.SameContext(runContext, d.WorkspaceContext)
 						if !snapshotMatches {
 							plan.changed = false
 							plan.requestValidation = false
@@ -293,7 +295,7 @@ func (p *Postgres) completeAuthorWith(ctx context.Context, testID, runID, attemp
 						}
 						var validationID *string
 						if plan.requestValidation {
-							permissionErr := requireActiveWorkspace(ctx, tx, session.WorkspaceID)
+							permissionErr := workspacedomain.RequireActiveWorkspace(ctx, tx, session.WorkspaceID)
 							if permissionErr == nil {
 								_, _, permissionErr = executionForDraft(ctx, tx, d)
 							}

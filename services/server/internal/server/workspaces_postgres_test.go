@@ -7,6 +7,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 func allowFixtureAuthorIntent(context.Context, string, []ChatMessage) error { return nil }
@@ -29,7 +31,7 @@ func TestPostgresWorkspaceSettingsSnapshots(t *testing.T) {
 		baseConfig.Name = w.Name
 		baseConfig.TimeoutMS = w.TimeoutMS
 		baseConfig.DefaultTestURL = w.DefaultTestURL
-		baseConfig, err = normalizeConfig(baseConfig, true)
+		baseConfig, err = workspacedomain.NormalizeConfig(baseConfig, true)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -54,7 +56,7 @@ func TestPostgresWorkspaceSettingsSnapshots(t *testing.T) {
 			t.Fatal(err)
 		}
 		draft := *started.Draft
-		if err != nil || !sameWorkspaceSettings(draft.WorkspaceSettings, &w.WorkspaceSettings) {
+		if err != nil || !workspacedomain.SameSettings(draft.WorkspaceSettings, &w.WorkspaceSettings) {
 			t.Fatalf("initial draft: %+v %v", draft, err)
 		}
 		validation, err := p.ValidateDraft(ctx, draft.TestID, draft.EditingSessionID, draft.Revision)
@@ -119,7 +121,7 @@ func TestPostgresWorkspaceSettingsSnapshots(t *testing.T) {
 		}
 		proposalFixture := func(source string, base int, config WorkspaceConfig) string {
 			t.Helper()
-			config, err := normalizeConfig(config, true)
+			config, err := workspacedomain.NormalizeConfig(config, true)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -129,7 +131,7 @@ func TestPostgresWorkspaceSettingsSnapshots(t *testing.T) {
 			}
 			id := NewID()
 			if _, err = p.DB.ExecContext(ctx, `INSERT INTO workspace_proposals(id,workspace_id,conversation_id,source_run_id,base_revision,context_revision,status,content,scope_hash,scope_confirmed)
- VALUES($1,$2,$3,$4,$5,$6,'pending',$7,$8,true)`, id, w.ID, conversation.ID, source, base, conversation.ContextRevision, jsonText(config), workspaceScopeHash(config)); err != nil {
+ VALUES($1,$2,$3,$4,$5,$6,'pending',$7,$8,true)`, id, w.ID, conversation.ID, source, base, conversation.ContextRevision, jsonText(config), workspacedomain.ScopeHash(config)); err != nil {
 				t.Fatal(err)
 			}
 			if _, err = p.DB.ExecContext(ctx, `UPDATE workspaces SET current_proposal_id=$2 WHERE id=$1`, w.ID, id); err != nil {
@@ -158,12 +160,12 @@ func TestPostgresWorkspaceSettingsSnapshots(t *testing.T) {
 			t.Fatalf("stale Workspace PATCH: %v", err)
 		}
 		reloaded, err := p.Workspace(ctx, w.ID)
-		if err != nil || !sameWorkspaceSettings(&updated.WorkspaceSettings, &reloaded.WorkspaceSettings) {
+		if err != nil || !workspacedomain.SameSettings(&updated.WorkspaceSettings, &reloaded.WorkspaceSettings) {
 			t.Fatalf("settings persistence: %+v %v", reloaded, err)
 		}
 		after, err := p.Draft(ctx, draft.TestID)
 		if err != nil || after.Revision != before.Revision+1 || after.Script != before.Script || after.ValidationRunID != nil ||
-			after.ValidationStatus != "" || after.ReportURL != "" || !sameWorkspaceSettings(after.WorkspaceSettings, &updated.WorkspaceSettings) {
+			after.ValidationStatus != "" || after.ReportURL != "" || !workspacedomain.SameSettings(after.WorkspaceSettings, &updated.WorkspaceSettings) {
 			t.Fatalf("settings did not invalidate draft atomically: %+v %v", after, err)
 		}
 		for _, revision := range []int{before.Revision, after.Revision} {
@@ -172,28 +174,28 @@ func TestPostgresWorkspaceSettingsSnapshots(t *testing.T) {
 			}
 		}
 		versions, err := p.Versions(ctx, draft.TestID)
-		if err != nil || versions[0].ID != published.ID || !sameWorkspaceSettings(versions[0].WorkspaceSettings, &w.WorkspaceSettings) {
+		if err != nil || versions[0].ID != published.ID || !workspacedomain.SameSettings(versions[0].WorkspaceSettings, &w.WorkspaceSettings) {
 			t.Fatalf("published snapshot changed: %+v %v", versions, err)
 		}
 		for _, runID := range []string{queued.ID, author.Run.ID, validation.ID} {
 			run, err := p.Run(ctx, runID)
-			if err != nil || !sameWorkspaceSettings(run.WorkspaceSettings, &w.WorkspaceSettings) {
+			if err != nil || !workspacedomain.SameSettings(run.WorkspaceSettings, &w.WorkspaceSettings) {
 				t.Fatalf("existing run snapshot changed: %+v %v", run, err)
 			}
 		}
 		// A new formal run still uses the old published settings, not Workspace.
 		formal, err := p.CreateRun(ctx, draft.TestID)
-		if err != nil || !sameWorkspaceSettings(formal.WorkspaceSettings, &w.WorkspaceSettings) {
+		if err != nil || !workspacedomain.SameSettings(formal.WorkspaceSettings, &w.WorkspaceSettings) {
 			t.Fatalf("formal run read live Workspace: %+v %v", formal, err)
 		}
 		a = claim(queued.ID)
-		if a.TimeoutMS != w.TimeoutMS || !sameWorkspaceSettings(a.WorkspaceSettings, &w.WorkspaceSettings) {
+		if a.TimeoutMS != w.TimeoutMS || !workspacedomain.SameSettings(a.WorkspaceSettings, &w.WorkspaceSettings) {
 			t.Fatalf("claim changed queued snapshot: %+v", a)
 		}
 		finish(a, "cancelled")
 		finish(claim(formal.ID), "cancelled")
 		a = claim(author.Run.ID)
-		if a.TimeoutMS != authorTimeoutSnapshot || !sameWorkspaceSettings(a.WorkspaceSettings, &w.WorkspaceSettings) || a.Author.BaseRevision != before.Revision {
+		if a.TimeoutMS != authorTimeoutSnapshot || !workspacedomain.SameSettings(a.WorkspaceSettings, &w.WorkspaceSettings) || a.Author.BaseRevision != before.Revision {
 			t.Fatalf("author input snapshot changed: %+v", a)
 		}
 		upload(a, "author.json", `{"message":"candidate","script":"changed candidate","requestValidation":true}`)
@@ -215,11 +217,11 @@ func TestPostgresWorkspaceSettingsSnapshots(t *testing.T) {
 			t.Fatal(err)
 		}
 		newDraft := *second.Draft
-		if err != nil || !sameWorkspaceSettings(newDraft.WorkspaceSettings, &updated.WorkspaceSettings) || !strings.Contains(newDraft.Script, "test(") {
+		if err != nil || !workspacedomain.SameSettings(newDraft.WorkspaceSettings, &updated.WorkspaceSettings) || !strings.Contains(newDraft.Script, "test(") {
 			t.Fatalf("new draft did not adopt current settings and published script: %+v %v", newDraft, err)
 		}
 		newValidation, err := p.ValidateDraft(ctx, draft.TestID, draft.EditingSessionID, after.Revision)
-		if err != nil || !sameWorkspaceSettings(newValidation.WorkspaceSettings, &updated.WorkspaceSettings) {
+		if err != nil || !workspacedomain.SameSettings(newValidation.WorkspaceSettings, &updated.WorkspaceSettings) {
 			t.Fatalf("new validation snapshot: %+v %v", newValidation, err)
 		}
 		var validationCount int

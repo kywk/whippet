@@ -18,20 +18,21 @@ import (
 	"time"
 
 	"github.com/whippet/whippet/services/server/internal/agentgateway"
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 const fixtureCorgiWorkspace = "whippet-corgi-fixture"
 
 func gatewayFixtureVault(t *testing.T, p *Postgres) {
 	t.Helper()
-	if p.Secrets != nil {
+	if p.SecretVault() != nil {
 		return
 	}
-	var err error
-	p.Secrets, err = NewSecretVault("QkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkI=")
+	vault, err := NewSecretVault("QkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkI=")
 	if err != nil {
 		t.Fatal(err)
 	}
+	p.WithWorkspace(workspacedomain.Config{Secrets: vault})
 }
 
 func gatewayFixtureRoute(project, key, author, external, browser string) gatewayRouteUpdate {

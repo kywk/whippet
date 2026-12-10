@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 func TestWLA1WorkspaceProposalPresence(t *testing.T) {
@@ -39,26 +41,26 @@ func TestWLA1ProposalConfig(t *testing.T) {
 		t.Fatalf("invalid site/account normalization: %+v %v", out, err)
 	}
 	config := out.Proposal
-	if err := assignWorkspaceTestAccounts(config, nil); err != nil || !ValidID(stringValue(config.TestAccounts[0].AccountID)) {
+	if err := workspacedomain.AssignTestAccounts(config, nil); err != nil || !ValidID(stringValue(config.TestAccounts[0].AccountID)) {
 		t.Fatalf("allocate account ID: %v", err)
 	}
 	previous := &WorkspaceInterviewProposal{Content: *config}
-	if err := assignWorkspaceTestAccounts(config, previous); err != nil {
+	if err := workspacedomain.AssignTestAccounts(config, previous); err != nil {
 		t.Fatalf("reuse previously offered account ID: %v", err)
 	}
-	if err := assignWorkspaceTestAccounts(config, nil); err == nil {
+	if err := workspacedomain.AssignTestAccounts(config, nil); err == nil {
 		t.Fatal("accepted account ID absent from the interview snapshot")
 	}
-	pending := workspaceSiteReadiness(config, false)[0]
+	pending := workspacedomain.SiteReadinessForConfig(config, false)[0]
 	if pending.Ready || stringValue(pending.Reason) != "login_verification_required" || stringValue(pending.Accounts[0].Reason) != "scope_confirmation_required" {
 		t.Fatalf("unconfirmed login readiness: %+v", pending)
 	}
-	pending = workspaceSiteReadiness(config, true)[0]
+	pending = workspacedomain.SiteReadinessForConfig(config, true)[0]
 	if pending.Ready || stringValue(pending.Accounts[0].Reason) != "credentials_required" {
 		t.Fatalf("login readiness after confirming scope: %+v", pending)
 	}
-	scope := workspaceScopeConfig(config)
-	if raw := jsonText(scope); strings.Contains(raw, "testScope") || strings.Contains(raw, "testAccounts") || workspaceScopeHash(*scope) != workspaceScopeHash(*config) {
+	scope := workspacedomain.ScopeConfig(config)
+	if raw := jsonText(scope); strings.Contains(raw, "testScope") || strings.Contains(raw, "testAccounts") || workspacedomain.ScopeHash(*scope) != workspacedomain.ScopeHash(*config) {
 		t.Fatalf("v8 scope projection drifted: %s", raw)
 	}
 	for _, test := range []struct{ name, old, value string }{

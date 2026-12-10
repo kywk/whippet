@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 func (a *API) listBrowserSessions(w http.ResponseWriter, r *http.Request) {
@@ -81,7 +83,7 @@ func (a *API) resolveBrowserSessionCredentials(w http.ResponseWriter, r *http.Re
 			a.fail(w, ErrInvalid)
 			return
 		}
-		target, parseErr := normalizedOrigin(request.TargetOrigin)
+		target, parseErr := workspacedomain.NormalizeOrigin(request.TargetOrigin)
 		if parseErr != nil {
 			a.fail(w, ErrInvalid)
 			return

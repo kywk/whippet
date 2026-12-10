@@ -15,6 +15,7 @@ import (
 
 	"github.com/whippet/whippet/services/server/internal/agentgateway"
 	managernode "github.com/whippet/whippet/services/server/internal/node"
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 const fixtureBrowserAgent = "fixture-browser"
@@ -237,7 +238,7 @@ func enableFixtureBrowserGateway(t *testing.T, p *Postgres, ctx context.Context,
 
 func confirmCutoverFixtureScope(t *testing.T, p *Postgres, ctx context.Context, workspace string) {
 	t.Helper()
-	config, err := normalizeConfig(WorkspaceConfig{Name: "scope", Purpose: "test", BackgroundSummary: "synthetic",
+	config, err := workspacedomain.NormalizeConfig(WorkspaceConfig{Name: "scope", Purpose: "test", BackgroundSummary: "synthetic",
 		TimeoutMS: 60000, Targets: []WorkspaceOrigin{{Name: "target", Origin: "https://example.test", Purpose: "test"}}}, true)
 	if err != nil {
 		t.Fatal(err)

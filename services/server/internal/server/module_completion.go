@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 func (p *Postgres) completeModule(ctx context.Context, tx *sql.Tx, run, attempt string, input AuthorInput, d draftState, session EditingSession, externalOutput []byte) error {
@@ -49,7 +51,7 @@ func (p *Postgres) completeModule(ctx context.Context, tx *sql.Tx, run, attempt 
 	}
 	module, stages := platformJSON(out.Module, nil)
 	next := d.Revision + 1
-	if _, err = tx.ExecContext(ctx, `INSERT INTO draft_revisions(test_id,revision,script,script_hash,timeout_ms,workspace_settings,workspace_context,script_origin,module,stages) VALUES($1,$2,$3,$4,$5,$6,$7,'ai',$8,$9)`, d.TestID, next, *out.Script, scriptHash(*out.Script), d.timeoutMS, settingsJSON(d.WorkspaceSettings), jsonText(d.WorkspaceContext), module, stages); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO draft_revisions(test_id,revision,script,script_hash,timeout_ms,workspace_settings,workspace_context,script_origin,module,stages) VALUES($1,$2,$3,$4,$5,$6,$7,'ai',$8,$9)`, d.TestID, next, *out.Script, scriptHash(*out.Script), d.timeoutMS, workspacedomain.SettingsJSON(d.WorkspaceSettings), jsonText(d.WorkspaceContext), module, stages); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE drafts SET current_revision=$2,validation_run_id=NULL,summary_run_id=NULL,summary_description=NULL,summary_background=NULL,summary_name=NULL,summary_suggested_tags=DEFAULT,updated_at=now() WHERE test_id=$1`, d.TestID, next); err != nil {
@@ -84,7 +86,7 @@ func (p *Postgres) completeModule(ctx context.Context, tx *sql.Tx, run, attempt 
 		}
 	}
 	if *out.RequestValidation || input.Platform.PlanID != nil {
-		status, err := lockWorkspaceWorkStatus(ctx, tx, session.WorkspaceID)
+		status, err := workspacedomain.LockWorkStatus(ctx, tx, session.WorkspaceID)
 		if err != nil {
 			return err
 		}
