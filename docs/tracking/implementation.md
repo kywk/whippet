@@ -2,6 +2,19 @@
 
 需求與技術邊界見 [MVP 規格](../requirements/mvp.md) 與 [架構設計](../architecture/design.md)。
 
+## Corgi 單軌串接與消費端治理
+
+[需求與驗收 A1–A6](../requirements/corgi-single-track/spec.md) · [契約介面 v1](../../contracts/corgi-single-track-v1.md) · [分工任務](delegation.md#corgi-單軌串接與消費端治理) · [維運作業手冊](../guides/corgi-operations-runbook.md) · [給 Corgi 的消費端建議](handoff/corgi-consumer-feedback.md)。本表為唯一進度來源，開工時登記實際承接者。
+
+| 任務 | 狀態 | 依賴 | 交付與完成條件 |
+| --- | --- | --- | --- |
+| CST-0 規格、契約與維運手冊 | 完成（2026-12-10，總指揮） | Corgi `develop @ 7f273b2` | 完成單軌串接規格（A1–A6）、`corgi-single-track-v1.md`（Migration 060、管理 API、錯誤退避矩陣）、維運手冊與給 Corgi 的消費端調整建議。 |
+| CST-1 消費端與 Outbound Session 傳輸層 | 待辦 | CST-0 | 更新 `services/server/internal/agentgateway`：改用 `/v1/targets`、具型別 `target`、`{task, dispatch?}` 解碼、資源租約移除 `workspace_id`、解析 `Retry-After` 與新錯誤碼；移除 `direct_model.go`；將 `node.go` 遷移至 Outbound Session（WS + Long-Poll 自動退化、心跳、`wake` 與 `session_superseded`）。模擬伺服器測試覆蓋正反例。 |
+| CST-2 Migration 060 與多租戶加密路由 API | 待辦 | CST-0（整合依 CST-1） | 新增 `060_gateway_single_track.sql`（含未結清排空守門、`workspace_gateway_configs` 與派工／租約欄位擴充）；實作 `SecretVault` 加密存讀與快取；更新 `GET/PUT /api/admin/workspaces/{id}/agent-gateway` 支援 `corgiWorkspaceId`/`corgiProjectId`、`agent`/`group` target 與免重啟 Key 熱輪替；移除舊全域 Project／`node_direct` 環境變數與 `gateway_direct_lease.go`。 |
+| CST-3 調度、外部接單、瀏覽器租約與韌性對帳 | 待辦 | CST-1、CST-2 | 更新 `gateway_dispatch.go`、`gateway_external.go`、`gateway_browser.go`、`gateway_callbacks.go`、`gateway_author_snapshot.go`：全部改用逐 Workspace Client 與 `corgiWorkspaceId`/`corgiProjectId` 比對；支援 Group 派工實際成員對帳與 `not_sent` 重綁；實作 `401 credential_suspended`、`403 project_suspended`、`429 rate_limited` 退避與排隊原因寫回；外部接單續租改走 Outbound Session。 |
+| CST-4 隔離 PostgreSQL 測試與 Smoke 腳本更新 | 待辦 | CST-3 | 更新 `gateway_*_postgres_test.go` 並重寫 `scripts/test/gateway-whippet-smoke.py` 對接單軌 Corgi（雙 Workspace 獨立 Project Key、雙人覆核發布、Group 目標、Key 熱輪替、移除 `--node-direct-image`）。 |
+| CST-5 端到端整合驗收與文件回填 | 待辦 | CST-4 | 以真實 Corgi 單軌二進位檔、隔離 PostgreSQL、Whippet Server／Manager／Docker Worker 跑完 A1–A6（含 builtin／Vercel／Pi、MCP 互動與外部接單、WS 與 Long-Poll 降級、排空回切），記錄實測證據與剩餘缺口並同步更新 `docs/guides/agent-gateway-integration.md`。 |
+
 ## 程式碼審查修正與效能
 
 | 波次 | 任務 | 狀態與負責人 |

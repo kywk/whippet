@@ -2,6 +2,41 @@
 
 依任務編號查詢負責角色與寫入範圍。各任務進度與驗收結果統一記錄於 [實作計畫](implementation.md)。
 
+## Corgi 單軌串接與消費端治理
+
+依[需求規格](../requirements/corgi-single-track/spec.md)與[契約介面 v1](../../contracts/corgi-single-track-v1.md)派工，進度與完成條件見[實作計畫](implementation.md#corgi-單軌串接與消費端治理)。CST-0 已固定契約，CST-1 與 CST-2 可在各自寫入範圍並行開工，再由 CST-3 整合對帳並進入 CST-4／CST-5 驗收。
+
+| 負責角色 | 任務與寫入範圍 | 交接成果與最小驗證 |
+| --- | --- | --- |
+| 總指揮／整合 | CST-0、CST-5；`contracts/`、`docs/`、`scripts/test/gateway-whippet-smoke.py`（驗收整合） | 維護契約單一來源、收齊 A1–A6 真實 Corgi 單軌驗收證據、同步更新部署指引與交接文件。 |
+| Gateway 傳輸 Agent | CST-1；`services/server/internal/agentgateway/` | 交付單軌消費端 Client（`/v1/targets`、`target`、`{task, dispatch?}`、資源租約、錯誤碼／`Retry-After`）與 Outbound Session Client（WS + Long-Poll 退化），移除 `direct_model.go`。最小驗證：`go test -race -count=1 ./internal/agentgateway/...` 涵蓋 WS／Long-Poll／錯誤碼。 |
+| Server 路由與資料 Agent | CST-2；`services/server/migrations/060_*.sql`、`services/server/internal/server/gateway_routing.go`、`services/server/cmd/server/`、刪除 `gateway_direct_*.go` | 交付 Migration 060（含排空守門）、`SecretVault` 加密 Project Key 存讀與快取、新版管理 API（含熱輪替與在途鎖定）。最小驗證：隔離 PostgreSQL 驗證遷移守門、加密存讀、熱輪替與拒絕例。 |
+| Server 調度與韌性 Agent | CST-3、CST-4；`services/server/internal/server/gateway_dispatch.go`、`gateway_external.go`、`gateway_browser.go`、`gateway_callbacks.go`、`gateway_author_snapshot.go`、`gateway_*_postgres_test.go`、`scripts/test/gateway-whippet-smoke.py` | 交付逐 Workspace Client 調度、Group 成員對帳與重綁、治理錯誤退避、外部接單 Outbound Session 續租與更新後的測試／Smoke 腳本。最小驗證：`go test -tags=integration -race -count=1 ./internal/server -run 'TestGateway'` 與單軌 Smoke 通過。 |
+
+### 可直接派出的開工任務卡
+
+```text
+目標：完成 CST-1（Corgi 單軌消費端與 Outbound Session 傳輸層）。
+Owner：Gateway 傳輸 Agent；可修改：services/server/internal/agentgateway/。
+讀取：AGENTS.md、docs/requirements/corgi-single-track/spec.md、contracts/corgi-single-track-v1.md、../corgi/contracts/node-sessions-v1.md。
+依賴：以 httptest 模擬 Corgi HTTP v1 與 Outbound Session（WS + Long-Poll）。
+交付：更新 client.go、resources.go、node.go，移除 direct_model.go 與 direct_model_test.go。
+最小驗證：go test -race -count=1 ./internal/agentgateway/... 全數通過。
+邊界：不修改 internal/server/；需要調整介面形狀時先回報總指揮更新契約。
+回報：修改檔案、公開介面變更、實際測試結果、剩餘風險。
+```
+
+```text
+目標：完成 CST-2（Migration 060 與多租戶加密路由管理 API）。
+Owner：Server 路由與資料 Agent；可修改：services/server/migrations/、services/server/internal/server/gateway_routing.go、services/server/cmd/server/、gateway_direct_*.go。
+讀取：AGENTS.md、docs/requirements/corgi-single-track/spec.md、contracts/corgi-single-track-v1.md、services/server/internal/server/secret_vault.go。
+依賴：CST-0 契約；CST-1 尚未合併前可先對齊新 Client 介面簽章。
+交付：060_gateway_single_track.sql、SecretVault 加密存讀與快取、新版 GET/PUT agent-gateway 管理 API 與熱輪替防呆、移除 node_direct 與全域 Project 環境變數。
+最小驗證：隔離 PostgreSQL 驗證 060 排空守門、Key 加密與熱輪替、在途修改範圍 409。
+邊界：不修改 gateway_dispatch.go / gateway_external.go / gateway_browser.go（交由 CST-3）。
+回報：修改檔案、API 與 Schema 差異、實際測試結果、阻塞項目。
+```
+
 ## Agent Gateway 拆分
 
 依[規格](../requirements/agent-gateway/spec.md)與[實作依賴](implementation.md#agent-gateway-拆分)派工。GW-0 先固定契約範例。之後核心與宿主可分別使用模擬節點、固定回應開發；以真實服務完成驗收。每波最多三位實作者，整合者單獨維護共同契約與進度。

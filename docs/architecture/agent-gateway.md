@@ -37,3 +37,12 @@ Whippet 核對 Corgi Assignment 的任務、Workspace、身分及租約後，在
 ## 回切判準
 
 先停止向目標 Workspace 的 Gateway 路徑建立新任務，依固定來源等待或取消在途工作，逐一對帳 attempt、候選稿寫回與席位回收。已送到 Gateway 而回應不確定的請求先依原冪等鍵查回。完成對帳後才讓後續新 Run 使用原有派工路徑。回切演練應同時保留一筆舊歷史報告與一筆在途任務，核對報告識別、結果次數與回收後可用容量。
+
+## 單軌升級與相容邊界（對齊 Corgi 7f273b2）
+
+Corgi 完成單軌重建（`Workspace ⊃ Project`）後，Whippet 由全站單一 Project Key 升級為「每 Whippet Workspace 對應獨立 Corgi Project 與加密 Project Key」，並同步移除 `node_direct` 與遷移 Outbound Session。完整規格、契約與維運步驟見：
+
+- [Corgi 單軌串接與消費端治理規格](../requirements/corgi-single-track/spec.md)
+- [Corgi 單軌串接介面契約 v1](../../contracts/corgi-single-track-v1.md)
+- [維運團隊 Corgi 配置與維運作業手冊](../guides/corgi-operations-runbook.md)
+- [給 Corgi 專案的消費服務端調整建議](../tracking/handoff/corgi-consumer-feedback.md)
