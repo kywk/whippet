@@ -50,15 +50,11 @@ npx skills add kywk/whippet --skill whippet-worker
 
 若已有本機原始碼，可將 `kywk/whippet` 換成該目錄的路徑，例如 `npx skills add /path/to/whippet --skill whippet-worker`。安裝後執行 `npx skills list` 確認目前專案的安裝結果，再重新開啟 Agent 工作階段。
 
-由管理員提供完整 MCP URL 與目標 Workspace 的 Agent Token，依 [MCP 接入設定](skills/whippet-worker/references/setup.md) 設定客戶端。Workspace 的「AI 撰寫引擎」設為「外部 Agent」後，可請已安裝 Skill 的 Agent 接一筆新任務。Whippet 負責候選驗證與發佈權限。
-
-## 管理 AI 主管與團隊
-
-Super Admin 可在「全站管理 → AI Manager」設定多位主管與模型、登錄執行節點、指派 Worker，並管理接單與取消。主管用專用 MCP 憑證及 `whippet-manager` Skill 上線與派工。團隊設定、升級與驗收指南
+由管理員提供完整 MCP URL 與目標 Workspace 的 Agent Token，依 [MCP 接入設定](skills/whippet-worker/references/setup.md) 設定客戶端。該 Workspace 設定 Corgi 外部接單目標後，可請已安裝 Skill 的 Agent 接一筆新任務。Whippet 負責候選驗證與發佈權限。
 
 ## 設定與證據
 
-新版 Workspace 設定以對話提出網站範圍、背景與登入角色，經使用者確認後套用；登入帳密由專用欄位保存，模型不取得值，模型金鑰仍由部署環境注入。設定變更會建立新的草稿 revision 並要求重新驗證，已發佈版本與已排入任務保留原快照。非空預設 URL 作為 Playwright baseURL；author 僅取得固定資料，不因設定自動導覽。
+新版 Workspace 設定以對話提出網站範圍、背景與登入角色，經使用者確認後套用；登入帳密由專用欄位保存，模型不取得值。設定變更會建立新的草稿 revision 並要求重新驗證，已發佈版本與已排入任務保留原快照。非空預設 URL 作為 Playwright baseURL；author 僅取得固定資料，不因設定自動導覽。
 
 失敗證據的新版介面提供 ZIP trace／Markdown 下載，入口在平台的執行結果與歷史中。trace 下載後使用已安裝的 Playwright `show-trace <檔案>` 開啟；不提供內嵌 Trace Viewer，影片仍未支援。HTML 報告、PNG 與原本的 sandbox 隔離保留。硬殺前尚未寫出的證據不保證取得。
 
@@ -81,7 +77,7 @@ Super Admin 可在「全站管理 → AI Manager」設定多位主管與模型�
 - [CodeGraph 索引與 main commit hook](scripts/codegraph/README.md)
 
 Server／Manager 使用 Go，Worker 使用 Node.js／TypeScript 與 Playwright，前端使用 React SPA，資料庫為 PostgreSQL。
-模型 key 與 Manager token 請放在部署環境，不提交到原始碼。
+Manager token 請放在部署環境，不提交到原始碼。
 
 開源授權仍待定案；目前不宣稱已採用 Apache-2.0。
 
