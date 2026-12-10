@@ -1,18 +1,15 @@
-package server
+package customreport
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"html/template"
-	"net/http"
 	"time"
-)
 
-func setCustomReportPageHeaders(w http.ResponseWriter) {
-	w.Header().Set("Content-Type", artifactContentType(customReportHTML))
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
-}
+	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/run"
+)
 
 type reportPreviewEvidence struct {
 	Artifact string `json:"artifact"`
@@ -31,7 +28,7 @@ type reportPreviewStep struct {
 }
 
 type reportPreviewItem struct {
-	customReportItem
+	run.CustomReportItem
 	reportPreviewEvidence
 }
 
@@ -100,31 +97,36 @@ img { display: block; max-width: 100%; height: auto; margin-block: 1rem; }
 </ol></section>{{end}}
 </main></body></html>`))
 
-func (a *API) customReportPreviewPage(w http.ResponseWriter, r *http.Request, runID, previewID, name string) {
-	p, ok := a.store.(*Postgres)
-	if !ok {
-		a.fail(w, ErrNotFound)
-		return
-	}
-	ctx := r.Context()
-	preview, err := scanCustomReportPreview(p.DB.QueryRowContext(ctx, customReportPreviewSelect+" WHERE p.id=$1 AND r.id=$2", previewID, runID))
+// PreviewPage identifies the preview and saved index checked before an HTTP redirect.
+type PreviewPage struct {
+	preview Preview
+	index   run.Artifact
+}
+
+func (s *Service) PreparePreviewPage(ctx context.Context, runID, previewID string) (PreviewPage, error) {
+	preview, raw, err := s.store.readPreviewForRun(ctx, runID, previewID)
 	if err != nil {
-		a.fail(w, err)
-		return
+		return PreviewPage{}, err
 	}
-	index, err := p.Artifact(ctx, runID, customReportIndex)
+	preview, err = s.resolvePreview(ctx, s.store.db, nil, preview, raw)
 	if err != nil {
-		a.fail(w, err)
-		return
+		return PreviewPage{}, err
 	}
-	if a.redirectReport(w, r, runID, name) {
-		return
-	}
-	raw, err := readCustomReportIndexBody(a.artifacts, index)
+	index, err := s.evidence.Artifact(ctx, runID, run.CustomReportIndex)
 	if err != nil {
-		a.fail(w, err)
-		return
+		return PreviewPage{}, err
 	}
+	return PreviewPage{preview: preview, index: index}, nil
+}
+
+func (s *Service) RenderPreviewPage(ctx context.Context, page PreviewPage, files run.ArtifactStorage) ([]byte, error) {
+	preview, index := page.preview, page.index
+	runID := preview.EvidenceRunID
+	raw, err := s.evidence.ReadPreviewIndex(files, index)
+	if err != nil {
+		return nil, err
+	}
+
 	var evidence struct {
 		Items []struct {
 			ID string `json:"id"`
@@ -133,22 +135,19 @@ func (a *API) customReportPreviewPage(w http.ResponseWriter, r *http.Request, ru
 		Steps []reportPreviewStep `json:"steps"`
 	}
 	if err := json.Unmarshal(raw, &evidence); err != nil {
-		a.fail(w, ErrNotFound)
-		return
+		return nil, core.ErrNotFound
 	}
-	run, err := p.Run(ctx, runID)
+	outcome, err := s.evidence.Run(ctx, runID)
 	if err != nil {
-		a.fail(w, err)
-		return
+		return nil, err
 	}
-	artifacts, err := p.ListArtifacts(ctx, runID)
+	artifacts, err := s.evidence.ListArtifacts(ctx, runID)
 	if err != nil {
-		a.fail(w, err)
-		return
+		return nil, err
 	}
 	saved := make(map[string]bool, len(artifacts))
 	for _, item := range artifacts {
-		if isScreenshotArtifact(item.Name) {
+		if run.IsScreenshotArtifact(item.Name) {
 			saved[item.Name] = true
 		}
 	}
@@ -156,20 +155,20 @@ func (a *API) customReportPreviewPage(w http.ResponseWriter, r *http.Request, ru
 	for _, item := range evidence.Items {
 		byID[item.ID] = item.reportPreviewEvidence
 	}
-	page := struct {
-		customReportPreview
+	content := struct {
+		Preview
 		TestID, AttemptID, StartedAt, FinishedAt, Error string
 		Items                                           []reportPreviewItem
 		Steps                                           []reportPreviewStep
 	}{
-		customReportPreview: preview, TestID: stringValue(run.TestID), AttemptID: index.AttemptID,
-		Steps: evidence.Steps, Error: run.Error, StartedAt: run.CreatedAt.UTC().Format(time.RFC3339),
+		Preview: preview, TestID: core.StringValue(outcome.TestID), AttemptID: index.AttemptID,
+		Steps: evidence.Steps, Error: outcome.Error, StartedAt: outcome.CreatedAt.UTC().Format(time.RFC3339),
 	}
-	if run.StartedAt != nil {
-		page.StartedAt = run.StartedAt.UTC().Format(time.RFC3339)
+	if outcome.StartedAt != nil {
+		content.StartedAt = outcome.StartedAt.UTC().Format(time.RFC3339)
 	}
-	if run.FinishedAt != nil {
-		page.FinishedAt = run.FinishedAt.UTC().Format(time.RFC3339)
+	if outcome.FinishedAt != nil {
+		content.FinishedAt = outcome.FinishedAt.UTC().Format(time.RFC3339)
 	}
 	for _, item := range preview.Settings.Items {
 		record, exists := byID[item.ID]
@@ -178,14 +177,11 @@ func (a *API) customReportPreviewPage(w http.ResponseWriter, r *http.Request, ru
 		} else if record.Artifact != "" && !saved[record.Artifact] {
 			record.Artifact, record.Status, record.Reason = "", "missing", "screenshot_unavailable"
 		}
-		page.Items = append(page.Items, reportPreviewItem{item, record})
+		content.Items = append(content.Items, reportPreviewItem{item, record})
 	}
 	var body bytes.Buffer
-	if err := previewPage.Execute(&body, page); err != nil {
-		a.fail(w, err)
-		return
+	if err := previewPage.Execute(&body, content); err != nil {
+		return nil, err
 	}
-	setCustomReportPageHeaders(w)
-	w.Header().Set("Referrer-Policy", "no-referrer")
-	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(body.Bytes()))
+	return body.Bytes(), nil
 }

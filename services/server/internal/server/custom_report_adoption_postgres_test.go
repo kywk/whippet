@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/whippet/whippet/services/server/internal/customreport"
 	"github.com/whippet/whippet/services/server/internal/testcase"
 )
 
@@ -31,9 +32,9 @@ func TestCustomReportAdoptionPostgres(t *testing.T) {
 		t.Helper()
 		return f.request(t, method, path, []byte(jsonText(body)), headers, status)
 	}
-	adopt := func(args customReportAdoptRequest, status int, errorCode string) customReportSession {
+	adopt := func(args customreport.AdoptRequest, status int, errorCode string) customreport.SessionState {
 		t.Helper()
-		var state customReportSession
+		var state customreport.SessionState
 		raw := call("POST", f.api()+"/adopt", args, status)
 		if status == 200 {
 			cr2Must(t, json.Unmarshal(raw, &state))
@@ -42,15 +43,15 @@ func TestCustomReportAdoptionPostgres(t *testing.T) {
 		}
 		return state
 	}
-	configure := func() customReportSession {
+	configure := func() customreport.SessionState {
 		t.Helper()
 		confirmed := f.decision(t, f.state(t), "confirm_behavior", nil, 200)
 		return f.decision(t, confirmed, "configure", nil, 200)
 	}
-	runPreview := func(state customReportSession, savePNG bool) customReportPreview {
+	runPreview := func(state customreport.SessionState, savePNG bool) customreport.Preview {
 		t.Helper()
-		var preview customReportPreview
-		args := customReportPreviewRequest{customReportRevision{state.DraftRevision, state.StateRevision}, NewID(), nil}
+		var preview customreport.Preview
+		args := customreport.PreviewRequest{ExpectedRevision: customreport.ExpectedRevision{Revision: state.DraftRevision, StateRevision: state.StateRevision}, RequestID: NewID(), SourcePreviewID: nil}
 		cr2Must(t, json.Unmarshal(call("POST", f.api()+"/previews", args, 202), &preview))
 		frame := f.dispatch(t, preview.EvidenceRunID)
 		pngName, png := reportFixturePNG(t)
@@ -90,11 +91,11 @@ func TestCustomReportAdoptionPostgres(t *testing.T) {
 	state := f.proposal(t, configure(), cr2Settings(), 200)
 	missing := runPreview(state, false)
 	state = f.state(t)
-	missingReq := customReportAdoptRequest{customReportRevision{state.DraftRevision, state.StateRevision}, missing.ID, NewID()}
+	missingReq := customreport.AdoptRequest{ExpectedRevision: customreport.ExpectedRevision{Revision: state.DraftRevision, StateRevision: state.StateRevision}, PreviewID: missing.ID, RequestID: NewID()}
 	adopt(missingReq, 409, "custom_report_preview_incomplete")
 	ready := runPreview(state, true)
 	state = f.state(t)
-	old := customReportAdoptRequest{customReportRevision{state.DraftRevision, state.StateRevision}, ready.ID, NewID()}
+	old := customreport.AdoptRequest{ExpectedRevision: customreport.ExpectedRevision{Revision: state.DraftRevision, StateRevision: state.StateRevision}, PreviewID: ready.ID, RequestID: NewID()}
 	_, err = f.store.SaveDraft(f.ctx, f.draft.TestID, f.draft.EditingSessionID, f.draft.Revision, cr2Script+"\n// another tab")
 	cr2Must(t, err)
 	adopt(old, 409, "custom_report_preview_stale")
@@ -107,15 +108,15 @@ func TestCustomReportAdoptionPostgres(t *testing.T) {
 	display.Items[0], display.Items[1] = display.Items[1], display.Items[0]
 	display.Items[0].Title = "採用調整後的訂單金額"
 	state = f.proposal(t, f.state(t), display, 200)
-	var regenerated customReportPreview
-	regenerate := customReportPreviewRequest{customReportRevision{state.DraftRevision, state.StateRevision}, NewID(), &current.ID}
+	var regenerated customreport.Preview
+	regenerate := customreport.PreviewRequest{ExpectedRevision: customreport.ExpectedRevision{Revision: state.DraftRevision, StateRevision: state.StateRevision}, RequestID: NewID(), SourcePreviewID: &current.ID}
 	cr2Must(t, json.Unmarshal(call("POST", f.api()+"/previews", regenerate, 202), &regenerated))
 	if regenerated.ID == current.ID || regenerated.EvidenceRunID != current.EvidenceRunID {
 		t.Fatal("display edit failed to preserve the preview evidence", regenerated)
 	}
 	state = f.state(t)
-	adopt(customReportAdoptRequest{customReportRevision{state.DraftRevision, state.StateRevision}, current.ID, NewID()}, 409, "custom_report_preview_stale")
-	args := customReportAdoptRequest{customReportRevision{state.DraftRevision, state.StateRevision}, regenerated.ID, NewID()}
+	adopt(customreport.AdoptRequest{ExpectedRevision: customreport.ExpectedRevision{Revision: state.DraftRevision, StateRevision: state.StateRevision}, PreviewID: current.ID, RequestID: NewID()}, 409, "custom_report_preview_stale")
+	args := customreport.AdoptRequest{ExpectedRevision: customreport.ExpectedRevision{Revision: state.DraftRevision, StateRevision: state.StateRevision}, PreviewID: regenerated.ID, RequestID: NewID()}
 	_, agentToken, err := f.store.CreateAgentToken(f.ctx, f.owner.WorkspaceID, "Agent cannot adopt")
 	cr2Must(t, err)
 	f.request(t, "POST", f.api()+"/adopt", []byte(jsonText(args)), map[string]string{"Authorization": "Bearer " + agentToken}, 403)

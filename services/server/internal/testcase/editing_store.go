@@ -70,6 +70,15 @@ func ReadEditing(ctx context.Context, q core.QueryDB, testID, id string) (Editin
 	return scanEditing(q.QueryRowContext(ctx, editingSelect+` WHERE e.test_id=$1 AND e.id=$2`, testID, id))
 }
 
+// SourceReportSettings reads the report snapshot from the editing session's source version.
+func SourceReportSettings(ctx context.Context, q core.QueryDB, sessionID string) ([]byte, error) {
+	var raw []byte
+	err := q.QueryRowContext(ctx, `SELECT v.custom_report FROM editing_sessions e
+ LEFT JOIN test_versions v ON v.id=e.source_version_id AND v.test_id=e.test_id
+ WHERE e.id=$1`, sessionID).Scan(&raw)
+	return raw, err
+}
+
 func RequireEditingDraft(ctx context.Context, tx *sql.Tx, testID, id string, access ...WorkspaceEditingAccess) (DraftState, EditingSession, error) {
 	if !core.ValidID(id) {
 		return DraftState{}, EditingSession{}, core.ErrInvalid

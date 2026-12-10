@@ -50,7 +50,6 @@ type (
 	SimilarTestDecision     = author.SimilarTestDecision[Run]
 	authorChainBudget       = author.ChainBudget
 	similarTestCandidate    = author.SimilarTestCandidate
-	customReportSession     = author.CustomReportSession
 	externalClaim           = author.ExternalClaim
 	externalToolReceipt     = author.ExternalToolReceipt
 	conversationPageQuery   = author.ConversationPageQuery

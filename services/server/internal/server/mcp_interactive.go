@@ -197,7 +197,7 @@ func (p *Postgres) InteractiveAuthorStart(ctx context.Context, token AgentToken,
 		return nil, err
 	}
 	if kind == "test" {
-		report, err := readCustomReportSession(ctx, tx, d)
+		report, err := p.customReports.authoring.ReadSession(ctx, tx, d)
 		if err != nil {
 			return nil, err
 		}

@@ -95,13 +95,3 @@ func (a authorPlans) CompletePlanner(ctx context.Context, tx *sql.Tx, run, attem
 func (a authorPlans) CompleteSummary(ctx context.Context, tx *sql.Tx, run, attempt string, input AuthorInput, draft draftState, session EditingSession, raw []byte) error {
 	return a.store.completePlanSummary(ctx, tx, run, attempt, input, draft, session, raw)
 }
-
-type authorReports struct{ store *Postgres }
-
-func (a authorReports) ReadSession(ctx context.Context, q queryDB, draft draftState) (customReportSession, error) {
-	return readCustomReportSession(ctx, q, draft)
-}
-
-func (a authorReports) ApplyTool(ctx context.Context, tx *sql.Tx, draft draftState, report *customReportSession, run, name string, args []byte) (any, error) {
-	return a.store.applyCustomReportTool(ctx, tx, draft, report, run, name, args)
-}

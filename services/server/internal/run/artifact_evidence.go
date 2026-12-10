@@ -40,3 +40,27 @@ func (p *Service) ReadArtifactBytes(ctx context.Context, tx *sql.Tx, runID, atte
 	}
 	return data, nil
 }
+
+func (p *Service) PreviewScreenshotReady(ctx context.Context, tx *sql.Tx, runID, attemptID, name string) (bool, error) {
+	key, size, err := p.previewScreenshot(ctx, tx, runID, attemptID, name)
+	if err != nil {
+		return false, err
+	}
+	return p.ReportReady(key, size), nil
+}
+
+func (p *Service) ReadPreviewIndex(files ArtifactStorage, artifact Artifact) ([]byte, error) {
+	if files == nil || artifact.Size < 1 || artifact.Size > MaxCustomReportIndexBytes {
+		return nil, core.ErrNotFound
+	}
+	f, err := files.Open(artifact.StorageKey)
+	if err != nil {
+		return nil, core.ErrNotFound
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, artifact.Size+1))
+	if err != nil || int64(len(data)) != artifact.Size {
+		return nil, core.ErrNotFound
+	}
+	return data, nil
+}
