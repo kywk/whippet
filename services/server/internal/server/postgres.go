@@ -31,6 +31,8 @@ type Postgres struct {
 	Artifacts ArtifactStorage
 	Nodes     *node.Service
 	Corgi     *corgi.Service
+
+	customReports customReportServices
 }
 
 func (p *Postgres) CheckSchemaVersion(ctx context.Context) error {

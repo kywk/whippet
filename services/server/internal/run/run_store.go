@@ -12,7 +12,7 @@ import (
 const runReportURL = `CASE WHEN EXISTS(SELECT 1 FROM artifacts a WHERE a.run_id=r.id AND a.attempt_id=r.attempt_id AND a.name='report.html')
     THEN '/api/runs/' || r.id::text || '/artifacts/report.html' ELSE '' END`
 
-const CustomReportIndexStatusSQL = `COALESCE((SELECT CASE WHEN a.custom_report_index_complete AND NOT EXISTS (
+const customReportIndexStatusSQL = `COALESCE((SELECT CASE WHEN a.custom_report_index_complete AND NOT EXISTS (
     SELECT FROM unnest(a.custom_report_index_pngs) AS referenced(name)
     WHERE NOT EXISTS (SELECT FROM artifacts png WHERE png.run_id=r.id AND png.attempt_id=r.attempt_id AND png.name=referenced.name)
     ) THEN 'complete' ELSE 'partial' END FROM artifacts a
@@ -36,7 +36,7 @@ const runSummaryColumns = `r.id,r.test_id,r.status,r.created_at,r.started_at,r.f
     r.script_origin,CASE WHEN EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=r.id AND route.capability='whippet.author.external') THEN 'external' ELSE 'builtin' END,` + runAuthorRepliedOnly + `,COALESCE((SELECT l.report_url FROM inspection_report_links l WHERE l.run_id=r.id AND l.attempt_id=r.attempt_id),''),
     r.custom_report IS NOT NULL,
     r.custom_report IS NOT NULL AND EXISTS(SELECT FROM artifacts a WHERE a.run_id=r.id AND a.attempt_id=r.attempt_id AND a.name='` + CustomReportHTML + `'),
-	` + CustomReportIndexStatusSQL + `,
+	` + customReportIndexStatusSQL + `,
 	CASE WHEN r.status='queued' THEN COALESCE((SELECT g.last_reason_code FROM gateway_author_dispatches g WHERE g.run_id=r.id),'') ELSE '' END`
 
 const runColumns = runSummaryColumns + `,r.workspace_settings,r.workspace_context,r.authorization_revision,r.scope_proposal_id,

@@ -54,10 +54,9 @@ const (
 	MaxAuthorArtifactBytes       = run.MaxAuthorArtifactBytes
 	MaxModuleAuthorArtifactBytes = run.MaxModuleAuthorArtifactBytes
 
-	customReportHTML              = run.CustomReportHTML
-	customReportIndex             = run.CustomReportIndex
-	maxCustomReportIndexBytes     = run.MaxCustomReportIndexBytes
-	maxCustomReportCandidateBytes = 1000 << 10
+	customReportHTML          = run.CustomReportHTML
+	customReportIndex         = run.CustomReportIndex
+	maxCustomReportIndexBytes = run.MaxCustomReportIndexBytes
 )
 
 var (
@@ -84,6 +83,7 @@ var (
 func (p *Postgres) WithRun(artifacts ArtifactStorage) *Postgres {
 	p.Artifacts = artifacts
 	p.RunService = run.NewService(p.DB, artifacts, runTestcases{p}, runWorkspaces{p}, runHooks{p}, runHooks{p}, validateModuleArguments)
+	p.withCustomReport()
 	return p
 }
 
