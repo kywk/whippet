@@ -80,12 +80,12 @@ func TestM8BScopeAndIndependentCapabilities(t *testing.T) {
 
 func TestM8BPublicationOriginAndStrictAuthorOutput(t *testing.T) {
 	id := NewID()
-	d := draftState{Draft: Draft{TestID: NewID(), Revision: 1, Script: "fixed", ScriptOrigin: "manual", ValidationRunID: &id, WorkspaceSettings: &WorkspaceSettings{TimeoutMS: 60000}}, timeoutMS: 60000, hash: scriptHash("fixed")}
-	proof := validationEvidence{id: id, testID: d.TestID, kind: "validation", status: "succeeded", revision: 1, script: d.Script, hash: d.hash, timeoutMS: 60000, settings: d.WorkspaceSettings, reportReady: true, scriptOrigin: "manual"}
+	d := draftState{Draft: Draft{TestID: NewID(), Revision: 1, Script: "fixed", ScriptOrigin: "manual", ValidationRunID: &id, WorkspaceSettings: &WorkspaceSettings{TimeoutMS: 60000}}, TimeoutMS: 60000, Hash: scriptHash("fixed")}
+	proof := validationEvidence{ID: id, TestID: d.TestID, Kind: "validation", Status: "succeeded", Revision: 1, Script: d.Script, Hash: d.Hash, TimeoutMS: 60000, Settings: d.WorkspaceSettings, ReportReady: true, ScriptOrigin: "manual"}
 	if err := checkPublication(1, true, d, proof); err != nil {
 		t.Fatal(err)
 	}
-	proof.scriptOrigin = "ai"
+	proof.ScriptOrigin = "ai"
 	if err := checkPublication(1, true, d, proof); !errors.Is(err, ErrConflict) {
 		t.Fatal("different-source evidence published")
 	}

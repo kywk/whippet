@@ -316,7 +316,7 @@ func TestM7EditingLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.release()
-	restarted := (&Postgres{DB: p.DB, Artifacts: files}).WithWorkspace(workspacedomain.Config{})
+	restarted := (&Postgres{DB: p.DB, Artifacts: files}).WithTestcase().WithWorkspace(workspacedomain.Config{})
 	if err = restarted.FinalizeDiscardingSessions(ctx); err != nil {
 		t.Fatal(err)
 	}

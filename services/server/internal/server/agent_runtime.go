@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/whippet/whippet/services/server/internal/testcase"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
@@ -69,7 +70,7 @@ func validRuntimeURL(value string) bool {
 	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && u.RawQuery == "" && u.Fragment == "" && u.Opaque == "" && !strings.HasSuffix(u.Path, "/responses") && workspacedomain.ValidWebsiteURL(value)
 }
 func validRuntimeData(r AuthorRuntimeData) bool {
-	return r.SchemaVersion == 1 && moduleSlug.MatchString(r.ProfileID) && len(r.ProfileID) <= 63 &&
+	return r.SchemaVersion == 1 && testcase.ValidModuleSlug(r.ProfileID) && len(r.ProfileID) <= 63 &&
 		(r.Engine == "builtin" || r.Engine == "vercel" || r.Engine == "pi") && (r.Provider == "opencode" || r.Provider == "openai-responses") && validRuntimeURL(r.BaseURL) &&
 		modelName.MatchString(r.Model) && !strings.HasPrefix(r.Model, "opencode-go/") &&
 		(r.ReasoningEffort == "low" || r.ReasoningEffort == "medium" || r.ReasoningEffort == "high" || r.ReasoningEffort == "xhigh") &&

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/whippet/whippet/services/server/internal/testcase"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
@@ -340,7 +341,7 @@ func (p *Postgres) createAuthorInTxForRuntime(ctx context.Context, tx *sql.Tx, d
 	if _, err := tx.ExecContext(ctx, `UPDATE editing_sessions SET context_revision=context_revision+1 WHERE id=$1`, sessionID); err != nil {
 		return AuthorSubmission{}, err
 	}
-	if err := clearDraftSummary(ctx, tx, testID); err != nil {
+	if err := testcase.ClearDraftSummary(ctx, tx, testID); err != nil {
 		return AuthorSubmission{}, err
 	}
 	return AuthorSubmission{Run: run, ConversationID: conversationID}, nil

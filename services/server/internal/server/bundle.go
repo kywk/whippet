@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/whippet/whippet/services/server/internal/testcase"
 )
 
 type RunFile struct {
@@ -38,7 +40,7 @@ func (b *RunBundle) canonicalize() error {
 		if valid {
 			entry++
 		} else if strings.HasPrefix(file.Path, "lib/") && strings.HasSuffix(file.Path, ".ts") {
-			valid = moduleSlug.MatchString(strings.TrimSuffix(strings.TrimPrefix(file.Path, "lib/"), ".ts"))
+			valid = testcase.ValidModuleSlug(strings.TrimSuffix(strings.TrimPrefix(file.Path, "lib/"), ".ts"))
 		}
 		if !valid || seen[file.Path] || len(file.Content) > MaxScriptBytes || !utf8.ValidString(file.Content) || strings.ContainsRune(file.Content, 0) || (file.Origin != "manual" && file.Origin != "ai") {
 			return ErrInvalid

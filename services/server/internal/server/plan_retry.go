@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"sort"
+
+	"github.com/whippet/whippet/services/server/internal/testcase"
 )
 
 type StageRetryRequest struct {
@@ -174,14 +176,14 @@ func (p *Postgres) inspectStageRetry(ctx context.Context, tx *sql.Tx, plan *Plan
 	if !source.Reclaimed {
 		return retryReason(r, "reclaim_pending"), nil
 	}
-	md, err := scanDraft(tx.QueryRowContext(ctx, draftSelect, source.ModuleTestID))
+	md, err := testcase.ReadDraftState(ctx, tx, source.ModuleTestID)
 	if errors.Is(err, ErrNotFound) {
 		return retryReason(r, "snapshot_mismatch"), nil
 	}
 	if err != nil {
 		return r, err
 	}
-	ud, err := scanDraft(tx.QueryRowContext(ctx, draftSelect, plan.TestID))
+	ud, err := testcase.ReadDraftState(ctx, tx, plan.TestID)
 	if errors.Is(err, ErrNotFound) {
 		return retryReason(r, "snapshot_mismatch"), nil
 	}
@@ -234,7 +236,7 @@ func (p *Postgres) retryPriorStage(ctx context.Context, tx *sql.Tx, plan *Plan, 
 	if err != nil {
 		return err
 	}
-	d, err := scanDraft(tx.QueryRowContext(ctx, draftSelect, stage.ModuleTestID))
+	d, err := testcase.ReadDraftState(ctx, tx, stage.ModuleTestID)
 	if err != nil {
 		return err
 	}

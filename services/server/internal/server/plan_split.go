@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"unicode/utf8"
+
+	"github.com/whippet/whippet/services/server/internal/testcase"
 )
 
 type StageSplitRequest struct {
@@ -211,7 +213,7 @@ func (p *Postgres) SplitPlanStage(ctx context.Context, id, stageID string, reque
 	if _, err = tx.ExecContext(ctx, `INSERT INTO plan_stage_splits(plan_id,source_stage_id,request_revision,request,source_stage,policy,result) VALUES($1,$2,$3,$4,$5,$6,$7)`, id, stageID, request.PlanRevision, jsonText(request), jsonText(source.PlanStageInput), jsonText(policy), jsonText(plan)); err != nil {
 		return nil, err
 	}
-	if err = clearDraftSummary(ctx, tx, plan.TestID); err != nil {
+	if err = testcase.ClearDraftSummary(ctx, tx, plan.TestID); err != nil {
 		return nil, err
 	}
 	return plan, tx.Commit()

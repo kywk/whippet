@@ -7,6 +7,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/whippet/whippet/services/server/internal/testcase"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
@@ -52,7 +53,7 @@ func TestM10PostgresModuleHarnessBundleGate(t *testing.T) {
 	if _, err := p.DB.ExecContext(ctx, `UPDATE runs SET bundle_hash=repeat('0',64) WHERE id=$1`, run.ID); err == nil {
 		t.Fatal("immutable hash mutated")
 	}
-	d, err := scanDraft(p.DB.QueryRowContext(ctx, draftSelect, module.ID))
+	d, err := testcase.ReadDraftState(ctx, p.DB, module.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,15 +68,15 @@ func TestM10PostgresModuleHarnessBundleGate(t *testing.T) {
 	}
 	// Only outcome/report availability is synthetic here; all snapshot comparison
 	// data comes from the actual persisted validation Run. This does not publish.
-	proof.status = "succeeded"
-	proof.reportReady = true
+	proof.Status = "succeeded"
+	proof.ReportReady = true
 	if err := checkPublication(d.Revision, true, d, proof); err != nil {
 		t.Fatal("matching bundle gate rejected", err)
 	}
-	copy := *proof.expectedBundle
+	copy := *proof.ExpectedBundle.(testcaseBundle).RunBundle
 	copy.Files = append([]RunFile{}, copy.Files...)
 	copy.Files[0].Content += "\n"
-	proof.expectedBundle = &copy
+	proof.ExpectedBundle = asTestcaseBundle(&copy)
 	if err := checkPublication(d.Revision, true, d, proof); !errors.Is(err, ErrConflict) {
 		t.Fatal("bundle content mismatch passed", err)
 	}

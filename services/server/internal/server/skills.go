@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/testcase"
 )
 
 var ErrSkillUnavailable = errors.New("skill_unavailable")
@@ -130,7 +131,7 @@ func loadSkill(root, id string, registry *ToolRegistry) (SkillManifest, SkillSna
 	var files SkillFiles
 	var manifest SkillManifest
 	pin := SkillSnapshot{ID: id, ReferenceHashes: map[string]string{}}
-	if !moduleSlug.MatchString(id) {
+	if !testcase.ValidModuleSlug(id) {
 		return manifest, pin, files, ErrSkillUnavailable
 	}
 	raw, err := readSkillFile(root, id+"/manifest.json", 64<<10)
@@ -160,7 +161,7 @@ func loadSkill(root, id string, registry *ToolRegistry) (SkillManifest, SkillSna
 	files = SkillFiles{Manifest: string(raw), Main: string(main), References: map[string]string{}}
 	size := len(raw) + len(main)
 	for _, ref := range manifest.References {
-		if !moduleSlug.MatchString(ref.ID) || !referencePath.MatchString(ref.Path) || !sha256Hex(ref.SHA256) || pin.ReferenceHashes[ref.ID] != "" {
+		if !testcase.ValidModuleSlug(ref.ID) || !referencePath.MatchString(ref.Path) || !sha256Hex(ref.SHA256) || pin.ReferenceHashes[ref.ID] != "" {
 			return manifest, pin, files, ErrSkillUnavailable
 		}
 		data, err := readSkillFile(root, id+"/"+ref.Path, 128<<10)

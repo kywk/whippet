@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/whippet/whippet/services/server/internal/testcase"
 )
 
 type PlannedModule struct {
@@ -119,7 +121,7 @@ func preparePlanStages(ctx context.Context, q queryDB, workspace string, inputs 
 			}
 			input.ModuleTestID = testID
 		case "create":
-			if input.ModuleVersionID != "" || input.ModuleTestID != "" || input.Module == nil || !moduleSlug.MatchString(input.Module.Slug) || len(input.Module.Description) > 16384 {
+			if input.ModuleVersionID != "" || input.ModuleTestID != "" || input.Module == nil || !testcase.ValidModuleSlug(input.Module.Slug) || len(input.Module.Description) > 16384 {
 				return nil, ErrInvalid
 			}
 			if input.Module.ModuleKind != "setup" && input.Module.ModuleKind != "step" && input.Module.ModuleKind != "page" {
@@ -246,7 +248,7 @@ func (p *Postgres) SavePlan(ctx context.Context, test, session string, revision,
 	if err != nil {
 		return nil, err
 	}
-	if err = clearDraftSummary(ctx, tx, test); err != nil {
+	if err = testcase.ClearDraftSummary(ctx, tx, test); err != nil {
 		return nil, err
 	}
 	return plan, tx.Commit()

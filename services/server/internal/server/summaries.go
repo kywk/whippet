@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/testcase"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
@@ -109,7 +110,7 @@ func (p *Postgres) enqueueAuthorSnapshot(ctx context.Context, tx *sql.Tx, d draf
 	}
 	id := NewID()
 	if _, err = tx.ExecContext(ctx, `INSERT INTO runs(id,test_id,kind,draft_revision,script_snapshot,script_hash,timeout_ms,author_payload,workspace_settings,editing_session_id,workspace_id,workspace_context,script_origin,authorization_revision,scope_proposal_id,author_intent_checked)
- SELECT $1,$2,'author',$3,$4,$5,$6,$7,$8,$9,t.workspace_id,$10,$11,$12,$13,true FROM tests t WHERE t.id=$2`, id, d.TestID, d.Revision, d.Script, d.hash, input.Budget.MaxDurationMS, string(payload), workspacedomain.SettingsJSON(d.WorkspaceSettings), d.EditingSessionID, jsonText(d.WorkspaceContext), d.ScriptOrigin, binding.authorizationRevision, binding.scopeProposalID); err != nil {
+ SELECT $1,$2,'author',$3,$4,$5,$6,$7,$8,$9,t.workspace_id,$10,$11,$12,$13,true FROM tests t WHERE t.id=$2`, id, d.TestID, d.Revision, d.Script, d.Hash, input.Budget.MaxDurationMS, string(payload), workspacedomain.SettingsJSON(d.WorkspaceSettings), d.EditingSessionID, jsonText(d.WorkspaceContext), d.ScriptOrigin, binding.authorizationRevision, binding.scopeProposalID); err != nil {
 		return Run{}, err
 	}
 	if err = saveAuthorChainBudget(ctx, tx, id, input, binding.chainBudget); err != nil {
@@ -120,11 +121,6 @@ func (p *Postgres) enqueueAuthorSnapshot(ctx context.Context, tx *sql.Tx, d draf
 		return Run{}, err
 	}
 	return scanRun(tx.QueryRowContext(ctx, `SELECT `+runColumns+` FROM runs r WHERE r.id=$1`, id))
-}
-
-func clearDraftSummary(ctx context.Context, tx *sql.Tx, testID string) error {
-	_, err := tx.ExecContext(ctx, `UPDATE drafts SET summary_run_id=NULL,summary_description=NULL,summary_background=NULL,summary_name=NULL,summary_suggested_tags=DEFAULT WHERE test_id=$1`, testID)
-	return err
 }
 
 func (p *Postgres) validationProof(ctx context.Context, tx *sql.Tx, d draftState) (validationEvidence, error) {
@@ -147,25 +143,27 @@ func (p *Postgres) readValidationProof(ctx context.Context, tx *sql.Tx, d draftS
 	err := tx.QueryRowContext(ctx, `SELECT r.id,r.test_id,r.kind,r.draft_revision,r.script_snapshot,COALESCE(r.script_hash,''),r.timeout_ms,r.status,
  a.storage_key,a.size_bytes,r.workspace_settings,r.editing_session_id,COALESCE(r.attempt_id::text,''),r.workspace_context,r.script_origin,r.files_snapshot,r.bundle_hash,r.bundle_metadata FROM runs r
  LEFT JOIN artifacts a ON a.run_id=r.id AND a.attempt_id=r.attempt_id AND a.name='report.html' WHERE r.id=$1`+suffix, *d.ValidationRunID).
-		Scan(&v.id, &v.testID, &v.kind, &v.revision, &v.script, &v.hash, &v.timeoutMS, &v.status, &key, &size, &settings, &v.sessionID, &v.attemptID, &context, &v.scriptOrigin, &files, &bundleHash, &metadata)
+		Scan(&v.ID, &v.TestID, &v.Kind, &v.Revision, &v.Script, &v.Hash, &v.TimeoutMS, &v.Status, &key, &size, &settings, &v.SessionID, &v.AttemptID, &context, &v.ScriptOrigin, &files, &bundleHash, &metadata)
 	if err != nil {
 		return v, err
 	}
-	v.bundle, err = decodeRunBundle(files, metadata, bundleHash, v.script, v.scriptOrigin)
+	bundle, err := decodeRunBundle(files, metadata, bundleHash, v.Script, v.ScriptOrigin)
+	v.Bundle = asTestcaseBundle(bundle)
 	if err != nil {
 		return v, err
 	}
-	v.expectedBundle, err = bundleForDraft(ctx, tx, d)
+	expectedBundle, err := bundleForDraft(ctx, tx, d)
+	v.ExpectedBundle = asTestcaseBundle(expectedBundle)
 	if err != nil {
 		return v, err
 	}
-	v.settings, err = workspacedomain.DecodeSettings(settings)
+	v.Settings, err = workspacedomain.DecodeSettings(settings)
 	if err == nil {
-		v.workspaceContext, err = workspacedomain.DecodeContext(context)
+		v.WorkspaceContext, err = workspacedomain.DecodeContext(context)
 	}
-	v.reportReady = p.reportReady(key, size)
+	v.ReportReady = p.reportReady(key, size)
 	if err == nil {
-		err = workspacedomain.LoadRunRoles(ctx, tx, v.id)
+		err = workspacedomain.LoadRunRoles(ctx, tx, v.ID)
 	}
 	return v, err
 }
@@ -200,14 +198,14 @@ func summaryBindingMatches(s EditingSession, d draftState, input AuthorInput, sc
 	if !workspacedomain.SameContext(d.WorkspaceContext, snapshot) || !moduleSummaryMatches(d, input) {
 		return false
 	}
-	expectedHash := d.hash
+	expectedHash := d.Hash
 	if input.ModuleSummary != nil {
 		expectedHash = input.ModuleSummary.HarnessHash
 	}
 	return s.Status == "active" && s.ID == d.EditingSessionID && input.SkillID == "acceptance-summary" && input.SkillVersion == "1" && len(input.AllowedTools) == 0 &&
 		input.EditingSessionID == s.ID && input.ConversationID == s.ConversationID && input.ContextRevision == s.ContextRevision && input.BaseRevision == d.Revision &&
 		script == d.Script && workspacedomain.SameSettings(settings, d.WorkspaceSettings) && e != nil && d.ValidationRunID != nil && e.RunID == *d.ValidationRunID &&
-		ValidID(e.AttemptID) && e.DraftRevision == d.Revision && e.ScriptHash == expectedHash && e.TimeoutMS == d.timeoutMS && e.Status == "succeeded" && e.ReportsReady
+		ValidID(e.AttemptID) && e.DraftRevision == d.Revision && e.ScriptHash == expectedHash && e.TimeoutMS == d.TimeoutMS && e.Status == "succeeded" && e.ReportsReady
 }
 
 func readSummaryRun(ctx context.Context, q queryDB, id string, lock bool) (Run, AuthorInput, string, *WorkspaceSettings, error) {
@@ -235,34 +233,34 @@ func readSummaryRun(ctx context.Context, q queryDB, id string, lock bool) (Run, 
 }
 
 func readEditingSummary(ctx context.Context, q queryDB, s EditingSession, d draftState) (*EditingSummary, error) {
-	if d.summaryRunID == nil {
+	if d.SummaryRunID == nil {
 		return nil, nil
 	}
-	run, input, script, settings, err := readSummaryRun(ctx, q, *d.summaryRunID, false)
+	run, input, script, settings, err := readSummaryRun(ctx, q, *d.SummaryRunID, false)
 	if err != nil {
 		return nil, err
 	}
-	info := &EditingSummary{RunID: run.ID, Status: run.Status, Revision: input.BaseRevision, Description: d.summaryDescription, BackgroundSummary: d.summaryBackground, Name: d.summaryName, SuggestedTags: d.summarySuggestedTags}
+	info := &EditingSummary{RunID: run.ID, Status: run.Status, Revision: input.BaseRevision, Description: d.SummaryDescription, BackgroundSummary: d.SummaryBackground, Name: d.SummaryName, SuggestedTags: d.SummarySuggestedTags}
 	if input.ValidationEvidence != nil {
 		info.ValidationRunID = input.ValidationEvidence.RunID
 	}
-	info.ValidForCurrentDraft = run.ScriptOrigin == d.ScriptOrigin && stringValue(run.TestID) == s.TestID && run.Status == "succeeded" && d.summaryDescription != nil && d.summaryBackground != nil && summaryBindingMatches(s, d, input, script, settings, run.WorkspaceContext)
+	info.ValidForCurrentDraft = run.ScriptOrigin == d.ScriptOrigin && stringValue(run.TestID) == s.TestID && run.Status == "succeeded" && d.SummaryDescription != nil && d.SummaryBackground != nil && summaryBindingMatches(s, d, input, script, settings, run.WorkspaceContext)
 	return info, nil
 }
 
 func acceptedSummary(ctx context.Context, tx *sql.Tx, s EditingSession, d draftState, id string, proof validationEvidence) (summaryOutput, error) {
 	var out summaryOutput
-	if d.summaryRunID == nil || *d.summaryRunID != id || d.summaryDescription == nil || d.summaryBackground == nil {
+	if d.SummaryRunID == nil || *d.SummaryRunID != id || d.SummaryDescription == nil || d.SummaryBackground == nil {
 		return out, fmt.Errorf("%w: current revision needs an acceptance summary", ErrConflict)
 	}
 	run, input, script, settings, err := readSummaryRun(ctx, tx, id, true)
 	if err != nil {
 		return out, err
 	}
-	if run.ScriptOrigin != d.ScriptOrigin || stringValue(run.TestID) != s.TestID || run.Status != "succeeded" || !summaryBindingMatches(s, d, input, script, settings, run.WorkspaceContext) || input.ValidationEvidence.AttemptID != proof.attemptID {
+	if run.ScriptOrigin != d.ScriptOrigin || stringValue(run.TestID) != s.TestID || run.Status != "succeeded" || !summaryBindingMatches(s, d, input, script, settings, run.WorkspaceContext) || input.ValidationEvidence.AttemptID != proof.AttemptID {
 		return out, fmt.Errorf("%w: acceptance summary is stale", ErrConflict)
 	}
-	return summaryOutput{Description: *d.summaryDescription, BackgroundSummary: *d.summaryBackground, Name: d.summaryName, SuggestedTags: d.summarySuggestedTags}, nil
+	return summaryOutput{Description: *d.SummaryDescription, BackgroundSummary: *d.SummaryBackground, Name: d.SummaryName, SuggestedTags: d.SummarySuggestedTags}, nil
 }
 
 func (p *Postgres) CreateSummary(ctx context.Context, testID, sessionID string, revision int, validationID string) (Run, error) {
@@ -292,11 +290,11 @@ func (p *Postgres) CreateSummary(ctx context.Context, testID, sessionID string, 
 	if err = checkPublication(revision, true, d, proof); err != nil {
 		return Run{}, err
 	}
-	if kind == "module" && !runReclaimed(ctx, tx, proof.id) {
+	if kind == "module" && !runReclaimed(ctx, tx, proof.ID) {
 		return Run{}, ErrConflict
 	}
-	if d.summaryRunID != nil {
-		r, input, script, settings, err := readSummaryRun(ctx, tx, *d.summaryRunID, true)
+	if d.SummaryRunID != nil {
+		r, input, script, settings, err := readSummaryRun(ctx, tx, *d.SummaryRunID, true)
 		if err != nil {
 			return Run{}, err
 		}
@@ -311,7 +309,7 @@ func (p *Postgres) CreateSummary(ctx context.Context, testID, sessionID string, 
 	if active {
 		return Run{}, ErrConflict
 	}
-	data, err := p.readArtifactBytes(ctx, tx, proof.id, proof.attemptID, "results.json", MaxArtifactBytes)
+	data, err := p.readArtifactBytes(ctx, tx, proof.ID, proof.AttemptID, "results.json", MaxArtifactBytes)
 	if err != nil {
 		return Run{}, fmt.Errorf("%w: validation JSON evidence unavailable", ErrConflict)
 	}
@@ -341,7 +339,7 @@ func (p *Postgres) CreateSummary(ctx context.Context, testID, sessionID string, 
 		return Run{}, err
 	}
 	input := editingAuthorInput(s, d, "acceptance-summary", authorContext(newest))
-	input.ValidationEvidence = &ValidationEvidence{RunID: proof.id, AttemptID: proof.attemptID, DraftRevision: d.Revision, ScriptHash: d.hash, TimeoutMS: d.timeoutMS, Status: "succeeded", ReportsReady: true, Stats: *report.Stats}
+	input.ValidationEvidence = &ValidationEvidence{RunID: proof.ID, AttemptID: proof.AttemptID, DraftRevision: d.Revision, ScriptHash: d.Hash, TimeoutMS: d.TimeoutMS, Status: "succeeded", ReportsReady: true, Stats: *report.Stats}
 	if kind == "module" {
 		input.ModuleSummary, err = moduleSummarySnapshot(d)
 		if err != nil {
@@ -357,7 +355,7 @@ func (p *Postgres) CreateSummary(ctx context.Context, testID, sessionID string, 
 	if err != nil {
 		return Run{}, err
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE drafts SET summary_run_id=$2,summary_description=NULL,summary_background=NULL,summary_name=NULL,summary_suggested_tags=DEFAULT WHERE test_id=$1`, testID, run.ID); err != nil {
+	if err := testcase.BindDraftSummary(ctx, tx, testID, run.ID); err != nil {
 		return Run{}, err
 	}
 	if err = tx.Commit(); err != nil {

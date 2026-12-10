@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/whippet/whippet/services/server/internal/testcase"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
@@ -70,7 +71,7 @@ func (p *Postgres) InteractiveDraftCreate(ctx context.Context, token AgentToken,
 	if args.Kind != "module" && args.Kind != "usecase" {
 		return nil, ErrInvalid
 	}
-	if (args.Kind == "module" && (args.Slug == nil || !moduleSlug.MatchString(*args.Slug))) || (args.Kind == "usecase" && args.Slug != nil) {
+	if (args.Kind == "module" && (args.Slug == nil || !testcase.ValidModuleSlug(*args.Slug))) || (args.Kind == "usecase" && args.Slug != nil) {
 		return nil, ErrInvalid
 	}
 	args.Name = strings.TrimSpace(args.Name)
@@ -105,7 +106,7 @@ func (p *Postgres) InteractiveDraftCreate(ctx context.Context, token AgentToken,
 	if _, err = tx.ExecContext(ctx, `INSERT INTO tests(id,workspace_id,name,description,kind,slug) VALUES($1,$2,$3,$4,$5,$6)`, testID, token.WorkspaceID, args.Name, args.Description, args.Kind, args.Slug); err != nil {
 		return nil, err
 	}
-	session, _, err := startEditingSessionInTx(ctx, tx, testID, "ai")
+	session, _, err := p.StartEditingSessionInTx(ctx, tx, testID, "ai")
 	if err != nil {
 		return nil, err
 	}
@@ -299,11 +300,11 @@ func (p *Postgres) InteractiveDraftGet(ctx context.Context, token AgentToken, ca
 		return nil, err
 	}
 	defer tx.Rollback()
-	test, err := scanTest(tx.QueryRowContext(ctx, `SELECT `+testColumns+` FROM tests WHERE id=$1 AND workspace_id=$2`, args.TestID, token.WorkspaceID))
+	test, err := testcase.ReadWorkspaceTest(ctx, tx, args.TestID, token.WorkspaceID)
 	if err != nil {
 		return nil, err
 	}
-	d, err := scanDraft(tx.QueryRowContext(ctx, draftSelect, args.TestID))
+	d, err := testcase.ReadDraftState(ctx, tx, args.TestID)
 	if err != nil {
 		return nil, err
 	}

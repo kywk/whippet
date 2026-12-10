@@ -8,6 +8,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/whippet/whippet/services/server/internal/testcase"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
@@ -48,10 +49,10 @@ func TestPostgresArchiveKeepsPublishedHistory(t *testing.T) {
 	if err != nil || len(archived) != 1 || archived[0].ID != id {
 		t.Fatalf("archive list: %+v, %v", archived, err)
 	}
-	if _, err = p.CreateRun(ctx, id); !errors.Is(err, errTestArchived) {
+	if _, err = p.CreateRun(ctx, id); !errors.Is(err, testcase.ErrTestArchived) {
 		t.Fatalf("archived test accepted a new Run: %v", err)
 	}
-	if _, _, err = p.StartEditingSession(ctx, id); !errors.Is(err, errTestArchived) {
+	if _, _, err = p.StartEditingSession(ctx, id); !errors.Is(err, testcase.ErrTestArchived) {
 		t.Fatalf("archived test accepted a new editing session: %v", err)
 	}
 	versions, err := p.Versions(ctx, id)

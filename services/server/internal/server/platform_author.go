@@ -6,6 +6,8 @@ import (
 	"io"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/whippet/whippet/services/server/internal/testcase"
 )
 
 type AuthorPlatform struct {
@@ -98,7 +100,7 @@ func validateAuthorPlatform(input AuthorInput, kind string) error {
 	p := input.Platform
 	switch input.SkillID {
 	case "module-authoring":
-		if kind != "module" || p == nil || p.Module == nil || (p.PlanID == nil) != (p.StageID == nil) || !moduleSlug.MatchString(p.Module.Slug) || !validExportName(p.Module.ExportName) {
+		if kind != "module" || p == nil || p.Module == nil || (p.PlanID == nil) != (p.StageID == nil) || !testcase.ValidModuleSlug(p.Module.Slug) || !validExportName(p.Module.ExportName) {
 			return ErrInvalid
 		}
 		if p.PlanID != nil && (!ValidID(*p.PlanID) || strings.TrimSpace(*p.StageID) == "") {

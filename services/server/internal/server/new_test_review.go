@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/whippet/whippet/services/server/internal/testcase"
 )
 
 const initialTestRequests = 3
@@ -234,10 +236,10 @@ func (p *Postgres) DecideSimilarTest(ctx context.Context, testID, sessionID, rev
  AND published_version_id IS NOT NULL AND deleted_at IS NULL FOR UPDATE`, review.TestID, session.WorkspaceID).Scan(&targetID); err != nil {
 			return result, dbError(err)
 		}
-		if _, _, err = startEditingSessionInTx(ctx, tx, targetID); err != nil {
+		if _, _, err = p.StartEditingSessionInTx(ctx, tx, targetID); err != nil {
 			return result, err
 		}
-		target, err := readTest(ctx, tx, targetID)
+		target, err := testcase.ReadTest(ctx, tx, targetID)
 		if err != nil {
 			return result, err
 		}

@@ -51,7 +51,7 @@ func Run(cfg Config, log *slog.Logger) error {
 	db.SetMaxOpenConns(10)
 	db.SetMaxIdleConns(5)
 	db.SetConnMaxLifetime(30 * time.Minute)
-	store := &server.Postgres{DB: db}
+	store := (&server.Postgres{DB: db}).WithTestcase()
 	roles := access.RoleStore{}
 	audits := audit.Store{}
 	store.WithAccess(access.NewService(db, store, store, audits), roles, access.TokenStateStore{}, audits)

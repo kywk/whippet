@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+
+	"github.com/whippet/whippet/services/server/internal/testcase"
 )
 
 // Called inside the author completion transaction, after the live attempt lock.
@@ -95,5 +97,5 @@ func savePlannerConversation(ctx context.Context, tx *sql.Tx, run string, input 
 	if _, err = tx.ExecContext(ctx, `UPDATE editing_sessions SET context_revision=context_revision+1,conversation_summary=COALESCE($2,conversation_summary) WHERE id=$1`, session.ID, out.ConversationSummary); err != nil {
 		return err
 	}
-	return clearDraftSummary(ctx, tx, d.TestID)
+	return testcase.ClearDraftSummary(ctx, tx, d.TestID)
 }

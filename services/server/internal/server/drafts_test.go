@@ -13,12 +13,12 @@ import (
 
 func TestPublicationRequiresCurrentValidatedRevisionAndReport(t *testing.T) {
 	id := NewID()
-	base := draftState{Draft: Draft{TestID: NewID(), Revision: 2, Script: "test('current', () => {});", ValidationRunID: &id}, timeoutMS: 60000}
-	base.hash = scriptHash(base.Script)
+	base := draftState{Draft: Draft{TestID: NewID(), Revision: 2, Script: "test('current', () => {});", ValidationRunID: &id}, TimeoutMS: 60000}
+	base.Hash = scriptHash(base.Script)
 	base.WorkspaceSettings = &WorkspaceSettings{Revision: 1, Sites: []WorkspaceSite{}, TimeoutMS: 60000}
-	proof := validationEvidence{id: id, testID: base.TestID, kind: "validation", status: "succeeded", revision: 2,
-		script: base.Script, hash: base.hash, timeoutMS: 60000, reportReady: true}
-	proof.settings = base.WorkspaceSettings
+	proof := validationEvidence{ID: id, TestID: base.TestID, Kind: "validation", Status: "succeeded", Revision: 2,
+		Script: base.Script, Hash: base.Hash, TimeoutMS: 60000, ReportReady: true}
+	proof.Settings = base.WorkspaceSettings
 	if err := checkPublication(2, true, base, proof); err != nil {
 		t.Fatalf("current successful revision with saved report must publish: %v", err)
 	}
@@ -27,33 +27,33 @@ func TestPublicationRequiresCurrentValidatedRevisionAndReport(t *testing.T) {
 		change func(*draftState, *validationEvidence)
 	}{
 		{"missing_validation", func(d *draftState, _ *validationEvidence) { d.ValidationRunID = nil }},
-		{"old_revision_success", func(_ *draftState, v *validationEvidence) { v.revision = 1 }},
-		{"wrong_validation", func(_ *draftState, v *validationEvidence) { v.id = NewID() }},
-		{"other_test", func(_ *draftState, v *validationEvidence) { v.testID = NewID() }},
-		{"published_run_is_not_validation", func(_ *draftState, v *validationEvidence) { v.kind = "run" }},
-		{"old_script", func(_ *draftState, v *validationEvidence) { v.script = "old" }},
-		{"wrong_hash", func(_ *draftState, v *validationEvidence) { v.hash = "old" }},
-		{"changed_settings", func(_ *draftState, v *validationEvidence) { v.timeoutMS++ }},
-		{"missing_settings", func(_ *draftState, v *validationEvidence) { v.settings = nil }},
+		{"old_revision_success", func(_ *draftState, v *validationEvidence) { v.Revision = 1 }},
+		{"wrong_validation", func(_ *draftState, v *validationEvidence) { v.ID = NewID() }},
+		{"other_test", func(_ *draftState, v *validationEvidence) { v.TestID = NewID() }},
+		{"published_run_is_not_validation", func(_ *draftState, v *validationEvidence) { v.Kind = "run" }},
+		{"old_script", func(_ *draftState, v *validationEvidence) { v.Script = "old" }},
+		{"wrong_hash", func(_ *draftState, v *validationEvidence) { v.Hash = "old" }},
+		{"changed_settings", func(_ *draftState, v *validationEvidence) { v.TimeoutMS++ }},
+		{"missing_settings", func(_ *draftState, v *validationEvidence) { v.Settings = nil }},
 		{"changed_url_same_timeout", func(_ *draftState, v *validationEvidence) {
-			settings := *v.settings
+			settings := *v.Settings
 			settings.DefaultTestURL = "https://other.example.test/"
-			v.settings = &settings
+			v.Settings = &settings
 		}},
 		{"changed_sites_same_timeout", func(_ *draftState, v *validationEvidence) {
-			settings := *v.settings
+			settings := *v.Settings
 			settings.Sites = []WorkspaceSite{{Name: "other", URL: "https://other.example.test/"}}
-			v.settings = &settings
+			v.Settings = &settings
 		}},
 		{"changed_settings_revision", func(_ *draftState, v *validationEvidence) {
-			settings := *v.settings
+			settings := *v.Settings
 			settings.Revision++
-			v.settings = &settings
+			v.Settings = &settings
 		}},
-		{"failed_validation", func(_ *draftState, v *validationEvidence) { v.status = "failed" }},
-		{"queued_validation", func(_ *draftState, v *validationEvidence) { v.status = "queued" }},
-		{"cancelled_validation", func(_ *draftState, v *validationEvidence) { v.status = "cancelled" }},
-		{"missing_report", func(_ *draftState, v *validationEvidence) { v.reportReady = false }},
+		{"failed_validation", func(_ *draftState, v *validationEvidence) { v.Status = "failed" }},
+		{"queued_validation", func(_ *draftState, v *validationEvidence) { v.Status = "queued" }},
+		{"cancelled_validation", func(_ *draftState, v *validationEvidence) { v.Status = "cancelled" }},
+		{"missing_report", func(_ *draftState, v *validationEvidence) { v.ReportReady = false }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
