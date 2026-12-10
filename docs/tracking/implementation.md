@@ -11,11 +11,12 @@
 | STC-0 規格、計畫、分工與基準 | 完成（2026-12-11，總指揮，`21550c1`） | — | 規格、任務卡 01–10、開工交接。基準：Server 整合測試（`-race -p 1`）全綠 224s；Web 建置通過；Manager／Worker 需先建置 Worker 才可測。 |
 | STC-1 文件與契約收斂（Ticket 01） | 完成（2026-12-11，Herdr Codex GPT-6.2-Astra low `stc-01`，`54cccfa`；整合補連結 `ac88f8d`） | STC-0 | 合併為單一 `contracts/whippet-v1.md`，刪除相容條文與歷史文件，更新索引；連結檢查零錯誤。 |
 | STC-2 Flyway baseline（Ticket 02） | 完成（2026-12-11，Herdr Codex GPT-6.2-Astra low `stc-02`，`88208fe`）。Flyway 13.13.0；整合測試 235s → 117s | STC-1 | `V1__schema.sql`、`migrate` 一次性服務、Server 版本核對、template database 測試輔助；整合測試全綠。 |
-| STC-3 單一 AI 路徑與引擎（Ticket 03） | 進行中（Herdr Codex GPT-6.2-Astra low `stc-03`；使用者要求後 STC-4／5／6／8 改為並行） | STC-2 | 刪除 `gateway_mode`、本地 AI 派工、`author_engine`；未設定 Corgi 回 `gateway_unavailable`。 |
-| STC-4 刪除全站 AI 資源、抽出執行節點（Ticket 04） | 進行中（Herdr Codex GPT-6.2-Astra low `stc-04`） | STC-3 | 只留受管 Manager 登錄、容量與指派；Web 全站管理收斂。 |
-| STC-5 刪除 AI 主管團隊（Ticket 05） | 進行中（Herdr Codex GPT-6.2-Astra low `stc-05`） | STC-4 | Server、Manager、Web、Skill、工具註冊表中的團隊功能全數刪除。 |
+| STC-3 單一 AI 路徑與引擎（Ticket 03） | 完成（Herdr Codex GPT-6.2-Astra low `stc-03` `e08f858`，整合 `f42bd53`）；撰稿路由 authorTarget 優先，custom report 預覽列為本地純 Playwright | STC-2 | 刪除 `gateway_mode`、本地 AI 派工、`author_engine`；未設定 Corgi 回 `gateway_unavailable`。 |
+| STC-4 刪除全站 AI 資源、抽出執行節點（Ticket 04） | 完成（`stc-04` `c8543f4`，與 STC-5 衝突整合 `5291bc9`，殘留清理 `291853d`） | STC-3 | 只留受管 Manager 登錄、容量與指派；Web 全站管理收斂。 |
+| STC-5 刪除 AI 主管團隊（Ticket 05） | 完成（`stc-05` `11e2ed2`，殘留清理 `291853d`） | STC-4 | Server、Manager、Web、Skill、工具註冊表中的團隊功能全數刪除。 |
 | STC-6 前端 API 收斂（Ticket 06） | 完成（2026-12-11，Herdr Codex GPT-6.2-Astra low `stc-06`，`279e40b`；Chrome 主流程留待 STC-10） | STC-5 | `WhippetApi` 全部必填，刪除 mock；Chrome 主流程通過。 |
 | STC-7 腳本、部署與 Worker 清理（Ticket 07） | 完成（2026-12-11，Herdr Codex GPT-6.2-Astra low `stc-07`，`3fb9267`；其餘里程碑腳本於整合時刪除 `ac88f8d`） | STC-2（與 STC-3 並行） | 刪除里程碑腳本與 spike；smoke 改寫為新規格。 |
+| STC-11 相容殘留清除（Ticket 11） | 進行中（`stc-11a` Server/Manager、`stc-11b` Worker、`stc-11c` Web 並行） | STC-3–7 | `scriptOrigin` 只剩 ai/manual、Live offer 必帶 ID、刪除舊提案形狀與舊標籤等相容分支。 |
 | STC-8 領域拆分草案（Ticket 08） | 草案完成，待使用者確認（Herdr Codex GPT-6.2-Astra low `stc-08`，`b49d81d`） | STC-3–7 | 草案寫入架構文件，**須使用者確認**。 |
 | STC-9 依領域拆分 Server（Ticket 09） | 待辦 | STC-8 確認 | 確認後細分子任務；每領域一次提交，整合測試全綠。 |
 | STC-10 端到端驗收與合併（Ticket 10） | 待辦 | STC-9 | 真實 Corgi 上 R1–R8 通過，合併至本機 `develop`，不 push。 |
@@ -40,3 +41,5 @@
 ## 現行能力摘要
 
 Whippet 管理 Workspace、成員、測試帳號與受管 Manager。測試與 Module 經草稿驗證及人工發佈後可執行並查看報告。Corgi 負責 AI 目標、模型與配額；Whippet 負責 MCP 授權、腳本驗證與執行資源回收。
+
+第 3 波整合（`292a979`）：Server build／vet、整合測試（`-race -p 1`，84s）、Worker、Manager、agent-bridge、Web 建置全數通過。
