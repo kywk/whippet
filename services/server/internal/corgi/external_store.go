@@ -163,3 +163,9 @@ func HasActiveExternalReservation(ctx context.Context, q core.QueryDB, run, toke
 		 WHERE x.run_id=$1 AND x.token_id=$2 AND g.settled_at IS NULL)`, run, token).Scan(&exists)
 	return exists, err
 }
+
+func ExternalRunAuthorizationRevision(ctx context.Context, q core.QueryDB, run, workspace string) (int64, error) {
+	var revision int64
+	err := q.QueryRowContext(ctx, `SELECT w.authorization_revision FROM runs r JOIN workspaces w ON w.id=r.workspace_id WHERE r.id=$1 AND r.workspace_id=$2 AND EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=r.id AND route.capability='whippet.author.external')`, run, workspace).Scan(&revision)
+	return revision, core.DBError(err)
+}

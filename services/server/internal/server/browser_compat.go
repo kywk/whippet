@@ -36,10 +36,7 @@ func loadBrowserRegistryPin() (browser.RegistryPin, error) {
 	return browserRegistryPin(registry), nil
 }
 
-func browserRegistryPin(r *ToolRegistry) browser.RegistryPin {
-	tool, ok := r.Tool(browserLoginAccountTool)
-	return browser.RegistryPin{Version: r.Version, SHA256: r.SHA256, AccountTool: ok && mcpToolConnected(tool)}
-}
+var browserRegistryPin = browser.PinRegistry
 
 type browserWorkspace struct{ *Postgres }
 

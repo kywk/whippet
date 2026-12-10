@@ -168,6 +168,6 @@ func (p *Service) HasPendingModuleValidation(ctx context.Context, q core.QueryDB
 }
 
 // BindModuleValidation resolves pending requests when a caller queues validation.
-func (p *Service) BindModuleValidation(ctx context.Context, tx *sql.Tx, test string, revision int, run string) error {
-	return bindModuleValidation(ctx, tx, test, revision, run)
+func (p *Service) BindModuleValidation(ctx context.Context, q core.Execer, test string, revision int, run string) error {
+	return bindModuleValidation(ctx, q, test, revision, run)
 }

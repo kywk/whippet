@@ -102,3 +102,13 @@ func LockWorkStatus(ctx context.Context, tx *sql.Tx, id string) (ArchiveStatus, 
 	err := tx.QueryRowContext(ctx, `SELECT archive_status FROM workspaces WHERE id=$1 FOR SHARE`, id).Scan(&status)
 	return status, core.DBError(err)
 }
+
+func (s *Service) ReadWorkStatus(ctx context.Context, id string) (ArchiveStatus, error) {
+	return s.store.readWorkStatus(ctx, id)
+}
+
+func (s store) readWorkStatus(ctx context.Context, id string) (ArchiveStatus, error) {
+	var status ArchiveStatus
+	err := s.db.QueryRowContext(ctx, `SELECT archive_status FROM workspaces WHERE id=$1`, id).Scan(&status)
+	return status, err
+}

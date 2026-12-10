@@ -18,12 +18,11 @@ const (
 	errManagementArchived                    = workspacedomain.ErrManagementArchived
 	errManagementBusy                        = node.ErrManagementBusy
 	errManagementAction                      = node.ErrManagementAction
-	errManagementNotReady    managementError = "agent_not_ready"
+	errManagementNotReady                    = core.ErrManagementNotReady
 	errManagementIdempotency managementError = "idempotency_conflict"
 	errManagementUnsupported managementError = "unsupported_combination"
 	errManagementDisabled    managementError = "disabled"
 	errManagementTransport   managementError = "protected_transport_required"
-	errManagementClaimPaused managementError = "claim_paused"
 )
 
 const (
