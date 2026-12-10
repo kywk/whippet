@@ -1,10 +1,14 @@
-package server
+package plan
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/whippet/whippet/services/server/internal/author"
+)
 
 func TestStageSplitBudgetConservation(t *testing.T) {
 	cap := 16384
-	total := AuthorBudget{MaxModelRequests: 8, MaxToolCalls: 12, MaxDurationMS: 180000, MaxOutputTokens: &cap}
+	total := author.AuthorBudget{MaxModelRequests: 8, MaxToolCalls: 12, MaxDurationMS: 180000, MaxOutputTokens: &cap}
 	for _, n := range []int{2} {
 		stages := []PlanStageInput{{ID: "a"}, {ID: "b"}, {ID: "c"}}[:n]
 		parts, err := stageSplitBudgets(total, stages)

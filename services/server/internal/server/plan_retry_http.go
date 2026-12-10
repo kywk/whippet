@@ -46,7 +46,7 @@ func (a *API) stageRetry(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, ErrInvalid)
 		return
 	}
-	result, err := store.RetryPlanStage(r.Context(), id, stage, StageRetryRequest{*body.PlanRevision, *body.ModuleRevision, *body.ModuleContextRevision, *body.Confirmed, *body.Content})
+	result, err := store.RetryPlanStage(r.Context(), id, stage, StageRetryRequest{PlanRevision: *body.PlanRevision, ModuleRevision: *body.ModuleRevision, ModuleContextRevision: *body.ModuleContextRevision, Confirmed: *body.Confirmed, Content: *body.Content})
 	if err != nil {
 		a.fail(w, err)
 		return

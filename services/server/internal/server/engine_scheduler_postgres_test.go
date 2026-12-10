@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/whippet/whippet/services/server/internal/node"
+	plandomain "github.com/whippet/whippet/services/server/internal/plan"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
@@ -95,7 +96,7 @@ func TestManagerHeartbeatLeavesUnrelatedRunningPlanForRecovery(t *testing.T) {
 		t.Fatal("unrelated heartbeat advanced the plan", status, err)
 	}
 	engine.Close()
-	takeover := NewEngine((&Postgres{DB: p.DB, Nodes: newFixtureNodeService(p), Corgi: p.Corgi}).WithRun(nil).WithTestcase().WithAccess(p.Service, p.accessRoles, p.accessTokens, p.accessAudits).WithWorkspace(workspacedomain.Config{Secrets: p.SecretVault()}).WithBrowser().WithAuthor(), slog.Default())
+	takeover := NewEngine((&Postgres{DB: p.DB, Nodes: newFixtureNodeService(p), Corgi: p.Corgi}).WithRun(nil).WithTestcase().WithAccess(p.Service, p.accessRoles, p.accessTokens, p.accessAudits).WithWorkspace(workspacedomain.Config{Secrets: p.SecretVault()}).WithBrowser().WithPlan().WithAuthor(), slog.Default())
 	takeoverCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	done := make(chan struct{})
 	go func() {
@@ -125,7 +126,7 @@ func TestManagerHeartbeatLeavesUnrelatedRunningPlanForRecovery(t *testing.T) {
 
 func TestPlanRecoveryAdvancesOnePageAtATime(t *testing.T) {
 	p, ctx, item, editing, stage := m10PlanFixture(t)
-	for i := 0; i <= planRecoveryBatch; i++ {
+	for i := 0; i <= plandomain.RecoveryBatch; i++ {
 		if i != 0 {
 			var err error
 			item, err = p.CreatePlatformTest(ctx, item.WorkspaceID, "recovery page", "", "usecase", nil)
@@ -144,16 +145,16 @@ func TestPlanRecoveryAdvancesOnePageAtATime(t *testing.T) {
 	if _, err := p.DB.ExecContext(ctx, `UPDATE plans SET status='running',gateway_actor_id='dev-admin'`); err != nil {
 		t.Fatal(err)
 	}
-	var cursor planRecoveryCursor
+	var cursor plandomain.RecoveryCursor
 	for _, remaining := range []int{1, 0} {
-		if err := p.recoverPlanWork(ctx, &cursor); err != nil {
+		if err := p.RecoverWork(ctx, &cursor); err != nil {
 			t.Fatal(err)
 		}
 		var count int
 		if err := p.DB.QueryRowContext(ctx, `SELECT count(*) FROM plans WHERE status='running'`).Scan(&count); err != nil || count != remaining {
 			t.Fatalf("remaining running plans = %d, want %d: %v", count, remaining, err)
 		}
-		if (cursor.id == "") != (remaining == 0) {
+		if (cursor.ID == "") != (remaining == 0) {
 			t.Fatalf("recovery cursor at an unexpected page boundary: %+v", cursor)
 		}
 	}

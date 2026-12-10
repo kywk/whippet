@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 
-	"github.com/whippet/whippet/services/server/internal/run"
+	rundomain "github.com/whippet/whippet/services/server/internal/run"
 )
 
 func (p *Postgres) validationProof(ctx context.Context, tx *sql.Tx, d draftState) (validationEvidence, error) {
@@ -14,11 +14,11 @@ func (p *Postgres) validationProof(ctx context.Context, tx *sql.Tx, d draftState
 type authorRuns struct{ store *Postgres }
 
 func (a authorRuns) ReadRun(ctx context.Context, q queryDB, id string) (Run, error) {
-	return run.Read(ctx, q, id)
+	return rundomain.Read(ctx, q, id)
 }
 
 func (a authorRuns) ReadEditingRun(ctx context.Context, q queryDB, id, session string) (Run, error) {
-	return run.ReadForEditingSession(ctx, q, id, session)
+	return rundomain.ReadForEditingSession(ctx, q, id, session)
 }
 
 func (a authorRuns) EnqueueValidation(ctx context.Context, tx *sql.Tx, draft draftState, source string) (string, error) {
@@ -39,7 +39,7 @@ func (a authorRuns) ReadArtifactBytes(ctx context.Context, tx *sql.Tx, run, atte
 }
 
 func (a authorRuns) RecordArchiveProgress(ctx context.Context, tx *sql.Tx, run string) error {
-	return recordArchiveProgress(ctx, tx, run)
+	return (rundomain.PlanStore{}).RecordArchiveProgress(ctx, tx, run)
 }
 
 func (a authorRuns) Reclaimed(ctx context.Context, q queryDB, run string) bool {

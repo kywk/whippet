@@ -89,7 +89,7 @@ func retryFixture(t *testing.T, validation bool) (*Postgres, context.Context, *P
 	if err != nil || !r.Eligible {
 		t.Fatalf("eligibility %+v %v", r, err)
 	}
-	return p, ctx, plan, StageRetryRequest{plan.Revision, r.Source.ModuleRevision, r.Source.ModuleContextRevision, true, "修復合成案例"}
+	return p, ctx, plan, StageRetryRequest{PlanRevision: plan.Revision, ModuleRevision: r.Source.ModuleRevision, ModuleContextRevision: r.Source.ModuleContextRevision, Confirmed: true, Content: "修復合成案例"}
 }
 
 func TestM109StageRetryAtomicAndIdempotent(t *testing.T) {
@@ -283,7 +283,7 @@ func TestM109StageRetryPriorCandidateAndLateValidation(t *testing.T) {
 	if _, err := p.DB.ExecContext(ctx, `UPDATE plans SET status='running',stages=$2 WHERE id=$1`, plan.ID, jsonText(plan.Stages)); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.progressPlan(ctx, plan.ID); err != nil {
+	if err := p.ProgressPlan(ctx, plan.ID); err != nil {
 		t.Fatal(err)
 	}
 	a, err := claimFixtureAssignment(ctx, p, "retry-manager", 1)
@@ -305,7 +305,7 @@ func TestM109StageRetryPriorCandidateAndLateValidation(t *testing.T) {
 	if err != nil || !eligibility.Eligible {
 		t.Fatal(eligibility, err)
 	}
-	body := StageRetryRequest{plan.Revision, eligibility.Source.ModuleRevision, eligibility.Source.ModuleContextRevision, true, "repair later"}
+	body := StageRetryRequest{PlanRevision: plan.Revision, ModuleRevision: eligibility.Source.ModuleRevision, ModuleContextRevision: eligibility.Source.ModuleContextRevision, Confirmed: true, Content: "repair later"}
 	retried, err := p.RetryPlanStage(ctx, plan.ID, "later", body)
 	if err != nil {
 		t.Fatal(err)
@@ -322,7 +322,7 @@ func TestM109StageRetryPriorCandidateAndLateValidation(t *testing.T) {
 	p.DB.QueryRowContext(ctx, `SELECT count(*) FROM runs`).Scan(&before)
 	var sid string
 	p.DB.QueryRowContext(ctx, `SELECT editing_session_id FROM runs WHERE id=$1`, *prior.AuthorRunID).Scan(&sid)
-	if err = p.scheduleModuleValidation(ctx, *prior.AuthorRunID, prior.ModuleTestID, sid); err != nil {
+	if err = p.ScheduleModuleValidation(ctx, *prior.AuthorRunID, prior.ModuleTestID, sid); err != nil {
 		t.Fatal(err)
 	}
 	p.DB.QueryRowContext(ctx, `SELECT count(*) FROM runs`).Scan(&after)
@@ -348,7 +348,7 @@ func TestM109StageRetryOldSourceCannotSchedule(t *testing.T) {
 	}
 	var before, after int
 	p.DB.QueryRowContext(ctx, `SELECT count(*) FROM runs`).Scan(&before)
-	if err = p.scheduleModuleValidation(ctx, *old.AuthorRunID, old.ModuleTestID, sid); err != nil {
+	if err = p.ScheduleModuleValidation(ctx, *old.AuthorRunID, old.ModuleTestID, sid); err != nil {
 		t.Fatal(err)
 	}
 	p.DB.QueryRowContext(ctx, `SELECT count(*) FROM runs`).Scan(&after)

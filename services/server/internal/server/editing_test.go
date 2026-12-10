@@ -34,7 +34,7 @@ func TestM7SummaryOutputAndEditRecapLimits(t *testing.T) {
 }
 
 func TestM7SummaryBindingRejectsOldContextSessionAndSettings(t *testing.T) {
-	authoring := (&Postgres{}).WithAuthor().AuthorService
+	authoring := (&Postgres{}).WithPlan().WithAuthor().AuthorService
 	validationID := NewID()
 	s := EditingSession{ID: NewID(), TestID: NewID(), Status: "active", ConversationID: NewID(), ContextRevision: 2}
 	settings := &WorkspaceSettings{Revision: 1, Sites: []WorkspaceSite{}, TimeoutMS: 60000}

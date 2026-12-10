@@ -316,7 +316,7 @@ func (p *Postgres) InteractiveDraftGet(ctx context.Context, token AgentToken, ca
 	}
 	var plan any
 	if test.Kind == "usecase" {
-		item, e := scanPlan(tx.QueryRowContext(ctx, `SELECT `+planColumns+` FROM plans WHERE test_id=$1 AND editing_session_id=$2`, args.TestID, d.EditingSessionID))
+		item, e := p.ReadForEditing(ctx, tx, args.TestID, d.EditingSessionID)
 		if e != nil && !errors.Is(e, ErrNotFound) {
 			return nil, e
 		}
@@ -407,7 +407,7 @@ func (p *Postgres) InteractiveValidationRequest(ctx context.Context, token Agent
 		return nil, ErrConflict
 	}
 	if kind == "usecase" {
-		plan, e := scanPlan(tx.QueryRowContext(ctx, `SELECT `+planColumns+` FROM plans WHERE test_id=$1 AND editing_session_id=$2 FOR UPDATE`, args.TestID, args.EditingSessionID))
+		plan, e := p.LockForEditing(ctx, tx, args.TestID, args.EditingSessionID)
 		if errors.Is(e, ErrNotFound) || (e == nil && (plan.Status == "draft" || plan.Status == "stopped")) {
 			return map[string]any{"state": "awaiting_human_plan_confirmation", "runId": nil}, tx.Commit()
 		}
@@ -430,8 +430,8 @@ func (p *Postgres) InteractiveValidationRequest(ctx context.Context, token Agent
 		return nil, ErrConflict
 	}
 	if d.ValidationRunID == nil {
-		var pending bool
-		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM module_validation_requests q JOIN runs r ON r.id=q.source_run_id WHERE q.test_id=$1 AND q.revision=$2 AND NOT q.resolved AND NOT r.slot_released)`, args.TestID, args.Revision).Scan(&pending); err != nil {
+		pending, err := p.HasPendingModuleValidation(ctx, tx, args.TestID, args.Revision)
+		if err != nil {
 			return nil, err
 		}
 		if pending {
@@ -442,7 +442,7 @@ func (p *Postgres) InteractiveValidationRequest(ctx context.Context, token Agent
 			return nil, e
 		}
 		d.ValidationRunID = &run.ID
-		if _, err = tx.ExecContext(ctx, `UPDATE module_validation_requests SET resolved=true,validation_run_id=$3 WHERE test_id=$1 AND revision=$2 AND NOT resolved`, args.TestID, args.Revision, run.ID); err != nil {
+		if err = p.BindModuleValidation(ctx, tx, args.TestID, args.Revision, run.ID); err != nil {
 			return nil, err
 		}
 	}

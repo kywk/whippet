@@ -1,10 +1,15 @@
-package server
+package plan
 
 import (
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
+
+	"github.com/whippet/whippet/services/server/internal/author"
+	"github.com/whippet/whippet/services/server/internal/core"
+	rundomain "github.com/whippet/whippet/services/server/internal/run"
+	"github.com/whippet/whippet/services/server/internal/testcase"
 )
 
 type PlanSummaryCandidate struct {
@@ -32,55 +37,55 @@ type PlanSummary struct {
 	Candidates        []PlanSummaryCandidate `json:"candidates"`
 }
 
-func (p *Postgres) CreatePlanSummary(ctx context.Context, id string, revision int, validation string) (Run, error) {
-	tx, err := p.DB.BeginTx(ctx, nil)
+func (p *Service) CreatePlanSummary(ctx context.Context, id string, revision int, validation string) (rundomain.Run, error) {
+	tx, err := p.db.BeginTx(ctx, nil)
 	if err != nil {
-		return Run{}, err
+		return rundomain.Run{}, err
 	}
 	defer tx.Rollback()
-	plan, d, s, err := lockPlan(ctx, tx, id)
+	plan, d, s, err := p.LockPlan(ctx, tx, id)
 	if err != nil {
-		return Run{}, err
+		return rundomain.Run{}, err
 	}
 	if plan.Revision != revision || plan.ValidationRunID == nil || *plan.ValidationRunID != validation {
-		return Run{}, ErrConflict
+		return rundomain.Run{}, core.ErrConflict
 	}
 	batch, err := p.buildPlanBatch(ctx, tx, plan, d, s)
 	if err != nil {
-		return Run{}, err
+		return rundomain.Run{}, err
 	}
 	var existing string
-	err = tx.QueryRowContext(ctx, `SELECT r.id FROM plan_summaries ps JOIN runs r ON r.id=ps.run_id WHERE ps.plan_id=$1 AND ps.batch_hash=$2 AND (r.status='succeeded' OR r.status IN ('queued','dispatched','running','collecting')) ORDER BY r.created_at DESC LIMIT 1`, id, batch.BatchHash).Scan(&existing)
+	err = readReusableSummary(ctx, tx, id, batch.BatchHash).Scan(&existing)
 	if err == nil {
-		return readRunInTx(ctx, tx, existing)
+		return p.runs.ReadRun(ctx, tx, existing)
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
-		return Run{}, err
+		return rundomain.Run{}, err
 	}
-	var active bool
-	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM runs WHERE editing_session_id=$1 AND kind='author' AND (status NOT IN ('succeeded','failed','cancelled','timed_out','interrupted') OR NOT slot_released))`, s.ID).Scan(&active); err != nil {
-		return Run{}, err
+	active, err := p.runs.HasPlanSummaryWork(ctx, tx, s.ID)
+	if err != nil {
+		return rundomain.Run{}, err
 	}
 	if active {
-		return Run{}, ErrConflict
+		return rundomain.Run{}, core.ErrConflict
 	}
-	input := editingAuthorInput(s, d, "acceptance-summary", []ChatMessage{{Role: "user", Content: "Summarize this verified Use Case and the complete reused/new/modified Module batch, including coverage and limitations. Do not claim untested behavior."}})
+	input := author.EditingAuthorInput(s, d, "acceptance-summary", []core.ChatMessage{{Role: "user", Content: "Summarize this verified Use Case and the complete reused/new/modified Module batch, including coverage and limitations. Do not claim untested behavior."}})
 	input.Batch = batch
 	input.ValidationEvidence = &batch.UseCase.ValidationEvidence
-	run, err := p.EnqueueAuthor(ctx, tx, d, input)
+	run, err := p.authors.EnqueueAuthor(ctx, tx, d, input)
 	if err != nil {
-		return Run{}, err
+		return rundomain.Run{}, err
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO plan_summaries(run_id,plan_id,batch_hash) VALUES($1,$2,$3)`, run.ID, id, batch.BatchHash); err != nil {
-		return Run{}, err
+	if err = insertSummary(ctx, tx, run.ID, id, batch.BatchHash); err != nil {
+		return rundomain.Run{}, err
 	}
 	return run, tx.Commit()
 }
-func (p *Postgres) completePlanSummary(ctx context.Context, tx *sql.Tx, run, attempt string, input AuthorInput, d draftState, s EditingSession, externalOutput []byte) error {
+func (p *Service) CompleteSummary(ctx context.Context, tx *sql.Tx, run, attempt string, input author.AuthorInput, d testcase.DraftState, s testcase.EditingSession, externalOutput []byte) error {
 	if input.Batch == nil || input.SkillID != "acceptance-summary" || input.Platform != nil || len(input.AllowedTools) != 0 {
-		return ErrInvalid
+		return core.ErrInvalid
 	}
-	plan, err := scanPlan(tx.QueryRowContext(ctx, `SELECT `+planColumns+` FROM plans WHERE id=$1 AND test_id=$2 FOR UPDATE`, input.Batch.PlanID, d.TestID))
+	plan, err := lockForSummary(ctx, tx, input.Batch.PlanID, d.TestID)
 	if err != nil {
 		return err
 	}
@@ -90,58 +95,58 @@ func (p *Postgres) completePlanSummary(ctx context.Context, tx *sql.Tx, run, att
 	}
 	hash, err := input.Batch.Hash()
 	if err != nil || hash != input.Batch.BatchHash || hash != current.BatchHash {
-		return ErrConflict
+		return core.ErrConflict
 	}
 	data := externalOutput
 	if data == nil {
-		data, err = p.ReadArtifactBytes(ctx, tx, run, attempt, "author.json", MaxAuthorArtifactBytes)
+		data, err = p.runs.ReadArtifactBytes(ctx, tx, run, attempt, "author.json", rundomain.MaxAuthorArtifactBytes)
 		if err != nil {
 			return err
 		}
 	}
-	var out summaryOutput
+	var out author.SummaryOutput
 	if externalOutput != nil {
-		out, err = decodeExternalSummaryOutput(data)
+		out, err = author.DecodeExternalSummaryOutput(data)
 	} else {
-		out, err = decodeSummaryOutput(data)
+		out, err = author.DecodeSummaryOutput(data)
 	}
 	if err != nil {
 		return err
 	}
-	result, err := tx.ExecContext(ctx, `UPDATE plan_summaries SET output=$2 WHERE run_id=$1 AND plan_id=$3 AND batch_hash=$4 AND output IS NULL`, run, jsonText(out), plan.ID, hash)
+	result, err := saveSummaryOutput(ctx, tx, run, core.JSONText(out), plan.ID, hash)
 	if err != nil {
 		return err
 	}
 	n, err := result.RowsAffected()
 	if err != nil || n != 1 {
-		return ErrConflict
+		return core.ErrConflict
 	}
 	return nil
 }
-func (p *Postgres) PlanSummary(ctx context.Context, id string) (*PlanSummary, error) {
-	tx, err := p.DB.BeginTx(ctx, nil)
+func (p *Service) PlanSummary(ctx context.Context, id string) (*PlanSummary, error) {
+	tx, err := p.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
 	// Deliberately not lockPlan: GET must not reconcile or mutate Plan state.
-	plan, err := scanPlan(tx.QueryRowContext(ctx, `SELECT `+planColumns+` FROM plans WHERE id=$1`, id))
+	plan, err := readByID(ctx, tx, id)
 	if err != nil {
 		return nil, err
 	}
 	var raw, output []byte
 	var run, status string
 	var released bool
-	err = tx.QueryRowContext(ctx, `SELECT r.id,r.status,r.slot_released,r.author_payload,ps.output FROM plan_summaries ps JOIN runs r ON r.id=ps.run_id WHERE ps.plan_id=$1 ORDER BY r.created_at DESC,r.id DESC LIMIT 1`, id).Scan(&run, &status, &released, &raw, &output)
+	err = readLatestSummary(ctx, tx, id).Scan(&run, &status, &released, &raw, &output)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	var input AuthorInput
+	var input author.AuthorInput
 	if json.Unmarshal(raw, &input) != nil || input.Batch == nil {
-		return nil, ErrConflict
+		return nil, core.ErrConflict
 	}
 	batch := input.Batch
 	result := &PlanSummary{RunID: run, PlanID: id, PlanRevision: batch.PlanRevision, BatchHash: batch.BatchHash, Status: status, Stale: true, Candidates: []PlanSummaryCandidate{}}
@@ -151,9 +156,9 @@ func (p *Postgres) PlanSummary(ctx context.Context, id string) (*PlanSummary, er
 		}
 	}
 	if status == "succeeded" && len(output) > 0 {
-		var out summaryOutput
+		var out author.SummaryOutput
 		if json.Unmarshal(output, &out) != nil {
-			return nil, ErrConflict
+			return nil, core.ErrConflict
 		}
 		result.Message = &out.Message
 		result.Description = &out.Description
@@ -161,7 +166,7 @@ func (p *Postgres) PlanSummary(ctx context.Context, id string) (*PlanSummary, er
 		result.Name = out.Name
 		result.SuggestedTags = out.SuggestedTags
 	}
-	d, s, err := requireEditingDraft(ctx, tx, plan.TestID, plan.EditingSessionID, existingWorkspaceWork)
+	d, s, err := p.tests.RequireEditingDraft(ctx, tx, plan.TestID, plan.EditingSessionID, testcase.ExistingWorkspaceWork)
 	if err == nil {
 		current, e := p.buildPlanBatch(ctx, tx, plan, d, s)
 		if e == nil {

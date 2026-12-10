@@ -51,8 +51,8 @@ func newEngine(store Store, log *slog.Logger, now func() time.Time) *Engine {
 			current, err := p.BrowserLeaseBySession(ctx, session)
 			return BrowserSessionTarget{LeaseID: current.LeaseID, ManagerID: current.ManagerID, ManagerEpoch: current.ManagerEpoch}, err
 		}
-		hooks.RecoverPlans = func(ctx context.Context) { e.runPlanRecovery(ctx, p) }
-		hooks.ProgressPlans = func(ctx context.Context, runs []string) error { return p.progressPlanWork(ctx, runs, nil) }
+		hooks.RecoverPlans = func(ctx context.Context) { p.RunRecovery(ctx, e.log) }
+		hooks.ProgressPlans = func(ctx context.Context, runs []string) error { return p.ProgressWork(ctx, runs, nil) }
 	}
 	e.intents = author.NewManagerIntentBroker(nodes)
 	hooks.Intent = e.intents

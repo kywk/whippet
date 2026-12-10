@@ -117,7 +117,7 @@ var browserTools = author.BrowserTools
 func (p *Postgres) WithAuthor() *Postgres {
 	p.AuthorService = author.NewService(p.DB, author.Dependencies[Run]{
 		Tests: authorTests{p.TestcaseService}, Runs: authorRuns{p}, Workspaces: authorWorkspace{p}, Gateway: authorGateway{p.Corgi}, Tokens: p.accessTokens,
-		Plans: authorPlans{p}, Reports: authorReports{p}, Browser: authorBrowserLeases{},
+		Plans: p.PlanService, Reports: authorReports{p}, Browser: authorBrowserLeases{},
 		AuthorIntent:  func() AuthorIntentGate { return p.AuthorIntent },
 		NewTestReview: func() NewTestReviewGate { return p.NewTestReview },
 	})

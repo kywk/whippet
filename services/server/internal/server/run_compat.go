@@ -142,5 +142,5 @@ func (h runHooks) CompleteWorkspaceLogin(ctx context.Context, workspaceID, manag
 }
 
 func (h runHooks) RefreshPlanOutcomes(ctx context.Context, testID string) error {
-	return refreshPlanOutcomes(ctx, h.store.DB, testID)
+	return h.store.RefreshOutcomes(ctx, testID)
 }

@@ -18,14 +18,14 @@ func TestM10PlanPureComputeRequiresScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	locked, _, _, err := lockPlan(ctx, tx, plan.ID)
+	locked, _, _, err := p.LockPlan(ctx, tx, plan.ID)
 	if err != nil {
 		tx.Rollback()
 		t.Fatal(err)
 	}
 	locked.Status = "running"
 	locked.Stages[0].Status = "ready"
-	_, dispatchErr := p.dispatchPlanModule(ctx, tx, locked, item.WorkspaceID, 1)
+	_, dispatchErr := p.DispatchModule(ctx, tx, locked, item.WorkspaceID, 1)
 	if err = tx.Rollback(); err != nil {
 		t.Fatal(err)
 	}

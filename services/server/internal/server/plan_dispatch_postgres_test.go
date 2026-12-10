@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	plandomain "github.com/whippet/whippet/services/server/internal/plan"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
@@ -80,7 +81,7 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *Po
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	plan, _, _, err = lockPlan(ctx, tx, plan.ID)
+	plan, _, _, err = p.LockPlan(ctx, tx, plan.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +91,7 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *Po
 	}
 	run := confirmedRun
 	if mode != "create_pause" {
-		run, err = p.dispatchPlanModule(ctx, tx, plan, item.WorkspaceID, 0)
+		run, err = p.DispatchModule(ctx, tx, plan, item.WorkspaceID, 0)
 	}
 	if mode == "active_session" {
 		if err == nil {
@@ -116,7 +117,7 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *Po
 	if strings.HasPrefix(mode, "create") && (input.SourceVersion != nil || input.Platform.Module.Slug != "new-module") {
 		t.Fatal("create identity wrong")
 	}
-	if _, err = p.dispatchPlanModule(ctx, tx, plan, item.WorkspaceID, 0); err == nil {
+	if _, err = p.DispatchModule(ctx, tx, plan, item.WorkspaceID, 0); err == nil {
 		t.Fatal("duplicate Stage dispatch")
 	}
 	if err = tx.Commit(); err != nil {
@@ -180,11 +181,11 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *Po
 		t.Fatal("candidate binding mutable")
 	}
 	if mode == "create_takeover" {
-		takeover := (&Postgres{DB: p.DB, Corgi: p.Corgi}).WithRun(p.Artifacts).WithTestcase().WithWorkspace(workspacedomain.Config{Secrets: p.SecretVault()}).WithAuthor()
-		if err = takeover.recoverPlanWork(ctx, &planRecoveryCursor{}); err != nil {
+		takeover := (&Postgres{DB: p.DB, Corgi: p.Corgi}).WithRun(p.Artifacts).WithTestcase().WithWorkspace(workspacedomain.Config{Secrets: p.SecretVault()}).WithPlan().WithAuthor()
+		if err = takeover.RecoverWork(ctx, &plandomain.RecoveryCursor{}); err != nil {
 			t.Fatal(err)
 		}
-	} else if err = p.progressPlanWork(ctx, []string{a.ID}, nil); err != nil {
+	} else if err = p.ProgressWork(ctx, []string{a.ID}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err = p.DB.QueryRowContext(ctx, `SELECT count(*) FROM module_validation_requests WHERE source_run_id=$1 AND validation_run_id IS NOT NULL`, a.ID).Scan(&count); err != nil || count != 1 {
@@ -259,7 +260,7 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *Po
 		if err != nil || !r.Eligible {
 			t.Fatal("candidate retry", err)
 		}
-		_, err = p.RetryPlanStage(ctx, plan.ID, "downstream", StageRetryRequest{r.PlanRevision, r.Source.ModuleRevision, r.Source.ModuleContextRevision, true, "repair"})
+		_, err = p.RetryPlanStage(ctx, plan.ID, "downstream", StageRetryRequest{PlanRevision: r.PlanRevision, ModuleRevision: r.Source.ModuleRevision, ModuleContextRevision: r.Source.ModuleContextRevision, Confirmed: true, Content: "repair"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -348,7 +349,7 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *Po
 		if e != nil || !retry.Eligible {
 			t.Fatal("last ready Stage cannot repair failed Compose", e, stringValue(retry.Reason))
 		}
-		body := StageRetryRequest{retry.PlanRevision, retry.Source.ModuleRevision, retry.Source.ModuleContextRevision, true, "Repair integration assertion without weakening it"}
+		body := StageRetryRequest{PlanRevision: retry.PlanRevision, ModuleRevision: retry.Source.ModuleRevision, ModuleContextRevision: retry.Source.ModuleContextRevision, Confirmed: true, Content: "Repair integration assertion without weakening it"}
 		repaired, e := p.RetryPlanStage(ctx, plan.ID, stage.ID, body)
 		if e != nil || repaired.Status != "running" || repaired.ValidationRunID != nil || repaired.Stages[0].ValidationRunID != nil {
 			t.Fatal("old Compose evidence retained", e)
