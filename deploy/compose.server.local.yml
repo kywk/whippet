@@ -1,0 +1,6 @@
+# Use with compose.server.yml and --profile local.
+services:
+  server:
+    depends_on:
+      seed-local:
+        condition: service_completed_successfully
