@@ -29,9 +29,9 @@ Server 使用獨立、無工具的 Responses 請求判斷最新對話是否與�
 
 機密使用 AEAD、TLS 及角色引用。Worker 以 attempt 綁定的 Unix socket 提供登入，模型從登入工具取得操作狀態與去敏頁面。報告保留必要驗證證據，敏感輸入期間暫停監看。
 
-## Server 模組邊界（草案）
+## Server 模組邊界
 
-**待使用者確認。** STC-8 依單軌刪除完成後的行為設計；STC-9 須等第 3 階段整合並確認本節後才開始搬移。[符號與檔案對照、跨群呼叫統計](server-modules-draft.md)
+2026-12-11 使用者確認，STC-9（任務卡 12–24）已依本節完成拆分：`internal/core` 為共用核心，各領域位於 `internal/<領域>`，HTTP 位於 `internal/httpapi`，`internal/server` 只保留啟動組裝與 WSS Engine。[符號與檔案對照、跨群呼叫統計](server-modules-draft.md)
 
 ### 套件與公開入口
 
