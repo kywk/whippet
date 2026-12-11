@@ -28,7 +28,7 @@ func TestPostgresWorkspaceSettingsSnapshots(t *testing.T) {
 		w := workspaces[0]
 		// M8 replaced direct settings PATCH with confirmed proposals. Seed an
 		// already-confirmed canonical configuration before snapshot testing.
-		baseConfig := m8Config()
+		baseConfig := workspaceConfigFixture()
 		baseConfig.Targets[0].TestScope = workspacedomain.TestScopeGuest
 		baseConfig.Name = w.Name
 		baseConfig.TimeoutMS = w.TimeoutMS

@@ -497,7 +497,7 @@ func TestM11ExternalWorkspaceTaskHasNullTestID(t *testing.T) {
 	if !strings.Contains(core.JSONText(task.ContextBundle.Author), `"workspaceProposal":null`) {
 		t.Fatal("first Workspace claim omitted the prior proposal field")
 	}
-	config := m8Config()
+	config := workspaceConfigFixture()
 	config.LoginRoles = nil
 	config.Targets[0].TestScope = workspacedomain.TestScopeGuest
 	output := core.JSONText(workspaceAuthorOutput{Message: "候選設定", Proposal: &config})

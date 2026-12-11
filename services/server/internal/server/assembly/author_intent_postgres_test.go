@@ -12,8 +12,45 @@ import (
 	"github.com/whippet/whippet/services/server/internal/access"
 	"github.com/whippet/whippet/services/server/internal/author"
 	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/corgi"
 	nodedomain "github.com/whippet/whippet/services/server/internal/node"
 )
+
+func TestUnconfiguredAuthorRouteRejectsBeforeIntent(t *testing.T) {
+	p, ctx := workspaceTestDB(t)
+	ctx = withActor(ctx, platformActor{user: access.PresentUser(access.DevelopmentAdmin, "Super Admin", core.SuperAdmin)})
+	work, err := p.WorkspaceService.CreateWorkspace(ctx, "Workspace without Corgi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	item, err := p.TestcaseService.CreateTest(ctx, work.ID, "Test title", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, _, err := p.TestcaseService.StartEditingSession(ctx, item.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.AuthorIntent = func(context.Context, string, []core.ChatMessage) error {
+		t.Error("intent gate called without an author route")
+		return author.ErrAuthorPolicy
+	}
+	p.NewTestReview = func(context.Context, []core.ChatMessage, []author.SimilarTestCandidate) (string, error) {
+		t.Error("similar-test review called without an author route")
+		return "", author.ErrAuthorPolicy
+	}
+	const message = "請驗證頁面的標題。"
+	if _, err = p.AuthorService.CreateWorkspaceAuthor(ctx, work.ID, message, work.Revision, 0); !errors.Is(err, corgi.ErrUnavailable) {
+		t.Errorf("workspace author error = %v, want gateway unavailable", err)
+	}
+	if _, err = p.AuthorService.CreateAuthor(ctx, item.ID, session.ID, message, session.Draft.Revision); !errors.Is(err, corgi.ErrUnavailable) {
+		t.Errorf("test author error = %v, want gateway unavailable", err)
+	}
+	var runs int
+	if err = p.DB.QueryRowContext(ctx, `SELECT count(*) FROM runs WHERE workspace_id=$1`, work.ID).Scan(&runs); err != nil || runs != 0 {
+		t.Fatalf("rejected author requests created %d runs: %v", runs, err)
+	}
+}
 
 func TestPostgresAuthorIntentRejectsBeforeSavingConversation(t *testing.T) {
 	p, ctx := workspaceTestDB(t)

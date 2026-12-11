@@ -9,7 +9,7 @@ Manager 連線 Server，以 Docker Worker 執行 Playwright 與受管撰稿。�
 | `SERVER_URL` | 必填，Server 的 HTTP(S) 基底網址，可含反向代理路徑前綴，例如 `http://localhost:8080`；不加 `/api`。HTTPS 自動使用 WSS。 |
 | `MANAGER_TOKEN` | 必填，與 Server 相同的部署 token；用於 WS 與 raw artifact POST。 |
 | `MANAGER_ID` | 必填，穩定且唯一的節點識別；重啟沿用原值。 |
-| `WORKER_IMAGE` | 必填，例如 `whippet-worker:m1`；亦支援契約別名 `WHIPPET_WORKER_IMAGE`，兩者不可不同。 |
+| `WORKER_IMAGE` | 必填，例如 `whippet-worker:local`。也接受契約別名 `WHIPPET_WORKER_IMAGE`，同時設定時須一致。 |
 | `WORK_DIR` | 預設 `./work`，存放 journal 與任務目錄。須持久化，Docker daemon 必須能以相同絕對路徑存取。 |
 | `MAX_WORKERS` | 介於 `1`–`64` 的整數，預設 `1`；超出範圍在啟動時拒絕。hello capacity 與本機實際接收上限使用同一值，與 Server gateway 一致；整合範例設 `2`。 |
 | `DOCKER_HOST` 等 | 交由 Docker CLI 讀取；只使用本機 Docker daemon，勿設為遠端主機。 |
@@ -20,13 +20,11 @@ Manager 連線 Server，以 Docker Worker 執行 Playwright 與受管撰稿。�
 
 部署技能同步功能時，先排空 author 任務，更新各執行節點的 Worker 映像與 Manager，再更新 Server。Manager 以 `WORKER_IMAGE` 指定的本機映像啟動容器。生效後，技能內容的調整由 Server 在新 Run 固定並派送。工具註冊表或程式碼更新仍需一起部署相容的映像與服務。
 
-下列為整合時的操作方式。Worker 依賴與正式 TypeScript build 已完成，lockfile 已保留；Dockerfile 使用 `npm ci`。本 Agent 不重試相同 Docker build。
-
-從 repo 根目錄建置，build context 各限於服務目錄：
+Compose 建置與同主機啟動流程見 [專案 README](../../README.md#本機啟動)。手動建置時，從 repo 根目錄執行，兩個映像都以 repo 根目錄為 build context。
 
 ```sh
-docker build -t whippet-worker:m1 runtimes/worker
-docker build -t whippet-manager:m1 services/manager
+docker build -t whippet-worker:local -f runtimes/worker/Dockerfile .
+docker build -t whippet-manager:local -f services/manager/Dockerfile .
 ```
 
 Manager 需要 Docker CLI、daemon 權限及可信任的 Server CA。原生執行範例（Go >=1.25）：
@@ -36,7 +34,7 @@ cd services/manager
 SERVER_URL=http://localhost:8080 \
 MANAGER_TOKEN=replace-with-deployment-token \
 MANAGER_ID=local-runner-1 \
-WORKER_IMAGE=whippet-worker:m1 \
+WORKER_IMAGE=whippet-worker:local \
 WORK_DIR="$PWD/work" \
 MAX_WORKERS=1 \
 go run ./cmd/manager
@@ -52,10 +50,10 @@ docker run --rm --name whippet-manager \
   -e SERVER_URL=http://host.docker.internal:8080 \
   -e MANAGER_TOKEN=replace-with-deployment-token \
   -e MANAGER_ID=local-runner-1 \
-  -e WORKER_IMAGE=whippet-worker:m1 \
+  -e WORKER_IMAGE=whippet-worker:local \
   -e "WORK_DIR=$PWD/.whippet-work" \
   -e MAX_WORKERS=1 \
-  whippet-manager:m1
+  whippet-manager:local
 ```
 
 Linux 如需 `host.docker.internal`，加 `--add-host host.docker.internal:host-gateway`；也可由整合 owner 在 Compose 中設定 Server 可達位址。Mac 的工作目錄須允許 Docker Desktop／OrbStack 分享；socket source 依實際 Docker 環境調整。Worker 映像必須預先存在，Manager 使用 `docker create --pull=never`，不自動下載。
@@ -97,7 +95,7 @@ docker build -t whippet-worker:adm14-fixture runtimes/worker/testdata/adm14
 
 `kind:"author"` 允許空草稿，附 `author:{conversationId,baseRevision,messages,validation?}`；messages 最近最多 12 則、總 32000 字元，timeout 最多 180000 ms。optional validation 是 `{runId,status,error?}` 快照，error 最多 4000 字元；沒有快照也可執行。journal 保存 kind，input 保存草稿／對話／驗證摘要快照；兩者不加入任何 AI 環境設定或 key。author 仍沿用同一套 ACK、名額、cancel、回收、重連與補傳。
 
-Manager 從專用程序環境白名單讀取 `WHIPPET_AI_ENABLED`、`WHIPPET_AI_BASE_URL`、`WHIPPET_AI_MODEL`、`WHIPPET_AI_REASONING_EFFORT`、`OPENCODE_API_KEY`，只傳入 author 容器。Docker create 使用 `--env NAME`，值只存在 CLI 環境，不放在 argv；一般 run 不帶這些 env，也不繼承 key。實際部署 overlay 由總指揮維護，本 Agent 不讀 env 檔案。
+撰稿由 Corgi 派工。Manager 的意圖分類使用專用的 `WHIPPET_AUTHOR_INTENT_BASE_URL`（HTTPS）、`WHIPPET_AUTHOR_INTENT_MODEL` 與 `WHIPPET_AUTHOR_INTENT_API_KEY`。這些設定用於 Manager 程序內的分類請求。一般 Run 無需模型憑證。[Corgi 維運手冊](../../docs/guides/corgi-operations-runbook.md)
 
 author 使用同一 Worker 映像，覆寫 command 為 `node dist/author/main.js`；一般 run 保留 `dist/runner.js`。author 成功只上傳 `author.json`（最多 2 MiB），不要求 Playwright HTML／JSON。Server 依 kind 檢查附件後套用候選稿／保存訊息，`requestValidation` 由 Server 在 author 回收後另排一般 validation。author 程序不執行模型生成的 spec，也不自動發佈。
 

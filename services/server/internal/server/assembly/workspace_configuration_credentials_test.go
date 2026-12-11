@@ -21,7 +21,7 @@ import (
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
-func m8Config() workspacedomain.WorkspaceConfig {
+func workspaceConfigFixture() workspacedomain.WorkspaceConfig {
 	return workspacedomain.WorkspaceConfig{Name: "工作區", Purpose: "驗收", BackgroundSummary: "本機測試背景", TimeoutMS: 60000,
 		TestAccounts:   []workspacedomain.TestAccount{},
 		Targets:        []workspacedomain.WorkspaceOrigin{{TestScope: workspacedomain.TestScopeGuest, Name: "網站", Origin: "https://example.test", Purpose: "測試"}},
@@ -30,8 +30,8 @@ func m8Config() workspacedomain.WorkspaceConfig {
 		DefaultTestURL: "https://example.test/start"}
 }
 
-func TestM8ConfigurationBoundaries(t *testing.T) {
-	c := m8Config()
+func TestWorkspaceConfigurationBoundaries(t *testing.T) {
+	c := workspaceConfigFixture()
 	c.Targets[0].Origin = "https://EXAMPLE.test:0443/"
 	valid, err := workspacedomain.NormalizeConfig(c, true)
 	if err != nil || valid.Targets[0].Origin != "https://example.test" {
@@ -57,7 +57,7 @@ func TestM8ConfigurationBoundaries(t *testing.T) {
 		func(c *workspacedomain.WorkspaceConfig) { c.Targets[0].Origin = "https://example.test?query=1" },
 		func(c *workspacedomain.WorkspaceConfig) { c.TimeoutMS = 0 },
 	} {
-		c := m8Config()
+		c := workspaceConfigFixture()
 		change(&c)
 		if _, err := workspacedomain.NormalizeConfig(c, false); !errors.Is(err, core.ErrInvalid) {
 			t.Fatalf("invalid config accepted: %+v %v", c, err)
@@ -81,7 +81,7 @@ func TestM8ConfigurationBoundaries(t *testing.T) {
 	}
 }
 
-func TestM8SecretVaultBinding(t *testing.T) {
+func TestWorkspaceSecretVaultBinding(t *testing.T) {
 	vault, err := workspacedomain.NewSecretVault(base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{17}, 32)))
 	if err != nil {
 		t.Fatal(err)
@@ -122,7 +122,7 @@ func TestM8SecretVaultBinding(t *testing.T) {
 	}
 }
 
-type m8HTTPStore struct {
+type workspaceCredentialHTTPStore struct {
 	fixtureWorkspace
 	fixtureWorkspaceAuthor
 	fixtureTests
@@ -131,16 +131,16 @@ type m8HTTPStore struct {
 	saved      int
 }
 
-func (s *m8HTTPStore) ResourceWorkspace(_ context.Context, _, id string) (string, error) {
+func (s *workspaceCredentialHTTPStore) ResourceWorkspace(_ context.Context, _, id string) (string, error) {
 	if id != s.w.ID {
 		return "", core.ErrNotFound
 	}
 	return s.w.ID, nil
 }
-func (s *m8HTTPStore) Workspace(_ context.Context, _ string) (workspacedomain.Workspace, error) {
+func (s *workspaceCredentialHTTPStore) Workspace(_ context.Context, _ string) (workspacedomain.Workspace, error) {
 	return s.w, nil
 }
-func (s *m8HTTPStore) SaveWorkspaceCredentials(_ context.Context, _, role string, expected int, _ workspacedomain.CredentialValues) (workspacedomain.RoleRef, error) {
+func (s *workspaceCredentialHTTPStore) SaveWorkspaceCredentials(_ context.Context, _, role string, expected int, _ workspacedomain.CredentialValues) (workspacedomain.RoleRef, error) {
 	if s.missingKey {
 		return workspacedomain.RoleRef{}, workspacedomain.ErrSecretsUnavailable
 	}
@@ -152,8 +152,8 @@ func (s *m8HTTPStore) SaveWorkspaceCredentials(_ context.Context, _, role string
 	return workspacedomain.RoleRef{RoleID: role, SecretRef: core.StringPointer(core.NewID()), SecretVersion: &v, Configured: true}, nil
 }
 
-func TestM8CredentialHTTPAndOwner(t *testing.T) {
-	store := &m8HTTPStore{w: workspacedomain.Workspace{ID: core.NewID()}}
+func TestWorkspaceCredentialHTTPAndOwner(t *testing.T) {
+	store := &workspaceCredentialHTTPStore{w: workspacedomain.Workspace{ID: core.NewID()}}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	engine := newFixtureEngine(store, log)
 	defer engine.Close()
@@ -201,7 +201,7 @@ func TestM8CredentialHTTPAndOwner(t *testing.T) {
 	}
 }
 
-func TestM8WorkspaceDispatchAndExecutionGate(t *testing.T) {
+func TestWorkspaceDispatchAndExecutionGate(t *testing.T) {
 	w := workspacedomain.Workspace{ID: core.NewID(), Roles: []workspacedomain.RoleRef{}, WorkspaceSettings: workspacedomain.WorkspaceSettings{Revision: 1, Sites: []workspacedomain.WorkspaceSite{}, TimeoutMS: 60000}}
 	a := rundomain.Assignment{Run: rundomain.Run{ID: core.NewID(), WorkspaceID: w.ID, Kind: "author", ScriptOrigin: "ai", WorkspaceContext: workspacedomain.ScopeContext(w), WorkspaceSettings: &w.WorkspaceSettings}, AttemptID: core.NewID(), Author: &author.AuthorInput{SkillID: "workspace-author", SkillVersion: "1", AllowedTools: []string{}, Messages: []core.ChatMessage{{Role: "user", Content: "訪談"}}}}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))

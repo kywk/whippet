@@ -20,8 +20,8 @@
 3. **Web 只做了 headless 檢查**：沒有人在真實 Chrome 視窗走查主要流程。
 4. **Corgi 版本**：`../corgi` 已前進到 `2087427`，但相對 `7f273b2` 只新增文件（智能客服消費端需求），契約未變。Corgi 契約變動時須重跑 smoke。
 5. **小技術債**：
-   - `go vet -tags=integration` 有 5 則 unkeyed struct literal 警告，都在 `workspace_login_postgres_test.go`。
-   - 8 個測試檔仍以里程碑命名（例如 `workspace_m8_postgres_test.go`、`m10z_wave3_red_test.go`），規格要求依行為更名。
+   - `go vet -tags=integration` 的 5 則 unkeyed struct literal 警告已修正於 `workspace_login_postgres_test.go`。
+   - 8 個 Go 測試檔已依行為更名（例如 `workspace_proposal_isolation_postgres_test.go`、`transport_replay_test.go`）。
    - Manager 與 Worker 未做領域拆分（不在本次範圍）。
 6. **環境前提**：整合測試的資料庫帳號需能建立資料庫；Flyway 優先用本機 CLI，否則用 Docker。既有環境須清庫，再以 Flyway 重建，不提供遷移。
 

@@ -81,7 +81,7 @@ WHIPPET_LOCAL_TEST_FIXTURES=1 WHIPPET_CUSTOM_REPORT_BROWSER_TEST=1 node --test d
 
 
 ```sh
-docker build -t whippet-worker:m1 -f runtimes/worker/Dockerfile .
+docker build -t whippet-worker:local -f runtimes/worker/Dockerfile .
 ```
 
 準備一個新工作目錄，將上方 JSON 存成 `input.json`，再執行：
@@ -91,7 +91,7 @@ docker run --rm --init \
   --cap-add NET_ADMIN --security-opt no-new-privileges=true \
   --mount "type=bind,source=$PWD/work-pass,target=/work" \
   --memory=1g --cpus=1 --pids-limit=256 --shm-size=256m \
-  whippet-worker:m1
+  whippet-worker:local
 ```
 
 Manager 會為一次性 Worker 設定上述容器權限。腳本以降權 UID 執行，失去隔離能力時會以 `test_harness_unavailable` 停止。需要連站的測試由 Server 提供核准的 `workspaceContext`。Chromium 與 Playwright request fixture 使用 Worker 的代理。使用新版 Node.js 的 `fetch` 也會讀取代理環境變數。
@@ -102,7 +102,7 @@ Manager 會為一次性 Worker 設定上述容器權限。腳本以降權 UID �
 
 ```sh
 docker run --rm --network none --cap-add NET_ADMIN --security-opt no-new-privileges=true \
-  -e WHIPPET_SCOPE_HARNESS_DOCKER_TEST=1 whippet-worker:m1 node --test dist/workspace.test.js
+  -e WHIPPET_SCOPE_HARNESS_DOCKER_TEST=1 whippet-worker:local node --test dist/workspace.test.js
 ```
 
 可用 [examples/pass.spec.ts](examples/pass.spec.ts) 與 [examples/fail.spec.ts](examples/fail.spec.ts) 分別填入 JSON 的 `script`，每次使用不同目錄及 attemptId。兩者只用 `page.setContent`，沒有外網依賴；後者的斷言刻意失敗，預期 exit=1、`result.status=failed`，仍有真實報告。接著由整合 owner 串 Server → Manager → Worker，確認兩份附件上傳後 Run 才進終態。

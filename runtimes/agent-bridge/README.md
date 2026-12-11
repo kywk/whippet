@@ -45,8 +45,8 @@ registry12.0任務可提供`read_author_snapshot`。超容量門檻時，初始�
 ```sh
 npm test --prefix runtimes/agent-bridge
 # 先準備全新隔離TEST_DATABASE_URL；services/server內執行
-GOTOOLCHAIN=go1.23.12 go test -tags=integration,m12reference ./internal/server \
-  -run '^TestM12FrozenSnapshotMCPAndSubmitRecovery$' -count=1 -v
+GOTOOLCHAIN=go1.23.12 go test -tags=integration,m12reference ./internal/server/assembly \
+  -run '^TestFrozenSnapshotMCPAndSubmitRecovery$' -count=1 -v
 ```
 
 定向測試以合成模型回應驗證真MCP接單、凍結原稿8KiB頁面、候選套用及回應遺失後的冪等恢復，沒有付費provider呼叫。這不是Docker／LiveView／登入／正式驗證或真模型驗收。本MVP僅支援普通test-author及Whippet目前stateless JSON Streamable HTTP；Module、Planner、Workspace與摘要skill會明確停止，沒有通用SSE／多Server routing或自動重領。M12.Z再做授權範圍內的完整驗收。

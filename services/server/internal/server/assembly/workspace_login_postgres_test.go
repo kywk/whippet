@@ -97,9 +97,9 @@ func TestWLAWorkspaceLoginPostgres(t *testing.T) {
 	}
 	const orders, support = "https://orders.example", "https://support.example"
 	loginSite := func(target string) workspacedomain.SiteLogin {
-		return workspacedomain.SiteLogin{target, core.StringPointer("form"), core.StringPointer("https://auth.example/login"),
-			&workspacedomain.FormSelectors{UsernameSelector: "#user", PasswordSelector: "#password", SubmitSelector: "#login"},
-			&workspacedomain.SuccessCheck{target + "/protected", "#account"}}
+		return workspacedomain.SiteLogin{TargetOrigin: target, LoginMethod: core.StringPointer("form"), EntryURL: core.StringPointer("https://auth.example/login"),
+			Form:    &workspacedomain.FormSelectors{UsernameSelector: "#user", PasswordSelector: "#password", SubmitSelector: "#login"},
+			Success: &workspacedomain.SuccessCheck{URL: target + "/protected", VisibleSelector: "#account"}}
 	}
 	config := workspacedomain.WorkspaceConfig{
 		Name: w.Name, Purpose: "檢查登入後頁面", BackgroundSummary: "兩站共用登入服務", TimeoutMS: 60000,
@@ -139,7 +139,7 @@ func TestWLAWorkspaceLoginPostgres(t *testing.T) {
 	queue := func(account, target, requestID string) rundomain.Run {
 		t.Helper()
 		var response struct{ Run rundomain.Run }
-		read(call("POST", proposalPath+"/verify-login", workspacedomain.WorkspaceLoginRequest{w.Revision, requestID, account, target}, 202), &response)
+		read(call("POST", proposalPath+"/verify-login", workspacedomain.WorkspaceLoginRequest{BaseRevision: w.Revision, RequestID: requestID, AccountID: account, TargetOrigin: target}, 202), &response)
 		return response.Run
 	}
 	dispatch := func(run rundomain.Run) (core.Envelope, workspacedomain.LoginBinding) {
@@ -196,7 +196,7 @@ func TestWLAWorkspaceLoginPostgres(t *testing.T) {
 	if queue(first, orders, requestID).ID != orderRun.ID {
 		t.Fatal("verification retry created a second Run")
 	}
-	call("POST", proposalPath+"/verify-login", workspacedomain.WorkspaceLoginRequest{w.Revision, requestID, first, support}, 409)
+	call("POST", proposalPath+"/verify-login", workspacedomain.WorkspaceLoginRequest{BaseRevision: w.Revision, RequestID: requestID, AccountID: first, TargetOrigin: support}, 409)
 	wire, binding := dispatch(orderRun)
 	resolve(wire, binding, support, 409)
 	resolve(wire, binding, orders, 200)
@@ -261,7 +261,7 @@ func TestWLAWorkspaceLoginPostgres(t *testing.T) {
 		t.Fatal("same-role accounts or their site grants were conflated")
 	}
 	var patched workspacedomain.Workspace
-	read(call("PATCH", path+"/test-accounts/"+first, workspacedomain.TestAccountPatch{w.Revision, "會員 A", "會員", "查詢既有訂單"}, 200), &patched)
+	read(call("PATCH", path+"/test-accounts/"+first, workspacedomain.TestAccountPatch{Revision: w.Revision, Name: "會員 A", Role: "會員", Purpose: "查詢既有訂單"}, 200), &patched)
 	if patched.Revision != w.Revision+1 || !patched.SiteReadiness[0].Ready || !patched.SiteReadiness[1].Ready {
 		t.Fatal("description update invalidated verification")
 	}

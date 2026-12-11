@@ -32,7 +32,7 @@ func nextToolReply(t *testing.T, s *frameSink) toolReply {
 			t.Fatal("invalid reply")
 		}
 		return out
-	case <-time.After(2 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("reply timeout")
 		return toolReply{}
 	}

@@ -68,8 +68,15 @@ async function main() {
     'run-budget-bad': { id: 'run-budget-bad', status: 'budget_exhausted' },
     'run-succeeded-partial': { id: 'run-succeeded-partial', status: 'succeeded', authorPartial: { reason: 'budget_exhausted', nextStep: 'continue', appliedRevision: 3 } },
   };
+  const sessionCookie = `whippet_admin_session=${'A'.repeat(43)}`;
   const server = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://127.0.0.1');
+    if (u.pathname === '/api/runs/run-session-probe' || u.pathname === '/api/tests/session-probe/draft') {
+      const authorized = req.headers.cookie === sessionCookie && req.headers.origin === `http://${req.headers.host}`;
+      res.writeHead(authorized ? 200 : 401, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(authorized ? { id: 'run-session-probe', status: 'succeeded' } : { error: { code: 'unauthorized' } }));
+      return;
+    }
     const m = u.pathname.match(/^\/api\/runs\/([^/]+)$/);
     if (req.method === 'GET' && m) {
       const r = fakeRuns[m[1]];
@@ -221,7 +228,7 @@ async function main() {
     const hasOwnedGuard = src.includes('ownedOnly') && src.includes('owned.session') && src.includes(FORBIDDEN_ID);
     const hasNoPublish = !src.includes('/publish') || src.includes('禁止自動發布');
     // 嚴格：不得出現 POST publish 主動呼叫（註解除外需同時有禁止字樣）；此處驗無 `apiCall(..., 'POST', ...publish` 實碼
-    const hasPublishCall = /apiCall\([^)]*publish/.test(src);
+    const hasPublishCall = /(?:apiCall|call)\([^)]*publish/.test(src);
     const pass = hasOwnedGuard && !hasPublishCall;
     ok('T09', 'cleanup 只 owned ID、禁自動發布、不借任意 ID', pass, `ownedGuard=${hasOwnedGuard} publishCall=${hasPublishCall} ${hasNoPublish ? 'has-ban-note' : ''}`);
   } catch (e) { ok('T09', 'cleanup owned', false, String(e).slice(0, 200)); }
@@ -284,8 +291,8 @@ async function main() {
     const badScope = B.validateFixtureManifest({ workspaceId: 'ws-qa-new-002', scopeConfirmed: false, catalogSeeded: true, ownership: ['x'] });
     const badOwn = B.validateFixtureManifest({ workspaceId: 'ws-qa-new-003', scopeConfirmed: true, catalogSeeded: true, ownership: [] });
     const src = fs.readFileSync(BASELINE, 'utf8');
-    const hasPublishCall = /apiCall\([^)]*publish/.test(src);
-    const hasConfirmScopeCall = /apiCall\([^)]*confirm-scope/.test(src);
+    const hasPublishCall = /(?:apiCall|call)\([^)]*publish/.test(src);
+    const hasConfirmScopeCall = /(?:apiCall|call)\([^)]*confirm-scope/.test(src);
     const pass = good.ok === true && badForbidden.ok === false && badScope.ok === false && badOwn.ok === false && !hasPublishCall && !hasConfirmScopeCall;
     ok('T15', 'fixture manifest形狀＋禁自動發布/不借ID/不悄悄confirm', pass, `good=${good.ok} forb=${badForbidden.ok} scope=${badScope.ok} own=${badOwn.ok} publish=${hasPublishCall} confirmScope=${hasConfirmScopeCall}`);
   } catch (e) { ok('T15', 'fixture manifest 形狀', false, String(e).slice(0, 200)); }
@@ -733,6 +740,14 @@ async function main() {
     const pass35 = sHttp.verdict === 'FAIL' && sConflict.verdict === 'FAIL';
     ok('T35', 'G13真正HTTP/continue失敗仍FAIL不批次抹fail', pass35, 'httpFail=' + sHttp.verdict + ' conflict=' + sConflict.verdict);
   } catch (e) { ok('T35', 'G13真正失敗仍FAIL', false, String((e && e.stack) || e).slice(0, 300)); }
+  try {
+    const unauthenticated = await B.apiCall(fakeBase, 2000, 'PUT', '/api/tests/session-probe/draft', {});
+    const saved = await B.apiCall(fakeBase, 2000, 'PUT', '/api/tests/session-probe/draft', {}, sessionCookie);
+    const polled = await B.pollRun(fakeBase, 2000, 50, 1000, 'run-session-probe', sessionCookie);
+    ok('T36', '平台請求與 Run 輪詢沿用同源 session', unauthenticated.status === 401 && saved.status === 200
+      && polled.terminal === true && polled.run.status === 'succeeded',
+    `unauthenticated=${unauthenticated.status} saved=${saved.status} polled=${polled.run?.status}`);
+  } catch (e) { ok('T36', '同源 session 隨平台請求送出', false, String(e).slice(0, 200)); }
   await new Promise((r) => server.close(r));
 
   const passed = results.filter((x) => x.pass).length;

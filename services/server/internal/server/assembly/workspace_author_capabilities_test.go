@@ -16,7 +16,7 @@ import (
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
-func TestM8BScopeAndIndependentCapabilities(t *testing.T) {
+func TestWorkspaceScopeAndIndependentCapabilities(t *testing.T) {
 	w := workspacedomain.Workspace{ID: core.NewID(), Lifecycle: "draft", Roles: []workspacedomain.RoleRef{}}
 	snapshot := workspacedomain.ScopeContext(w)
 	if _, _, err := workspacedomain.ExecutionBinding(w, "manual", snapshot); err != nil {
@@ -31,7 +31,7 @@ func TestM8BScopeAndIndependentCapabilities(t *testing.T) {
 	if !c.ManualExecution.Available || c.AIExecution.Available || c.AIExploration.Available || c.CredentialLogin.Available {
 		t.Fatalf("independent gates: %+v", c)
 	}
-	config, err := workspacedomain.NormalizeConfig(m8Config(), true)
+	config, err := workspacedomain.NormalizeConfig(workspaceConfigFixture(), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func TestM8BScopeAndIndependentCapabilities(t *testing.T) {
 		t.Fatal("missing key locked unrelated execution")
 	}
 	old := *snapshot
-	oldConfig := m8Config()
+	oldConfig := workspaceConfigFixture()
 	oldConfig.Targets[0].Origin = "https://revoked.test"
 	old.Config = &oldConfig
 	if _, _, err := workspacedomain.ExecutionBinding(w, "ai", &old); !errors.Is(err, workspacedomain.ErrScopeConfirmation) {
@@ -80,7 +80,7 @@ func TestM8BScopeAndIndependentCapabilities(t *testing.T) {
 	}
 }
 
-func TestM8BPublicationOriginAndStrictAuthorOutput(t *testing.T) {
+func TestWorkspacePublicationOriginAndStrictAuthorOutput(t *testing.T) {
 	id := core.NewID()
 	d := testcase.DraftState{Draft: testcase.Draft{TestID: core.NewID(), Revision: 1, Script: "fixed", ScriptOrigin: "manual", ValidationRunID: &id, WorkspaceSettings: &workspacedomain.WorkspaceSettings{TimeoutMS: 60000}}, TimeoutMS: 60000, Hash: core.ScriptHash("fixed")}
 	proof := testcase.PublicationProof{ID: id, TestID: d.TestID, Kind: "validation", Status: "succeeded", Revision: 1, Script: d.Script, Hash: d.Hash, TimeoutMS: 60000, Settings: d.WorkspaceSettings, ReportReady: true, ScriptOrigin: "manual"}
@@ -98,7 +98,7 @@ func TestM8BPublicationOriginAndStrictAuthorOutput(t *testing.T) {
 	}
 }
 
-type m8BResolveStore struct {
+type managerCredentialResolveStore struct {
 	fixtureWorkspace
 	*flowStore
 	calls   int
@@ -106,14 +106,14 @@ type m8BResolveStore struct {
 	request workspacedomain.CredentialRequest
 }
 
-func (s *m8BResolveStore) ResolveWorkspaceCredentials(_ context.Context, manager, run, attempt string, request workspacedomain.CredentialRequest) (workspacedomain.CredentialResolution, error) {
+func (s *managerCredentialResolveStore) ResolveWorkspaceCredentials(_ context.Context, manager, run, attempt string, request workspacedomain.CredentialRequest) (workspacedomain.CredentialResolution, error) {
 	s.calls++
 	s.manager = manager
 	s.request = request
 	return workspacedomain.CredentialResolution{WorkspaceID: core.NewID(), RunID: run, AttemptID: attempt, RoleID: request.RoleID, SecretRef: request.SecretRef, SecretVersion: request.SecretVersion, LoginOrigin: "https://login.example.test", Username: "synthetic-user", Password: "synthetic-password"}, nil
 }
-func TestM8BManagerResolveHTTP(t *testing.T) {
-	store := &m8BResolveStore{flowStore: newFlowStore()}
+func TestManagerCredentialResolutionHTTP(t *testing.T) {
+	store := &managerCredentialResolveStore{flowStore: newFlowStore()}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	engine := newFixtureEngine(store, log)
 	defer engine.Close()

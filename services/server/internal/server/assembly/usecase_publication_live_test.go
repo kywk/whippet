@@ -26,7 +26,7 @@ import (
 
 // All outputs belong to a new explicitly selected directory and random database.
 // Longer orchestration time permits several Runs, not a larger per-Run policy.
-func TestM12RepresentativeUseCaseFlow(t *testing.T) {
+func TestUseCaseAuthoringAndPublication(t *testing.T) {
 	mode, out, image := os.Getenv("WHIPPET_M12_USECASE_MODE"), os.Getenv("WHIPPET_M12_USECASE_OUT"), os.Getenv("WHIPPET_M12_USECASE_IMAGE")
 	if mode != "live" && mode != "synthetic" || out == "" || !strings.HasPrefix(image, "sha256:") {
 		t.Fatal("explicit isolated harness configuration required")
