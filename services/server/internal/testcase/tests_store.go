@@ -13,7 +13,7 @@ import (
 const testColumns = `id,workspace_id,name,
  COALESCE((SELECT n.description_override FROM test_version_notes n WHERE n.version_id=tests.published_version_id),description),
  published_version_id,kind,slug,deleted_at IS NOT NULL AND archived_at IS NULL,archived_at IS NOT NULL,
- COALESCE(tags,'null'::jsonb),metadata_revision,
+ COALESCE(tags,'[]'::jsonb),metadata_revision,
  (SELECT json_build_object('id',e.id,'status',e.status,'draftRevision',d.current_revision,'updatedAt',d.updated_at)
   FROM editing_sessions e JOIN drafts d ON d.editing_session_id=e.id
   WHERE e.test_id=tests.id AND e.status IN ('active','discarding'))`

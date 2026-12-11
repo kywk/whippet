@@ -20,6 +20,31 @@ import (
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
+func TestNewUseCaseReturnsEmptyTagsOnCreateAndList(t *testing.T) {
+	f := newArchiveFixture(t)
+	f.cookie = nil
+	f.cookie = f.platform("POST", "/api/dev-login", `{"userId":"dev-qa"}`, 200).Result().Cookies()[0]
+	const path = "/api/workspaces/" + admWorkspaceID + "/tests"
+	var created testcase.Test
+	f.decode(f.platform("POST", path, `{"kind":"usecase"}`, 201).Body.Bytes(), &created)
+	if created.Tags == nil || len(created.Tags) != 0 {
+		t.Fatalf("created use case tags = %#v, want []", created.Tags)
+	}
+	var listed struct {
+		Items []testcase.Test `json:"items"`
+	}
+	f.decode(f.platform("GET", path, "", 200).Body.Bytes(), &listed)
+	for _, item := range listed.Items {
+		if item.ID == created.ID {
+			if item.Tags == nil || len(item.Tags) != 0 {
+				t.Fatalf("listed use case tags = %#v, want []", item.Tags)
+			}
+			return
+		}
+	}
+	t.Fatalf("new use case %s missing from test list", created.ID)
+}
+
 // Direct SQL versions are fixtures for immutable reference semantics, not a
 // substitute for the later real bundle validation/publication acceptance flow.
 func TestM10PostgresModuleCatalogAndDependencies(t *testing.T) {
