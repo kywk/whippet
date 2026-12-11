@@ -9,4 +9,4 @@ services:
 networks:
   control:
     external: true
-    name: ${WHIPPET_CONTROL_NETWORK:-whippet-m1-control}
+    name: ${WHIPPET_CONTROL_NETWORK:-${WHIPPET_PROJECT_NAME:-whippet}-control}

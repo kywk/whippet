@@ -264,6 +264,11 @@ func (p *Service[R]) createAuthorInTxForRuntime(ctx context.Context, tx *sql.Tx,
 	if err = ValidateAuthorPlatform(input, testKind); err != nil {
 		return AuthorSubmission[R]{}, err
 	}
+	// Reject missing routes before invoking the Manager's intent provider.
+	// EnqueueAuthorSnapshot checks admission again when it creates the Run.
+	if _, err = p.gateway.AdmitAuthor(ctx, tx, session.WorkspaceID, ""); err != nil {
+		return AuthorSubmission[R]{}, err
+	}
 	// Interactive MCP requests claim a Run immediately. Similar-case decisions belong to the Web conversation.
 	if (testKind == "test" || testKind == "usecase") && engine == "" && !published && session.SourceVersionID == nil {
 		suggestion, err := p.checkNewTestRequest(ctx, tx, session, input.SkillID, input.Messages, chain != nil)

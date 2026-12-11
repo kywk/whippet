@@ -60,6 +60,10 @@ func (p *Service[R]) CreateWorkspaceAuthor(ctx context.Context, id, content stri
 	if err != nil {
 		return AuthorSubmission[R]{}, err
 	}
+	admission, err := p.gateway.AdmitAuthor(ctx, tx, id, "")
+	if err != nil {
+		return AuthorSubmission[R]{}, err
+	}
 	newest := []core.ChatMessage{{Role: "user", Content: content}}
 	for i := len(c.Messages) - 1; i >= 0 && len(newest) < 12; i-- {
 		newest = append(newest, core.ChatMessage{Role: c.Messages[i].Role, Content: c.Messages[i].Content})
@@ -94,10 +98,6 @@ func (p *Service[R]) CreateWorkspaceAuthor(ctx context.Context, id, content stri
 		}
 	}
 	if err = SnapshotAuthor(&input); err != nil {
-		return AuthorSubmission[R]{}, err
-	}
-	admission, err := p.gateway.AdmitAuthor(ctx, tx, id, "")
-	if err != nil {
 		return AuthorSubmission[R]{}, err
 	}
 	if err = SnapshotRuntime(ctx, tx, id, &input); err != nil {

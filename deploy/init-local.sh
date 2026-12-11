@@ -25,7 +25,7 @@ if [ -z "$socket" ]; then
   fi
   case "$endpoint" in
     unix://*) socket=${endpoint#unix://} ;;
-    *) printf 'M1 runner 需要本機 Unix Docker socket，請設定 DOCKER_SOCKET_PATH。\n' >&2; exit 1 ;;
+    *) printf '本機 runner 需要 Unix Docker socket，請設定 DOCKER_SOCKET_PATH。\n' >&2; exit 1 ;;
   esac
 fi
 case "$socket" in
@@ -38,22 +38,23 @@ esac
 
 postgres_password=$(openssl rand -hex 24)
 manager_token=$(openssl rand -hex 32)
+secret_master_key=$(openssl rand -base64 32)
 mkdir -p "$work_dir"
 temp_env=$(mktemp "$deploy_dir/.env.tmp.XXXXXX")
 trap 'rm -f "$temp_env"' EXIT HUP INT TERM
 cat >"$temp_env" <<EOF
-WHIPPET_PROJECT_NAME=whippet-m1
-WHIPPET_RUNNER_PROJECT_NAME=whippet-m1-runner
-WHIPPET_CONTROL_NETWORK=whippet-m1-control
+WHIPPET_PROJECT_NAME=${WHIPPET_PROJECT_NAME:-whippet}
+WHIPPET_RUNNER_PROJECT_NAME=${WHIPPET_RUNNER_PROJECT_NAME:-whippet-runner}
+WHIPPET_IMAGE_TAG=${WHIPPET_IMAGE_TAG:-local}
 WEB_PORT=18080
 SERVER_PORT=18081
 POSTGRES_DB=whippet
 POSTGRES_USER=whippet
 POSTGRES_PASSWORD=$postgres_password
 MANAGER_TOKEN=$manager_token
+WHIPPET_SECRET_MASTER_KEY=$secret_master_key
 SERVER_URL=http://server:8080
 MANAGER_ID=local-runner
-WORKER_IMAGE=whippet-worker:m1
 WORK_DIR='$work_dir'
 DOCKER_SOCKET_PATH='$socket'
 EOF
