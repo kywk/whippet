@@ -4,7 +4,7 @@ Server 提供 HTTP API、PostgreSQL 工作佇列、Manager WebSocket、對話、
 
 ## 執行
 
-需求：Go 1.23.12、可連線的 PostgreSQL，以及 Server 可寫入的附件目錄。依賴固定於 `go.mod`／`go.sum`：Gorilla WebSocket 1.5.3、lib/pq 1.10.9。完整本機 Compose 操作見 M1 指南。
+需求為 Go 1.23.12、已套用 Flyway V1 且可連線的 PostgreSQL，以及 Server 可寫入的附件目錄。依賴固定於 `go.mod`／`go.sum`。[本機 Compose 操作](../../README.md#本機啟動)
 
 獨立開發時，在 `services/server/` 執行：
 
@@ -33,14 +33,14 @@ go run -mod=readonly ./cmd/server
 
 部署可用 `go build -ldflags '-X main.defaultSecretMasterKeyFile=/run/secrets/whippet-vault' ./cmd/server` 指定預設的檔案路徑。發行版預設為空字串。啟動時明確提供的金鑰或檔案路徑優先。部署時應為保管庫保留同一把金鑰，以便重啟後讀取既有角色憑證。
 
-`POST /api/dev-login` 回固定 `dev-admin`／`superadmin`，不建立 cookie 或 token；M1 的一般 API 共用固定開發身分。這個服務尚未提供真實登入與租戶隔離。SPA 透過相同 origin 的 `/api` 反向代理串接，沒有開放跨來源 CORS。
+`POST /api/dev-login` 接受 `userId` 並在登入成功後設定 session cookie。local 種子資料提供四個固定開發身分。若已設定 `WHIPPET_ADMIN_TOKEN`，登入時須帶 `X-Whippet-Admin-Token`。SPA 透過同源 `/api` 反向代理串接。
 
 ## Docker
 
 從 repo 根目錄以根目錄為建置 context。
 
 ```sh
-docker build -f services/server/Dockerfile -t whippet-server:m1 .
+docker build -f services/server/Dockerfile -t whippet-server:local .
 ```
 
 Dockerfile 於 build stage 下載固定依賴，使用 `-mod=readonly` 產生靜態 binary，runtime 使用 distroless nonroot。映像封裝作者 Harness 使用的工具 registry。掛載 `/data` 保存附件，並另行持久化 PostgreSQL。使用 bind mount 時需讓 UID/GID `65532:65532` 可寫入 `/data/artifacts`。本機 Compose 位於 [compose.server.yml](../../deploy/compose.server.yml)，預設 Server 對主機為 `127.0.0.1:18081`。
@@ -68,6 +68,8 @@ docker compose --env-file deploy/.env -f deploy/compose.server.yml -f deploy/com
 
 ## 種子與 HTTP
 
+下列範例資料由 `compose.server.local.yml` 搭配 `--profile local` 載入。
+
 | 資源 | ID |
 | --- | --- |
 | 預設 Workspace | `00000000-0000-4000-8000-000000000001` |
@@ -79,7 +81,7 @@ docker compose --env-file deploy/.env -f deploy/compose.server.yml -f deploy/com
 
 | Method | Path | 回應 |
 | --- | --- | --- |
-| POST | `/api/dev-login` | 固定 `{user:{id,role}}` |
+| POST | `/api/dev-login` | `{user:{id,role}}` 與 session cookie |
 | GET | `/api/workspaces` | `{items:[Workspace]}` |
 | GET | `/api/workspaces/:id` | Workspace 設定與 revision |
 | PATCH | `/api/workspaces/:id` | 405 proposal_required；Allow: GET |
@@ -92,13 +94,17 @@ docker compose --env-file deploy/.env -f deploy/compose.server.yml -f deploy/com
 | GET | `/api/runs/:id/artifacts` | `{items:[{name,size,contentType,url}]}`，當前 attempt 的已保存附件 |
 | GET | `/api/runs/:id/artifacts/:name` | 已保存附件 |
 
-錯誤使用 `{error:{code,message}}`；無效 UUID 為 400、不存在資源 404、狀態或 attempt 衝突 409。歷史 Run 的 `reportUrl` 在 `report.html` 已保存後出現。B 已恢復建立新的正式 Run；manual 不受 AI 網站政策限制，ai 缺有效確認範圍時回 409 scope_confirmation_required。
+錯誤使用 `{error:{code,message}}`。無效 UUID 為 400、不存在資源為 404、狀態或 attempt 衝突為 409。Run 保存 `report.html` 後會提供 `reportUrl`。AI 腳本缺有效確認範圍時回 409 `scope_confirmation_required`。
 
 ```sh
-curl -X POST http://localhost:8080/api/dev-login
-curl http://localhost:8080/api/workspaces
-curl http://localhost:8080/api/workspaces/00000000-0000-4000-8000-000000000001/tests
-curl -X POST http://localhost:8080/api/tests/10000000-0000-4000-8000-000000000001/runs
+origin=http://localhost:18080
+cookies=$(mktemp)
+curl -fsS -c "$cookies" -H "Origin: $origin" -H 'Content-Type: application/json' \
+  -d '{"userId":"dev-qa"}' "$origin/api/dev-login"
+curl -fsS -b "$cookies" "$origin/api/workspaces/00000000-0000-4000-8000-000000000001/tests"
+curl -fsS -b "$cookies" -H "Origin: $origin" -H 'Content-Type: application/json' \
+  -d '{}' "$origin/api/tests/10000000-0000-4000-8000-000000000001/runs"
+rm -f "$cookies"
 ```
 
 ## M8 B：腳本來源、能力與登入
@@ -319,7 +325,7 @@ Whippet Server 的節點與模型設定見 [單軌契約](../../contracts/corgi-
 對應的 Manager 設 `WHIPPET_AGENT_GATEWAY_AUTHOR=true`，使用新版 Worker 映像，
 透過 HTTPS 連線到 Whippet Server。Server 與 runner 的 Compose 已傳入上述設定。
 Manager 可透過 `deploy/compose.runner.ca.yml` 與 `WHIPPET_SERVER_CA_PATH` 掛載自管 CA。
-將 `SERVER_URL` 設為 HTTPS 位址，並提供原有的撰稿意圖判斷設定。[Server 與 Web 的 Compose HTTPS 設定](#compose-https)
+將 `SERVER_URL` 設為 HTTPS 位址，並在 Manager 設定意圖分類服務的 `WHIPPET_AUTHOR_INTENT_BASE_URL`、`WHIPPET_AUTHOR_INTENT_MODEL` 與 `WHIPPET_AUTHOR_INTENT_API_KEY`。Whippet 以 Server 的 `WHIPPET_SECRET_MASTER_KEY` 加密各 Workspace 的 Project Key。[Server 與 Web 的 Compose HTTPS 設定](#compose-https)
 
 Whippet Super Admin 以 `GET` 或 `PUT /api/admin/workspaces/{id}/agent-gateway`
 查詢或設定 Corgi Project 與發布目標。一般撰稿優先使用 `authorTarget`，只有 `externalTarget` 時建立外部接單任務，兩者皆未設定時回傳 `gateway_unavailable`。目標接受 `agent` 或 `group`。可單獨更新 `projectKey` 進行熱輪替。

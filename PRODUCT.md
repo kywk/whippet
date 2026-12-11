@@ -39,7 +39,7 @@ Whippet 是 self-hosted 的 Playwright 測試工作台：QA 透過對話建立�
 
 ## Evidence on Hand
 
-真實契約與流程文件、apps/web 既有功能與 mock 模式（VITE_USE_MOCK=true）。沒有真實客戶、使用數據或第三方證言；不可捏造。
+真實契約與流程文件、apps/web 既有功能與本機 Compose 範例資料。沒有真實客戶、使用數據或第三方證言；不可捏造。
 
 ## Product Principles
 
