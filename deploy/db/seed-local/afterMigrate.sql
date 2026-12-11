@@ -1,5 +1,5 @@
-INSERT INTO workspaces(id, name)
-VALUES ('00000000-0000-4000-8000-000000000001', '預設 Workspace')
+INSERT INTO workspaces(id, name, lifecycle)
+VALUES ('00000000-0000-4000-8000-000000000001', '預設 Workspace', 'draft')
 ON CONFLICT DO NOTHING;
 
 INSERT INTO tests(id, workspace_id, name, description) VALUES

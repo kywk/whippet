@@ -30,6 +30,11 @@ func TestNodeDispatchAssignmentPostgres(t *testing.T) {
 	if first.Connection != "online" || first.Capacity.Available == nil || *first.Capacity.Available != 2 || first.WorkspaceIDs != nil {
 		t.Fatalf("legacy Manager projection: %+v", first)
 	}
+	var page node.ResourcePage
+	f.decode(f.platform("GET", "/api/admin/managers", "", 200).Body.Bytes(), &page)
+	if len(page.Items) != 1 || page.Items[0].ID != first.ID || page.Items[0].Connection != "online" {
+		t.Fatalf("Manager list did not include the connected node: %+v", page)
+	}
 	firstRun := f.enqueueRun()
 	f.tick()
 	var paused node.Resource

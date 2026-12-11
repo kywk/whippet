@@ -78,7 +78,8 @@ func (s *Service) Resources(ctx context.Context, after string, limit int) (Resou
 		return ResourcePage{}, err
 	}
 	defer tx.Rollback()
-	rows, err := tx.QueryContext(ctx, `SELECT 'manager:'||id AS resource_id FROM managers WHERE ('manager:'||id) COLLATE "C">$1 ORDER BY resource_id COLLATE "C" LIMIT $2`, after, limit+1)
+	rows, err := tx.QueryContext(ctx, `SELECT ('manager:'||id) COLLATE "C" AS resource_id FROM managers
+ WHERE ('manager:'||id) COLLATE "C">$1 ORDER BY resource_id LIMIT $2`, after, limit+1)
 	if err != nil {
 		return ResourcePage{}, err
 	}

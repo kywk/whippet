@@ -64,58 +64,58 @@ func validResourceDigest(value string) bool {
 	return err == nil && len(digest) == sha256.Size && strings.ToLower(value) == value
 }
 
-// InlineResources verifies the Corgi v2 manifest and returns its instruction
-// layers in delivery order. This host advertises inline text and layered_load.
-func (a Assignment) InlineResources() (harness, domain []string, event ResourceLoadEvent) {
+// InlineResources verifies the Corgi v2 manifest and returns the catalog
+// harness and the remaining instructions in delivery order.
+func (a Assignment) InlineResources() (harness string, instructions []string, event ResourceLoadEvent) {
 	if len(a.AgentResources) == 0 || bytes.Equal(a.AgentResources, []byte("null")) {
-		return nil, nil, event
+		return "", nil, event
 	}
 	event.EventID = resourceDigest([]byte("whippet-resource-load:" + a.AttemptID))
 	event.Status, event.ErrorCode = "failed", "digest_mismatch"
 	var m resourceManifest
 	if json.Unmarshal(a.AgentResources, &m) != nil {
-		return nil, nil, event
+		return "", nil, event
 	}
 	event.ManifestSHA256, event.PolicySnapshotDigest = m.ManifestSHA256, m.PolicySnapshotDigest
 	if !validResourceDigest(m.ManifestSHA256) || !validResourceDigest(m.PolicySnapshotDigest) {
-		return nil, nil, event
+		return "", nil, event
 	}
 	if m.ManifestVersion != 2 || m.ResolverVersion != 2 || m.ResultMode != "host_reference" || m.AttachmentsBytes != 0 ||
 		len(m.RequiredSteps) != 0 || !slices.Equal(m.RequiredCapabilities, []string{"layered_load"}) ||
 		len(m.Layers) != 2 || m.Layers[0].Layer != "platform_required" || m.Layers[1].Layer != "standard" {
 		event.ErrorCode = "unsupported_format"
-		return nil, nil, event
+		return "", nil, event
 	}
 	var size, count int
-	var projectLayer bool
 	for i, layer := range m.Layers {
 		for _, entry := range layer.Entries {
 			if entry.Format != "text/plain" || entry.Package != nil {
 				event.ErrorCode = "unsupported_format"
-				return nil, nil, event
+				return "", nil, event
 			}
 			if entry.Required != (i == 0) || entry.Size != len(entry.Text) || entry.Size < 1 ||
 				!utf8.ValidString(entry.Text) || strings.ContainsRune(entry.Text, 0) || entry.SHA256 != resourceDigest([]byte(entry.Text)) {
-				return nil, nil, event
+				return "", nil, event
 			}
 			size += entry.Size
 			count++
-			// Keep the full layer order and preserve the legacy company
-			// Harness / domain split when those fields are delivered in v2.
-			projectLayer = projectLayer || i == 1 && (entry.Source == "assignment_domain_instructions" || entry.Source == "assignment_harness")
-			if projectLayer {
-				domain = append(domain, entry.Text)
-			} else {
-				harness = append(harness, entry.Text)
+			if i == 1 && entry.Source == "catalog_harness" && a.Harness == "" {
+				if harness != "" {
+					event.ErrorCode = "unsupported_format"
+					return "", nil, event
+				}
+				harness = entry.Text
+				continue
 			}
+			instructions = append(instructions, entry.Text)
 		}
 	}
 	if count > 128 || size > MaxInlineResourceTextBytes || size != m.ResolvedTextBytes ||
 		inlineManifestDigest(a.AgentResources) != m.ManifestSHA256 {
-		return nil, nil, event
+		return "", nil, event
 	}
 	event.Status, event.ErrorCode = "loaded", ""
-	return harness, domain, event
+	return harness, instructions, event
 }
 
 func inlineManifestDigest(raw json.RawMessage) string {
