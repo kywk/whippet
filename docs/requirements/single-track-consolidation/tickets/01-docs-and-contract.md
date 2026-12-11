@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** blocked
+**Status:** done
 
 - [x] 新增 `contracts/whippet-v1.md`：以 v16 為主體，回溯 v1–v15 中仍有效的 HTTP、WSS、Worker 訊息與 MCP 工具定義。不收錄全站 AI 資源、AI 主管團隊、`author_engine`、`gateway_mode`、本地 AI 派工與 `node_direct` 等內容。刪除 `contracts/mvp-v*.md`；`contracts/testdata/` 與 `contracts/tools/` 只保留現行契約引用的部分。
 - [x] `contracts/corgi-single-track-v1.md`：刪除 Migration 060 排空守門、`gateway_mode`、舊欄位清空與回切章節；資料表定義改為引用 Flyway baseline。

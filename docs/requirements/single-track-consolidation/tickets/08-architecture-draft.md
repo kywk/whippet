@@ -4,7 +4,7 @@
 
 **Blocked by:** 03、04、05、06、07
 
-**Status:** done（草案已交付，待使用者確認）
+**Status:** done（使用者 2026-12-11 確認）
 
 - [x] 用 CodeGraph 產出 `internal/server` 剩餘符號的領域分群與跨群呼叫統計。
 - [x] 草案內容：子套件清單與職責、各套件的公開介面（service 方法、store 介面）、跨領域窄介面、交易邊界歸屬、HTTP 層組裝方式、`Postgres` struct 的拆解對照表、預估搬移順序與每步驗證。
