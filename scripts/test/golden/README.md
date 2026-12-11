@@ -34,7 +34,7 @@
 - PM 前置需求（live 前必齊，否則 `BLOCKED` 零 mutation）：19087 精確 UI／API（皆 `http://127.0.0.1:19087`）＋模型接線（PM 處理）＋全新 QA 專屬 manifest v1（workspace＋catalogSeeds＋ownership＋productionBudget）。本輪 live 仍 `NOT_RUN`，不宣稱可 live。
 - 精確啟動參數（待 PM 補 19087＋manifest 後執行，含 mutation；本輪僅離線，不執行）：
   ```sh
-  WHIPPET_UI_URL=http://127.0.0.1:19087 WHIPPET_API_URL=http://127.0.0.1:19087 /opt/homebrew/bin/node scripts/test/golden-baseline.cjs --run-live --allow-mutation --fixture-manifest /private/tmp/whippet-m10-golden-owned-fixture/manifest.json --out /private/tmp/whippet-m10-golden-score-guard
+  WHIPPET_UI_URL=http://127.0.0.1:19087 WHIPPET_API_URL=http://127.0.0.1:19087 WHIPPET_GOLDEN_SESSION_FILE=/path/to/qa-session-cookie /opt/homebrew/bin/node scripts/test/golden-baseline.cjs --run-live --allow-mutation --fixture-manifest /private/tmp/whippet-m10-golden-owned-fixture/manifest.json --out /private/tmp/whippet-m10-golden-score-guard
   ```
   雙 `http://127.0.0.1:19087`（UI/API皆嚴格19087，經URL解析）；manifest上路徑 `/private/tmp/whippet-m10-golden-owned-fixture/manifest.json`；新live證據目錄 `/private/tmp/whippet-m10-golden-score-guard`（不覆蓋舊，含 final-seam）。缺 `--allow-mutation` 直接 `BLOCKED`；UI／API 任一非嚴格 19087 直接 `BLOCKED`；manifest 缺／錯直接 `BLOCKED` 零 mutation；前置 GET（workspace／catalog）缺任一直接 `BLOCKED`，不 confirm／publish。
 - 真模型接線由 PM 處理；fixture 18187 僅為合成站敘述，不冒充 builtin；能力不存在記 `UNVERIFIED`，不假 `PASS`。不重跑 M1–M9。
@@ -49,8 +49,15 @@
 
 ## PM live（待 PM 補 19087 參數＋manifest v1 後，含 mutation；本輪 NOT_RUN）
 
+先透過 `POST /api/dev-login` 登入具該 Workspace 權限的 QA 身分。將回應的
+`Set-Cookie` 取出名稱與值（`whippet_admin_session=<value>`），存入權限為 `0600`
+的獨立檔案，再用 `WHIPPET_GOLDEN_SESSION_FILE` 傳入路徑。腳本在 Workspace 與
+Catalog 預檢、編輯、輪詢與清理請求帶上該 cookie，並使用同源 `Origin`。
+
 ```sh
-WHIPPET_UI_URL=http://127.0.0.1:19087 WHIPPET_API_URL=http://127.0.0.1:19087 /opt/homebrew/bin/node scripts/test/golden-baseline.cjs --run-live --allow-mutation --fixture-manifest /private/tmp/whippet-m10-golden-owned-fixture/manifest.json --out /private/tmp/whippet-m10-golden-score-guard
+WHIPPET_UI_URL=http://127.0.0.1:19087 WHIPPET_API_URL=http://127.0.0.1:19087 WHIPPET_GOLDEN_SESSION_FILE=/path/to/qa-session-cookie /opt/homebrew/bin/node scripts/test/golden-baseline.cjs --run-live --allow-mutation --fixture-manifest /private/tmp/whippet-m10-golden-owned-fixture/manifest.json --out /private/tmp/whippet-m10-golden-score-guard
 ```
 
 缺 `--allow-mutation` 會直接 `BLOCKED` 退出，不建立任何資料。manifest 缺／錯、`UI/API` 非嚴格 19087、前置 GET 缺任一，皆 `BLOCKED` 零 mutation，不 confirm／publish。live 完整性以實跑為準，未跑仍 `UNVERIFIED`，不宣稱完成。
+
+離線回放 T36 核對平台寫入及 Run 輪詢帶上同源 session，缺少登入時回 401。
