@@ -66,13 +66,16 @@ func (p *Service) pinGatewayAssignment(ctx context.Context, tx *sql.Tx, d Dispat
 		var snapshot any
 		reason := ""
 		if d.status == "queued" && !a.CancelRequested {
-			harness, domain, event := a.InlineResources()
+			harness, instructions, event := a.InlineResources()
 			originalSource := AuthorSource(a)
-			if event.Status == "loaded" && (len(harness) > 0 || len(domain) > 0) {
+			if event.Status == "loaded" && (harness != "" || len(instructions) > 0) {
 				if d.kind == "author" {
-					a.DomainInstructions = joinGatewayInstructions(append(harness, domain...), a.DomainInstructions)
+					if harness != "" {
+						a.Harness = harness
+					}
+					a.DomainInstructions = joinGatewayInstructions(instructions, a.DomainInstructions)
 				}
-				if d.kind != "author" || !ValidCompanyAuthorText(a.Harness) || !ValidCompanyAuthorText(a.DomainInstructions) {
+				if (d.kind != "author" && len(instructions) > 0) || !ValidCompanyAuthorText(a.Harness) || !ValidCompanyAuthorText(a.DomainInstructions) {
 					event.Status, event.ErrorCode = "failed", "unsupported_format"
 				}
 			}
