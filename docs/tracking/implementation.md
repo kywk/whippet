@@ -19,7 +19,7 @@
 | STC-11 相容殘留清除（Ticket 11） | 完成（`stc-11a` `f33ce11`、`stc-11b` `24ad80a`、`stc-11c` `59d6d1f`） | STC-3–7 | `scriptOrigin` 只剩 ai/manual、Live offer 必帶 ID、刪除舊提案形狀與舊標籤等相容分支。 |
 | STC-8 領域拆分草案（Ticket 08） | 完成（`b49d81d`，補充 `10afa3b`；使用者 2026-12-11 確認） | STC-3–7 | 草案見 `docs/architecture/server-modules-draft.md`。 |
 | STC-9 依領域拆分 Server（Ticket 09 → 12–24） | 完成（2026-12-11，Herdr Codex GPT-6.2-Sol ultra；最後合併 `a3c97b3`） | STC-8 | 13 個子任務依 A–G 波次完成；13/14、21/17 衝突由獨立整合分支解決，16/19 衝突由總指揮處理。 |
-| STC-10 端到端驗收與合併（Ticket 10） | 進行中（Herdr Codex GPT-6.2-Sol ultra `stc-10`） | STC-9 | 真實 Corgi `7f273b2` 上 R1–R8，合併至本機 `develop`，不 push。 |
+| STC-10 端到端驗收與合併（Ticket 10） | 完成（2026-12-11，Herdr Codex GPT-6.2-Sol ultra `stc-10` `5d80384`；總指揮最終修正與合併） | STC-9 | Corgi `7f273b2` 快照上 R1–R8 全數通過（fixture `69588ccc1c7f`，[實測結果](../guides/agent-gateway-integration.md)）。驗收中修正撰稿引擎讀取 Corgi v2 harness、Manager 清單排序與本機種子；最終刪除 `needs_confirmation` 舊生命週期。已合併至本機 `develop`，未 push。 |
 
 第 1 波整合（`b0a3640`）：Server 建置與 vet、Worker、Web 通過；Server 整合測試只有 8 個團隊測試因 `contracts/testdata/agent-team.json` 已刪除而失敗，Manager 的 v16 團隊 fixture 測試同因，兩者都由 STC-5 刪除；agent-bridge 測試仍引用已刪除的 Worker spike fixture，交 STC-5 修正。
 
@@ -47,3 +47,5 @@ Whippet 管理 Workspace、成員、測試帳號與受管 Manager。測試與 Mo
 第 3 階段收尾（`9d5f121` 後）：STC-11 合併後 Server build／vet、整合測試（`-race -p 1`，79s）、Worker、Manager、agent-bridge、Web 全數通過。STC-8 草案已補上第 3 階段後新增檔案的歸屬，待使用者確認。
 
 第 4 階段整合（`a3c97b3`）：Server build／vet、整合測試（`-race -p 1`，90s）、Worker、Manager、agent-bridge、Web 全數通過。
+
+最終整合（合併前）：Server build／vet、整合測試（`-race -p 1`）、Worker、Manager、agent-bridge、Web 全數通過。單軌收斂與架構重構結案。

@@ -4,12 +4,12 @@
 
 **Blocked by:** 09
 
-**Status:** todo
+**Status:** done
 
 - [x] 隔離 PostgreSQL 以 Flyway 建庫，使用指定版本的 Corgi 原始碼啟動單軌 Gateway、Whippet Server、Manager 與 Docker Worker，執行 `gateway-whippet-smoke.py` 驗證 R1–R4。
 - [x] Web 正式建置並以 Chrome 驗證 R6；以搜尋清單驗證 R5；以連結檢查驗證 R7；以相依檢查驗證 R8。
 - [x] 在[單軌收斂後實測結果](../../../guides/agent-gateway-integration.md#2026-12-11-單軌收斂後實測結果)記錄環境、版本、Run／task ID 與 R1–R8 結果。
-- [ ] 更新實作計畫狀態；合併至本機 `develop`，清理 worktree 與隔離資料庫。
+- [x] 更新實作計畫狀態；合併至本機 `develop`，清理 worktree 與隔離資料庫。
 
 **Owner：** 總指揮／整合。
 
