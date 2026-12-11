@@ -2,7 +2,7 @@
 
 Self-hosted Playwright 測試平台，讓 QA 透過對話建立、驗證與發佈測試，並由遠端 Worker 執行。
 
-最近完成事項、下一個可執行任務、環境需求與驗收證據見 [實作計畫](docs/tracking/implementation.md#整合驗收與部署證據)。
+最近完成事項、下一個可執行任務、環境需求與驗收證據見 [實作計畫](docs/tracking/implementation.md)。
 
 公司共用的 Agent Gateway「Corgi」可獨立部署，Whippet 可依 Workspace 切換受管撰稿與 MCP 接單。部署設定見 [Server 串接說明](services/server/README.md#agent-gateway-撰稿)，跨產品驗收見 [Gateway 整合指南](docs/guides/agent-gateway-integration.md)。
 
