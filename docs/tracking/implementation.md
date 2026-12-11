@@ -23,6 +23,26 @@
 
 第 1 波整合（`b0a3640`）：Server 建置與 vet、Worker、Web 通過；Server 整合測試只有 8 個團隊測試因 `contracts/testdata/agent-team.json` 已刪除而失敗，Manager 的 v16 團隊 fixture 測試同因，兩者都由 STC-5 刪除；agent-bridge 測試仍引用已刪除的 Worker spike fixture，交 STC-5 修正。
 
+第 3 波整合（`292a979`）：Server build／vet、整合測試（`-race -p 1`，84s）、Worker、Manager、agent-bridge、Web 建置全數通過。
+
+第 3 階段收尾（`9d5f121` 後）：STC-11 合併後 Server build／vet、整合測試（`-race -p 1`，79s）、Worker、Manager、agent-bridge、Web 全數通過。STC-8 草案補上第 3 階段後新增檔案的歸屬，之後經使用者確認。
+
+第 4 階段整合（`a3c97b3`）：Server build／vet、整合測試（`-race -p 1`，90s）、Worker、Manager、agent-bridge、Web 全數通過。
+
+最終整合（合併前）：Server build／vet、整合測試（`-race -p 1`）、Worker、Manager、agent-bridge、Web 全數通過。單軌收斂與架構重構結案。
+
+## 下一步
+
+[結案交接與下一位 PM 的 Prompt](../requirements/single-track-consolidation/pm-prompt.md)。開工時在本表登記承接者。
+
+| 任務 | 狀態 | 依賴 | 完成條件 |
+| --- | --- | --- | --- |
+| NX-1 Compose 全堆疊部署驗證 | 待辦 | — | 乾淨環境依 README 建置映像，`migrate` 成功後 Server／Web 啟動；正式 profile 無種子、local profile 有種子；從 Web 執行範例測試並開啟報告。 |
+| NX-2 本地純 Playwright 路徑實機補驗 | 待辦 | — | 真實 Manager／Docker Worker 上 retest、inspection、登入驗證、custom report 預覽通過；`custom-report-acceptance.py` 與黃金任務集重跑。 |
+| NX-3 Web 人工走查 | 待辦 | — | 真實 Chrome 走完登入、全站管理、設定提案、撰稿、驗證、發佈、正式 Run 報告、MCP Token。 |
+| NX-4 測試 Workspace 試行 | 待辦 | NX-1 | 清庫部署，設定一個 Workspace 的 Corgi Project、Key 與目標，從正常入口完成撰稿與驗證並記錄 ID。 |
+| NX-5 測試技術債 | 待辦 | — | 修正 `go vet -tags=integration` 的 5 則警告；8 個里程碑命名的測試依行為更名，斷言不變。 |
+
 ## Corgi 單軌串接與消費端治理
 
 [需求與驗收 A1–A6](../requirements/corgi-single-track/spec.md) · [契約介面 v1](../../contracts/corgi-single-track-v1.md) · [分工任務](delegation.md#corgi-單軌串接與消費端治理) · [維運作業手冊](../guides/corgi-operations-runbook.md) · 給 Corgi 的消費端建議。本表為唯一進度來源，開工時登記實際承接者。
@@ -41,11 +61,3 @@
 ## 現行能力摘要
 
 Whippet 管理 Workspace、成員、測試帳號與受管 Manager。測試與 Module 經草稿驗證及人工發佈後可執行並查看報告。Corgi 負責 AI 目標、模型與配額；Whippet 負責 MCP 授權、腳本驗證與執行資源回收。
-
-第 3 波整合（`292a979`）：Server build／vet、整合測試（`-race -p 1`，84s）、Worker、Manager、agent-bridge、Web 建置全數通過。
-
-第 3 階段收尾（`9d5f121` 後）：STC-11 合併後 Server build／vet、整合測試（`-race -p 1`，79s）、Worker、Manager、agent-bridge、Web 全數通過。STC-8 草案已補上第 3 階段後新增檔案的歸屬，待使用者確認。
-
-第 4 階段整合（`a3c97b3`）：Server build／vet、整合測試（`-race -p 1`，90s）、Worker、Manager、agent-bridge、Web 全數通過。
-
-最終整合（合併前）：Server build／vet、整合測試（`-race -p 1`）、Worker、Manager、agent-bridge、Web 全數通過。單軌收斂與架構重構結案。
