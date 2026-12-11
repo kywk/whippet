@@ -33,7 +33,7 @@
 
 ## 下一步
 
-[結案交接與下一位 PM 的 Prompt](../requirements/single-track-consolidation/pm-prompt.md)。開工時在本表登記承接者。整合分支 `ops/next-steps`，worktree `~/workspace/worktree/whippet/next-steps`。
+[第 1 波交接與下一位 PM 的 Prompt](../requirements/next-steps/pm-prompt.md)（前一輪：[單軌收斂結案交接](../requirements/single-track-consolidation/pm-prompt.md)）。開工時在本表登記承接者。第 1 波（2026-12-11）整合分支 `ops/next-steps` 已合併至 `develop`（`ca0cf30`）並刪除。
 
 | 任務 | 狀態 | 依賴 | 完成條件 |
 | --- | --- | --- | --- |
