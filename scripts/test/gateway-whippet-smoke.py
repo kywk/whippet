@@ -542,7 +542,10 @@ class CorgiProject:
 
         corgi.publish(self, {
             "direct_agent_ids": [self.external["id"], self.browser["id"]],
-            "groups": {self.author["id"]: {"strategy": "ordered", "agent_ids": [self.primary, self.backup]}},
+            "groups": {self.author["id"]: {
+                "strategy": "ordered",
+                "agent_ids": [self.primary, self.backup, f"{self.id}-vercel", f"{self.id}-pi"],
+            }},
             "agents": pins,
         }, "smoke-initial")
         self.key = corgi.admin("POST", self.path + "/keys", {
@@ -573,6 +576,8 @@ def start_corgi(args, stack, root, db_name, port, projects, node_id, external_no
         return corgi, None, None
 
     command("docker", "exec", db_name, "createdb", "-U", "postgres", "gateway")
+    # Keep compilation of policy queries out of the fixture's short request deadlines.
+    command("docker", "exec", db_name, "psql", "-U", "postgres", "-c", "ALTER DATABASE gateway SET jit = off")
     with (root / "corgi-flyway.log").open("wb") as log:
         subprocess.run([str(args.corgi_root.resolve() / "scripts/flyway.sh"), "migrate"], check=True,
                        env=service_env({"FLYWAY_URL": f"jdbc:postgresql://127.0.0.1:{port}/gateway",
@@ -630,8 +635,12 @@ def run(args, root):
     pool_id = args.pool_id or "gw3-" + run_tag
     managed_provider, external_provider = "smoke-openai-" + run_tag, "smoke-mcp-" + run_tag
     with ExitStack() as stack:
+        # Host-side binaries need the database's loopback port. Docker does not
+        # publish ports for containers attached only to an internal network.
+        compose_override = root / "compose.smoke.yml"
+        compose_override.write_text("networks:\n  database:\n    internal: false\n")
         compose = ["docker", "compose", "-p", "whippet-smoke-" + uuid.uuid4().hex,
-                   "-f", str(REPO / "deploy/compose.server.yml")]
+                   "-f", str(REPO / "deploy/compose.server.yml"), "-f", str(compose_override.resolve())]
         password = secrets.token_urlsafe(32)
         compose_env = service_env({"POSTGRES_USER": "postgres", "POSTGRES_DB": "postgres",
                                    "POSTGRES_PASSWORD": password, "MANAGER_TOKEN": secrets.token_urlsafe(32)})
@@ -650,6 +659,12 @@ def run(args, root):
 
         until("PostgreSQL", db_ready, 30)
         subprocess.run([*compose, "run", "--rm", "--no-deps", "migrate"], env=compose_env, check=True)
+        subprocess.run([*compose, "run", "--rm", "--no-deps", "migrate", "validate"], env=compose_env, check=True)
+        fixture_counts = ("docker", "exec", db_name, "psql", "-U", "postgres", "-Atc",
+                          "SELECT (SELECT count(*) FROM workspaces), (SELECT count(*) FROM tests)")
+        assert command(*fixture_counts) == "0|0", "production migration loaded local fixtures"
+        subprocess.run([*compose, "run", "--rm", "--no-deps", "seed-local"], env=compose_env, check=True)
+        assert command(*fixture_counts) == "1|2", "local Flyway profile did not load its fixtures"
         cert, key = root / "localhost.crt", root / "localhost.key"
         command("openssl", "req", "-x509", "-nodes", "-newkey", "rsa:2048", "-subj", "/CN=127.0.0.1",
                 "-addext", "subjectAltName=IP:127.0.0.1", "-days", "1", "-out", str(cert), "-keyout", str(key))
@@ -792,8 +807,11 @@ def configure_workspace(db_name, workspace, name, site_port):
     # Seed synthetic scope only. Author, validation, publication and browser
     # operations below always use their regular HTTP or MCP entrypoints.
     target = f"http://host.docker.internal:{site_port}"
-    config = json.dumps({"name": name, "targets": [{"name": "Synthetic site", "origin": target}],
-                         "dependencies": [], "excludedOrigins": [], "loginRoles": [], "timeoutMs": 15000})
+    config = json.dumps({"name": name, "purpose": "Exercise the Corgi single-track integration",
+                         "backgroundSummary": "Synthetic host used by the smoke fixture.",
+                         "targets": [{"name": "Synthetic site", "origin": target, "testScope": "guest"}],
+                         "dependencies": [], "excludedOrigins": [], "loginRoles": [], "testAccounts": [],
+                         "timeoutMs": 15000})
     command("docker", "exec", "-i", db_name, "psql", "-v", "ON_ERROR_STOP=1", "-U", "postgres",
             "-v", "workspace=" + workspace, "-v", "config=" + config, input=b"""
 UPDATE workspaces SET lifecycle='active',scope_status='confirmed',authorization_revision=1,
@@ -1040,8 +1058,10 @@ COMMIT;
     def reorder_group(self, run_id, original):
         group_id = self.project.author["id"]
         route = self.route_state()
+        current = self.project.settings["groups"][group_id]["agent_ids"]
         settings = {**self.project.settings, "groups": {
-            group_id: {"strategy": "ordered", "agent_ids": [self.project.backup, self.project.primary]},
+            group_id: {"strategy": "ordered",
+                       "agent_ids": [self.project.backup, *(agent for agent in current if agent != self.project.backup)]},
         }}
         self.corgi.publish(self.project, settings, "smoke-reorder-group")
         catalog = self.consume("GET", "/targets")
