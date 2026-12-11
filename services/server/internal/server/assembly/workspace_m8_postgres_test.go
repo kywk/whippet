@@ -25,9 +25,9 @@ func TestM8WorkspaceSliceA(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
 	ctx = withActor(ctx, platformActor{user: access.PresentUser(access.DevelopmentAdmin, "Super Admin", core.SuperAdmin)})
 
-	legacy, err := p.WorkspaceService.Workspaces(ctx)
-	if err != nil || len(legacy) != 1 || legacy[0].Lifecycle != "needs_confirmation" || legacy[0].Settings != nil || legacy[0].ScopeStatus != "unconfirmed" {
-		t.Fatalf("legacy confirmation: %+v %v", legacy, err)
+	seeded, err := p.WorkspaceService.Workspaces(ctx)
+	if err != nil || len(seeded) != 1 || seeded[0].Lifecycle != "draft" || seeded[0].Settings != nil || seeded[0].ScopeStatus != "unconfirmed" {
+		t.Fatalf("seeded draft Workspace: %+v %v", seeded, err)
 	}
 	files, err := rundomain.NewLocalArtifacts(t.TempDir())
 	if err != nil {
@@ -208,7 +208,7 @@ func TestM8WorkspaceSliceA(t *testing.T) {
 	if _, err := p.TestcaseService.Publish(ctx, test.ID, afterDraft.EditingSessionID, afterDraft.Revision, core.NewID(), true); !errors.Is(err, core.ErrConflict) {
 		t.Fatalf("new publish not gated: %v", err)
 	}
-	seedTests, err := p.TestcaseService.Tests(ctx, legacy[0].ID)
+	seedTests, err := p.TestcaseService.Tests(ctx, seeded[0].ID)
 	if err != nil {
 		t.Fatal(err)
 	}

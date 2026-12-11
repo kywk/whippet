@@ -121,7 +121,7 @@ Migration 010 保護來源及確認綁定的不可變快照；A 已 terminal 的
 
 ## Workspace 訪談、提案與快照（M8 A 基礎，B 覆蓋暫態限制）
 
-GET 列表／詳情／Conversation 均純讀。新增 Workspace 為 draft／unconfirmed、revision=1，獨立保存一個設定 Conversation；舊資料為 needs_confirmation、settings=null，不把 M5 網站清單當成已確認範圍。頂層 sites/defaultTestUrl/timeoutMs 保留唯讀投影，canonical 設定只有 settings。舊 PATCH 一律 405 proposal_required，不保留修改名稱／timeout 的例外。
+GET 列表／詳情／Conversation 均純讀。新增 Workspace 為 draft／unconfirmed、revision=1，獨立保存一個設定 Conversation。頂層 sites/defaultTestUrl/timeoutMs 保留唯讀投影，canonical 設定只有 settings。舊 PATCH 一律 405 proposal_required，不保留修改名稱／timeout 的例外。
 
 | Method | Path | 請求／權威回應 |
 | --- | --- | --- |

@@ -1003,7 +1003,7 @@ CREATE TABLE public.workspaces (
     id uuid NOT NULL,
     name text NOT NULL,
     settings jsonb DEFAULT '{"sites": [], "revision": 1, "timeoutMs": 60000, "defaultTestUrl": ""}'::jsonb NOT NULL,
-    lifecycle text DEFAULT 'needs_confirmation'::text NOT NULL,
+    lifecycle text DEFAULT 'draft'::text NOT NULL,
     canonical_config jsonb,
     authorization_revision bigint DEFAULT 0 NOT NULL,
     scope_status text DEFAULT 'unconfirmed'::text NOT NULL,
@@ -1019,7 +1019,7 @@ CREATE TABLE public.workspaces (
     CONSTRAINT workspace_archive_fields CHECK ((((archive_status = 'active'::text) AND (archive_mode IS NULL) AND (archive_started_at IS NULL) AND (archived_at IS NULL)) OR ((archive_status = 'archiving'::text) AND (archive_mode IS NOT NULL) AND (archive_started_at IS NOT NULL) AND (archived_at IS NULL)) OR ((archive_status = 'archived'::text) AND (archive_mode IS NOT NULL) AND (archive_started_at IS NOT NULL) AND (archived_at IS NOT NULL)))),
     CONSTRAINT workspaces_archive_mode_check CHECK ((archive_mode = ANY (ARRAY['drain'::text, 'cancel'::text]))),
     CONSTRAINT workspaces_archive_status_check CHECK ((archive_status = ANY (ARRAY['active'::text, 'archiving'::text, 'archived'::text]))),
-    CONSTRAINT workspaces_lifecycle_check CHECK ((lifecycle = ANY (ARRAY['draft'::text, 'needs_confirmation'::text, 'active'::text]))),
+    CONSTRAINT workspaces_lifecycle_check CHECK ((lifecycle = ANY (ARRAY['draft'::text, 'active'::text]))),
     CONSTRAINT workspaces_management_revision_check CHECK ((management_revision > 0)),
     CONSTRAINT workspaces_scope_status_check CHECK ((scope_status = ANY (ARRAY['unconfirmed'::text, 'confirmed'::text, 'revoking'::text])))
 );
