@@ -50,7 +50,7 @@ func newArchiveFixture(t *testing.T) *archiveFixture {
 	p, ctx := workspaceTestDB(t)
 
 	manualSeedVersions(t, p, ctx)
-	if _, err := p.DB.ExecContext(ctx, `UPDATE workspaces SET lifecycle='active',scope_status='confirmed',canonical_config=$2 WHERE id=$1`, admWorkspaceID, core.JSONText(m8Config())); err != nil {
+	if _, err := p.DB.ExecContext(ctx, `UPDATE workspaces SET lifecycle='active',scope_status='confirmed',canonical_config=$2 WHERE id=$1`, admWorkspaceID, core.JSONText(workspaceConfigFixture())); err != nil {
 		t.Fatal(err)
 	}
 	files, err := rundomain.NewLocalArtifacts(t.TempDir())
@@ -204,7 +204,7 @@ func TestADM1WorkspaceArchivePostgres(t *testing.T) {
 			}
 			var workspace workspacedomain.Workspace
 			f.decode(f.platform("GET", "/api/workspaces/"+admWorkspaceID, "", 200).Body.Bytes(), &workspace)
-			if workspace.Name != "發行驗收" || workspace.Settings.Name != m8Config().Name || workspace.Revision != 1 {
+			if workspace.Name != "發行驗收" || workspace.Settings.Name != workspaceConfigFixture().Name || workspace.Revision != 1 {
 				t.Fatalf("management rename changed settings: %+v", workspace)
 			}
 			f.platform("PATCH", admWorkspacePath, `{"revision":1,"name":"過期"}`, 409)

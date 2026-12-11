@@ -5,7 +5,7 @@ import {loginAs} from 'whippet/login';
 // Credentials are supplied by its real HTTPS resolve, never this spec/env.
 const roleId='REPLACE_WITH_SERVER_ROLE_UUID';
 
-test('M8 real Server role login',async({page},testInfo)=>{
+test('real Server role login',async({page},testInfo)=>{
   await page.goto('/login');
   await expect(page.locator('#username')).toBeVisible();
   await expect(page.locator('#password')).toBeVisible();

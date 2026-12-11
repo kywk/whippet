@@ -16,7 +16,7 @@ import (
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
-func TestM8BServerLifecycle(t *testing.T) {
+func TestWorkspaceAuthorPublicationAndCredentialLifecycle(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
 	ctx = withActor(ctx, platformActor{user: access.PresentUser(access.DevelopmentAdmin, "Super Admin", core.SuperAdmin)})
 	ctx = enableSeedAuthorGateway(t, ctx, p)
@@ -199,7 +199,7 @@ func TestM8BServerLifecycle(t *testing.T) {
 		}
 		return *w.CurrentProposal
 	}
-	config := m8Config()
+	config := workspaceConfigFixture()
 	config.Targets[0].TestScope = workspacedomain.TestScopeGuest
 	proposal := seedAssignedProposalRole(t, p, ctx, interview(workspace.ID, config), config.LoginRoles[0])
 	role := *proposal.Content.LoginRoles[0].RoleID

@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-func m8Config() map[string]any {
+func workspaceConfigFixture() map[string]any {
 	return map[string]any{"name": "合成工作區", "purpose": "登入驗測", "backgroundSummary": "保留背景", "targets": []any{map[string]any{"name": "網站", "purpose": "主要目標", "origin": "https://example.test"}}, "dependencies": []any{}, "excludedOrigins": []any{}, "exclusions": "", "loginRoles": []any{}, "defaultTestUrl": "https://example.test/tasks", "timeoutMs": 60000}
 }
 func m8Dispatch(t *testing.T) Dispatch {
@@ -30,7 +30,7 @@ func m8Dispatch(t *testing.T) Dispatch {
 }
 
 func wlaProposal(scope string) map[string]any {
-	config := m8Config()
+	config := workspaceConfigFixture()
 	config["targets"].([]any)[0].(map[string]any)["testScope"] = scope
 	config["testAccounts"] = []any{}
 	return config
@@ -141,7 +141,7 @@ func TestWLA1WorkspaceProposalReadinessCannotAuthorizeBrowserOrForgeEvidence(t *
 
 func TestWLA3WorkspaceProposalRejectsRoleAsAccountID(t *testing.T) {
 	id, ref := newID(), newID()
-	base := m8Config()
+	base := workspaceConfigFixture()
 	base["loginRoles"] = []any{map[string]any{"roleId": id, "name": "原會員", "loginMethod": "form", "loginOrigin": "https://example.test"}}
 	config, _ := json.Marshal(base)
 	version := int64(1)
@@ -279,14 +279,14 @@ func TestM8WorkspaceRejectsUnknownSecretAuthorizationAndInvalidScope(t *testing.
 			c["dependencies"] = []any{map[string]any{"name": "任意", "purpose": "target", "origin": "https://other.test"}}
 		},
 	} {
-		c := m8Config()
+		c := workspaceConfigFixture()
 		mutate(c)
 		raw, _ := json.Marshal(c)
 		if validWorkspaceConfig(raw, nil) == nil {
 			t.Fatal("invalid config accepted")
 		}
 	}
-	c := m8Config()
+	c := workspaceConfigFixture()
 	c["excludedOrigins"] = []string{}
 	for i := 0; i < 40; i++ {
 		c["excludedOrigins"] = append(c["excludedOrigins"].([]string), "https://"+newID()+".test")
@@ -331,7 +331,7 @@ func TestM8WorkspaceArtifactUsesJournalOwnerAndOnlyProposalSchema(t *testing.T) 
 			t.Fatal("accepted forbidden output field", key)
 		}
 	}
-	c := m8Config()
+	c := workspaceConfigFixture()
 	c["loginRoles"] = []any{map[string]any{"roleId": newID(), "name": "不屬此工作區", "loginMethod": "form", "loginOrigin": "https://example.test"}}
 	good["proposal"] = c
 	atomicJSON(file, good)

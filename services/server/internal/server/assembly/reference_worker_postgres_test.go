@@ -21,19 +21,19 @@ import (
 	"github.com/whippet/whippet/services/server/internal/toolregistry"
 )
 
-func TestM12ReferenceWorkerMCPClaimToolSubmitAndRecovery(t *testing.T) {
+func TestReferenceWorkerMCPClaimToolSubmitAndRecovery(t *testing.T) {
 	for _, engine := range []string{"vercel", "pi"} {
-		t.Run(engine, func(t *testing.T) { runM12ReferenceWorkerFlow(t, false, engine) })
+		t.Run(engine, func(t *testing.T) { runReferenceWorkerFlow(t, false, engine) })
 	}
 }
 
-func TestM12FrozenSnapshotMCPAndSubmitRecovery(t *testing.T) {
+func TestFrozenSnapshotMCPAndSubmitRecovery(t *testing.T) {
 	for _, engine := range []string{"vercel", "pi"} {
-		t.Run(engine, func(t *testing.T) { runM12ReferenceWorkerFlow(t, true, engine) })
+		t.Run(engine, func(t *testing.T) { runReferenceWorkerFlow(t, true, engine) })
 	}
 }
 
-func runM12ReferenceWorkerFlow(t *testing.T, frozen bool, engine string) {
+func runReferenceWorkerFlow(t *testing.T, frozen bool, engine string) {
 	// MCP publishes all packaged resources. The older M10 fixture deliberately
 	// omits catalog-reuse and therefore correctly disables the entire MCP gate.
 	t.Setenv("WHIPPET_SKILLS_PATH", toolregistry.RepositoryFile("runtimes", "worker", "skills"))

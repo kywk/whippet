@@ -52,7 +52,7 @@ func credentialFixture(t *testing.T) (record, credentialRequest, credentialValue
 	t.Helper()
 	d := m8Dispatch(t)
 	role, ref := newID(), newID()
-	config := m8Config()
+	config := workspaceConfigFixture()
 	config["loginRoles"] = []any{map[string]any{"roleId": role, "name": "合成角色", "loginMethod": "form", "loginOrigin": "https://example.test"}}
 	d.WorkspaceContext, _ = json.Marshal(map[string]any{"schemaVersion": "1", "workspaceId": d.WorkspaceID, "settingsRevision": 1, "config": config, "roleRefs": []any{map[string]any{"roleId": role, "secretRef": ref, "secretVersion": 1, "configured": true}}})
 	r := record{RunID: newID(), AttemptID: newID(), WorkspaceID: d.WorkspaceID, WorkspaceContext: d.WorkspaceContext}
