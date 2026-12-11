@@ -10,7 +10,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/whippet/whippet/services/server/internal/server"
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 func TestLoadSecretVault(t *testing.T) {
@@ -59,7 +59,7 @@ func TestLoadSecretVault(t *testing.T) {
 			if (v != nil) != tt.available || (err != nil) != tt.wantErr {
 				t.Fatal("unexpected vault state")
 			}
-			if err != nil && tt.name != "both" && !errors.Is(err, server.ErrSecretsUnavailable) {
+			if err != nil && tt.name != "both" && !errors.Is(err, workspacedomain.ErrSecretsUnavailable) {
 				t.Fatal("expected a sanitized vault error")
 			}
 			if tt.name == "both" && (err == nil || !strings.Contains(err.Error(), "mutually exclusive")) {

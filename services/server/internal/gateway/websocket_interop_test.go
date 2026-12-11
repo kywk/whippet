@@ -14,7 +14,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
-	"github.com/whippet/whippet/services/server/internal/server"
+	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/testcase"
 	xwebsocket "golang.org/x/net/websocket"
 )
 
@@ -22,7 +23,7 @@ import (
 // net.Pipe provides a full-duplex net.Conn without requiring a listening socket.
 func TestPeerSendXNetLargePayload(t *testing.T) {
 	pattern := "繁體🌏<>&\"\\\n"
-	maximum := strings.Repeat(pattern, server.MaxScriptBytes/len(pattern)) + strings.Repeat("x", server.MaxScriptBytes%len(pattern))
+	maximum := strings.Repeat(pattern, testcase.MaxScriptBytes/len(pattern)) + strings.Repeat("x", testcase.MaxScriptBytes%len(pattern))
 	for _, tc := range []struct{ name, script string }{
 		{"ascii_over_4kb", strings.Repeat("a", 4500)},
 		{"unicode_over_4kb", strings.Repeat("中文🌏", 700)},
@@ -30,15 +31,15 @@ func TestPeerSendXNetLargePayload(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, client := interopConnection(t)
-			runID, attemptID := server.NewID(), server.NewID()
-			dispatch := server.NewEnvelope("dispatch", "interop-manager", runID, attemptID, struct {
+			runID, attemptID := core.NewID(), core.NewID()
+			dispatch := core.NewEnvelope("dispatch", "interop-manager", runID, attemptID, struct {
 				Kind      string `json:"kind"`
 				Script    string `json:"script"`
 				TimeoutMS int    `json:"timeoutMs"`
 			}{"run", tc.script, 60000})
 			retry := dispatch
-			retry.MessageID = server.NewID()
-			messages := []server.Envelope{dispatch, retry, server.NewEnvelope("heartbeat_ack", "interop-manager", "", "", struct{}{})}
+			retry.MessageID = core.NewID()
+			messages := []core.Envelope{dispatch, retry, core.NewEnvelope("heartbeat_ack", "interop-manager", "", "", struct{}{})}
 			sent := make(chan error, 1)
 			go func() {
 				for _, message := range messages {
@@ -50,7 +51,7 @@ func TestPeerSendXNetLargePayload(t *testing.T) {
 				sent <- nil
 			}()
 			for i, expected := range messages {
-				var got server.Envelope
+				var got core.Envelope
 				if err := xwebsocket.JSON.Receive(client, &got); err != nil {
 					t.Fatalf("x/net JSON.Receive message %d (%s, script %d bytes): %v", i, expected.Type, len(tc.script), err)
 				}
@@ -109,6 +110,6 @@ func interopConnection(t *testing.T) (*peer, *xwebsocket.Conn) {
 	if serverSide.err != nil {
 		t.Fatal(serverSide.err)
 	}
-	client.MaxPayloadBytes = 6*server.MaxScriptBytes + 512*1024
+	client.MaxPayloadBytes = 6*testcase.MaxScriptBytes + 512*1024
 	return &peer{conn: serverSide.conn}, client
 }

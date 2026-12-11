@@ -10,10 +10,11 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
-	"github.com/whippet/whippet/services/server/internal/server"
+	"github.com/whippet/whippet/services/server/internal/core"
+	rundomain "github.com/whippet/whippet/services/server/internal/run"
 )
 
-type LiveGateway struct{ Hub *server.LiveHub }
+type LiveGateway struct{ Hub *rundomain.LiveHub }
 
 func sameLiveOrigin(r *http.Request) bool {
 	origin, err := url.Parse(r.Header.Get("Origin"))
@@ -40,7 +41,7 @@ type liveWriter interface {
 	Close() error
 }
 
-func writeLiveJSON(conn liveWriter, message server.LiveMessage) error {
+func writeLiveJSON(conn liveWriter, message rundomain.LiveMessage) error {
 	data, err := json.Marshal(message)
 	if err != nil {
 		return err
@@ -53,8 +54,8 @@ func writeLiveJSON(conn liveWriter, message server.LiveMessage) error {
 }
 
 func rejectLive(conn *websocket.Conn, err error) {
-	message := server.LiveMessage{Type: "error", Code: "unavailable", Message: "Live connection unavailable."}
-	var liveErr *server.LiveError
+	message := rundomain.LiveMessage{Type: "error", Code: "unavailable", Message: "Live connection unavailable."}
+	var liveErr *rundomain.LiveError
 	if errors.As(err, &liveErr) {
 		message.Code, message.Message = liveErr.Code, liveErr.Message
 	}
@@ -62,7 +63,7 @@ func rejectLive(conn *websocket.Conn, err error) {
 }
 
 func (g *LiveGateway) Viewer(w http.ResponseWriter, r *http.Request) {
-	if !server.ValidID(r.PathValue("id")) {
+	if !core.ValidID(r.PathValue("id")) {
 		http.Error(w, "invalid Run ID", http.StatusBadRequest)
 		return
 	}
@@ -83,7 +84,7 @@ func (g *LiveGateway) Viewer(w http.ResponseWriter, r *http.Request) {
 
 func (g *LiveGateway) Media(w http.ResponseWriter, r *http.Request) {
 	id, attemptID, viewerID := r.PathValue("id"), r.URL.Query().Get("attemptId"), r.URL.Query().Get("viewerId")
-	if !server.ValidID(id) || !server.ValidID(attemptID) || !server.ValidID(viewerID) {
+	if !core.ValidID(id) || !core.ValidID(attemptID) || !core.ValidID(viewerID) {
 		http.Error(w, "invalid live binding", http.StatusBadRequest)
 		return
 	}
@@ -105,7 +106,7 @@ func (g *LiveGateway) Media(w http.ResponseWriter, r *http.Request) {
 
 func (g *LiveGateway) SessionViewer(w http.ResponseWriter, r *http.Request) {
 	sessionID, leaseID := r.PathValue("sessionId"), r.PathValue("leaseId")
-	if !server.ValidID(sessionID) || !server.ValidID(leaseID) {
+	if !core.ValidID(sessionID) || !core.ValidID(leaseID) {
 		http.Error(w, "invalid browser session binding", http.StatusBadRequest)
 		return
 	}
@@ -126,7 +127,7 @@ func (g *LiveGateway) SessionViewer(w http.ResponseWriter, r *http.Request) {
 
 func (g *LiveGateway) SessionMedia(w http.ResponseWriter, r *http.Request) {
 	sessionID, leaseID, viewerID := r.PathValue("sessionId"), r.PathValue("leaseId"), r.URL.Query().Get("viewerId")
-	if !server.ValidID(sessionID) || !server.ValidID(leaseID) || !server.ValidID(viewerID) {
+	if !core.ValidID(sessionID) || !core.ValidID(leaseID) || !core.ValidID(viewerID) {
 		http.Error(w, "invalid browser session live binding", http.StatusBadRequest)
 		return
 	}
@@ -145,7 +146,7 @@ func (g *LiveGateway) SessionMedia(w http.ResponseWriter, r *http.Request) {
 	g.serve(conn, session, endpoint, true)
 }
 
-func (g *LiveGateway) serveViewer(ctx context.Context, conn *websocket.Conn, session *server.LiveSession) {
+func (g *LiveGateway) serveViewer(ctx context.Context, conn *websocket.Conn, session *rundomain.LiveSession) {
 	stop := context.AfterFunc(ctx, func() {
 		_ = conn.Close()
 		g.Hub.CloseViewer(session)
@@ -154,12 +155,12 @@ func (g *LiveGateway) serveViewer(ctx context.Context, conn *websocket.Conn, ses
 	g.serve(conn, session, session.Viewer, false)
 }
 
-func (g *LiveGateway) serve(conn *websocket.Conn, session *server.LiveSession, endpoint *server.LiveEndpoint, media bool) {
-	conn.SetReadLimit(server.MaxLiveFrameBytes)
+func (g *LiveGateway) serve(conn *websocket.Conn, session *rundomain.LiveSession, endpoint *rundomain.LiveEndpoint, media bool) {
+	conn.SetReadLimit(rundomain.MaxLiveFrameBytes)
 	writerDone := make(chan struct{})
 	go func() { defer close(writerDone); writeLive(conn, endpoint) }()
 	for {
-		_ = conn.SetReadDeadline(time.Now().Add(server.LiveLease))
+		_ = conn.SetReadDeadline(time.Now().Add(rundomain.LiveLease))
 		kind, data, err := conn.ReadMessage()
 		if err != nil {
 			break
@@ -168,12 +169,12 @@ func (g *LiveGateway) serve(conn *websocket.Conn, session *server.LiveSession, e
 			if media {
 				err = g.Hub.Frame(session, endpoint, data)
 			} else {
-				err = &server.LiveError{Code: "unsupported", Message: "Viewer is read-only; binary input is not supported."}
+				err = &rundomain.LiveError{Code: "unsupported", Message: "Viewer is read-only; binary input is not supported."}
 			}
 		} else if kind == websocket.TextMessage {
-			var message server.LiveMessage
+			var message rundomain.LiveMessage
 			if json.Unmarshal(data, &message) != nil {
-				err = &server.LiveError{Code: "invalid_message", Message: "Invalid live JSON."}
+				err = &rundomain.LiveError{Code: "invalid_message", Message: "Invalid live JSON."}
 			} else if media {
 				err = g.Hub.MediaMessage(session, endpoint, message)
 			} else {
@@ -195,9 +196,9 @@ func (g *LiveGateway) serve(conn *websocket.Conn, session *server.LiveSession, e
 
 // Each media/viewer connection owns one independent writer. Even a permanently
 // slow viewer retains at most one latest JPEG and cannot block Engine or Manager WS.
-func writeLive(conn liveWriter, endpoint *server.LiveEndpoint) {
+func writeLive(conn liveWriter, endpoint *rundomain.LiveEndpoint) {
 	defer conn.Close()
-	writeMessage := func(message server.LiveMessage) error {
+	writeMessage := func(message rundomain.LiveMessage) error {
 		if err := writeLiveJSON(conn, message); err != nil {
 			return err
 		}

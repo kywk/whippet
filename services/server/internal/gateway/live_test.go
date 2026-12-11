@@ -9,6 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/httpapi"
+	"github.com/whippet/whippet/services/server/internal/node"
 	"github.com/whippet/whippet/services/server/internal/server"
 )
 
@@ -34,7 +37,7 @@ func TestLiveOriginIncludesPort(t *testing.T) {
 
 func TestLiveRoutesAuthAndLongLivedContext(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	api := server.NewAPI(nil, nil, server.NewEngine(nil, log), "manager-token", log).
+	api := httpapi.New(httpapi.Dependencies{}, nil, server.NewEngine(nil, nil, nil, node.Hooks{}, log), "manager-token", log).
 		WithAdminAccess("test-admin-key", "http://example.com")
 	called := false
 	viewer := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -45,7 +48,7 @@ func TestLiveRoutesAuthAndLongLivedContext(t *testing.T) {
 	})
 	media := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called = true; w.WriteHeader(204) })
 	handler := api.WithLiveHandlers(viewer, media).Handler(nil)
-	id := server.NewID()
+	id := core.NewID()
 	w := httptest.NewRecorder()
 	view := httptest.NewRequest("GET", "/api/runs/"+id+"/live", nil)
 	handler.ServeHTTP(w, view)

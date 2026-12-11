@@ -14,8 +14,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/whippet/whippet/services/server/internal/server"
+	"github.com/whippet/whippet/services/server/internal/corgi"
+	rundomain "github.com/whippet/whippet/services/server/internal/run"
 	"github.com/whippet/whippet/services/server/internal/server/assembly"
+	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 func main() {
@@ -109,11 +111,11 @@ func run(log *slog.Logger) error {
 	if publicOrigin != "" && !validPublicOrigin(publicOrigin) {
 		return errors.New("WHIPPET_PUBLIC_ORIGIN must be an exact HTTP(S) origin")
 	}
-	inspectionConfig, err := server.LoadInspectionConfig(os.Getenv("WHIPPET_INSPECTION_CONFIG"))
+	inspectionConfig, err := rundomain.LoadInspectionConfig(os.Getenv("WHIPPET_INSPECTION_CONFIG"))
 	if err != nil {
 		return fmt.Errorf("inspection configuration: %w", err)
 	}
-	iceServers, err := server.ParseICEServers(os.Getenv("WHIPPET_LIVE_ICE_SERVERS"))
+	iceServers, err := rundomain.ParseICEServers(os.Getenv("WHIPPET_LIVE_ICE_SERVERS"))
 	if err != nil {
 		return err
 	}
@@ -146,13 +148,13 @@ func run(log *slog.Logger) error {
 		WorkspaceLoginEnabled: os.Getenv("WHIPPET_WORKSPACE_LOGIN_ENABLED") == "true",
 		InspectionConfig:      inspectionConfig,
 		ICEServers:            iceServers,
-		AgentGateway: server.AgentGatewayConfig{
+		AgentGateway: corgi.AgentGatewayConfig{
 			URL: os.Getenv("WHIPPET_AGENT_GATEWAY_URL"), NodeID: os.Getenv("WHIPPET_AGENT_GATEWAY_NODE_ID"),
 			NodeToken: os.Getenv("WHIPPET_AGENT_GATEWAY_NODE_TOKEN"), ManagerID: os.Getenv("WHIPPET_AGENT_GATEWAY_MANAGER_ID"), ModelIDs: gatewayModels,
 			ExternalNodeID: os.Getenv("WHIPPET_AGENT_GATEWAY_EXTERNAL_NODE_ID"), ExternalNodeToken: os.Getenv("WHIPPET_AGENT_GATEWAY_EXTERNAL_NODE_TOKEN"),
 			ExternalProviderID: os.Getenv("WHIPPET_AGENT_GATEWAY_EXTERNAL_PROVIDER_ID"), ExternalModelID: os.Getenv("WHIPPET_AGENT_GATEWAY_EXTERNAL_MODEL_ID"),
 		},
-		LoadSecretVault: func() (*server.SecretVault, error) {
+		LoadSecretVault: func() (*workspacedomain.SecretVault, error) {
 			return loadSecretVault(os.Getenv("WHIPPET_SECRET_MASTER_KEY"), os.Getenv("WHIPPET_SECRET_MASTER_KEY_FILE"), defaultSecretMasterKeyFile)
 		},
 	}, log)
