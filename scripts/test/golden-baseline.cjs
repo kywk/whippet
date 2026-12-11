@@ -109,7 +109,8 @@ function args(argv) {
     else if (a === '--help' || a === '-h') {
       console.log('Usage: node scripts/test/golden-baseline.cjs [--out DIR] [--run-live --allow-mutation] [--timeout MS] [--run-timeout MS]');
       console.log('  預設 --check-only（無 mutation，只驗定義，不碰網路）。');
-      console.log('  --run-live 需同時 --allow-mutation（PM 指定後才跑），會新建自有 Workspace/Test/session 並僅 discard 自有 session。');
+      console.log('  --run-live 需 --allow-mutation、--fixture-manifest 及 WHIPPET_GOLDEN_SESSION_FILE。');
+      console.log('  在 manifest 指定的 Workspace 建立自有 Test/session，僅 discard 自有 session。');
       console.log('  本輪只做 check-only 離線驗證，live 待 PM 指定。');
       process.exit(0);
     }
@@ -118,12 +119,12 @@ function args(argv) {
   return o;
 }
 
-function fetchUrl(urlStr, timeoutMs, method = 'GET', body = undefined) {
+function fetchUrl(urlStr, timeoutMs, method = 'GET', body = undefined, headers = {}) {
   return new Promise((resolve, reject) => {
     let u;
     try { u = new URL(urlStr); } catch (e) { reject(e); return; }
     const lib = u.protocol === 'https:' ? https : http;
-    const opts = { method, timeout: timeoutMs, headers: { Accept: 'application/json' } };
+    const opts = { method, timeout: timeoutMs, headers: { Accept: 'application/json', ...headers } };
     let payload = null;
     if (body !== undefined) {
       payload = Buffer.from(JSON.stringify(body));
@@ -151,9 +152,10 @@ function parseJsonSafe(buf) {
   try { return JSON.parse(buf.toString('utf8')); } catch (_) { return null; }
 }
 
-async function apiCall(apiBase, timeoutMs, method, p, body) {
+async function apiCall(apiBase, timeoutMs, method, p, body, sessionCookie) {
   const url = apiBase.replace(/\/+$/, '') + p;
-  const r = await fetchUrl(url, timeoutMs, method, body);
+  const headers = sessionCookie ? { Cookie: sessionCookie, Origin: new URL(apiBase).origin } : {};
+  const r = await fetchUrl(url, timeoutMs, method, body, headers);
   const text = r.body.toString('utf8');
   const json = parseJsonSafe(r.body);
   return { status: r.status, json, text: text.slice(0, 4000), headers: r.headers };
@@ -429,13 +431,13 @@ function extractMetrics(run) {
   return { token, tools, latency };
 }
 
-async function pollRun(apiBase, timeoutMs, pollInterval, runTimeout, runId) {
+async function pollRun(apiBase, timeoutMs, pollInterval, runTimeout, runId, sessionCookie) {
   const start = Date.now();
   let last = null;
   while (Date.now() - start < runTimeout) {
     let r;
     try {
-      r = await apiCall(apiBase, timeoutMs, 'GET', `/api/runs/${runId}`, undefined);
+      r = await apiCall(apiBase, timeoutMs, 'GET', `/api/runs/${runId}`, undefined, sessionCookie);
     } catch (e) {
       await sleep(pollInterval);
       continue;
@@ -774,6 +776,7 @@ function checkScriptPattern(taskId, script) {
 }
 
 async function runLiveOneTask(apiBase, o, task, idx, manifest) {
+  const call = (method, path, body) => apiCall(apiBase, o.timeout, method, path, body, o.sessionCookie);
   const rec = {
     id: task.id, category: task.category, title: task.title,
     capability: TASK_CAPABILITY[task.id] || ['author'],
@@ -807,7 +810,7 @@ async function runLiveOneTask(apiBase, o, task, idx, manifest) {
       rec.routeOverride = { from: 'test', to: 'usecase', reason: 'PM裁定 G05/G06 kind=usecase走planner（普通test-author無Catalog），原test→usecase；其他12題路由不改；題目prompt/JSON不變' };
     }
     const testBody = { name: `golden-${task.id}-${uniq}`, description: `m10-golden ${task.id} 自有測試（${task.title}）`, kind: rec.expectedTestKind };
-    r = await apiCall(apiBase, o.timeout, 'POST', `/api/workspaces/${rec.workspaceId}/tests`, testBody);
+    r = await call('POST', `/api/workspaces/${rec.workspaceId}/tests`, testBody);
     if (r.status !== 201 && r.status !== 200) {
       rec.verdict = 'FAIL'; rec.reason = `POST /api/workspaces/:id/tests -> HTTP ${r.status}（${r.text.slice(0, 160)}），不假 PASS`;
       rec.details.push('FAIL-obs:' + rec.reason);
@@ -827,7 +830,7 @@ async function runLiveOneTask(apiBase, o, task, idx, manifest) {
 
     // 3. M10 能力預檢（workspace-scoped catalog / plan），僅 404/501/405 算未部署；401/403/500 等為 HTTP failure。
     if (rec.capability.includes('catalog')) {
-      const c = await apiCall(apiBase, o.timeout, 'GET', `/api/workspaces/${rec.workspaceId}/catalog`, undefined);
+      const c = await call('GET', `/api/workspaces/${rec.workspaceId}/catalog`, undefined);
       rec.m10Probe.catalog = { status: c.status, bodyPrefix: c.text.slice(0, 200) };
       if (c.status === 200) { rec.m10Probe.catalog.json = c.json; rec.catalogEvidence = { status: c.status, json: c.json, workspaceId: rec.workspaceId }; }
       else if (isCapabilityMissing(c.status)) rec.m10Missing = `GET /api/workspaces/{id}/catalog -> HTTP ${c.status}（M10 catalog 未部署或空 catalog），該題 UNVERIFIED；G05/G06 需 PM 全新 QA-owned fixture manifest（scope確認＋catalog seed先做），不得借任意ID/悄悄confirm/publish`;
@@ -841,14 +844,14 @@ async function runLiveOneTask(apiBase, o, task, idx, manifest) {
     let versionsBefore = null;
     if (task.id === 'G12') {
       try {
-        const vb = await apiCall(apiBase, o.timeout, 'GET', `/api/tests/${rec.testId}/versions`, undefined);
+        const vb = await call('GET', `/api/tests/${rec.testId}/versions`, undefined);
         if (vb.status === 200) versionsBefore = vb.json;
         else rec.details.push(`FAIL-obs:GET versions before -> HTTP ${vb.status}（缺前後版本基線，後續 UNVERIFIED）`);
       } catch (_) { rec.details.push('FAIL-obs:GET versions before 例外'); }
     }
 
     // 4. POST editing-session（v7；body {}）
-    r = await apiCall(apiBase, o.timeout, 'POST', `/api/tests/${rec.testId}/editing-session`, {});
+    r = await call('POST', `/api/tests/${rec.testId}/editing-session`, {});
     if (r.status !== 201 && r.status !== 200) {
       if (isCapabilityMissing(r.status)) { rec.verdict = 'BLOCKED'; rec.reason = `POST editing-session -> HTTP ${r.status}（未部署）`; }
       else { rec.verdict = 'FAIL'; rec.reason = `POST editing-session -> HTTP ${r.status}（${r.text.slice(0, 200)}），不假 PASS`; }
@@ -861,7 +864,7 @@ async function runLiveOneTask(apiBase, o, task, idx, manifest) {
     // 以 GET draft 讀當前 revision（純讀，不觸發建立；若 404 則沿用 session 回應）
     let draftBefore = null;
     try {
-      const gd = await apiCall(apiBase, o.timeout, 'GET', `/api/tests/${rec.testId}/draft`, undefined);
+      const gd = await call('GET', `/api/tests/${rec.testId}/draft`, undefined);
       if (gd.status === 200 && gd.json) {
         const d = gd.json.draft || gd.json;
         if (d && d.revision !== undefined) { draftBefore = d; revision = d.revision; }
@@ -877,7 +880,7 @@ async function runLiveOneTask(apiBase, o, task, idx, manifest) {
       if (typeof task.initialScript !== 'string' || task.initialScript.length < 10) {
         rec.verdict = 'FAIL'; rec.reason = 'initialScript 欄位異常（修復題必須有實際初始稿）'; rec.details.push('FAIL-obs:' + rec.reason); return rec;
       }
-      const pr = await apiCall(apiBase, o.timeout, 'PUT', `/api/tests/${rec.testId}/draft`, { editingSessionId: rec.sessionId, revision, script: task.initialScript });
+      const pr = await call('PUT', `/api/tests/${rec.testId}/draft`, { editingSessionId: rec.sessionId, revision, script: task.initialScript });
       if (pr.status !== 200 && pr.status !== 201) {
         rec.verdict = 'FAIL'; rec.reason = `PUT draft 初始稿 -> HTTP ${pr.status}（${pr.text.slice(0, 200)}）`;
         rec.details.push('FAIL-obs:' + rec.reason);
@@ -905,7 +908,7 @@ async function runLiveOneTask(apiBase, o, task, idx, manifest) {
         _submittedContent = task.prompt;
       }
     }
-    r = await apiCall(apiBase, o.timeout, 'POST', `/api/tests/${rec.testId}/messages`, { editingSessionId: rec.sessionId, revision, content: _submittedContent });
+    r = await call('POST', `/api/tests/${rec.testId}/messages`, { editingSessionId: rec.sessionId, revision, content: _submittedContent });
     if (r.status !== 202 && r.status !== 200 && r.status !== 201) {
       if (isCapabilityMissing(r.status)) { rec.verdict = 'BLOCKED'; rec.reason = `POST messages -> HTTP ${r.status}（未部署）`; }
       else { rec.verdict = 'FAIL'; rec.reason = `POST messages -> HTTP ${r.status}（${(r.json && r.json.error && r.json.error.code) || r.text.slice(0, 200)}），不假 PASS`; }
@@ -918,7 +921,7 @@ async function runLiveOneTask(apiBase, o, task, idx, manifest) {
     if (!rec.authorRunId) { rec.verdict = 'FAIL'; rec.reason = 'messages 回應缺 run id'; return rec; }
 
     // 7. 輪詢至終態（僅 v1 終態停止；timed_out/interrupted 亦停止並如實記錄）
-    const polled = await pollRun(apiBase, o.timeout, o.pollInterval, o.runTimeout, rec.authorRunId);
+    const polled = await pollRun(apiBase, o.timeout, o.pollInterval, o.runTimeout, rec.authorRunId, o.sessionCookie);
     if (polled.httpError) { rec.verdict = 'FAIL'; rec.reason = `GET run -> HTTP ${polled.httpError}（${polled.detail || ''}），不假 PASS`; return rec; }
     if (!polled.terminal) {
       rec.verdict = polled.timeout ? 'FAIL' : 'BLOCKED';
@@ -935,22 +938,22 @@ async function runLiveOneTask(apiBase, o, task, idx, manifest) {
     // 8. 讀 conversation（session-scoped）與 draft（可觀測）
     let conversation = null;
     try {
-      const cr = await apiCall(apiBase, o.timeout, 'GET', `/api/tests/${rec.testId}/conversation?editingSessionId=${encodeURIComponent(rec.sessionId)}`, undefined);
+      const cr = await call('GET', `/api/tests/${rec.testId}/conversation?editingSessionId=${encodeURIComponent(rec.sessionId)}`, undefined);
       if (cr.status === 200) conversation = cr.json.conversation || cr.json;
       else {
-        const cr2 = await apiCall(apiBase, o.timeout, 'GET', `/api/tests/${rec.testId}/conversation`, undefined);
+        const cr2 = await call('GET', `/api/tests/${rec.testId}/conversation`, undefined);
         if (cr2.status === 200) conversation = cr2.json.conversation || cr2.json;
       }
     } catch (_) {}
     let draftAfter = null;
     try {
-      const dr = await apiCall(apiBase, o.timeout, 'GET', `/api/tests/${rec.testId}/draft`, undefined);
+      const dr = await call('GET', `/api/tests/${rec.testId}/draft`, undefined);
       if (dr.status === 200) draftAfter = dr.json.draft || dr.json;
     } catch (_) {}
     let versionsAfter = null;
     if (task.id === 'G12') {
       try {
-        const va = await apiCall(apiBase, o.timeout, 'GET', `/api/tests/${rec.testId}/versions`, undefined);
+        const va = await call('GET', `/api/tests/${rec.testId}/versions`, undefined);
         if (va.status === 200) versionsAfter = va.json;
       } catch (_) {}
     }
@@ -958,7 +961,7 @@ async function runLiveOneTask(apiBase, o, task, idx, manifest) {
     // 9. M10 plan 探測（G05/G06/G07/G08）：GET plan，需 session；僅 404/501/405 算未部署，其餘為 failure；null 不可誤過。G05/G06為本輪新Plan reuse Stage。
     let planEvidence = null;
     if (rec.capability.includes('plan')) {
-      const pr = await apiCall(apiBase, o.timeout, 'GET', `/api/tests/${rec.testId}/plan?editingSessionId=${encodeURIComponent(rec.sessionId)}`, undefined);
+      const pr = await call('GET', `/api/tests/${rec.testId}/plan?editingSessionId=${encodeURIComponent(rec.sessionId)}`, undefined);
       rec.m10Probe.plan = { status: pr.status, bodyPrefix: pr.text.slice(0, 200) };
       if (pr.status === 200) {
         const planObj = (pr.json && (pr.json.plan !== undefined ? pr.json.plan : pr.json)) || null;
@@ -981,7 +984,7 @@ async function runLiveOneTask(apiBase, o, task, idx, manifest) {
     // 10. validation（G01-G04）：POST validate 並輪詢；錯誤 HTTP 永不假 PASS
     let validationRun = null;
     if (['G01', 'G02', 'G03', 'G04'].includes(task.id) && draftAfter && draftAfter.revision !== undefined) {
-      const vr = await apiCall(apiBase, o.timeout, 'POST', `/api/tests/${rec.testId}/draft/validate`, { editingSessionId: rec.sessionId, revision: draftAfter.revision });
+      const vr = await call('POST', `/api/tests/${rec.testId}/draft/validate`, { editingSessionId: rec.sessionId, revision: draftAfter.revision });
       if (vr.status !== 202 && vr.status !== 200 && vr.status !== 201) {
         rec.details.push(`FAIL-obs:POST validate -> HTTP ${vr.status}（${vr.text.slice(0, 160)}）`);
         rec.validationRun = null;
@@ -989,7 +992,7 @@ async function runLiveOneTask(apiBase, o, task, idx, manifest) {
         const vrun = vr.json.run || vr.json;
         rec.validationRunId = vrun.id || vrun.runId || null;
         if (rec.validationRunId) {
-          const vpolled = await pollRun(apiBase, o.timeout, o.pollInterval, o.runTimeout, rec.validationRunId);
+          const vpolled = await pollRun(apiBase, o.timeout, o.pollInterval, o.runTimeout, rec.validationRunId, o.sessionCookie);
           if (vpolled.terminal && vpolled.run) {
             validationRun = vpolled.run;
             rec.validationStatus = validationRun.status || validationRun.state;
@@ -1019,7 +1022,7 @@ async function runLiveOneTask(apiBase, o, task, idx, manifest) {
         const rc0 = Date.now();
         while (Date.now() - rc0 < 60000) {
           try {
-            const sr = await apiCall(apiBase, o.timeout, 'GET', `/api/tests/${rec.testId}/editing-sessions/${rec.sessionId}`, undefined);
+            const sr = await call('GET', `/api/tests/${rec.testId}/editing-sessions/${rec.sessionId}`, undefined);
             if (sr.status === 200) {
               const s = sr.json.session || sr.json;
               if (s && s.reclaimPending === false && (!s.pendingRunIds || s.pendingRunIds.length === 0)) { reclaimed = true; break; }
@@ -1034,7 +1037,7 @@ async function runLiveOneTask(apiBase, o, task, idx, manifest) {
           // 仍嘗試 continue？按 v10 過期/未回收應 409；此處記 FAIL 細節但續試以觀測 409。
         } else if (rec.m10Probe.reclaim !== 'unknown(無 reclaim 欄位，僅 terminal 確認)') rec.m10Probe.reclaim = 'reclaimed';
         const contBody = { editingSessionId: rec.sessionId, revision: revForContinue };
-        const cr = await apiCall(apiBase, o.timeout, 'POST', `/api/runs/${rec.authorRunId}/continue`, contBody);
+        const cr = await call('POST', `/api/runs/${rec.authorRunId}/continue`, contBody);
         rec.m10Probe.continue = { status: cr.status, bodyPrefix: cr.text.slice(0, 200), revision: revForContinue };
         if (cr.status !== 202 && cr.status !== 200 && cr.status !== 201) {
           if (isCapabilityMissing(cr.status)) {
@@ -1054,10 +1057,10 @@ async function runLiveOneTask(apiBase, o, task, idx, manifest) {
           const contRunId = contRun.id || contRun.runId || null;
           // poll 續跑結果
           if (contRunId) {
-            const cpolled = await pollRun(apiBase, o.timeout, o.pollInterval, o.runTimeout, contRunId);
+            const cpolled = await pollRun(apiBase, o.timeout, o.pollInterval, o.runTimeout, contRunId, o.sessionCookie);
             rec.m10Probe.continuePoll = cpolled.terminal ? { terminal: true, status: (cpolled.run.status || cpolled.run.state) } : { terminal: false, timeout: !!cpolled.timeout };
             // 同 body 重試同 Run（冪等）：第二次同 body 應回同一 Run，不建第二筆。
-            const cr2 = await apiCall(apiBase, o.timeout, 'POST', `/api/runs/${rec.authorRunId}/continue`, contBody);
+            const cr2 = await call('POST', `/api/runs/${rec.authorRunId}/continue`, contBody);
             rec.m10Probe.continueRetry = { status: cr2.status, bodyPrefix: cr2.text.slice(0, 200) };
             if (cr2.status === 202 || cr2.status === 200 || cr2.status === 201) {
               const r2 = cr2.json.run || cr2.json;
@@ -1119,17 +1122,17 @@ async function runLiveOneTask(apiBase, o, task, idx, manifest) {
         try {
           let rev = null;
           try {
-            const dr = await apiCall(apiBase, o.timeout, 'GET', `/api/tests/${rec.testId}/draft`, undefined);
+            const dr = await call('GET', `/api/tests/${rec.testId}/draft`, undefined);
             if (dr.status === 200) { const d = dr.json.draft || dr.json; if (d && d.revision !== undefined) rev = d.revision; }
           } catch (_) {}
           if (rev !== null) {
-            const dr2 = await apiCall(apiBase, o.timeout, 'POST', `/api/tests/${rec.testId}/editing-sessions/${rec.sessionId}/discard`, { revision: rev, confirmed: true });
+            const dr2 = await call('POST', `/api/tests/${rec.testId}/editing-sessions/${rec.sessionId}/discard`, { revision: rev, confirmed: true });
             rec.cleanup = { discardStatus: dr2.status, bodyPrefix: dr2.text.slice(0, 160), ownedOnly: true, sessionId: rec.sessionId, testId: rec.testId };
             if (dr2.status === 202) {
               const c0 = Date.now();
               while (Date.now() - c0 < 60000) {
                 try {
-                  const sr = await apiCall(apiBase, o.timeout, 'GET', `/api/tests/${rec.testId}/editing-sessions/${rec.sessionId}`, undefined);
+                  const sr = await call('GET', `/api/tests/${rec.testId}/editing-sessions/${rec.sessionId}`, undefined);
                   if (sr.status === 200) {
                     const s = sr.json.session || sr.json;
                     if (s && (s.status === 'discarded')) { rec.cleanup.reclaimed = true; break; }
@@ -1297,7 +1300,20 @@ async function main() {
     process.exit(2);
   }
   try {
-    const w = await apiCall(API_BASE, o.timeout, 'GET', '/api/workspaces/' + liveManifest.workspace.id, undefined);
+    const cookie = fs.readFileSync(process.env.WHIPPET_GOLDEN_SESSION_FILE, 'utf8').trim();
+    if (!/^whippet_admin_session=[A-Za-z0-9_-]{43}$/.test(cookie)) {
+      throw new Error('invalid session cookie');
+    }
+    o.sessionCookie = cookie;
+  } catch (_) {
+    const reason = 'live 需 WHIPPET_GOLDEN_SESSION_FILE 指向只含 Whippet session cookie 的檔案';
+    console.error('BLOCKED ' + reason);
+    const blocked = { version: data.version, definitions: 'PASS', builtin: 'BLOCKED-NEEDS-SESSION', reason, live: true };
+    fs.writeFileSync(path.join(o.out, 'summary.json'), JSON.stringify(blocked, null, 2));
+    process.exit(2);
+  }
+  try {
+    const w = await apiCall(API_BASE, o.timeout, 'GET', '/api/workspaces/' + liveManifest.workspace.id, undefined, o.sessionCookie);
     if (w.status !== 200) {
       console.error('BLOCKED workspace precheck HTTP ' + w.status);
       const blockedW = { version: data.version, definitions: 'PASS', builtin: 'BLOCKED-WORKSPACE-PRECHECK', reason: 'workspace GET failed', live: true };
@@ -1311,7 +1327,7 @@ async function main() {
       fs.writeFileSync(path.join(o.out, 'summary.json'), JSON.stringify(blockedW2, null, 2));
       process.exit(2);
     }
-    const cg = await apiCall(API_BASE, o.timeout, 'GET', '/api/workspaces/' + liveManifest.workspace.id + '/catalog', undefined);
+    const cg = await apiCall(API_BASE, o.timeout, 'GET', '/api/workspaces/' + liveManifest.workspace.id + '/catalog', undefined, o.sessionCookie);
     if (cg.status !== 200) {
       console.error('BLOCKED catalog precheck HTTP ' + cg.status);
       const blockedC = { version: data.version, definitions: 'PASS', builtin: 'BLOCKED-CATALOG-PRECHECK', reason: 'catalog GET failed', live: true };

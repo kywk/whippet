@@ -53,3 +53,36 @@ MCP 互動瀏覽器 session 為 `d0940c0b-3561-446d-9ad7-0f54c9bdae27`，互動�
 | 401 後恢復 | `42005bcc-e8da-40c4-a21c-5ed28ac8fd35` | `task-Njfu6FYxN_dClFvGGqgXPYffZOB_h29SNTNjhYyI_bI` |
 | 403 後恢復 | `2a72ca7f-8ca5-462e-85a6-b4ccd71f3a53` | `task-x6pQmAJFX3bn6BXptIt6H42htznk7GUtvE2UmbVm7II` |
 | 429 後恢復 | `a35abfe8-db32-4c97-96d5-2220100f245e` | `task-ajcwwwwZWgLgpBGQ_Y04LF38spLfWD8XW_CZPvMDo9g` |
+
+### NX-2 本機 Playwright 實機補驗
+
+在 `bed299f` 以 `whippet-nx2` Compose 專案啟動 PostgreSQL，Flyway 13.13.0 套用及驗證單一 V1，再載入 local seed。Server 與 Manager 使用同一 checkout 建置的二進位檔。API 使用 `https://127.0.0.1:28081`，Web 靜態站使用 `http://127.0.0.1:28080`，Manager `whippet-nx2-runner` 使用 `whippet-worker:nx2` Docker 映像。環境未配置 Corgi。合成站透過 `host.docker.internal:28082` 提供部署證明、網站及登入表單。
+
+```sh
+(cd runtimes/worker && npm ci --no-audit --no-fund && npm run build)
+go -C services/server build -o "$NX2_DIR/whippet-server" ./cmd/server
+go -C services/manager build -o "$NX2_DIR/whippet-manager" ./cmd/manager
+VITE_API_BASE_URL=/api npm run build --prefix apps/web
+docker build -t whippet-worker:nx2 -f runtimes/worker/Dockerfile .
+```
+
+補驗以 `scripts/test/gateway-whippet-smoke.py` 的服務啟動方式準備專用資料庫與合成 fixture。重測與 inspection 植入已核准的版本快照，登入植入待確認提案。客製報告驗證入口在未配置 Corgi 時回 HTTP 503 `gateway_unavailable`。先以正式 Run `038c82f6-2db4-4fbc-a850-1f50f74658e0` 執行同一份凍結草稿，將實際 Worker 產出的成功證據做成草稿驗證 fixture，再從正式 QA API 操作確認、設定及預覽。
+
+| 流程 | 實際 API 與 Run ID | 結果 |
+| --- | --- | --- |
+| 部署後重測 | `POST /api/retests/workspaces/{id}/runs，GET /{runId}`，`1d656b21-acff-4c04-81f8-e8160f2c9592` | `succeeded / passed`，核對部署 `nx2-release`、artifact revision `nx2-r1`、`nx2.title` 及 report.html。 |
+| Inspection | `POST /api/inspections/workspaces/{id}/runs，GET /{runId}`，`e59f62f1-4020-4fe8-8064-2cbcd49ca379` | `succeeded / passed`，重送回原 Run，report.html 可讀。 |
+| Inspection 斷言失敗 | 同一排程入口，`d030047e-5318-448e-952f-4c21ef410ec0` | `failed / assertion_failed`，回 `nx2.title`、failure signature 與可開啟的報告。 |
+| Workspace 登入驗證 | `POST /api/workspaces/{id}/proposals/{proposalId}/verify-login`，`aa423a32-acaa-43ad-be32-737e05ea0a68` | 確認範圍前回 HTTP 409 `scope_confirmation_required`。確認並儲存合成憑證後 `succeeded`，該站帳號為 `verified`，提案可套用。 |
+| 客製報告預覽 | `POST /api/tests/{id}/editing-sessions/{sessionId}/custom-report/previews`，`48e8d740-e645-4582-a8af-77549d35d39f` | `succeeded / ready`，核對 HTML、JSON、前後截圖及紅框像素。重送與重排沿用相同證據 Run。變更擷取時點須重拍，`ddbbe0b9-be9d-4b91-8553-3b011d49619c` 完成。 |
+
+上述實際執行均收到 Manager ACK、回收 Worker 名額，Corgi 派工紀錄為 0。
+
+```sh
+python3 scripts/test/custom-report-acceptance.py --config "$NX2_DIR/custom-report.json" \
+  --timeout 45 --evidence-dir "$NX2_DIR/cr-evidence"
+node scripts/test/golden-baseline.cjs --out "$NX2_DIR/m10-golden-score-guard"
+node scripts/test/golden-offline.cjs --out "$NX2_DIR/m10-golden-score-guard"
+```
+
+完整客製報告腳本回報 0 pass、11 fail、1 blocked。R1–R4、R6、R7 先遇到驗證的 `gateway_unavailable`，R5 缺故障注入 fixture，三種受管引擎與兩種 MCP 入口缺 Corgi target。黃金任務定義 14 題通過，離線回放 43 項通過。G01–G14 的 live 評分需要配置 Corgi、對應模型與 QA manifest，且 live 腳本在發出請求前拒絕 NX-2 的連接埠。[黃金任務重跑方式](../../scripts/test/golden/README.md)
