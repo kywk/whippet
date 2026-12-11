@@ -39,11 +39,11 @@
 | --- | --- | --- | --- |
 | NX-1 Compose 全堆疊部署驗證 | 完成（2026-12-11，Herdr Codex GPT-6.2-Sol ultra `nx1-compose`，`869f549`／`accfe07`／`ed17e3a`，整合 `d6f07b2`） | — | 從原始碼 `--no-cache` 建置四張映像；`migrate` 成功後 Server／Web 才啟動；正式 profile 種子 0 筆、local 有種子（SQL 核對）；Server 拒絕 Flyway 版本 999／NULL；種子失敗會擋住 Server／Web。Web 同源 API 跑成功與斷言失敗各一筆正式 Run（`b9117d16`、`6a0b2194`），報告 HTTP 200。修正：local 嚴格等待 `seed-local`、專案名與映像標籤去里程碑化（`whippet`／`:local`）、刪 `VITE_USE_MOCK` 與舊 AI Compose、未設定 Corgi 時先回 `gateway_unavailable` 再呼叫意圖分類。 |
 | NX-2 本地純 Playwright 路徑實機補驗 | 完成（2026-12-11，Herdr Codex GPT-6.2-Sol ultra `nx2-playwright`，`88bf70b`／`7d94be7`，整合 `3cbd088`） | — | 真實 Manager＋Docker Worker：retest `1d656b21`、inspection `e59f62f1`（失敗例 `d030047e`）、登入驗證 `aa423a32`（未確認範圍回 409）、custom report 預覽 `48e8d740`，含冪等、重排與重拍。黃金任務定義 14/14、離線回放 43/43；live 請求改帶 QA session。`custom-report-acceptance.py`（0/11/1）與黃金 live 題 G01–G14 都需要 Corgi 與真實模型，移到 NX-4。[實測](../guides/agent-gateway-integration.md) |
-| NX-3 Web 人工走查 | 受阻（2026-12-11：Chrome 擴充功能未連線，需使用者開啟） | NX-1 | 真實 Chrome 走完登入、全站管理、設定提案、撰稿、驗證、發佈、正式 Run 報告、MCP Token。可用 NX-1 的 local 堆疊（`http://localhost:18080`）。 |
-| NX-4 測試 Workspace 試行 | 受阻（2026-12-11：本機沒有真實模型供應商 Key；正式 Key 須由使用者在 Corgi 管理台輸入） | NX-1 | 使用者指定本機 Compose 清庫重建，接本機 `../corgi`（`b7d7d9b`，相對 `7f273b2` 只改文件）。設定 Corgi Project、Key 與目標，從正常入口完成撰稿與驗證並記錄 ID；一併重跑 `custom-report-acceptance.py` 與黃金 live 題。 |
+| NX-3 Web 人工走查 | 受阻（2026-12-11：Chrome 擴充功能未連線；使用者決定先收尾） | NX-1 | 真實 Chrome 走完登入、全站管理、設定提案、撰稿、驗證、發佈、正式 Run 報告、MCP Token。依 README 啟動 local 堆疊（`http://localhost:18080`）。 |
+| NX-4 測試 Workspace 試行 | 受阻（2026-12-11：本機沒有真實模型供應商 Key；正式 Key 須由使用者在 Corgi 管理台輸入；使用者決定先收尾） | NX-1 | 使用者指定本機 Compose 清庫重建，接本機 `../corgi`（`b7d7d9b`，相對 `7f273b2` 只改文件）。設定 Corgi Project、Key 與目標，從正常入口完成撰稿與驗證並記錄 ID；一併重跑 `custom-report-acceptance.py` 與黃金 live 題。 |
 | NX-5 測試技術債 | 完成（2026-12-11，Herdr Codex GPT-6.2-Astra low `nx5-test-debt`，`1245929`／`6579d09`，整合 `8c6d894`；總指揮 `3a4c5b4`） | — | `go vet`（含 integration）零警告；8 個里程碑檔與 Worker 範例依行為更名，斷言不變。Manager `-race` 下 14 MiB 回應超過 2 秒等待，等待上限放寬到 10 秒（只偵測卡住）。殘留：Manager 仍有 `TestM10*`／`TestM106*`／`TestM109*` 等函式名，以及 `m12*` build tag。`1245929` 尾註誤寫為 `GPT-6`，未改寫歷史。 |
 
-第 1 波整合（`3cbd088`）：Server build、`go vet`（含 integration）零警告、整合測試（`-race -p 1`）全綠；Manager `-race` 全綠；Worker、agent-bridge（13/13）、Web 建置通過；黃金任務離線回放 43/43。
+第 1 波整合（`3cbd088`）：Server build、`go vet`（含 integration）零警告、整合測試（`-race -p 1`）全綠；Manager `-race` 全綠；Worker、agent-bridge（13/13）、Web 建置通過；黃金任務離線回放 43/43。合併回 `develop` 後清理 worktree、分支與 NX 測試容器／映像。
 
 ## Corgi 單軌串接與消費端治理
 
