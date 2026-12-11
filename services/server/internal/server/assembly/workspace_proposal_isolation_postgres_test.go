@@ -21,7 +21,7 @@ import (
 
 // Opt in only with TEST_DATABASE_URL for an isolated database. The shared
 // helper creates/drops one random schema and has no service-DB fallback.
-func TestM8WorkspaceSliceA(t *testing.T) {
+func TestWorkspaceProposalIsolationAndSnapshots(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
 	ctx = withActor(ctx, platformActor{user: access.PresentUser(access.DevelopmentAdmin, "Super Admin", core.SuperAdmin)})
 
@@ -157,7 +157,7 @@ func TestM8WorkspaceSliceA(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	config := m8Config()
+	config := workspaceConfigFixture()
 	config.Targets[0].TestScope = workspacedomain.TestScopeGuest
 	a := submit(w1)
 	complete(a, &config)

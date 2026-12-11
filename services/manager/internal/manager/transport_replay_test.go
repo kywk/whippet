@@ -14,15 +14,15 @@ import (
 	"golang.org/x/net/websocket"
 )
 
-type wave3Runtime struct{ executes atomic.Int32 }
+type replayCountingRuntime struct{ executes atomic.Int32 }
 
-func (d *wave3Runtime) Execute(_ context.Context, _ record, _ string, _ func(string, string)) execution {
+func (d *replayCountingRuntime) Execute(_ context.Context, _ record, _ string, _ func(string, string)) execution {
 	d.executes.Add(1)
 	return execution{ExitCode: 1}
 }
-func (d *wave3Runtime) Remove(context.Context, record) error { return nil }
+func (d *replayCountingRuntime) Remove(context.Context, record) error { return nil }
 
-func TestM10ZWave3RedFakeWSReplayNeedsTransportObservation(t *testing.T) {
+func TestFakeWSReplayNeedsTransportObservation(t *testing.T) {
 	t.Setenv("WHIPPET_M109_DIAGNOSTICS", "1")
 	workDir := t.TempDir()
 	m, err := New(Config{ServerURL: "http://server.invalid", Token: "synthetic", ManagerID: "manager-test", WorkerImage: "fixture", WorkDir: workDir, MaxWorkers: 1})
@@ -86,14 +86,14 @@ func TestM10ZWave3RedFakeWSReplayNeedsTransportObservation(t *testing.T) {
 	}
 }
 
-func TestM10ZWave3FakeRuntimeReconnectReplaysSameResultOnce(t *testing.T) {
+func TestFakeRuntimeReconnectReplaysSameResultOnce(t *testing.T) {
 	t.Setenv("WHIPPET_M109_DIAGNOSTICS", "1")
 	m, err := New(Config{ServerURL: "http://server.invalid", Token: "synthetic", ManagerID: "manager-test", WorkerImage: "fixture", WorkDir: t.TempDir(), MaxWorkers: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer m.Close()
-	runtime := &wave3Runtime{}
+	runtime := &replayCountingRuntime{}
 	m.docker = runtime
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -144,7 +144,7 @@ func TestM10ZWave3FakeRuntimeReconnectReplaysSameResultOnce(t *testing.T) {
 	}
 }
 
-func TestM10ZWave3TransportOffAndNoFollow(t *testing.T) {
+func TestTransportOffAndNoFollow(t *testing.T) {
 	t.Setenv("WHIPPET_M109_DIAGNOSTICS", "0")
 	m, err := New(Config{ServerURL: "http://server.invalid", Token: "synthetic", ManagerID: "manager-test", WorkerImage: "fixture", WorkDir: t.TempDir(), MaxWorkers: 1})
 	if err != nil {
@@ -189,7 +189,7 @@ func TestM10ZWave3TransportOffAndNoFollow(t *testing.T) {
 	}
 }
 
-func TestM10ZWave3TransportObservationCannotChangeResult(t *testing.T) {
+func TestTransportObservationCannotChangeResult(t *testing.T) {
 	for _, mode := range []string{"off", "on", "writer_blocked"} {
 		t.Run(mode, func(t *testing.T) {
 			if mode == "off" {
@@ -207,7 +207,7 @@ func TestM10ZWave3TransportObservationCannotChangeResult(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			runtime := &wave3Runtime{}
+			runtime := &replayCountingRuntime{}
 			m.docker = runtime
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
@@ -225,7 +225,7 @@ func TestM10ZWave3TransportObservationCannotChangeResult(t *testing.T) {
 	}
 }
 
-func TestM10ZWave3LateHeartbeatCannotReplaceDisconnectedStage(t *testing.T) {
+func TestLateHeartbeatCannotReplaceDisconnectedStage(t *testing.T) {
 	d := newManagerTransportDiagnostic(t.TempDir())
 	first := d.connection("DIAL_START")
 	d.connection("DISCONNECTED", first)

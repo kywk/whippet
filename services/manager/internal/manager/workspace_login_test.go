@@ -12,7 +12,7 @@ import (
 )
 
 func loginVerificationDispatch() (Dispatch, loginBinding) {
-	config := m8Config()
+	config := workspaceConfigFixture()
 	config["dependencies"] = []any{map[string]string{"name": "共用登入", "purpose": "login", "origin": "https://auth.example.test"}}
 	binding := loginBinding{AccountID: newID(), TargetOrigin: "https://example.test", LoginConfigVersion: newID(),
 		EntryURL: "https://auth.example.test/login", SecretRef: newID(), SecretVersion: 3,

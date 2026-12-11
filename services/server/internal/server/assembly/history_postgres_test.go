@@ -436,7 +436,7 @@ func TestM9SettingsResumeAndRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := h.claim(submission.Run.ID)
-	config := m8Config()
+	config := workspaceConfigFixture()
 	config.Targets[0].TestScope = workspacedomain.TestScopeGuest
 	config.BackgroundSummary = "M9 new confirmed background"
 	h.upload(a, "author.json", core.JSONText(workspaceAuthorOutput{Message: "proposal", Proposal: &config}))

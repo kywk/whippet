@@ -149,16 +149,16 @@ A 當時使用全面503／離線三工具作暫態；B 已依上段恢復完整 
 
 ### 隔離 PostgreSQL 檢查
 
-`TestM8BServerLifecycle` 僅使用明確提供的 TEST_DATABASE_URL，缺值 skip；在該隔離 DB 建立／清除隨機 schema，沒有 DATABASE_URL 或共用 DB fallback。請 PM 提供獨立 PostgreSQL 容器後，在 `services/server/` 執行：
+`TestWorkspaceAuthorPublicationAndCredentialLifecycle` 僅使用明確提供的 TEST_DATABASE_URL，缺值 skip；在該隔離 DB 從 Flyway 範本建立／清除獨立資料庫，沒有 DATABASE_URL 或共用 DB fallback。請 PM 提供獨立 PostgreSQL 容器後，在 `services/server/` 執行：
 
 ```sh
 env GOPROXY=off GOSUMDB=off TEST_DATABASE_URL='<隔離 PostgreSQL URL>' \
-  go test -mod=readonly -tags=integration ./internal/server \
-  -run '^TestM8BServerLifecycle$' -count=1 -v
+  go test -mod=readonly -tags=integration ./internal/server/assembly \
+  -run '^TestWorkspaceAuthorPublicationAndCredentialLifecycle$' -count=1 -v
 ```
 
 
-本機定向 `go test -mod=readonly ./internal/server -run '^(TestM8B|TestPublicationRequiresCurrentValidatedRevisionAndReport|TestM7Summary)' -count=1` PASS；TLS listener／healthcheck 沿用 A 的既有合成憑證真驗證證據，本輪未重跑。歷史 M8 A 全面503案例只作該切片紀錄，不以它判定 B runner。
+本機定向 `go test -mod=readonly ./internal/server/assembly -run '^(TestWorkspaceScopeAndIndependentCapabilities|TestWorkspacePublicationOriginAndStrictAuthorOutput|TestManagerCredentialResolutionHTTP|TestPublicationRequiresCurrentValidatedRevisionAndReport|TestM7Summary)' -count=1` PASS；TLS listener／healthcheck 沿用 A 的既有合成憑證真驗證證據，本輪未重跑。歷史 M8 A 全面503案例只作該切片紀錄，不以它判定 B runner。
 
 ## Manager 串接
 
