@@ -16,12 +16,13 @@ import (
 	"time"
 
 	_ "github.com/lib/pq"
+	serverdb "github.com/whippet/whippet/services/server/db"
 	"github.com/whippet/whippet/services/server/internal/access"
 	"github.com/whippet/whippet/services/server/internal/access/audit"
+	"github.com/whippet/whippet/services/server/internal/corgi"
 	"github.com/whippet/whippet/services/server/internal/gateway"
 	"github.com/whippet/whippet/services/server/internal/node"
 	"github.com/whippet/whippet/services/server/internal/run"
-	"github.com/whippet/whippet/services/server/internal/server"
 	"github.com/whippet/whippet/services/server/internal/workspace"
 )
 
@@ -37,10 +38,10 @@ type Config struct {
 	WebRoot               string
 	WebPort               string
 	WorkspaceLoginEnabled bool
-	InspectionConfig      *server.InspectionConfig
-	ICEServers            []server.ICEServer
-	AgentGateway          server.AgentGatewayConfig
-	LoadSecretVault       func() (*server.SecretVault, error)
+	InspectionConfig      *run.InspectionConfig
+	ICEServers            []run.ICEServer
+	AgentGateway          corgi.AgentGatewayConfig
+	LoadSecretVault       func() (*workspace.SecretVault, error)
 }
 
 func Run(cfg Config, log *slog.Logger) error {
@@ -52,10 +53,10 @@ func Run(cfg Config, log *slog.Logger) error {
 	db.SetMaxOpenConns(10)
 	db.SetMaxIdleConns(5)
 	db.SetConnMaxLifetime(30 * time.Minute)
-	store := (&server.Postgres{DB: db}).WithRun(nil).WithTestcase()
+	store := (&services{DB: db}).WithRun(nil).WithTestcase()
 	roles := access.RoleStore{}
 	audits := audit.Store{}
-	store.WithAccess(access.NewService(db, store, store, audits), roles, access.TokenStateStore{}, audits)
+	store.WithAccess(access.NewService(db, accessWorkspace{}, accessRevocations{&store.BrowserService, &store.AuthorService}, audits), roles, access.TokenStateStore{}, audits)
 	store.Nodes = node.NewService(db, roles, audits, workspace.LockActiveManagementWorkspace)
 	if err := store.WithCorgi().Corgi.Configure(cfg.AgentGateway); err != nil {
 		return err
@@ -71,16 +72,16 @@ func Run(cfg Config, log *slog.Logger) error {
 	store.WithBrowser()
 	startupCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if err := store.Ping(startupCtx); err != nil {
+	if err := db.PingContext(startupCtx); err != nil {
 		return fmt.Errorf("database connection: %w", err)
 	}
-	if err := store.CheckSchemaVersion(startupCtx); err != nil {
+	if err := serverdb.CheckSchemaVersion(startupCtx, db); err != nil {
 		return fmt.Errorf("database schema: %w", err)
 	}
-	if err := store.RecoverBrowserLeases(startupCtx); err != nil {
+	if err := store.BrowserService.RecoverBrowserLeases(startupCtx); err != nil {
 		return fmt.Errorf("browser lease recovery: %w", err)
 	}
-	if err := store.RecoverExternalClaims(startupCtx); err != nil {
+	if err := store.AuthorService.RecoverExternalClaims(startupCtx); err != nil {
 		return fmt.Errorf("external author recovery: %w", err)
 	}
 	artifacts, err := run.NewLocalArtifacts(cfg.ArtifactDir)
@@ -90,13 +91,13 @@ func Run(cfg Config, log *slog.Logger) error {
 	store.WithRun(artifacts)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	engine := server.NewEngine(store, log)
+	engine := store.engine(log)
 	store.AuthorIntent, store.NewTestReview = engine.ManagerAuthorIntentGates()
 	defer engine.Close()
-	liveHub := run.NewLiveHub(store, engine, cfg.ICEServers)
+	liveHub := run.NewLiveHub(store.RunService, engine, cfg.ICEServers)
 	engine.SetLiveHub(liveHub)
 	defer liveHub.Close()
-	api := server.NewAPI(store, artifacts, engine, cfg.ManagerToken, log)
+	api := store.httpAPI(artifacts, engine, cfg.ManagerToken, log)
 	api.WithAdminAccess(cfg.AdminToken, cfg.PublicOrigin).WithInspectionConfig(cfg.InspectionConfig)
 	ws := &gateway.Gateway{Engine: engine, Log: log}
 	live := &gateway.LiveGateway{Hub: liveHub}
@@ -112,7 +113,7 @@ func Run(cfg Config, log *slog.Logger) error {
 	gatewayDone := make(chan struct{})
 	go func() {
 		defer close(gatewayDone)
-		store.Corgi.Run(ctx, store.CorgiRuntime(engine), log)
+		store.Corgi.Run(ctx, corgiRuntime(store.BrowserService, engine), log)
 	}()
 	defer func() {
 		stop()
