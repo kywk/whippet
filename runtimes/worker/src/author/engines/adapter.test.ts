@@ -12,7 +12,7 @@ import { modelCapacity } from "../../ai/capacity.js";
 import { vercelEngine } from "./vercel.js";
 import { selectAgentEngine } from "./select.js";
 import { estimateInputTokens } from "./context.js";
-import { fixture as httpFixture, envelope, call, text, runInput, type Wire } from "../spike/fixture.js";
+import { fixture as httpFixture, envelope, call, text, runInput, type Wire } from "../test-support/fixture.js";
 
 // Test providers explicitly declare their capacity; do not borrow the production
 // OpenCode profile for an unrelated loopback endpoint.
@@ -27,7 +27,7 @@ const script = "import {test,expect} from '@playwright/test';test('draft',async(
 function task(requests = 3): AuthorInput {
   const id = "11111111-1111-4111-8111-111111111111", registry = loadToolRegistry();
   const root = new URL("../../../skills/test-author/", import.meta.url), bytes = readFileSync(new URL("manifest.json", root)), manifest = JSON.parse(bytes.toString());
-  return { kind: "author", runId: id, attemptId: id, script: "", timeoutMs: 180000, author: {
+  return { kind: "author", scriptOrigin: "ai", runId: id, attemptId: id, script: "", timeoutMs: 180000, author: {
     conversationId: id, baseRevision: 1, messages: [{ role: "user", content: "修復按鈕測試並保留所有斷言" }], skillId: "test-author", skillVersion: "1",
     editingSessionId: id, contextRevision: 0, sourceVersion: null, conversationSummary: null, allowedTools: ["update_draft"],
     skills: [{ id: "test-author", version: "1", sha256: sha256(readFileSync(new URL("SKILL.md", root))), manifestSha256: sha256(bytes), referenceHashes: Object.fromEntries(manifest.references.map((r: { id: string; sha256: string }) => [r.id, r.sha256])) }],

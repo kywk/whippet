@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
-	"strings"
 	"unicode/utf8"
 )
 
@@ -23,42 +22,25 @@ type Envelope struct {
 	RunID           string          `json:"runId,omitempty"`
 	AttemptID       string          `json:"attemptId,omitempty"`
 	Payload         json.RawMessage `json:"payload"`
-	teamOnly        bool
-}
-
-func (e *Envelope) UnmarshalJSON(raw []byte) error {
-	type wire Envelope
-	if err := json.Unmarshal(raw, (*wire)(e)); err != nil {
-		return err
-	}
-	if e.Type == supervisorProbeFrame || e.Type == supervisorCancelFrame || e.Type == teamWorkerStartFrame || e.Type == teamWorkerStopFrame {
-		if !utf8.Valid(raw) || !exactAdminFields(raw, "protocolVersion", "messageId", "type", "managerId", "payload") {
-			return errProvision
-		}
-	}
-	return nil
 }
 
 type Dispatch struct {
-	Gateway           bool             `json:"agentGateway,omitempty"`
-	Team              *teamAssignment  `json:"team,omitempty"`
-	LoginVerification json.RawMessage  `json:"loginVerification,omitempty"`
-	Retest            json.RawMessage  `json:"retest,omitempty"`
-	CustomReport      json.RawMessage  `json:"customReport,omitempty"`
-	Files             []RunFile        `json:"files,omitempty"`
-	ModuleABI         *ModuleABI       `json:"moduleAbi,omitempty"`
-	ScriptOrigin      string           `json:"scriptOrigin,omitempty"`
-	Kind              string           `json:"kind"`
-	Script            string           `json:"script"`
-	TimeoutMS         int64            `json:"timeoutMs"`
-	Author            *AuthorTask      `json:"author,omitempty"`
-	ModelCredential   *modelCredential `json:"modelCredential,omitempty"`
-	WorkspaceSettings json.RawMessage  `json:"workspaceSettings,omitempty"`
-	WorkspaceID       string           `json:"workspaceId,omitempty"`
-	TestID            json.RawMessage  `json:"testId,omitempty"`
-	VersionID         string           `json:"versionId,omitempty"`
-	Revision          *int64           `json:"revision,omitempty"`
-	WorkspaceContext  json.RawMessage  `json:"workspaceContext,omitempty"`
+	Gateway           bool            `json:"agentGateway,omitempty"`
+	LoginVerification json.RawMessage `json:"loginVerification,omitempty"`
+	Retest            json.RawMessage `json:"retest,omitempty"`
+	CustomReport      json.RawMessage `json:"customReport,omitempty"`
+	Files             []RunFile       `json:"files,omitempty"`
+	ModuleABI         *ModuleABI      `json:"moduleAbi,omitempty"`
+	ScriptOrigin      string          `json:"scriptOrigin"`
+	Kind              string          `json:"kind"`
+	Script            string          `json:"script"`
+	TimeoutMS         int64           `json:"timeoutMs"`
+	Author            *AuthorTask     `json:"author,omitempty"`
+	WorkspaceID       string          `json:"workspaceId,omitempty"`
+	TestID            json.RawMessage `json:"testId,omitempty"`
+	VersionID         string          `json:"versionId,omitempty"`
+	Revision          *int64          `json:"revision,omitempty"`
+	WorkspaceContext  json.RawMessage `json:"workspaceContext,omitempty"`
 }
 
 func (d *Dispatch) UnmarshalJSON(data []byte) error {
@@ -85,24 +67,11 @@ func (d *Dispatch) UnmarshalJSON(data []byte) error {
 				return errWorkspaceSnapshot
 			}
 		}
-		delete(keys, "workspaceSettings")
 		if len(keys) != 8 || !bytes.Equal(keys["script"], []byte(`""`)) {
 			return errWorkspaceSnapshot
 		}
 	} else if len(d.LoginVerification) > 0 {
 		return errWorkspaceSnapshot
-	}
-	if raw, exists := keys["team"]; exists {
-		if _, unique := uniqueBudgetFields(data); !unique || !exactAdminFields(raw, "supervisorId", "workerId", "workspaceId", "assignmentVersion") ||
-			d.Team == nil || !d.Team.validWorkspace(d.WorkspaceID) {
-			return errTeamWorker
-		}
-		d.Team.SupervisorID, d.Team.WorkerID, d.Team.WorkspaceID = strings.ToLower(d.Team.SupervisorID), strings.ToLower(d.Team.WorkerID), strings.ToLower(d.Team.WorkspaceID)
-	}
-	if _, exists := keys["modelCredential"]; exists || d.ModelCredential != nil {
-		if _, unique := uniqueBudgetFields(data); !unique || !exists || d.ModelCredential == nil {
-			return errModelKey
-		}
 	}
 	if len(d.CustomReport) != 0 {
 		if _, unique := uniqueBudgetFields(data); !unique || keys["customReport"] == nil {
@@ -305,26 +274,24 @@ type AuthorValidation struct {
 }
 
 type WorkerInput struct {
-	Gateway           bool             `json:"agentGateway,omitempty"`
-	LoginVerification json.RawMessage  `json:"loginVerification,omitempty"`
-	Retest            json.RawMessage  `json:"retest,omitempty"`
-	CustomReport      json.RawMessage  `json:"customReport,omitempty"`
-	Files             []RunFile        `json:"files,omitempty"`
-	ModuleABI         *ModuleABI       `json:"moduleAbi,omitempty"`
-	ScriptOrigin      string           `json:"scriptOrigin,omitempty"`
-	RunID             string           `json:"runId"`
-	AttemptID         string           `json:"attemptId"`
-	Script            string           `json:"script"`
-	TimeoutMS         int64            `json:"timeoutMs"`
-	Kind              string           `json:"kind,omitempty"`
-	Author            *AuthorTask      `json:"author,omitempty"`
-	ModelCredential   *modelCredential `json:"modelCredential,omitempty"`
-	WorkspaceSettings json.RawMessage  `json:"workspaceSettings,omitempty"`
-	WorkspaceID       string           `json:"workspaceId,omitempty"`
-	TestID            json.RawMessage  `json:"testId,omitempty"`
-	VersionID         string           `json:"versionId,omitempty"`
-	Revision          *int64           `json:"revision,omitempty"`
-	WorkspaceContext  json.RawMessage  `json:"workspaceContext,omitempty"`
+	Gateway           bool            `json:"agentGateway,omitempty"`
+	LoginVerification json.RawMessage `json:"loginVerification,omitempty"`
+	Retest            json.RawMessage `json:"retest,omitempty"`
+	CustomReport      json.RawMessage `json:"customReport,omitempty"`
+	Files             []RunFile       `json:"files,omitempty"`
+	ModuleABI         *ModuleABI      `json:"moduleAbi,omitempty"`
+	ScriptOrigin      string          `json:"scriptOrigin"`
+	RunID             string          `json:"runId"`
+	AttemptID         string          `json:"attemptId"`
+	Script            string          `json:"script"`
+	TimeoutMS         int64           `json:"timeoutMs"`
+	Kind              string          `json:"kind,omitempty"`
+	Author            *AuthorTask     `json:"author,omitempty"`
+	WorkspaceID       string          `json:"workspaceId,omitempty"`
+	TestID            json.RawMessage `json:"testId,omitempty"`
+	VersionID         string          `json:"versionId,omitempty"`
+	Revision          *int64          `json:"revision,omitempty"`
+	WorkspaceContext  json.RawMessage `json:"workspaceContext,omitempty"`
 }
 
 type Result struct {

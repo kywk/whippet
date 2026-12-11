@@ -18,7 +18,7 @@ func loginVerificationDispatch() (Dispatch, loginBinding) {
 		EntryURL: "https://auth.example.test/login", SecretRef: newID(), SecretVersion: 3,
 		Form:    json.RawMessage(`{"usernameSelector":"#user","passwordSelector":"#password","submitSelector":"button"}`),
 		Success: json.RawMessage(`{"url":"https://example.test/private","visibleSelector":"#account"}`)}
-	d := Dispatch{Kind: workspaceLoginVerificationKind, ScriptOrigin: "legacy", TimeoutMS: 30_000, WorkspaceID: newID(), TestID: json.RawMessage("null")}
+	d := Dispatch{Kind: workspaceLoginVerificationKind, ScriptOrigin: "manual", TimeoutMS: 30_000, WorkspaceID: newID(), TestID: json.RawMessage("null")}
 	d.WorkspaceContext, _ = json.Marshal(map[string]any{"schemaVersion": "1", "workspaceId": d.WorkspaceID, "settingsRevision": 4, "config": config, "roleRefs": []any{}})
 	d.LoginVerification, _ = json.Marshal(map[string]any{"proposalId": newID(), "baseRevision": 4, "contextRevision": 5, "scopeHash": strings.Repeat("a", 64), "binding": binding})
 	return d, binding

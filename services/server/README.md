@@ -1,12 +1,10 @@
 # Whippet Server
 
-Go 單一服務，依 [`mvp-v1`](../../contracts/mvp-v1.md)～[`mvp-v8`](../../contracts/mvp-v8.md) 提供 HTTP API、PostgreSQL 佇列、Manager WebSocket gateway、持久對話、報告附件與即時監看。M1～M6 已有本機整合證據；M7 Server 編輯週期／摘要已通過相關 Go 與 PM 獨立 PostgreSQL 檢查，M7 整體 UI／真 AI 驗收尚未完成。M8 A 提供 Workspace 訪談、提案與機密保存接線；B Server 已恢復完整 runner、加入可信 scriptOrigin／獨立能力／TLS 單次角色 resolve，已通過定向 Go 與 PM 隔離 DB 檢查。PM 已在18087／18089隔離環境，以正常 API＋HTTPS provider fixture 完成提案確認、角色保存、真登入驗證、摘要、QA發布與正式Run；兩次Run均expected=1／unexpected=0且真resolve／回收已確認。fixture只替代提案／摘要模型輸出，真AI、UI／LiveView仍待驗，詳細證據與Run ID見 [DELIVERY.md](DELIVERY.md)。
-
-M1 已於 2026-11-11 驗收完成。總指揮與 Muse 已確認真實成功 Run、斷言失敗 Run 及兩份 HTML report 正常；storage shim 修正後成功報告顯示 Passed 1／Failed 0，失敗報告顯示 Passed 0／Failed 1。完整 Run ID 與驗證來源見 [DELIVERY.md](DELIVERY.md)。
+Server 提供 HTTP API、PostgreSQL 工作佇列、Manager WebSocket、對話、報告附件與即時監看。通訊格式見 [Whippet 契約](../../contracts/whippet-v1.md)。
 
 ## 執行
 
-需求：Go 1.23.12、可連線的 PostgreSQL，以及 Server 可寫入的附件目錄。依賴固定於 `go.mod`／`go.sum`：Gorilla WebSocket 1.5.3、lib/pq 1.10.9。完整本機 Compose 操作見 [M1 指南](../../docs/guides/local-m1.md)。
+需求：Go 1.23.12、可連線的 PostgreSQL，以及 Server 可寫入的附件目錄。依賴固定於 `go.mod`／`go.sum`：Gorilla WebSocket 1.5.3、lib/pq 1.10.9。完整本機 Compose 操作見 M1 指南。
 
 獨立開發時，在 `services/server/` 執行：
 
@@ -20,7 +18,7 @@ go mod download all
 go run -mod=readonly ./cmd/server
 ```
 
-啟動時先 Ping DB，再以 transaction 與 advisory lock 執行內嵌的 `migrations/*.sql`。`schema_migrations` 記錄已套用檔案；Server 重啟不重建種子或改寫既有 Run。資料庫帳號需有建立資料表的權限。DB 不可用時啟動失敗，由部署層安排重試。
+部署時由 Flyway 套用 db/migration/V1__schema.sql。Server 啟動時檢查 flyway_schema_history，版本不符即拒絕啟動。
 
 | 環境變數 | 預設／用途 |
 | --- | --- |
@@ -29,7 +27,6 @@ go run -mod=readonly ./cmd/server
 | `ARTIFACT_DIR` | `./data/artifacts`；需持久化並由 Server OS 使用者獨占寫入 |
 | `PORT` | `8080`；HTTP 或 TLS 共用此單一 listener |
 | `TLS_CERT_FILE`、`TLS_KEY_FILE` | 選填，必須成對；部署提供 PEM 憑證鏈／私鑰檔案。缺一或載入失敗則啟動失敗，不降級 HTTP |
-| `WHIPPET_TEAM_TOOL_REGISTRY_PATH` | v16 主管 MCP registry 路徑。原始碼執行預設為 `contracts/tools/team-registry.json`，Docker 映像內為 `/app/contracts/tools/team-registry.json`。 |
 | `WHIPPET_SECRET_MASTER_KEY` | 選填；部署提供 base64 編碼的 32-byte AES-256 key。未配置或格式錯誤時一般資料 API 可用，但 secretsAvailable=false、機密寫入／撤銷回 503 secrets_unavailable；沒有明文替代儲存 |
 | `WHIPPET_SECRET_MASTER_KEY_FILE` | 選填，讀取與 `WHIPPET_SECRET_MASTER_KEY` 相同格式的專用金鑰檔。使用 0400 或 0600 一般檔案，上限 1024 bytes，可保留 Base64 換行。兩個變數同時有值、檔案無效或無法讀取時，Server 會記錄錯誤並停用角色憑證庫，一般資料 API 仍可用。 |
 | `WHIPPET_LIVE_ICE_SERVERS` | `[]`；專用 STUN／TURN RTCIceServer JSON 陣列，不使用 Manager／AI 憑證 |
@@ -46,7 +43,7 @@ go run -mod=readonly ./cmd/server
 docker build -f services/server/Dockerfile -t whippet-server:m1 .
 ```
 
-Dockerfile 於 build stage 下載固定依賴，使用 `-mod=readonly` 產生靜態 binary，runtime 使用 distroless nonroot。映像封裝作者與團隊 registry，分別供原作者 Harness 與 v16 主管 MCP 使用。掛載 `/data` 保存附件，並另行持久化 PostgreSQL。使用 bind mount 時需讓 UID/GID `65532:65532` 可寫入 `/data/artifacts`。本機 Compose 位於 [compose.server.yml](../../deploy/compose.server.yml)，預設 Server 對主機為 `127.0.0.1:18081`。
+Dockerfile 於 build stage 下載固定依賴，使用 `-mod=readonly` 產生靜態 binary，runtime 使用 distroless nonroot。映像封裝作者 Harness 使用的工具 registry。掛載 `/data` 保存附件，並另行持久化 PostgreSQL。使用 bind mount 時需讓 UID/GID `65532:65532` 可寫入 `/data/artifacts`。本機 Compose 位於 [compose.server.yml](../../deploy/compose.server.yml)，預設 Server 對主機為 `127.0.0.1:18081`。
 
 `GET /healthz` 為程序存活檢查，`GET /readyz` 檢查 DB。映像內可執行 `/app/whippet-server healthcheck`，以 3 秒期限查詢本機 `/readyz`，供 distroless 的 Compose healthcheck 使用。兩個 TLS 路徑皆未設定時沿用 HTTP；皆有設定時使用原生 HTTPS/WSS（TLS 1.2 以上），同一 PORT 不另開明文健康檢查埠。healthcheck 自動改用 HTTPS，從配置的公開憑證鏈建立信任並驗證 SAN／hostname，不關閉驗證。憑證須有 DNS／IP SAN，檔案須讓 nonroot 程序可讀；入口代理到 Server 的 HTTPS 也須驗證正確 CA／名稱。代理需支援 WS upgrade 並允許超過 60 秒的連線。
 
@@ -95,7 +92,7 @@ docker compose --env-file deploy/.env -f deploy/compose.server.yml -f deploy/com
 | GET | `/api/runs/:id/artifacts` | `{items:[{name,size,contentType,url}]}`，當前 attempt 的已保存附件 |
 | GET | `/api/runs/:id/artifacts/:name` | 已保存附件 |
 
-錯誤使用 `{error:{code,message}}`；無效 UUID 為 400、不存在資源 404、狀態或 attempt 衝突 409。歷史 Run 的 `reportUrl` 在 `report.html` 已保存後出現。B 已恢復建立新的正式 Run；manual 不受 AI 網站政策限制，ai／legacy 缺有效確認範圍時回 409 scope_confirmation_required。
+錯誤使用 `{error:{code,message}}`；無效 UUID 為 400、不存在資源 404、狀態或 attempt 衝突 409。歷史 Run 的 `reportUrl` 在 `report.html` 已保存後出現。B 已恢復建立新的正式 Run；manual 不受 AI 網站政策限制，ai 缺有效確認範圍時回 409 scope_confirmation_required。
 
 ```sh
 curl -X POST http://localhost:8080/api/dev-login
@@ -108,11 +105,11 @@ curl -X POST http://localhost:8080/api/tests/10000000-0000-4000-8000-00000000000
 
 本段覆蓋 A 的暫態全面503。保留完整 Playwright／Node、evaluate／函式／迴圈，不建立 AST 子集或全通道網路代理。AI 的網站規則是瀏覽器工具與工作流防誤操作，不宣稱封鎖任意 Node 全部出站；Runtime 工具與證據遮蔽尚待 PM 全鏈驗收。
 
-Draft／Version／Run 及 dispatch 頂層固定 `scriptOrigin:"ai"|"manual"|"legacy"`。Server 依可信寫入入口決定：人工 PUT 實際改 script bytes 才為 manual；AI 成功實際套用才為 ai；no-op／UI 切模式不增 revision、不洗來源。Start 複製正式版來源，設定／角色參照同步保留來源；validation／summary／發布／正式 Run 繼承快照並核對。舊資料及無腳本 Workspace author 為 legacy，不假造歷史作者。Web／author.json 不可自行指定 manual。
+Draft／Version／Run 及 dispatch 頂層固定 `scriptOrigin:"ai"|"manual"`。Server 依可信寫入入口決定：人工 PUT 實際改 script bytes 才為 manual；AI 成功實際套用才為 ai；no-op／UI 切模式不增 revision、不洗來源。Start 複製正式版來源，設定／角色參照同步保留來源；validation／summary／發布／正式 Run 繼承快照並核對。Workspace 訪談的來源為 ai。Web／author.json 不可自行指定 manual。
 
-manual 的 validation／正式 Run 不要求 targets 確認；AI 工具即使修人工稿仍受已確認範圍限制。ai／legacy 使用已確認 Workspace 的防誤操作規則，legacy 不被推定為工程師授權。舊 Version 缺 context 時，新 legacy Run 可固定當前已確認背景，原 Version／Run 不改。新版 ai 快照要求的範圍若已撤回，明確拒絕，不靜默改成更大許可。request_validation 在 AI 結果實際套用後，依新 Draft 的來源及 context 重新核對，不能沿用原 manual 豁免；不合格時保存草稿與明確訊息，不排無效驗證。
+manual 的 validation／正式 Run 不要求 targets 確認；AI 工具即使修人工稿仍受已確認範圍限制。ai 使用已確認 Workspace 的防誤操作規則。ai 快照要求的範圍若已撤回，明確拒絕，不靜默改成更大許可。request_validation 在 AI 結果實際套用後，依新 Draft 的來源及 context 重新核對，不能沿用原 manual 豁免；不合格時保存草稿與明確訊息，不排無效驗證。
 
-Workspace 新增 `capabilities:{aiExploration,aiExecution,manualExecution,credentialLogin}`，各項為 `{available:boolean,reason:string|null}`。manualExecution 不因缺網站或 key 而停用；aiExploration 需有效確認的正式或當前候選範圍，aiExecution 需正式確認範圍，缺值 reason=scope_confirmation_required。credentialLogin 獨立核對 TLS／key／確認的 login origin／角色，回 protected_transport_required／secrets_unavailable／scope_confirmation_required／credentials_required。能力不是模型／Manager 即時健康保證；仍沿 FIFO。舊 executionAvailable 為 manualExecution OR aiExecution 的相容投影，true 時 unavailableReason=null，新版 Web 依來源選擇對應能力。
+Workspace 新增 `capabilities:{aiExploration,aiExecution,manualExecution,credentialLogin}`，各項為 `{available:boolean,reason:string|null}`。manualExecution 不因缺網站或 key 而停用；aiExploration 需有效確認的正式或當前候選範圍，aiExecution 需正式確認範圍，缺值 reason=scope_confirmation_required。credentialLogin 獨立核對 TLS／key／確認的 login origin／角色，回 protected_transport_required／secrets_unavailable／scope_confirmation_required／credentials_required。能力不是模型／Manager 即時健康保證；仍沿 FIFO。
 
 confirm-scope 後的新 Workspace author 固定該確認候選內容與角色到本次 workspaceContext；Server 內部保存 scope_proposal_id／authorization_revision，不另傳 policy 物件。新訊息使提案不可再套用，與同 scopeHash 的確認是否有效分開；stale/context_changed 且仍有效確認的角色不會憑空消失。取消／改變範圍會撤回 AI 工作，普通 manual 任務不因網站縮限被取消。Workspace author 有 browser 工具才可沿既有 LiveHub 監看；純訪談／summary 不可監看。
 
@@ -124,13 +121,13 @@ Migration 010 保護來源及確認綁定的不可變快照；A 已 terminal 的
 
 ## Workspace 訪談、提案與快照（M8 A 基礎，B 覆蓋暫態限制）
 
-GET 列表／詳情／Conversation 均純讀。新增 Workspace 為 draft／unconfirmed、revision=1，獨立保存一個設定 Conversation；舊資料為 needs_confirmation、settings=null，不把 M5 網站清單當成已確認範圍。頂層 sites/defaultTestUrl/timeoutMs 保留唯讀投影，canonical 設定只有 settings。舊 PATCH 一律 405 proposal_required，不保留修改名稱／timeout 的例外。
+GET 列表／詳情／Conversation 均純讀。新增 Workspace 為 draft／unconfirmed、revision=1，獨立保存一個設定 Conversation。頂層 sites/defaultTestUrl/timeoutMs 保留唯讀投影，canonical 設定只有 settings。舊 PATCH 一律 405 proposal_required，不保留修改名稱／timeout 的例外。
 
 | Method | Path | 請求／權威回應 |
 | --- | --- | --- |
 | POST | `/api/workspaces` | `{name?}` → 201 裸 Workspace |
 | GET | `/api/workspaces` | `{items:Workspace[]}` |
-| GET | `/api/workspaces/:id` | 裸 Workspace：lifecycle/revision/authorizationRevision/scopeStatus/settings/conversationId/activeRunId/currentProposal/roles/secretsAvailable/executionAvailable/unavailableReason，含 M5 投影 |
+| GET | `/api/workspaces/:id` | 裸 Workspace：lifecycle/revision/authorizationRevision/scopeStatus/settings/conversationId/activeRunId/currentProposal/roles/secretsAvailable，含 M5 投影 |
 | GET | `/api/workspaces/:id/conversation` | 裸 Conversation：id/workspaceId/ownerType/contextRevision/conversationSummary/messages/activeRunId |
 | POST | `/api/workspaces/:id/messages` | `{content,revision,contextRevision}` → 202 `{run,conversationId}`；每 Workspace 最多一個活躍設定任務 |
 | GET | `/api/workspaces/:id/proposals/:proposalId` | 裸 Proposal；跨 Workspace 404 |
@@ -160,9 +157,8 @@ env GOPROXY=off GOSUMDB=off TEST_DATABASE_URL='<隔離 PostgreSQL URL>' \
   -run '^TestM8BServerLifecycle$' -count=1 -v
 ```
 
-PM 已於 2026-11-12 用獨立 PostgreSQL 實跑 TestM8BServerLifecycle PASS 無 skip，0.704s（test0.41s）；容器已移除、共享 DB 未碰。log=/private/tmp/whippet-m8b-db-check-retry.log。首跑因已確認候選在探索後變 stale/context_changed，被舊 roleEligible 的 pending-only 判斷誤拒撤銷而失敗；已統一有效確認判斷，保留原撤銷／consumer取消斷言後重跑通過。案例涵蓋 migration010、人工無targets的驗證／摘要／發布／正式Run、AI改人工稿後的資格重判、確認候選／live／resolve重送、角色撤銷及無關人工任務、legacy與immutable。此為真 DB 加合成腳本／附件 fixture，不是模型／Playwright 全鏈證據。
 
-本機定向 `go test -mod=readonly ./internal/server -run '^(TestM8B|TestPublicationRequiresCurrentValidatedRevisionAndReport|TestM7Summary)' -count=1` PASS；TLS listener／healthcheck 沿用 A 的既有合成憑證真驗證證據，本輪未重跑。歷史 M8 A 全面503案例只作該切片紀錄，不以它判定 B runner。詳細實際檢查與 Linux arm64 binary 見 DELIVERY。
+本機定向 `go test -mod=readonly ./internal/server -run '^(TestM8B|TestPublicationRequiresCurrentValidatedRevisionAndReport|TestM7Summary)' -count=1` PASS；TLS listener／healthcheck 沿用 A 的既有合成憑證真驗證證據，本輪未重跑。歷史 M8 A 全面503案例只作該切片紀錄，不以它判定 B runner。
 
 ## Manager 串接
 
@@ -208,7 +204,6 @@ Session 帶來源版本、conversationId、contextRevision／conversationSummary
 
 author 任務仍共用原 FIFO／author.json，新增可信 skillId（test-author／acceptance-summary）、skillVersion="1"、allowedTools、editingSessionId、contextRevision、sourceVersion／conversationSummary；不傳重複 mode。summary 使用空工具集合，允許 messages=[]，完整 script 與 validationEvidence 必填。公開 Run.authorMode 由 skillId 推導。完整 wire 規格見 mvp-v7。
 
-Migration 008 保留真實未發布或仍有活躍／未回收任務的舊草稿；與正式版一致且無活躍任務的舊指標會封存。舊 Version.description／backgroundSummary 為 null，UI 須明示舊版缺值，不能拿目前 Test.description 冒充歷史說明。Worker 遠端歷史工具延 M9，M7 只用持久週期摘要＋近期訊息。
 
 放棄須等該週期 Run 全終態，且已派送 attempt 的 slot 由 Manager heartbeat 確認回收才完成；正式 Run 不取消。晚到／重送結果不會建立草稿、套用到新週期或續排驗證。服務重啟後由原 Engine Tick 繼續收尾，不需另一套排程。
 
@@ -273,7 +268,7 @@ Manager WebSocket 輸出先 Marshal 完整 JSON，再用 Gorilla 未壓縮的 se
 
 每個 EditingSession 一個 Conversation，每 Test 同時最多一個未完成 author Run（含 summary）。空編輯訊息或超過 16000 Unicode 字元回 400，過期 revision 或已有 author 回 409。user 訊息與 author Run 在同一交易保存；Run 固定當下草稿腳本／revision，取週期摘要與最近最多 12 則、總 32000 字元作 dispatch 快照，保留完整本輪 user 訊息。完整週期歷史不受模型 context 裁切影響。
 
-author 與其他 Run 共用 FIFO、取消與回收名額規則。dispatch 為 `{kind:"author",script,timeoutMs:180000,author:{conversationId,baseRevision,messages:[{role,content}],validation?}}`；validation 是送出時目前草稿驗證 Run 的固定 `{runId,status,error?}` 摘要，error 最多 4000 Unicode 字元，供 Runtime 的 `read_validation_report` 工具使用，不讀 HTML。無摘要的舊 payload 仍相容。Server 不讀取或轉送模型 key，一般 run／validation 仍送 `kind:"run"`。
+author 與其他 Run 共用 FIFO、取消與回收名額規則。dispatch 為 `{kind:"author",script,timeoutMs:180000,author:{conversationId,baseRevision,messages:[{role,content}],validation?}}`；validation 是送出時目前草稿驗證 Run 的固定 `{runId,status,error?}` 摘要，error 最多 4000 Unicode 字元，供 Runtime 的 `read_validation_report` 工具使用，不讀 HTML。Server 不讀取或轉送模型 key，一般 run／validation 仍送 `kind:"run"`。
 
 Manager 上傳 `author.json {message,script?,requestValidation}` 後回 succeeded。Server 核對 attempt、檔案大小／SHA256／JSON 及輸入快照，在同一 transaction 內：
 
@@ -292,7 +287,7 @@ Viewer 使用同源 `GET /api/runs/:id/live` WS，依目前 Run／attempt 綁定
 
 Viewer 與 media 都支援 JSON ping／pong；viewer 每 10 秒 ping、30 秒租約，media ping 不延長 viewer。離線、到期或終態停止 live，透過控制 WS 送綁定 viewerId 的 live.start／stop；影格與 live 錯誤不進任務控制 handler，不改 Run 結果。ICE 設定只使用 WHIPPET_LIVE_ICE_SERVERS，不記錄 credentials。
 
-代理需支援 WebSocket upgrade 並保留含埠號的 Host（Nginx `$http_host`）以通過 Origin 檢查。Server 已豁免 live WS 的 HTTP 30 秒 request deadline，連線改由 live lease 與獨立寫入期限控制。實際 WebRTC／JPEG／TURN 驗收狀態見 DELIVERY。
+代理需支援 WebSocket upgrade 並保留含埠號的 Host（Nginx `$http_host`）以通過 Origin 檢查。Server 已豁免 live WS 的 HTTP 30 秒 request deadline，連線改由 live lease 與獨立寫入期限控制。
 
 ## 檢查
 
@@ -314,11 +309,10 @@ TEST_DATABASE_URL='postgres://whippet:whippet@localhost:5432/whippet_test?sslmod
 
 M6 單一資料層測試為 `TestPostgresEvidenceArtifacts`，同樣只接受明確的隔離 TEST_DATABASE_URL，缺少時 skip。可沿用上方「隔離 PostgreSQL 驗證」的獨立容器命令，把 `-run` 改為 `'^TestPostgresEvidenceArtifacts$'`；它包含 migration 007、列表隔離、合併配額／PNG 獨立、重送與原報告門檻檢查。PM 已用獨立 `postgres:16.11-bookworm` 容器執行通過，無需為此交付重跑。
 
-上述命令供後續開發按改動執行；本次 M1 驗收已完成，不需重跑。實際檢查與仍未涵蓋的 M2 項目見 [DELIVERY.md](DELIVERY.md)。
 
 ## Agent Gateway 撰稿
 
-Gateway 以 Workspace 為單位啟用。每個 Whippet Workspace 綁定自己的 Corgi Project、加密 Project Key 和發布目標。受管節點使用 `manager/gateway`，容量比照 `MAX_WORKERS`。MCP 外部接單使用 `worker/external`，將容量 1 的外部節點授權給一個 Project。節點部署與授權步驟見 [Corgi 維運手冊](../../docs/guides/corgi-operations-runbook.md)。
+每個 Whippet Workspace 綁定自己的 Corgi Project、加密 Project Key 和發布目標。受管節點使用 `manager/gateway`，容量比照 `MAX_WORKERS`。MCP 外部接單使用 `worker/external`，將容量 1 的外部節點授權給一個 Project。節點部署與授權步驟見 [Corgi 維運手冊](../../docs/guides/corgi-operations-runbook.md)。
 
 Whippet Server 的節點與模型設定見 [單軌契約](../../contracts/corgi-single-track-v1.md#一server-全域環境變數變更)。Project Key 由 Whippet Super Admin 透過 Workspace 管理 API 設定。
 
@@ -328,13 +322,7 @@ Manager 可透過 `deploy/compose.runner.ca.yml` 與 `WHIPPET_SERVER_CA_PATH` �
 將 `SERVER_URL` 設為 HTTPS 位址，並提供原有的撰稿意圖判斷設定。[Server 與 Web 的 Compose HTTPS 設定](#compose-https)
 
 Whippet Super Admin 以 `GET` 或 `PUT /api/admin/workspaces/{id}/agent-gateway`
-查詢或切換派工來源。
-
-| JSON body | 效果 |
-| --- | --- |
-| `{"mode":"gateway","corgiWorkspaceId":"whippet","corgiProjectId":"qa","projectKey":"example","authorTarget":{"type":"group","id":"whippet-authors"}}` | 啟用指定發布目標。`externalTarget` 和 `browserTarget` 也接受 `agent` 或 `group`。可單獨更新 `projectKey` 進行熱輪替。 |
-| `{"mode":"draining"}` | 暫停接受新的撰稿及共用瀏覽器租約。在途 Run 可完成或透過 Whippet 取消。 |
-| `{"mode":"legacy"}` | 待 `pendingTasks` 及 `pendingBrowserLeases` 皆為零後，恢復本機派工。 |
+查詢或設定 Corgi Project 與發布目標。一般撰稿優先使用 `authorTarget`，只有 `externalTarget` 時建立外部接單任務，兩者皆未設定時回傳 `gateway_unavailable`。目標接受 `agent` 或 `group`。可單獨更新 `projectKey` 進行熱輪替。
 
 Run ID、草稿、驗證報告與人工發佈沿用 Whippet 原入口。MCP 互動及接單使用
 Workspace Agent Token。外部作者自管模型，透過 Gateway 保留席位；當

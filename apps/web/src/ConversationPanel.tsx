@@ -10,12 +10,11 @@ import { collapseDiff, diffLines, diffStat } from './diff';
 import { CancelRunButton } from './TestActions';
 import { AuthorLiveStatus, trailFromRuns, TrailCard } from './trail';
 import { capabilityReason } from './capabilities';
-import { AuthorEngineStatus } from './AuthorEngineStatus';
 import { useResource } from './hooks';
 import { useConversationPages } from './useConversationPages';
 import { canWatchRun, isActiveRun } from './types';
 import { PanelIcon, RefreshIcon, ScriptIcon } from './icons';
-import type { AuthorEngine, ConversationPageMessage, ConversationScript, Draft, EditingSession, Run, Test, WhippetApi, WorkspaceCapability } from './types';
+import type { ConversationPageMessage, ConversationScript, Draft, EditingSession, Run, Test, WhippetApi, WorkspaceCapability } from './types';
 
 type SideTab = 'script' | 'publish' | 'runs' | 'background';
 
@@ -38,7 +37,7 @@ interface Props {
   handoffContent?: string;
   replacementBusy: boolean;
   aiExploration: WorkspaceCapability | undefined;
-  authorEngine: AuthorEngine;
+
   testKind?: 'test' | 'module' | 'usecase';
   onGuardChange: (guarded: boolean) => void;
   editingSessionId: string;
@@ -65,8 +64,7 @@ function isAbort(cause: unknown) {
   return cause instanceof DOMException && cause.name === 'AbortError';
 }
 
-export function ConversationPanel({ api, apiBase, testId, editingSessionId, visible, draft, draftDirty, draftBusy, runs, onRun, onRefreshRuns, loadRelatedRuns, onSynchronized, onUseCandidate, onOpenManual, onReplaceDraft, onEditSimilarTest, handoffContent, replacementBusy, onGuardChange, onConversationChanged, onRefreshSession, onShowTab, onWatch, liveView, sideOpen, onToggleSide, aiExploration, authorEngine = 'builtin', testKind, publishReady, planMode = false }: Props) {
-  const nextEngine = authorEngine;
+export function ConversationPanel({ api, apiBase, testId, editingSessionId, visible, draft, draftDirty, draftBusy, runs, onRun, onRefreshRuns, loadRelatedRuns, onSynchronized, onUseCandidate, onOpenManual, onReplaceDraft, onEditSimilarTest, handoffContent, replacementBusy, onGuardChange, onConversationChanged, onRefreshSession, onShowTab, onWatch, liveView, sideOpen, onToggleSide, aiExploration, testKind, publishReady, planMode = false }: Props) {
   const avatar = useMemo(() => avatarForSession(editingSessionId), [editingSessionId]);
   const { conversation, fetchConversation, abortLatest, loadOlder, loadingOlder, olderError, setSimilarTest } =
     useConversationPages(api, testId, editingSessionId, visible, loadRelatedRuns);
@@ -252,11 +250,11 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
     (partialRun.authorMode === 'edit' || partialRun.authorMode === undefined) &&
     partialRun.testId === testId && partialRun.editingSessionId === editingSessionId &&
     expectedRevision !== undefined && expectedRevision === draft.revision);
-  const canContinue = partialMatches && Boolean(api.continueAuthor) && !blocked && !similarTest &&
+  const canContinue = partialMatches && !blocked && !similarTest &&
     !runs.some(isActiveRun) && !continuedSources.includes(partialRun!.id) && continueConflict !== partialRun!.id;
 
   async function continuePartial() {
-    if (submitLock.current || !canContinue || !partialRun || expectedRevision === undefined || !api.continueAuthor) return;
+    if (submitLock.current || !canContinue || !partialRun || expectedRevision === undefined) return;
     submitLock.current = true; setSubmitting(true); setSubmitError(undefined); setNote(undefined);
     const controller = new AbortController(); submitController.current = controller;
     try {
@@ -336,10 +334,9 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
     ?? (aiExploration?.available && trackedRun && canWatchRun(trackedRun) ? trackedRun : undefined);
   const watchAction = watchRun ? <button className="button secondary compact" onClick={() => onWatch(watchRun)}>開始監看</button> : null;
   const scrollWatch = `${lastMessage?.sequence ?? ''}:${similarTest?.id ?? ''}:${pendingTurn}:${trackedRun?.progressEvents?.length ?? 0}:${trail.step}:${trail.running}:${failedRun?.id ?? ''}:${loading}`;
-  const repairPrompt = nextEngine === 'external'
-    ? planMode ? '請根據目前 Plan 與失敗原因提出修訂建議；新的 Plan 仍須由我確認。'
-      : '請根據最新正式驗證失敗原因排查，提出修正候選並要求獨立正式驗證；若是目標環境連線問題請直接回報。'
-    : '請根據最新驗證失敗原因排查問題，先在瀏覽器試跑確認修正後再更新草稿；若是目標環境連線問題請直接回報。';
+  const repairPrompt = planMode
+    ? '請根據目前 Plan 與失敗原因提出修訂建議。'
+    : '請根據最新驗證失敗原因排查問題，提出修正候選並要求獨立正式驗證。';
 
   const trailFooter = <>
     <span className="foot-note">{trail.running ? '可以離開，任務在背景繼續；完成後左欄會亮燈。' : trail.awaitingPublish ? '摘要已完成，請檢視發佈資格。' : null}</span>
@@ -367,8 +364,6 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
   return <div className="chat">
     <div className="chat-bar">
       <span className={`chip ${aiExploration?.available === true ? 'ok' : 'neutral'}`} title={capabilityReason(aiExploration)}>AI 探索：{aiExploration ? aiExploration.available ? '可用' : '尚未就緒' : '未知'}</span>
-      <span className="chip neutral" title="依目前 Workspace 設定顯示；實際來源以新建 Run 快照為準">新對話任務：{nextEngine === 'external' ? '外部 Agent' : '內建引擎'}</span>
-      {lastAuthor ? <AuthorEngineStatus engine={lastAuthor.authorEngine ?? 'builtin'} status={lastAuthor.status} /> : null}
       <span className="chat-bar-spacer" />
       {!planMode ? <button className="button quiet compact" disabled={draftBusy || submitting || synchronizing} onClick={onOpenManual}><ScriptIcon />工程師手動修改</button> : null}
       <button className="rail-icon-button light small" aria-label="重新整理對話" title="重新整理對話" disabled={refreshing || composerGuarded} onClick={refreshConversation}><RefreshIcon /></button>
@@ -380,7 +375,7 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
       {syncError ? <Notice message={syncError} /> : null}
       {conversation && messages.length === 0 && !pendingTurn && !similarTest ? <div className="chat-empty">
         <h2>要驗證什麼流程？</h2>
-        <p>{planMode ? `描述想驗證的流程與預期結果。${nextEngine === 'external' ? '外部 Agent 接單後' : 'AI'}會拆解步驟，先查找可沿用的模組，再規劃需要新寫的部分。請到「驗證與發佈」確認測試計畫。` : nextEngine === 'external' ? `用一般的話描述${testKind === 'module' ? ' Module' : '測試'}步驟與預期結果。外部 Agent 接單後可提出完整候選；是否通過以獨立正式驗證為準，你看過報告後才會發佈。` : '用一般的話描述步驟與預期結果。AI 會先與你確認需求、在瀏覽器自我試跑並排除問題後才更新草稿；你看過報告後才會發佈。'}</p>
+        <p>{planMode ? '描述想驗證的流程與預期結果，並到「驗證與發佈」確認測試計畫。' : '描述步驟與預期結果，草稿完成後可檢視驗證報告並發佈。'}</p>
         {aiExploration?.available !== true ? <p className="inline-hint">AI 探索尚未確認可用，仍可送出離線訪談與改稿需求；不代表已造訪網站。</p> : null}
         <ul className="starters" aria-label="可用的開場">{STARTERS.map((text) => <li key={text}><button className="starter" onClick={() => setContent(text)}>{text}</button></li>)}</ul>
       </div> : null}
@@ -422,8 +417,7 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
         <p>{partialRun.authorPartial!.checkpoint?.moduleHash ? '完整 Module 本體、metadata 與 harness 已通過自我試跑並保存；仍須完成剩餘工作與正式驗證。' : partialRun.authorPartial!.checkpoint ? '保留最後自我試跑通過的候選結果；不等於正式驗證通過。' : '沒有自我試跑通過的 checkpoint；此輪不套用新腳本。'}</p>
         <p className="inline-hint">繼續前仍由 Server 核對週期、背景與 Worker 回收狀態。此結果不可直接發佈。</p>
         {!partialMatches ? <p className="blocked-hint">來源 Run 與目前草稿／週期不符，或缺少來源 revision，無法繼續。</p> : null}
-        {!api.continueAuthor ? <p className="blocked-hint">此連線尚未提供繼續功能。</p> : null}
-        {partialMatches && api.continueAuthor ? <button className="button primary" disabled={!canContinue} onClick={() => { void continuePartial(); }}>{submitting ? '處理中…' : '繼續'}</button> : null}
+        {partialMatches ? <button className="button primary" disabled={!canContinue} onClick={() => { void continuePartial(); }}>{submitting ? '處理中…' : '繼續'}</button> : null}
         {continueConflict === partialRun.id ? <div className="action-row">
           <button className="button secondary" disabled={submitting || draftDirty || draftBusy} onClick={() => { void reloadPartial(); }}>重新載入草稿與對話</button>
           {continueChecked === partialRun.id && partialMatches ? <button className="button secondary" disabled={blocked} onClick={() => { setContinueConflict(undefined); setContinueChecked(undefined); setSubmitError(undefined); }}>已檢視草稿，允許再次嘗試</button> : null}

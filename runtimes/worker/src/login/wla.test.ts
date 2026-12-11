@@ -5,7 +5,7 @@ import test from "node:test";
 import { readAIConfig } from "../ai/config.js";
 import { runAuthor } from "../author/loop.js";
 import { loadToolRegistry, sha256 } from "../author/registry.js";
-import { call, envelope, text } from "../author/spike/fixture.js";
+import { call, envelope, text } from "../author/test-support/fixture.js";
 import type { AuthorInput } from "../author/types.js";
 import { SessionCredentialClient } from "../session/credentials.js";
 import { SessionWorker, type SessionInput } from "../session/session.js";
@@ -20,12 +20,12 @@ const binding: LoginBinding = { accountId, targetOrigin: site, loginConfigVersio
 const workspaceContext: WorkspaceContext = { schemaVersion: "2", workspaceId, settingsRevision: 5,
   config: { name: "Stores", purpose: "Orders", backgroundSummary: "Synthetic accounts", targets: [site, sibling].map(origin => ({ name: origin, purpose: "orders", origin })),
     dependencies: [{ name: "Identity", purpose: "login", origin: auth }], excludedOrigins: [], exclusions: "", defaultTestUrl: site, timeoutMs: 30000,
-    loginRoles: [{ roleId: aliasId, name: "Legacy alias", loginMethod: "form", loginOrigin: auth }] },
+    loginRoles: [{ roleId: aliasId, name: "Login role", loginMethod: "form", loginOrigin: auth }] },
   roleRefs: [{ roleId: aliasId, secretRef: randomUUID(), secretVersion: 8, configured: true }], accountBindings: [binding],
   testAccounts: [{ accountId, name: "Member A", role: "member", purpose: "Place orders", sites: [{ targetOrigin: site, state: "verified" }] }],
 };
 const browser = { navigate: async () => ({}), snapshot: async () => ({}), click: async () => ({}), fill: async () => ({}), close: async () => {} };
-const legacyRegistry = !loadToolRegistry().tools.some(tool => tool.name === toolName);
+
 
 test("WLA-3 private bindings require a matching verified site and vanish from the public snapshot", () => {
   assert.deepEqual(validateWorkspaceContext(workspaceContext), workspaceContext);
@@ -37,13 +37,13 @@ test("WLA-3 private bindings require a matching verified site and vanish from th
   assert.throws(() => validatePublicWorkspaceContext(workspaceContext));
 });
 
-test("WLA-3 builtin, Vercel and Pi use the same directory and refuse unavailable accounts", { skip: legacyRegistry }, async t => {
+test("WLA-3 builtin, Vercel and Pi use the same directory and refuse unavailable accounts", async t => {
   const registry = loadToolRegistry();
   const root = new URL("../../skills/test-author/", import.meta.url);
   const manifestBytes = readFileSync(new URL("manifest.json", root));
   const manifest = JSON.parse(manifestBytes.toString());
   const config = readAIConfig({ WHIPPET_AI_ENABLED: "true", OPENCODE_API_KEY: "wla-synthetic-model" });
-  const input: AuthorInput = { kind: "author", runId: randomUUID(), attemptId: randomUUID(), workspaceId, testId: randomUUID(),
+  const input: AuthorInput = { kind: "author", scriptOrigin: "ai", runId: randomUUID(), attemptId: randomUUID(), workspaceId, testId: randomUUID(),
     timeoutMs: 30000, script: "", workspaceContext, author: { skillId: "test-author", skillVersion: "1", conversationId: randomUUID(), editingSessionId: randomUUID(),
       baseRevision: 1, contextRevision: 0, sourceVersion: null, conversationSummary: null, messages: [{ role: "user", content: "檢視訂單登入前置" }], allowedTools: [toolName],
       skills: [{ id: "test-author", version: "1", sha256: sha256(readFileSync(new URL("SKILL.md", root))), manifestSha256: sha256(manifestBytes),
@@ -81,7 +81,7 @@ test("WLA-3 builtin, Vercel and Pi use the same directory and refuse unavailable
   }
 });
 
-test("WLA-3 Session Worker binds the credential exchange to lease, call, account and target", { skip: legacyRegistry }, async () => {
+test("WLA-3 Session Worker binds the credential exchange to lease, call, account and target", async () => {
   const registry = loadToolRegistry();
   const input: SessionInput = { kind: "session", sessionId: randomUUID(), leaseId: randomUUID(), workspaceId, workspaceContext,
     allowedTools: [toolName], toolRegistryVersion: registry.version, toolRegistrySha256: registry.sha256 };

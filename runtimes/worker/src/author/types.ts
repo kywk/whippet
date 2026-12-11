@@ -2,9 +2,8 @@ import { validateModuleSummary, type ModuleSummary } from "./module-summary.js";
 import { validateBatch, type BatchSummary } from "./batch.js";
 import { validatePlatform, PLATFORM_TOOLS, moduleAuthor, type PlatformInput, type ModuleMetadata } from "./platform.js";
 import { capabilitySnapshot, type CapabilitySnapshot } from "./manifest.js";
-import { validateWorkspaceSettings, type WorkspaceSettings } from "../workspace.js";
 import { createHash } from "node:crypto";
-import { origin, validateWorkspaceContext, validateWorkspaceConfig, validateWorkspaceProposalConfig, validateWorkspaceProposalSnapshot, type WorkspaceContext, type WorkspaceConfig, type WorkspaceProposalConfig, type WorkspaceProposalSnapshot } from "../workspace-context.js";
+import { origin, validateWorkspaceContext, validateWorkspaceProposalConfig, validateWorkspaceProposalSnapshot, type WorkspaceContext, type WorkspaceProposalConfig, type WorkspaceProposalSnapshot } from "../workspace-context.js";
 import { validSequence, hasHistory, type HistoryPin } from "./history.js";
 import { validRuntime, type AuthorRuntime } from "./runtime.js";
 import { validCompanyAgentSettings, type CompanyAgentSettings } from "./company-agent.js";
@@ -24,11 +23,10 @@ export interface AuthorInput {
   attemptId: string;
   script: string;
   timeoutMs: number;
-  workspaceSettings?: WorkspaceSettings;
   workspaceId?:string;
   testId?:string|null;
   workspaceContext?:WorkspaceContext|null;
-  scriptOrigin?:'ai'|'manual'|'legacy';
+  scriptOrigin:'ai'|'manual';
   modelCredential?: ModelCredential;
   agentGateway?: true;
   author: Partial<CapabilitySnapshot> & {
@@ -84,7 +82,7 @@ export interface SummaryOutput {
   script?: never; requestValidation?: never;
 }
 
-export interface WorkspaceAuthorOutput {message:string;proposal?:WorkspaceConfig | WorkspaceProposalConfig;conversationSummary?:string;script?:never;requestValidation?:never;}
+export interface WorkspaceAuthorOutput {message:string;proposal?:WorkspaceProposalConfig;conversationSummary?:string;script?:never;requestValidation?:never;}
 
 export function boundedText(value: unknown, bytes: number, nonempty = false): value is string {
   return typeof value === "string" && (!nonempty || value.trim() !== "") && !value.includes("\0") &&
@@ -93,7 +91,7 @@ export function boundedText(value: unknown, bytes: number, nonempty = false): va
 
 export function isSummary(input: AuthorInput): boolean { return input.author.skillId === "acceptance-summary"; }
 export function isWorkspaceAuthor(input: AuthorInput): boolean {return input.author.skillId==="workspace-author";}
-export function authorNeedsBrowser(input:AuthorInput):boolean{return moduleAuthor(input)||!isSummary(input)&&(input.author.allowedTools===undefined||input.author.allowedTools.some((t)=>t.startsWith("browser_")));}
+export function authorNeedsBrowser(input:AuthorInput):boolean{return moduleAuthor(input)||!isSummary(input)&&input.author.allowedTools?.some((t)=>t.startsWith("browser_")) === true;}
 
 export function parseWorkspaceAuthorOutput(value: unknown, context: WorkspaceContext, previous?: WorkspaceProposalSnapshot | null): WorkspaceAuthorOutput {
   const v=value as WorkspaceAuthorOutput|null;
@@ -101,10 +99,6 @@ export function parseWorkspaceAuthorOutput(value: unknown, context: WorkspaceCon
     !boundedText(v.message,128000,true)||v.message.length>32000||v.conversationSummary!==undefined&&!boundedText(v.conversationSummary,8192))throw new AuthorError("invalid_response");
   if (v.proposal === undefined) return v;
   try {
-    if (previous === undefined) {
-      validateWorkspaceConfig(v.proposal, new Set(context.roleRefs.map(ref => ref.roleId)));
-      return v;
-    }
     const proposal = validateWorkspaceProposalConfig(v.proposal);
     const aliases = new Map<string, string>();
     for (const roles of [context.config?.loginRoles, previous?.content.loginRoles]) {
@@ -114,8 +108,9 @@ export function parseWorkspaceAuthorOutput(value: unknown, context: WorkspaceCon
       }
     }
     const accountIDs = new Set(previous?.content.testAccounts.map(account => account.accountId?.toLowerCase()));
-    // The frozen Workspace also authorizes a legacy role's original ID as an account ID.
-    for (const ref of context.roleRefs) accountIDs.add(ref.roleId.toLowerCase());
+    if (context.schemaVersion === "2") {
+      for (const account of context.testAccounts) accountIDs.add(account.accountId.toLowerCase());
+    }
     if (proposal.testAccounts.some(account => account.accountId !== null && !accountIDs.has(account.accountId.toLowerCase())) ||
         proposal.loginRoles.some(role => role.roleId === null || aliases.get(role.roleId) !== origin(role.loginOrigin))) throw new AuthorError("invalid_response");
   } catch { throw new AuthorError("invalid_response"); }
@@ -150,9 +145,8 @@ export function validateAuthorInput(value: unknown): AuthorInput {
     !Number.isSafeInteger(v.author.baseRevision) || v.author.baseRevision < 0 ||
     !Array.isArray(v.author.messages) || v.author.messages.length > 12
   ) throw new AuthorError("invalid_input");
-  if(Object.keys(v).some((k)=>!["kind","runId","attemptId","script","timeoutMs","workspaceSettings","workspaceId","testId","workspaceContext","scriptOrigin","author","modelCredential","agentGateway"].includes(k))||v.scriptOrigin!==undefined&&!['ai','manual','legacy'].includes(v.scriptOrigin))throw new AuthorError("invalid_input");
+  if(Object.keys(v).some((k)=>!["kind","runId","attemptId","script","timeoutMs","workspaceId","testId","workspaceContext","scriptOrigin","author","modelCredential","agentGateway"].includes(k))||!['ai','manual'].includes(v.scriptOrigin))throw new AuthorError("invalid_input");
   try {
-    validateWorkspaceSettings(v.workspaceSettings);
     if(v.workspaceId!==undefined&&v.testId===undefined||v.workspaceId===undefined&&v.testId!==undefined)throw new Error();
     if(v.workspaceId!==undefined&&(typeof v.workspaceId!=="string"||!uuid.test(v.workspaceId))||v.testId!==undefined&&v.testId!==null&&(typeof v.testId!=="string"||!uuid.test(v.testId)))throw new Error();
     if(v.workspaceContext!=null&&v.workspaceId===undefined)throw new Error();
@@ -180,32 +174,29 @@ export function validateAuthorInput(value: unknown): AuthorInput {
   validatePlatform(v, !!capability);
   validateBatch(v);
   validateModuleSummary(v);
-  const modern = ["skillId", "skillVersion", "allowedTools", "editingSessionId", "contextRevision", "sourceVersion", "conversationSummary", "validationEvidence"].some((k) => Object.hasOwn(a, k));
-  if (modern) {
-    if (!["test-author", "acceptance-summary","workspace-author","module-authoring","usecase-planner"].includes(a.skillId ?? "") || a.skillVersion !== "1" || (!isWorkspaceAuthor(v)&&!uuid.test(a.editingSessionId ?? "")) ||
-      !Number.isSafeInteger(a.contextRevision) || a.contextRevision! < 0 || a.baseRevision < 1 || !Object.hasOwn(a,"sourceVersion") || !Object.hasOwn(a,"conversationSummary") ||
-      a.conversationSummary !== null && !boundedText(a.conversationSummary,8192) || !Array.isArray(a.allowedTools) || new Set(a.allowedTools).size !== a.allowedTools.length ||
-      a.allowedTools.some((name) => !(EDIT_TOOLS as readonly string[]).includes(name) && !(customReport && isCustomReportTool(name)) &&
-        !(capability && (name === "read_skill_reference" || name === "record_conversation_memory" || (PLATFORM_TOOLS as readonly string[]).includes(name))))) throw new AuthorError("invalid_input");
-    const s = a.sourceVersion;
-    if (s !== null && (!s || typeof s !== "object" || Array.isArray(s) || !uuid.test(s.id) ||
-      Object.keys(s).some((k) => !["id","description","backgroundSummary"].includes(k)) ||
-      s.description !== null && !boundedText(s.description,16384) || s.backgroundSummary !== null && !boundedText(s.backgroundSummary,8192))) throw new AuthorError("invalid_input");
-    if(isWorkspaceAuthor(v)){
-      if(v.script!==""||!v.workspaceId||v.testId!==null||!v.workspaceContext||v.workspaceContext.settingsRevision!==a.baseRevision||
-        a.editingSessionId!==null||s!==null||a.allowedTools.some((t)=>!t.startsWith('browser_')&&t!=="read_conversation_history"&&!(capability&&(t==="read_skill_reference"||t==="record_conversation_memory")))||a.validation!=null||a.validationEvidence!==undefined)throw new AuthorError("invalid_input");
-    }
-    if (isSummary(v)) {
-      const e = a.validationEvidence;
-      if (v.script.trim() === "" || a.allowedTools.length !== 0 || !e || Object.keys(e).some((k) => !["runId","attemptId","draftRevision","scriptHash","timeoutMs","status","reportsReady","stats"].includes(k)) ||
-        !uuid.test(e.runId) || !uuid.test(e.attemptId) || e.draftRevision !== a.baseRevision ||
-        e.scriptHash !== (a.moduleSummary?.harnessHash ?? createHash("sha256").update(v.script).digest("hex")) || e.status !== "succeeded" || e.reportsReady !== true ||
-        !Number.isInteger(e.timeoutMs) || e.timeoutMs < 1 || e.timeoutMs > 3600000 || !e.stats ||
-        Object.keys(e.stats).some((k) => !["expected","unexpected","flaky","skipped","duration"].includes(k)) ||
-        ![e.stats.expected,e.stats.unexpected,e.stats.flaky,e.stats.skipped].every((n) => Number.isSafeInteger(n) && n >= 0) ||
-        e.stats.expected < 1 || e.stats.unexpected !== 0 || !Number.isFinite(e.stats.duration) || e.stats.duration < 0) throw new AuthorError("invalid_input");
-    } else if (a.validationEvidence !== undefined) throw new AuthorError("invalid_input");
+  if (!["test-author", "acceptance-summary","workspace-author","module-authoring","usecase-planner"].includes(a.skillId ?? "") || a.skillVersion !== "1" || (!isWorkspaceAuthor(v)&&!uuid.test(a.editingSessionId ?? "")) ||
+    !Number.isSafeInteger(a.contextRevision) || a.contextRevision! < 0 || a.baseRevision < 1 || !Object.hasOwn(a,"sourceVersion") || !Object.hasOwn(a,"conversationSummary") ||
+    a.conversationSummary !== null && !boundedText(a.conversationSummary,8192) || !Array.isArray(a.allowedTools) || new Set(a.allowedTools).size !== a.allowedTools.length ||
+    a.allowedTools.some((name) => !(EDIT_TOOLS as readonly string[]).includes(name) && !(customReport && isCustomReportTool(name)) &&
+      !(capability && (name === "read_skill_reference" || name === "record_conversation_memory" || (PLATFORM_TOOLS as readonly string[]).includes(name))))) throw new AuthorError("invalid_input");
+  const s = a.sourceVersion;
+  if (s !== null && (!s || typeof s !== "object" || Array.isArray(s) || !uuid.test(s.id) ||
+    Object.keys(s).some((k) => !["id","description","backgroundSummary"].includes(k)) ||
+    s.description !== null && !boundedText(s.description,16384) || s.backgroundSummary !== null && !boundedText(s.backgroundSummary,8192))) throw new AuthorError("invalid_input");
+  if(isWorkspaceAuthor(v)){
+    if(v.script!==""||!v.workspaceId||v.testId!==null||!v.workspaceContext||v.workspaceContext.settingsRevision!==a.baseRevision||
+      a.editingSessionId!==null||s!==null||a.allowedTools.some((t)=>!t.startsWith('browser_')&&t!=="read_conversation_history"&&!(capability&&(t==="read_skill_reference"||t==="record_conversation_memory")))||a.validation!=null||a.validationEvidence!==undefined)throw new AuthorError("invalid_input");
   }
+  if (isSummary(v)) {
+    const e = a.validationEvidence;
+    if (v.script.trim() === "" || a.allowedTools.length !== 0 || !e || Object.keys(e).some((k) => !["runId","attemptId","draftRevision","scriptHash","timeoutMs","status","reportsReady","stats"].includes(k)) ||
+      !uuid.test(e.runId) || !uuid.test(e.attemptId) || e.draftRevision !== a.baseRevision ||
+      e.scriptHash !== (a.moduleSummary?.harnessHash ?? createHash("sha256").update(v.script).digest("hex")) || e.status !== "succeeded" || e.reportsReady !== true ||
+      !Number.isInteger(e.timeoutMs) || e.timeoutMs < 1 || e.timeoutMs > 3600000 || !e.stats ||
+      Object.keys(e.stats).some((k) => !["expected","unexpected","flaky","skipped","duration"].includes(k)) ||
+      ![e.stats.expected,e.stats.unexpected,e.stats.flaky,e.stats.skipped].every((n) => Number.isSafeInteger(n) && n >= 0) ||
+      e.stats.expected < 1 || e.stats.unexpected !== 0 || !Number.isFinite(e.stats.duration) || e.stats.duration < 0) throw new AuthorError("invalid_input");
+  } else if (a.validationEvidence !== undefined) throw new AuthorError("invalid_input");
   if (Object.hasOwn(a, "history") && (!a.history || typeof a.history !== "object" || Array.isArray(a.history) || Object.keys(a.history).length !== 1 ||
     !validSequence(a.history.maxSequence) || !v.workspaceId || !["test-author", "workspace-author", "module-authoring", "usecase-planner"].includes(a.skillId ?? "") || a.skillVersion !== "1" ||
     !a.allowedTools?.includes("read_conversation_history") || (!isWorkspaceAuthor(v) && (!v.testId || !uuid.test(a.editingSessionId ?? ""))))) throw new AuthorError("invalid_input");

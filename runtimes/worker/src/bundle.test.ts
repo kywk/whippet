@@ -14,25 +14,25 @@ function files(): RunFile[] {
 }
 test("bundle requires one entry, distinct safe module paths and matching optional script", () => {
   const source = files();
-  assert.deepEqual(runBundle({ files: source }), { files: source, script: source[0]!.content, origin: "manual" });
-  assert.equal(runBundle({ files: source, script: source[0]!.content }).script, source[0]!.content);
+  assert.deepEqual(runBundle({ scriptOrigin: "manual", files: source }), { files: source, script: source[0]!.content, origin: "manual" });
+  assert.equal(runBundle({ scriptOrigin: "manual", files: source, script: source[0]!.content }).script, source[0]!.content);
   for (const invalid of [[], [source[1]], [...source, source[0]], [...source, { ...source[1], path: "lib/../secret.ts" }],
       [...source, { ...source[1], path: "/tmp/secret.ts" }], [...source, { ...source[1], path: "lib\\secret.ts" }],
       [{ ...source[0], origin: "legacy" }], [{ ...source[0], content: "\0" }], [{ ...source[0], extra: 1 }]]) {
-    assert.throws(() => runBundle({ files: invalid }), /invalid_run_bundle/);
+    assert.throws(() => runBundle({ scriptOrigin: "manual", files: invalid }), /invalid_run_bundle/);
   }
-  assert.throws(() => runBundle({ files: source, script: "different" }), /invalid_run_bundle/);
-  assert.throws(() => runBundle({ files: null }), /invalid_run_bundle/);
-  assert.equal(runBundle({ script: "legacy" }).origin, "legacy");
+  assert.throws(() => runBundle({ scriptOrigin: "manual", files: source, script: "different" }), /invalid_run_bundle/);
+  assert.throws(() => runBundle({ scriptOrigin: "manual", files: null }), /invalid_run_bundle/);
+  assert.throws(() => runBundle({ script: "test" }), /invalid_run_script/);
 });
 test("bundle applies AI origin to entire run and enforces file/count/aggregate byte limits", () => {
   const source = files(); source[1]!.origin = "ai";
-  assert.equal(runBundle({ files: source, scriptOrigin: "manual" }).origin, "ai");
+  assert.equal(runBundle({ scriptOrigin: "manual", files: source }).origin, "ai");
   const big = "x".repeat(2 * 1024 * 1024);
-  assert.ok(runBundle({ files: [{ ...source[0]!, content: big }] }));
-  assert.throws(() => runBundle({ files: [{ ...source[0]!, content: big + "x" }] }), /invalid_run_bundle/);
-  assert.throws(() => runBundle({ files: [source[0], ...Array.from({ length: 64 }, (_, i) => ({ path: `lib/a${i}.ts`, content: "x", origin: "manual" }))] }), /invalid_run_bundle/);
-  assert.throws(() => runBundle({ files: [source[0], ...Array.from({ length: 4 }, (_, i) => ({ path: `lib/a${i}.ts`, content: big, origin: "manual" }))] }), /invalid_run_bundle/);
+  assert.ok(runBundle({ scriptOrigin: "manual", files: [{ ...source[0]!, content: big }] }));
+  assert.throws(() => runBundle({ scriptOrigin: "manual", files: [{ ...source[0]!, content: big + "x" }] }), /invalid_run_bundle/);
+  assert.throws(() => runBundle({ scriptOrigin: "manual", files: [source[0], ...Array.from({ length: 64 }, (_, i) => ({ path: `lib/a${i}.ts`, content: "x", origin: "manual" }))] }), /invalid_run_bundle/);
+  assert.throws(() => runBundle({ scriptOrigin: "manual", files: [source[0], ...Array.from({ length: 4 }, (_, i) => ({ path: `lib/a${i}.ts`, content: big, origin: "manual" }))] }), /invalid_run_bundle/);
 });
 test("bundle materializer rejects symlink directories and never overwrites existing files", async () => {
   const root = await mkdtemp(join(tmpdir(), "whippet-bundle-unit-"));
@@ -66,7 +66,7 @@ test('manual module use case', async ({ page }) => {
       { path: "tests/test.spec.ts", content: script, origin: "manual" },
       { path: "lib/setup.ts", content: "export async function prepare({page}) { await page.setContent('<h1>alpha</h1>'); return {name:'alpha'}; }", origin: "manual" },
     ];
-    await writeFile(join(work, "input.json"), JSON.stringify({ runId: "11111111-1111-4111-8111-111111111111", attemptId: "22222222-2222-4222-8222-222222222222", files: bundle, timeoutMs: 20000 }));
+    await writeFile(join(work, "input.json"), JSON.stringify({ runId: "11111111-1111-4111-8111-111111111111", attemptId: "22222222-2222-4222-8222-222222222222", files: bundle, scriptOrigin: "manual", timeoutMs: 20000 }));
     let exitCode = 0; let stdout = "";
     try {
       const result = await promisify(execFile)(process.execPath, [runner], { timeout: 25000, maxBuffer: 1024 * 1024,

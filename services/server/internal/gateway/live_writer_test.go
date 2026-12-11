@@ -8,19 +8,20 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
-	"github.com/whippet/whippet/services/server/internal/server"
+	"github.com/whippet/whippet/services/server/internal/core"
+	rundomain "github.com/whippet/whippet/services/server/internal/run"
 )
 
-type liveWriterStore struct{ target server.LiveTarget }
+type liveWriterStore struct{ target rundomain.LiveTarget }
 
-func (s *liveWriterStore) LiveTarget(context.Context, string) (server.LiveTarget, error) {
+func (s *liveWriterStore) LiveTarget(context.Context, string) (rundomain.LiveTarget, error) {
 	return s.target, nil
 }
 
 type liveWriterController struct{}
 
-func (liveWriterController) LiveManagerEpoch(string) (string, bool)    { return "epoch", true }
-func (liveWriterController) QueueLiveCommand(server.LiveCommand) error { return nil }
+func (liveWriterController) LiveManagerEpoch(string) (string, bool)       { return "epoch", true }
+func (liveWriterController) QueueLiveCommand(rundomain.LiveCommand) error { return nil }
 
 type liveWrite struct {
 	kind int
@@ -48,8 +49,8 @@ func (w *recordedLiveWriter) WriteMessage(kind int, data []byte) error {
 func (w *recordedLiveWriter) Close() error { close(w.closed); return nil }
 
 func TestLiveWriterResumeBeforeFreshFrameWithBothQueuesReady(t *testing.T) {
-	store := &liveWriterStore{target: server.LiveTarget{RunID: server.NewID(), WorkspaceID: server.NewID(), ManagerID: "manager", AttemptID: server.NewID(), Status: "running"}}
-	hub := server.NewLiveHub(store, liveWriterController{}, nil)
+	store := &liveWriterStore{target: rundomain.LiveTarget{RunID: core.NewID(), WorkspaceID: core.NewID(), ManagerID: "manager", AttemptID: core.NewID(), Status: "running"}}
+	hub := rundomain.NewLiveHub(store, liveWriterController{}, nil)
 	defer hub.Close()
 	s, err := hub.OpenViewer(context.Background(), store.target.RunID)
 	if err != nil {
@@ -59,7 +60,7 @@ func TestLiveWriterResumeBeforeFreshFrameWithBothQueuesReady(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := hub.ViewerMessage(s, server.LiveMessage{Type: "mode", Mode: "jpeg"}); err != nil {
+	if err := hub.ViewerMessage(s, rundomain.LiveMessage{Type: "mode", Mode: "jpeg"}); err != nil {
 		t.Fatal(err)
 	}
 	for len(s.Viewer.Messages) > 0 {
@@ -71,14 +72,14 @@ func TestLiveWriterResumeBeforeFreshFrameWithBothQueuesReady(t *testing.T) {
 	if len(s.Viewer.Frames) != 1 {
 		t.Fatal("old frame fixture not queued")
 	}
-	if err := hub.MediaMessage(s, media, server.LiveMessage{Type: "state", ViewerID: server.NewID(), State: "waiting", Reason: "sensitive_input", Transport: "jpeg"}); err != nil {
+	if err := hub.MediaMessage(s, media, rundomain.LiveMessage{Type: "state", ViewerID: core.NewID(), State: "waiting", Reason: "sensitive_input", Transport: "jpeg"}); err != nil {
 		t.Fatal(err)
 	}
 	if len(s.Viewer.Frames) != 0 {
 		t.Fatal("pause retained old queued frame")
 	}
-	offerID := server.NewID()
-	if err := hub.MediaMessage(s, media, server.LiveMessage{Type: "state", ViewerID: server.NewID(), OfferID: offerID, State: "waiting", Reason: "sensitive_input_complete", Transport: "jpeg"}); err != nil {
+	offerID := core.NewID()
+	if err := hub.MediaMessage(s, media, rundomain.LiveMessage{Type: "state", ViewerID: core.NewID(), OfferID: offerID, State: "waiting", Reason: "sensitive_input_complete", Transport: "jpeg"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := hub.Frame(s, media, []byte{0xff, 0xd8, 2, 0xff, 0xd9}); err != nil {
@@ -112,7 +113,7 @@ func TestLiveWriterResumeBeforeFreshFrameWithBothQueuesReady(t *testing.T) {
 			binary = i
 			continue
 		}
-		var message server.LiveMessage
+		var message rundomain.LiveMessage
 		if json.Unmarshal(write.data, &message) != nil {
 			t.Fatal("invalid public JSON")
 		}

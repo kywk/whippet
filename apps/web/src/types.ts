@@ -1,6 +1,4 @@
-import type { AiAdminApi } from './aiAdminTypes';
-import type { AiSupervisorApi } from './aiSupervisorTypes';
-import type { AiTeamApi, RunTeam } from './aiTeamTypes';
+import type { ManagerApi } from './managerTypes';
 
 export const SITE_ROLES = ['none', 'site_admin', 'superadmin'] as const;
 export const WORKSPACE_MEMBER_ROLES = ['none', 'qa', 'workspace_admin'] as const;
@@ -17,7 +15,7 @@ export interface DevUser {
     manageSuperAdmins: boolean;
     manageSiteWorkspaces: boolean;
     manageSiteRoles: boolean;
-    manageAIResources: boolean;
+    manageExecutionNodes: boolean;
   };
 }
 
@@ -53,12 +51,8 @@ export interface WorkspaceManagement {
   archivedAt: string | null;
 }
 
-export const DEFAULT_WORKSPACE_MANAGEMENT: Readonly<WorkspaceManagement> = {
-  state: 'active', revision: 1, archiveMode: null, archiveStartedAt: null, archivedAt: null,
-};
-
 export interface WorkspaceSummary extends Workspace {
-  lifecycle: 'draft' | 'needs_confirmation' | 'active';
+  lifecycle: 'draft' | 'active';
   management: WorkspaceManagement;
   permissions: WorkspacePermissions;
 }
@@ -69,7 +63,6 @@ export interface ArchiveImpact {
   externalClaims: number;
   browserLeases: number;
   unreleasedRunSlots: number;
-  provisionJobs: number;
 }
 
 export interface ManagedWorkspace {
@@ -212,7 +205,7 @@ export interface AgentToolAudit {
   occurredAt: string;
 }
 
-export type ScriptOrigin = 'ai' | 'manual' | 'legacy';
+export type ScriptOrigin = 'ai' | 'manual';
 export type AuthorEngine = 'builtin' | 'external';
 // Worker model loops are independent of the builtin/external task routing above.
 export type AgentRuntimeEngine = 'builtin' | 'vercel' | 'pi';
@@ -257,7 +250,7 @@ export interface WorkspaceProposal {
   status: 'pending' | 'applied' | 'cancelled' | 'stale' | 'superseded';
   content: WorkspaceConfig;
   siteReadiness: WorkspaceSiteReadiness[];
-  accountCredentials?: WorkspaceAccountCredentials[];
+  accountCredentials: WorkspaceAccountCredentials[];
   scopeHash: string;
   scopeConfirmed: boolean;
   invalidationReason: string | null;
@@ -266,7 +259,6 @@ export interface WorkspaceProposal {
 }
 
 export interface WorkspaceDetail extends WorkspaceSummary, WorkspaceSettingsSnapshot {
-  authorEngine: AuthorEngine;
   revision: number;
   authorizationRevision: number;
   scopeStatus: 'unconfirmed' | 'confirmed' | 'revoking';
@@ -277,8 +269,6 @@ export interface WorkspaceDetail extends WorkspaceSummary, WorkspaceSettingsSnap
   currentProposal: WorkspaceProposal | null;
   roles: WorkspaceRoleRef[];
   secretsAvailable: boolean;
-  executionAvailable: boolean;
-  unavailableReason: string | null;
   capabilities?: WorkspaceCapabilities;
 }
 
@@ -324,7 +314,7 @@ export interface Test {
   workspaceId: string;
   name: string;
   description: string;
-  tags?: string[] | null;
+  tags: string[];
   metadataRevision?: number;
   publishedVersionId: string | null;
   activeEditingSession?: ActiveEditingSession | null;
@@ -448,7 +438,7 @@ export interface RunActivity {
   finishedAt?: string;
   reportUrl?: string;
   customReportEnabled?: boolean;
-  kind?: 'run' | 'validation' | 'author' | 'workspace_login_verification';
+  kind: 'run' | 'validation' | 'author' | 'workspace_login_verification';
   draftRevision?: number;
   editingSessionId?: string | null;
   authorMode?: 'edit' | 'summary' | 'workspace';
@@ -490,16 +480,14 @@ export interface WorkspaceFormalRunPage extends HistoryPage<WorkspaceNamedRunAct
 }
 
 export interface Run extends RunActivity {
-  team?: RunTeam;
   feedbackReportUrl?: string;
   customReportUrl?: string;
   customReportStatus?: string;
   workspaceId?: string;
-  agentId?: string;
   error?: string;
   versionId?: string;
   workspaceSettings?: WorkspaceSettingsSnapshot;
-  scriptOrigin?: ScriptOrigin;
+  scriptOrigin: ScriptOrigin;
   authorPartial?: AuthorPartial;
 }
 
@@ -515,7 +503,7 @@ export type RunHistoryScope = { scope: 'formal' } | { scope: 'editing'; editingS
 export type RunSummaryQuery = ({ after?: string; active?: boolean } & (RunHistoryScope | { scope?: undefined })) | { ids: readonly string[] };
 
 export function matchesRunHistoryScope(run: RunActivity, scope: RunHistoryScope): boolean {
-  if (scope.scope === 'formal') return !run.kind || run.kind === 'run';
+  if (scope.scope === 'formal') return run.kind === 'run';
   return (run.kind === 'author' || run.kind === 'validation') &&
     (scope.editingSessionId === undefined || run.editingSessionId === scope.editingSessionId);
 }
@@ -531,7 +519,7 @@ export interface Draft {
   reportUrl?: string;
   workspaceSettings?: WorkspaceSettingsSnapshot;
   editingSessionId?: string;
-  scriptOrigin?: ScriptOrigin;
+  scriptOrigin: ScriptOrigin;
 }
 
 export interface Version {
@@ -540,14 +528,14 @@ export interface Version {
   revision: number;
   script: string;
   createdAt: string;
-  validationRunId: string | null;
+  validationRunId: string;
   workspaceSettings?: WorkspaceSettingsSnapshot;
-  description: string | null;
-  backgroundSummary: string | null;
+  description: string;
+  backgroundSummary: string;
   suggestedTags?: string[];
-  summaryRunId: string | null;
-  editingSessionId: string | null;
-  scriptOrigin?: ScriptOrigin;
+  summaryRunId: string;
+  editingSessionId: string;
+  scriptOrigin: ScriptOrigin;
   hasCustomReport?: boolean;
   customReportPreviewId?: string;
 }
@@ -745,48 +733,28 @@ export function canWatchRun(run: Run): boolean {
   return isActiveRun(run) && run.authorMode !== 'summary' && run.authorEngine !== 'external';
 }
 
-export const SUPERVISOR_ENGINES = ['builtin', 'vercel', 'pi', 'codex'] as const;
-export const SUPERVISOR_CONNECTIONS = ['waiting_connection', 'reconciling', 'online', 'offline'] as const;
-export const SUPERVISOR_READINESS = ['needs_configuration', 'needs_probe', 'verifying', 'ready', 'failed'] as const;
-export const SUPERVISOR_OPERATIONS = ['launch', 'dispatch', 'set_accepting', 'cancel', 'stop'] as const;
-export const TEAM_RUN_KINDS = ['author', 'run', 'validation'] as const;
-export const SUPERVISOR_MODEL_FIELDS = ['engine', 'provider', 'model', 'profileId', 'apiKey'] as const;
-export const SUPERVISOR_REASON_LABELS = {
-  waiting_connection: '等待主管報到。', heartbeat_timeout: '主管心跳已逾時。', reconciling: '主管正在同步連線狀態。',
-  not_assigned: '尚未獲授權服務此 Workspace。', model_not_ready: '模型尚未就緒。', verification_required: '設定已變更，需要重新驗證。',
-  key_missing: '尚無有效的模型金鑰。', provider_auth_failed: '模型供應商拒絕憑證。', provider_unavailable: '目前無法連線至模型供應商。',
-  probe_failed: '模型回覆未通過驗證。', probe_timed_out: '模型驗證逾時。', worker_changed: 'Worker 版本已變更，需要重新驗證。',
-  worker_unavailable: 'Worker 目前無法使用。', node_unavailable: '指定的執行節點目前無法使用。',
-  claim_paused: '已暫停接單。', quota_exhausted: '已達主管配額。', no_capacity: '目前沒有可用名額。',
-  workspace_archiving: 'Workspace 正在封存。', workspace_archived: 'Workspace 已封存。',
-  launch_failed: 'Worker 啟動失敗。', launch_timed_out: 'Worker 啟動逾時。', cleanup_pending: '等待執行資源回收。',
-  cancel_requested: '已要求取消，等待確認。', outcome_unknown: '目前無法確認執行結果。',
-  token_revoked: '接入 Token 已撤銷。', action_unavailable: '目前未開放此操作。',
-};
-
 export interface WhippetApi {
-  setAdminToken?: (token: string) => void;
-  logout?: (signal?: AbortSignal) => Promise<void>;
-  listAgentTokens?: (workspaceId: string, signal?: AbortSignal) => Promise<AgentToken[]>;
-  listBrowserSessions?: (workspaceId: string, signal?: AbortSignal) => Promise<BrowserSession[]>;
-  createAgentToken?: (workspaceId: string, name: string, signal?: AbortSignal) => Promise<{ token: string; agentToken: AgentToken }>;
-  revokeAgentToken?: (workspaceId: string, tokenId: string, signal?: AbortSignal) => Promise<void>;
-  listAgentToolAudit?: (workspaceId: string, before?: string, signal?: AbortSignal) => Promise<{ items: AgentToolAudit[]; nextCursor: string | null }>;
-  getPlan?: (testId: string, editingSessionId: string, signal?: AbortSignal) => Promise<Plan | null>;
-  savePlan?: (testId: string, input: { editingSessionId: string; revision: number; planRevision: number; stages: PlanStageInput[] }, signal?: AbortSignal) => Promise<Plan>;
-  getStageRetry?: (planId: string, stageId: string, signal?: AbortSignal) => Promise<StageRetry>;
-  continuePlanStage?: (planId: string, stageId: string, input: {planRevision: number; sourceRunId: string; moduleRevision: number; confirmed: true}, signal?: AbortSignal) => Promise<Plan>;
-  retryStage?: (planId: string, stageId: string, input: StageRetryInput, signal?: AbortSignal) => Promise<Plan>;
-  splitPlanStage?: (planId: string, stageId: string, input: { planRevision: number; confirmed: true; stages: PlanStageInput[] }, signal?: AbortSignal) => Promise<Plan>;
-  confirmPlan?: (planId: string, planRevision: number, signal?: AbortSignal, throughStageId?: string) => Promise<Plan>;
-  cancelPlan?: (planId: string, planRevision: number, signal?: AbortSignal) => Promise<Plan>;
-  getPlanSummary?: (planId: string, signal?: AbortSignal) => Promise<PlanSummary | null>;
-  requestPlanSummary?: (planId: string, planRevision: number, validationRunId: string, signal?: AbortSignal) => Promise<Run>;
-  publishPlan?: (planId: string, planRevision: number, summaryRunId: string, signal?: AbortSignal) => Promise<{ usecaseVersion: Version; moduleVersions: Version[] }>;
+  setAdminToken: (token: string) => void;
+  logout: (signal?: AbortSignal) => Promise<void>;
+  listAgentTokens: (workspaceId: string, signal?: AbortSignal) => Promise<AgentToken[]>;
+  listBrowserSessions: (workspaceId: string, signal?: AbortSignal) => Promise<BrowserSession[]>;
+  createAgentToken: (workspaceId: string, name: string, signal?: AbortSignal) => Promise<{ token: string; agentToken: AgentToken }>;
+  revokeAgentToken: (workspaceId: string, tokenId: string, signal?: AbortSignal) => Promise<void>;
+  listAgentToolAudit: (workspaceId: string, before?: string, signal?: AbortSignal) => Promise<{ items: AgentToolAudit[]; nextCursor: string | null }>;
+  getPlan: (testId: string, editingSessionId: string, signal?: AbortSignal) => Promise<Plan | null>;
+  savePlan: (testId: string, input: { editingSessionId: string; revision: number; planRevision: number; stages: PlanStageInput[] }, signal?: AbortSignal) => Promise<Plan>;
+  getStageRetry: (planId: string, stageId: string, signal?: AbortSignal) => Promise<StageRetry>;
+  continuePlanStage: (planId: string, stageId: string, input: {planRevision: number; sourceRunId: string; moduleRevision: number; confirmed: true}, signal?: AbortSignal) => Promise<Plan>;
+  retryStage: (planId: string, stageId: string, input: StageRetryInput, signal?: AbortSignal) => Promise<Plan>;
+  splitPlanStage: (planId: string, stageId: string, input: { planRevision: number; confirmed: true; stages: PlanStageInput[] }, signal?: AbortSignal) => Promise<Plan>;
+  confirmPlan: (planId: string, planRevision: number, signal?: AbortSignal, throughStageId?: string) => Promise<Plan>;
+  cancelPlan: (planId: string, planRevision: number, signal?: AbortSignal) => Promise<Plan>;
+  getPlanSummary: (planId: string, signal?: AbortSignal) => Promise<PlanSummary | null>;
+  requestPlanSummary: (planId: string, planRevision: number, validationRunId: string, signal?: AbortSignal) => Promise<Run>;
+  publishPlan: (planId: string, planRevision: number, summaryRunId: string, signal?: AbortSignal) => Promise<{ usecaseVersion: Version; moduleVersions: Version[] }>;
 
-  // Optional: older/mock adapters must report unavailable, never fabricate results.
-  listCatalog?: (workspaceId: string, signal?: AbortSignal) => Promise<CatalogItem[]>;
-  continueAuthor?: (runId: string, editingSessionId: string, revision: number, signal?: AbortSignal) => Promise<{ run: Run; conversationId: string }>;
+  listCatalog: (workspaceId: string, signal?: AbortSignal) => Promise<CatalogItem[]>;
+  continueAuthor: (runId: string, editingSessionId: string, revision: number, signal?: AbortSignal) => Promise<{ run: Run; conversationId: string }>;
   login(userId: string, signal?: AbortSignal): Promise<DevUser>;
   getMe(signal?: AbortSignal): Promise<DevUser>;
   listUsers(signal?: AbortSignal): Promise<DevUser[]>;
@@ -794,11 +762,9 @@ export interface WhippetApi {
   listMembers(workspaceId: string, signal?: AbortSignal): Promise<WorkspaceMember[]>;
   updateMember(workspaceId: string, userId: string, role: WorkspaceMemberRole, signal?: AbortSignal): Promise<WorkspaceMember>;
   listWorkspaces(signal?: AbortSignal): Promise<WorkspaceDetail[]>;
-  adminWorkspaces?: ManagedWorkspaceApi;
-  aiAdmin?: AiAdminApi;
-  aiSupervisors?: AiSupervisorApi;
-  aiTeam?: AiTeamApi;
-  draftCustomReport?: DraftCustomReportApi;
+  adminWorkspaces: ManagedWorkspaceApi;
+  managers?: ManagerApi;
+  draftCustomReport: DraftCustomReportApi;
   listTests(workspaceId: string, signal?: AbortSignal): Promise<Test[]>;
   listArchivedTests(workspaceId: string, signal?: AbortSignal): Promise<Test[]>;
   archiveTest(testId: string, signal?: AbortSignal): Promise<void>;
@@ -838,7 +804,6 @@ export interface WhippetApi {
   requestSummary(testId: string, editingSessionId: string, revision: number, validationRunId: string, signal?: AbortSignal): Promise<Run>;
   getWorkspace(workspaceId: string, signal?: AbortSignal): Promise<WorkspaceDetail>;
   updateWorkspaceTestAccount(workspaceId: string, accountId: string, input: WorkspaceTestAccountUpdate, signal?: AbortSignal): Promise<WorkspaceDetail>;
-  updateWorkspaceAuthorEngine(workspaceId: string, revision: number, authorEngine: AuthorEngine, signal?: AbortSignal): Promise<WorkspaceDetail>;
   getWorkspaceAgentRuntime?: (workspaceId: string, signal?: AbortSignal) => Promise<WorkspaceAgentRuntime>;
   updateWorkspaceAgentRuntime?: (workspaceId: string, revision: number, selection: AgentRuntimeSelection, signal?: AbortSignal) => Promise<WorkspaceAgentRuntime>;
   createWorkspace(name: string | undefined, signal?: AbortSignal): Promise<WorkspaceDetail>;

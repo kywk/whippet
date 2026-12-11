@@ -28,11 +28,11 @@ const cid = '00000000-0000-4000-8000-000000000102';
 const rid = '00000000-0000-4000-8000-000000000103';
 const pid = '00000000-0000-4000-8000-000000000104';
 const roleId = '00000000-0000-4000-8000-000000000105';
-const config = { name: '合成工作區', purpose: '驗測用途', backgroundSummary: '非機密背景', targets: [{ name: '合成網站', purpose: '驗測', origin: 'https://target.example' }], dependencies: [], excludedOrigins: [], exclusions: '', loginRoles: [], defaultTestUrl: 'https://target.example/', timeoutMs: 60000 };
-const proposal = { id: pid, workspaceId: wid, conversationId: cid, sourceRunId: rid, baseRevision: 1, contextRevision: 2, status: 'pending', content: config, scopeHash: 'synthetic-scope', scopeConfirmed: false, invalidationReason: null, appliedRevision: null, createdAt: '2026-11-12T00:00:00Z' };
+const config = { name: '合成工作區', purpose: '驗測用途', backgroundSummary: '非機密背景', testAccounts: [], targets: [{ testScope: 'unknown', name: '合成網站', purpose: '驗測', origin: 'https://target.example' }], dependencies: [], excludedOrigins: [], exclusions: '', loginRoles: [], defaultTestUrl: 'https://target.example/', timeoutMs: 60000 };
+const proposal = { siteReadiness: [], accountCredentials: [], id: pid, workspaceId: wid, conversationId: cid, sourceRunId: rid, baseRevision: 1, contextRevision: 2, status: 'pending', content: config, scopeHash: 'synthetic-scope', scopeConfirmed: false, invalidationReason: null, appliedRevision: null, createdAt: '2026-11-12T00:00:00Z' };
 const capabilities = { aiExploration: { available: false, reason: 'scope_confirmation_required' }, aiExecution: { available: false, reason: 'scope_confirmation_required' }, manualExecution: { available: true, reason: null }, credentialLogin: { available: false, reason: 'credentials_required' } };
-const workspace = { id: wid, name: '合成工作區', revision: 1, sites: [], defaultTestUrl: '', timeoutMs: 60000, lifecycle: 'draft', authorizationRevision: 0, scopeStatus: 'unconfirmed', settings: null, conversationId: cid, activeRunId: null, currentProposal: proposal, roles: [{ roleId, secretRef: null, secretVersion: null, configured: false }], secretsAvailable: true, executionAvailable: true, unavailableReason: null, capabilities, permissions: { manageTests: true, manageSettings: true, manageMembers: true, manageWorkspaceAdmins: true, manageAgentTokens: true } };
-const run = { id: rid, workspaceId: wid, testId: null, kind: 'author', authorMode: 'workspace', status: 'queued', createdAt: '2026-11-12T00:00:00Z', editingSessionId: null };
+const workspace = { siteReadiness: [], management: { state: 'active', revision: 1, archiveMode: null, archiveStartedAt: null, archivedAt: null }, id: wid, name: '合成工作區', revision: 1, sites: [], defaultTestUrl: '', timeoutMs: 60000, lifecycle: 'draft', authorizationRevision: 0, scopeStatus: 'unconfirmed', settings: null, conversationId: cid, activeRunId: null, currentProposal: proposal, roles: [{ roleId, secretRef: null, secretVersion: null, configured: false }], secretsAvailable: true, capabilities, permissions: { manageTests: true, manageSettings: true, manageMembers: true, manageWorkspaceAdmins: true, manageAgentTokens: true } };
+const run = { authorEngine: 'builtin', scriptOrigin: 'ai', id: rid, workspaceId: wid, testId: null, kind: 'author', authorMode: 'workspace', status: 'queued', createdAt: '2026-11-12T00:00:00Z', editingSessionId: null };
 const originalFetch = globalThis.fetch;
 const originalWindow = globalThis.window;
 const calls = [];
@@ -47,28 +47,14 @@ const api = createHttpApi('/api');
 try {
   responseBody = { items: [workspace] };
   const listed = (await api.listWorkspaces())[0];
-  check(listed.executionAvailable === true);
   check(executionCapabilityForScript(listed.capabilities, 'manual')?.available === true);
   check(executionCapabilityForScript(listed.capabilities, 'ai')?.available === false);
-  check(executionCapabilityForScript(listed.capabilities, 'legacy')?.available === false);
   check(executionCapabilityForScript(listed.capabilities, undefined) === undefined);
   check(executionCapabilityForScript(undefined, 'manual') === undefined);
   check(executionCapabilityForScript({ aiExploration: { available: true, reason: null } }, 'ai') === undefined);
-  check(scriptOriginLabel('legacy').includes('不視為人工'));
+  check(scriptOriginLabel('manual') === '工程師手動修改');
   responseBody = { ...workspace, capabilities: undefined };
   check((await api.getWorkspace(wid)).capabilities === undefined);
-  check((await api.getWorkspace(wid)).authorEngine === 'builtin');
-  responseBody = { ...workspace, authorEngine: 'external' };
-  check((await api.getWorkspace(wid)).authorEngine === 'external');
-  responseBody = { ...workspace, authorEngine: 'unknown' };
-  await assert.rejects(api.getWorkspace(wid), (error) => error.code === 'INVALID_RESPONSE'); checks++;
-  responseBody = { ...workspace, authorEngine: null };
-  await assert.rejects(api.getWorkspace(wid), (error) => error.code === 'INVALID_RESPONSE'); checks++;
-  responseBody = { ...workspace, revision: 2, authorEngine: 'external' };
-  const switched = await api.updateWorkspaceAuthorEngine(wid, 1, 'external');
-  check(switched.revision === 2 && switched.authorEngine === 'external');
-  assert.deepEqual(calls.at(-1).body, { revision: 1, authorEngine: 'external' }); checks++;
-  check(calls.at(-1).url === `/api/workspaces/${wid}/author-engine` && calls.at(-1).method === 'PATCH');
   responseBody = { ...workspace, capabilities: { manualExecution: capabilities.manualExecution } };
   const partial = await api.getWorkspace(wid);
   check(partial.capabilities.aiExecution === undefined && partial.capabilities.manualExecution.available);
@@ -86,13 +72,14 @@ try {
   const saved = await api.saveDraft(testId, sessionId, 7, 'changed script');
   check(saved.scriptOrigin === 'manual' && saved.revision === 8);
   check(!Object.hasOwn(calls.at(-1).body, 'scriptOrigin'));
-  const version = { id: 'version-fixture', testId, revision: 8, script: saved.script, validationRunId: rid, createdAt: draft.updatedAt, description: null, backgroundSummary: null, summaryRunId: null, editingSessionId: sessionId, scriptOrigin: 'legacy' };
+  const version = { id: 'version-fixture', testId, revision: 8, script: saved.script, validationRunId: rid, createdAt: draft.updatedAt, description: '版本說明', backgroundSummary: '驗證背景', summaryRunId: rid, editingSessionId: sessionId, scriptOrigin: 'manual' };
   responseBody = { items: [version] };
-  check((await api.listVersions(testId))[0].scriptOrigin === 'legacy');
-  responseBody = { ...run, scriptOrigin: 'legacy' };
-  check((await api.getRun(rid)).scriptOrigin === 'legacy');
+  check((await api.listVersions(testId))[0].scriptOrigin === 'manual');
+  responseBody = { ...run, scriptOrigin: 'manual' };
+  check((await api.getRun(rid)).scriptOrigin === 'manual');
+  responseBody = { ...run, scriptOrigin: undefined };
+  await assert.rejects(api.getRun(rid), (error) => error.code === 'INVALID_RESPONSE'); checks++;
   responseBody = run;
-  check((await api.getRun(rid)).scriptOrigin === undefined);
   check((await api.getRun(rid)).authorEngine === 'builtin');
   responseBody = { ...run, authorEngine: 'external' };
   check((await api.getRun(rid)).authorEngine === 'external');
@@ -102,7 +89,7 @@ try {
   await assert.rejects(api.getRun(rid), (error) => error.code === 'INVALID_RESPONSE'); checks++;
   responseBody = { ...run, scriptOrigin: 'human' };
   await assert.rejects(api.getRun(rid), (error) => error.code === 'INVALID_RESPONSE'); checks++;
-  const activity = { id: rid, testId, createdAt: run.createdAt, kind: 'author', status: 'succeeded', authorPartial: { reason: 'checkpoint_saved' } };
+  const activity = { authorEngine: 'builtin', id: rid, testId, createdAt: run.createdAt, kind: 'author', status: 'succeeded', authorPartial: { reason: 'checkpoint_saved' } };
   responseBody = { items: [{ ...activity, workspaceSettings: { unrelated: true }, error: '完整執行細節' }] };
   const [projected] = await api.listWorkspaceRunActivity(wid);
   assert.deepEqual(projected.authorPartial, { reason: 'checkpoint_saved' }); checks++;
@@ -139,10 +126,13 @@ try {
   check((await api.confirmWorkspaceProposal(wid, pid, 1)).workspace.settings.purpose === '驗測用途');
   responseBody = { ...proposal, status: 'cancelled' };
   check((await api.cancelWorkspaceProposal(wid, pid, 1)).status === 'cancelled');
-  responseBody = proposal;
-  const legacyProposal = await api.getWorkspaceProposal(wid, pid);
-  check(legacyProposal.content.targets[0].testScope === 'unknown');
-  assert.deepEqual(legacyProposal.siteReadiness, []); checks++;
+  for (const content of [
+    { ...config, testAccounts: undefined },
+    { ...config, targets: [{ ...config.targets[0], testScope: undefined }] },
+  ]) {
+    responseBody = { ...proposal, content };
+    await assert.rejects(api.getWorkspaceProposal(wid, pid), (error) => error.code === 'INVALID_RESPONSE'); checks++;
+  }
 
   const guestTarget = { ...config.targets[0], testScope: 'guest' };
   const guestReadiness = { targetOrigin: guestTarget.origin, testScope: 'guest', ready: true, reason: null, accounts: [] };
@@ -171,7 +161,7 @@ try {
   await assert.rejects(api.getWorkspaceProposal(wid, pid), (error) => error.code === 'INVALID_RESPONSE'); checks++;
   responseBody = { proposal };
   await assert.rejects(api.getWorkspaceProposal(wid, pid), (error) => error instanceof ApiError && error.code === 'INVALID_RESPONSE'); checks++;
-  responseBody = { ...workspace, executionAvailable: undefined };
+  responseBody = { ...workspace, management: undefined };
   await assert.rejects(api.getWorkspace(wid), (error) => error instanceof ApiError && error.code === 'INVALID_RESPONSE'); checks++;
   responseBody = { run: { ...run, workspaceId: 'other' }, conversationId: cid };
   await assert.rejects(api.sendWorkspaceMessage(wid, { content: '合成一般需求', revision: 1, contextRevision: 2 }), (error) => error.code === 'WORKSPACE_CONFLICT'); checks++;

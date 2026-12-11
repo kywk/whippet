@@ -12,7 +12,7 @@ import { VersionMarkdown } from './VersionMarkdown';
 import { CapabilityStatus } from './WorkspaceSettings';
 import { isActiveRun } from './types';
 import { CheckIcon, CloseIcon, CollapseIcon, ExpandIcon, RefreshIcon, TrashIcon } from './icons';
-import type { AuthorEngine, Draft, EditingSession, Run, Test, Version, WhippetApi, WorkspaceCapabilities } from './types';
+import type { Draft, EditingSession, Run, Test, Version, WhippetApi, WorkspaceCapabilities } from './types';
 
 interface Props {
   api: WhippetApi;
@@ -28,7 +28,7 @@ interface Props {
   settingsRefresh: number;
   onDraftChange: (draft: Draft) => void;
   capabilities: WorkspaceCapabilities | undefined;
-  authorEngine: AuthorEngine;
+
   onWatch: (run: Run) => void;
   liveView?: ReactNode;
   renderRunHistory: (onWatch: (run: Run) => void) => ReactNode;
@@ -72,7 +72,7 @@ export function DraftEditor(props: Props) {
   </section>;
 }
 
-function DraftForm({ api, apiBase, testId, visible: editorVisible, initial, runs, onRun, onPublished, onDirtyChange, onRefreshRuns, loadRelatedRuns, settingsRefresh, onDraftChange, onWatch, liveView, renderRunHistory, initialSettingsSequence, session, sessionRefreshing, onRefreshSession, capabilities, authorEngine, onDiscard, onReplaceDraft, onEditSimilarTest, handoffContent, deletesTest, discardBusy, onReloadSession, testName, testKind, testSlug }: Props & { initial: Draft; initialSettingsSequence: number }) {
+function DraftForm({ api, apiBase, testId, visible: editorVisible, initial, runs, onRun, onPublished, onDirtyChange, onRefreshRuns, loadRelatedRuns, settingsRefresh, onDraftChange, onWatch, liveView, renderRunHistory, initialSettingsSequence, session, sessionRefreshing, onRefreshSession, capabilities, onDiscard, onReplaceDraft, onEditSimilarTest, handoffContent, deletesTest, discardBusy, onReloadSession, testName, testKind, testSlug }: Props & { initial: Draft; initialSettingsSequence: number }) {
   const [draft, setDraft] = useState(initial);
   const [script, setScript] = useState(initial.script);
   const [module, setModule] = useState(() => initial.module ?? emptyModule(testSlug ?? ''));
@@ -336,7 +336,7 @@ function DraftForm({ api, apiBase, testId, visible: editorVisible, initial, runs
   return <div className={`studio${sideOpen ? ' side-open' : ' side-closed'}${sideExpanded ? ' side-expanded' : ''}`}>
     {sideOpen ? <div className="side-backdrop" aria-hidden="true" onClick={() => setSideOpen(false)} /> : null}
     <section className="studio-chat" aria-label="對話編輯工作區">
-      <ConversationPanel api={api} apiBase={apiBase} testId={testId} editingSessionId={session.id} aiExploration={capabilities?.aiExploration} authorEngine={authorEngine} testKind={testKind} draft={draft} draftDirty={dirty} draftBusy={planGuarded || readOnly || Boolean(busy) || syncing || settingsSyncing || settingsPending || conflict || summaryRequestBusy} runs={runs} onRun={onRun} onRefreshRuns={onRefreshRuns} onSynchronized={synchronizeDraft} onUseCandidate={useCandidate} onOpenManual={openManualEditor} onGuardChange={setConversationGuarded} onConversationChanged={() => { setInvalidatedSummaryId(session.summary?.runId); setConfirmed(false); void onRefreshSession().catch(() => undefined); }} onRefreshSession={onRefreshSession} onShowTab={showSideTab} onWatch={watchInConversation} liveView={liveView} sideOpen={sideOpen} onToggleSide={() => setSideOpen((open) => !open)} testName={testName} publishReady={eligible} planMode={testKind === 'usecase'}
+      <ConversationPanel api={api} apiBase={apiBase} testId={testId} editingSessionId={session.id} aiExploration={capabilities?.aiExploration} testKind={testKind} draft={draft} draftDirty={dirty} draftBusy={planGuarded || readOnly || Boolean(busy) || syncing || settingsSyncing || settingsPending || conflict || summaryRequestBusy} runs={runs} onRun={onRun} onRefreshRuns={onRefreshRuns} onSynchronized={synchronizeDraft} onUseCandidate={useCandidate} onOpenManual={openManualEditor} onGuardChange={setConversationGuarded} onConversationChanged={() => { setInvalidatedSummaryId(session.summary?.runId); setConfirmed(false); void onRefreshSession().catch(() => undefined); }} onRefreshSession={onRefreshSession} onShowTab={showSideTab} onWatch={watchInConversation} liveView={liveView} sideOpen={sideOpen} onToggleSide={() => setSideOpen((open) => !open)} testName={testName} publishReady={eligible} planMode={testKind === 'usecase'}
         visible={visible} loadRelatedRuns={loadRelatedRuns} onReplaceDraft={onReplaceDraft} onEditSimilarTest={onEditSimilarTest} handoffContent={handoffContent} replacementBusy={discardBusy || sessionRefreshing} />
     </section>
     <aside className="studio-side" aria-label="腳本、驗證與發佈" hidden={!sideOpen}>
@@ -387,7 +387,7 @@ function DraftForm({ api, apiBase, testId, visible: editorVisible, initial, runs
       </div>
 
       <div id="side-panel-publish" role="tabpanel" aria-labelledby="side-tab-publish" className="side-panel" hidden={tab !== 'publish'}>
-        {testKind === 'usecase' ? <PlanPanel api={api} testId={testId} session={session} draft={draft} runs={runs} authorEngine={authorEngine} visible={visible && sideOpen && tab === 'publish'} blocked={readOnly || dirty || Boolean(busy) || syncing || settingsSyncing || settingsPending || conflict || conversationGuarded || sessionRefreshing} onGuardChange={setPlanGuarded} onRun={onRun} onPublished={onPublished} onRefresh={() => { onRefreshRuns(); void onRefreshSession().catch(() => undefined); }} /> : <>
+        {testKind === 'usecase' ? <PlanPanel api={api} testId={testId} session={session} draft={draft} runs={runs} visible={visible && sideOpen && tab === 'publish'} blocked={readOnly || dirty || Boolean(busy) || syncing || settingsSyncing || settingsPending || conflict || conversationGuarded || sessionRefreshing} onGuardChange={setPlanGuarded} onRun={onRun} onPublished={onPublished} onRefresh={() => { onRefreshRuns(); void onRefreshSession().catch(() => undefined); }} /> : <>
         <section className="validate-block" aria-labelledby="validate-title">
           <div className="section-heading"><h3 id="validate-title">驗證</h3><button className="button quiet compact" disabled={Boolean(busy) || syncing} onClick={() => setSyncRevision((value) => value + 1)}>{syncing ? '同步中…' : '重新整理狀態'}</button></div>
           <div className="validation-summary">
@@ -399,7 +399,7 @@ function DraftForm({ api, apiBase, testId, visible: editorVisible, initial, runs
           <div className="action-row"><button className="button secondary" disabled={Boolean(moduleError) || !executionAvailable || readOnly || Boolean(busy) || settingsSyncing || settingsPending || dirty || conflict || validating || !script.trim()} onClick={() => perform('validate')}>{busy === 'validate' ? '送出中…' : validating ? '驗證進行中' : '驗證此 revision'}</button></div>
           {dirty ? <p className="inline-hint">有未儲存變更，請先到「腳本」儲存；驗證只對應已儲存腳本。</p> : null}
         </section>
-        <AcceptanceSummaryCard api={api} apiBase={apiBase} testId={testId} session={session} draft={draft} runs={runs} authorEngine={authorEngine} blocked={readOnly || dirty || Boolean(busy) || syncing || settingsSyncing || settingsPending || conflict || conversationGuarded || sessionRefreshing || activeAuthor} onRun={onRun} onRefresh={onRefreshSession} onBusyChange={setSummaryRequestBusy} />
+        <AcceptanceSummaryCard api={api} apiBase={apiBase} testId={testId} session={session} draft={draft} runs={runs} blocked={readOnly || dirty || Boolean(busy) || syncing || settingsSyncing || settingsPending || conflict || conversationGuarded || sessionRefreshing || activeAuthor} onRun={onRun} onRefresh={onRefreshSession} onBusyChange={setSummaryRequestBusy} />
         <section className="publish-panel" aria-labelledby="publish-title">
           <h3 id="publish-title">確認發佈</h3>
           <ul className="conditions" aria-label="發佈條件">{conditions.map((item) => <li key={item.label} className={item.ok ? 'ok' : ''}><span className="node" aria-hidden="true">{item.ok ? <CheckIcon /> : null}</span>{item.label}<span className="sr-only">{item.ok ? '：已達成' : '：尚未達成'}</span></li>)}</ul>
@@ -416,7 +416,7 @@ function DraftForm({ api, apiBase, testId, visible: editorVisible, initial, runs
       <div id="side-panel-background" role="tabpanel" aria-labelledby="side-tab-background" className="side-panel" hidden={tab !== 'background'}>
         <section className="session-background" aria-labelledby="background-title"><h3 id="background-title">本次編輯的版本背景</h3>
           <p className="inline-hint">來源版本：{session.sourceVersionId ?? '尚無正式版本'}</p>
-          <h4>來源版本說明</h4><VersionMarkdown text={session.sourceVersion?.description ?? '來源版本尚無獨立說明（舊資料或新測試）。'} />
+          <h4>來源版本說明</h4><VersionMarkdown text={session.sourceVersion?.description ?? '尚無來源版本說明。'} />
           <h4>來源背景摘要</h4><p className="summary-content">{session.sourceVersion?.backgroundSummary ?? '尚未提供來源背景摘要。'}</p>
           <h4>本次對話背景</h4><p className="summary-content">{session.conversationSummary ?? '此編輯週期尚無已保存的對話摘要。'}</p>
         </section>

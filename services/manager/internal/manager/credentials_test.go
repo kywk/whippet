@@ -32,11 +32,17 @@ func TestM8BScriptOriginPassesInputAndJournalAndNeverDefaultsToManual(t *testing
 			t.Fatal(err)
 		}
 		var input WorkerInput
-		if json.Unmarshal(raw, &input) != nil || input.ScriptOrigin != normalizedScriptOrigin(source) {
+		if json.Unmarshal(raw, &input) != nil || input.ScriptOrigin != source {
 			t.Fatal("input lost trusted script origin")
 		}
 		records, err := loadRecords(m.cfg.WorkDir)
-		if err != nil || records[r.AttemptID].ScriptOrigin != normalizedScriptOrigin(source) {
+		if source == "" {
+			if err == nil || validDispatch(d) == nil {
+				t.Fatal("accepted missing origin")
+			}
+			continue
+		}
+		if err != nil || records[r.AttemptID].ScriptOrigin != source {
 			t.Fatal("journal lost source or guessed manual", err)
 		}
 	}

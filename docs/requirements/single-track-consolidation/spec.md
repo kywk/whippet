@@ -100,14 +100,14 @@ Whippet 在 M1–M12、Agent Gateway、AI 主管團隊、全站 AI 資源與 Cor
 
 ### 3. 本地執行：純 Playwright 工作
 
-- 正式 Run、retest、inspection run 與 Workspace 登入驗證 Run 留在 PostgreSQL 佇列，由受管 Manager 以現行 claim 機制領取，不需要 Corgi 設定。
+- 正式 Run、retest、inspection run、Workspace 登入驗證 Run 與 custom report 證據預覽留在 PostgreSQL 佇列，由受管 Manager 以現行 claim 機制領取，不需要 Corgi 設定。
 - 受管 Manager 的 WSS 登錄、心跳、容量、占用計算、Workspace 指派與暫停／恢復，抽成獨立的「執行節點」模組。Corgi 受管節點的容量判斷與本地 claim 共用同一份占用計算。
 
 ### 4. 引擎決策
 
 - 刪除 Workspace `author_engine` 及其設定 API、UI 與 admission 判斷。
 - 受管撰稿的引擎只看 Corgi Assignment `companyAgent.harness`（builtin、vercel、pi）。缺少或未知的 harness 以現行拒絕碼結清，不設預設引擎。
-- 受管撰稿或外部接單由命中 `authorTarget` 或 `externalTarget` 決定。
+- 一般 Web／對話撰稿依 Workspace 的 Corgi 設定派工。有 `authorTarget` 時優先走受管撰稿；只有 `externalTarget` 時建立外部接單任務；兩者皆無時回 `gateway_unavailable`。
 - Worker 保留 builtin、Vercel、Pi 三個引擎與共用 Harness；刪除 M12 spike、比較程式與只供比較使用的依賴。
 - 如果 Worker 或 Manager 仍有「直接持有模型金鑰」的路徑，且只服務已刪除的本地 AI 派工，就一併刪除。模型呼叫只走 Corgi 受管節點的 gateway 傳輸。
 

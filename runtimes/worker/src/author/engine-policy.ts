@@ -68,7 +68,7 @@ export function partialResult(input: EngineRun, reason: EnginePartial["reason"])
   return { finalText: "", partial: { reason, nextStep, ...(checkpoint ? { checkpoint } : {}) } };
 }
 
-// A final whole-body hook has a distinct shape from the legacy context hook.
+// A final whole-body hook has a distinct shape from the context hook.
 export function guardRequest(input: EngineRun, body: EngineItem): EngineItem {
   const clean = input.prepareRequest ? input.prepareRequest(body) : body;
   if (!clean || typeof clean !== "object" || Array.isArray(clean)) throw new AuthorError("invalid_input");

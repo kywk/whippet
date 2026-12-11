@@ -9,7 +9,7 @@ import { runtimeDigest, type AuthorRuntime } from "../runtime.js";
 import type { AuthorInput, AuthorOutput } from "../types.js";
 import { readAIConfig, type EngineId } from "../../ai/config.js";
 import { KnownSecrets } from "../../login/client.js";
-import { envelope, call, text, runInput, type Wire } from "../spike/fixture.js";
+import { envelope, call, text, runInput, type Wire } from "../test-support/fixture.js";
 import { builtinEngine } from "../engine.js";
 import { vercelEngine } from "./vercel.js";
 import { estimateInputTokens } from "./context.js";
@@ -24,7 +24,7 @@ function task(engine: EngineId, cap = 32000): AuthorInput {
   const raw = readFileSync(new URL("manifest.json", root)), manifest = JSON.parse(raw.toString());
   const runtime: AuthorRuntime = JSON.parse(readFileSync(new URL("../../../../../contracts/testdata/agent-runtime.json", import.meta.url), "utf8"));
   Object.assign(runtime, { engine, profileId: engine, contextInputTokens: cap }); runtime.sha256 = runtimeDigest(runtime);
-  return { kind: "author", runId: id, attemptId: id, workspaceId: id, testId: id, script: "original spec", timeoutMs: 180000,
+  return { kind: "author", scriptOrigin: "ai", runId: id, attemptId: id, workspaceId: id, testId: id, script: "original spec", timeoutMs: 180000,
     workspaceContext: { schemaVersion: "1", workspaceId: id, settingsRevision: 1, config: { name: "合成站", purpose: "驗收", backgroundSummary: "背景", targets: [{ name: "站", purpose: "測試", origin: "https://example.test" }], dependencies: [], excludedOrigins: [], exclusions: "", loginRoles: [], defaultTestUrl: "", timeoutMs: 60000 }, roleRefs: [] },
     author: { conversationId: id, baseRevision: 7, contextRevision: 0, editingSessionId: id, sourceVersion: null, conversationSummary: JSON.stringify(facts),
       messages: [{ role: "user", content: JSON.stringify(facts) }, { role: "assistant", content: "earlier dialogue ".repeat(180) }, { role: "user", content: "依原目標與證據修復，不可刪除斷言" }],
@@ -144,11 +144,11 @@ test("final body guard cannot bypass capacity after compaction in either engine"
   }
 });
 
-test("legacy builtin runtime without a declared capacity keeps its original behavior", async () => {
+test("builtin accepts an unknown model without a declared context window", async () => {
   const input = task("builtin");
   input.author.runtime!.model = "unknown-model"; input.author.runtime!.contextWindowTokens = 0;
   input.author.runtime!.sha256 = runtimeDigest(input.author.runtime!);
-  input.script = "legacy draft ".repeat(6000);
+  input.script = "saved draft ".repeat(6000);
   let requests = 0;
   const out = await runAuthor(input, config, undefined, { fetcher: async () => { requests++; return Response.json(envelope([text()])); } }) as AuthorOutput;
   assert.equal(requests, 1); assert.equal(out.partial, undefined); assert.equal(out.message, "完成");

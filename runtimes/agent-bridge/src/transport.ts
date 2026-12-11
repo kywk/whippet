@@ -40,10 +40,6 @@ export class MCPClient {
     }
     return object(result.structuredContent);
   }
-  async agent(method: 'register' | 'probe' | 'heartbeat', params: Record<string, unknown>, signal?: AbortSignal): Promise<Record<string, unknown>> {
-    if (!this.version) throw new BridgeError('invalid_input');
-    return object(await this.rpc(`whippet/agent/${method}`, params, signal));
-  }
   async resource(uri: string, signal: AbortSignal): Promise<string> {
     const result = object(await this.rpc('resources/read', { uri }, signal));
     if (!Array.isArray(result.contents) || result.contents.length !== 1 || result.contents[0]?.uri !== uri || typeof result.contents[0].text !== 'string') throw new BridgeError('invalid_response');
@@ -77,10 +73,6 @@ export class MCPClient {
     const reply = object(await boundedJSON(response, 13 * 1024 * 1024));
     this.guard(reply);
     if (reply.jsonrpc !== '2.0' || reply.id !== id) throw new BridgeError('invalid_response');
-    if (method.startsWith('whippet/agent/') && reply.error?.code === -32000) {
-      const state = agentControlCode(reply.error?.data?.code);
-      if (state) throw new BridgeError(state);
-    }
     if (reply.error || !Object.hasOwn(reply, 'result')) throw new BridgeError('invalid_response');
     return reply.result;
   }

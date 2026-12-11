@@ -74,7 +74,7 @@ func TestRunLiveDiagnosticMediaStages(t *testing.T) {
 	defer m.Close()
 	r := record{RunID: run, AttemptID: attempt, Phase: "running"}
 	m.records[attempt] = r
-	if err := m.prepare(r, Dispatch{Script: "fixture", TimeoutMS: 1000}); err != nil {
+	if err := m.prepare(r, Dispatch{ScriptOrigin: "manual", Script: "fixture", TimeoutMS: 1000}); err != nil {
 		t.Fatal("task fixture unavailable")
 	}
 	liveDir := filepath.Join(m.taskDir(r), "live")

@@ -2,7 +2,7 @@
 
 Self-hosted Playwright 測試平台，讓 QA 透過對話建立、驗證與發佈測試，並由遠端 Worker 執行。
 
-最近完成事項、下一個可執行任務、環境需求與驗收證據見 [實作計畫](docs/tracking/implementation.md#整合驗收與部署證據)。
+最近完成事項、下一個可執行任務、環境需求與驗收證據見 [實作計畫](docs/tracking/implementation.md)。
 
 公司共用的 Agent Gateway「Corgi」可獨立部署，Whippet 可依 Workspace 切換受管撰稿與 MCP 接單。部署設定見 [Server 串接說明](services/server/README.md#agent-gateway-撰稿)，跨產品驗收見 [Gateway 整合指南](docs/guides/agent-gateway-integration.md)。
 
@@ -21,16 +21,16 @@ docker compose --env-file deploy/.env -f deploy/compose.runner.yml build manager
 # 首次或 Worker 程式更新後建置；Worker 不作為常駐服務啟動。
 docker compose --env-file deploy/.env -f deploy/compose.runner.yml build worker
 
-# 先啟動 DB／Server／Web，再啟動同一 Docker daemon 上的 Manager。
-docker compose --env-file deploy/.env -f deploy/compose.server.yml up -d --no-build --wait
+# 先啟動 DB，Flyway 一次性服務 migrate 建庫後才啟動 Server／Web；--profile local 另載入範例種子資料（正式環境不加）。
+docker compose --env-file deploy/.env -f deploy/compose.server.yml --profile local up -d --no-build --wait
 docker compose --env-file deploy/.env -f deploy/compose.runner.yml -f deploy/compose.runner.local.yml up -d --no-build manager
 ```
 
-首次建置需要取得 Docker 基底映像與鎖定依賴。
+首次建置需要取得 Docker 基底映像與鎖定依賴。資料庫 schema 只由 Flyway（`services/server/db/migration/`）建立，Server 啟動時只核對版本；本機要清庫重建時執行 `scripts/db/reset-local.sh`。不提供舊資料遷移。
 
-開啟 **http://localhost:18080**，以預選的 **QA User** 登入，選擇「固定頁面：成功範例」並執行。要管理角色、Workspace 或 MCP Token，請在登入前切換身分。Server readiness 為 **http://localhost:18081/readyz**。Web／Server 綁定 `127.0.0.1`，PostgreSQL 留在 Compose 網路。[角色與權限](contracts/mvp-v13.md)
+開啟 **http://localhost:18080**，以預選的 **QA User** 登入，選擇「固定頁面：成功範例」並執行。要管理角色、Workspace 或 MCP Token，請在登入前切換身分。Server readiness 為 **http://localhost:18081/readyz**。Web／Server 綁定 `127.0.0.1`，PostgreSQL 留在 Compose 網路。[角色與權限](contracts/whippet-v1.md)
 
-「固定頁面：斷言失敗範例」會刻意產生 `failed`，用於確認失敗狀態與報告；兩份腳本都使用本地 `page.setContent`，不依賴外網。完整檢查、持久化、停止與獨立 runner 設定見 [本機 M1 操作指南](docs/guides/local-m1.md)。
+「固定頁面：斷言失敗範例」會刻意產生 `failed`，用於確認失敗狀態與報告；兩份腳本都使用本地 `page.setContent`，不依賴外網。完整檢查、持久化、停止與獨立 runner 設定見 本機 M1 操作指南。
 
 `deploy/.env` 與 `deploy/.local/` 留在本機，請保留部署 token、穩定的 Manager ID 與 journal；重新啟動不需要重新初始化。
 
@@ -50,15 +50,11 @@ npx skills add kywk/whippet --skill whippet-worker
 
 若已有本機原始碼，可將 `kywk/whippet` 換成該目錄的路徑，例如 `npx skills add /path/to/whippet --skill whippet-worker`。安裝後執行 `npx skills list` 確認目前專案的安裝結果，再重新開啟 Agent 工作階段。
 
-由管理員提供完整 MCP URL 與目標 Workspace 的 Agent Token，依 [MCP 接入設定](skills/whippet-worker/references/setup.md) 設定客戶端。Workspace 的「AI 撰寫引擎」設為「外部 Agent」後，可請已安裝 Skill 的 Agent 接一筆新任務。Whippet 負責候選驗證與發佈權限。
-
-## 管理 AI 主管與團隊
-
-Super Admin 可在「全站管理 → AI Manager」設定多位主管與模型、登錄執行節點、指派 Worker，並管理接單與取消。主管用專用 MCP 憑證及 `whippet-manager` Skill 上線與派工。[團隊設定、升級與驗收指南](docs/guides/agent-team.md)
+由管理員提供完整 MCP URL 與目標 Workspace 的 Agent Token，依 [MCP 接入設定](skills/whippet-worker/references/setup.md) 設定客戶端。該 Workspace 設定 Corgi 外部接單目標後，可請已安裝 Skill 的 Agent 接一筆新任務。Whippet 負責候選驗證與發佈權限。
 
 ## 設定與證據
 
-新版 Workspace 設定以對話提出網站範圍、背景與登入角色，經使用者確認後套用；登入帳密由專用欄位保存，模型不取得值，模型金鑰仍由部署環境注入。設定變更會建立新的草稿 revision 並要求重新驗證，已發佈版本與已排入任務保留原快照。非空預設 URL 作為 Playwright baseURL；author 僅取得固定資料，不因設定自動導覽。
+新版 Workspace 設定以對話提出網站範圍、背景與登入角色，經使用者確認後套用；登入帳密由專用欄位保存，模型不取得值。設定變更會建立新的草稿 revision 並要求重新驗證，已發佈版本與已排入任務保留原快照。非空預設 URL 作為 Playwright baseURL；author 僅取得固定資料，不因設定自動導覽。
 
 失敗證據的新版介面提供 ZIP trace／Markdown 下載，入口在平台的執行結果與歷史中。trace 下載後使用已安裝的 Playwright `show-trace <檔案>` 開啟；不提供內嵌 Trace Viewer，影片仍未支援。HTML 報告、PNG 與原本的 sandbox 隔離保留。硬殺前尚未寫出的證據不保證取得。
 
@@ -67,21 +63,21 @@ Super Admin 可在「全站管理 → AI Manager」設定多位主管與模型�
 - [MVP 範圍](docs/requirements/mvp.md)
 - [架構](docs/architecture/design.md)
 - [Agent 分工](docs/tracking/delegation.md)
-- [M1 共用契約](contracts/mvp-v1.md)
-- [M2 草稿、驗證與發佈](docs/guides/m2-drafts.md)
-- [OpenCode Go Muse AI Worker 設定](docs/guides/opencode-go.md)
-- [M3 AI 對話編輯與 Runner 設定](docs/guides/m3-authoring.md)
+- [M1 共用契約](contracts/whippet-v1.md)
+- M2 草稿、驗證與發佈
+- OpenCode Go Muse AI Worker 設定
+- M3 AI 對話編輯與 Runner 設定
 - [即時監看與備援](docs/guides/live-view.md)
-- [Workspace 設定契約](contracts/mvp-v5.md)
-- [失敗證據附件契約](contracts/mvp-v6.md)
+- [Workspace 設定契約](contracts/whippet-v1.md)
+- [失敗證據附件契約](contracts/whippet-v1.md)
 - [對話工作區與多 Workspace 需求](docs/requirements/ai-workspace.md)
-- [編輯週期與摘要契約](contracts/mvp-v7.md)
-- [Workspace、登入與敏感監看契約](contracts/mvp-v8.md)
-- [有界歷史檢索契約](contracts/mvp-v9.md)
+- [編輯週期與摘要契約](contracts/whippet-v1.md)
+- [Workspace、登入與敏感監看契約](contracts/whippet-v1.md)
+- [有界歷史檢索契約](contracts/whippet-v1.md)
 - [CodeGraph 索引與 main commit hook](scripts/codegraph/README.md)
 
 Server／Manager 使用 Go，Worker 使用 Node.js／TypeScript 與 Playwright，前端使用 React SPA，資料庫為 PostgreSQL。
-模型 key 與 Manager token 請放在部署環境，不提交到原始碼。
+Manager token 請放在部署環境，不提交到原始碼。
 
 開源授權仍待定案；目前不宣稱已採用 Apache-2.0。
 

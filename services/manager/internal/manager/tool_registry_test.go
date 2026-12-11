@@ -11,18 +11,22 @@ import (
 func v10Author(t *testing.T) *AuthorTask {
 	t.Helper()
 	d := m7Dispatch(t, false)
+	a := d.Author
+	*a.AllowedTools = append(*a.AllowedTools, "read_skill_reference")
+	return a
+}
+
+func pinAuthorFixture(t *testing.T, a *AuthorTask) {
+	t.Helper()
 	registry, err := loadToolRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := d.Author
 	a.ToolRegistryVersion = &registry.Version
 	a.ToolRegistrySHA256 = &registry.SHA256
-	a.Skills = json.RawMessage(`[{"id":"test-author","version":"1","sha256":"` + strings.Repeat("a", 64) + `","manifestSha256":"` + strings.Repeat("b", 64) + `","referenceHashes":{}}]`)
+	a.Skills = json.RawMessage(`[{"id":"` + *a.SkillID + `","version":"1","sha256":"` + strings.Repeat("a", 64) + `","manifestSha256":"` + strings.Repeat("b", 64) + `","referenceHashes":{}}]`)
 	a.Budget = json.RawMessage(`{"maxModelRequests":8,"maxToolCalls":12,"maxDurationMs":180000}`)
 	a.Model = json.RawMessage(`{"provider":"opencode","model":"muse-spark-1.3-contributor","reasoningEffort":"high"}`)
-	*a.AllowedTools = append(*a.AllowedTools, "read_skill_reference")
-	return a
 }
 func TestV10RegistrySnapshotForwardingAndHash(t *testing.T) {
 	a := v10Author(t)
@@ -80,14 +84,14 @@ func TestV10RegistryRejectsPartialNullAndUnregistered(t *testing.T) {
 		t.Fatal("accepted unimplemented tool")
 	}
 }
-func TestV10RegistryMissingFailsClosedAndLegacyRemainsValid(t *testing.T) {
+func TestV10RegistryMissingFailsClosed(t *testing.T) {
+	d := m7Dispatch(t, false)
 	t.Setenv("WHIPPET_TOOL_REGISTRY_PATH", filepath.Join(t.TempDir(), "absent.json"))
 	if _, err := loadToolRegistry(); err == nil {
 		t.Fatal("missing registry accepted")
 	}
-	d := m7Dispatch(t, false)
-	if err := validAuthorMetadata(d.Author, nil); err != nil {
-		t.Fatal(err)
+	if err := validAuthorMetadata(d.Author, nil); err == nil {
+		t.Fatal("accepted unavailable registry")
 	}
 	path := filepath.Join(t.TempDir(), "invalid.json")
 	if err := os.WriteFile(path, []byte(`{"schemaVersion":1,"version":"10.0","tools":null}`), 0600); err != nil {

@@ -14,7 +14,7 @@ import (
 	"testing"
 )
 
-const m109Safe = `{"selfTestPassedCount":1,"selfTestFailedCount":1,"checkpointCreated":true,"checkpointPresentAtFinalize":true,"checkpointRetainedAfterSecretGuard":true,"terminalClass":"LIMIT"}`
+const m109Safe = `{"schemaVersion":4,"modelRequestFailureStage":"UNKNOWN","lastSelfTestFailureClass":"TEST_FAILED","lastSelfTestFailedStepCategory":"EXPECT","lastSelfTestMainFrameNavigation":"OBSERVED","selfTestPassedCount":1,"selfTestFailedCount":1,"checkpointCreated":true,"checkpointPresentAtFinalize":true,"checkpointRetainedAfterSecretGuard":true,"terminalClass":"LIMIT"}`
 
 func TestM109WhitelistSingleTerminal(t *testing.T) {
 	d := newM109Diagnostic()
@@ -105,7 +105,7 @@ func TestM109LifecycleDisabledAndWriterFailure(t *testing.T) {
 				t.Setenv("WHIPPET_M109_DIAGNOSTICS", "1")
 			}
 			m, _, ctx := lifecycleManager(t, 1)
-			r := record{RunID: newID(), AttemptID: newID(), Kind: "author", Phase: "collecting", Reclaimed: true, ResultMessageID: newID(), Result: &Result{Status: "failed", Error: "synthetic failure"}}
+			r := record{ScriptOrigin: "manual", RunID: newID(), AttemptID: newID(), Kind: "author", Phase: "collecting", Reclaimed: true, ResultMessageID: newID(), Result: &Result{Status: "failed", Error: "synthetic failure"}}
 			if mode == "blocked" {
 				os.WriteFile(filepath.Join(m.cfg.WorkDir, "diagnostics"), []byte("keep"), 0600)
 			}
@@ -150,11 +150,11 @@ func TestM109ArtifactUploadDisposition(t *testing.T) {
 				}
 				return &http.Response{StatusCode: 201, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(""))}, nil
 			})
-			r := record{RunID: newID(), AttemptID: newID(), Kind: "author", Phase: "accepted", TimeoutMS: 180000, ResultMessageID: newID()}
+			r := record{ScriptOrigin: "manual", RunID: newID(), AttemptID: newID(), Kind: "author", Phase: "accepted", TimeoutMS: 180000, ResultMessageID: newID()}
 			if err := m.store(r); err != nil {
 				t.Fatal(err)
 			}
-			dispatch := authorDispatch()
+			dispatch := authorDispatch(t)
 			m.runAttempt(ctx, ctx, r, &dispatch)
 			raw, err := os.ReadFile(filepath.Join(m.cfg.WorkDir, "diagnostics", r.AttemptID+".json"))
 			if err != nil {
@@ -178,132 +178,8 @@ func TestM109ArtifactUploadDisposition(t *testing.T) {
 	}
 }
 
-func TestM109V2StrictVersions(t *testing.T) {
-	v2 := strings.Replace(m109Safe, "{", `{"schemaVersion":2,"lastSelfTestFailureClass":"TEST_FAILED",`, 1)
-	for _, raw := range []string{m109Safe, v2} {
-		d := newM109Diagnostic()
-		d.consume(m109Prefix + raw)
-		if !d.WorkerObserved {
-			t.Fatal("valid version rejected")
-		}
-		body, _ := json.Marshal(d)
-		if raw == m109Safe {
-			if d.SchemaVersion != 1 || strings.Contains(string(body), "lastSelfTestFailureClass") {
-				t.Fatal("v1 shape changed")
-			}
-		} else {
-			if d.SchemaVersion != 2 || d.Worker.LastSelfTestFailureClass != "TEST_FAILED" {
-				t.Fatal("v2 lost")
-			}
-			if strings.Count(string(body), "schemaVersion") != 1 {
-				t.Fatal("nested version leaked")
-			}
-		}
-	}
-	for _, raw := range []string{
-		strings.Replace(v2, `"schemaVersion":2,`, "", 1),
-		strings.Replace(v2, `"schemaVersion":2`, `"schemaVersion":1`, 1),
-		strings.Replace(v2, `"schemaVersion":2`, `"schemaVersion":null`, 1),
-		strings.Replace(v2, `"lastSelfTestFailureClass":"TEST_FAILED",`, "", 1),
-		strings.Replace(v2, "TEST_FAILED", "ASSERTION", 1),
-		strings.Replace(v2, "TEST_FAILED", "TIMEOUT SECRET_SENTINEL", 1),
-		strings.Replace(v2, `"TEST_FAILED"`, `null`, 1),
-		strings.Replace(v2, `{`, `{"schemaVersion":2,`, 1),
-		strings.Replace(v2, `{`, `{"extra":"SECRET_SENTINEL",`, 1),
-	} {
-		d := newM109Diagnostic()
-		d.consume(m109Prefix + raw)
-		if d.WorkerObserved {
-			t.Fatal("invalid payload accepted")
-		}
-		body, _ := json.Marshal(d)
-		if strings.Contains(string(body), "SECRET_SENTINEL") {
-			t.Fatal("leak")
-		}
-	}
-	for _, category := range []string{"INVALID_SPEC", "GUARD", "TIMEOUT", "CANCELLED", "TEST_FAILED", "UNKNOWN"} {
-		value, ok := decodeM109([]byte(strings.Replace(v2, "TEST_FAILED", category, 1)))
-		if !ok || value.LastSelfTestFailureClass != category {
-			t.Fatal("enum rejected")
-		}
-	}
-}
-
-func TestM109InvalidResponseTerminal(t *testing.T) {
-	v1 := strings.Replace(m109Safe, "LIMIT", "INVALID_RESPONSE", 1)
-	v2 := strings.Replace(v1, "{", `{"schemaVersion":2,"lastSelfTestFailureClass":"UNKNOWN",`, 1)
-	for _, raw := range []string{v1, v2} {
-		value, ok := decodeM109([]byte(raw))
-		if !ok || value.TerminalClass != "INVALID_RESPONSE" {
-			t.Fatal("fixed enum rejected")
-		}
-		for _, bad := range []string{"MODEL_RESPONSE_INVALID", "INVALID_RESPONSE SECRET_SENTINEL"} {
-			if _, ok := decodeM109([]byte(strings.Replace(raw, "INVALID_RESPONSE", bad, 1))); ok {
-				t.Fatal("unknown enum accepted")
-			}
-		}
-	}
-}
-
-func TestM109V3ModelRequestStages(t *testing.T) {
-	v2 := strings.Replace(m109Safe, "{", `{"schemaVersion":2,"lastSelfTestFailureClass":"UNKNOWN",`, 1)
-	v3 := strings.Replace(strings.Replace(v2, `"schemaVersion":2`, `"schemaVersion":3`, 1), "{", `{"modelRequestFailureStage":"FETCH_REJECTED",`, 1)
-	for _, stage := range []string{"UNKNOWN", "FETCH_REJECTED", "HTTP_NON_OK", "BODY_JSON_REJECTED", "RESPONSE_GUARD_REJECTED", "INCOMPLETE_MAX_OUTPUT_TOKENS", "INCOMPLETE_CONTENT_FILTER", "INCOMPLETE_UNKNOWN", "ENVELOPE_INVALID"} {
-		d := newM109Diagnostic()
-		d.consume(m109Prefix + strings.Replace(v3, "FETCH_REJECTED", stage, 1))
-		if !d.WorkerObserved || d.SchemaVersion != 3 || d.Worker.ModelRequestFailureStage != stage {
-			t.Fatal("v3 stage rejected")
-		}
-		raw, _ := json.Marshal(d)
-		if strings.Count(string(raw), "schemaVersion") != 1 {
-			t.Fatal("nested version")
-		}
-	}
-	for _, legacy := range []string{m109Safe, v2} {
-		d := newM109Diagnostic()
-		d.consume(m109Prefix + legacy)
-		raw, _ := json.Marshal(d)
-		if !d.WorkerObserved || strings.Contains(string(raw), "modelRequestFailureStage") {
-			t.Fatal("legacy shape changed")
-		}
-	}
-	for _, bad := range []string{
-		strings.Replace(v3, `"schemaVersion":3`, `"schemaVersion":2`, 1),
-		strings.Replace(v3, `"schemaVersion":3`, `"schemaVersion":4`, 1),
-		strings.Replace(v3, `"schemaVersion":3,`, "", 1),
-		strings.Replace(v3, `"modelRequestFailureStage":"FETCH_REJECTED",`, "", 1),
-		strings.Replace(v3, `"lastSelfTestFailureClass":"UNKNOWN",`, "", 1),
-		strings.Replace(v3, `"FETCH_REJECTED"`, `null`, 1),
-		strings.Replace(v3, `"FETCH_REJECTED"`, `123`, 1),
-		strings.Replace(v3, "FETCH_REJECTED", "FETCH_REJECTED SECRET_SENTINEL", 1),
-		strings.Replace(v3, "FETCH_REJECTED", "max_output_tokens", 1),
-		strings.Replace(v3, "{", `{"modelRequestFailureStage":"SECRET_SENTINEL",`, 1),
-		strings.Replace(v3, "{", `{"extra":"SECRET_SENTINEL",`, 1),
-		v3 + "SECRET_SENTINEL", strings.Repeat("x", 2049),
-	} {
-		d := newM109Diagnostic()
-		if !d.consume(m109Prefix+bad) || d.WorkerObserved {
-			t.Fatal("invalid v3 accepted")
-		}
-		raw, _ := json.Marshal(d)
-		if strings.Contains(string(raw), "SECRET_SENTINEL") {
-			t.Fatal("sentinel leak")
-		}
-	}
-	d := newM109Diagnostic()
-	if d.SchemaVersion != 4 || d.WorkerObserved || d.Worker.ModelRequestFailureStage != "UNKNOWN" || d.Worker.LastSelfTestFailedStepCategory != "UNOBSERVED" || d.Worker.LastSelfTestMainFrameNavigation != "UNOBSERVED" {
-		t.Fatal("unobserved defaults")
-	}
-	d.consume(m109Prefix + v3)
-	d.consume(m109Prefix + strings.Replace(v3, "FETCH_REJECTED", "HTTP_NON_OK", 1))
-	if d.Worker.ModelRequestFailureStage != "FETCH_REJECTED" {
-		t.Fatal("first observation replaced")
-	}
-}
-
 func TestM10ZWave3V4StrictWorkerAndSidecarShape(t *testing.T) {
-	v3 := strings.Replace(m109Safe, "{", `{"schemaVersion":3,"modelRequestFailureStage":"UNKNOWN","lastSelfTestFailureClass":"TEST_FAILED",`, 1)
-	v4 := strings.Replace(strings.Replace(v3, `"schemaVersion":3`, `"schemaVersion":4`, 1), "{", `{"lastSelfTestFailedStepCategory":"EXPECT","lastSelfTestMainFrameNavigation":"OBSERVED",`, 1)
+	v4 := m109Safe
 	for _, step := range []string{"EXPECT", "PW_API", "TEST_STEP", "OTHER", "UNOBSERVED"} {
 		for _, navigation := range []string{"OBSERVED", "NOT_OBSERVED", "UNOBSERVED"} {
 			raw := strings.Replace(strings.Replace(v4, `"EXPECT"`, `"`+step+`"`, 1), `"OBSERVED"`, `"`+navigation+`"`, 1)
@@ -340,11 +216,11 @@ func TestM10ZWave3V4StrictWorkerAndSidecarShape(t *testing.T) {
 		strings.Replace(v4, "{", `{"lastSelfTestFailedStepCategory":"PW_API",`, 1),
 		strings.Replace(v4, "{", `{"extra":"SECRET_SENTINEL",`, 1),
 		strings.Replace(v4, `"schemaVersion":4`, `"schemaVersion":3`, 1),
-		strings.Replace(v3, "{", `{"lastSelfTestMainFrameNavigation":"OBSERVED",`, 1),
+		strings.Replace(v4, `"schemaVersion":4,`, "", 1),
 		v4 + "SECRET_SENTINEL",
 	} {
 		if _, ok := decodeM109([]byte(bad)); ok {
-			t.Fatal("invalid v4 or mixed legacy accepted")
+			t.Fatal("invalid diagnostic accepted")
 		}
 	}
 }

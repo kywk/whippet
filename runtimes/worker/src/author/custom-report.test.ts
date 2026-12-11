@@ -8,7 +8,7 @@ import { CUSTOM_REPORT_TOOLS, type AuthorCustomReport } from "./custom-report.js
 import { HarnessClient } from "./harness.js";
 import { runAuthor } from "./loop.js";
 import { loadToolRegistry, sha256 } from "./registry.js";
-import { call, envelope, text } from "./spike/fixture.js";
+import { call, envelope, text } from "./test-support/fixture.js";
 import { explorationBrowser } from "./tools.js";
 import { validateAuthorInput, type AuthorInput } from "./types.js";
 
@@ -34,7 +34,7 @@ function authorInput(): AuthorInput {
     draftRevision, stateRevision: 7, validationReady: true, behaviorConfirmed: true, decision: "configure",
     previewRequestId: randomUUID(),
   };
-  return { kind: "author", runId: randomUUID(), attemptId: randomUUID(), script, timeoutMs: 30000, author: {
+  return { kind: "author", scriptOrigin: "ai", runId: randomUUID(), attemptId: randomUUID(), script, timeoutMs: 30000, author: {
     conversationId: randomUUID(), editingSessionId: randomUUID(), contextRevision: 1, baseRevision: draftRevision,
     skillId: "test-author", skillVersion: "1", sourceVersion: null, conversationSummary: null,
     messages: [{ role: "user", content: "請依照已確認的選項試跑客製報告" }], customReport,

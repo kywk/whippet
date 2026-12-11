@@ -9,54 +9,28 @@ import (
 	"testing"
 )
 
-func authorDispatch() Dispatch {
-	return Dispatch{Kind: "author", Script: "", TimeoutMS: 180000, Author: &AuthorTask{ConversationID: newID(), BaseRevision: 1, Messages: []AuthorMessage{{Role: "user", Content: "synthetic test goal"}}}}
+func authorDispatch(t *testing.T) Dispatch {
+	skill, version, session, revision := "test-author", "1", newID(), int64(1)
+	tools := []string{"read_draft", "read_validation_report", "update_draft", "request_validation"}
+	d := Dispatch{Kind: "author", ScriptOrigin: "ai", TimeoutMS: 180000, Author: &AuthorTask{
+		ConversationID: newID(), BaseRevision: 1, Messages: []AuthorMessage{{Role: "user", Content: "synthetic test goal"}},
+		SkillID: &skill, SkillVersion: &version, EditingSessionID: &session, ContextRevision: &revision, AllowedTools: &tools,
+		SourceVersion: json.RawMessage("null"), ConversationSummary: json.RawMessage("null"),
+	}}
+	pinAuthorFixture(t, d.Author)
+	return d
 }
 
-func TestM3AuthorWhitelistAndIndependentEntrypoint(t *testing.T) {
+func TestAuthorWorkerUsesGatewayWithoutDeploymentCredentials(t *testing.T) {
 	d := dockerCLI{cfg: Config{WorkerImage: "fixture", ManagerID: "synthetic"}}
-	r := record{RunID: newID(), AttemptID: newID(), Kind: "author"}
-	args := d.createArgs(r, "/synthetic/work")
-	if got := strings.Join(args[len(args)-3:], " "); got != "fixture node dist/author/main.js" {
-		t.Fatalf("unexpected author command: %s", got)
+	r := record{Kind: "author", Gateway: true}
+	args := strings.Join(d.createArgs(r, t.TempDir()), " ")
+	if !strings.HasSuffix(args, "fixture node dist/author/main.js --agent-gateway") || strings.Contains(args, "API_KEY") {
+		t.Fatal("invalid author command", args)
 	}
-	parent := []string{"PATH=/bin", "OPENCODE_API_KEY=synthetic-key", "WHIPPET_AI_ENABLED=true", "MANAGER_TOKEN=not-forwarded"}
-	if strings.Contains(strings.Join(args, " "), "synthetic-key") {
-		t.Fatal("credential was put into process arguments")
-	}
-	for _, name := range authorEnvNames {
-		if !strings.Contains(strings.Join(args, " "), "--env "+name) {
-			t.Fatalf("missing author whitelist entry %s", name)
-		}
-	}
-	r.Kind = "run"
-	if strings.Contains(strings.Join(d.createArgs(r, "/synthetic/work"), " "), "--env") || strings.Contains(strings.Join(workerCLIEnvironment("run", parent), " "), "synthetic-key") {
-		t.Fatal("ordinary run inherited AI configuration/key")
-	}
-	if !strings.Contains(strings.Join(workerCLIEnvironment("author", parent), " "), "OPENCODE_API_KEY=synthetic-key") {
-		t.Fatal("author CLI environment did not receive explicit key")
-	}
-}
-
-func TestM12AdapterEnvironmentAuthorOnly(t *testing.T) {
-	d := dockerCLI{cfg: Config{WorkerImage: "fixture", ManagerID: "synthetic"}}
-	r := record{RunID: newID(), AttemptID: newID(), Kind: "author"}
-	parent := []string{"PATH=/bin", "WHIPPET_AI_ENGINE=vercel", "WHIPPET_AI_PROVIDER=openai-responses", "WHIPPET_AI_API_KEY=synthetic-m12-key", "WHIPPET_AI_CONTEXT_WINDOW_TOKENS=131072", "WHIPPET_AI_CONTEXT_INPUT_TOKENS=65536"}
-	args := strings.Join(d.createArgs(r, "/synthetic/work"), " ")
-	for _, name := range []string{"WHIPPET_AI_ENGINE", "WHIPPET_AI_PROVIDER", "WHIPPET_AI_API_KEY", "WHIPPET_AI_CONTEXT_WINDOW_TOKENS", "WHIPPET_AI_CONTEXT_INPUT_TOKENS"} {
-		if !strings.Contains(args, "--env "+name) {
-			t.Fatalf("missing author setting %s", name)
-		}
-	}
-	if strings.Contains(args, "synthetic-m12-key") {
-		t.Fatal("key value leaked to docker arguments")
-	}
-	r.Kind = "run"
-	if strings.Contains(strings.Join(d.createArgs(r, "/synthetic/work"), " "), "--env") || strings.Contains(strings.Join(workerCLIEnvironment("run", parent), " "), "WHIPPET_AI_") {
-		t.Fatal("ordinary run inherited adapter settings")
-	}
-	if !strings.Contains(strings.Join(workerCLIEnvironment("author", parent), " "), "WHIPPET_AI_API_KEY=synthetic-m12-key") {
-		t.Fatal("explicit provider key was lost")
+	env := workerCLIEnvironment([]string{"PATH=/bin", "WHIPPET_AI_API_KEY=synthetic", "OPENCODE_API_KEY=synthetic"})
+	if strings.Join(env, " ") != "PATH=/bin" {
+		t.Fatal("Docker inherited deployment credentials")
 	}
 }
 
@@ -75,11 +49,11 @@ func TestM12ContextProgressContainsOnlyBoundedCounts(t *testing.T) {
 
 func TestM3AuthorInputJournalAndArtifactIsolation(t *testing.T) {
 	m, _, ctx := lifecycleManager(t, 1)
-	d := authorDispatch()
+	d := authorDispatch(t)
 	if err := validDispatch(d); err != nil {
 		t.Fatal(err)
 	}
-	r := record{RunID: newID(), AttemptID: newID(), Kind: "author", Phase: "accepted", TimeoutMS: d.TimeoutMS, ResultMessageID: newID()}
+	r := record{ScriptOrigin: d.ScriptOrigin, RunID: newID(), AttemptID: newID(), Kind: "author", Author: d.Author, Phase: "accepted", TimeoutMS: d.TimeoutMS, ResultMessageID: newID()}
 	if err := m.store(r); err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +97,7 @@ func TestM3AuthorInputJournalAndArtifactIsolation(t *testing.T) {
 
 func TestM3AuthorSharesCapacityCancelAndDedup(t *testing.T) {
 	m, d, ctx := lifecycleManager(t, 1)
-	author := authorDispatch()
+	author := authorDispatch(t)
 	dispatch := message("manager-test", "dispatch", newID(), newID(), author)
 	task := d.add(dispatch)
 	_ = m.accept(ctx, dispatch)
@@ -170,7 +144,7 @@ func TestM3AuthorProgressOnlyAllowsFixedMetadata(t *testing.T) {
 }
 
 func TestM3AuthorOptionalValidationSnapshot(t *testing.T) {
-	d := authorDispatch()
+	d := authorDispatch(t)
 	if err := validDispatch(d); err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +153,7 @@ func TestM3AuthorOptionalValidationSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	m, _, _ := lifecycleManager(t, 1)
-	r := record{RunID: newID(), AttemptID: newID(), Kind: "author"}
+	r := record{ScriptOrigin: "manual", RunID: newID(), AttemptID: newID(), Kind: "author"}
 	if err := m.prepare(r, d); err != nil {
 		t.Fatal(err)
 	}

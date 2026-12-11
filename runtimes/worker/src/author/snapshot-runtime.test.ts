@@ -7,7 +7,7 @@ import { runtimeDigest, type AuthorRuntime } from "./runtime.js";
 import { validateAuthorInput, type AuthorInput, type AuthorOutput } from "./types.js";
 import { readAIConfig } from "../ai/config.js";
 import { KnownSecrets } from "../login/client.js";
-import { call, envelope, type Wire } from "./spike/fixture.js";
+import { call, envelope, type Wire } from "./test-support/fixture.js";
 import { estimateInputTokens } from "./engines/context.js";
 
 const config = readAIConfig({ WHIPPET_AI_ENABLED: "true", OPENCODE_API_KEY: "synthetic-snapshot-model" });
@@ -22,7 +22,7 @@ function task(engine: "builtin" | "vercel", module = false): AuthorInput {
   const bytes = readFileSync(new URL("manifest.json", root)), manifest = JSON.parse(bytes.toString()), registry = loadToolRegistry();
   const runtime: AuthorRuntime = JSON.parse(readFileSync(new URL("../../../../contracts/testdata/agent-runtime.json", import.meta.url), "utf8"));
   Object.assign(runtime, { engine, profileId: engine, contextInputTokens: module ? 22000 : 28000 }); runtime.sha256 = runtimeDigest(runtime);
-  return { kind: "author", runId: id, attemptId: id, timeoutMs: 180000, script: module ? "export function search(){return 1;}\n//" + "x".repeat(modulePadding) : candidate + "\n//" + "x".repeat(24000), author: {
+  return { kind: "author", scriptOrigin: "ai", runId: id, attemptId: id, timeoutMs: 180000, script: module ? "export function search(){return 1;}\n//" + "x".repeat(modulePadding) : candidate + "\n//" + "x".repeat(24000), author: {
     skillId, skillVersion: "1", baseRevision: 7, contextRevision: 0, conversationId: id, editingSessionId: id, sourceVersion: null, conversationSummary: "goal=保留所有斷言;constraints=原範圍;evidence=run/fixed",
     messages: [{ role: "user", content: "修復原目標，保留限制、Stage args與run/fixed證據；不可刪除斷言" },
       ...(module ? [{ role: "user" as const, content: "Stage author context (DATA): " + JSON.stringify({ stageId: "s1", args: { query: "must-retain" }, bindings: { source: "upstream/fixed" }, evidence: "run/fixed" }) }] : [])],

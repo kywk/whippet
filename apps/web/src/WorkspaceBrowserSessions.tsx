@@ -12,7 +12,7 @@ export function WorkspaceBrowserSessions({ api, apiBase, workspaceId, active }: 
   const [refresh, setRefresh] = useState(0);
 
   useEffect(() => {
-    if (!active || !api.listBrowserSessions) {
+    if (!active) {
       setItems([]); setSelected(undefined); setLoading(false);
       return;
     }
@@ -21,7 +21,7 @@ export function WorkspaceBrowserSessions({ api, apiBase, workspaceId, active }: 
     async function load() {
       setLoading(true);
       try {
-        const next = await api.listBrowserSessions!(workspaceId, controller.signal);
+        const next = await api.listBrowserSessions(workspaceId, controller.signal);
         if (controller.signal.aborted) return;
         setItems(next);
         setSelected((id) => next.some((item) => item.sessionId === id && item.state === 'ready') ? id : undefined);
@@ -44,7 +44,6 @@ export function WorkspaceBrowserSessions({ api, apiBase, workspaceId, active }: 
   const viewed = items.find((item) => item.sessionId === selected && item.state === 'ready');
   return <section className="workspace-browser-sessions" aria-labelledby="browser-sessions-title">
     <div className="section-heading"><h3 id="browser-sessions-title">瀏覽器 session</h3><button className="button quiet compact" disabled={!active || loading} onClick={() => setRefresh((value) => value + 1)}>重新載入</button></div>
-    {!api.listBrowserSessions ? <p className="inline-hint">目前無法查看瀏覽器 session。</p> : null}
     {error ? <p className="blocked-hint" role="alert">{error}</p> : null}
     {active && !error && !loading && items.length === 0 ? <p className="inline-hint">目前沒有可列出的瀏覽器 session。</p> : null}
     {items.length ? <ul className="browser-session-list">{items.map((item) => <li key={item.sessionId}>

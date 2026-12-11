@@ -9,11 +9,19 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
-	"github.com/whippet/whippet/services/server/internal/server"
+	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/node"
 )
 
+type managerEngine interface {
+	AttachAuthenticatedManager(context.Context, string, node.Peer, core.ManagerHello, *node.Capabilities, bool) (*node.Session, error)
+	Handle(context.Context, *node.Session, core.Envelope) error
+	HandleIntentResult(*node.Session, core.Envelope) error
+	Detach(*node.Session)
+}
+
 type Gateway struct {
-	Engine *server.Engine
+	Engine managerEngine
 	Log    *slog.Logger
 }
 
@@ -22,7 +30,7 @@ type peer struct {
 	writer sync.Mutex
 }
 
-func (p *peer) Send(m server.Envelope) error {
+func (p *peer) Send(m core.Envelope) error {
 	p.writer.Lock()
 	defer p.writer.Unlock()
 	data, err := json.Marshal(m)
@@ -41,10 +49,6 @@ func (p *peer) Send(m server.Envelope) error {
 
 func (p *peer) Close() error { return p.conn.Close() }
 
-func (p *peer) ClosePolicy(reason string) {
-	_ = p.conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, reason), time.Now().Add(time.Second))
-}
-
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	upgrader := websocket.Upgrader{
 		ReadBufferSize: 4096, WriteBufferSize: 4096,
@@ -61,38 +65,25 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer conn.Close()
 	conn.SetReadLimit(256 << 10)
 	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
-	var hello server.Envelope
+	var hello core.Envelope
 	if err := conn.ReadJSON(&hello); err != nil {
 		return
 	}
-	var payload server.ManagerHello
-	if server.ValidateEnvelope(hello) != nil || hello.Type != "hello" || json.Unmarshal(hello.Payload, &payload) != nil {
+	var payload core.ManagerHello
+	if node.ValidateEnvelope(hello) != nil || hello.Type != "hello" || json.Unmarshal(hello.Payload, &payload) != nil {
 		g.reject(conn, "invalid hello")
 		return
 	}
-	caps, err := server.ParseSiteAIManagerCapabilities(payload.Admin)
+	caps, err := node.ParseCapabilities(payload.Admin)
 	if err != nil {
-		if len(payload.Team) != 0 {
-			g.reject(conn, server.TeamManagerCloseReason(err))
-			return
-		}
 		g.reject(conn, "invalid hello")
-		return
-	}
-	operations, err := server.ParseTeamManagerSupport(r.Context(), payload.Team, hello.Payload, caps, r.TLS != nil)
-	if err != nil {
-		g.reject(conn, server.TeamManagerCloseReason(err))
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-	session, err := g.Engine.AttachAuthenticatedManager(ctx, hello.ManagerID, &peer{conn: conn}, payload, caps, r.TLS != nil, operations)
+	session, err := g.Engine.AttachAuthenticatedManager(ctx, hello.ManagerID, &peer{conn: conn}, payload, caps, r.TLS != nil)
 	cancel()
 	if err != nil {
 		g.Log.Warn("manager hello rejected", "managerId", hello.ManagerID, "error", err)
-		if len(operations) > 0 {
-			g.reject(conn, server.TeamManagerCloseReason(err))
-			return
-		}
 		g.reject(conn, "manager hello rejected")
 		return
 	}
@@ -100,7 +91,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	g.Log.Info("manager connected", "managerId", hello.ManagerID, "capacity", payload.Capacity)
 	// Ordinary control frames retain their ordering. An intent decision must
 	// still reach its waiter when another handler is waiting for a database lock.
-	messages := make(chan server.Envelope, 64)
+	messages := make(chan core.Envelope, 64)
 	workCtx, stop := context.WithCancel(r.Context())
 	defer stop()
 	defer close(messages)
@@ -114,11 +105,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			cancel()
 			if err != nil {
 				g.Log.Warn("manager message rejected", "managerId", hello.ManagerID, "type", m.Type, "error", err)
-				reason := "manager message rejected"
-				if len(operations) > 0 {
-					reason = server.TeamManagerCloseReason(err)
-				}
-				g.reject(conn, reason)
+				g.reject(conn, "manager message rejected")
 				_ = conn.Close()
 				return
 			}
@@ -127,7 +114,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	for {
 		// Application heartbeats must arrive within 60 seconds, including idle periods.
 		_ = conn.SetReadDeadline(time.Now().Add(60 * time.Second))
-		var m server.Envelope
+		var m core.Envelope
 		if err := conn.ReadJSON(&m); err != nil {
 			g.Log.Info("manager disconnected", "managerId", hello.ManagerID)
 			return

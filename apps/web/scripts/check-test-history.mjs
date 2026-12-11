@@ -7,16 +7,15 @@ const at = '2026-11-28T00:00:00Z';
 const uuid = (number) => `00000000-0000-4000-8000-${String(number).padStart(12, '0')}`;
 const workspaceId = uuid(1), testId = uuid(2), archivedId = uuid(3), sessionId = uuid(4);
 const user = { id: 'dev-qa', name: 'QA', role: 'none', permissions: { createWorkspace: false, manageUsers: false, manageSuperAdmins: false } };
-const workspace = {
+const workspace = { siteReadiness: [], management: { state: 'active', revision: 1, archiveMode: null, archiveStartedAt: null, archivedAt: null },
   id: workspaceId, name: '歷史測試 Workspace', revision: 1, authorizationRevision: 1, lifecycle: 'active', scopeStatus: 'confirmed',
   settings: null, conversationId: 'workspace-chat', activeRunId: null, currentProposal: null, sites: [], defaultTestUrl: '', timeoutMs: 60000,
-  roles: [], secretsAvailable: false, executionAvailable: true, unavailableReason: null,
-  permissions: { manageTests: true, manageSettings: false, manageMembers: false, manageWorkspaceAdmins: false, manageAgentTokens: false },
+  roles: [], secretsAvailable: false, permissions: { manageTests: true, manageSettings: false, manageMembers: false, manageWorkspaceAdmins: false, manageAgentTokens: false },
   capabilities: Object.fromEntries(['aiExploration', 'aiExecution', 'manualExecution', 'credentialLogin'].map((key) => [key, { available: true, reason: null }])),
 };
 
 function run(owner, number, age, fields = {}) {
-  return { id: uuid(number), testId: owner, workspaceId, kind: 'run', status: 'succeeded',
+  return { id: uuid(number), testId: owner, workspaceId, kind: 'run', authorEngine: 'builtin', status: 'succeeded',
     createdAt: new Date(Date.parse(at) - age * 1000).toISOString(), scriptOrigin: 'manual', ...fields };
 }
 
@@ -25,16 +24,16 @@ const recentRuns = Array.from({ length: 26 }, (_, index) => run(testId, index + 
 const [reportRun, partialReportRun, unavailableReportRun, disabledReportRun] = recentRuns;
 const artifactPath = (id) => `/runs/${id}/artifacts`;
 const reportPath = (id) => `/api${artifactPath(id)}/custom-report.html`;
-Object.assign(reportRun, { customReportEnabled: true, customReportStatus: 'ready', customReportUrl: reportPath(reportRun.id), reportUrl: '/mock-report.html' });
+Object.assign(reportRun, { customReportEnabled: true, customReportStatus: 'ready', customReportUrl: reportPath(reportRun.id), reportUrl: '/fixtures/playwright-report.html' });
 Object.assign(partialReportRun, { status: 'failed', customReportEnabled: true, customReportStatus: 'partial', customReportUrl: reportPath(partialReportRun.id) });
 Object.assign(unavailableReportRun, { customReportEnabled: true, customReportStatus: 'unavailable' });
-Object.assign(disabledReportRun, { customReportEnabled: false, reportUrl: '/mock-report.html' });
+Object.assign(disabledReportRun, { customReportEnabled: false, reportUrl: '/fixtures/playwright-report.html' });
 const reportArtifact = (id) => ({ name: 'custom-report.html', kind: 'custom-report', size: 30, contentType: 'text/html; charset=utf-8', url: reportPath(id) });
 const traceName = `data/${'a'.repeat(40)}.zip`;
 const olderActive = Array.from({ length: 100 }, (_, index) => run(testId, index + 200, index + 50, { status: 'running' }));
 const author = run(testId, 300, 151, { editingSessionId: sessionId, kind: 'author', authorMode: 'edit', authorEngine: 'builtin', status: 'running', draftRevision: 7,
   progressEvents: ['author:tool:1:read_draft:started'] });
-const validation = run(testId, 301, 152, { editingSessionId: sessionId, kind: 'validation', draftRevision: 7, reportUrl: '/mock-report.html' });
+const validation = run(testId, 301, 152, { editingSessionId: sessionId, kind: 'validation', draftRevision: 7, reportUrl: '/fixtures/playwright-report.html' });
 const summaryRun = run(testId, 302, 153, { editingSessionId: sessionId, kind: 'author', authorMode: 'summary', draftRevision: 7 });
 const archivedPartial = run(archivedId, 400, 0, { kind: 'author', authorPartialReason: 'budget_exhausted' });
 const archivedRuns = [archivedPartial, ...Array.from({ length: 26 }, (_, index) => run(archivedId, index + 401, index + 1))];
@@ -46,15 +45,15 @@ const summary = { runId: summaryRun.id, status: 'succeeded', revision: draft.rev
 function versions(owner, start) {
   return Array.from({ length: 26 }, (_, index) => {
     const revision = 26 - index;
-    return { id: uuid(start + index), testId: owner, revision, createdAt: at, validationRunId: owner === testId && revision === 2 ? validation.id : null,
-      scriptOrigin: 'manual', description: `## 版本 ${revision}\n\n覆寫後的完整說明 ${revision}`, backgroundSummary: `完整背景 ${revision}`,
+    return { id: uuid(start + index), testId: owner, revision, createdAt: at, validationRunId: owner === testId && revision === 2 ? validation.id : uuid(start + index + 2000),
+      summaryRunId: summaryRun.id, editingSessionId: sessionId, scriptOrigin: 'manual', description: `## 版本 ${revision}\n\n覆寫後的完整說明 ${revision}`, backgroundSummary: `完整背景 ${revision}`,
       script: `共用內容\n版本 ${revision}`, previousVersionId: revision > 1 ? uuid(start + index + 1) : null,
       workspaceSettings: { revision, sites: [], defaultTestUrl: '', timeoutMs: 60000 } };
   });
 }
 
 const testVersions = versions(testId, 1000), archivedVersions = versions(archivedId, 1100);
-const test = { id: testId, workspaceId, kind: 'test', name: '執行與稿件歷史', description: '', publishedVersionId: testVersions[0].id,
+const test = { id: testId, workspaceId, kind: 'test', name: '執行與稿件歷史', description: '', tags: [], publishedVersionId: testVersions[0].id,
   activeEditingSession: { id: sessionId, status: 'active', draftRevision: draft.revision, updatedAt: at } };
 const archived = { ...test, id: archivedId, name: '唯讀封存案例', archived: true, publishedVersionId: archivedVersions[0].id, activeEditingSession: null };
 
@@ -194,6 +193,7 @@ async function fixture(path, method, query, body) {
   throw new Error(`Unhandled fixture request ${method} ${path}`);
 }
 
+await page.context().route('**/fixtures/playwright-report.html', route => route.fulfill({ contentType: 'text/html', body: '<title>Playwright report</title>' }));
 await page.context().route('**/api/**', async (route) => {
   const { pathname, searchParams: query } = new URL(route.request().url());
   const method = route.request().method(), path = pathname.slice(4);
@@ -242,7 +242,7 @@ try {
   assert.equal(await history.locator('li[data-version-id]').count(), 26);
   const report = history.locator(`[data-version-id="${testVersions[24].id}"]`);
   await report.getByRole('button', { name: '載入驗證報告' }).click();
-  assert.equal(await report.getByRole('link', { name: /查看版本驗證報告/ }).getAttribute('href'), 'http://127.0.0.1:5187/mock-report.html');
+  assert.equal(await report.getByRole('link', { name: /查看版本驗證報告/ }).getAttribute('href'), 'http://127.0.0.1:5187/fixtures/playwright-report.html');
 
   const formal = page.locator('section[aria-labelledby="formal-history-title"]');
   const row = (id) => formal.locator(`[data-run-id="${id}"]`);
@@ -278,7 +278,7 @@ try {
   await setHidden(true);
   const beforeHidden = calls.filter(({ path }) => path === `/tests/${testId}/runs`).length;
   const finishing = olderActive[0];
-  Object.assign(finishing, { status: 'succeeded', reportUrl: '/mock-report.html' });
+  Object.assign(finishing, { status: 'succeeded', reportUrl: '/fixtures/playwright-report.html' });
   running.status = 'cancelled';
   await page.waitForTimeout(2250);
   assert.equal(calls.filter(({ path }) => path === `/tests/${testId}/runs`).length, beforeHidden);

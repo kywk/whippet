@@ -74,7 +74,7 @@ export function VersionHistory({ api, apiBase, versions, runs, publishedVersionI
             : version.previousVersionId === null && firstLine && firstLine !== '首次發佈' ? <p className="version-log-meta">首次發佈</p> : null}
           <div className="version-row-actions">
             <button className="button secondary compact" aria-label={`檢視版本 revision ${version.revision}`} aria-haspopup="dialog" onClick={() => setViewing(version)}>檢視版本</button>
-            <VersionReport api={api} apiBase={apiBase} runId={version.validationRunId} run={version.validationRunId === null ? undefined : runsById.get(version.validationRunId)} />
+            <VersionReport api={api} apiBase={apiBase} runId={version.validationRunId} run={runsById.get(version.validationRunId)} />
           </div>
         </li>;
       })}
@@ -113,7 +113,7 @@ function VersionDetailsDialog({ api, apiBase, summary, current, renderRunControl
   </dialog>;
 }
 
-function VersionReport({ api, apiBase, runId, run }: { api: WhippetApi; apiBase: string; runId: string | null; run?: Run }) {
+function VersionReport({ api, apiBase, runId, run }: { api: WhippetApi; apiBase: string; runId: string; run?: Run }) {
   const [fetched, setFetched] = useState<Run>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -121,7 +121,6 @@ function VersionReport({ api, apiBase, runId, run }: { api: WhippetApi; apiBase:
   useEffect(() => () => controller.current?.abort(), []);
   const result = run?.reportUrl ? run : fetched ?? run;
   async function loadReport() {
-    if (!runId) return;
     if (controller.current && !controller.current.signal.aborted && busy) return;
     const request = new AbortController(); controller.current = request;
     setBusy(true); setError(undefined);
@@ -129,7 +128,6 @@ function VersionReport({ api, apiBase, runId, run }: { api: WhippetApi; apiBase:
     catch (cause) { if (!request.signal.aborted) setError(errorMessage(cause)); }
     finally { if (!request.signal.aborted) setBusy(false); }
   }
-  if (runId === null) return <span className="muted">此歷史版本未保留驗證紀錄（舊版資料）</span>;
   return result?.reportUrl ? <ReportLink reportUrl={result.reportUrl} apiBase={apiBase} label="查看版本驗證報告" />
     : <div><button className="button quiet compact" disabled={busy} onClick={loadReport}>{busy ? '載入中…' : result ? '重新載入驗證報告' : '載入驗證報告'}</button>{error ? <Notice message={error} /> : null}</div>;
 }

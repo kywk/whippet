@@ -1,10 +1,7 @@
 import { validRepairContent, editableStage } from './plan';
-import { AGENT_RUNTIME_SKILLS, DEFAULT_WORKSPACE_MANAGEMENT, HISTORY_PAGE_SIZE, matchesRunHistoryScope, RUN_STATUSES, RUN_SUMMARY_BATCH_SIZE, SITE_ROLES, WORKSPACE_ARCHIVE_MODES, WORKSPACE_FORMAL_RUN_PAGE_SIZE, WORKSPACE_MANAGEMENT_STATES, WORKSPACE_MEMBER_ROLES, WORKSPACE_TEST_SCOPES, WORKSPACE_VERIFICATION_REASONS } from './types';
+import { AGENT_RUNTIME_SKILLS, HISTORY_PAGE_SIZE, matchesRunHistoryScope, RUN_STATUSES, RUN_SUMMARY_BATCH_SIZE, SITE_ROLES, WORKSPACE_ARCHIVE_MODES, WORKSPACE_FORMAL_RUN_PAGE_SIZE, WORKSPACE_MANAGEMENT_STATES, WORKSPACE_MEMBER_ROLES, WORKSPACE_TEST_SCOPES, WORKSPACE_VERIFICATION_REASONS } from './types';
 import type { ManagedWorkspace, WorkspaceManagement, WorkspacePermissions, WorkspaceSiteLogin, WorkspaceSiteReadiness, WorkspaceSummary } from './types';
-import type { AiAgent, AiAgentDraft, AiOptions, AiPage, AiReason, AiResource, AiResourceAction, AiRouting } from './aiAdminTypes';
-import { SUPERVISOR_CONNECTIONS, SUPERVISOR_ENGINES, SUPERVISOR_MODEL_FIELDS, SUPERVISOR_OPERATIONS, SUPERVISOR_READINESS, SUPERVISOR_REASON_LABELS, TEAM_RUN_KINDS } from './types';
-import type { AiSupervisor, AiSupervisorReason, AiSupervisorWorkspace } from './aiSupervisorTypes';
-import type { RunTeam, TeamAccess, TeamNode, TeamRouting, TeamWorker } from './aiTeamTypes';
+import type { ManagerStatus } from './managerTypes';
 import type { HistoryPage, RunActivity, SimilarTestSuggestion, VersionConversationMessage, VersionSummary, WorkspaceAgentRuntime, WorkspaceMember, WorkspaceNamedRunActivity, WorkspaceRunActivity } from './types';
 import type { ConversationCursor, ConversationPage, ConversationPageMessage } from './types';
 import type { WorkspaceAccountCredentials, WorkspaceProposalCredentialInput, WorkspaceProposalCredentialVersion } from './types';
@@ -60,7 +57,7 @@ function parseStatus(value: unknown): RunStatus {
 }
 
 function parseAuthorEngine(value: unknown): AuthorEngine {
-  return value === undefined ? 'builtin' : choice(value, ['builtin', 'external'] as const);
+  return choice(value, ['builtin', 'external'] as const);
 }
 
 function parseWorkspaceAgentRuntime(value: unknown, workspaceId: string): WorkspaceAgentRuntime {
@@ -129,7 +126,7 @@ function parseUser(value: unknown): DevUser {
       manageSuperAdmins: bool(permissions.manageSuperAdmins),
       manageSiteWorkspaces: permissions.manageSiteWorkspaces === undefined ? false : bool(permissions.manageSiteWorkspaces),
       manageSiteRoles: permissions.manageSiteRoles === undefined ? false : bool(permissions.manageSiteRoles),
-      manageAIResources: permissions.manageAIResources === undefined ? false : bool(permissions.manageAIResources),
+      manageExecutionNodes: permissions.manageExecutionNodes === undefined ? false : bool(permissions.manageExecutionNodes),
     },
   };
 }
@@ -157,7 +154,7 @@ function parseWorkspaceSiteLogin(value: unknown): WorkspaceSiteLogin {
 }
 
 function parseWorkspaceSiteReadiness(value: unknown): WorkspaceSiteReadiness[] {
-  return value === undefined ? [] : array(value, (entry) => {
+  return array(value, (entry) => {
     const site = record(entry);
     return {
       targetOrigin: string(site.targetOrigin), testScope: choice(site.testScope, WORKSPACE_TEST_SCOPES), ready: bool(site.ready),
@@ -184,13 +181,13 @@ function parseWorkspaceConfig(value: unknown): WorkspaceConfig {
       const item = record(value);
       return {
         name: string(item.name), purpose: string(item.purpose), origin: string(item.origin),
-        testScope: item.testScope === undefined ? 'unknown' : choice(item.testScope, WORKSPACE_TEST_SCOPES),
+        testScope: choice(item.testScope, WORKSPACE_TEST_SCOPES),
       };
     }),
     dependencies: array(data.dependencies, (value) => { const item = record(value); return { name: string(item.name), purpose: choice(item.purpose, ['login', 'api', 'cdn'] as const), origin: string(item.origin) }; }),
     excludedOrigins: array(data.excludedOrigins, string), exclusions: string(data.exclusions),
     loginRoles: array(data.loginRoles, (value) => { const item = record(value); return { roleId: nullableString(item.roleId), name: string(item.name), loginMethod: choice(item.loginMethod, ['form'] as const), loginOrigin: string(item.loginOrigin) }; }),
-    testAccounts: data.testAccounts === undefined ? [] : array(data.testAccounts, (value) => {
+    testAccounts: array(data.testAccounts, (value) => {
       const account = record(value);
       return { accountId: string(account.accountId), name: string(account.name), role: string(account.role), purpose: string(account.purpose), sites: array(account.sites, parseWorkspaceSiteLogin) };
     }),
@@ -220,7 +217,7 @@ function parseWorkspaceProposal(value: unknown): WorkspaceProposal {
     baseRevision: revision(data.baseRevision), contextRevision: revision(data.contextRevision),
     status: choice(data.status, ['pending', 'applied', 'cancelled', 'stale', 'superseded'] as const), content: parseWorkspaceConfig(data.content),
     siteReadiness: parseWorkspaceSiteReadiness(data.siteReadiness),
-    accountCredentials: data.accountCredentials === undefined ? undefined : array(data.accountCredentials, parseWorkspaceAccountCredentials),
+    accountCredentials: array(data.accountCredentials, parseWorkspaceAccountCredentials),
     scopeHash: string(data.scopeHash), scopeConfirmed: bool(data.scopeConfirmed), invalidationReason: nullableString(data.invalidationReason),
     appliedRevision: data.appliedRevision === null ? null : revision(data.appliedRevision), createdAt: string(data.createdAt),
   };
@@ -249,7 +246,7 @@ function parseWorkspaceManagement(value: unknown): WorkspaceManagement {
 function parseWorkspaceSummary(value: unknown): WorkspaceSummary {
   const data = record(value);
   return {
-    id: string(data.id), name: string(data.name), lifecycle: choice(data.lifecycle, ['draft', 'needs_confirmation', 'active'] as const),
+    id: string(data.id), name: string(data.name), lifecycle: choice(data.lifecycle, ['draft', 'active'] as const),
     management: parseWorkspaceManagement(data.management), permissions: parseWorkspacePermissions(data.permissions),
   };
 }
@@ -261,20 +258,9 @@ function parseManagedWorkspace(value: unknown, workspaceId: string): ManagedWork
   const impact = record(data.impact);
   return { workspace, impact: {
     queuedRuns: revision(impact.queuedRuns), activeRuns: revision(impact.activeRuns), externalClaims: revision(impact.externalClaims),
-    browserLeases: revision(impact.browserLeases), unreleasedRunSlots: revision(impact.unreleasedRunSlots), provisionJobs: revision(impact.provisionJobs),
+    browserLeases: revision(impact.browserLeases), unreleasedRunSlots: revision(impact.unreleasedRunSlots),
   } };
 }
-
-export const AI_AGENT_PROPOSAL_MAX_BYTES = 1024;
-export const AI_AGENT_MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
-const aiAgentProposalPath = '/admin/ai/agents/proposal';
-const aiEngines = ['builtin', 'vercel', 'pi'] as const;
-const aiProviders = ['opencode', 'openai-responses'] as const;
-const aiReasons = ['manager_unavailable', 'no_capacity', 'engine_mismatch', 'worker_changed', 'heartbeat_timeout', 'provider_auth_failed',
-  'provider_unavailable', 'probe_failed', 'probe_timed_out', 'cleanup_pending', 'key_missing', 'verification_required', 'token_revoked',
-  'workspace_archiving', 'workspace_archived'] as const satisfies readonly AiReason[];
-const aiActions = ['assign', 'pause_dispatch', 'resume_dispatch', 'drain_remove', 'pause_claim', 'resume_claim', 'cancel_run',
-  'close_browser', 'revoke_access', 'reissue_access'] as const satisfies readonly AiResourceAction[];
 
 const aiErrors: Record<string, string> = {
   invalid_request: '請檢查輸入欄位。', protected_transport_required: 'Server 尚未確認此連線的傳輸保護。',
@@ -283,16 +269,8 @@ const aiErrors: Record<string, string> = {
   workspace_archiving: 'Workspace 正在封存。', workspace_archived: 'Workspace 已封存。',
   action_unavailable: '此資源目前未開放這項操作。', resource_busy: '仍有工作或資源待結案，請等候回收。',
   agent_not_ready: 'Agent 尚未就緒。', credential_unavailable: '憑證已失效、撤銷，或版本已變更。',
-  stale_registration: '主管登錄已變更，請確認最新連線狀態。', probe_stale: '模型驗證已過期，請確認目前設定與連線後重試。',
-  model_not_ready: '請確認主管的模型缺項及驗證狀態。', node_unavailable: '指定的執行節點目前無法使用。', no_capacity: '目前沒有可用名額。',
-  quota_exhausted: '已達主管配額，請確認最新名冊與配額。', stale_assignment: 'Worker 指派狀態已變更，請確認重新載入的名冊。',
-  stale_attempt: '指定的執行嘗試已變更或過期，請確認最新執行紀錄。', worker_unavailable: 'Worker 尚未就緒，請確認目前的連線、憑證與程序狀態。',
-  cancel_requested: '已要求取消此執行嘗試，正在等待確認。', claim_paused: 'Worker 已暫停接單。',
   idempotency_conflict: '此請求編號已有不同內容，請確認原操作的結果。', unsupported_combination: '目前未提供這個執行設定組合。',
   disabled: 'Server 尚未啟用此功能。', secrets_unavailable: 'Server 的機密儲存服務目前無法使用。', rate_limited: '請求過於頻繁，請稍候再試。',
-  proposal_rejected: 'AI Manager 無法依這段描述產生有效提案。請調整描述後重試。',
-  sensitive_input: '描述可能含有機密。請移除金鑰、Token 或密碼後再送出。',
-  proposal_unavailable: 'AI Manager 暫時無法產生提案，可以重試或手動設定。',
   HTTP_401: '登入已失效，請重新登入。', HTTP_403: '目前身分無法執行此操作。', HTTP_404: '找不到此 AI 管理介面或資源。',
 };
 
@@ -302,285 +280,37 @@ function positiveRevision(value: unknown): number {
   return result;
 }
 
-function parseAiAgent(value: unknown, agentId?: string): AiAgent {
-  const data = record(value);
-  const key = data.modelKey === null ? null : record(data.modelKey);
-  const agent: AiAgent = {
-    id: string(data.id), workspaceId: string(data.workspaceId), name: string(data.name), revision: positiveRevision(data.revision),
-    mode: choice(data.mode, ['managed', 'self_managed'] as const), engine: choice(data.engine, aiEngines), provider: choice(data.provider, aiProviders),
-    model: string(data.model), profileId: nullableString(data.profileId), skills: array(data.skills, (skill) => choice(skill, AGENT_RUNTIME_SKILLS)),
-    status: choice(data.status, ['waiting_connection', 'verifying', 'ready', 'failed', 'disabled'] as const),
-    reason: data.reason === null ? null : choice(data.reason, aiReasons), modelKey: key && {
-      configured: bool(key.configured), version: key.version === null ? null : positiveRevision(key.version),
-    },
-    tokenId: nullableString(data.tokenId), probeId: nullableString(data.probeId), verifiedAt: nullableString(data.verifiedAt),
-    createdAt: string(data.createdAt), updatedAt: string(data.updatedAt),
-  };
-  if ((agentId && agent.id !== agentId) || (agent.mode === 'self_managed' && (agent.modelKey || agent.profileId !== null || agent.engine === 'builtin'))) {
-    throw new ApiError('Agent 設定或識別不符。', 'INVALID_RESPONSE');
-  }
-  return agent;
-}
-
-function parseAiOptions(value: unknown): AiOptions {
-  const data = record(value);
-  return {
-    managed: array(data.managed, (value) => {
-      const profile = record(value);
-      return { profileId: string(profile.profileId), engine: choice(profile.engine, aiEngines), provider: choice(profile.provider, aiProviders),
-        model: string(profile.model), managerIds: array(profile.managerIds, string), reason: profile.reason === null ? null : choice(profile.reason, aiReasons) };
-    }),
-    selfManaged: array(data.selfManaged, (value) => {
-      const option = record(value);
-      return { engine: choice(option.engine, ['vercel', 'pi'] as const), providers: array(option.providers, (provider) => choice(provider, aiProviders)),
-        skills: array(option.skills, (skill) => choice(skill, AGENT_RUNTIME_SKILLS)) };
-    }),
-  };
-}
-
-function parseAiAgentProposal(value: unknown, workspaceId: string): AiAgentDraft {
-  const body = record(value);
-  const proposal = record(body.proposal);
-  const fields = ['workspaceId', 'name', 'mode', 'engine', 'provider', 'model', 'profileId'];
-  const invalid = () => new ApiError('AI Manager 的提案格式不符。請重試或手動設定。', 'INVALID_RESPONSE');
-  if (Object.keys(body).length !== 1 || Object.keys(proposal).length !== fields.length || fields.some((field) => !Object.hasOwn(proposal, field))) throw invalid();
-  const name = string(proposal.name);
-  const model = string(proposal.model);
-  if (proposal.workspaceId !== workspaceId || !name.trim() || name !== name.trim() || new TextEncoder().encode(name).length > 200 || !AI_AGENT_MODEL_PATTERN.test(model)) throw invalid();
-  const fieldsForDraft = { workspaceId, name, model, provider: choice(proposal.provider, aiProviders) };
-  const mode = choice(proposal.mode, ['managed', 'self_managed'] as const);
-  if (mode === 'managed') {
-    const profileId = string(proposal.profileId);
-    if (!profileId) throw invalid();
-    return { ...fieldsForDraft, mode, profileId, engine: choice(proposal.engine, aiEngines) };
-  }
-  if (proposal.profileId !== null) throw invalid();
-  return { ...fieldsForDraft, mode, engine: choice(proposal.engine, ['vercel', 'pi'] as const) };
-}
-
-function parseAiResource(value: unknown, resourceId?: string): AiResource {
-  const data = record(value);
-  const id = string(data.id);
-  const source = choice(data.source, ['manager', 'mcp'] as const);
-  if (!id.startsWith(`${source}:`) || id.length === source.length + 1 || (resourceId && id !== resourceId)) {
-    throw new ApiError('AI 資源識別不符。', 'INVALID_RESPONSE');
-  }
-  const capabilities = record(data.capabilities);
-  const capacity = record(data.capacity);
-  return {
-    id, source, name: string(data.name), agentId: nullableString(data.agentId), revision: positiveRevision(data.revision),
-    workspaceIds: data.workspaceIds === null ? null : array(data.workspaceIds, string),
-    control: choice(data.control, ['enabled', 'paused', 'draining', 'removed', 'revoked'] as const),
-    connection: choice(data.connection, ['waiting_connection', 'online', 'offline'] as const), lastActivityAt: nullableString(data.lastActivityAt),
-    interactiveAt: nullableString(data.interactiveAt), claimAt: nullableString(data.claimAt),
-    capabilities: {
-      modes: array(capabilities.modes, (mode) => choice(mode, ['managed', 'mcp_interactive', 'mcp_claim'] as const)),
-      engines: capabilities.engines === null ? null : array(capabilities.engines, (engine) => choice(engine, aiEngines)),
-      skills: capabilities.skills === null ? null : array(capabilities.skills, (skill) => choice(skill, AGENT_RUNTIME_SKILLS)),
-    },
-    capacity: { total: capacity.total === null ? null : revision(capacity.total), occupied: revision(capacity.occupied),
-      available: capacity.available === null ? null : revision(capacity.available) },
-    attempts: array(data.attempts, (value) => {
-      const attempt = record(value);
-      return { runId: string(attempt.runId), attemptId: string(attempt.attemptId), workspaceId: string(attempt.workspaceId),
-        agentId: nullableString(attempt.agentId), status: parseStatus(attempt.status), leaseId: nullableString(attempt.leaseId) };
-    }),
-    browserLeases: array(data.browserLeases, (value) => {
-      const lease = record(value);
-      return { sessionId: string(lease.sessionId), leaseId: string(lease.leaseId), workspaceId: string(lease.workspaceId),
-        runId: nullableString(lease.runId), state: choice(lease.state, ['opening', 'ready', 'closing', 'reclaim_pending'] as const), deadlineAt: string(lease.deadlineAt) };
-    }),
-    allowedActions: array(data.allowedActions, (action) => choice(action, aiActions)),
-  };
-}
-
-function parseAiPage<T>(value: unknown, parse: (item: unknown) => T): AiPage<T> {
-  const data = record(value);
-  return { items: array(data.items, parse), nextAfter: nullableString(data.nextAfter) };
-}
-
-const supervisorModes = ['managed', 'self_managed'] as const;
-const supervisorReasons = Object.keys(SUPERVISOR_REASON_LABELS) as AiSupervisorReason[];
 const nullableCount = (value: unknown) => value === null ? null : revision(value);
 
-function parseAiSupervisorWorkspace(value: unknown): AiSupervisorWorkspace {
+function parseManager(value: unknown): ManagerStatus {
   const data = record(value);
-  const capabilities = data.capabilities === null ? null : record(data.capabilities);
   const capacity = record(data.capacity);
   return {
-    workspaceId: string(data.workspaceId), tokenId: nullableString(data.tokenId), registrationId: nullableString(data.registrationId),
-    connection: choice(data.connection, SUPERVISOR_CONNECTIONS), lastActivityAt: nullableString(data.lastActivityAt),
-    capabilities: capabilities && {
-      engines: array(capabilities.engines, (engine) => choice(engine, SUPERVISOR_ENGINES)),
-      modelModes: array(capabilities.modelModes, (mode) => choice(mode, supervisorModes)),
-      operations: array(capabilities.operations, (operation) => choice(operation, SUPERVISOR_OPERATIONS)),
-      runKinds: array(capabilities.runKinds, (kind) => choice(kind, TEAM_RUN_KINDS)),
-      skillIds: array(capabilities.skillIds, (skill) => choice(skill, AGENT_RUNTIME_SKILLS)),
-      maxWorkers: revision(capabilities.maxWorkers), maxLaunches: revision(capabilities.maxLaunches),
-    },
-    allowedOperations: array(data.allowedOperations, (operation) => choice(operation, SUPERVISOR_OPERATIONS)),
-    readiness: choice(data.readiness, SUPERVISOR_READINESS), verifiedAt: nullableString(data.verifiedAt),
-    probeId: data.probe === null ? null : string(record(data.probe).id),
-    reasons: array(data.reasons, (reason) => choice(reason, supervisorReasons)),
-    capacity: {
-      assignedWorkers: revision(capacity.assignedWorkers), retainedLaunches: revision(capacity.retainedLaunches), running: revision(capacity.running),
-      reportedFreeLaunches: nullableCount(capacity.reportedFreeLaunches), reportedFreeDispatches: nullableCount(capacity.reportedFreeDispatches),
-      launchable: nullableCount(capacity.launchable), dispatchable: nullableCount(capacity.dispatchable),
-    },
-  };
-}
-
-function parseAiSupervisor(value: unknown, expectedId?: string): AiSupervisor {
-  const data = record(value);
-  const model = record(data.model);
-  const key = model.key === null ? null : record(model.key);
-  const limits = record(data.limits);
-  const supervisor: AiSupervisor = {
-    id: string(data.id), name: string(data.name), enabled: bool(data.enabled), revision: positiveRevision(data.revision),
-    workspaceIds: array(data.workspaceIds, string), operations: array(data.operations, (operation) => choice(operation, SUPERVISOR_OPERATIONS)),
-    limits: { workers: revision(limits.workers), launches: revision(limits.launches) },
-    model: {
-      mode: choice(model.mode, supervisorModes), engine: model.engine === null ? null : choice(model.engine, SUPERVISOR_ENGINES),
-      provider: model.provider === null ? null : choice(model.provider, aiProviders),
-      model: nullableString(model.model), profileId: nullableString(model.profileId), probeNodeId: nullableString(model.probeNodeId),
-      configVersion: positiveRevision(model.configVersion), key: key && { configured: bool(key.configured), version: revision(key.version) },
-      missingFields: array(model.missingFields, (field) => choice(field, SUPERVISOR_MODEL_FIELDS)),
-    },
-    workspaces: array(data.workspaces, parseAiSupervisorWorkspace),
-  };
-  if ((expectedId && supervisor.id !== expectedId) ||
-      (supervisor.model.mode === 'managed' ? !supervisor.model.key || supervisor.model.engine === 'codex'
-        : supervisor.model.key || supervisor.model.profileId !== null || supervisor.model.probeNodeId !== null)) {
-    throw new ApiError('主管的識別或模型設定不符。', 'INVALID_RESPONSE');
-  }
-  return supervisor;
-}
-
-function parseTeamResource(data: Record<string, unknown>) {
-  const capacity = record(data.capacity);
-  return {
-    id: string(data.id), accessTokenId: nullableString(data.accessTokenId),
-    connection: choice(data.connection, SUPERVISOR_CONNECTIONS), lastActivityAt: nullableString(data.lastActivityAt),
-    capacity: { total: nullableCount(capacity.total), occupied: revision(capacity.occupied), available: nullableCount(capacity.available) },
-  };
-}
-
-function parseTeamNode(value: unknown): TeamNode {
-  const data = record(value);
-  return {
-    ...parseTeamResource(data),
+    id: string(data.id), name: string(data.name), revision: positiveRevision(data.revision),
     workspaceIds: data.workspaceIds === null ? null : array(data.workspaceIds, string),
+    connection: choice(data.connection, ['online', 'offline', 'waiting_connection'] as const),
     control: choice(data.control, ['enabled', 'paused', 'draining', 'removed'] as const),
-    operations: array(data.operations, (operation) => choice(operation, ['supervisor_probe', 'launch', 'stop'] as const)),
+    lastActivityAt: nullableString(data.lastActivityAt),
+    capacity: { total: nullableCount(capacity.total), occupied: revision(capacity.occupied), available: nullableCount(capacity.available) },
+    allowedActions: array(data.allowedActions, action => choice(action, ['assign', 'pause_dispatch', 'resume_dispatch', 'drain_remove'] as const)),
   };
 }
 
-function parseTeamWorker(value: unknown): TeamWorker {
+function parseAiPage<T>(value: unknown, parse: (item: unknown) => T): { items: T[]; nextAfter: string | null } {
   const data = record(value);
-  const origin = record(data.origin);
-  const kind = choice(origin.kind, ['managed', 'external'] as const);
-  const process = data.process === null ? null : record(data.process);
-  const capabilities = data.capabilities === null ? null : record(data.capabilities);
-  return {
-    ...parseTeamResource(data),
-    workspaceId: string(data.workspaceId), name: string(data.name), supervisorId: nullableString(data.supervisorId),
-    assignmentVersion: positiveRevision(data.assignmentVersion), accepting: bool(data.accepting),
-    origin: kind === 'managed' ? { kind, nodeId: string(origin.nodeId), launchId: string(origin.launchId),
-      createdBySupervisorId: string(origin.createdBySupervisorId) } : { kind },
-    process: process && {
-      state: choice(process.state, ['starting', 'ready', 'stopping', 'failed', 'stopped'] as const),
-      reason: process.reason === null ? null : choice(process.reason, supervisorReasons), reclaimed: bool(process.reclaimed),
-    },
-    capabilities: capabilities && {
-      engine: choice(capabilities.engine, SUPERVISOR_ENGINES),
-      runKinds: array(capabilities.runKinds, (runKind) => choice(runKind, TEAM_RUN_KINDS)),
-      skillIds: array(capabilities.skillIds, (skill) => choice(skill, AGENT_RUNTIME_SKILLS)),
-    },
-    reasons: array(data.reasons, (reason) => choice(reason, supervisorReasons)),
-    allowedActions: array(data.allowedActions, (action) => choice(action, ['assign', 'set_accepting', 'cancel', 'stop'] as const)),
-  };
-}
-
-function verifyTeamWorker(value: unknown, target: TeamWorker): TeamWorker {
-  const worker = parseTeamWorker(value);
-  if (worker.id !== target.id || worker.workspaceId !== target.workspaceId) {
-    throw new ApiError('Worker 回應與送出的目標不符。', 'INVALID_RESPONSE');
-  }
-  return worker;
-}
-
-function requireTeamWorkerAction(worker: TeamWorker, action: TeamWorker['allowedActions'][number]) {
-  if (!worker.allowedActions.includes(action)) throw new ApiError('Worker 目前未開放此操作。', 'action_unavailable', 409);
-}
-
-function parseRunTeam(value: unknown, workspaceId: string): RunTeam {
-  const data = record(value);
-  const attempt = data.attempt === null ? null : record(data.attempt);
-  const cancellation = data.cancellation === null ? null : record(data.cancellation);
-  if (attempt && attempt.workspaceId !== workspaceId) throw new ApiError('執行嘗試所屬 Workspace 不符。', 'INVALID_RESPONSE');
-  return {
-    mode: choice(data.mode, ['managed', 'external'] as const),
-    dispatchId: nullableString(data.dispatchId), offerExpiresAt: nullableString(data.offerExpiresAt),
-    attempt: attempt && {
-      workspaceId, supervisorId: string(attempt.supervisorId), workerId: string(attempt.workerId),
-      attemptId: string(attempt.attemptId), assignmentVersion: positiveRevision(attempt.assignmentVersion),
-      nodeId: nullableString(attempt.nodeId), leaseId: nullableString(attempt.leaseId),
-    },
-    reclaimed: data.reclaimed === null ? null : bool(data.reclaimed),
-    cancellation: cancellation && {
-      requestId: string(cancellation.requestId), state: choice(cancellation.state, ['requested', 'resolved'] as const),
-      requestedAt: string(cancellation.requestedAt), resolvedAt: nullableString(cancellation.resolvedAt),
-    },
-    reason: data.reason === null ? null : choice(data.reason, supervisorReasons),
-  };
-}
-
-function parseTeamRouting(value: unknown, workspaceId: string): TeamRouting {
-  const data = record(value);
-  if (data.workspaceId !== workspaceId) throw new ApiError('團隊路由所屬 Workspace 不符。', 'INVALID_RESPONSE');
-  return { workspaceId, revision: positiveRevision(data.revision), runKinds: array(data.runKinds, (kind) => choice(kind, TEAM_RUN_KINDS)) };
-}
-
-function parseAiRouting(value: unknown, workspaceId: string): AiRouting {
-  const data = record(value);
-  if (data.workspaceId !== workspaceId) throw new ApiError('Agent 選用所屬 Workspace 不符。', 'INVALID_RESPONSE');
-  return { workspaceId, revision: positiveRevision(data.revision), agents: Object.fromEntries(Object.entries(record(data.agents))
-    .map(([skill, agentId]) => [choice(skill, AGENT_RUNTIME_SKILLS), string(agentId)])) };
-}
-
-function aiReceiptToken(value: unknown, mayIssue: boolean): string | undefined {
-  if (mayIssue && typeof value === 'string' && value.length > 0) return value;
-  if (!mayIssue && value === undefined) return undefined;
-  throw new ApiError('一次性憑證回應格式不符。請從管理端確認操作結果。', 'INVALID_RESPONSE');
-}
-
-function parseTeamAccess(value: unknown, kind: 'mcp' | 'node', expectedTokenId?: string | null): TeamAccess {
-  const access = record(value);
-  const tokenId = string(access.tokenId);
-  const url = string(access.url);
-  let endpoint: URL | undefined;
-  try { endpoint = new URL(url); } catch { endpoint = undefined; }
-  const validPath = kind === 'node' ? endpoint?.protocol === 'wss:' && endpoint.pathname.endsWith('/api/manager/connect')
-    : endpoint?.pathname.endsWith('/mcp');
-  if (!endpoint || !validPath || endpoint.search || endpoint.hash ||
-      !isProtectedCredentialTransport(endpoint.href.replace(/^wss:/, 'https:'), window.location.href) ||
-      (kind === 'mcp' && endpoint.protocol !== 'https:' && endpoint.protocol !== 'http:') ||
-      (expectedTokenId !== undefined && tokenId !== expectedTokenId)) {
-    throw new ApiError('專用憑證的識別或連線 URL 不符。', 'INVALID_RESPONSE');
-  }
-  return { tokenId, token: aiReceiptToken(access.token, true)!, url: endpoint.href };
+  return { items: array(data.items, parse), nextAfter: nullableString(data.nextAfter) };
 }
 
 function parseWorkspaceDetail(value: unknown): WorkspaceDetail {
   const data = record(value);
   const result: WorkspaceDetail = {
-    ...parseWorkspaceSettings(data), authorEngine: parseAuthorEngine(data.authorEngine), lifecycle: choice(data.lifecycle, ['draft', 'needs_confirmation', 'active'] as const),
-    management: data.management === undefined ? { ...DEFAULT_WORKSPACE_MANAGEMENT } : parseWorkspaceManagement(data.management),
+    ...parseWorkspaceSettings(data), lifecycle: choice(data.lifecycle, ['draft', 'active'] as const),
+    management: parseWorkspaceManagement(data.management),
     authorizationRevision: revision(data.authorizationRevision), scopeStatus: choice(data.scopeStatus, ['unconfirmed', 'confirmed', 'revoking'] as const),
     settings: data.settings === null ? null : parseWorkspaceConfig(data.settings), conversationId: string(data.conversationId), activeRunId: nullableString(data.activeRunId),
     siteReadiness: parseWorkspaceSiteReadiness(data.siteReadiness),
     currentProposal: data.currentProposal === null ? null : parseWorkspaceProposal(data.currentProposal), roles: array(data.roles, parseWorkspaceRole),
-    secretsAvailable: bool(data.secretsAvailable), executionAvailable: bool(data.executionAvailable), unavailableReason: nullableString(data.unavailableReason),
+    secretsAvailable: bool(data.secretsAvailable),
     capabilities: parseCapabilities(data.capabilities),
     permissions: parseWorkspacePermissions(data.permissions),
   };
@@ -616,7 +346,7 @@ function parseTest(value: unknown): Test {
     slug: data.kind === 'module' ? string(data.slug) : optionalString(data.slug),
     kind: data.kind == null ? 'test' : choice(data.kind, ['test', 'module', 'usecase'] as const),
     description: optionalString(data.description) ?? '',
-    tags: data.tags == null ? null : array(data.tags, string),
+    tags: array(data.tags, string),
     metadataRevision: data.metadataRevision == null ? undefined : revision(data.metadataRevision),
     publishedVersionId: optionalString(data.publishedVersionId) || null,
     activeEditingSession: data.activeEditingSession === undefined ? undefined : data.activeEditingSession === null ? null : parseActiveSession(data.activeEditingSession),
@@ -718,7 +448,7 @@ function parseCatalogItem(value: unknown): CatalogItem {
 }
 
 function parseRunActivityFields(data: Record<string, unknown>): Omit<RunActivity, 'testId' | 'authorPartial'> {
-  if (data.kind != null && data.kind !== 'run' && data.kind !== 'validation' && data.kind !== 'author' && data.kind !== 'workspace_login_verification') {
+  if (data.kind !== 'run' && data.kind !== 'validation' && data.kind !== 'author' && data.kind !== 'workspace_login_verification') {
     throw new ApiError('API Run kind 格式不符。', 'INVALID_RESPONSE');
   }
   if (data.authorMode != null && data.authorMode !== 'edit' && data.authorMode !== 'summary' && data.authorMode !== 'workspace') throw new ApiError('authorMode 格式不符。', 'INVALID_RESPONSE');
@@ -764,17 +494,14 @@ function activityRows(data: Record<string, unknown>) {
 
 function parseRun(value: unknown): Run {
   const data = record(value);
-  const workspaceId = string(data.workspaceId);
   return {
     ...parseRunActivityFields(data),
-    testId: nullableString(data.testId), workspaceId, error: optionalString(data.error),
-    ...(data.agentId === undefined ? {} : { agentId: string(data.agentId) }),
-    ...(data.team == null ? {} : { team: parseRunTeam(data.team, workspaceId) }),
+    testId: nullableString(data.testId), workspaceId: string(data.workspaceId), error: optionalString(data.error),
     versionId: optionalString(data.versionId), feedbackReportUrl: optionalString(data.feedbackReportUrl),
     customReportUrl: optionalString(data.customReportUrl),
     customReportStatus: optionalString(data.customReportStatus),
     workspaceSettings: data.workspaceSettings == null ? undefined : parseWorkspaceSnapshot(data.workspaceSettings),
-    scriptOrigin: data.scriptOrigin == null ? undefined : choice(data.scriptOrigin, ['ai', 'manual', 'legacy'] as const),
+    scriptOrigin: choice(data.scriptOrigin, ['ai', 'manual'] as const),
     authorPartial: data.authorPartial == null ? undefined : parseAuthorPartial(data.authorPartial),
     authorPartialReason: data.authorPartialReason == null ? undefined : choice(data.authorPartialReason, ['budget_exhausted', 'checkpoint_saved'] as const),
   };
@@ -797,22 +524,21 @@ function parseDraft(value: unknown): Draft {
     reportUrl: optionalString(data.reportUrl),
     workspaceSettings: data.workspaceSettings == null ? undefined : parseWorkspaceSnapshot(data.workspaceSettings),
     editingSessionId: optionalString(data.editingSessionId),
-    scriptOrigin: data.scriptOrigin == null ? undefined : choice(data.scriptOrigin, ['ai', 'manual', 'legacy'] as const),
+    scriptOrigin: choice(data.scriptOrigin, ['ai', 'manual'] as const),
   };
 }
 
-function parseVersion(value: unknown, historical = false): Version {
+function parseVersion(value: unknown): Version {
   const data = record(value);
   return {
     id: string(data.id), testId: string(data.testId), revision: revision(data.revision),
     script: string(data.script), createdAt: string(data.createdAt),
-    // M1 seed versions predate validation_run_id; only history may contain null.
-    validationRunId: historical ? nullableString(data.validationRunId) : string(data.validationRunId),
+    validationRunId: string(data.validationRunId),
     workspaceSettings: data.workspaceSettings == null ? undefined : parseWorkspaceSnapshot(data.workspaceSettings),
-    description: optionalString(data.description) ?? null, backgroundSummary: optionalString(data.backgroundSummary) ?? null,
+    description: string(data.description), backgroundSummary: string(data.backgroundSummary),
     suggestedTags: data.suggestedTags == null ? undefined : array(data.suggestedTags, string),
-    summaryRunId: optionalString(data.summaryRunId) ?? null, editingSessionId: optionalString(data.editingSessionId) ?? null,
-    scriptOrigin: data.scriptOrigin == null ? undefined : choice(data.scriptOrigin, ['ai', 'manual', 'legacy'] as const),
+    summaryRunId: string(data.summaryRunId), editingSessionId: string(data.editingSessionId),
+    scriptOrigin: choice(data.scriptOrigin, ['ai', 'manual'] as const),
     hasCustomReport: data.hasCustomReport == null ? undefined : bool(data.hasCustomReport),
     customReportPreviewId: optionalString(data.customReportPreviewId),
   };
@@ -822,9 +548,9 @@ function parseVersionSummary(value: unknown): VersionSummary {
   const data = record(value);
   return {
     id: string(data.id), testId: string(data.testId), revision: revision(data.revision),
-    createdAt: string(data.createdAt), validationRunId: nullableString(data.validationRunId),
-    description: optionalString(data.description) ?? null,
-    scriptOrigin: data.scriptOrigin == null ? undefined : choice(data.scriptOrigin, ['ai', 'manual', 'legacy'] as const),
+    createdAt: string(data.createdAt), validationRunId: string(data.validationRunId),
+    description: string(data.description),
+    scriptOrigin: choice(data.scriptOrigin, ['ai', 'manual'] as const),
     previousVersionId: nullableString(data.previousVersionId),
     hasCustomReport: data.hasCustomReport == null ? undefined : bool(data.hasCustomReport),
   };
@@ -1035,7 +761,7 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
     if (signal?.aborted) abort();
     let timedOut = false;
     // The proposal provider has its own 15-second deadline. Allow its error response to reach the form.
-    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, path === aiAgentProposalPath ? 20_000 : 12_000);
+    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, 12_000);
 
     try {
       if (adminToken && !isProtectedCredentialTransport(base, window.location.href)) throw new ApiError('管理 key 只能透過 HTTPS 或 loopback 本機連線傳送。', 'INSECURE_TRANSPORT');
@@ -1088,27 +814,6 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
 
   const id = encodeURIComponent;
   const draftReportPath = (testId: string, sessionId: string) => `/tests/${id(testId)}/editing-sessions/${id(sessionId)}/custom-report`;
-  const aiPath = '/admin/ai';
-  const teamPath = `${aiPath}/team`;
-  const supervisorsPath = `${teamPath}/supervisors`;
-  const supervisorPath = (supervisorId: string) => `${supervisorsPath}/${id(supervisorId)}`;
-  const teamResourcePath = (kind: 'node' | 'worker') => `${teamPath}/${kind === 'node' ? 'nodes' : 'workers'}`;
-  const teamWorkerPath = (workerId: string) => `${teamResourcePath('worker')}/${id(workerId)}`;
-  function teamPageQuery(after: string | null, workspaceId?: string) {
-    const query = new URLSearchParams({ limit: '100' });
-    if (after) query.set('after', after);
-    if (workspaceId) query.set('workspaceId', workspaceId);
-    return query;
-  }
-  const teamRoutingPath = (workspaceId: string) => `${teamPath}/workspaces/${id(workspaceId)}/routing`;
-  const resourcePath = (resourceId: string) => `${aiPath}/resources/${id(resourceId)}`;
-  const agentPath = (agentId: string) => `${aiPath}/agents/${id(agentId)}`;
-  const routingPath = (workspaceId: string) => `${aiPath}/workspaces/${id(workspaceId)}/agent-routing`;
-  function requireAiCredentialTransport() {
-    if (!isProtectedCredentialTransport(base, window.location.href)) {
-      throw new ApiError('憑證操作需要 HTTPS 或雙端 loopback 連線。', 'INSECURE_TRANSPORT');
-    }
-  }
   const adminWorkspacePath = (workspaceId: string) => `/admin/workspaces/${id(workspaceId)}`;
   const proposalPath = (workspaceId: string, proposalId: string) => `/workspaces/${id(workspaceId)}/proposals/${id(proposalId)}`;
   async function mutateProposalCredentials(workspaceId: string, proposalId: string, accountId: string, method: 'PUT' | 'DELETE',
@@ -1126,214 +831,17 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
     return proposal;
   }
   return {
-    aiSupervisors: {
-      async list(after, signal, workspaceId) {
-        const query = teamPageQuery(after, workspaceId);
-        return parseAiPage(await request(`${supervisorsPath}?${query}`, 'GET', signal, undefined, 'ai', 200),
-          (value) => parseAiSupervisor(value));
-      },
-      async create(input, signal) {
-        const { name, workspaceIds, modelMode, requestId } = input;
-        const body = { name, workspaceIds, modelMode, requestId, enabled: true, operations: [], limits: { workers: 0, launches: 0 } };
-        return parseAiSupervisor(await request(supervisorsPath, 'POST', signal, body, 'ai', [200, 201]));
-      },
-      async setPolicy(supervisor, settings, signal) {
-        const { revision, name, enabled } = supervisor;
-        const { workspaceIds, operations, limits } = settings;
-        const body = { revision, name, enabled, workspaceIds, operations, limits };
-        parseAiSupervisor(await request(supervisorPath(supervisor.id), 'PUT', signal, body, 'ai', 200), supervisor.id);
-      },
-      async issueAccess(supervisorId, workspaceId, input, signal) {
-        requireAiCredentialTransport();
-        let status = 0;
-        const data = record(await request(`${supervisorPath(supervisorId)}/access/${id(workspaceId)}`, 'POST', signal,
-          { requestId: input.requestId, expectedTokenId: input.expectedTokenId }, 'ai', [200, 201], (value) => { status = value; }));
-        if (status === 200) return { tokenId: string(data.tokenId) };
-        return parseTeamAccess(data.access, 'mcp');
-      },
-      async change(supervisor, change, signal) {
-        const target = supervisorPath(supervisor.id);
-        const { configVersion, key } = supervisor.model;
-        if (change.action === 'retry') {
-          const probe = record(await request(`${target}/model/probes`, 'POST', signal,
-            { workspaceId: change.workspaceId, configVersion, requestId: change.requestId }, 'ai', [200, 202]));
-          if (!string(probe.id) || positiveRevision(probe.configVersion) !== configVersion) {
-            throw new ApiError('模型驗證回應與送出的設定版本不符。', 'INVALID_RESPONSE');
-          }
-          return;
-        }
-        if (change.action === 'configure') {
-          const { mode, engine, provider, model, profileId, probeNodeId } = change.settings;
-          const body = { configVersion, mode, engine, provider, model, profileId, probeNodeId };
-          parseAiSupervisor(await request(`${target}/model`, 'PUT', signal, body, 'ai', 200), supervisor.id);
-          return;
-        }
-        requireAiCredentialTransport();
-        if (!key) throw new ApiError('主管端自帶模型的金鑰由主管管理。', 'action_unavailable', 409);
-        const body = change.action === 'setKey' ? { expectedSecretVersion: key.version, apiKey: change.apiKey }
-          : { expectedSecretVersion: key.version, confirmed: true };
-        parseAiSupervisor(await request(`${target}/model-key`, change.action === 'setKey' ? 'PUT' : 'DELETE', signal, body, 'ai', 200), supervisor.id);
-      },
-    },
-    aiTeam: {
-      async listNodes(after, signal, workspaceId) {
-        const query = teamPageQuery(after, workspaceId);
-        return parseAiPage(await request(`${teamResourcePath('node')}?${query}`, 'GET', signal, undefined, 'ai', 200), parseTeamNode);
-      },
-      async listWorkers(after, signal, workspaceId) {
-        const query = teamPageQuery(after, workspaceId);
-        return parseAiPage(await request(`${teamResourcePath('worker')}?${query}`, 'GET', signal, undefined, 'ai', 200), parseTeamWorker);
-      },
-      async createNode({ nodeId, workspaceIds, requestId }, signal) {
-        requireAiCredentialTransport();
-        let created = false;
-        const data = record(await request(teamResourcePath('node'), 'POST', signal, { nodeId, workspaceIds, requestId }, 'ai', [200, 201],
-          (status) => { created = status === 201; }));
-        const node = parseTeamNode(data.node);
-        if (node.id !== nodeId) throw new ApiError('建立節點的回應識別不符。', 'INVALID_RESPONSE');
-        return { node, access: created ? parseTeamAccess(data.access, 'node', node.accessTokenId) : undefined };
-      },
-      async createWorker({ name, workspaceId, requestId }, signal) {
-        requireAiCredentialTransport();
-        let created = false;
-        const data = record(await request(teamResourcePath('worker'), 'POST', signal, { name, workspaceId, requestId }, 'ai', [200, 201],
-          (status) => { created = status === 201; }));
-        const worker = parseTeamWorker(data.worker);
-        if (worker.workspaceId !== workspaceId || worker.origin.kind !== 'external') {
-          throw new ApiError('登錄 Worker 的回應與目標 Workspace 或類型不符。', 'INVALID_RESPONSE');
-        }
-        return { worker, access: created ? parseTeamAccess(data.access, 'mcp', worker.accessTokenId) : undefined };
-      },
-      async issueAccess(kind, resourceId, { requestId, expectedTokenId }, signal) {
-        requireAiCredentialTransport();
-        let issued = false;
-        const data = record(await request(`${teamResourcePath(kind)}/${id(resourceId)}/access`, 'POST', signal,
-          { requestId, expectedTokenId }, 'ai', [200, 201], (status) => { issued = status === 201; }));
-        return issued ? parseTeamAccess(data.access, kind === 'node' ? 'node' : 'mcp') : { tokenId: string(data.tokenId) };
-      },
-      async assignWorker(worker, supervisorId, signal) {
-        requireTeamWorkerAction(worker, 'assign');
-        const result = verifyTeamWorker(await request(`${teamWorkerPath(worker.id)}/assignment`, 'PUT', signal,
-          { expectedAssignmentVersion: worker.assignmentVersion, supervisorId }, 'ai', 200), worker);
-        if (result.supervisorId !== supervisorId) {
-          throw new ApiError('指派 Worker 的回應與送出的目標不符。', 'INVALID_RESPONSE');
-        }
-        return result;
-      },
-      async setAccepting(worker, accepting, signal) {
-        requireTeamWorkerAction(worker, 'set_accepting');
-        const result = verifyTeamWorker(await request(`${teamWorkerPath(worker.id)}/actions/set_accepting`, 'POST', signal,
-          { expectedAssignmentVersion: worker.assignmentVersion, accepting }, 'ai', 200), worker);
-        if (result.accepting !== accepting) throw new ApiError('接單狀態回應與送出的設定不符。', 'INVALID_RESPONSE');
-        return result;
-      },
-      async cancelAttempt(worker, { runId, attemptId, requestId }, signal) {
-        requireTeamWorkerAction(worker, 'cancel');
-        const data = record(await request(`${teamWorkerPath(worker.id)}/actions/cancel`, 'POST', signal,
-          { expectedAssignmentVersion: worker.assignmentVersion, requestId, runId, attemptId }, 'ai', [200, 202]));
-        const team = parseRunTeam(data.team, worker.workspaceId);
-        if (data.runId !== runId || team.attempt?.attemptId !== attemptId || team.attempt.workerId !== worker.id) {
-          throw new ApiError('取消回應與指定的執行嘗試不符。', 'INVALID_RESPONSE');
-        }
-        return { runId, status: parseStatus(data.status), team };
-      },
-      async stopWorker(worker, requestId, signal) {
-        requireTeamWorkerAction(worker, 'stop');
-        if (worker.origin.kind !== 'managed') throw new ApiError('此 Worker 由外部程序管理。', 'action_unavailable', 409);
-        const result = verifyTeamWorker(await request(`${teamWorkerPath(worker.id)}/actions/stop`, 'POST', signal,
-          { expectedAssignmentVersion: worker.assignmentVersion, requestId }, 'ai', [200, 202]), worker);
-        if (result.origin.kind !== 'managed' || result.origin.launchId !== worker.origin.launchId || !result.process) {
-          throw new ApiError('停止程序的回應與指定的啟動識別不符。', 'INVALID_RESPONSE');
-        }
-        return result;
-      },
-      async getRouting(workspaceId, signal) {
-        return parseTeamRouting(await request(teamRoutingPath(workspaceId), 'GET', signal, undefined, 'ai', 200), workspaceId);
-      },
-      async setRouting(workspaceId, { revision, runKinds }, signal) {
-        return parseTeamRouting(await request(teamRoutingPath(workspaceId), 'PUT', signal, { revision, runKinds }, 'ai', 200), workspaceId);
-      },
-    },
-    aiAdmin: {
+    managers: {
       async listResources(after, signal) {
         const query = new URLSearchParams({ limit: '100' });
         if (after) query.set('after', after);
-        return parseAiPage(await request(`${aiPath}/resources?${query}`, 'GET', signal, undefined, 'ai', 200), (value) => parseAiResource(value));
+        return parseAiPage(await request(`/admin/managers?${query}`, 'GET', signal, undefined, 'ai', 200), parseManager);
       },
-      async getResource(resourceId, signal) {
-        return parseAiResource(await request(resourcePath(resourceId), 'GET', signal, undefined, 'ai', 200), resourceId);
-      },
-      async changeResource(resourceId, change, signal) {
+      async changeResource(managerId, change, signal) {
         const { action, ...body } = change;
-        const status = action === 'drain_remove' || action === 'close_browser' ? [200, 202] : 200;
-        return parseAiResource(await request(`${resourcePath(resourceId)}/actions/${action}`, 'POST', signal, body, 'ai', status), resourceId);
-      },
-      async reissueAccess(resourceId, input, signal) {
-        requireAiCredentialTransport();
-        let status = 0;
-        const data = record(await request(`${resourcePath(resourceId)}/actions/reissue_access`, 'POST', signal, input, 'ai', [200, 201], (value) => { status = value; }));
-        const resource = parseAiResource(data.resource);
-        const agent = data.agent === null ? null : parseAiAgent(data.agent);
-        if (resource.source !== 'mcp' || resource.id === resourceId || resource.workspaceIds?.length !== 1 || resource.workspaceIds[0] !== input.workspaceId ||
-            resource.agentId !== (agent?.id ?? null) || (agent && (agent.workspaceId !== input.workspaceId || (status === 201 && resource.id !== `mcp:${agent.tokenId}`)))) {
-          throw new ApiError('換發憑證與目標 Workspace 不符。', 'INVALID_RESPONSE');
-        }
-        return { resource, agent, token: aiReceiptToken(data.token, status === 201) };
-      },
-      async listAgents(workspaceId, after, signal) {
-        const query = new URLSearchParams({ limit: '100' });
-        if (workspaceId) query.set('workspaceId', workspaceId);
-        if (after) query.set('after', after);
-        return parseAiPage(await request(`${aiPath}/agents?${query}`, 'GET', signal, undefined, 'ai', 200), (value) => {
-          const agent = parseAiAgent(value);
-          if (workspaceId && agent.workspaceId !== workspaceId) throw new ApiError('Agent 所屬 Workspace 不符。', 'INVALID_RESPONSE');
-          return agent;
-        });
-      },
-      async getAgent(agentId, signal) {
-        return parseAiAgent(await request(agentPath(agentId), 'GET', signal, undefined, 'ai', 200), agentId);
-      },
-      async getOptions(workspaceId, signal) {
-        const query = new URLSearchParams({ workspaceId });
-        return parseAiOptions(await request(`${aiPath}/options?${query}`, 'GET', signal, undefined, 'ai', 200));
-      },
-      async proposeAgent(workspaceId, instruction, signal) {
-        const trimmed = instruction.trim();
-        if (!trimmed || new TextEncoder().encode(trimmed).length > AI_AGENT_PROPOSAL_MAX_BYTES) {
-          throw new ApiError('需求描述去除前後空白後須為 1 至 1024 UTF-8 bytes。', 'INVALID_REQUEST');
-        }
-        const data = await request(aiAgentProposalPath, 'POST', signal, { workspaceId, instruction: trimmed }, 'ai', 200);
-        return parseAiAgentProposal(data, workspaceId);
-      },
-      async createAgent(input, signal) {
-        requireAiCredentialTransport();
-        let status = 0;
-        const data = record(await request(`${aiPath}/agents`, 'POST', signal, input, 'ai', [200, 201], (value) => { status = value; }));
-        const agent = parseAiAgent(data.agent);
-        if (agent.workspaceId !== input.workspaceId || agent.mode !== input.mode || agent.name !== input.name || agent.engine !== input.engine ||
-            agent.provider !== input.provider || agent.model !== input.model || (input.mode === 'managed' && agent.profileId !== input.profileId)) {
-          throw new ApiError('建立 Agent 的回應與所送設定不符。', 'INVALID_RESPONSE');
-        }
-        return { agent, token: aiReceiptToken(data.token, status === 201 && input.mode === 'self_managed') };
-      },
-      async retryAgent(agentId, revision, signal) {
-        return parseAiAgent(await request(`${agentPath(agentId)}/retry`, 'POST', signal, { revision }, 'ai', [200, 202]), agentId);
-      },
-      async rotateKey(agentId, expectedSecretVersion, apiKey, signal) {
-        requireAiCredentialTransport();
-        return parseAiAgent(await request(`${agentPath(agentId)}/model-key`, 'PUT', signal, { expectedSecretVersion, apiKey }, 'ai', 200), agentId);
-      },
-      async revokeKey(agentId, expectedSecretVersion, signal) {
-        requireAiCredentialTransport();
-        return parseAiAgent(await request(`${agentPath(agentId)}/model-key`, 'DELETE', signal, { expectedSecretVersion, confirmed: true }, 'ai', 200), agentId);
-      },
-      async getRouting(workspaceId, signal) {
-        return parseAiRouting(await request(routingPath(workspaceId), 'GET', signal, undefined, 'ai', 200), workspaceId);
-      },
-      async changeRouting(workspaceId, input, signal) {
-        const routing = parseAiRouting(await request(routingPath(workspaceId), 'PATCH', signal, input, 'ai', 200), workspaceId);
-        if ((routing.agents[input.skillId] ?? null) !== input.agentId) throw new ApiError('Agent 選用回應不符。', 'INVALID_RESPONSE');
-        return routing;
+        const manager = parseManager(await request(`/admin/managers/${id(managerId)}/actions/${action}`, 'POST', signal, body, 'ai', [200, 202]));
+        if (manager.id !== managerId) throw new ApiError('Manager 識別碼不符。', 'INVALID_RESPONSE');
+        return manager;
       },
     },
     adminWorkspaces: {
@@ -1605,7 +1113,7 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
       return parseVersion(await request(`/tests/${id(testId)}/publish`, 'POST', signal, { editingSessionId, revision, summaryRunId, confirmed: true }));
     },
     async listVersions(testId, signal) {
-      return items(await request(`/tests/${id(testId)}/versions`, 'GET', signal), (value) => parseVersion(value, true));
+      return items(await request(`/tests/${id(testId)}/versions`, 'GET', signal), parseVersion);
     },
     async listVersionSummaries(testId, after, signal) {
       const search = new URLSearchParams({ view: 'summary', limit: String(HISTORY_PAGE_SIZE) });
@@ -1613,7 +1121,7 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
       return historyPage(await request(`/tests/${id(testId)}/versions?${search}`, 'GET', signal), parseVersionSummary, testId, after);
     },
     async getVersion(testId, versionId, signal) {
-      const version = parseVersion(await request(`/tests/${id(testId)}/versions/${id(versionId)}`, 'GET', signal), true);
+      const version = parseVersion(await request(`/tests/${id(testId)}/versions/${id(versionId)}`, 'GET', signal));
       if (version.testId !== testId || version.id !== versionId) throw new ApiError('版本明細與查詢不符。', 'INVALID_RESPONSE');
       return version;
     },
@@ -1734,11 +1242,6 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
       if (workspace.id !== workspaceId || !workspace.settings?.testAccounts.some((account) => account.accountId === accountId)) {
         throw new ApiError('測試帳號或所屬 Workspace 不符。', 'WORKSPACE_CONFLICT');
       }
-      return workspace;
-    },
-    async updateWorkspaceAuthorEngine(workspaceId, revision, authorEngine, signal) {
-      const workspace = parseWorkspaceDetail(await request(`/workspaces/${id(workspaceId)}/author-engine`, 'PATCH', signal, { revision, authorEngine }));
-      if (workspace.id !== workspaceId) throw new ApiError('Workspace 回應不符。', 'WORKSPACE_CONFLICT');
       return workspace;
     },
     async getWorkspaceAgentRuntime(workspaceId, signal) {

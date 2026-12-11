@@ -1,8 +1,8 @@
-import { lazy, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 import { siteManagementHref, siteRoleNames } from './access';
 import type { SiteManagementRoute } from './access';
-import { Loading, Notice, SurfaceBoundary } from './components';
+import { Loading, Notice } from './components';
 import { useResource } from './hooks';
 import { ExternalIcon, GearIcon, LogOutIcon, PanelIcon, PlusIcon, RefreshIcon, UsersIcon } from './icons';
 import { SiteWorkspaceDetail } from './SiteWorkspaceDetail';
@@ -10,13 +10,13 @@ import { SiteUsers, WorkspaceMembers } from './UserAccess';
 import { WorkspaceNameForm } from './WorkspaceNameForm';
 import type { DevUser, ManagedWorkspaceApi, WhippetApi, WorkspaceDetail, WorkspaceManagementState } from './types';
 import brandIcon from './assets/whippet-icon.png';
+import { ManagerList } from './ManagerList';
 import './access.css';
 
 interface Props {
   api: WhippetApi;
   apiBase: string;
   user: DevUser;
-  mock: boolean;
   route: SiteManagementRoute;
   workspaces: { data?: WorkspaceDetail[]; loading: boolean; error?: string; retry: () => void };
   onNavigate: (next?: SiteManagementRoute) => void;
@@ -28,37 +28,28 @@ interface Props {
 
 const workspaceListRoute = { page: 'workspaces' } as const;
 const rolesRoute = { page: 'roles' } as const;
-const AiManager = lazy(() => import('./AiManager').then(({ AiManager }) => ({ default: AiManager })));
-
 function followLink(event: MouseEvent<HTMLAnchorElement>, navigate: () => void) {
   if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
   event.preventDefault();
   navigate();
 }
 
-export function SiteManagement({ api, apiBase, user, mock, route, workspaces, onNavigate, onLogout, onCreated, onAccessChanged, onOpenWorkspace }: Props) {
-  const { manageSiteWorkspaces: workspaceAccess, manageSiteRoles: rolesAccess, manageAIResources: aiAccess } = user.permissions;
+export function SiteManagement({ api, user, route, workspaces, onNavigate, onLogout, onCreated, onAccessChanged, onOpenWorkspace }: Props) {
+  const { manageSiteWorkspaces: workspaceAccess, manageSiteRoles: rolesAccess, manageExecutionNodes: aiAccess } = user.permissions;
   const adminApi = api.adminWorkspaces;
-  const aiRoute = { page: 'ai', route: { view: !api.aiAdmin && api.aiSupervisors ? 'supervisors' : 'resources' } } as const;
-  const allowed = route.page === 'ai' ? aiAccess : route.page === 'roles' ? rolesAccess : workspaceAccess && (route.page !== 'create' || user.permissions.createWorkspace);
+  const aiRoute = { page: 'managers' } as const;
+  const allowed = (route.page === 'managers') ? aiAccess : route.page === 'roles' ? rolesAccess : workspaceAccess && (route.page !== 'create' || user.permissions.createWorkspace);
   let content: ReactNode;
 
   if (!allowed) {
     content = <section className="access-view"><ManagementHeading>無法開啟管理頁面</ManagementHeading>
-      <Notice message={route.page === 'ai' ? 'AI Manager 由 Super Admin 管理。' : route.page === 'roles' ? '全站角色由 Super Admin 管理。'
+      <Notice message={(route.page === 'managers') ? '受管 Manager 由 Super Admin 管理。' : route.page === 'roles' ? '全站角色由 Super Admin 管理。'
         : route.page === 'create' && workspaceAccess ? '目前登入的身分無法建立 Workspace。' : '目前登入的身分沒有全站 Workspace 管理權限。'} />
     </section>;
-  } else if (route.page === 'ai') {
-    content = api.aiAdmin || api.aiSupervisors ? <SurfaceBoundary loadingText="正在開啟 AI Manager…">
-      <AiManager api={api.aiAdmin} supervisors={api.aiSupervisors} team={api.aiTeam} runApi={api} apiBase={apiBase} route={route.route} workspaces={workspaces} onAccessChanged={onAccessChanged}
-        onNavigate={(next) => onNavigate({ page: 'ai', route: next })} />
-    </SurfaceBoundary> : <section className="access-view"><ManagementHeading>AI Manager</ManagementHeading><Notice message="目前無法連線至 AI 管理介面。" /></section>;
+  } else if (route.page === 'managers') {
+    content = api.managers ? <ManagerList api={api.managers} workspaces={workspaces.data ?? []} onAccessChanged={onAccessChanged} /> : <Notice message="無法載入受管 Manager。" />;
   } else if (route.page === 'roles') {
     content = <SiteUsers api={api} user={user} onAccessChanged={onAccessChanged} />;
-  } else if (!adminApi) {
-    content = <section className="access-view"><ManagementHeading>Workspace 管理</ManagementHeading>
-      <Notice message="目前無法連線至 Workspace 管理介面。" />
-    </section>;
   } else if (route.page === 'create') {
     content = <section className="access-view">
       <ManagementHeading>建立 Workspace</ManagementHeading>
@@ -85,8 +76,8 @@ export function SiteManagement({ api, apiBase, user, mock, route, workspaces, on
     content = <SiteWorkspaceList api={adminApi} canCreate={user.permissions.createWorkspace} onNavigate={onNavigate} />;
   }
 
-  const workspaceSection = route.page !== 'roles' && route.page !== 'ai';
-  const sectionLabel = workspaceSection ? 'Workspace 管理' : route.page === 'roles' ? '全站角色' : 'AI Manager';
+  const workspaceSection = route.page !== 'roles' && route.page !== 'managers';
+  const sectionLabel = workspaceSection ? 'Workspace 管理' : route.page === 'roles' ? '全站角色' : '受管 Manager';
   return <div className="admin-shell">
     <aside className="admin-sidebar">
       <div className="admin-brand"><img src={brandIcon} alt="" width="38" height="38" /><div><strong>Whippet</strong><span>全站管理</span></div></div>
@@ -95,8 +86,8 @@ export function SiteManagement({ api, apiBase, user, mock, route, workspaces, on
           onClick={(event) => followLink(event, () => onNavigate(workspaceListRoute))}><PanelIcon />Workspace 管理</a>}
         {rolesAccess && <a href={siteManagementHref(rolesRoute)} aria-current={route.page === 'roles' ? 'page' : undefined}
           onClick={(event) => followLink(event, () => onNavigate(rolesRoute))}><UsersIcon />全站角色</a>}
-        {aiAccess && <a href={siteManagementHref(aiRoute)} aria-current={route.page === 'ai' ? 'location' : undefined}
-          onClick={(event) => followLink(event, () => onNavigate(aiRoute))}><GearIcon />AI Manager</a>}
+        {aiAccess && <a href={siteManagementHref(aiRoute)} aria-current={(route.page === 'managers') ? 'location' : undefined}
+          onClick={(event) => followLink(event, () => onNavigate(aiRoute))}><GearIcon />受管 Manager</a>}
       </nav>
       <a className="admin-return" href={siteManagementHref()} onClick={(event) => followLink(event, () => onNavigate())}><ExternalIcon />返回測試工作台</a>
     </aside>
@@ -105,7 +96,6 @@ export function SiteManagement({ api, apiBase, user, mock, route, workspaces, on
         <div className="admin-identity"><span>{user.name}{user.name !== siteRoleNames[user.role] && <small>{siteRoleNames[user.role]}</small>}</span>
           <button type="button" onClick={onLogout}><LogOutIcon />登出</button></div>
       </header>
-      {mock && <div className="mock-banner" role="status">示範模式：使用本機 mock 資料，重新整理後資料會清除。</div>}
       {content}
     </div>
   </div>;

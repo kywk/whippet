@@ -11,7 +11,7 @@ import { readAIConfig } from "../ai/config.js";
 const id = "11111111-1111-4111-8111-111111111111";
 const foreign = "22222222-2222-4222-8222-222222222222";
 function task(workspace = false): AuthorInput {
-  return { kind: "author", runId: id, attemptId: id, workspaceId: id, testId: workspace ? null : id, script: workspace ? "" : "saved spec", timeoutMs: 180000,
+  return { kind: "author", scriptOrigin: "ai", runId: id, attemptId: id, workspaceId: id, testId: workspace ? null : id, script: workspace ? "" : "saved spec", timeoutMs: 180000,
     workspaceContext: { schemaVersion: "1", workspaceId: id, settingsRevision: 1, config: { name: "合成站", purpose: "驗收", backgroundSummary: "背景", targets: [{ name: "站", purpose: "測試", origin: "https://example.test" }], dependencies: [], excludedOrigins: [], exclusions: "", loginRoles: [{ roleId: id, name: "角色", loginMethod: "form", loginOrigin: "https://example.test" }], defaultTestUrl: "", timeoutMs: 60000 }, roleRefs: [{ roleId: id, secretRef: id, secretVersion: 1, configured: true }] },
     author: { skillId: workspace ? "workspace-author" : "test-author", skillVersion: "1", allowedTools: ["read_conversation_history"], editingSessionId: workspace ? null : id, conversationId: id, baseRevision: 1, contextRevision: 1, sourceVersion: null, conversationSummary: "已知摘要", messages: [{ role: "user", content: "找回較早的驗測決策" }], history: { maxSequence: "9007199254740993" } } };
 }

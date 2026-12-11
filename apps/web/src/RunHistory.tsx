@@ -4,8 +4,6 @@ import { formatDate, Loading, Notice, ReportLink, RunProblem, RunStatusBadge, ru
 import { RunArtifacts } from './RunArtifacts';
 import { CancelRunButton } from './TestActions';
 import { scriptOriginLabel } from './capabilities';
-import { AuthorEngineStatus } from './AuthorEngineStatus';
-import { TeamRunFacts } from './TeamRunFacts';
 import { RefreshIcon } from './icons';
 import { isBadStatus } from './trail';
 import { canWatchRun, isActiveRun } from './types';
@@ -49,15 +47,12 @@ export function RunHistory({ api, apiBase, runs, group, showReportChoice, loadin
         <div className="latest-summary">
           <RunStatusBadge run={latest} />
           {formal ? null : <span>{runKindLabel(latest)}</span>}
-          {latest.kind === 'author' ? <AuthorEngineStatus engine={latest.authorEngine ?? 'builtin'} status={latest.status} /> : null}
-          {latest.agentId ? <span>Agent <code className="identifier">{latest.agentId}</code></span> : null}
           <time dateTime={latest.createdAt}>{formatDate(latest.createdAt)}</time>
           {formal && latest.startedAt ? <span className="latest-duration">{duration(latest)}</span> : null}
           {showReportChoice && latest.customReportEnabled !== undefined ? <span>{reportChoice(latest)}</span> : null}
           {latest.kind === 'author' ? <span>{latest.authorMode === 'summary' ? '結果見驗收摘要' : '撰寫結果見對話'}</span> : <ReportLink reportUrl={latest.reportUrl} apiBase={apiBase} />}
           <FeedbackReportLink url={latest.feedbackReportUrl} />
         </div>
-        <TeamRunFacts team={latest.team} />
         <RunProblem run={latest} />
         {latest.kind !== 'author' && latest.error ? <details className="error-details"><summary>查看技術細節</summary><pre className="run-error">{latest.error}</pre></details> : null}
         {isActiveRun(latest) && (onWatch || onRun) ? <div className="action-row">
@@ -75,9 +70,6 @@ export function RunHistory({ api, apiBase, runs, group, showReportChoice, loadin
             <span className="run-origin">{scriptOriginLabel(run.scriptOrigin)}</span>
             {formal && run.versionId ? <span className="run-origin" title={run.versionId}>版本 <code className="identifier">{shortRunId(run.versionId)}</code></span> : null}
             {showReportChoice && run.customReportEnabled !== undefined ? <span className="run-origin">{reportChoice(run)}</span> : null}
-            {run.kind === 'author' ? <AuthorEngineStatus engine={run.authorEngine ?? 'builtin'} status={run.status} /> : null}
-            {run.agentId ? <span className="run-origin" title={run.agentId}>Agent <code className="identifier">{shortRunId(run.agentId)}</code></span> : null}
-            <TeamRunFacts team={run.team} />
             {isBadStatus(run.status) ? <details className="error-details">
               <summary>查看處理建議</summary>
               <RunProblem run={run} />

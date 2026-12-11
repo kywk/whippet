@@ -6,7 +6,7 @@ import { AuthorError, type AuthorInput, type AuthorOutput } from "./types.js";
 import { readAIConfig, type EngineId } from "../ai/config.js";
 import { runtimeDigest, type AuthorRuntime } from "./runtime.js";
 import { loadToolRegistry, sha256 } from "./registry.js";
-import { envelope, call as fixtureCall } from "./spike/fixture.js";
+import { envelope, call as fixtureCall } from "./test-support/fixture.js";
 
 const config = readAIConfig({ WHIPPET_AI_ENABLED: "true", OPENCODE_API_KEY: "synthetic-continuation-key" });
 function task(engine: EngineId = "builtin"): AuthorInput {
@@ -14,7 +14,7 @@ function task(engine: EngineId = "builtin"): AuthorInput {
   const root = new URL("../../skills/test-author/", import.meta.url), raw = readFileSync(new URL("manifest.json", root)), manifest = JSON.parse(raw.toString());
   const runtime: AuthorRuntime = JSON.parse(readFileSync(new URL("../../../../contracts/testdata/agent-runtime.json", import.meta.url), "utf8"));
   runtime.engine = engine; runtime.profileId = engine; runtime.sha256 = runtimeDigest(runtime);
-  return { kind: "author", runId: id, attemptId: id, script: "old", timeoutMs: 180000, author: {
+  return { kind: "author", scriptOrigin: "ai", runId: id, attemptId: id, script: "old", timeoutMs: 180000, author: {
     conversationId: id, baseRevision: 1, messages: [{ role: "user", content: "finish assertions" }],
     skillId: "test-author", skillVersion: "1", editingSessionId: id, contextRevision: 0, sourceVersion: null, conversationSummary: null, allowedTools: ["read_draft"],
     skills: [{ id: "test-author", version: "1", sha256: sha256(readFileSync(new URL("SKILL.md", root))), manifestSha256: sha256(raw), referenceHashes: Object.fromEntries(manifest.references.map((r: { id: string; sha256: string }) => [r.id, r.sha256])) }],

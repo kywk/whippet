@@ -74,38 +74,22 @@ func (m *Manager) acceptAdminAck(ctx context.Context, conn *websocket.Conn, raw 
 	}
 	var ack struct {
 		Admin json.RawMessage `json:"admin"`
-		Team  json.RawMessage `json:"team"`
-	}
-	if exactAdminFields(raw) && m.currentKeySession() == nil {
-		return nil // An older Server can continue serving legacy work.
 	}
 	var payload struct {
 		ConnectionNonce string `json:"connectionNonce"`
 	}
-	if !(exactAdminFields(raw, "admin") || exactAdminFields(raw, "admin", "team")) || json.Unmarshal(raw, &ack) != nil || !exactAdminFields(ack.Admin, "connectionNonce") ||
+	if !exactAdminFields(raw, "admin") || json.Unmarshal(raw, &ack) != nil || !exactAdminFields(ack.Admin, "connectionNonce") ||
 		json.Unmarshal(ack.Admin, &payload) != nil || !managerNonce.MatchString(payload.ConnectionNonce) {
 		return errors.New("invalid manager heartbeat acknowledgement")
-	}
-	var team teamConnection
-	if ack.Team != nil {
-		var valid bool
-		team, valid = decodeTeamConnection(ack.Team)
-		if !m.supportsSupervisorProbes() || !valid {
-			return errors.New("invalid team heartbeat acknowledgement")
-		}
 	}
 	m.connMu.Lock()
 	defer m.connMu.Unlock()
 	if m.conn != conn || m.keySession != nil && m.keySession.nonce != payload.ConnectionNonce {
 		return errors.New("invalid manager connection nonce")
 	}
-	if m.team.id != "" && m.team.id != team.id {
-		return errors.New("invalid team connection id")
-	}
 	if m.keySession == nil {
 		m.keySession = &modelKeySession{ctx: ctx, nonce: payload.ConnectionNonce}
 	}
-	m.team = team
 	return nil
 }
 
@@ -116,12 +100,4 @@ func (m *Manager) currentKeySession() *modelKeySession {
 		return nil
 	}
 	return m.keySession
-}
-
-func (m *Manager) supportsManagedDispatch(d Dispatch) bool {
-	if m.admin == nil || d.Author == nil || d.Author.SkillID == nil || m.currentKeySession() == nil {
-		return false
-	}
-	var runtime runtimeSnapshot
-	return json.Unmarshal(d.Author.Runtime, &runtime) == nil && slices.Contains(m.admin.Engines, runtime.Engine) && slices.Contains(m.admin.Skills, *d.Author.SkillID)
 }

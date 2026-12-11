@@ -39,12 +39,9 @@ func validDispatch(d Dispatch) error {
 	if d.Gateway {
 		author := d.Kind == "author" && d.Author != nil && validRuntimeSnapshot(d.Author.Runtime)
 		browserRun := d.Kind == "run" && d.Author == nil && uuidPattern.MatchString(d.WorkspaceID)
-		if (!author && !browserRun) || d.ModelCredential != nil || d.Team != nil {
+		if !author && !browserRun {
 			return errCapability
 		}
-	}
-	if d.ModelCredential != nil && (!d.ModelCredential.valid() || d.Kind != "author" || d.Author == nil || !validRuntimeSnapshot(d.Author.Runtime) || !uuidPattern.MatchString(d.WorkspaceID)) {
-		return errModelKey
 	}
 	if d.Author != nil && !validPlatform(d.Author.Platform, d.Author, d.Script) {
 		return errCapability
@@ -54,9 +51,6 @@ func validDispatch(d Dispatch) error {
 	}
 	if d.Files != nil && d.ScriptOrigin != "manual" && d.WorkspaceID == "" {
 		return errors.New("scope_confirmation_required")
-	}
-	if err := validWorkspaceSettings(d.WorkspaceSettings); err != nil {
-		return err
 	}
 	if len(d.Script) > maxScriptBytes || d.TimeoutMS < 1 || d.TimeoutMS > 3600000 {
 		return errors.New("dispatch script/timeout out of range")
@@ -154,7 +148,7 @@ func artifactAllowed(r record, name string) bool {
 
 // Values remain only in the docker CLI process environment. --env NAME avoids
 // putting secrets in process arguments, input.json or the Manager journal.
-func workerCLIEnvironment(kind string, parent []string) []string {
+func workerCLIEnvironment(parent []string) []string {
 	filtered := make([]string, 0, len(parent))
 	for _, entry := range parent {
 		name, _, _ := strings.Cut(entry, "=")
@@ -162,7 +156,7 @@ func workerCLIEnvironment(kind string, parent []string) []string {
 		for _, allowed := range authorEnvNames {
 			aiSetting = aiSetting || name == allowed
 		}
-		if !aiSetting || kind == "author" {
+		if !aiSetting {
 			filtered = append(filtered, entry)
 		}
 	}

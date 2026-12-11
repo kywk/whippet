@@ -31,7 +31,7 @@ test('stale hashes/CAS, overlapping edits, UTF-8 cuts, oversize and rejected met
   ]){assert.throws(()=>s.edit(bad,()=>{}),AuthorError);assert.deepEqual(s.reference(),before);}
   assert.throws(()=>s.edit(args(s,[change('script',3,1,'z')]),()=>{throw new AuthorError('tool_failed')}),AuthorError);assert.deepEqual(s.reference(),before);
   const large=new ModuleCandidateStore('x'.repeat(2*1024*1024),'h',()=>{});assert.throws(()=>large.edit(args(large,[change('script',0,0,'x')]),()=>{}),AuthorError);assert.equal(large.reference().stagingRevision,0);
-  assert.throws(()=>s.complete(0),AuthorError); // Frozen base alone is not legacy staging.
+  assert.throws(()=>s.complete(0),AuthorError); // A frozen base alone cannot be committed.
 });
 
 test('immutable candidate pages compact with exact revision read-back and the original tool reservation',()=>{

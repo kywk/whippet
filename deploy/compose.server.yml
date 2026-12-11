@@ -19,6 +19,31 @@ services:
       retries: 12
       start_period: 10s
 
+  migrate: &flyway
+    image: flyway/flyway:13.13.0
+    environment:
+      FLYWAY_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-whippet}
+      FLYWAY_USER: ${POSTGRES_USER:-whippet}
+      FLYWAY_PASSWORD: ${POSTGRES_PASSWORD:?Run sh deploy/init-local.sh first}
+    volumes:
+      - ../services/server/db/migration:/flyway/sql:ro
+    networks: [database]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: migrate
+
+  seed-local:
+    <<: *flyway
+    profiles: [local]
+    volumes:
+      - ../services/server/db/migration:/flyway/sql:ro
+      - ./db/seed-local:/flyway/seed:ro
+    command: ["-locations=filesystem:/flyway/sql,filesystem:/flyway/seed", migrate]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
   server:
     image: whippet-server:m1
     build:
@@ -54,8 +79,11 @@ services:
       - database
       - control
     depends_on:
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      seed-local:
+        condition: service_completed_successfully
+        required: false
     healthcheck:
       test: [CMD, /app/whippet-server, healthcheck]
       interval: 5s

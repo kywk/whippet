@@ -7,7 +7,7 @@ import { loadToolRegistry, sha256 } from "../registry.js";
 import { runtimeDigest, type AuthorRuntime } from "../runtime.js";
 import { readAIConfig, type EngineId } from "../../ai/config.js";
 import { KnownSecrets } from "../../login/client.js";
-import { envelope, call, type Wire } from "../spike/fixture.js";
+import { envelope, call, type Wire } from "../test-support/fixture.js";
 
 const config = readAIConfig({ WHIPPET_AI_ENABLED: "true", OPENCODE_API_KEY: "synthetic-truncation-runtime" });
 const script = "import {test,expect} from '@playwright/test';test('guard',async({page})=>{await expect(page.getByRole('alert')).toHaveText('付款失敗');});";
@@ -17,7 +17,7 @@ function task(engine: EngineId): AuthorInput {
   const root = new URL("../../../skills/test-author/", import.meta.url), raw = readFileSync(new URL("manifest.json", root)), manifest = JSON.parse(raw.toString());
   const runtime: AuthorRuntime = JSON.parse(readFileSync(new URL("../../../../../contracts/testdata/agent-runtime.json", import.meta.url), "utf8"));
   runtime.engine = engine; runtime.profileId = engine; runtime.sha256 = runtimeDigest(runtime);
-  return { kind: "author", runId: id, attemptId: id, timeoutMs: 180000, script: "original saved draft", author: {
+  return { kind: "author", scriptOrigin: "ai", runId: id, attemptId: id, timeoutMs: 180000, script: "original saved draft", author: {
     conversationId: id, baseRevision: 7, messages: [{ role: "user", content: "修復付款失敗提示，保留所有斷言、原本限制與證據引用" }],
     skillId: "test-author", skillVersion: "1", editingSessionId: id, contextRevision: 0, sourceVersion: null, conversationSummary: null,
     allowedTools: ["update_draft"],

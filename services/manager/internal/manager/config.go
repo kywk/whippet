@@ -21,7 +21,6 @@ type Config struct {
 	WorkerImage   string
 	WorkDir       string
 	MaxWorkers    int
-	TeamNode      bool
 	GatewayAuthor bool
 }
 
@@ -57,13 +56,6 @@ func LoadConfig() (Config, error) {
 		if err != nil || cfg.MaxWorkers < 1 || cfg.MaxWorkers > 64 {
 			return cfg, errors.New("MAX_WORKERS must be an integer between 1 and 64")
 		}
-	}
-	switch os.Getenv("WHIPPET_TEAM_NODE") {
-	case "", "false":
-	case "true":
-		cfg.TeamNode = true
-	default:
-		return cfg, errors.New("WHIPPET_TEAM_NODE must be true or false")
 	}
 	switch os.Getenv("WHIPPET_AGENT_GATEWAY_AUTHOR") {
 	case "", "false":

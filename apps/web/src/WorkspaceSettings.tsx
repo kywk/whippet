@@ -66,12 +66,8 @@ export function WorkspaceConfigView({ config, targets, interview }: {
 export function WorkspaceSettings({ workspace }: { workspace: WorkspaceDetail }) {
   return <section className="workspace-snapshot" aria-labelledby="workspace-snapshot-title">
     <h3 id="workspace-snapshot-title">目前正式設定（唯讀）</h3>
-    <p className="settings-meta">{workspace.name} · revision {workspace.revision} · {({ draft: '建立中', needs_confirmation: '舊資料待確認', active: '已啟用' })[workspace.lifecycle]}</p>
-    {workspace.settings ? <WorkspaceConfigView config={workspace.settings} targets={workspaceTargetProgress(workspace.settings.targets, workspace.siteReadiness)} /> : <>
-      <p className="inline-hint">尚無已確認設定。以下為既有設定快照；網站清單不代表已授權範圍，也不自動分類為目標或相依服務。</p>
-      <dl className="workspace-snapshot-meta"><div><dt>預設 URL</dt><dd>{workspace.defaultTestUrl || '未設定'}</dd></div><div><dt>執行逾時</dt><dd>{workspace.timeoutMs.toLocaleString('zh-TW')} 毫秒</dd></div></dl>
-      {workspace.sites.length ? <ul className="workspace-snapshot-sites">{workspace.sites.map((site, index) => <li key={index}><strong>{site.name}</strong><p>{site.url}</p><p className="inline-hint">用途與目標／相依分類尚未提供。</p></li>)}</ul> : <p className="muted">未提供既有網站資料。</p>}
-    </>}
+    <p className="settings-meta">{workspace.name} · revision {workspace.revision} · {({ draft: '建立中', active: '已啟用' })[workspace.lifecycle]}</p>
+    {workspace.settings ? <WorkspaceConfigView config={workspace.settings} targets={workspaceTargetProgress(workspace.settings.targets, workspace.siteReadiness)} /> : <p className="inline-hint">尚無已確認設定。</p>}
     <p className="settings-impact">網站範圍與背景的修改經設定提案與明確確認；AI 接單模式與 Worker runtime 由下方分別設定，只影響後續新任務。</p>
   </section>;
 }

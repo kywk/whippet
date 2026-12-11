@@ -143,7 +143,6 @@ Whippet Server 內嵌節點透過 Outbound Session 連線 Corgi，確認反向�
 
 ```json
 {
-  "mode": "gateway",
   "corgiWorkspaceId": "whippet",
   "corgiProjectId": "whippet-ws-alpha",
   "projectKey": "<一次性 Project Key>",
@@ -165,7 +164,7 @@ Whippet Server 內嵌節點透過 Outbound Session 連線 Corgi，確認反向�
 > Corgi 輪替預設提供 14 天重疊期（同譜系 `lineage_id`），新 Key 可直接查詢舊 Key 建立的任務並重送冪等鍵。
 
 1. (`workspace admin`) 於 Corgi 執行輪替：`POST .../keys/{key_id}/rotate`（可指定 `overlap_days`，同範圍輪替免審）。記下新 Key 的一次性憑證、新 `expires_at` 與舊 Key 的 `revoke_after`。
-2. (`Whippet Super Admin`) 呼叫 `PUT /api/admin/workspaces/{id}/agent-gateway`，**僅更新 `projectKey` 與 `keyExpiresAt`**（維持 `mode: "gateway"`，不需排空、不需重啟 Server）。
+2. (`Whippet Super Admin`) 呼叫 `PUT /api/admin/workspaces/{id}/agent-gateway`，**僅更新 `projectKey` 與 `keyExpiresAt`**，再查詢 keyVersion 確認輪替生效。
 3. Whippet 會先用新 Key 測試 `/v1/targets`，驗證通過後原子切換並遞增 `keyVersion`。
 4. 確認該 Workspace 新送件成功；重疊期滿時核對 `key.rotation_completed` 事件即可（**切勿在切換前提前撤銷舊 Key**，否則在途任務會以 `policy_revoked` 被取消）。
 

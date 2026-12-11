@@ -30,7 +30,7 @@ func TestM10ZWave3RedFakeWSReplayNeedsTransportObservation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer m.Close()
-	r := record{RunID: newID(), AttemptID: newID(), Kind: "author", Phase: "complete", Reclaimed: true, ResultMessageID: newID(), Result: &Result{Status: "failed"}}
+	r := record{ScriptOrigin: "manual", RunID: newID(), AttemptID: newID(), Kind: "author", Phase: "complete", Reclaimed: true, ResultMessageID: newID(), Result: &Result{Status: "failed"}}
 	if err := m.store(r); err != nil {
 		t.Fatal(err)
 	}

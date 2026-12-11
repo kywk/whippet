@@ -11,7 +11,7 @@ A3 以已發佈測試確認 Linux Server 能對 Mac Manager 派工，並透過�
 | 觀看端 | 以 Chromium 或 Chrome 開啟正式網頁入口。驗 A4 時，觀看端與 Mac Worker 位於不同 NAT 網路，例如觀看端在網路 A、Mac 在網路 B。 |
 | TURN | A4 另需已授權的 TURN 服務。觀看端與 Mac Docker 內的 Worker 均能抵達 TURN 的監聽端點與中繼位址／埠。使用可驗證媒體經 TURN 的隔離網路，避免可用的直連路徑優先被 ICE 選中。 |
 
-以兩台主機的 OS／架構、Docker daemon 架構及網路代稱記錄拓樸。從同一份凍結來源準備 Web、Server、Manager 與 Worker，記錄完整 Git commit、來源摘要（如有）及各映像 ID。若採用同源建置入口，沿用其產物識別紀錄。下方指令以兩端同一 commit 的乾淨 checkout 與專用 Docker daemon 為例，建置會使用 Compose 定義的映像標籤。也可預載對應映像後直接啟動。Linux 另須備妥 Compose 指定的 `postgres:16.11-bookworm` 映像。兩端都使用已授權的 Docker context、建置來源和依賴。[WLA-4 建置指南](../../scripts/test/wla4-acceptance.md)
+以兩台主機的 OS／架構、Docker daemon 架構及網路代稱記錄拓樸。從同一份凍結來源準備 Web、Server、Manager 與 Worker，記錄完整 Git commit、來源摘要（如有）及各映像 ID。若採用同源建置入口，沿用其產物識別紀錄。下方指令以兩端同一 commit 的乾淨 checkout 與專用 Docker daemon 為例，建置會使用 Compose 定義的映像標籤。也可預載對應映像後直接啟動。Linux 另須備妥 Compose 指定的 `postgres:16.11-bookworm` 映像。兩端都使用已授權的 Docker context、建置來源和依賴。WLA-4 建置指南
 
 ## Linux Server
 
@@ -142,7 +142,7 @@ docker image inspect --format 'worker {{.Id}}' "$VAL3_WORKER_IMAGE"
        --format '{{.Time}} {{index .Actor.Attributes "whippet.run.id"}} {{index .Actor.Attributes "whippet.attempt.id"}} {{index .Actor.Attributes "exitCode"}} {{index .Actor.Attributes "image"}}'
    ~~~
 
-2. 從 HTTPS 網頁以有測試權限的身分登入，選擇一個可執行、預期成功且已發佈的合成測試。全新資料庫可使用預設 Workspace 的「固定頁面：成功範例」v1。種子測試的來源為舊版腳本，使用前先在 Workspace 設定確認並套用已授權的訪客站台範圍。按「執行正式版本」，從「正式執行歷史」該列的 Run ID 提示或這次送出的 `POST /api/tests/{id}/runs` 回應取得完整 ID。[內建測試](../../services/server/migrations/002_seed.sql) · [訪客站台確認流程](../requirements/workspace-test-accounts/spec.md#訪談與逐站設定)
+2. 從 HTTPS 網頁以有測試權限的身分登入，選擇一個可執行、預期成功且已發佈的合成測試。全新資料庫可使用預設 Workspace 的「固定頁面：成功範例」v1。種子測試的來源為舊版腳本，使用前先在 Workspace 設定確認並套用已授權的訪客站台範圍。按「執行正式版本」，從「正式執行歷史」該列的 Run ID 提示或這次送出的 `POST /api/tests/{id}/runs` 回應取得完整 ID。[訪客站台確認流程](../requirements/workspace-test-accounts/spec.md#訪談與逐站設定)
 3. Run 成功後，從同一列按「開啟報告」，確認 Playwright 頁面載入及該測試通過（內建範例為 1 passed）。在 Linux 上以完整 Run ID 設定 `VAL3_RUN_ID`，查詢 Server 的接單時間及 attempt。`acknowledged_at` 由 Manager ACK 或該次 started 事件填入。
 
    ~~~sh
@@ -163,7 +163,7 @@ docker image inspect --format 'worker {{.Id}}' "$VAL3_WORKER_IMAGE"
 
 ## A4 TURN 監看
 
-目前正式 Run 的隔離 Worker 走 JPEG 監看。A4 使用正式的 Workspace 瀏覽器 session，由同一台 Mac Manager 啟動 Worker。依 MCP 指南備妥已套用訪客站台範圍的 Workspace、該 Workspace 的測試 Agent Token 及支援租約 metadata 的授權 MCP 客戶端。[Worker 網路隔離設計](../architecture/design.md#網站與機密邊界) · [MCP 瀏覽器租約](mcp-agent.md#wave-2-匿名瀏覽器租約)
+目前正式 Run 的隔離 Worker 走 JPEG 監看。A4 使用正式的 Workspace 瀏覽器 session，由同一台 Mac Manager 啟動 Worker。依 MCP 指南備妥已套用訪客站台範圍的 Workspace、該 Workspace 的測試 Agent Token 及支援租約 metadata 的授權 MCP 客戶端。[Worker 網路隔離設計](../architecture/design.md#網站與機密邊界) · [MCP 瀏覽器租約](mcp-agent.md)
 
 1. 在 Linux 的 `VAL3_SERVER_ENV` 設定已授權的 TURN URI 與專用媒體帳密。範例使用 UDP，依實際服務更換 URI、協定及埠。重新執行 Linux 的 `up` 指令並確認 `/readyz`，待 Mac Manager 重新連線，再登入 Web。
 
@@ -172,7 +172,7 @@ docker image inspect --format 'worker {{.Id}}' "$VAL3_WORKER_IMAGE"
    ~~~
 
 2. 將 45 秒計數案例的 `const html` 模板字串內容另存為 `val3-clock.html`，放到已授權的訪客測試站。確認該 origin 已套用至 Workspace，且 Mac Worker Chromium 可開啟。[45 秒監看案例](../../scripts/test/fixtures/m4-live.spec.ts)
-3. 在同一個觀看瀏覽器並排開啟正式 Web 與 `chrome://webrtc-internals`，保持 Web 頁可見。用授權的 MCP 客戶端呼叫 `browser_session_open({requestId})`（新 UUID），需要時以 `browser_session_status({sessionId,leaseId})` 等到 `state=ready`。在 Web 的「Workspace 設定」→「正式設定與能力」找到「瀏覽器 session」，對同一個 session 按「開始監看」。再呼叫 `browser_navigate({url})` 打開計數頁，在 `params._meta.whippet` 送同一個 `sessionId`、`leaseId` 與新的 `callId`。核對「唯讀監看」顯示同一 session 及「監看中：WebRTC」。[瀏覽器 session 監看](mcp-agent.md#wave7-登入與監看) · [Chromium 的 WebRTC 診斷操作](https://webrtc.org/support/bug-reporting)
+3. 在同一個觀看瀏覽器並排開啟正式 Web 與 `chrome://webrtc-internals`，保持 Web 頁可見。用授權的 MCP 客戶端呼叫 `browser_session_open({requestId})`（新 UUID），需要時以 `browser_session_status({sessionId,leaseId})` 等到 `state=ready`。在 Web 的「Workspace 設定」→「正式設定與能力」找到「瀏覽器 session」，對同一個 session 按「開始監看」。再呼叫 `browser_navigate({url})` 打開計數頁，在 `params._meta.whippet` 送同一個 `sessionId`、`leaseId` 與新的 `callId`。核對「唯讀監看」顯示同一 session 及「監看中：WebRTC」。[瀏覽器 session 監看](mcp-agent.md) · [Chromium 的 WebRTC 診斷操作](https://webrtc.org/support/bug-reporting)
 4. 從 `webrtc-internals` 選擇本次開始監看時由該頁建立、目前連線中的 PeerConnection。在 `Stats Tables` 展開 `kind=video` 的 `inbound-rtp`，經 `transportId` 找到所用 transport，再沿 `selectedCandidatePairId` 找該配對。從配對的 `localCandidateId` 與 `remoteCandidateId` 查各自的 `candidateType`。在同一連線、同一視訊串流至少取兩次相隔數秒的樣本，每次記錄時間、選中配對及兩端類型、`framesReceived`、`framesDecoded` 和畫面計數。[Chrome 統計表實作](https://github.com/chromium/chromium/blob/main/content/browser/webrtc/resources/webrtc_internals.js) · [WebRTC 統計欄位](https://www.w3.org/TR/webrtc-stats/)
 5. 結束取樣後關閉監看，再呼叫 `browser_session_close({sessionId,leaseId})` 結束本次租約。以 `browser_session_status` 確認 `reclaimed=true`。
 

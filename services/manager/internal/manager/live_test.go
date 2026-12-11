@@ -69,7 +69,7 @@ func TestLiveMediaLeaseAndJPEGAreIndependent(t *testing.T) {
 	}
 	defer m.Close()
 	m.records[r.AttemptID] = r
-	if err := m.prepare(r, Dispatch{Script: "fixture", TimeoutMS: 1000}); err != nil {
+	if err := m.prepare(r, Dispatch{ScriptOrigin: "manual", Script: "fixture", TimeoutMS: 1000}); err != nil {
 		t.Fatal(err)
 	}
 	liveDir := filepath.Join(m.taskDir(r), "live")

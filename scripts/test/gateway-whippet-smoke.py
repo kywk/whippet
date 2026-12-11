@@ -36,7 +36,7 @@ MODEL_PROVIDER_EXTENSION = "com.github.whippet.corgi/model-provider"
 AUTHOR_CAPABILITY = "whippet.author"
 EXTERNAL_CAPABILITY = "whippet.author.external"
 BROWSER_CAPABILITY = "whippet.browser.verify"
-COMPANY_HARNESS = "GW3 company fixture: use the QA checklist."
+COMPANY_HARNESS = "builtin"
 COMPANY_DOMAIN = "GW3 company fixture: use the Workspace terminology."
 COMPANY_SKILLS = ["test-author", "playwright-authoring", "acceptance-summary", "module-authoring", "usecase-healer"]
 TERMINAL = {"succeeded", "failed", "cancelled", "timed_out", "interrupted"}
@@ -515,6 +515,8 @@ class CorgiProject:
         for agent_id, capability, provider_id, model_id, route, budget in (
             (self.primary, AUTHOR_CAPABILITY, managed_provider, MODEL, "gateway", 8),
             (self.backup, AUTHOR_CAPABILITY, managed_provider, REPLACEMENT_MODEL, "gateway", 8),
+            *((f"{self.id}-{engine}", AUTHOR_CAPABILITY, managed_provider, REPLACEMENT_MODEL, "gateway", 8)
+              for engine in ("vercel", "pi")),
             (self.external["id"], EXTERNAL_CAPABILITY, external_provider, EXTERNAL_MODEL, "external", 0),
             (self.browser["id"], BROWSER_CAPABILITY, managed_provider, MODEL, "gateway", 1),
         ):
@@ -525,8 +527,10 @@ class CorgiProject:
                 "tools": [] if capability == BROWSER_CAPABILITY else tools,
                 "pricing": {"kind": "free", "amount_minor": 0, "currency": ""},
             }
+            config["harness"] = next((engine for engine in ("vercel", "pi")
+                                      if agent_id == f"{self.id}-{engine}"), COMPANY_HARNESS)
             if customize:
-                config.update(harness=COMPANY_HARNESS, skills=COMPANY_SKILLS)
+                config.update(skills=COMPANY_SKILLS)
             corgi.admin("POST", "/company-agents", config, expected=(201,))
             assignment_path = self.path + "/agents/" + agent_id
             assignment = corgi.admin("PUT", assignment_path, {"allow_project_customization": customize})
@@ -538,7 +542,10 @@ class CorgiProject:
 
         corgi.publish(self, {
             "direct_agent_ids": [self.external["id"], self.browser["id"]],
-            "groups": {self.author["id"]: {"strategy": "ordered", "agent_ids": [self.primary, self.backup]}},
+            "groups": {self.author["id"]: {
+                "strategy": "ordered",
+                "agent_ids": [self.primary, self.backup, f"{self.id}-vercel", f"{self.id}-pi"],
+            }},
             "agents": pins,
         }, "smoke-initial")
         self.key = corgi.admin("POST", self.path + "/keys", {
@@ -555,7 +562,7 @@ class CorgiProject:
 
     def route_config(self):
         return {
-            "mode": "gateway", "corgiWorkspaceId": CORGI_WORKSPACE, "corgiProjectId": self.id,
+            "corgiWorkspaceId": CORGI_WORKSPACE, "corgiProjectId": self.id,
             "projectKey": self.key["token"], "keyExpiresAt": self.key["key"]["expires_at"],
             "authorTarget": self.author, "externalTarget": self.external, "browserTarget": self.browser,
         }
@@ -569,6 +576,8 @@ def start_corgi(args, stack, root, db_name, port, projects, node_id, external_no
         return corgi, None, None
 
     command("docker", "exec", db_name, "createdb", "-U", "postgres", "gateway")
+    # Keep compilation of policy queries out of the fixture's short request deadlines.
+    command("docker", "exec", db_name, "psql", "-U", "postgres", "-c", "ALTER DATABASE gateway SET jit = off")
     with (root / "corgi-flyway.log").open("wb") as log:
         subprocess.run([str(args.corgi_root.resolve() / "scripts/flyway.sh"), "migrate"], check=True,
                        env=service_env({"FLYWAY_URL": f"jdbc:postgresql://127.0.0.1:{port}/gateway",
@@ -626,10 +635,21 @@ def run(args, root):
     pool_id = args.pool_id or "gw3-" + run_tag
     managed_provider, external_provider = "smoke-openai-" + run_tag, "smoke-mcp-" + run_tag
     with ExitStack() as stack:
-        command("docker", "run", "-d", "--rm", "--name", db_name,
-                "--tmpfs", "/var/lib/postgresql/data", "-e", "POSTGRES_HOST_AUTH_METHOD=trust",
-                "-p", "127.0.0.1::5432", "postgres:16.11-bookworm")
-        stack.callback(lambda: subprocess.run(["docker", "stop", "-t", "1", db_name], capture_output=True, check=False))
+        # Host-side binaries need the database's loopback port. Docker does not
+        # publish ports for containers attached only to an internal network.
+        compose_override = root / "compose.smoke.yml"
+        compose_override.write_text("networks:\n  database:\n    internal: false\n")
+        compose = ["docker", "compose", "-p", "whippet-smoke-" + uuid.uuid4().hex,
+                   "-f", str(REPO / "deploy/compose.server.yml"), "-f", str(compose_override.resolve())]
+        password = secrets.token_urlsafe(32)
+        compose_env = service_env({"POSTGRES_USER": "postgres", "POSTGRES_DB": "postgres",
+                                   "POSTGRES_PASSWORD": password, "MANAGER_TOKEN": secrets.token_urlsafe(32)})
+        stack.callback(subprocess.run, [*compose, "down", "--volumes"], env=compose_env, check=False)
+        subprocess.run([*compose, "run", "-d", "--rm", "--name", db_name, "--use-aliases",
+                        "-p", "127.0.0.1::5432", "-e", "POSTGRES_HOST_AUTH_METHOD=trust",
+                        "-e", "POSTGRES_INITDB_ARGS=--auth-host=trust", "postgres"],
+                       env=compose_env, check=True)
+        stack.callback(subprocess.run, ["docker", "stop", "-t", "1", db_name], check=False)
         port = command("docker", "port", db_name, "5432").split(":")[-1]
 
         def db_ready():
@@ -638,6 +658,13 @@ def run(args, root):
             return True if status.returncode == 0 else None
 
         until("PostgreSQL", db_ready, 30)
+        subprocess.run([*compose, "run", "--rm", "--no-deps", "migrate"], env=compose_env, check=True)
+        subprocess.run([*compose, "run", "--rm", "--no-deps", "migrate", "validate"], env=compose_env, check=True)
+        fixture_counts = ("docker", "exec", db_name, "psql", "-U", "postgres", "-Atc",
+                          "SELECT (SELECT count(*) FROM workspaces), (SELECT count(*) FROM tests)")
+        assert command(*fixture_counts) == "0|0", "production migration loaded local fixtures"
+        subprocess.run([*compose, "run", "--rm", "--no-deps", "seed-local"], env=compose_env, check=True)
+        assert command(*fixture_counts) == "1|2", "local Flyway profile did not load its fixtures"
         cert, key = root / "localhost.crt", root / "localhost.key"
         command("openssl", "req", "-x509", "-nodes", "-newkey", "rsa:2048", "-subj", "/CN=127.0.0.1",
                 "-addext", "subjectAltName=IP:127.0.0.1", "-days", "1", "-out", str(cert), "-keyout", str(key))
@@ -724,15 +751,7 @@ def run(args, root):
         check = Acceptance(api, corgi, api_origin, tls, workspace, other, primary, db_name, model_calls, pool_id, args.company_snapshot)
         other_check = Acceptance(api, corgi, api_origin, tls, other, workspace, secondary, db_name, model_calls, pool_id, args.company_snapshot)
         check.check_project_isolation(other_check)
-        old_validation = None
-        if not args.external_only:
-            legacy = check.new_test("GW3 legacy report")
-            initial = api("PUT", f"/tests/{legacy['test']}/draft", {
-                "editingSessionId": legacy["session"], "revision": legacy["revision"], "script": SCRIPT,
-            })
-            old_validation = check.validate(legacy, initial)
-            old_report = check.report_digest(old_validation)
-        old_claim = check.start_legacy_claim() if args.external_only else None
+        check.unconfigured_workspace()
         check.enable_gateway(other_check)
         other_check.enable_gateway(check)
         corgi.wait_for_nodes(node_ids, "websocket" if proxy else None)
@@ -740,13 +759,10 @@ def run(args, root):
             upgraded = {event.get("node") for event in proxy.exchanges("GET") if event["status"] == 101}
             assert set(node_ids) <= upgraded, "both Outbound Sessions must upgrade through the proxy"
             print(json.dumps({"entry": "node-websocket", "nodeIds": node_ids, "httpStatus": 101}), flush=True)
-        if old_claim:
-            check.finish_legacy_claim(*old_claim)
-
         ready = {"gatewayOrigin": corgi.origin, "corgiWorkspaceId": CORGI_WORKSPACE, "projectId": primary.id,
                  "otherProjectId": secondary.id, "workspaceId": workspace, "otherWorkspaceId": other,
                  "nodeId": node_id, "poolId": pool_id}
-        print(json.dumps({"phase": "ready", **ready, "legacyValidationRunId": old_validation}), flush=True)
+        print(json.dumps({"phase": "ready", **ready}), flush=True)
         if args.before_author_ready_file:
             args.before_author_ready_file.write_text(json.dumps(ready))
         if args.start_author_file:
@@ -781,29 +797,21 @@ def run(args, root):
                                   "requires": "--gateway-binary"}), flush=True)
 
         check.mcp_queue(restart_whippet if args.external_only else None, owns_pool, recover_gateway)
-        check.mcp(site_port, other_check)
+        check.mcp(site_port)
         if args.external_only:
             check.expired_submit()
-            check.drain_external(other_check)
-        else:
-            check.drain(held, release_hold, other_check)
-            assert check.report_digest(old_validation) == old_report, "legacy validation report changed during cutover"
-
-        assert api("GET", other_check.route)["mode"] == "gateway"
-        api("PUT", other_check.route, {"mode": "draining"})
-        other_check.wait_for_drained_route()
-        api("PUT", other_check.route, {"mode": "legacy"})
-        assert api("GET", other_check.route)["mode"] == "legacy"
-        print(json.dumps({"phase": "complete", "externalOnly": args.external_only, "oldReportPreserved": old_validation is not None,
-                          "legacyValidationRunId": old_validation}), flush=True)
+        print(json.dumps({"phase": "complete", "externalOnly": args.external_only}), flush=True)
 
 
 def configure_workspace(db_name, workspace, name, site_port):
     # Seed synthetic scope only. Author, validation, publication and browser
     # operations below always use their regular HTTP or MCP entrypoints.
     target = f"http://host.docker.internal:{site_port}"
-    config = json.dumps({"name": name, "targets": [{"name": "Synthetic site", "origin": target}],
-                         "dependencies": [], "excludedOrigins": [], "loginRoles": [], "timeoutMs": 15000})
+    config = json.dumps({"name": name, "purpose": "Exercise the Corgi single-track integration",
+                         "backgroundSummary": "Synthetic host used by the smoke fixture.",
+                         "targets": [{"name": "Synthetic site", "origin": target, "testScope": "guest"}],
+                         "dependencies": [], "excludedOrigins": [], "loginRoles": [], "testAccounts": [],
+                         "timeoutMs": 15000})
     command("docker", "exec", "-i", db_name, "psql", "-v", "ON_ERROR_STOP=1", "-U", "postgres",
             "-v", "workspace=" + workspace, "-v", "config=" + config, input=b"""
 UPDATE workspaces SET lifecycle='active',scope_status='confirmed',authorization_revision=1,
@@ -828,14 +836,37 @@ class Acceptance:
     def check_route_config(self, state):
         mapping = self.project.route_config()
         assert mapping["projectKey"] not in json.dumps(state) and "projectKey" not in state, "Whippet returned the Project Key"
-        for field in ("mode", "corgiWorkspaceId", "corgiProjectId", "authorTarget", "externalTarget", "browserTarget"):
+        for field in ("corgiWorkspaceId", "corgiProjectId", "authorTarget", "externalTarget", "browserTarget"):
             assert state[field] == mapping[field], (field, state[field])
         assert state["keyConfigured"] and state["keyVersion"] > 0 and state["keyExpiresAt"]
+
+    def unconfigured_workspace(self):
+        item = self.new_test("Unconfigured Workspace")
+        denied = self.author(item, "請驗證標題。", expected=(503,))
+        assert denied["error"]["code"] == "gateway_unavailable", denied
+        author_runs = command("docker", "exec", self.db_name, "psql", "-U", "postgres", "-Atc",
+                              f"SELECT count(*) FROM runs WHERE test_id='{uuid.UUID(item['test'])}' AND kind='author'")
+        assert author_runs == "0", "unconfigured author request created a local run"
+        # Supply an already-published fixture without invoking AI to create it.
+        command("docker", "exec", "-i", self.db_name, "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1",
+                "-v", "test=" + item["test"], "-v", "version=" + str(uuid.uuid4()), "-v", "script=" + SCRIPT,
+                input=b"""
+BEGIN;
+INSERT INTO test_versions(id,test_id,version,script,timeout_ms,workspace_settings,script_origin,description,background_summary)
+SELECT :'version', :'test', 1, :'script', 15000, w.settings, 'manual', t.description, 'Local Playwright smoke fixture'
+FROM workspaces w JOIN tests t ON t.workspace_id=w.id WHERE t.id=:'test';
+UPDATE tests SET published_version_id=:'version' WHERE id=:'test';
+COMMIT;
+""")
+        run = self.api("POST", f"/tests/{item['test']}/runs", {}, (202,))["id"]
+        self.done(run)
+        assert self.dispatch_row(run) is None
+        print(json.dumps({"entry": "unconfigured-workspace", "authorError": "gateway_unavailable",
+                          "localRunId": run, "reportSha256": self.report_digest(run)}), flush=True)
 
     def enable_gateway(self, other):
         mapping = self.project.route_config()
         self.api("PUT", self.route, {**mapping, "projectKey": other.project.key["token"]}, (404,))
-        assert self.route_state()["mode"] == "legacy"
         self.check_route_config(self.api("PUT", self.route, mapping))
         self.check_route_config(self.route_state())
 
@@ -955,9 +986,18 @@ class Acceptance:
         assert all(event["workspace_id"] == CORGI_WORKSPACE and event["project_id"] == self.project.id for event in events)
         return view, events
 
-    def set_profile(self, engine):
-        current = self.api("GET", self.work_path + "/agent-runtime")
-        self.api("PATCH", self.work_path + "/agent-runtime", {"revision": current["revision"], "profileId": engine, "skillProfiles": {}})
+    def select_harness(self, engine):
+        settings = self.project.settings
+        group = self.project.author["id"]
+        current = settings["groups"][group]["agent_ids"]
+        if engine == "builtin":
+            agent = next(member for member in current if member in (self.project.primary, self.project.backup))
+        else:
+            agent = f"{self.project.id}-{engine}"
+        if current[0] != agent:
+            order = [agent, *(member for member in current if member != agent)]
+            self.corgi.publish(self.project, {**settings, "groups": {group: {"strategy": "ordered", "agent_ids": order}}},
+                               f"smoke-harness-{engine}")
 
     def managed_author(self, item, engine, expected_model):
         prompt = "請撰寫 Playwright 測試，驗證合成頁面的標題。 " + engine
@@ -985,14 +1025,14 @@ class Acceptance:
             for call in calls:
                 system = call["messages"][0]
                 assert system["role"] == "system"
-                assert all(text in system["content"] for text in (COMPANY_HARNESS, COMPANY_DOMAIN, "# Use Case healer", "Use only explicitly provided tools"))
+                assert all(text in system["content"] for text in (COMPANY_DOMAIN, "# Use Case healer", "Use only explicitly provided tools"))
         assert any(event.get("tool_id") == "update_draft" for event in events), "Gateway grant missing"
         denied = self.consume("GET", "/tasks/" + task["task_id"], expected=(404,), user="dev-qa")
         assert denied["error"]["code"] == "not_found"
         return run_id, draft, view
 
     def managed(self, engine, expected_model):
-        self.set_profile(engine)
+        self.select_harness(engine)
         item = self.new_test("GW3 " + engine)
         run_id, draft, view = self.managed_author(item, engine, expected_model)
         task, attempt = view["task"], view["dispatch"]["attempts"][-1]
@@ -1017,22 +1057,19 @@ class Acceptance:
 
     def reorder_group(self, run_id, original):
         group_id = self.project.author["id"]
-        runtime_path = self.work_path + "/agent-runtime"
-        runtime = self.api("GET", runtime_path)
         route = self.route_state()
-        assert runtime["selection"]["profileId"] == "builtin"
+        current = self.project.settings["groups"][group_id]["agent_ids"]
         settings = {**self.project.settings, "groups": {
-            group_id: {"strategy": "ordered", "agent_ids": [self.project.backup, self.project.primary]},
+            group_id: {"strategy": "ordered",
+                       "agent_ids": [self.project.backup, *(agent for agent in current if agent != self.project.backup)]},
         }}
         self.corgi.publish(self.project, settings, "smoke-reorder-group")
         catalog = self.consume("GET", "/targets")
         assert catalog["publication_revision"] == self.project.revision
         item = self.new_test("GW3 builtin after Corgi Group reorder")
         _, _, selected = self.managed_author(item, "builtin", REPLACEMENT_MODEL)
-        after = self.api("GET", runtime_path)
-        assert after["selection"]["profileId"] == "builtin" and after["revision"] == runtime["revision"]
         active_route = self.route_state()
-        for field in ("mode", "corgiWorkspaceId", "corgiProjectId", "authorTarget", "keyVersion"):
+        for field in ("corgiWorkspaceId", "corgiProjectId", "authorTarget", "keyVersion"):
             assert active_route[field] == route[field], f"Group reorder changed Whippet {field}"
         task_id = original["task"]["task_id"]
         replay = self.consume("POST", "/tasks", self.submission(run_id, self.project.author), (202,))
@@ -1050,8 +1087,8 @@ class Acceptance:
         assert result["status"] == {"suspend": "suspended", "resume": "active"}[operation]
 
     def rotate_key(self, held, release_hold):
-        self.set_profile("builtin")
-        self.wait_for_drained_route()
+        self.select_harness("builtin")
+        self.wait_for_pool_release()
         old = self.project.key
         before = self.route_state()
         item = self.new_test("GW3 in-flight key rotation")
@@ -1061,17 +1098,16 @@ class Acceptance:
         try:
             assert held.wait(30), "synthetic provider did not receive the rotation task"
             active = self.wait_task(run_id, "running")["task"]
-            assert self.route_state()["pendingTasks"] == 1
             rotated = self.corgi.admin("POST", self.project.path + "/keys/" + old["key"]["id"] + "/rotate", {}, expected=(201,))
             assert rotated["key"]["lineage_id"] == old["key"]["lineage_id"]
             assert rotated["key"]["supersedes_key_id"] == old["key"]["id"]
             assert self.consume("GET", "/tasks/" + active["task_id"])["task"]["task_id"] == active["task_id"]
             state = self.api("PUT", self.route, {
-                "mode": "gateway", "projectKey": rotated["token"], "keyExpiresAt": rotated["key"]["expires_at"],
+                "projectKey": rotated["token"], "keyExpiresAt": rotated["key"]["expires_at"],
             })
             self.project.key = rotated
             self.check_route_config(state)
-            assert state["keyVersion"] == before["keyVersion"] + 1 and state["pendingTasks"] == 1
+            assert state["keyVersion"] == before["keyVersion"] + 1
             # Suspend the overlapping old Key to prove Whippet switches its cached client.
             self.set_key_status(old["key"], "suspend")
             try:
@@ -1096,7 +1132,7 @@ class Acceptance:
                           "inFlightTaskId": active["task_id"], "newTaskId": new_task["task"]["task_id"]}), flush=True)
 
     def suspend_key(self, other):
-        self.wait_for_drained_route()
+        self.wait_for_pool_release()
         key = self.project.key["key"]
         self.set_key_status(key, "suspend")
         try:
@@ -1135,7 +1171,7 @@ class Acceptance:
 
     @contextmanager
     def hold_author(self, name, held, release_hold):
-        self.wait_for_drained_route()
+        self.wait_for_pool_release()
         item = self.new_test(name)
         held.clear()
         release_hold.clear()
@@ -1236,7 +1272,7 @@ class Acceptance:
                           "retryAfter": paused["retry_after"], "resumed": True}), flush=True)
 
     def rate_limit_key(self, other, proxy):
-        self.wait_for_drained_route()
+        self.wait_for_pool_release()
         new = self.new_test("GW3 rate-limited submission")
         independent = other.new_test("GW3 Project B during Project A rate limit")
         key = self.project.key["key"]
@@ -1314,9 +1350,11 @@ class Acceptance:
             assert not result.get("isError"), (name, result)
         return result.get("structuredContent", {}), bool(result.get("isError"))
 
-    def external_engine(self, value):
-        current = self.api("GET", self.work_path)
-        self.api("PATCH", self.work_path + "/author-engine", {"revision": current["revision"], "authorEngine": value})
+    def select_author_target(self, external):
+        config = self.project.route_config()
+        if external:
+            config["authorTarget"] = None
+        self.api("PUT", self.route, config)
 
     def claim_mcp(self, token, request_id):
         return until("MCP claim assignment", lambda: self.mcp_call(token, "task_claim", {"requestId": request_id})[0].get("task"), 25)
@@ -1336,29 +1374,8 @@ class Acceptance:
             assert hashlib.sha256(contents["main"].encode()).hexdigest() == pin["sha256"]
             assert {name: hashlib.sha256(value.encode()).hexdigest() for name, value in contents["references"].items()} == pin["referenceHashes"]
 
-    def start_legacy_claim(self):
-        self.external_engine("external")
-        token = self.api("POST", self.work_path + "/agent-tokens", {"name": "GW3 pre-cutover lease"}, (201,))["token"]
-        item = self.new_test("GW3 pre-cutover author")
-        run_id = self.author(item,"請驗證合成標題。")
-        task = self.claim_mcp(token,str(uuid.uuid4()))
-        assert run_id == task["runId"]
-        return token, {key: task[key] for key in ("runId", "attemptId", "leaseId")}
-
-    def finish_legacy_claim(self, token, bound):
-        self.mcp_call(token,"task_heartbeat",bound)
-        self.mcp_call(token,"task_submit",{**bound,"submitId":str(uuid.uuid4()),
-                      "output":{"message":"已完成舊租約。","requestValidation":False}})
-        self.done(bound["runId"])
-        assert not self.corgi.admin("GET", f"/tasks?{self.project.query}")["tasks"]
-        self.external_engine("builtin")
-        print(json.dumps({"entry":"mcp-legacy-drained","runId":bound["runId"]}),flush=True)
-
     def mcp_queue(self, restart, test_pool_limits, recover_gateway=None):
-        self.external_engine("external")
-        team = f"/admin/ai/team/workspaces/{self.workspace}/routing"
-        revision = self.api("GET", team)["revision"]
-        self.api("PUT", team, {"revision": revision, "runKinds": ["author"]})
+        self.select_author_target(external=True)
         token = self.api("POST", self.work_path + "/agent-tokens", {"name": "GW3 external queue"}, (201,))["token"]
         request_id = str(uuid.uuid4())
         item = self.new_test("GW3 external without browser")
@@ -1366,8 +1383,6 @@ class Acceptance:
             self.corgi.admin("PUT", f"/resource-pools/{self.pool_id}", {"capacity": 0})
         try:
             run_id = self.author(item, "請撰寫合成頁面的 Playwright 標題測試。")
-            run = self.api("GET", f"/runs/{run_id}")
-            assert run["authorEngine"] == "external" and run.get("team") is None, run
             if test_pool_limits:
                 queued, _ = self.mcp_call(token, "task_claim", {"requestId": request_id})
                 assert queued.get("task") is None and self.api("GET", f"/runs/{run_id}")["status"] == "queued"
@@ -1409,7 +1424,7 @@ class Acceptance:
         assert task["capability"] == EXTERNAL_CAPABILITY and any(event.get("tool_id") == "read_draft" for event in events)
         assert view["dispatch"]["target"] == self.project.external and task["agent_id"] == self.project.external["id"]
         self.validate(item, self.draft(item))
-        self.external_engine("builtin")
+        self.select_author_target(external=False)
         if recover_gateway:
             assert len(view["dispatch"]["attempts"]) == 1 and self.lease_identity(task) == self.lease_identity(active)
             self.wait_for_pool_release()
@@ -1417,9 +1432,9 @@ class Acceptance:
                               "leaseVersion": active["attempt"]["lease_version"], "mcpLeaseId": bound["leaseId"],
                               "renewedUntil": renewed["attempt"]["expires_at"], "poolOccupiedAfter": 0}), flush=True)
         print(json.dumps({"entry": "mcp-no-browser", "runId": run_id, "gatewayTaskId": task["task_id"], "poolZeroDenied": test_pool_limits,
-                          "restartReplayed": bool(restart), "teamRouteBypassDenied": True}), flush=True)
+                          "restartReplayed": bool(restart)}), flush=True)
 
-    def mcp(self, site_port, other_check):
+    def mcp(self, site_port):
         call = self.mcp_call
         request_id = lambda: str(uuid.uuid4())
         token = self.api("POST", self.work_path + "/agent-tokens", {"name": "GW3 scope"}, (201,))["token"]
@@ -1432,11 +1447,7 @@ class Acceptance:
             return actual if actual["state"] == target else None
         until("interactive browser ready", lambda: browser_state("ready"), 20)
         occupied = self.pool_occupancy()
-        route = self.route_state()
-        assert occupied == 1 and route["pendingBrowserLeases"] == 1
-        assert route["pendingTasks"] == 0
-        self.api("PUT", self.route, other_check.project.route_config(), (409,))
-        assert self.route_state() == route, "scope changed while an interactive browser held a lease"
+        assert occupied == 1
         assert call(other, "browser_session_status", ids, allow_error=True)[1]
         assert call(foreign, "browser_session_status", ids, allow_error=True)[1]
         snap, _ = call(token, "browser_navigate", {"url": f"http://host.docker.internal:{site_port}"}, metadata={**ids, "callId": request_id()})
@@ -1469,9 +1480,9 @@ class Acceptance:
         interactive_item = {"test": interactive["testId"], "session": interactive["editingSessionId"]}
         self.validate(interactive_item, self.draft(interactive_item))
         print(json.dumps({"entry": "mcp-interactive", "sessionId": ids["sessionId"], "runId": task["runId"], "crossTokenDenied": True,
-                          "gatewayPoolOccupied": occupied, "scopeChangeStatus": 409, "browserReclaimed": True}), flush=True)
+                          "gatewayPoolOccupied": occupied, "browserReclaimed": True}), flush=True)
 
-        self.external_engine("external")
+        self.select_author_target(external=True)
         token = self.api("POST", self.work_path + "/agent-tokens", {"name": "GW3 external claim"}, (201,))["token"]
         item = self.new_test("GW3 external MCP claim")
         run_id = self.author(item, "請撰寫 Playwright 測試，驗證合成頁面的標題。")
@@ -1508,12 +1519,12 @@ class Acceptance:
         claimed, _ = self.gateway_task(run_id)
         assert claimed["dispatch"]["target"] == self.project.external
         validation = self.validate(item, self.draft(item))
-        self.external_engine("builtin")
+        self.select_author_target(external=False)
         print(json.dumps({"entry": "mcp-claim", "runId": run_id, "attemptId": task["attemptId"],
                           "validationRunId": validation, "crossTokenDenied": True, "browserReclaimed": True}), flush=True)
 
     def expired_submit(self):
-        self.external_engine("external")
+        self.select_author_target(external=True)
         token = self.api("POST", self.work_path + "/agent-tokens", {"name": "GW3 expired lease"}, (201,))["token"]
         item = self.new_test("GW3 expired submission")
         original = self.draft(item)["script"]
@@ -1532,78 +1543,15 @@ WHERE attempt_id=:'attempt' AND state='active';
         assert self.mcp_call(token, "task_submit", late, allow_error=True)[1]
         assert self.draft(item)["script"] == original
         self.wait_for_pool_release()
-        self.external_engine("builtin")
+        self.select_author_target(external=False)
         print(json.dumps({"entry": "mcp-expired", "runId": run_id, "attemptId": task["attemptId"],
                           "lateSubmitDenied": True, "draftPreserved": True}), flush=True)
-
-    def drain_external(self, other):
-        self.external_engine("external")
-        token = self.api("POST", self.work_path + "/agent-tokens", {"name": "GW3 external drain"}, (201,))["token"]
-        item = self.new_test("GW3 external cancellation")
-        run_id = self.author(item, "請撰寫合成標題測試。")
-        task = self.claim_mcp(token,str(uuid.uuid4()))
-        assert task["runId"] == run_id
-        self.enter_draining(other)
-        self.api("POST", f"/runs/{run_id}/cancel", {}, (200, 202))
-        self.done(run_id,"cancelled")
-        bound = {key: task[key] for key in ("runId", "attemptId", "leaseId")}
-        assert self.mcp_call(token,"task_heartbeat",bound,allow_error=True)[1]
-        late = {**bound, "submitId": str(uuid.uuid4()), "output": {"message": "late", "requestValidation": False}}
-        assert self.mcp_call(token, "task_submit", late, allow_error=True)[1]
-        self.return_to_legacy()
-        print(json.dumps({"entry":"mcp-rollback","cancelledRunId":run_id,"pending":0}),flush=True)
 
     def pool_occupancy(self):
         return self.corgi.admin("GET", f"/resource-pools/{self.pool_id}")["occupied_slots"]
 
     def wait_for_pool_release(self):
         until("Gateway reclaimed pool slot", lambda: True if self.pool_occupancy() == 0 else None)
-
-    def wait_for_drained_route(self):
-        def drained():
-            state = self.route_state()
-            return state if state["pendingTasks"] == state["pendingBrowserLeases"] == 0 else None
-
-        return until("Whippet Gateway tasks and browser leases settled", drained, 30)
-
-    def enter_draining(self, other):
-        self.api("PUT", self.route, other.project.route_config(), (409,))
-        self.api("PUT", self.route, {"mode": "legacy"}, (409,))
-        draining = self.api("PUT", self.route, {"mode": "draining"})
-        assert draining["mode"] == "draining" and draining["pendingTasks"] == 1
-        self.api("PUT", self.route, {"mode": "legacy"}, (409,))
-        blocked = self.new_test("GW3 rejected while draining")
-        assert self.author(blocked, "請驗證標題。", expected=(409,))["error"]["code"] == "agent_gateway_draining"
-        return blocked
-
-    def return_to_legacy(self):
-        self.wait_for_drained_route()
-        self.wait_for_pool_release()
-        self.api("PUT", self.route, {"mode": "legacy"})
-        assert self.route_state()["mode"] == "legacy"
-
-    def drain(self, held, release_hold, other):
-        self.set_profile("builtin")
-        self.wait_for_drained_route()
-        item = self.new_test("GW3 cancellation")
-        held.clear()
-        release_hold.clear()
-        run_id = self.author(item, "請使用 Playwright 撰寫標題測試。 GW3-HOLD")
-        try:
-            assert held.wait(30), "synthetic provider did not receive cancellable task"
-            blocked = self.enter_draining(other)
-            self.api("POST", f"/runs/{run_id}/cancel", {}, (200, 202))
-        finally:
-            release_hold.set()
-        self.done(run_id, "cancelled")
-        self.return_to_legacy()
-        after = self.author(blocked, "請驗證合成標題。")
-        queued = self.api("GET", f"/runs/{after}")
-        assert queued["authorEngine"] == "builtin"
-        assert self.dispatch_row(after) is None
-        self.api("POST", f"/runs/{after}/cancel", {}, (200, 202))
-        self.done(after, "cancelled")
-        print(json.dumps({"entry": "rollback", "cancelledRunId": run_id, "legacyRunId": after, "pending": 0}), flush=True)
 
 
 def main():

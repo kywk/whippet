@@ -27,10 +27,10 @@ export function VersionDetails({ api, apiBase, summary, renderRunControls }: { a
         {version.workspaceSettings ? <p>版本固定設定 {version.workspaceSettings.revision} · 執行逾時 {version.workspaceSettings.timeoutMs.toLocaleString('zh-TW')} 毫秒</p> : null}
         {version.hasCustomReport ? <p>含客製報告設定</p> : null}
       </div>
-      {api.draftCustomReport && version.editingSessionId && version.customReportPreviewId ? <VersionCustomReport api={api.draftCustomReport}
+      {version.customReportPreviewId ? <VersionCustomReport api={api.draftCustomReport}
         apiBase={apiBase} testId={version.testId} sessionId={version.editingSessionId} previewId={version.customReportPreviewId} revision={version.revision} /> : null}
       {renderRunControls?.(version)}
-      {version.scriptOrigin === 'ai' && version.editingSessionId ? <VersionConversation api={api} testId={version.testId} versionId={version.id} /> : null}
+      {version.scriptOrigin === 'ai' ? <VersionConversation api={api} testId={version.testId} versionId={version.id} /> : null}
       <h3>與上一個發佈版本比較</h3>
       {previousVersionId === null ? <p className="muted">這是第一個已發佈版本。</p> : <>
         {previous.loading ? <Loading text="正在載入前一版…" /> : null}
@@ -38,10 +38,10 @@ export function VersionDetails({ api, apiBase, summary, renderRunControls }: { a
         {previous.data ? <VersionChanges previous={previous.data} version={version} /> : null}
       </>}
       <h3>版本說明</h3>
-      <VersionMarkdown text={version.description || '此版本尚無版本說明（舊資料）。'} />
+      <VersionMarkdown text={version.description} />
       <details className="version-background">
         <summary>查看版本背景摘要</summary>
-        <p className="summary-content">{version.backgroundSummary ?? '此版本尚無背景摘要（舊資料）。'}</p>
+        <p className="summary-content">{version.backgroundSummary}</p>
       </details>
       <details className="version-background">
         <summary>檢視完整腳本</summary>

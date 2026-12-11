@@ -6,11 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net/http"
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 	"unicode/utf8"
 )
 
@@ -40,13 +38,6 @@ type historyPage struct {
 	MaxSequence      string        `json:"maxSequence"`
 	Items            []historyItem `json:"items"`
 	NextCursor       *string       `json:"nextCursor"`
-}
-type historyReply struct {
-	Kind      string       `json:"kind"`
-	RequestID string       `json:"requestId"`
-	AttemptID string       `json:"attemptId"`
-	History   *historyPage `json:"history,omitempty"`
-	Error     string       `json:"error,omitempty"`
 }
 
 var errHistory = errors.New("history_unavailable")
@@ -157,115 +148,6 @@ func validHistoryPage(raw []byte, r record, q historyRequest) (historyPage, erro
 }
 func sameHistoryID(a, b *string) bool {
 	return a == nil && b == nil || a != nil && b != nil && *a == *b
-}
-
-func readHistory(ctx context.Context, cfg Config, r record, q historyRequest, client *http.Client) (historyPage, error) {
-	var page historyPage
-	if !strings.HasPrefix(cfg.ServerURL, "https://") || !uuidPattern.MatchString(q.RequestID) || q.AttemptID != r.AttemptID || !historyAuthor(r.Author) {
-		return page, errHistory
-	}
-	if _, _, ok := parseHistoryCursor(q.Cursor, r.Author.History.MaxSequence); !ok {
-		return page, errHistory
-	}
-	body, _ := json.Marshal(struct {
-		Cursor *string `json:"cursor"`
-	}{q.Cursor})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.ServerURL+"/api/manager/runs/"+r.RunID+"/attempts/"+r.AttemptID+"/history", bytes.NewReader(body))
-	if err != nil {
-		return page, errHistory
-	}
-	req.Header.Set("Authorization", "Bearer "+cfg.Token)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Cache-Control", "no-store")
-	isolated := *client
-	isolated.CheckRedirect = func(*http.Request, []*http.Request) error { return errHistory }
-	resp, err := isolated.Do(req)
-	if err != nil {
-		return page, errHistory
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || !hasNoStore(resp.Header.Get("Cache-Control")) {
-		return page, errHistory
-	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, credentialFrameLimit+1))
-	if err != nil || len(raw) > credentialFrameLimit {
-		return page, errHistory
-	}
-	return validHistoryPage(raw, r, q)
-}
-
-// Data, pending state, dedup and quota are independent of credentialChannel.
-type historyChannel struct {
-	ctx     context.Context
-	cfg     Config
-	r       record
-	input   io.Writer
-	client  *http.Client
-	mu      sync.Mutex
-	count   int
-	pending bool
-	seen    map[string]bool
-}
-
-func (c *historyChannel) reply(q historyRequest, page *historyPage) {
-	reply := historyReply{Kind: "history_response", RequestID: q.RequestID, AttemptID: c.r.AttemptID, History: page}
-	if page == nil {
-		reply.Error = "history_unavailable"
-	}
-	data, err := json.Marshal(reply)
-	if err == nil && len(data) <= credentialFrameLimit && c.ctx.Err() == nil {
-		_, _ = c.input.Write(append(data, '\n'))
-	}
-}
-func (c *historyChannel) handle(line string) bool {
-	var kind struct {
-		Kind string `json:"kind"`
-	}
-	if json.Unmarshal([]byte(line), &kind) != nil || kind.Kind != "history_request" {
-		return false
-	}
-	// The legacy endpoint is only for wholly legacy snapshots, never fallback.
-	if c.r.Author != nil && (c.r.Author.SkillFiles != nil || len(c.r.Author.Skills) > 0 || len(c.r.Author.Budget) > 0 || len(c.r.Author.Model) > 0 || c.r.Author.ToolRegistryVersion != nil || c.r.Author.ToolRegistrySHA256 != nil) {
-		return true
-	}
-	var q historyRequest
-	d := json.NewDecoder(strings.NewReader(line))
-	d.DisallowUnknownFields()
-	if len(line) > credentialFrameLimit || d.Decode(&q) != nil || !exactWorkspaceObject([]byte(line), "kind", "requestId", "attemptId", "cursor") || !uuidPattern.MatchString(q.RequestID) || q.AttemptID != c.r.AttemptID {
-		return true
-	}
-	c.mu.Lock()
-	if c.seen == nil {
-		c.seen = map[string]bool{}
-	}
-	if c.ctx.Err() != nil || c.seen[q.RequestID] {
-		c.mu.Unlock()
-		return true
-	}
-	c.count++
-	if c.count > 4 || c.pending {
-		c.mu.Unlock()
-		c.reply(q, nil)
-		return true
-	}
-	c.seen[q.RequestID] = true
-	c.pending = true
-	c.mu.Unlock()
-	go func() {
-		defer func() { c.mu.Lock(); c.pending = false; c.mu.Unlock() }()
-		ctx, cancel := context.WithTimeout(c.ctx, 15*time.Second)
-		defer cancel()
-		page, err := readHistory(ctx, c.cfg, c.r, q, c.client)
-		if c.ctx.Err() != nil {
-			return
-		}
-		if err != nil {
-			c.reply(q, nil)
-		} else {
-			c.reply(q, &page)
-		}
-	}()
-	return true
 }
 
 // Both dedicated handlers share one whole-frame write lock on Docker stdin.

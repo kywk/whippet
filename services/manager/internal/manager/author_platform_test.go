@@ -115,7 +115,7 @@ func TestM106ModuleArtifact25MiBReadOpenUpload(t *testing.T) {
 	if !validAuthorArtifact(dir, a, nil) {
 		t.Fatal("exact boundary rejected")
 	}
-	r := record{RunID: newID(), AttemptID: newID(), Kind: "author", Author: a}
+	r := record{ScriptOrigin: "manual", RunID: newID(), AttemptID: newID(), Kind: "author", Author: a}
 	m := &Manager{cfg: Config{WorkDir: t.TempDir(), ServerURL: "https://synthetic.invalid"}}
 	_ = os.MkdirAll(filepath.Join(m.taskDir(r), "output"), 0700)
 	_ = os.WriteFile(filepath.Join(m.taskDir(r), "output/author.json"), padded, 0600)
@@ -187,7 +187,7 @@ func TestM106GenericCatalogRoutingAndPerToolFrameLimit(t *testing.T) {
 	a := platformAuthorFixture(t, "usecase-planner")
 	names := []string{"catalog_get", "read_plan"}
 	a.AllowedTools = &names
-	r := record{RunID: newID(), AttemptID: newID(), Author: a, TimeoutMS: 180000}
+	r := record{ScriptOrigin: "manual", RunID: newID(), AttemptID: newID(), Author: a, TimeoutMS: 180000}
 	sink := &frameSink{frames: make(chan []byte, 3)}
 	count := 0
 	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {

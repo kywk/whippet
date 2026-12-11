@@ -88,7 +88,7 @@ func decodeM109(raw []byte) (m109Worker, bool) {
 				return out, false
 			}
 		} else if key == "schemaVersion" {
-			if value != float64(2) && value != float64(3) && value != float64(4) {
+			if value != float64(4) {
 				return out, false
 			}
 			out.SchemaVersion = int(value.(float64))
@@ -102,52 +102,28 @@ func decodeM109(raw []byte) (m109Worker, bool) {
 	if _, err = dec.Token(); err != nil || dec.Decode(new(any)) != io.EOF || json.Unmarshal(raw, &out) != nil {
 		return out, false
 	}
-	if out.SchemaVersion == 0 {
-		out.SchemaVersion = 1
+	if len(seen) != len(types) {
+		return out, false
 	}
-	required := []string{"selfTestPassedCount", "selfTestFailedCount", "checkpointCreated", "checkpointPresentAtFinalize", "checkpointRetainedAfterSecretGuard", "terminalClass"}
-	if out.SchemaVersion >= 2 {
-		required = append(required, "schemaVersion", "lastSelfTestFailureClass")
-	}
-	if out.SchemaVersion >= 3 {
-		required = append(required, "modelRequestFailureStage")
-	}
-	if out.SchemaVersion >= 4 {
-		required = append(required, "lastSelfTestFailedStepCategory", "lastSelfTestMainFrameNavigation")
-	}
-	if len(seen) != len(required) {
+	switch out.LastSelfTestFailureClass {
+	case "INVALID_SPEC", "GUARD", "TIMEOUT", "CANCELLED", "TEST_FAILED", "UNKNOWN":
+	default:
 		return m109Worker{}, false
 	}
-	for _, key := range required {
-		if !seen[key] {
-			return m109Worker{}, false
-		}
+	switch out.ModelRequestFailureStage {
+	case "UNKNOWN", "FETCH_REJECTED", "HTTP_NON_OK", "BODY_JSON_REJECTED", "RESPONSE_GUARD_REJECTED", "INCOMPLETE_MAX_OUTPUT_TOKENS", "INCOMPLETE_CONTENT_FILTER", "INCOMPLETE_UNKNOWN", "ENVELOPE_INVALID":
+	default:
+		return m109Worker{}, false
 	}
-	if out.SchemaVersion >= 2 {
-		switch out.LastSelfTestFailureClass {
-		case "INVALID_SPEC", "GUARD", "TIMEOUT", "CANCELLED", "TEST_FAILED", "UNKNOWN":
-		default:
-			return m109Worker{}, false
-		}
+	switch out.LastSelfTestFailedStepCategory {
+	case "EXPECT", "PW_API", "TEST_STEP", "OTHER", "UNOBSERVED":
+	default:
+		return m109Worker{}, false
 	}
-	if out.SchemaVersion >= 3 {
-		switch out.ModelRequestFailureStage {
-		case "UNKNOWN", "FETCH_REJECTED", "HTTP_NON_OK", "BODY_JSON_REJECTED", "RESPONSE_GUARD_REJECTED", "INCOMPLETE_MAX_OUTPUT_TOKENS", "INCOMPLETE_CONTENT_FILTER", "INCOMPLETE_UNKNOWN", "ENVELOPE_INVALID":
-		default:
-			return m109Worker{}, false
-		}
-	}
-	if out.SchemaVersion == 4 {
-		switch out.LastSelfTestFailedStepCategory {
-		case "EXPECT", "PW_API", "TEST_STEP", "OTHER", "UNOBSERVED":
-		default:
-			return m109Worker{}, false
-		}
-		switch out.LastSelfTestMainFrameNavigation {
-		case "OBSERVED", "NOT_OBSERVED", "UNOBSERVED":
-		default:
-			return m109Worker{}, false
-		}
+	switch out.LastSelfTestMainFrameNavigation {
+	case "OBSERVED", "NOT_OBSERVED", "UNOBSERVED":
+	default:
+		return m109Worker{}, false
 	}
 	switch out.TerminalClass {
 	case "LIMIT", "INVALID_RESPONSE", "FINAL_JSON_PARSE", "FINAL_SHAPE", "CHECKPOINT_MISSING", "CHECKPOINT_REJECTED", "PROVIDER_FAILED", "TIMEOUT", "CANCELLED", "ARTIFACT_SERIALIZE_LIMIT", "ARTIFACT_WRITE_FAILED", "COMPLETED", "UNKNOWN":

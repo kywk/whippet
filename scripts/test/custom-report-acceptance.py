@@ -1151,31 +1151,19 @@ class Acceptance:
 
     @contextmanager
     def author_route(self, engine, profile=None):
-        work = f"/workspaces/{self.workspace}"
-
-        def set_engine(value):
-            current = self.admin.api("GET", work)
-            if current["authorEngine"] != value:
-                self.admin.api("PATCH", work + "/author-engine", {"revision": current["revision"], "authorEngine": value})
-
-        def set_profile(value, skills):
-            current = self.admin.api("GET", work + "/agent-runtime")
-            selection = current["selection"]
-            if selection["profileId"] != value or selection.get("skillProfiles", {}) != skills:
-                updated = self.admin.api("PATCH", work + "/agent-runtime", {
-                    "revision": current["revision"], "profileId": value, "skillProfiles": skills,
-                })
-                require(updated["selection"]["profileId"] == value, "fixture did not select the requested runtime profile")
+        gateway = f"/admin/workspaces/{self.workspace}/agent-gateway"
+        route = self.admin.api("GET", gateway)
+        if engine == "external":
+            require(route.get("externalTarget"), "fixture must configure externalTarget")
+            target = None
+        else:
+            target = self.config.get("authorTargets", {}).get(profile) or route.get("authorTarget")
+            require(target, f"fixture must configure a Corgi author target for {profile}")
 
         with ExitStack() as restore:
-            original_engine = self.admin.api("GET", work)["authorEngine"]
-            if original_engine != engine:
-                set_engine(engine)
-                restore.callback(set_engine, original_engine)
-            if profile is not None:
-                original = self.admin.api("GET", work + "/agent-runtime")["selection"]
-                set_profile(profile, {})
-                restore.callback(set_profile, original["profileId"], original.get("skillProfiles", {}))
+            if route.get("authorTarget") != target:
+                self.admin.api("PUT", gateway, {"authorTarget": target})
+                restore.callback(self.admin.api, "PUT", gateway, {"authorTarget": route.get("authorTarget")})
             yield
 
     def author(self, draft, instruction):
@@ -1224,7 +1212,6 @@ class Acceptance:
         params = {"requestId": str(uuid4())}
         task = self.poll("MCP queued claim", lambda: self.mcp_call(token, "task_claim", params).get("task"), bool)
         require(id_of(task, "runId") == run_id, "fixture returned an unrelated author task")
-        require(self.run(run_id)["authorEngine"] == "external", "queued MCP claim did not produce an external author Run")
         return task
 
     def interactive_draft(self, token):
@@ -1327,7 +1314,6 @@ class Acceptance:
                         authorRunStatus=denied_run["status"], **denial)
 
     def verify_managed_receipt(self, run, profile, marker, outcome):
-        require(run["authorEngine"] == "builtin", "managed author Run did not use the managed engine")
         url = self.kit_url("modelProbeUrl")
         probe = Http(origin_of(url), self.config.get("fixtureHeaders"), self.ca_file)
         path = url + ("&" if urlsplit(url).query else "?") + urlencode({"marker": marker})

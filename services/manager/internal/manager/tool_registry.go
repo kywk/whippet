@@ -98,7 +98,7 @@ type skillModel struct {
 	ReasoningEffort string `json:"reasoningEffort"`
 }
 
-// Nil means legacy; any partial v10 pin fails closed before dispatch.
+// Author tasks carry an immutable registry and skill snapshot.
 func validCapabilitySnapshot(a *AuthorTask) (*toolRegistry, error) {
 	return validCapabilitySnapshotForMode(a, executionAuthorValidation)
 }
@@ -107,12 +107,8 @@ func validCapabilitySnapshotForMode(a *AuthorTask, mode authorValidationMode) (*
 	if a == nil {
 		return nil, errCapability
 	}
-	present := a.SkillFiles != nil || len(a.Skills) > 0 || len(a.Budget) > 0 || len(a.Model) > 0 || a.ToolRegistryVersion != nil || a.ToolRegistrySHA256 != nil
-	if len(a.Runtime) > 0 && (!present || !validRuntimeSnapshot(a.Runtime)) {
+	if len(a.Runtime) > 0 && !validRuntimeSnapshot(a.Runtime) {
 		return nil, errCapability
-	}
-	if !present {
-		return nil, nil
 	}
 	if len(a.Skills) == 0 || len(a.Budget) == 0 || len(a.Model) == 0 || a.ToolRegistryVersion == nil || a.ToolRegistrySHA256 == nil || a.SkillID == nil || a.SkillVersion == nil {
 		return nil, errCapability

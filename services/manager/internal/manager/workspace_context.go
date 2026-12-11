@@ -309,7 +309,7 @@ func authorCanEditWithoutExecution(a *AuthorTask) bool {
 }
 
 func validScriptOrigin(value string) bool {
-	return value == "" || value == "ai" || value == "manual" || value == "legacy"
+	return value == "ai" || value == "manual"
 }
 func authorWantsBrowser(a *AuthorTask) bool {
 	if moduleAuthor(a) {
@@ -327,11 +327,4 @@ func authorWantsBrowser(a *AuthorTask) bool {
 		}
 	}
 	return false
-}
-
-func normalizedScriptOrigin(value string) string {
-	if value == "" {
-		return "legacy"
-	}
-	return value
 }

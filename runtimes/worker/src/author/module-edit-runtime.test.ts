@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runAuthor} from './loop.js';
 import {loadToolRegistry,sha256} from './registry.js';
-import {readAuthorConfig,runtimeDigest,type AuthorRuntime} from './runtime.js';
+import {managedModelConfig,runtimeDigest,type AuthorRuntime} from './runtime.js';
 import type {AuthorInput,AuthorOutput} from './types.js';
-import {envelope,call} from './spike/fixture.js';
+import {envelope,call} from './test-support/fixture.js';
 import {estimateInputTokens} from './engines/context.js';
 
 const id='11111111-1111-4111-8111-111111111111';
@@ -16,7 +16,7 @@ function task(engine:'builtin'|'vercel',large=false):AuthorInput{
  const root=new URL('../../skills/module-authoring/',import.meta.url),raw=readFileSync(new URL('manifest.json',root)),manifest=JSON.parse(raw.toString()),registry=loadToolRegistry();
  const runtime:AuthorRuntime=JSON.parse(readFileSync(new URL('../../../../contracts/testdata/agent-runtime.json',import.meta.url),'utf8'));
  runtime.engine=engine;runtime.contextInputTokens=32000;runtime.sha256=runtimeDigest(runtime);
- return {kind:'author',runId:id,attemptId:id,workspaceId:id,testId:id,timeoutMs:180000,script:body+(large?'\n// '+'繁體限制 '.repeat(1800):''),
+ return {kind:'author', scriptOrigin: "ai",runId:id,attemptId:id,workspaceId:id,testId:id,timeoutMs:180000,script:body+(large?'\n// '+'繁體限制 '.repeat(1800):''),
  workspaceContext:{schemaVersion:'1',workspaceId:id,settingsRevision:1,roleRefs:[],config:{name:'payment',purpose:'test',backgroundSummary:'synthetic',targets:[{name:'target',purpose:'test',origin:'https://example.test'}],dependencies:[],excludedOrigins:[],exclusions:'',loginRoles:[],defaultTestUrl:'',timeoutMs:60000}},author:{
  conversationId:id,editingSessionId:id,baseRevision:7,contextRevision:3,sourceVersion:null,conversationSummary:null,messages:[{role:'user',content:'只修正付款回傳與對應斷言，保留其他限制與run/fixed證據，不發佈。'}],skillId:'module-authoring',skillVersion:'1',
  allowedTools:['read_author_snapshot','read_module_candidate_part','edit_module_candidate','commit_module_candidate','request_module_validation'],platform:{planId:null,stageId:null,module:{...metadata,harness:spec+(large?'\n// '+'保留其他斷言 '.repeat(1500):'')}},
@@ -29,7 +29,7 @@ function edit(v:AuthorInput,ref:{stagingRevision:number;scriptSha256:string;harn
 }
 const snapshot=(body:any)=>{const item=body.input.find((i:any)=>i.role==='user'&&JSON.stringify(i.content).includes('Saved draft snapshot'));
  const text=typeof item.content==='string'?item.content:item.content[0].text;return JSON.parse(text.slice(text.indexOf('{')));};
-const config=(v:AuthorInput)=>readAuthorConfig({WHIPPET_AI_ENABLED:'true',OPENCODE_API_KEY:'synthetic-module-edit-key'},v.author.runtime);
+const config=(v:AuthorInput)=>managedModelConfig(v.author.runtime!, 'synthetic-module-edit-key');
 
 test('both engines edit >8KiB original parts through frozen references and preserve all untouched bytes inside capacity',async t=>{
  for(const engine of ['builtin','vercel'] as const){

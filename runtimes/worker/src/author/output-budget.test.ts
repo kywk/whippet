@@ -67,13 +67,13 @@ test('output budget auxiliary module cannot elevate primary snapshot',()=>{
   assert.throws(()=>capabilitySnapshot(f.snapshot),AuthorError);
  }finally{f.close();aux.close();}
 });
-test('output budget true author fetch pins module and legacy defaults across requests',async()=>{
+test('output budget true author fetch pins module and default limits across requests',async()=>{
  const original=process.env.WHIPPET_SKILLS_PATH;
  try{for(const [id,manifestValue,snapshotValue,expected] of [['module-authoring',16384,16384,16384],['module-authoring',16384,undefined,8192],['test-author',undefined,undefined,8192]] as const){
   const f=fixture(id);try{
    if(manifestValue!==undefined)setBudget(f.manifest.budget,manifestValue);f.save();if(snapshotValue!==undefined)setBudget(f.snapshot.budget,snapshotValue);
    process.env.WHIPPET_SKILLS_PATH=f.root;
-   const uuid='11111111-1111-4111-8111-111111111111',input:AuthorInput={kind:'author',runId:uuid,attemptId:uuid,script:'export function synthetic(){return 1}',timeoutMs:10000,author:{...f.snapshot,conversationId:uuid,baseRevision:1,messages:[{role:'user',content:'synthetic'}],skillId:id,skillVersion:'1',editingSessionId:uuid,contextRevision:1,sourceVersion:null,conversationSummary:null,allowedTools:['read_skill_reference'],...(id==='module-authoring'?{platform:{planId:null,stageId:null,module:{slug:'synthetic',moduleKind:'step',exportName:'synthetic',signature:'',inputs:'',returns:'',preconditions:'',postconditions:'',harness:"import {test} from '@playwright/test';test('synthetic',()=>{});"}}}:{})}};
+   const uuid='11111111-1111-4111-8111-111111111111',input:AuthorInput={kind:'author', scriptOrigin: "ai",runId:uuid,attemptId:uuid,script:'export function synthetic(){return 1}',timeoutMs:10000,author:{...f.snapshot,conversationId:uuid,baseRevision:1,messages:[{role:'user',content:'synthetic'}],skillId:id,skillVersion:'1',editingSessionId:uuid,contextRevision:1,sourceVersion:null,conversationSummary:null,allowedTools:['read_skill_reference'],...(id==='module-authoring'?{platform:{planId:null,stageId:null,module:{slug:'synthetic',moduleKind:'step',exportName:'synthetic',signature:'',inputs:'',returns:'',preconditions:'',postconditions:'',harness:"import {test} from '@playwright/test';test('synthetic',()=>{});"}}}:{})}};
    const cfg=readAIConfig({WHIPPET_AI_ENABLED:'true',WHIPPET_AI_BASE_URL:'https://synthetic.invalid',OPENCODE_API_KEY:'synthetic-only'}),seen:number[]=[];
    await assert.rejects(runAuthor(input,cfg,undefined,{fetcher:async(_url,init)=>{
     const body=JSON.parse(init!.body as string);seen.push(body.max_output_tokens);
@@ -87,7 +87,7 @@ test('output budget true author fetch pins module and legacy defaults across req
 
 test('output budget no-capability author remains 8192 and invalid capability fails before fetch',async()=>{
  const uuid='11111111-1111-4111-8111-111111111111';
- const input:AuthorInput={kind:'author',runId:uuid,attemptId:uuid,script:'',timeoutMs:10000,author:{conversationId:uuid,baseRevision:1,messages:[{role:'user',content:'synthetic'}]}};
+ const input:AuthorInput={kind:'author', scriptOrigin: "ai",runId:uuid,attemptId:uuid,script:'',timeoutMs:10000,author:{skillId:"test-author",skillVersion:"1",editingSessionId:uuid,contextRevision:0,sourceVersion:null,conversationSummary:null,allowedTools:["read_draft","read_validation_report","update_draft","request_validation","browser_navigate","browser_snapshot","browser_click","browser_fill"],conversationId:uuid,baseRevision:1,messages:[{role:'user',content:'synthetic'}]}};
  const cfg=readAIConfig({WHIPPET_AI_ENABLED:'true',WHIPPET_AI_BASE_URL:'https://synthetic.invalid',OPENCODE_API_KEY:'synthetic-only'}),seen:number[]=[];
  await assert.rejects(runAuthor(input,cfg,undefined,{fetcher:async(_url,init)=>{seen.push(JSON.parse(init!.body as string).max_output_tokens);return Response.json({status:'incomplete',output:[]});}}),e=>e instanceof AuthorError&&e.code==='invalid_response');
  assert.deepEqual(seen,[8192]);

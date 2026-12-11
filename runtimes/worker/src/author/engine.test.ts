@@ -61,7 +61,7 @@ test("dispatcher rejects duplicate bindings and abort does not become partial", 
 });
 
 test("harness checkpoint keeps last passing candidate after failed repair, without extending wire", async () => {
-  const input: AuthorInput = { kind: "author", runId: "11111111-1111-4111-8111-111111111111", attemptId: "22222222-2222-4222-8222-222222222222", timeoutMs: 180000, script: "original", author: { conversationId: "33333333-3333-4333-8333-333333333333", baseRevision: 1, messages: [{ role: "user", content: "repair" }] } };
+  const input: AuthorInput = { kind: "author", scriptOrigin: "ai", runId: "11111111-1111-4111-8111-111111111111", attemptId: "22222222-2222-4222-8222-222222222222", timeoutMs: 180000, script: "original", author: { skillId:"test-author",skillVersion:"1",editingSessionId:"33333333-3333-4333-8333-333333333333",contextRevision:0,sourceVersion:null,conversationSummary:null,allowedTools:["read_draft","read_validation_report","update_draft","request_validation","browser_navigate","browser_snapshot","browser_click","browser_fill"],conversationId: "33333333-3333-4333-8333-333333333333", baseRevision: 1, messages: [{ role: "user", content: "repair" }] } };
   let count = 0;
   let partial: EnginePartial | undefined;
   const config = readAIConfig({ WHIPPET_AI_ENABLED: "true", OPENCODE_API_KEY: "synthetic-only" });
@@ -82,7 +82,7 @@ import { serializeAuthorArtifact, MAX_AUTHOR_ARTIFACT_BYTES } from "./types.js";
 
 function guardTask(): AuthorInput {
   const id = "11111111-1111-4111-8111-111111111111";
-  return { kind: "author", runId: id, attemptId: id, script: "original", timeoutMs: 180000, author: { conversationId: id, baseRevision: 1, messages: [{ role: "user", content: "repair" }] } };
+  return { kind: "author", scriptOrigin: "ai", runId: id, attemptId: id, script: "original", timeoutMs: 180000, author: { skillId:"test-author",skillVersion:"1",editingSessionId:id,contextRevision:0,sourceVersion:null,conversationSummary:null,allowedTools:["read_draft","read_validation_report","update_draft","request_validation","browser_navigate","browser_snapshot","browser_click","browser_fill"],conversationId: id, baseRevision: 1, messages: [{ role: "user", content: "repair" }] } };
 }
 test("partial checkpoint comes only from Worker guard and redaction changes discard it", async () => {
   const config = readAIConfig({ WHIPPET_AI_ENABLED: "true", OPENCODE_API_KEY: "synthetic-provider-key" });

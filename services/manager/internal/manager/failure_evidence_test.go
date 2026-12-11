@@ -126,7 +126,7 @@ func TestM6EvidenceQuotaIsIndependentAndRevalidatedOnRecovery(t *testing.T) {
 
 func TestM6OnlyOptionalHTTP413IsSkippable(t *testing.T) {
 	m, _, ctx := lifecycleManager(t, 1)
-	r := record{RunID: newID(), AttemptID: newID(), Kind: "run"}
+	r := record{ScriptOrigin: "manual", RunID: newID(), AttemptID: newID(), Kind: "run"}
 	zip := writeEvidence(t, m.taskDir(r), "zip", evidenceZIPFixture)
 	png := writeScreenshot(t, m.taskDir(r), 1)
 	os.WriteFile(filepath.Join(m.taskDir(r), "output/report.html"), []byte("fixture report"), 0600)
@@ -151,7 +151,7 @@ func TestM6OnlyOptionalHTTP413IsSkippable(t *testing.T) {
 
 func TestM6RecoveredOptional413CompletesJournalWithoutRerunning(t *testing.T) {
 	m, d, ctx := lifecycleManager(t, 1)
-	r := record{RunID: newID(), AttemptID: newID(), Kind: "run", Phase: "collecting", Reclaimed: true, ResultMessageID: newID(), Result: &Result{Status: "failed", Error: "original assertion failed"}}
+	r := record{ScriptOrigin: "manual", RunID: newID(), AttemptID: newID(), Kind: "run", Phase: "collecting", Reclaimed: true, ResultMessageID: newID(), Result: &Result{Status: "failed", Error: "original assertion failed"}}
 	zip := writeEvidence(t, m.taskDir(r), "zip", evidenceZIPFixture)
 	md := writeEvidence(t, m.taskDir(r), "md", []byte("# Context"))
 	out := filepath.Join(m.taskDir(r), "output")

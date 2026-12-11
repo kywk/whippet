@@ -21,13 +21,13 @@ func TestCustomReportAuthorSnapshotAndPreviewRevision(t *testing.T) {
 	}
 	d := m7Dispatch(t, false)
 	d.Author = a
-	for _, dispatch := range []Dispatch{d, {Kind: "run", Script: d.Script, TimeoutMS: 1000, CustomReport: json.RawMessage(`{"schemaVersion":1,"items":[]}`), Revision: &a.BaseRevision}} {
+	for _, dispatch := range []Dispatch{d, {Kind: "run", ScriptOrigin: "manual", Script: d.Script, TimeoutMS: 1000, CustomReport: json.RawMessage(`{"schemaVersion":1,"items":[]}`), Revision: &a.BaseRevision}} {
 		raw, err := json.Marshal(dispatch)
 		var decoded Dispatch
 		if err != nil || json.Unmarshal(raw, &decoded) != nil || validDispatch(decoded) != nil {
 			t.Fatalf("valid CR2 dispatch rejected for %s", dispatch.Kind)
 		}
-		r := record{RunID: newID(), AttemptID: newID(), Kind: dispatch.Kind}
+		r := record{ScriptOrigin: "manual", RunID: newID(), AttemptID: newID(), Kind: dispatch.Kind}
 		if err := m.prepare(r, decoded); err != nil {
 			t.Fatal(err)
 		}
@@ -100,7 +100,7 @@ func TestCustomReportHarnessRoutesOnlyPinnedQATools(t *testing.T) {
 	if err := validAuthorMetadata(a, nil); err != nil {
 		t.Fatal(err)
 	}
-	r := record{RunID: newID(), AttemptID: newID(), Kind: "author", TimeoutMS: 180000, Author: a}
+	r := record{ScriptOrigin: "manual", RunID: newID(), AttemptID: newID(), Kind: "author", TimeoutMS: 180000, Author: a}
 	args := map[string]string{
 		"propose_custom_report":         `{"stateRevision":1,"settings":{"schemaVersion":1,"items":[]}}`,
 		"request_custom_report_preview": `{"stateRevision":2,"requestId":"` + previewRequest + `"}`,

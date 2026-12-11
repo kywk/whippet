@@ -54,7 +54,7 @@ func TestLiveSensitiveWireResumeBeforeJPEGAndLateAnswerDoesNotStopRun(t *testing
 	}
 	defer m.Close()
 	m.records[r.AttemptID] = r
-	if err = m.prepare(r, Dispatch{Script: "fixture", TimeoutMS: 1000}); err != nil {
+	if err = m.prepare(r, Dispatch{ScriptOrigin: "manual", Script: "fixture", TimeoutMS: 1000}); err != nil {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(m.taskDir(r), "live")
