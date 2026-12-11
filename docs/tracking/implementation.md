@@ -33,15 +33,15 @@
 
 ## 下一步
 
-[結案交接與下一位 PM 的 Prompt](../requirements/single-track-consolidation/pm-prompt.md)。開工時在本表登記承接者。
+[結案交接與下一位 PM 的 Prompt](../requirements/single-track-consolidation/pm-prompt.md)。開工時在本表登記承接者。整合分支 `ops/next-steps`，worktree `~/workspace/worktree/whippet/next-steps`。
 
 | 任務 | 狀態 | 依賴 | 完成條件 |
 | --- | --- | --- | --- |
-| NX-1 Compose 全堆疊部署驗證 | 待辦 | — | 乾淨環境依 README 建置映像，`migrate` 成功後 Server／Web 啟動；正式 profile 無種子、local profile 有種子；從 Web 執行範例測試並開啟報告。 |
-| NX-2 本地純 Playwright 路徑實機補驗 | 待辦 | — | 真實 Manager／Docker Worker 上 retest、inspection、登入驗證、custom report 預覽通過；`custom-report-acceptance.py` 與黃金任務集重跑。 |
-| NX-3 Web 人工走查 | 待辦 | — | 真實 Chrome 走完登入、全站管理、設定提案、撰稿、驗證、發佈、正式 Run 報告、MCP Token。 |
-| NX-4 測試 Workspace 試行 | 待辦 | NX-1 | 清庫部署，設定一個 Workspace 的 Corgi Project、Key 與目標，從正常入口完成撰稿與驗證並記錄 ID。 |
-| NX-5 測試技術債 | 待辦 | — | 修正 `go vet -tags=integration` 的 5 則警告；8 個里程碑命名的測試依行為更名，斷言不變。 |
+| NX-1 Compose 全堆疊部署驗證 | 進行中（2026-12-11，Herdr Codex GPT-6.2-Sol ultra `nx1-compose`） | — | 乾淨環境依 README 建置映像，`migrate` 成功後 Server／Web 啟動；正式 profile 無種子、local profile 有種子；從 Web 執行範例測試並開啟報告。 |
+| NX-2 本地純 Playwright 路徑實機補驗 | 進行中（2026-12-11，Herdr Codex GPT-6.2-Sol ultra `nx2-playwright`） | — | 真實 Manager／Docker Worker 上 retest、inspection、登入驗證、custom report 預覽通過；`custom-report-acceptance.py` 與黃金任務集重跑。 |
+| NX-3 Web 人工走查 | 待辦（總指揮以 Chrome 執行，待 NX-1 堆疊） | — | 真實 Chrome 走完登入、全站管理、設定提案、撰稿、驗證、發佈、正式 Run 報告、MCP Token。 |
+| NX-4 測試 Workspace 試行 | 待辦（使用者 2026-12-11 指定：本機 Compose 清庫重建，接本機 `../corgi`） | NX-1 | 清庫部署，設定一個 Workspace 的 Corgi Project、Key 與目標，從正常入口完成撰稿與驗證並記錄 ID。 |
+| NX-5 測試技術債 | 進行中（2026-12-11，Herdr Codex GPT-6.2-Astra low `nx5-test-debt`） | — | 修正 `go vet -tags=integration` 的 5 則警告；8 個里程碑命名的測試依行為更名，斷言不變。 |
 
 ## Corgi 單軌串接與消費端治理
 
