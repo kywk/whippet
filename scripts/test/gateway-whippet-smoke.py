@@ -806,7 +806,20 @@ def run(args, root):
                                   "requires": "--gateway-binary"}), flush=True)
 
         check.mcp_queue(restart_whippet if args.external_only else None, owns_pool, recover_gateway)
-        check.mcp(site_port)
+        class UnapprovedSite(BaseHTTPRequestHandler):
+            def do_GET(self):
+                contacted.set()
+                self.send_response(204)
+                self.end_headers()
+
+        contacted = threading.Event()
+        with ThreadingHTTPServer(("0.0.0.0", 0), UnapprovedSite) as offsite:
+            threading.Thread(target=offsite.serve_forever, daemon=True).start()
+            try:
+                check.mcp(site_port, offsite.server_port)
+                assert not contacted.is_set(), "MCP visited an unapproved origin"
+            finally:
+                offsite.shutdown()
         if args.external_only:
             check.expired_submit()
         print(json.dumps({"phase": "complete", "externalOnly": args.external_only}), flush=True)
@@ -1473,7 +1486,7 @@ COMMIT;
         print(json.dumps({"entry": "mcp-no-browser", "runId": run_id, "gatewayTaskId": task["task_id"], "poolZeroDenied": test_pool_limits,
                           "restartReplayed": bool(restart)}), flush=True)
 
-    def mcp(self, site_port):
+    def mcp(self, site_port, offsite_port):
         call = self.mcp_call
         request_id = lambda: str(uuid.uuid4())
         token = self.api("POST", self.work_path + "/agent-tokens", {"name": "GW3 scope"}, (201,))["token"]
@@ -1491,6 +1504,12 @@ COMMIT;
         assert call(foreign, "browser_session_status", ids, allow_error=True)[1]
         snap, _ = call(token, "browser_navigate", {"url": f"http://host.docker.internal:{site_port}"}, metadata={**ids, "callId": request_id()})
         assert "GW-3 synthetic site" in json.dumps(snap), snap
+        denied, failed = call(token, "browser_navigate", {"url": f"http://host.docker.internal:{offsite_port}"},
+                              allow_error=True, metadata={**ids, "callId": request_id()})
+        # The session boundary hides browser errors. Check zero requests at
+        # the unapproved origin and confirm that this lease still works.
+        assert failed and denied.get("error") == "tool_unavailable", denied
+        assert browser_state("ready")
         call(token, "browser_session_close", ids)
         until("interactive browser reclaimed", lambda: browser_state("closed"))
         self.wait_for_pool_release()
@@ -1519,7 +1538,7 @@ COMMIT;
         interactive_item = {"test": interactive["testId"], "session": interactive["editingSessionId"]}
         self.validate(interactive_item, self.draft(interactive_item))
         print(json.dumps({"entry": "mcp-interactive", "sessionId": ids["sessionId"], "runId": task["runId"], "crossTokenDenied": True,
-                          "gatewayPoolOccupied": occupied, "browserReclaimed": True}), flush=True)
+                          "offsiteDenied": True, "gatewayPoolOccupied": occupied, "browserReclaimed": True}), flush=True)
 
         self.select_author_target(external=True)
         token = self.api("POST", self.work_path + "/agent-tokens", {"name": "GW3 external claim"}, (201,))["token"]
@@ -1547,6 +1566,12 @@ COMMIT;
         assert "GW-3 synthetic site" in json.dumps(page), page
         assert self.pool_occupancy() == 1
         submit = {**bound, "submitId": request_id(), "output": {"message": "提供合成標題測試。", "script": SCRIPT, "requestValidation": True}}
+        assert call(other, "task_submit", {**submit, "submitId": request_id()}, allow_error=True)[1]
+        assert call(token, "task_tool_call", {**bound, "callId": request_id(), "name": "publish",
+                                              "arguments": {}}, allow_error=True)[1]
+        assert command("docker", "exec", self.db_name, "psql", "-U", "postgres", "-Atc",
+                       f"SELECT count(*) FROM test_versions WHERE test_id='{uuid.UUID(item['test'])}'") == "0"
+
         def submit_after_cleanup():
             result, failed = call(token, "task_submit", submit, allow_error=True)
             if failed:
@@ -1560,7 +1585,8 @@ COMMIT;
         validation = self.validate(item, self.draft(item))
         self.select_author_target(external=False)
         print(json.dumps({"entry": "mcp-claim", "runId": run_id, "attemptId": task["attemptId"],
-                          "validationRunId": validation, "crossTokenDenied": True, "browserReclaimed": True}), flush=True)
+                          "validationRunId": validation, "crossTokenDenied": True, "crossWorkspaceSubmitDenied": True,
+                          "publishDenied": True, "browserReclaimed": True}), flush=True)
 
     def expired_submit(self):
         self.select_author_target(external=True)
