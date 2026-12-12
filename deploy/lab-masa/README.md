@@ -45,7 +45,7 @@ provision 須有專屬 Workspace、Project、節點與 Manager。host-approvals.
 
 runner.env 僅放 MANAGER_TOKEN 及 WHIPPET_AUTHOR_INTENT_BASE_URL、WHIPPET_AUTHOR_INTENT_API_KEY、WHIPPET_AUTHOR_INTENT_MODEL。JOURNAL 是 0700 持久工作目錄，SOCKET 指向本機 Docker socket，WORKER_DIGEST 比對清單。先確認專屬 Manager 已註冊、離線並完成指派。重啟沿用 JOURNAL。
 
-doctor 只讀 GET /api/admin/health，退出碼 0 正常、1 警告、2 阻塞或未知。smoke 需另備工作站 0700 smoke-driver，以 SMOKE_SHA256 釘選。透過 stdin 接收 scripts/checks.py 的 JSON 請求，使用獨立測試身分走 E01 與 E10，stdout 回傳同 nonce、workspace、source、origin、contentMatch、reclaimed、expected、actual、published、status、reports。每份報告含 taskId、runId、readable，工具再查 Run。轉送只允許固定晴日小舖路徑，驗證 TLS、移除 Cookie、不得接受動態目的地。正式發佈仍需人工授權。留存私有 smoke.jsonl。
+doctor 只讀 GET /api/admin/health，退出碼 0 正常、1 警告、2 阻塞或未知。smoke 需另備工作站 0700 smoke-driver，以 SMOKE_SHA256 釘選。透過 stdin 接收 scripts/checks.py 的 JSON 請求，使用獨立測試身分走 E01 與 E10，stdout 回傳同 nonce、workspace、source、origin、contentMatch、reclaimed、expected、actual、published、status、reports。每份報告含 runId 與 readable，受管驗證另帶 taskId。正式 Run 使用本地佇列。工具回查兩份報告的案例、Run 種類及正式版本。轉送只允許固定晴日小舖路徑，驗證 TLS、移除 Cookie、不得接受動態目的地。正式發佈仍需人工授權。留存私有 smoke.jsonl。
 
 reset 獨立使用 `scripts/reset.sh --config "$C" --environment "$PROJECT" --database "$DB" --confirm "ERASE-$DB"`。只刪指定庫，保留報告、備份及映像。先停服務並隔離寫入，DEDICATED=yes 且 PostgreSQL 標籤 whippet.dedicated 必須等於 DB。共用實例禁用。
 

@@ -75,10 +75,20 @@ def smoke(cfg, args):
                 result["status"] == ("succeeded" if case == "E01" else "failed"), "wrong outcome")
         require(set(result["reports"]) == ({"verify", "formal"} if case == "E01" else {"verify"}),
                 "report types")
-        for report in result["reports"].values():
+        test_id = None
+        for role, report in result["reports"].items():
             ident = str(uuid.UUID(report["runId"]))
             live = api(cfg, "/api/runs/"+ident)
-            require(live["workspaceId"] == args.workspace and live["status"] == result["status"]
-                    and live["reportUrl"], "live report missing")
-            require(report["readable"] is True and report["taskId"], "missing task or report")
+            require(live["id"] == ident and live["workspaceId"] == args.workspace and
+                    live["status"] == result["status"] and
+                    live.get("reportUrl") == f"/api/runs/{ident}/artifacts/report.html" and
+                    report["readable"] is True, "live report missing")
+            if test_id is None:
+                test_id = str(uuid.UUID(live["testId"]))
+            require(live["testId"] == test_id, "different test")
+            if role == "formal":
+                # Published runs use the local queue, with no Corgi task.
+                require(live["kind"] == "run" and live.get("versionId"), "missing published version")
+            else:
+                require(live["kind"] == "validation" and report.get("taskId"), "missing validation task")
         print(case, "verified")

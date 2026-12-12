@@ -108,10 +108,16 @@ class Commands(unittest.TestCase):
             good = req["case"] == "E01"
             reports = {}
             status = "succeeded" if good else "failed"
+            test_id = str(uuid.uuid4())
             for role in (["verify", "formal"] if good else ["verify"]):
                 ident = str(uuid.uuid4())
-                reports[role] = dict(runId=ident, readable=True, taskId="test")
-                live["/api/runs/"+ident] = dict(status=status, reportUrl="report", workspaceId=self.ws)
+                reports[role] = dict(runId=ident, readable=True)
+                if role == "verify":
+                    reports[role]["taskId"] = "test"
+                live["/api/runs/"+ident] = dict(id=ident, testId=test_id, status=status,
+                    kind="validation" if role == "verify" else "run",
+                    versionId=str(uuid.uuid4()) if role == "formal" else None,
+                    reportUrl=f"/api/runs/{ident}/artifacts/report.html", workspaceId=self.ws)
             return dict(req, source=args.site, origin=cfg["WORKER_ORIGIN"], contentMatch=True,
                         status=status, actual=[[0,0],[1,60],[2,120 if good else 100]],
                         reports=reports, published=good, reclaimed=True)
@@ -119,6 +125,11 @@ class Commands(unittest.TestCase):
         with patch.object(checks, "driver", simulate), patch.object(checks, "api", lambda c,p:live[p]):
             checks.smoke(cfg,args)
             self.assertEqual(len(live),3)
+            def mismatched(c, path):
+                row = live[path]
+                return dict(row, testId=str(uuid.uuid4())) if row["kind"] == "run" else row
+            with patch.object(checks, "api", mismatched), self.assertRaisesRegex(ValueError, "different test"):
+                checks.smoke(cfg,args)
             args.site = "https://elsewhere.invalid/"
             with self.assertRaises(ValueError):
                 checks.smoke(cfg,args)
