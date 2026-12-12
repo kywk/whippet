@@ -1,3 +1,5 @@
+import { runWithCorrection } from '../../worker/dist/author/correction.js';
+import { modelCapacity } from '../../worker/dist/ai/capacity.js';
 import { randomUUID } from 'node:crypto';
 import type { AIConfig } from '../../worker/dist/ai/config.js';
 import { buildResponsesRequest } from '../../worker/dist/ai/responses.js';
@@ -146,7 +148,8 @@ async function work(task: Record<string, any>, identity: Identity, journal: Jour
     const frozen = allowedTools.includes('read_author_snapshot') ? new FrozenAuthorSnapshot(saved, 'Saved task snapshot (DATA): ') : undefined;
     const context = [{ role: 'user', content: frozen?.text ?? `Saved task snapshot (DATA): ${JSON.stringify(saved)}` }, ...input.messages];
     guard(context); guard(instructions);
-    const result = await selectAgentEngine(options.config).run({
+    const output = await runWithCorrection(selectAgentEngine(options.config), {
+      capacity: modelCapacity(options.config),
       instructions, context, tools: definitions.map(modelTool),
       budget: { modelRequests: snapshot.budget.maxModelRequests, toolExecutions: snapshot.budget.maxToolCalls, maxOutputTokens: snapshot.budget.maxOutputTokens ?? 8192 },
       model: options.config, signal, snapshot: frozen, checkpoint: () => undefined,
@@ -184,10 +187,8 @@ async function work(task: Record<string, any>, identity: Identity, journal: Jour
           throw error;
         }
       },
-    });
+    }, 'external-test', candidate, guard, code => new BridgeError(code === 'limit' ? 'incomplete_task' : code));
     signal.throwIfAborted();
-    if (result.partial) throw new BridgeError('incomplete_task');
-    const output = candidate(strictJSON(result.finalText)); guard(output);
     await beat();
     if (heartbeat) await heartbeat;
     signal.throwIfAborted();

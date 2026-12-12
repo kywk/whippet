@@ -11,6 +11,12 @@ export function modelResponseFailureStage(raw: unknown): ModelRequestFailureStag
   return reason === "max_output_tokens" ? "INCOMPLETE_MAX_OUTPUT_TOKENS" : reason === "content_filter" ? "INCOMPLETE_CONTENT_FILTER" : "INCOMPLETE_UNKNOWN";
 }
 
+export function reportUsage(input: EngineRun, raw: EngineItem) {
+  const usage = raw.usage as EngineItem | undefined;
+  if (usage && [usage.input_tokens, usage.output_tokens].every(n => Number.isSafeInteger(n) && Number(n) >= 0))
+    input.onEvent?.(`author:usage:${usage.input_tokens}:${usage.output_tokens}`);
+}
+
 type ResponseToolCall = EngineItem & { name: string; call_id: string; arguments: string };
 
 // Check identities across the entire response before dispatching any calls.

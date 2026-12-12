@@ -112,8 +112,11 @@ export function parseWorkspaceAuthorOutput(value: unknown, context: WorkspaceCon
       for (const account of context.testAccounts) accountIDs.add(account.accountId.toLowerCase());
     }
     if (proposal.testAccounts.some(account => account.accountId !== null && !accountIDs.has(account.accountId.toLowerCase())) ||
-        proposal.loginRoles.some(role => role.roleId === null || aliases.get(role.roleId) !== origin(role.loginOrigin))) throw new AuthorError("invalid_response");
-  } catch { throw new AuthorError("invalid_response"); }
+        proposal.loginRoles.some(role => role.roleId === null || aliases.get(role.roleId) !== origin(role.loginOrigin))) throw new InvalidOutputSource("invalid_response");
+  } catch (error) {
+    if (error instanceof InvalidOutputSource) throw error;
+    throw new AuthorError("invalid_response");
+  }
   return v;
 }
 
@@ -217,3 +220,6 @@ export function validateAuthorInput(value: unknown): AuthorInput {
     validation.error !== undefined && (typeof validation.error !== "string" || [...validation.error].length > 4000))) throw new AuthorError("invalid_input");
   return v;
 }
+
+// A valid proposal referencing unknown identities is not a formatting error.
+export class InvalidOutputSource extends AuthorError {}

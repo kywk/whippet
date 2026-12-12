@@ -332,3 +332,16 @@ test('planner can report a blocker without inventing a Plan candidate',async()=>
  assert.equal(out.message,'請先設定 Workspace 登入角色；尚未建立 Plan。');
  assert.equal((out as any).planCandidate,undefined);assert.equal(out.script,undefined);assert.equal(out.requestValidation,undefined);
 });
+
+test("W1-03 planner repairs malformed JSON but cannot mint a plan reference", async () => {
+  for (const forged of [true, false]) {
+    let requests = 0;
+    const result = runAuthor(input("usecase-planner"), config, undefined, { fetcher: async () => {
+      const output_text = ++requests === 1 ? "{" : forged ? JSON.stringify({ message:"fake", planCandidate:{candidateRef:id} }) : finalText;
+      return Response.json({ status:"completed", output:[], output_text });
+    } });
+    if (forged) await assert.rejects(result, { code:"invalid_response" });
+    else assert.deepEqual(await result, { message:"完成" });
+    assert.equal(requests, 2);
+  }
+});

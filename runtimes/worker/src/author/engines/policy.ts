@@ -4,7 +4,7 @@ import { modelCapacity } from "../../ai/capacity.js";
 import { AuthorError } from "../types.js";
 import { pruneSnapshots, type EngineItem, type EngineResult, type EngineRun } from "../engine.js";
 import { loadToolRegistry, modelTool, validateToolArguments, validateToolResult, type ToolDefinition } from "../registry.js";
-import { guardRequest, modelResponseFailureStage, outputTokenLimit, partialResult, requestSettings, responseToolCalls, withAbort } from "../engine-policy.js";
+import { reportUsage, guardRequest, modelResponseFailureStage, outputTokenLimit, partialResult, requestSettings, responseToolCalls, withAbort } from "../engine-policy.js";
 import { ContextCapacityError, estimateInputTokens, fitContext } from "./context.js";
 
 export class AdapterPolicy {
@@ -78,10 +78,6 @@ export class AdapterPolicy {
     return clean;
   }
   accepted() { this.input.onEvent?.(`author:model:${this.requests}:succeeded`); }
-  usage(input: unknown, output: unknown) {
-    if (Number.isSafeInteger(input) && Number.isSafeInteger(output) && Number(input) >= 0 && Number(output) >= 0)
-      this.input.onEvent?.(`author:usage:${input}:${output}`);
-  }
   validateCall(name: string, args: unknown) {
     const definition = this.definitions.find(d => d.name === name);
     if (!definition) this.fail("invalid_response");
@@ -95,6 +91,7 @@ export class AdapterPolicy {
       try { this.input.onModelRequestFailure?.(stage); } catch { /* Diagnostics never change semantics. */ }
       this.fail("invalid_response");
     }
+    reportUsage(this.input, data);
     if (JSON.stringify(raw).includes(this.config.apiKey)) this.fail("sensitive_output");
     if (data.output.some(item => !item || typeof item.type !== "string")) this.fail("invalid_response");
     try {

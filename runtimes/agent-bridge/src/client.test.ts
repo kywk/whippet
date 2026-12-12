@@ -305,3 +305,32 @@ test('429 is explicit and never automatically resends a control operation', asyn
   await assert.rejects(client.call('task_claim', { requestId: randomUUID() }), (error: unknown) => error instanceof BridgeError && error.code === 'rate_limited');
   assert.equal(requests, 1);
 });
+
+for (const engine of ["vercel", "pi"] as const) {
+  test(`W1-03 MCP ${engine} corrects once before journaling and never repeats task tools`, async t => {
+    for (const outcome of ["valid", "forged", "tool", "exhausted"]) {
+      const f = fixture(t);
+      const bodies: Wire[] = [];
+      if (outcome === "exhausted") f.task.contextBundle.author.budget.maxModelRequests = 2;
+      const modelFetch: typeof fetch = async (_, init) => {
+        bodies.push(strictJSON(String(init?.body)));
+        if (bodies.length === 1) return Response.json(envelope([call("read_draft", "one")]));
+        if (bodies.length === 2) return Response.json(envelope([text('{"message":"private-invalid"}')]));
+        return Response.json(envelope([outcome === "tool" ? call("read_draft", "two") :
+          text(JSON.stringify({ message: "已讀取", requestValidation: false, ...(outcome === "forged" ? { selfTestPassed: true } : {}) }))]));
+      };
+      const result = runOnce({ ...f.options, config: { ...config, engine }, modelFetch });
+      if (outcome === "valid") assert.equal((await result).state, "submitted");
+      else await assert.rejects(result, { code: "invalid_response" });
+      assert.equal(f.calls.filter(c => c.params?.name === "task_tool_call").length, 1);
+      assert.equal(f.submissions.length, outcome === "valid" ? 1 : 0);
+      assert.equal(bodies.length, outcome === "exhausted" ? 2 : 3);
+      if (bodies[2]) {
+        assert.deepEqual(bodies[2].tools, []);
+        assert.equal(bodies[2].tool_choice, "none");
+        assert.doesNotMatch(JSON.stringify(bodies[2]), /private-invalid/);
+      }
+      assert.doesNotMatch(readFileSync(f.stateFile, "utf8"), /private-invalid/);
+    }
+  });
+}

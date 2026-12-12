@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { loadToolRegistry, sha256 } from "../registry.js";
 import { createServer, type ServerResponse } from "node:http";
 import { once } from "node:events";
 import type { AIConfig } from "../../ai/config.js";
@@ -52,4 +54,20 @@ export function runInput(config: AIConfig, overrides: Partial<EngineRun> = {}): 
       if (!response.ok) throw new Error("fixture_http_error");
       return response.json();
     }, ...overrides };
+}
+
+// Pin the same packaged skill and registry as a managed Run.
+export function pinSkill(task: import("../types.js").AuthorInput, requests?: number) {
+  const id = task.author.skillId!;
+  const root = new URL("../../../skills/" + id + "/", import.meta.url);
+  const bytes = readFileSync(new URL("manifest.json", root));
+  const manifest = JSON.parse(bytes.toString());
+  const registry = loadToolRegistry();
+  Object.assign(task.author, {
+    skills: [{ id, version: "1", sha256: sha256(readFileSync(new URL("SKILL.md", root))),
+      manifestSha256: sha256(bytes), referenceHashes: Object.fromEntries(manifest.references.map((r: Wire) => [r.id, r.sha256])) }],
+    budget: { ...manifest.budget, maxModelRequests: requests ?? manifest.budget.maxModelRequests },
+    model: manifest.model, toolRegistryVersion: registry.version, toolRegistrySha256: registry.sha256,
+  });
+  return task;
 }

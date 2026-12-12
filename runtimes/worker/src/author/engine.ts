@@ -6,7 +6,7 @@ import type { FrozenAuthorSnapshot } from "./snapshot.js";
 import type { ConversationMemory } from "./conversation-memory.js";
 import type { ModuleCandidateStore } from "./module-candidate.js";
 import { AuthorError } from "./types.js";
-import { guardRequest, modelResponseFailureStage, outputTokenLimit, partialResult, requestSettings, responseToolCalls } from "./engine-policy.js";
+import { reportUsage, guardRequest, modelResponseFailureStage, outputTokenLimit, partialResult, requestSettings, responseToolCalls } from "./engine-policy.js";
 import { ContextCapacityError, estimateInputTokens, fitContext } from "./engines/context.js";
 
 export type EngineItem = Record<string, unknown>;
@@ -118,6 +118,7 @@ export const builtinEngine: AgentEngine = {
       if (data.status !== "completed" || data.error || !Array.isArray(data.output)) return invalidEnvelope(raw);
       const output = data.output as EngineItem[];
       if (output.some(item => !item || typeof item !== "object" || typeof item.type !== "string")) return invalidEnvelope(raw);
+      reportUsage(input, data);
       const calls = responseToolCalls(output, seen);
       input.onEvent?.(`author:model:${request + 1}:succeeded`);
       if (!calls.length) {
