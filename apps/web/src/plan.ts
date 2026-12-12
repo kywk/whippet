@@ -56,3 +56,83 @@ export function validRepairContent(content: string): boolean {
   // UTF-16 lone surrogates cannot represent valid UTF-8 scalar values.
   return Boolean(content.trim()) && !content.includes('\0') && Array.from(content).length <= 16000 && !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(content);
 }
+
+const phaseActions: Record<string, string[]> = {
+  preparing: ['cancel', 'view_progress'], running: ['cancel', 'view_progress'],
+  awaiting_input: ['reply', 'open_similar'], awaiting_confirmation: ['confirm_plan', 'edit_plan'],
+  reconciling: ['refresh', 'view_evidence'],
+  blocked: ['revalidate', 'retry_author', 'continue', 'retry_summary', 'view_difference'],
+  ready_to_publish: ['review', 'publish'], published: ['run_version', 'edit'],
+};
+
+const reasons: Record<string, string> = {
+  intent_rejected: '需求未受理，已保留草稿。請補充測試範圍與預期。',
+  rate_limited: 'AI 服務暫時限流，已保留進度。請稍後查詢。',
+  invalid_output: 'AI 回覆格式不符，已保留上次草稿。請核對需求或聯絡管理員。',
+  budget_exhausted: '可用額度已用完，已保留目前成果。請縮小範圍或聯絡管理員。',
+  site_unreachable: '無法連線至測試網站，請管理員確認網址與連線設定。',
+  assertion_failed: '驗收結果與預期不符。保留原預期與失敗紀錄，請核對差異。',
+  user_cancelled: '已依要求停止，原紀錄保留，不會自動續跑。',
+  lease_expired: '租約已逾期，原驗證仍為取消。請先查核網站是否已建立訂單或變更資料。',
+  result_unknown: '結果尚未確認，請先查核網站上的訂單與資料，切勿重送。',
+  missing_report: '缺少驗證報告，請查詢原任務，暫時無法發佈。',
+  snapshot_mismatch: '版本或設定已變更，舊紀錄保留。請重新載入並核對。',
+  gateway_unavailable: '服務暫時無法連線，請查詢原任務。',
+  gateway_capability_mismatch: '執行環境不支援這項工作，請聯絡管理員。',
+  locator_failed: '找不到畫面元素，請核對失敗步驟與原始報告。',
+};
+
+export function planControls(plan: Plan, revision: number, contextRevision?: number) {
+  const w = plan.workflow;
+  const stage = plan.stages.find(s => s.status !== 'ready');
+  const reason = w?.reasonCode;
+  const known = !!w && w.sequence > 0 && Number.isFinite(Date.parse(w.lastProgressAt)) &&
+    w.completedStages === (stage ? plan.stages.indexOf(stage) : plan.stages.length) && w.stageId === stage?.id &&
+    Object.hasOwn(phaseActions, w.phase) && w.actions.every(a => phaseActions[w.phase].includes(a)) &&
+    (reason === undefined || Object.hasOwn(reasons, reason));
+  const current = known && w.revision === revision && w.contextRevision === contextRevision &&
+    plan.baseRevision === revision && plan.contextRevision === contextRevision;
+  const allows = (action: string) => current && w.actions.includes(action);
+  const stopped = plan.status === 'stopped' && plan.error !== 'cancelled';
+  const review = plan.status === 'draft' || plan.status === 'confirmed';
+  const source = stage?.validationRunId ?? stage?.authorRunId;
+  const blocked = current && w.phase === 'blocked' && w.actions.length === 1;
+  const stageSource = stopped && !plan.validationRunId && blocked && !!source && source === w.runId && !!stage?.moduleTestId && stage.action !== 'reuse';
+  const safeRetry = !reason || ['invalid_output', 'rate_limited', 'site_unreachable', 'locator_failed'].includes(reason);
+  const difference = reason === 'assertion_failed' || !!w?.actions.includes('view_difference');
+  const message = !known ? '無法辨識目前進度，已停用操作。請重新載入。'
+    : w.phase === 'reconciling' ? (reason === 'user_cancelled' ? '取消中，正在等待回收。' : '正在核對這次執行結果並等待回收。') +
+      (w.delayed ? '已超過一分鐘。' : '') + '請先查核網站是否已變更，切勿重送。'
+    : !current ? reasons.snapshot_mismatch : reason ? reasons[reason]
+    : !w.actions.length && w.phase !== 'published' ? '已保留進度，目前沒有可用操作。請聯絡工作區管理員。'
+    : undefined;
+  return {
+    known, current, message, stage, difference,
+    active: !!w && ['running', 'preparing', 'reconciling'].includes(w.phase),
+    confirm: review && !reason && allows('confirm_plan'), edit: review && !reason && allows('edit_plan'),
+    cancel: plan.status !== 'stopped' && plan.status !== 'done' && allows('cancel') && (!reason || reason === 'rate_limited'),
+    publish: !reason && allows('publish'),
+    retry: stageSource && safeRetry && allows('retry_author') && stage?.status === 'failed',
+    resume: stageSource && !reason && allows('continue') && stage?.status === 'authoring' && !stage.validationRunId,
+    revalidate: stopped && blocked && reason === 'lease_expired' && allows('revalidate') && !!w.runId &&
+      (stage ? stageSource && stage.status === 'failed' && stage.validationRunId === w.runId &&
+        !!w.candidateVersionId && w.candidateVersionId === stage.candidateVersionId
+        : !!w.bundleHash && plan.validationRunId === w.runId),
+    retrySummary: blocked && safeRetry && allows('retry_summary') && plan.status === 'composed',
+  };
+}
+
+export function summaryMatches(plan: Plan, summary?: PlanSummary | null) {
+  return !!summary && !summary.stale && summary.planRevision === plan.revision &&
+    summary.planId === plan.id && summary.runId === plan.workflow?.runId;
+}
+
+// Read sequence changes on every GET. Only evidence and permissions bind human approval.
+export function batchKey(plan: Plan, summary: PlanSummary, report: string, updated: string) {
+  return JSON.stringify([{ ...plan, workflow: undefined }, summary, report, updated]);
+}
+
+export function olderWorkflow(old: Plan | undefined, next: Plan | null) {
+  return old && next && old.id === next.id && old.editingSessionId === next.editingSessionId &&
+    old.workflow && next.workflow && next.workflow.sequence < old.workflow.sequence;
+}

@@ -7,7 +7,7 @@ const web = new URL(process.env.WEB_URL ?? 'http://127.0.0.1:5187/');
 assert.equal(web.hostname, '127.0.0.1');
 const out=process.env.REVIEW_OUT ?? '/private/tmp/whippet-m10-web-review/publish-storm/latest';
 await mkdir(out,{recursive:true});
-const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_EXECUTABLE ?? '/Users/kywk/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell'});
+const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_EXECUTABLE});
 const results=[];const now='2026-11-13T00:00:00Z',tid='synthetic-usecase',sid='synthetic-session',wid='synthetic-workspace',pid='synthetic-plan';
 const user={id:'dev-qa',name:'QA User',role:'none',permissions:{createWorkspace:false,manageUsers:false,manageSuperAdmins:false}};
 const access={manageTests:true,manageSettings:false,manageMembers:false,manageWorkspaceAdmins:false,manageAgentTokens:false};
@@ -23,7 +23,8 @@ try{for(const [size,width]of [['desktop',1440],['narrow',390]])for(const status 
  const context=await browser.newContext({viewport:{width,height:width===390?844:1000},reducedMotion:'reduce'});const page=await context.newPage();page.setDefaultTimeout(10000);const calls=[],errors=[];let published=false,signedIn=false,publishAt;
  const test=()=>({id:tid,workspaceId:wid,kind:'usecase',name:'合成發布收斂',description:'合成 fixture',tags:[],metadataRevision:published?2:1,publishedVersionId:published?version.id:null,activeEditingSession:published?null:{id:sid,status:'active',draftRevision:2,updatedAt:now}});
  const session=()=>({id:sid,testId:tid,workspaceId:wid,status:published?'published':'active',sourceVersionId:null,sourceVersion:null,conversationId:'chat',conversationSummary:null,contextRevision:1,draft:published?null:draft,summary:null,pendingRunIds:[],reclaimPending:false,publishedVersionId:published?version.id:null,createdAt:now,closedAt:published?now:null});
- const plan=()=>({id:pid,testId:tid,editingSessionId:sid,revision:3,baseRevision:2,contextRevision:1,status:published?'done':'composed',validationRunId:run.id,stages:[{id:'candidate',title:'合成新建',action:'create',status:'ready',module:{slug:candidate.slug,moduleKind:'step',description:'合成'},moduleTestId:candidate.testId,candidateVersionId:candidate.versionId,draftRevision:2,args:{}}]});
+ let sequence=0;
+ const plan=()=>({workflow:{planId:pid,testId:tid,editingSessionId:sid,revision:2,contextRevision:1,planRevision:3,lastProgressAt:now,delayed:false,sequence:++sequence,phase:published?'published':'ready_to_publish',actions:published?['run_version','edit']:['review','publish'],completedStages:1,runId:'summary'},id:pid,testId:tid,editingSessionId:sid,revision:3,baseRevision:2,contextRevision:1,status:published?'done':'composed',validationRunId:run.id,stages:[{id:'candidate',title:'合成新建',action:'create',status:'ready',module:{slug:candidate.slug,moduleKind:'step',description:'合成'},moduleTestId:candidate.testId,candidateVersionId:candidate.versionId,draftRevision:2,args:{}}]});
  const summary=()=>({runId:'summary',planId:pid,planRevision:3,batchHash:'b'.repeat(64),status:'succeeded',stale:false,publishReady:!published,message:'合成摘要',name:'合成批次',description:'合成完整摘要，無真實驗證。',backgroundSummary:'合成背景。',candidates:[candidate]});
  await page.addInitScript(()=>addEventListener('DOMContentLoaded',()=>{const b=document.createElement('div');b.textContent='合成 API 回歸測試 · 非真後端驗收';b.style.cssText='position:fixed;bottom:0;left:0;right:0;z-index:99999;background:#fff0b5;color:#432b00;text-align:center;padding:5px;pointer-events:none';document.body.append(b);}));
  page.on('pageerror',e=>errors.push(e.message));

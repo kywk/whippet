@@ -189,8 +189,9 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
   const loading = !conversation && !loadError;
   const similarTest = conversation?.similarTest;
   const chatBlocked = submitting || receiptPending(progress) || loading || refreshing || composerGuarded || authorActive || draftDirty || draftBusy || !conversation || Boolean(loadError || syncError);
-  const blocked = chatBlocked || planRunning;
-  const reason = planRunning ? '正在製作或驗證測試，可先輸入下一則需求。' : authorActive ? 'AI 正在處理這一輪。可以先輸入下一則，完成後再送出；離開此頁也不會中斷。'
+  const planHeld = planMode && (planRunning || (sideOpen && !similarTest));
+  const blocked = chatBlocked || planHeld;
+  const reason = planHeld ? (sideOpen ? '請收合面板，核對最新計畫後再送出。' : '請先核對計畫進度，目前可輸入下一則需求。') : authorActive ? 'AI 正在處理這一輪。可以先輸入下一則，完成後再送出；離開此頁也不會中斷。'
     : draftDirty ? '有未儲存的腳本修改，請先到「腳本」儲存，再送出訊息。'
       : draftBusy ? '正在處理草稿操作、同步或 revision 衝突，完成後即可送出。'
         : loadError || syncError ? '對話尚未同步，請先重新整理。'
@@ -467,7 +468,7 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
       {liveView}
     </ChatScroll>
     {planMode && <ConversationPlan api={api} apiBase={apiBase} name={testName} draft={draft}
-      visible={visible && !sideOpen && !similarTest} blocked={chatBlocked} editing={!!content.trim()}
+      visible={visible && !sideOpen && !similarTest} blocked={chatBlocked || !!replacementBusy} editing={!!content.trim()}
       refreshKey={`${refreshRevision}:${completedKey}:${lastMessage?.sequence}`}
       onBusy={setPlanBusy} onRunning={setPlanRunning}
       onRefresh={() => { onRefreshRuns(); void onRefreshSession().catch(() => undefined); }}

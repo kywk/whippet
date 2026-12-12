@@ -387,7 +387,7 @@ function DraftForm({ api, apiBase, testId, visible: editorVisible, initial, runs
       </div>
 
       <div id="side-panel-publish" role="tabpanel" aria-labelledby="side-tab-publish" className="side-panel" hidden={tab !== 'publish'}>
-        {testKind === 'usecase' ? <PlanPanel api={api} testId={testId} session={session} draft={draft} runs={runs} visible={visible && sideOpen && tab === 'publish'} blocked={readOnly || dirty || Boolean(busy) || syncing || settingsSyncing || settingsPending || conflict || conversationGuarded || sessionRefreshing} onGuardChange={setPlanGuarded} onRun={onRun} onPublished={onPublished} onRefresh={() => { onRefreshRuns(); void onRefreshSession().catch(() => undefined); }} /> : <>
+        {testKind === 'usecase' ? <PlanPanel api={api} apiBase={apiBase} testId={testId} session={session} draft={draft} runs={runs} visible={visible && sideOpen && tab === 'publish'} blocked={readOnly || dirty || Boolean(busy) || syncing || settingsSyncing || settingsPending || conflict || conversationGuarded || sessionRefreshing} onGuardChange={setPlanGuarded} onRun={onRun} onPublished={onPublished} onRefresh={() => { onRefreshRuns(); void onRefreshSession().catch(() => undefined); }} /> : <>
         <section className="validate-block" aria-labelledby="validate-title">
           <div className="section-heading"><h3 id="validate-title">驗證</h3><button className="button quiet compact" disabled={Boolean(busy) || syncing} onClick={() => setSyncRevision((value) => value + 1)}>{syncing ? '同步中…' : '重新整理狀態'}</button></div>
           <div className="validation-summary">

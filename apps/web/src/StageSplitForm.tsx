@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { errorMessage } from './api';
 import { editableStage, parseStageEditor } from './plan';
 import type { Plan, PlanStageInput } from './types';
@@ -19,6 +19,7 @@ export function StageSplitForm({ plan, index, disabled, onSubmit, onClose }: Pro
     ], null, 2);
   });
   const [confirmed, setConfirmed] = useState(false);
+  useEffect(() => { if (disabled) setConfirmed(false); }, [disabled]);
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
   const errorRef = useRef<HTMLParagraphElement>(null);

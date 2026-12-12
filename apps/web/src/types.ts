@@ -395,6 +395,7 @@ export interface PlanStage extends PlanStageInput {
 }
 export interface Plan {
   workflow?: {
+    revision: number; contextRevision: number; completedStages: number; lastProgressAt: string; attemptId?: string;
     phase: string; sequence: number; reasonCode?: string; actions: string[]; delayed: boolean;
     runId?: string; stageId?: string; taskId?: string; candidateVersionId?: string; bundleHash?: string;
   };
