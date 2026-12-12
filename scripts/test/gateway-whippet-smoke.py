@@ -649,7 +649,13 @@ def run(args, root):
                         "-p", "127.0.0.1::5432", "-e", "POSTGRES_HOST_AUTH_METHOD=trust",
                         "-e", "POSTGRES_INITDB_ARGS=--auth-host=trust", "postgres"],
                        env=compose_env, check=True)
-        stack.callback(subprocess.run, ["docker", "stop", "-t", "1", db_name], check=False)
+        def stop_database():
+            # --rm releases the volume asynchronously after docker stop returns.
+            subprocess.run(["docker", "stop", "-t", "1", db_name], check=False)
+            until("temporary database removal", lambda: None if command(
+                "docker", "ps", "-aq", "--filter", "name=^/" + re.escape(db_name) + "$") else True, 20)
+
+        stack.callback(stop_database)
         port = command("docker", "port", db_name, "5432").split(":")[-1]
 
         def db_ready():
