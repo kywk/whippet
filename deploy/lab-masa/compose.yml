@@ -1,0 +1,58 @@
+services:
+  migrate:
+    image: ${FLYWAY_IMAGE}
+    pull_policy: never
+    networks: [lab]
+    volumes:
+      - ${SQL_DIR}:/flyway/sql:ro
+    environment:
+      FLYWAY_URL: jdbc:postgresql://${DB_IP}:5432/${DB}
+      FLYWAY_USER: ${OWNER}
+      FLYWAY_PASSWORD: ${PASSWORD}
+      FLYWAY_CLEAN_DISABLED: "true"
+    command: migrate
+  server:
+    image: ${SERVER_IMAGE}
+    pull_policy: never
+    restart: unless-stopped
+    networks: [lab]
+    env_file:
+      - path: ${PRIVATE}/server.env
+        format: raw
+    environment:
+      DATABASE_URL: postgres://${OWNER}:${PASSWORD}@${DB_IP}:5432/${DB}?sslmode=disable
+      WHIPPET_PUBLIC_ORIGIN: ${ORIGIN}
+      TLS_CERT_FILE: /run/tls/server.crt
+      TLS_KEY_FILE: /run/tls/server.key
+      PORT: "8080"
+      ARTIFACT_DIR: /data/artifacts
+    volumes:
+      - ${PRIVATE}/tls:/run/tls:ro
+      - ${REPORTS}:/data/artifacts
+    healthcheck:
+      test: [CMD, /app/whippet-server, healthcheck]
+      interval: 3s
+      timeout: 4s
+      retries: 20
+  web:
+    image: ${WEB_IMAGE}
+    pull_policy: never
+    restart: unless-stopped
+    networks: [lab]
+    environment:
+      WHIPPET_API_UPSTREAM: https://${PROJECT}-server-1:8080
+      WHIPPET_API_CA_FILE: /ca.pem
+    volumes:
+      - ${CA}:/ca.pem:ro
+    depends_on:
+      server:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1/]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+networks:
+  lab:
+    external: true
+    name: ${NETWORK}

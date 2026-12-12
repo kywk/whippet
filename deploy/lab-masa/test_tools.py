@@ -1,0 +1,152 @@
+import contextlib
+import datetime as dt
+import io
+import json
+import sys
+import tempfile
+import unittest
+import uuid
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent/"scripts"))
+import checks
+import provision
+import operations
+from database import Database
+
+
+class Commands(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.ws = str(uuid.uuid4())
+
+    def write(self, name, obj):
+        path = self.root/name
+        path.write_text(json.dumps(obj))
+        path.chmod(0o600)
+
+    def test_provision_twice(self):
+        cfg = dict(PRIVATE=str(self.root), CORGI_PROJECT="whippet-demo", CORGI_WORKSPACE="qa",
+                   DEDICATED_PROJECT="qa/whippet-demo", POOL="pool", NODE="node", PROVIDER="provider",
+                   AUTHOR="author", BROWSER="browser", WORKSPACE=self.ws, MANAGER_ID="fixture")
+        self.write("desired.json", dict(workspace=dict(name="qa"), project=dict(name="demo"),
+            pool=dict(capacity=1), node=dict(name="test", capacity=1), publication=dict(revision=1),
+            author=dict(allow_project_customization=False), browser=dict(allow_project_customization=False),
+            projectKey=dict(name="test", environment="non_prod")))
+        self.write("host-approvals.json", [dict(node_id="node", workspace_id="qa",
+            project_id="whippet-demo", model_route="gateway", runtime_capabilities=["layered_load"])])
+        w = "/v1/admin/workspaces/qa"
+        p = w+"/projects/whippet-demo"
+        manager = "/api/admin/managers/manager:fixture"
+        state = {p+"/publication": {"revision": 1}, "/v1/admin/nodes": {"nodes": []},
+                 p+"/keys": {"keys": []}, w+"/provider-grants": {"grants": []},
+                 manager: {"workspaceIds": [], "revision": 1},
+                 "/api/admin/workspaces/"+self.ws+"/agent-gateway": {"keyConfigured": False}}
+        writes = []
+
+        def request(config, path, method="GET", body=None, **opts):
+            if method == "GET":
+                return state.get(path)
+            writes.append(path)
+            if path.endswith("/keys"):
+                key = dict(body, id="k", revoked_at=None, workspace_id="qa", project_id="whippet-demo",
+                           expires_at="2099-01-01T00:00:00Z")
+                state[path]["keys"].append(key)
+                return dict(key=key, token="synthetic")
+            if path.endswith("/nodes"):
+                state[path]["nodes"].append(body)
+                return dict(token="synthetic")
+            if path.endswith("/provider-grants/provider"):
+                state[w+"/provider-grants"]["grants"].append(
+                    dict(body, workspace_id="qa", provider_id="provider"))
+            elif path.endswith("/actions/assign"):
+                state[manager].update(body)
+            elif path.endswith("/agent-gateway"):
+                state[path] = dict(body, keyConfigured=True)
+            elif method == "POST":
+                state[path+"/"+body["id"]] = body
+            else:
+                state[path] = body
+            return {}
+
+        with patch.object(provision, "api", request), patch.object(provision, "provider_connected",
+                return_value=True), contextlib.redirect_stdout(io.StringIO()):
+            provision.provision(cfg, False)
+            self.assertEqual(writes, [])
+            provision.provision(cfg, True)
+            self.assertEqual(writes.count(p+"/keys"), 1)
+            writes.clear()
+            provision.provision(cfg, True)
+            self.assertEqual(writes, [])
+            state[manager]["workspaceIds"] = ["another"]
+            with self.assertRaisesRegex(ValueError, "shared manager"):
+                provision.provision(cfg, True)
+            self.assertFalse(writes)
+
+    def test_doctor_codes_redaction(self):
+        stamp = dt.datetime.now(dt.timezone.utc).isoformat()
+        rows = [dict(component=c, checkedAt=stamp, status="healthy", reasonCode="ok",
+                     extra="PRIVATE") for c in checks.COMPONENTS]
+        with patch.object(checks, "api", return_value={"items": rows}):
+            for status, reason, code in [("healthy","ok",0), ("warning","busy",1),
+                                         ("blocked","offline",2), ("unknown","PRIVATE",2)]:
+                rows[-1].update(status=status, reasonCode=reason)
+                with contextlib.redirect_stdout(io.StringIO()) as output:
+                    self.assertEqual(checks.doctor({}, True), code)
+                self.assertNotIn("PRIVATE", output.getvalue())
+
+    def test_smoke_assertions(self):
+        cfg = dict(PRIVATE=str(self.root), TEST_WORKSPACE=self.ws, TEST_SITE="https://shop.invalid/",
+                   WORKER_ORIGIN="https://worker.invalid")
+        args = SimpleNamespace(confirm_write=True, workspace=self.ws, site=cfg["TEST_SITE"], operator="qa")
+        live = {}
+        def simulate(config, kind, req):
+            good = req["case"] == "E01"
+            reports = {}
+            status = "succeeded" if good else "failed"
+            for role in (["verify", "formal"] if good else ["verify"]):
+                ident = str(uuid.uuid4())
+                reports[role] = dict(runId=ident, readable=True, taskId="test")
+                live["/api/runs/"+ident] = dict(status=status, reportUrl="report", workspaceId=self.ws)
+            return dict(req, source=args.site, origin=cfg["WORKER_ORIGIN"], contentMatch=True,
+                        status=status, actual=[[0,0],[1,60],[2,120 if good else 100]],
+                        reports=reports, published=good, reclaimed=True)
+
+        with patch.object(checks, "driver", simulate), patch.object(checks, "api", lambda c,p:live[p]):
+            checks.smoke(cfg,args)
+            self.assertEqual(len(live),3)
+            args.site = "https://elsewhere.invalid/"
+            with self.assertRaises(ValueError):
+                checks.smoke(cfg,args)
+
+    def test_reset_guards(self):
+        db = Database.__new__(Database)
+        db.db, db.empty = "whippet_test", False
+        db.cfg = dict(PROJECT="masa-test", DEDICATED="no")
+        args = SimpleNamespace(environment="masa-test", database=db.db, confirm="wrong")
+        with self.assertRaisesRegex(ValueError, "confirmation"):
+            db.reset(args)
+        args.confirm = "ERASE-"+db.db
+        with self.assertRaisesRegex(ValueError, "shared"):
+            db.reset(args)
+
+    def test_duplicate_manager(self):
+        cfg = dict(PRIVATE=str(self.root), MANAGER_ID="fixture", JOURNAL=str(self.root),
+                   SOCKET="/test.sock", RESOURCE="manager:fixture")
+        path = self.root/"runner.env"
+        path.write_text("MANAGER_TOKEN=test\nWHIPPET_AUTHOR_INTENT_API_KEY=test\n"
+                        "WHIPPET_AUTHOR_INTENT_BASE_URL=https://example.invalid/v1\n"
+                        "WHIPPET_AUTHOR_INTENT_MODEL=fixture\n")
+        path.chmod(0o600)
+        with patch.object(Path, "is_socket", return_value=True), patch.object(operations, "api",
+                return_value={"id": cfg["RESOURCE"], "connection": "online"}):
+            with self.assertRaisesRegex(ValueError, "duplicate"):
+                operations.runner(cfg, None)
+
+
+if __name__ == "__main__":
+    unittest.main()
