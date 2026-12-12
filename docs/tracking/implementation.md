@@ -19,16 +19,16 @@ W1 交付可恢復的受理與派工，W2 交付兩次主要決策的 QA 流程�
 | [W1-05](../requirements/qa-workflow/tickets/w1-05.md) Lab 部署與健康檢查 | 隔離通過 · qa-w1-05（Lab 未部署） | — | 連續部署兩次不清庫或重發 Key，錯庫拒絕，斷開 Provider 能定位且正式 Run 可用。 |
 | [W1-06](../requirements/qa-workflow/tickets/w1-06.md) 真實驗收基準 | 受阻 · qa-w1-06（已凍結基準） | — | 現行 E01、E10 各一筆，E11/E12 可重現；不以 DB 填值或假模型作真實通過。 |
 | [W2-01](../requirements/qa-workflow/tickets/w2-01.md) QA 對話互動原型 | 完成 · qa-w2-01（原型） | — | E01 兩次主要決策，E10 不引導改預期，E12 不顯示危險重跑。 |
-| [W2-02](../requirements/qa-workflow/tickets/w2-02.md) 對話工作區整合 | 進行中 · qa-w2-02 | W2-01,W1-01 | 重整、切換案例及延遲回應不串案；相似、澄清、取消及鍵盤送出通過。 |
-| [W2-03](../requirements/qa-workflow/tickets/w2-03.md) 自動推進及驗收摘要 | 待辦 | W1-02,W1-03 | 關頁仍完成，手動與自動競態只建一次，摘要失敗不重跑網站，舊結果不能發佈。 |
-| [W2-04](../requirements/qa-workflow/tickets/w2-04.md) 進度與錯誤復原介面 | 待辦 | W2-02,W2-03 | E09–E12、取消與回收中、過期確認、離線重連；未知狀態禁止派工。 |
-| [W2-05](../requirements/qa-workflow/tickets/w2-05.md) QA 用語與進階資訊 | 待辦 | W2-04 | 一般路徑不用解讀內部名詞；窄畫面、鍵盤、狀態宣告、Chromium 與 WebKit 控制項高度通過。 |
-| [W2-06](../requirements/qa-workflow/tickets/w2-06.md) 一般 QA 全流程走查 | 待辦 | W2-05,W1-04,W1-05,W1-06 | E01、E10–E12、兩次決策及人工操作次數；真人與自動化結果分列。 |
+| [W2-02](../requirements/qa-workflow/tickets/w2-02.md) 對話工作區整合 | 隔離通過 · qa-w2-02 | W2-01,W1-01 | 重整、切換案例及延遲回應不串案；相似、澄清、取消及鍵盤送出通過。 |
+| [W2-03](../requirements/qa-workflow/tickets/w2-03.md) 自動推進及驗收摘要 | 隔離通過 · qa-w2-03（定位修復限人工） | W1-02,W1-03 | 關頁仍完成，手動與自動競態只建一次，摘要失敗不重跑網站，舊結果不能發佈。 |
+| [W2-04](../requirements/qa-workflow/tickets/w2-04.md) 進度與錯誤復原介面 | 隔離通過 · qa-w2-04 | W2-02,W2-03 | E09–E12、取消與回收中、過期確認、離線重連；未知狀態禁止派工。 |
+| [W2-05](../requirements/qa-workflow/tickets/w2-05.md) QA 用語與進階資訊 | 隔離通過 · qa-w2-05 | W2-04 | 一般路徑不用解讀內部名詞；窄畫面、鍵盤、狀態宣告、Chromium 與 WebKit 控制項高度通過。 |
+| [W2-06](../requirements/qa-workflow/tickets/w2-06.md) 一般 QA 全流程走查 | 自動化通過 · qa-w2-06（真人受阻） | W2-05,W1-04,W1-05,W1-06 | E01、E10–E12、兩次決策及人工操作次數；真人與自動化結果分列。 |
 | [W3-01](../requirements/qa-workflow/tickets/w3-01.md) 擴充晴日小舖 | 完成 · qa-w3-01（站點） | W1-06 | 分別驗證 E02–E10 預期值、錯價及去重，無真實付款或真實個資。 |
-| [W3-02](../requirements/qa-workflow/tickets/w3-02.md) E01 至 E12 正式驗收 | 待辦 | W3-01,W2-06 | 連續 5/5，負向皆正確拒絕，保留每次失敗及重測紀錄。 |
-| [W3-03](../requirements/qa-workflow/tickets/w3-03.md) 黃金題真實模型驗收 | 待辦 | W2-06 | 分列 PASS、FAIL、UNVERIFIED 與受阻，無改題、降門檻或把離線當 live。 |
-| [W3-04](../requirements/qa-workflow/tickets/w3-04.md) 客製報告驗收 | 待辦 | W2-06 | 十二項逐項核對預覽、證據、拒絕與發佈條件，不沿用 SQL 合成成功結果。 |
-| [W3-05](../requirements/qa-workflow/tickets/w3-05.md) 試行總驗收與交接 | 待辦 | W3-02,W3-03,W3-04 | 每項有判定及可查證據；阻擋項未清不得宣告整體通過。 |
+| [W3-02](../requirements/qa-workflow/tickets/w3-02.md) E01 至 E12 正式驗收 | 受阻 · 缺獨立模型與跨主機環境 | W3-01,W2-06 | 連續 5/5，負向皆正確拒絕，保留每次失敗及重測紀錄。 |
+| [W3-03](../requirements/qa-workflow/tickets/w3-03.md) 黃金題真實模型驗收 | 受阻 · 缺專屬 manifest 與 session | W2-06 | 分列 PASS、FAIL、UNVERIFIED 與受阻，無改題、降門檻或把離線當 live。 |
+| [W3-04](../requirements/qa-workflow/tickets/w3-04.md) 客製報告驗收 | 受阻 · 缺單一 Test 專用設定與證據 | W2-06 | 十二項逐項核對預覽、證據、拒絕與發佈條件，不沿用 SQL 合成成功結果。 |
+| [W3-05](../requirements/qa-workflow/tickets/w3-05.md) 試行總驗收與交接 | 未放行 · 待 W3-02 至 04 | W3-02,W3-03,W3-04 | 每項有判定及可查證據；阻擋項未清不得宣告整體通過。 |
 
 ### 首批隔離驗證（2026-12-12）
 
@@ -37,11 +37,34 @@ W1 交付可恢復的受理與派工，W2 交付兩次主要決策的 QA 流程�
 - **R2**　`7a5e9b4`。隔離 PostgreSQL 與模擬 Corgi，模組及整體重驗同鍵競態只建立一筆。整體原 Run `28388e47-c18d-42df-9d99-5e6fa9f69b79` 維持取消，保留舊證據，新 Run `94e5447e-3522-45f6-a06b-988223727efd`。使用者取消、未知原因、缺件及過期皆拒絕。容量 1 在回收與結算前不放行第二筆。Chromium 合成回覆測得取消零寫入、確認一次 POST。證據 `recovery.log`、`revalidate/`，ID 屬隔離測試，非持久化服務。E11/E12 真實斷線矩陣尚未跑完。
 - **R3**　`538d324`。Worker 專項 15/15，受管引擎和 bridge 回歸 243 通過、3 失敗、1 略過。基準同樣失敗於技能提示、客製報告 strict 與 M109 觀測事件。`9a0847a` 對齊實際引用的 recipe、巢狀選填欄位與診斷入口，開啟本機瀏覽器測試後 247/247，見 `/private/tmp/w103-tests.ZPdb8z/full.log`。MCP 互動與外部接單在隔離 PostgreSQL 驗證，未涵蓋真實模型與跨主機發佈。證據 `/private/tmp/w103.PYizin/{target,full,mcp}.log`。
 - **R4**　Corgi 獨立分支 `qa/w1-04` 的 `c3131cd`。JIT 開啟時心跳 p95 由 95.449 降至 57.019 ms，停用時由 93.059 降至 67.251 ms。兩租戶隔離已測。證據 `/private/tmp/corgi-w104.rrLF8P/summary.txt`。未切換共用 Corgi，需獨立 Project 與核准目標驗 E12。
-- **R3／R4 入口**　以本機 Corgi、TLS Manager、Docker Worker 和合成模型測試。builtin、Vercel、Pi 均通過授權撰稿及正式驗證，檢查跨工作區拒絕。builtin 範例 Run `c450e294-5cbb-4127-a01a-f4b7fa5dfe54`，task `task-n1nAHlIshwr31wiUz4hg6-HET0v0YT3yOk6OBjuCCak`。MCP 互動跨 Token 拒絕與回收、接單重啟接續與過期提交拒絕見 `gw-mcp.log`。首輪輪替後等待退避逾時見 `gw1.log`，分段重測發現暫停 Project 後新建請求依契約遭 503 拒絕，見 `gw-fault.log`。改為等本地與遠端均回收再注入，核對已知停用時不建立新 Run。整合重跑 `gw-w1-final.log` 完成。401、403 需重設鍵版本，以原鍵續送，429 遵守 10 秒，另一 Project 可用。426、502 降級長輪詢，代理記錄一次連線重設，MCP 仍接續成功。逐入口預算耗盡、網頁擴權及真實端到端拒絕矩陣仍未完整。
+- **R3／R4 入口**　以本機 Corgi、TLS Manager、Docker Worker 和合成模型測試。builtin、Vercel、Pi 均通過授權撰稿及正式驗證，檢查跨工作區拒絕。builtin 範例 Run `c450e294-5cbb-4127-a01a-f4b7fa5dfe54`，task （固定前綴 `task-`，識別值 `n1nAHlIshwr31wiUz4hg6-HET0v0YT3yOk6OBjuCCak`）。MCP 互動跨 Token 拒絕與回收、接單重啟接續與過期提交拒絕見 `gw-mcp.log`。首輪輪替後等待退避逾時見 `gw1.log`，分段重測發現暫停 Project 後新建請求依契約遭 503 拒絕，見 `gw-fault.log`。改為等本地與遠端均回收再注入，核對已知停用時不建立新 Run。整合重跑 `gw-w1-final.log` 完成。401、403 需重設鍵版本，以原鍵續送，429 遵守 10 秒，另一 Project 可用。426、502 降級長輪詢，代理記錄一次連線重設，MCP 仍接續成功。逐入口預算耗盡、網頁擴權及真實端到端拒絕矩陣仍未完整。
 - **R5**　`1cc038f` 完成離線工具、專屬空庫連續部署、還原、憑證輪替與錯庫拒絕。修正非 root Worker 檔案權限後，離線成功及故意失敗皆有報告。Provider 斷線用 TLS 替身，尚未實測跨服務中斷。證據 `/private/tmp/w105.BHhVsD/worker-retry.log`。新版 V1 僅可部署至新庫，保留原服務、庫、金鑰和報告供回退，不修補舊庫 checksum。
 - **R5 整合**　`76552ae` 空庫離線包 `/private/tmp/whippet-qa-dc85/w1-bundle`，linux/arm64。兩次部署保留標記與報告，HTTPS、還原、管理金鑰輪替、回退、錯庫與 V1 不符拒絕均通過。無網路 Worker 跑真實失敗斷言取得 ZIP、MD、PNG，成功無 trace。證據 `manifest.json`、`w1-deploy.log`、`w1-worker.log`。隔離網路已移除，共用 Lab 未變更。
 - **R5／R8**　`45dad37` 的本機 Worker 手動入口 E01 成功、E10 預期 NT$120 實際 NT$100，保留失敗 HTML。E11 用替身 runtime、E12 用 HTTP 故障端點。未取得本輪專屬模型、Workspace、跨主機 Manager 與 Corgi task，不能計入正式連勝。證據保存在本機 `deploy/.local/qa-workflow/first/`，含 `round-2tv8xp/{E01,E10}/output/report.html`、`faults-yWoNwZ/`、`browser-client.log`。黃金題定義通過，離線回放 43/43，真實評分仍待執行。
 - **R6／R8**　`fef07b4` 原型 Chromium、WebKit 寬 1280／390 px，同列控制項 44 px。站點 `86bddae` 保留 v1，v2 首輪 E04、05、06、08 修正後重測通過，未驗正式平台。W2-02 接續正式對話，R2、R7 依復原與自動摘要交付另驗。
+
+### 第二批隔離驗證（2026-12-12）
+
+本機證據以 `deploy/.local/qa-workflow/second/` 為根。第一批 `d00ee65` 已合入 feature 分支，真實試行仍受阻。
+
+- **R1／R2／R8**　`3f8d8d1` 重跑 v1。Worker manual E01 成功，E10 原預期 120、實際 100，失敗 Run `bd54f212-fb9e-4d70-a193-1d93ce5bb38f`。見 `round-V8Nq0r/{E01,E10}/output/report.html`。E11 三個斷點及 E12 五種故障在本機替身重測通過，見 `faults-OVrR62/`。正式 Corgi 租約過期實驗待驗。
+- **R3／R4**　`2db7230` 以合成 Provider、Chromium、runAuthor 逐一進入 builtin、Vercel、Pi。每個引擎均驗工具預算耗盡、直接越界與網頁誘導，未授權站點請求數均為零。MCP `d339ab4` 先誤判內部錯誤碼，依 session 對外契約改驗 tool_unavailable、原租約可用及零請求。接單拒絕跨 Workspace 提交與代發佈，未新增版本，合法提交與正式驗證成功。見 `gw-denials.log`、`gw-scope.log`。使用第一批 Server、Manager、Worker 與 Corgi `c3131cd`，非 live。
+- **R6**　`86bf5be` 正式 Web 以合成 API 回覆測試，Chromium／WebKit 寬 1280、390 均通過，控制項 44 px。見 `test-085139.log`、`publish-settle.log`、`stage-retry.log`。
+- **R7**　`abc9d3e` 首輪 Use Case 誤用單一 Test 的客製報告入口，修正為拒絕衝突且不擴大權限。八組自動摘要、單步、競態、補漏、預算、證據與撤權情境通過，見 `w203-76552a-{integration,final}.log`。兩次摘要請求分配給首次和人工重試各 90 秒，無用量收據扣足該次配額。沒有可證明僅定位變更的結構化證據時保留人工修復。Server 整合測試 assembly 118.772 秒。
+- **R2／R7**　`bb6573b` 綁定派工時的 Worker 映像，異動或原有版本資訊消失拒絕舊證據。新舊均無版本的舊版 Manager 仍相容，無法辨識其映像是否更換。隔離 PostgreSQL 17 測試發現舊摘要所引用候選消失回 404，`8ae059d` 改為授權後回 409，PostgreSQL 16 的四項競態測試確認未寫入版本。見 `verified.log`、`final.log`、`stale.log`。新版 V1 必須另建空庫，第一批映像不可配第二批 schema。
+- **R2／R6**　`3c44ca1` 對話與進階 Plan 共用可用動作。Chromium、WebKit 模擬 API 的 E09–E12、未知狀態、撤權、重連及過期確認通過，另驗發佈 6 項。步驟重試並行首輪一筆等候頁面載入逾時，保留原紀錄，單跑 200 寬窄畫面通過。見 `w204/{chat,publish,retry,retry-200}.log`。
+- **R3／R4／R7**　`08a63a8` 新 V1、Server 及 Manager 再接 Corgi `c3131cd`、Docker Worker 與合成模型。三個受管引擎、MCP、金鑰輪替、暫停、限流、長輪詢及恢復通過。降級時本機代理記錄一次連線重設，後續 MCP 正常結算。Run `28afd26b-33c8-43c3-8d27-dd9730a6c426` 對應 （固定前綴 `task-`，識別值 `A_WQRpzIgvFSfIe0OXTs7a2kuwNDz7MYMLuvr0EIDGs`）。見 `gw-w2-image.log`，專屬資料卷與網路已移除。
+- **R1／R5**　凍結 `fef41c6`。Server build、integration vet、專用 PostgreSQL 16 integration race 通過，assembly 136.615 秒。Chromium 真實 API 的測試及設定訊息各 30 筆，p95 20.6／15.9 ms，60 個相異 Run。遺失回應、同鍵重送與重整後在 17.097 秒取得 15 秒意圖逾時的失敗收據，request `6576f890-fc89-4749-a080-61b970ffbdb9` 無 Run。見 `w2-final-server.log`、`w2-receipt.log`。以 `/private/tmp/whippet-qa-dc85/w2-bundle` 另建空庫，連續部署兩次保留報告、還原、金鑰輪替、回退及拒絕錯庫、V1 不符均通過。見 `manifest.json`、`w2-deploy.log`。
+- **R6**　`fef41c6` 登入、篩選、操作列在 Chromium／WebKit 寬 1280 和 390 均為 44 px。發佈後唯讀腳本移入進階區，原測試定位失敗，修正後以鍵盤展開核對內容。另驗對話、歷程、客製報告介面及步驟重試。見 `w205/{5,6}/`。未驗實機讀屏，剪貼簿採模擬。
+- **R6／R8**　`73bcae9` 對 `fef41c6` 的靜態 Web 以合成 API 走查，管理員與 QA 分開，無 SQL 或直接 API 代點。首輪因合成摘要缺欄位、錯價文字落在收合區等失敗。修正腳本後 21/21 通過。Chromium 與 WebKit 的 E01 均兩次主要決策，含檢閱報告與重開分頁，桌機 8 次點擊、窄版 10 次，各 6 次按鍵。受理後、製作中、待發佈重整可恢復，關頁另開需從清單選原案。Chromium 另驗遺失回覆、權限異動、E10–E12 等。見 `w206/whippet-w206-round-f9AF7G/operations.tsv`、逐案 JSON 與截圖。真人走查與提示次數未驗。
+
+### 第三批試行門檻（2026-12-12）
+
+- **W3-01**　`86bddae` 合入 `1d1a982`。原始站點輪次保留在 `deploy/.local/qa-workflow/site/`。同一來源 `v2-a4GpeQ` 用 Chromium 跑 E01–E10 站點檢查均符合預期，包含 E10 故意錯價。此層沒有平台 Run 或 Corgi task。
+- **W3-02**　正式 E01 未執行，連勝 0/5。E02、E03、E04、E05、E06、E07、E08、E09、E10 僅站點或隔離證據；E11、E12 僅替身及局部整合。缺核准的獨立 Workspace、Corgi Project、模型預算、跨主機 Manager／Worker 與真人 QA。先確認環境後以五個全新 Workspace 逐輪驗證六條斷言，保留每輪報告。
+- **W3-03**　G01–G14 各題均 BLOCKED，實測 0/14。定義與離線回放 43/43 僅驗評分器。待提供 19087 專用 manifest 與 0600 session。
+- **W3-04**　單一 Test 的 R1–R7、builtin、Vercel、Pi、MCP 互動、MCP 接單各項均 BLOCKED，實測 0/12。缺獨立 REPORT_CONFIG、三個核准目標、R5 故障條件與真實 draft/validate 證據。不能以 Use Case 或 SQL 代填。
+- **W3-05**　真人走查與三組正式驗收均未完成，維持不放行。由整合者依驗收矩陣重核。部署使用第二批封裝、全新空庫與獨立金鑰。回退使用原服務及配對的庫、金鑰和報告，勿覆寫舊 Lab 或修改 Flyway checksum。未推送、未合回 develop。
 
 ## 單軌收斂與架構重構
 
@@ -83,7 +106,7 @@ W1 交付可恢復的受理與派工，W2 交付兩次主要決策的 QA 流程�
 | NX-3 Web 人工走查 | 受阻（2026-12-11：Chrome 擴充功能未連線；使用者決定先收尾） | NX-1 | 真實 Chrome 走完登入、全站管理、設定提案、撰稿、驗證、發佈、正式 Run 報告、MCP Token。依 README 啟動 local 堆疊（`http://localhost:18080`）。 |
 | NX-4 測試 Workspace 試行 | 受阻（2026-12-11：本機沒有真實模型供應商 Key；正式 Key 須由使用者在 Corgi 管理台輸入；使用者決定先收尾） | NX-1 | 使用者指定本機 Compose 清庫重建，接本機 `../corgi`（`b7d7d9b`，相對 `7f273b2` 只改文件）。設定 Corgi Project、Key 與目標，從正常入口完成撰稿與驗證並記錄 ID；一併重跑 `custom-report-acceptance.py` 與黃金 live 題。 |
 | NX-5 測試技術債 | 完成（2026-12-11，Herdr Codex GPT-6.2-Astra low `nx5-test-debt`，`1245929`／`6579d09`，整合 `8c6d894`；總指揮 `3a4c5b4`） | — | `go vet`（含 integration）零警告；8 個里程碑檔與 Worker 範例依行為更名，斷言不變。Manager `-race` 下 14 MiB 回應超過 2 秒等待，等待上限放寬到 10 秒（只偵測卡住）。殘留：Manager 仍有 `TestM10*`／`TestM106*`／`TestM109*` 等函式名，以及 `m12*` build tag。`1245929` 尾註誤寫為 `GPT-6`，未改寫歷史。 |
-| NX-4 Lab 試行 | 完成（2026-12-12，Codex 總指揮） | NX-1 | Lab 共用 PostgreSQL 的 Whippet 專用庫重建為 Flyway V1，起始 Workspace／Test／Run 各 0 筆。Corgi `cad6d7e` 已發布撰稿及驗證 Agent，訪客網站提案重試後套用為 revision 2。QA 新建 Use Case 遇到空標籤造成列表錯誤，`4aeb857` 已修正，隔離 PostgreSQL 的建立與列表 HTTP 回歸通過。首次驗證遇到 Corgi 租約逾時取消，針對 Lab 的 app_corgi 角色及同名資料庫停用 JIT。QA 從 Web 重新新增「柳橙氣泡飲加購與金額驗證」並以中文描述需求，AI 規劃、撰稿、模組與整體驗證、摘要共 5 筆 Corgi 任務皆成功。撰稿 Run `69c2bf0d-3f47-4718-9f67-0baea1605439` 對應 `task-qNHowDBJoRbibaYrsCbSRY0RDLqM71daL8BvO-dIRws`。整批確認發佈 revision 2，驗證 `3235054b-de5c-4674-9957-cbc08a281ad7`、正式 Run `b94af285-c90d-4fad-bf72-1fb6e2a3a4b5` 報告 HTTP 200，Chromium 1 通過、0 失敗。此案例不涵蓋黃金題及客製報告。 |
+| NX-4 Lab 試行 | 完成（2026-12-12，Codex 總指揮） | NX-1 | Lab 共用 PostgreSQL 的 Whippet 專用庫重建為 Flyway V1，起始 Workspace／Test／Run 各 0 筆。Corgi `cad6d7e` 已發布撰稿及驗證 Agent，訪客網站提案重試後套用為 revision 2。QA 新建 Use Case 遇到空標籤造成列表錯誤，`4aeb857` 已修正，隔離 PostgreSQL 的建立與列表 HTTP 回歸通過。首次驗證遇到 Corgi 租約逾時取消，針對 Lab 的 app_corgi 角色及同名資料庫停用 JIT。QA 從 Web 重新新增「柳橙氣泡飲加購與金額驗證」並以中文描述需求，AI 規劃、撰稿、模組與整體驗證、摘要共 5 筆 Corgi 任務皆成功。撰稿 Run `69c2bf0d-3f47-4718-9f67-0baea1605439` 對應 （固定前綴 `task-`，識別值 `qNHowDBJoRbibaYrsCbSRY0RDLqM71daL8BvO-dIRws`）。整批確認發佈 revision 2，驗證 `3235054b-de5c-4674-9957-cbc08a281ad7`、正式 Run `b94af285-c90d-4fad-bf72-1fb6e2a3a4b5` 報告 HTTP 200，Chromium 1 通過、0 失敗。此案例不涵蓋黃金題及客製報告。 |
 
 第 1 波整合（`3cbd088`）：Server build、`go vet`（含 integration）零警告、整合測試（`-race -p 1`）全綠；Manager `-race` 全綠；Worker、agent-bridge（13/13）、Web 建置通過；黃金任務離線回放 43/43。合併回 `develop` 後清理 worktree、分支與 NX 測試容器／映像。
 
