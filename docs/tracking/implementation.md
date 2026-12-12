@@ -12,23 +12,32 @@ W1 交付可恢復的受理與派工，W2 交付兩次主要決策的 QA 流程�
 
 | 任務 | 狀態與承接者 | 前置 | 完成條件 |
 | --- | --- | --- | --- |
-| [W1-01](../requirements/qa-workflow/tickets/w1-01.md) 非同步訊息受理 | 進行中 · qa-w1-01 | — | 兩入口各 30 筆、慢回、兩分頁競態、撤權、重啟及拒絕路由，核對 Run 數量。 |
-| [W1-02](../requirements/qa-workflow/tickets/w1-02.md) 結果對帳與原案例復原 | 待辦 | W1-01 | E11、E12 在原案例恢復，雙擊無重複、過期快照拒絕、容量 1 不早釋放。 |
-| [W1-03](../requirements/qa-workflow/tickets/w1-03.md) 模型輸出與預算保護 | 進行中 · qa-w1-03 | — | 錯後成功、連錯、無剩餘額度、已執行工具不重播，受管及 MCP 各入口附結果。 |
-| [W1-04](../requirements/qa-workflow/tickets/w1-04.md) Corgi 排程效能與租約 | 進行中 · qa-w1-04 | — | 正常壓力無逾期，撤權有效，跨專案不飢餓；E12、R1–R8 交由整合者重跑。 |
-| [W1-05](../requirements/qa-workflow/tickets/w1-05.md) Lab 部署與健康檢查 | 進行中 · qa-w1-05 | — | 連續部署兩次不清庫或重發 Key，錯庫拒絕，斷開 Provider 能定位且正式 Run 可用。 |
-| [W1-06](../requirements/qa-workflow/tickets/w1-06.md) 真實驗收基準 | 進行中 · qa-w1-06 | — | 現行 E01、E10 各一筆，E11/E12 可重現；不以 DB 填值或假模型作真實通過。 |
-| [W2-01](../requirements/qa-workflow/tickets/w2-01.md) QA 對話互動原型 | 進行中 · qa-w2-01 | — | E01 兩次主要決策，E10 不引導改預期，E12 不顯示危險重跑。 |
-| [W2-02](../requirements/qa-workflow/tickets/w2-02.md) 對話工作區整合 | 待辦 | W2-01,W1-01 | 重整、切換案例及延遲回應不串案；相似、澄清、取消及鍵盤送出通過。 |
+| [W1-01](../requirements/qa-workflow/tickets/w1-01.md) 非同步訊息受理 | 完成 · qa-w1-01（隔離驗證） | — | 兩入口各 30 筆、慢回、兩分頁競態、撤權、重啟及拒絕路由，核對 Run 數量。 |
+| [W1-02](../requirements/qa-workflow/tickets/w1-02.md) 結果對帳與原案例復原 | 進行中 · qa-w1-02 | W1-01 | E11、E12 在原案例恢復，雙擊無重複、過期快照拒絕、容量 1 不早釋放。 |
+| [W1-03](../requirements/qa-workflow/tickets/w1-03.md) 模型輸出與預算保護 | 進行中 · qa-w1-03（已提交，待整合） | — | 錯後成功、連錯、無剩餘額度、已執行工具不重播，受管及 MCP 各入口附結果。 |
+| [W1-04](../requirements/qa-workflow/tickets/w1-04.md) Corgi 排程效能與租約 | 受阻 · qa-w1-04（待跨產品） | — | 正常壓力無逾期，撤權有效，跨專案不飢餓；E12、R1–R8 交由整合者重跑。 |
+| [W1-05](../requirements/qa-workflow/tickets/w1-05.md) Lab 部署與健康檢查 | 進行中 · qa-w1-05（整合接線） | — | 連續部署兩次不清庫或重發 Key，錯庫拒絕，斷開 Provider 能定位且正式 Run 可用。 |
+| [W1-06](../requirements/qa-workflow/tickets/w1-06.md) 真實驗收基準 | 受阻 · qa-w1-06（已凍結基準） | — | 現行 E01、E10 各一筆，E11/E12 可重現；不以 DB 填值或假模型作真實通過。 |
+| [W2-01](../requirements/qa-workflow/tickets/w2-01.md) QA 對話互動原型 | 完成 · qa-w2-01（原型） | — | E01 兩次主要決策，E10 不引導改預期，E12 不顯示危險重跑。 |
+| [W2-02](../requirements/qa-workflow/tickets/w2-02.md) 對話工作區整合 | 進行中 · qa-w2-02 | W2-01,W1-01 | 重整、切換案例及延遲回應不串案；相似、澄清、取消及鍵盤送出通過。 |
 | [W2-03](../requirements/qa-workflow/tickets/w2-03.md) 自動推進及驗收摘要 | 待辦 | W1-02,W1-03 | 關頁仍完成，手動與自動競態只建一次，摘要失敗不重跑網站，舊結果不能發佈。 |
 | [W2-04](../requirements/qa-workflow/tickets/w2-04.md) 進度與錯誤復原介面 | 待辦 | W2-02,W2-03 | E09–E12、取消與回收中、過期確認、離線重連；未知狀態禁止派工。 |
 | [W2-05](../requirements/qa-workflow/tickets/w2-05.md) QA 用語與進階資訊 | 待辦 | W2-04 | 一般路徑不用解讀內部名詞；窄畫面、鍵盤、狀態宣告、Chromium 與 WebKit 控制項高度通過。 |
 | [W2-06](../requirements/qa-workflow/tickets/w2-06.md) 一般 QA 全流程走查 | 待辦 | W2-05,W1-04,W1-05,W1-06 | E01、E10–E12、兩次決策及人工操作次數；真人與自動化結果分列。 |
-| [W3-01](../requirements/qa-workflow/tickets/w3-01.md) 擴充晴日小舖 | 待辦 | W1-06 | 分別驗證 E02–E10 預期值、錯價及去重，無真實付款或真實個資。 |
+| [W3-01](../requirements/qa-workflow/tickets/w3-01.md) 擴充晴日小舖 | 完成 · qa-w3-01（站點） | W1-06 | 分別驗證 E02–E10 預期值、錯價及去重，無真實付款或真實個資。 |
 | [W3-02](../requirements/qa-workflow/tickets/w3-02.md) E01 至 E12 正式驗收 | 待辦 | W3-01,W2-06 | 連續 5/5，負向皆正確拒絕，保留每次失敗及重測紀錄。 |
 | [W3-03](../requirements/qa-workflow/tickets/w3-03.md) 黃金題真實模型驗收 | 待辦 | W2-06 | 分列 PASS、FAIL、UNVERIFIED 與受阻，無改題、降門檻或把離線當 live。 |
 | [W3-04](../requirements/qa-workflow/tickets/w3-04.md) 客製報告驗收 | 待辦 | W2-06 | 十二項逐項核對預覽、證據、拒絕與發佈條件，不沿用 SQL 合成成功結果。 |
 | [W3-05](../requirements/qa-workflow/tickets/w3-05.md) 試行總驗收與交接 | 待辦 | W3-02,W3-03,W3-04 | 每項有判定及可查證據；阻擋項未清不得宣告整體通過。 |
+
+### 首批隔離驗證（2026-12-12）
+
+- **R1**　`5137365`、`6b572cf`。PostgreSQL 16.16、Flyway、Chromium 及正式 Web API，意圖與路由使用隔離替身。舊版服務層等候 15.036 秒。新版兩入口各 30 筆，測試與訪談 p95 分別 17.2、8.8 毫秒，60 個不同 Run。遺失回應、查詢暫時 404、同鍵原文重送及重整接續後，15 秒意圖逾時令收據失敗，未建立 Run。另驗同鍵競態、撤權、重啟、相似、澄清、拒絕、取消、限流和安全重試。可用專屬 TEST_DATABASE_URL 搭配 `go -C services/server test -tags=integration,receiptbrowser -count=1 -run TestWebReceiptLatency -v ./internal/server/assembly` 重現。
+- **R3**　`538d324`。Worker 專項 15/15，受管引擎和 bridge 回歸 243 通過、3 失敗、1 略過。基準同樣失敗於技能提示、客製報告 strict 與 M109 觀測事件。MCP 互動與外部接單在隔離 PostgreSQL 驗證，未涵蓋真實模型與跨主機發佈。證據 `/private/tmp/w103.PYizin/{target,full,mcp}.log`。
+- **R4**　Corgi 獨立分支 `qa/w1-04` 的 `c3131cd`。JIT 開啟時心跳 p95 由 95.449 降至 57.019 ms，停用時由 93.059 降至 67.251 ms。兩租戶隔離已測。證據 `/private/tmp/corgi-w104.rrLF8P/summary.txt`。未切換共用 Corgi，需獨立 Project 與核准目標驗 E12。
+- **R5**　`1cc038f` 完成離線工具、專屬空庫連續部署、還原、憑證輪替與錯庫拒絕。修正非 root Worker 檔案權限後，離線成功及故意失敗皆有報告。Provider 斷線用 TLS 替身，尚未實測跨服務中斷。證據 `/private/tmp/w105.BHhVsD/worker-retry.log`。新版 V1 僅可部署至新庫，保留原服務、庫、金鑰和報告供回退，不修補舊庫 checksum。
+- **R5／R8**　`45dad37` 的本機 Worker 手動入口 E01 成功、E10 預期 NT$120 實際 NT$100，保留失敗 HTML。E11 用替身 runtime、E12 用 HTTP 故障端點。未取得本輪專屬模型、Workspace、跨主機 Manager 與 Corgi task，不能計入正式連勝。證據保存在本機 `deploy/.local/qa-workflow/first/`，含 `round-2tv8xp/{E01,E10}/output/report.html`、`faults-yWoNwZ/`、`browser-client.log`。黃金題定義通過，離線回放 43/43，真實評分仍待執行。
+- **R6／R8**　`fef07b4` 原型 Chromium、WebKit 寬 1280／390 px，同列控制項 44 px。站點 `86bddae` 保留 v1，v2 首輪 E04、05、06、08 修正後重測通過，未驗正式平台。W2-02 接續正式對話，R2、R7 依復原與自動摘要交付另驗。
 
 ## 單軌收斂與架構重構
 

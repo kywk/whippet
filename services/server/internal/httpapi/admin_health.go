@@ -129,8 +129,13 @@ func (a *API) RegisterAdminHealth(mux *http.ServeMux, workspace, manager string,
 	var mu sync.Mutex
 	var cached []healthItem
 	var refreshed time.Time
-	mux.Handle("GET /api/admin/health", boundedRequest(a.siteAPI(manageExecutionNodes, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.URL.RawQuery != "" {
+	mux.Handle("/api/admin/health", boundedRequest(a.siteAPI(manageExecutionNodes, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", http.MethodGet)
+			writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET required")
+			return
+		}
+		if r.URL.RawQuery != "" {
 			writeError(w, 400, "invalid_request", "GET without parameters required")
 			return
 		}

@@ -10,6 +10,7 @@ import { SiteUsers, WorkspaceMembers } from './UserAccess';
 import { WorkspaceNameForm } from './WorkspaceNameForm';
 import type { DevUser, ManagedWorkspaceApi, WhippetApi, WorkspaceDetail, WorkspaceManagementState } from './types';
 import brandIcon from './assets/whippet-icon.png';
+import { AdminHealth } from './AdminHealth';
 import { ManagerList } from './ManagerList';
 import './access.css';
 
@@ -47,7 +48,7 @@ export function SiteManagement({ api, user, route, workspaces, onNavigate, onLog
         : route.page === 'create' && workspaceAccess ? '目前登入的身分無法建立 Workspace。' : '目前登入的身分沒有全站 Workspace 管理權限。'} />
     </section>;
   } else if (route.page === 'managers') {
-    content = api.managers ? <ManagerList api={api.managers} workspaces={workspaces.data ?? []} onAccessChanged={onAccessChanged} /> : <Notice message="無法載入受管 Manager。" />;
+    content = api.managers ? <><ManagerList api={api.managers} workspaces={workspaces.data ?? []} onAccessChanged={onAccessChanged} /><AdminHealth /></> : <Notice message="無法載入受管 Manager。" />;
   } else if (route.page === 'roles') {
     content = <SiteUsers api={api} user={user} onAccessChanged={onAccessChanged} />;
   } else if (route.page === 'create') {

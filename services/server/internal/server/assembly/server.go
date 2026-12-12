@@ -27,6 +27,9 @@ import (
 )
 
 type Config struct {
+	HealthWorkspace       string
+	HealthProvider        string
+	HealthReader          string
 	DatabaseURL           string
 	ManagerToken          string
 	AdminToken            string
@@ -99,6 +102,7 @@ func Run(cfg Config, log *slog.Logger) error {
 	defer liveHub.Close()
 	api := store.httpAPI(artifacts, engine, cfg.ManagerToken, log)
 	api.WithAdminAccess(cfg.AdminToken, cfg.PublicOrigin).WithInspectionConfig(cfg.InspectionConfig)
+	api.Health = store.health(cfg)
 	ws := &gateway.Gateway{Engine: engine, Log: log}
 	live := &gateway.LiveGateway{Hub: liveHub}
 	api.WithLiveHandlers(http.HandlerFunc(live.Viewer), http.HandlerFunc(live.Media))

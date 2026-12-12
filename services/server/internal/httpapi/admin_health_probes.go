@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -13,18 +12,8 @@ import (
 
 // LabHealthProbes uses the configured server trust roots and read-only Corgi
 // credentials. Do not pass the node or Project Key as the provider reader.
-func LabHealthProbes(db *sql.DB, checksum int32, reportRoot, gateway, reader, provider string, transport http.RoundTripper) map[string]HealthProbe {
+func LabHealthProbes(reportRoot, gateway, reader, provider string, transport http.RoundTripper) map[string]HealthProbe {
 	probes := map[string]HealthProbe{}
-	if db != nil {
-		probes["flyway"] = func(ctx context.Context) HealthObservation {
-			var match bool
-			err := db.QueryRowContext(ctx, `SELECT COUNT(*)=1 AND bool_and(version='1' AND success AND checksum=$1) FROM public.flyway_schema_history`, checksum).Scan(&match)
-			if err != nil || !match {
-				return HealthObservation{"unavailable", time.Now()}
-			}
-			return HealthObservation{"ok", time.Now()}
-		}
-	}
 	if reportRoot != "" {
 		probes["storage"] = func(context.Context) HealthObservation {
 			f, err := os.Open(reportRoot)

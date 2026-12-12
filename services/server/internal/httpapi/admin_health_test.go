@@ -11,16 +11,16 @@ import (
 )
 
 func TestAdminHealth(t *testing.T) {
-	mux := http.NewServeMux()
 	calls := 0
 	a := New(Dependencies{}, nil, nil, "", nil).WithAdminAccess("test-token", "")
-	a.RegisterAdminHealth(mux, "", "", map[string]HealthProbe{
+	a.Health.Probes = map[string]HealthProbe{
 		"provider": func(context.Context) HealthObservation { calls++; return HealthObservation{"offline", time.Now()} },
 		"site": func(context.Context) HealthObservation {
 			return HealthObservation{"ok", time.Now().Add(-91 * time.Second)}
 		},
 		"vault": func(context.Context) HealthObservation { return HealthObservation{"SECRET", time.Now()} },
-	})
+	}
+	mux := a.Handler(http.NotFoundHandler())
 	for _, tc := range []struct {
 		method, token string
 		status        int
@@ -82,7 +82,7 @@ func TestLabHealthProviderDisconnect(t *testing.T) {
 		w.Write([]byte(`{"providers":[{"id":"other","connection_state":"connected"},{"id":"lab","connection_mode":"outbound","connection_state":"disconnected"}]}`))
 	}))
 	defer s.Close()
-	probes := LabHealthProbes(nil, 0, t.TempDir(), s.URL, "reader", "lab", s.Client().Transport)
+	probes := LabHealthProbes(t.TempDir(), s.URL, "reader", "lab", s.Client().Transport)
 	if probes["provider"](context.Background()).Code != "offline" || probes["storage"](context.Background()).Code != "ok" {
 		t.Fatal("probe result")
 	}

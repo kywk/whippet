@@ -171,6 +171,9 @@ func TestStartupSchemaVersion(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			if serverdb.MatchesBaseline(ctx, p.DB, serverdb.ExpectedChecksum()) != (tc.want == "") {
+				t.Fatal("health probe misclassified Flyway baseline")
+			}
 			err := serverdb.CheckSchemaVersion(ctx, p.DB)
 			if tc.want == "" {
 				if err != nil {

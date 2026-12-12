@@ -40,7 +40,13 @@ type runAPI interface {
 	ListArtifacts(context.Context, string) ([]run.ArtifactInfo, error)
 }
 
+type HealthConfig struct {
+	Workspace, Manager string
+	Probes             map[string]HealthProbe
+}
+
 type API struct {
+	Health        HealthConfig
 	services      Dependencies
 	artifacts     run.ArtifactStorage
 	engine        transport
@@ -90,6 +96,7 @@ func (a *API) WithInspectionConfig(config *run.InspectionConfig) *API {
 
 func (a *API) Handler(managerConnect http.Handler) http.Handler {
 	mux := http.NewServeMux()
+	a.RegisterAdminHealth(mux, a.Health.Workspace, a.Health.Manager, a.Health.Probes)
 	handle := func(pattern string, next http.HandlerFunc) { mux.Handle(pattern, boundedRequest(next)) }
 	site := func(pattern string, permission siteAccess, next http.HandlerFunc) {
 		handle(pattern, a.siteAPI(permission, next))

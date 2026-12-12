@@ -9,7 +9,7 @@
 - HOST 取自 socket.gethostname()，ENGINE 取自 `docker info --format '{{.ID}}'`。CA 為絕對路徑，CA_SHA256 由獨立可信管道核對。ORIGIN、CORGI 只接受 HTTPS origin。ADMIN_TOKEN 使用 Whippet 管理憑證，CORGI_TOKEN 使用授權管理者 Bearer。
 - POSTGRES 填容器名稱，DB_PROJECT 與 PG_MOUNT 對照 Compose 專案標籤及 /var/lib/postgresql/data 的 Source。服務標籤須為 postgres，容器本機須能以 OWNER 執行 psql、pg_dump。DB 以 whippet_ 開頭，PASSWORD 至少 12 碼英數、底線或連字號。REPORTS 指向 UID 65532 可寫入的專屬 artifacts 絕對目錄。既有代理導向 PROJECT-web-1 的 80 埠並保留 WebSocket。
 - 同目錄 server.env 使用原始 KEY=value，提供 MANAGER_TOKEN、WHIPPET_ADMIN_TOKEN、WHIPPET_SECRET_MASTER_KEY、WHIPPET_AGENT_GATEWAY_*。tls/server.crt 的 SAN 包含 PROJECT-server-1，tls/server.key 僅給 Server 讀取，CA 須涵蓋內外部信任鏈。key-recovery.md 記錄獨立保管的原金鑰版本與復原程序。備份包含私有設定，須使用加密受限儲存區。
-- 健康接線由整合端呼叫 API.RegisterAdminHealth，LabHealthProbes 接收內嵌 V1 的 int32 checksum、報告目錄、Gateway URL、唯讀 provider.read 憑證與 Provider ID。建議 server.env 設 WHIPPET_HEALTH_WORKSPACE_ID、WHIPPET_HEALTH_PROVIDER_TOKEN、WHIPPET_HEALTH_PROVIDER_ID。保管庫、Corgi、目標、Worker 與測試站由整合端注入唯讀 HealthProbe，缺證據回 unknown。Web 掛載 AdminHealth，沿用管理登入。
+- Super Admin 從「受管 Manager」查看系統健康狀態。Server 以內嵌 V1 計算 checksum。私有 server.env 設定 `WHIPPET_HEALTH_WORKSPACE_ID`、`WHIPPET_HEALTH_PROVIDER_TOKEN`（僅需 provider.read）和 `WHIPPET_HEALTH_PROVIDER_ID`，Manager 沿用 Gateway 的設定。缺少檢查證據或超過 90 秒顯示未知。站點連線只採計同 Workspace、同 Manager、目前授權版本確實觀測到目標的巡檢紀錄。
 
 ## 指令順序
 

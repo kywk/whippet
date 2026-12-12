@@ -136,6 +136,9 @@ func run(log *slog.Logger) error {
 	}
 	return assembly.Run(assembly.Config{
 		DatabaseURL:           databaseURL,
+		HealthWorkspace:       os.Getenv("WHIPPET_HEALTH_WORKSPACE_ID"),
+		HealthProvider:        os.Getenv("WHIPPET_HEALTH_PROVIDER_ID"),
+		HealthReader:          os.Getenv("WHIPPET_HEALTH_PROVIDER_TOKEN"),
 		ManagerToken:          token,
 		AdminToken:            adminToken,
 		PublicOrigin:          publicOrigin,
