@@ -709,8 +709,11 @@ def run(args, root):
             "WHIPPET_AGENT_GATEWAY_EXTERNAL_PROVIDER_ID": external_provider, "WHIPPET_AGENT_GATEWAY_EXTERNAL_MODEL_ID": EXTERNAL_MODEL,
         }
 
-        def api(method, path, body=None, expected=(200,), raw=False):
-            return request(api_origin, method, "/api" + path, body, {"X-Whippet-Admin-Token": whippet_admin}, expected, tls, raw)
+        def api(method, path, body=None, expected=(200,), raw=False, *, request_id=None):
+            headers = {"X-Whippet-Admin-Token": whippet_admin}
+            if request_id:
+                headers["Idempotency-Key"] = request_id
+            return request(api_origin, method, "/api" + path, body, headers, expected, tls, raw)
 
         def api_ready():
             try:
@@ -899,10 +902,23 @@ COMMIT;
 
     def author(self, item, content, workspace=None, expected=(202,)):
         scope = "" if workspace is None else "?workspaceId=" + workspace
+        key = str(uuid.uuid4())
         reply = self.api("POST", f"/tests/{item['test']}/messages" + scope, {
             "editingSessionId": item["session"], "revision": item["revision"], "content": content,
-        }, expected)
-        return reply["run"]["id"] if "run" in reply else reply
+        }, expected, request_id=key)
+        if 202 not in expected:
+            return reply
+        assert reply["requestId"] == key
+
+        def dispatched():
+            receipt = self.api("GET", f"/workspaces/{self.workspace}/message-requests/{key}")
+            assert receipt["requestId"] == key
+            if receipt["state"] in ("accepted", "classifying"):
+                return None
+            assert receipt["state"] == "dispatched" and receipt.get("runId"), (key, receipt.get("reasonCode"))
+            return receipt["runId"]
+
+        return until("author dispatch " + key, dispatched)
 
     def draft(self, item):
         return self.api("GET", f"/tests/{item['test']}/draft")

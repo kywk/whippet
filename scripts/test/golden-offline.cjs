@@ -396,7 +396,7 @@ async function main() {
     const loaderOk = B.validateGoldenManifest(manifestWithSlug).ok === true;
     // fake live server（僅127.0.0.1臨時埠，零產品網路）
     const liveReq = { testKinds: [], messages: [], planGets: 0, forbWs: 0, forbConfirm: 0, forbPublish: 0 };
-    const liveState = { seq: 0, tests: {}, runs: {} };
+    const liveState = { receipts: new Map(), seq: 0, tests: {}, runs: {} };
     const liveServer = http.createServer(function(req, res){
       const u = new URL(req.url, 'http://127.0.0.1');
       const p = u.pathname;
@@ -436,6 +436,11 @@ async function main() {
           const script = '';
           send(200, { draft: { revision: rev, script: script } }); return;
         }
+        const receipt = p.match(/^\/api\/workspaces\/[^/]+\/message-requests\/([^/]+)$/);
+        if (method === 'GET' && receipt) {
+          const found = liveState.receipts.get(receipt[1]);
+          send(found ? 200 : 404, found || {}); return;
+        }
         const mMsg = p.match(/^\/api\/tests\/([^/]+)\/messages$/);
         if (method === 'POST' && mMsg) {
           const tid = mMsg[1];
@@ -447,7 +452,10 @@ async function main() {
           if (!liveState.tests[tid]) liveState.tests[tid] = {};
           liveState.tests[tid].runId = runId;
           liveState.tests[tid].messagesContent = content;
-          send(202, { run: { id: runId }, conversationId: 'conv-1' }); return;
+          const requestId = req.headers['idempotency-key'];
+          if (!requestId) { send(400, {}); return; }
+          liveState.receipts.set(requestId, { requestId, state: 'dispatched', sequence: 3, runId, conversationId: 'conv-1' });
+          send(202, { requestId, state: 'accepted', sequence: 1, runId: null }); return;
         }
         const mRun = p.match(/^\/api\/runs\/([^/]+)$/);
         if (method === 'GET' && mRun) {
@@ -607,7 +615,7 @@ async function main() {
   try {
     const g05live = golden.tasks.find(function(t){return t.id==='G05';});
     const manifestGuard = { schemaVersion: 1, baselineId: 'm10-golden-r102-production-v1', apiBase: 'http://127.0.0.1:19087', workspace: { id: '33b9b990-e974-4732-b8f9-2d1e6bb26901', settingsRevision: 2, authorizationRevision: 1 }, catalogSeeds: [{ taskIds: ['G05'], testId: 'ef24df7d-a0a8-495b-8c6d-a847ecbf038e', versionId: '7be6bb9a-997e-4669-b973-f450dcd4ebf8', slug: 'golden-ready-page', publishedName: 'golden-ready-page revision 2 驗收摘要候選' }], ownership: { createdFor: 'm10-golden-r102', workspaceId: '33b9b990-e974-4732-b8f9-2d1e6bb26901', seedTestIds: ['ef24df7d-a0a8-495b-8c6d-a847ecbf038e'] }, productionBudget: { maxModelRequests: 8, maxToolCalls: 12, maxDurationMs: 180000 } };
-    const guardState = { seq: 0, tests: {}, runs: {} };
+    const guardState = { receipts: new Map(), seq: 0, tests: {}, runs: {} };
     const guardServer = http.createServer(function(req, res){
       const u = new URL(req.url, 'http://127.0.0.1');
       const p = u.pathname;
@@ -637,6 +645,11 @@ async function main() {
         if (method === 'GET' && mDraft) {
           send(200, { draft: { revision: 1, script: '' } }); return;
         }
+        const receipt = p.match(/^\/api\/workspaces\/[^/]+\/message-requests\/([^/]+)$/);
+        if (method === 'GET' && receipt) {
+          const found = guardState.receipts.get(receipt[1]);
+          send(found ? 200 : 404, found || {}); return;
+        }
         const mMsg = p.match(/^\/api\/tests\/([^/]+)\/messages$/);
         if (method === 'POST' && mMsg) {
           const tid = mMsg[1];
@@ -645,7 +658,10 @@ async function main() {
           guardState.runs[runId] = { id: runId, status: 'succeeded' };
           if (!guardState.tests[tid]) guardState.tests[tid] = {};
           guardState.tests[tid].runId = runId;
-          send(202, { run: { id: runId }, conversationId: 'conv-guard' }); return;
+          const requestId = req.headers['idempotency-key'];
+          if (!requestId) { send(400, {}); return; }
+          guardState.receipts.set(requestId, { requestId, state: 'dispatched', sequence: 3, runId, conversationId: 'conv-guard' });
+          send(202, { requestId, state: 'accepted', sequence: 1, runId: null }); return;
         }
         const mRun = p.match(/^\/api\/runs\/([^/]+)$/);
         if (method === 'GET' && mRun) {
