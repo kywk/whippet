@@ -40,7 +40,7 @@ Self-hosted Playwright 平台。使用繁體中文與台灣用語；優先交付
 - Use Case、模組庫、MCP 或 Agent adapter：讀 [Use Case 與 Agent 平台化規格](docs/requirements/usecase-agent-platform.md)。
 - 修改資料、API、Worker 或通訊：讀 [架構與協定](docs/architecture/design.md)。
 - 單軌收斂與架構重構（2026-12-11 結案；Server 模組邊界見架構設計）：讀 [規格](docs/requirements/single-track-consolidation/spec.md)。
-- 開始開發或選擇下一項：讀 [實作計畫](docs/tracking/implementation.md)。QA 測試流程與執行可靠性見 [規格](docs/requirements/qa-workflow/spec.md) 和 [開工交接](docs/requirements/qa-workflow/pm-prompt.md)。先前 NX 驗證見 [第 1 波交接](docs/requirements/next-steps/pm-prompt.md)。
+- 開始開發或選擇下一項：讀 [實作計畫](docs/tracking/implementation.md)。QA 測試流程與執行可靠性見 [規格](docs/requirements/qa-workflow/spec.md)、[首批開工說明](docs/requirements/qa-workflow/pm-prompt.md) 與 [隔離驗收交接](docs/tracking/handoff/2026-12-12-qa-workflow.md)。先前 NX 驗證見 [第 1 波交接](docs/requirements/next-steps/pm-prompt.md)。
 - 派工、並行或變更共同介面：讀 [分工計畫](docs/tracking/delegation.md)。
 
 ## 完成與交接

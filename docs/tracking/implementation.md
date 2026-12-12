@@ -4,6 +4,8 @@
 
 ## QA 測試流程與執行可靠性
 
+[隔離驗收交接（2026-12-12）](handoff/2026-12-12-qa-workflow.md)整理版本、證據和回退方式。從 W1-06 真實基準接續，放行判定見本節任務表。
+
 [規格](../requirements/qa-workflow/spec.md) · [系統設計](../architecture/qa-workflow.md) · [任務卡](../requirements/qa-workflow/tickets/README.md) · [驗收](../requirements/qa-workflow/acceptance.md) · [開工交接](../requirements/qa-workflow/pm-prompt.md) · [分工](delegation.md#qa-測試流程與執行可靠性)
 
 **2026-12-12**　Lab 首次試行完成，修正 `4aeb857`，證據見下方 NX-4 Lab 試行與[歷史基線](../requirements/qa-workflow/acceptance.md)。首批以 Whippet `dc85b4d`、Corgi `cad6d7e` 為基準。共同介面採系統設計第二至四節的收據、存取權、錯誤分類與快照規則，證據採驗收矩陣「每輪證據範本」。準備隔離 PostgreSQL、Docker、Go、Node，真實整合另需測試 Workspace、Corgi、模型、Manager 及 Worker。
@@ -64,7 +66,7 @@ W1 交付可恢復的受理與派工，W2 交付兩次主要決策的 QA 流程�
 - **W3-02**　正式 E01 未執行，連勝 0/5。E02、E03、E04、E05、E06、E07、E08、E09、E10 僅站點或隔離證據；E11、E12 僅替身及局部整合。缺核准的獨立 Workspace、Corgi Project、模型預算、跨主機 Manager／Worker 與真人 QA。先確認環境後以五個全新 Workspace 逐輪驗證六條斷言，保留每輪報告。
 - **W3-03**　G01–G14 各題均 BLOCKED，實測 0/14。定義與離線回放 43/43 僅驗評分器。待提供 19087 專用 manifest 與 0600 session。
 - **W3-04**　單一 Test 的 R1–R7、builtin、Vercel、Pi、MCP 互動、MCP 接單各項均 BLOCKED，實測 0/12。缺獨立 REPORT_CONFIG、三個核准目標、R5 故障條件與真實 draft/validate 證據。不能以 Use Case 或 SQL 代填。
-- **W3-05**　真人走查與三組正式驗收均未完成，維持不放行。由整合者依驗收矩陣重核。部署使用第二批封裝、全新空庫與獨立金鑰。回退使用原服務及配對的庫、金鑰和報告，勿覆寫舊 Lab 或修改 Flyway checksum。未推送、未合回 develop。
+- **W3-05**　真人走查與三組正式驗收均未完成，維持不放行。由整合者依驗收矩陣重核。部署使用第二批封裝、全新空庫與獨立金鑰。回退使用原服務及配對的庫、金鑰和報告，勿覆寫舊 Lab 或修改 Flyway checksum。本次隔離驗收未合回 develop。
 
 ## 單軌收斂與架構重構
 

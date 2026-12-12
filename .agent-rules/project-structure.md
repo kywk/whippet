@@ -7,6 +7,7 @@
 ```text
 ./
 ├── .agent-rules/
+│   ├── commit-message.md  # 提交訊息與尾註
 │   ├── project-structure.md  # 新增檔案或調整目錄時讀取
 │   ├── tech-stack.md  # 選擇執行環境或新增依賴時讀取
 │   ├── tracking.md  # 接續任務與交接時讀取
@@ -14,12 +15,15 @@
 ├── docs/
 │   ├── architecture/  # 模組、資料與通訊設計
 │   ├── guides/  # 操作與部署指南
+│   ├── release/  # 發行文件
 │   ├── requirements/  # 需求與 MVP 範圍
 │   └── tracking/  # 實作與分工計畫
+│       └── handoff/  # 有日期的交接快照與證據索引
+├── CLAUDE.md  # Claude Code 入口
 └── AGENTS.md  # Whippet 精簡主規範與按需閱讀索引
 ```
 
-本輪另填入規格、架構、實作計畫與分工文件，並建立 CLAUDE.md 入口。完整文件入口見主規範。
+最新進度見[實作計畫](../docs/tracking/implementation.md)，任務責任與寫入範圍見[分工計畫](../docs/tracking/delegation.md)。
 
 ## 程式與技能目錄
 
