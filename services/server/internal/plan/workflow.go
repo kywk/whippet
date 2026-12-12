@@ -96,9 +96,9 @@ func (p *Service) workflow(ctx context.Context, tx *sql.Tx, s testcase.EditingSe
 			return nil, err
 		}
 	}
+	var summary string
 	if pl != nil && pl.Status == "composed" {
-		var summary string
-		err = tx.QueryRowContext(ctx, `SELECT r.id FROM plan_summaries ps JOIN runs r ON r.id=ps.run_id WHERE ps.plan_id=$1 AND r.author_payload->'batch'->>'planRevision'=$2 ORDER BY r.queue_seq DESC LIMIT 1`, pl.ID, pl.Revision).Scan(&summary)
+		err = tx.QueryRowContext(ctx, `SELECT r.id FROM plan_summaries ps JOIN runs r ON r.id=ps.run_id WHERE ps.plan_id=$1 AND r.author_payload->'batch'->>'planRevision'=$2::int::text ORDER BY r.queue_seq DESC LIMIT 1`, pl.ID, pl.Revision).Scan(&summary)
 		if err == nil {
 			w.Run = summary
 		} else if !errors.Is(err, sql.ErrNoRows) {
@@ -143,6 +143,21 @@ func (p *Service) workflow(ctx context.Context, tx *sql.Tx, s testcase.EditingSe
 			return w.set("blocked")
 		}
 		if state.Status == "failed" || state.Status == "timed_out" {
+			if summary != "" {
+				latest, err := p.planSummaryInTx(ctx, tx, pl)
+				if err != nil {
+					return nil, err
+				}
+				if latest != nil && latest.retryReady {
+					return w.set("blocked", "retry_summary")
+				}
+				if latest != nil && latest.Stale {
+					w.Reason = "snapshot_mismatch"
+				} else if w.Reason == "" {
+					w.Reason = "budget_exhausted"
+				}
+				return w.set("blocked")
+			}
 			if pl != nil && w.Stage != "" {
 				if retry, e := p.inspectStageRetry(ctx, tx, pl, w.Stage); e == nil && retry.Eligible {
 					return w.set("blocked", "retry_author")
@@ -177,7 +192,19 @@ func (p *Service) workflow(ctx context.Context, tx *sql.Tx, s testcase.EditingSe
 			if e != nil {
 				return nil, e
 			}
-			if summary != nil && summary.PublishReady {
+			if summary == nil || summary.PlanRevision != pl.Revision {
+				if _, err = p.buildPlanBatch(ctx, tx, pl, d, s); err == nil {
+					return w.set("preparing", "view_progress")
+				}
+				if w.Reason == "" {
+					w.Reason = "snapshot_mismatch"
+				}
+				return w.set("blocked")
+			}
+			if summary.Stale {
+				w.Reason = "snapshot_mismatch"
+			}
+			if summary.PublishReady {
 				return w.set("ready_to_publish", "review", "publish")
 			}
 			return w.set("blocked")

@@ -51,13 +51,7 @@ func (p *Service) advancePlanInTx(ctx context.Context, tx *sql.Tx, plan *Plan, d
 			return stop("Plan execution boundary unavailable")
 		}
 	}
-	for i := range plan.Stages {
-		if i > boundary {
-			plan.Status = "confirmed"
-			plan.Revision++
-			err := pauseAtBoundary(ctx, tx, plan.ID, plan.Revision, plan.Stages)
-			return err
-		}
+	for i := 0; i <= boundary; i++ {
 		stage := &plan.Stages[i]
 		if stage.Status == "ready" {
 			continue
@@ -177,6 +171,12 @@ func (p *Service) advancePlanInTx(ctx context.Context, tx *sql.Tx, plan *Plan, d
 			stage.Status = "ready"
 		}
 	}
+	if plan.ThroughStageID != nil {
+		plan.Status = "confirmed"
+		plan.Revision++
+		err := pauseAtBoundary(ctx, tx, plan.ID, plan.Revision, plan.Stages)
+		return err
+	}
 	if archiveStatus != workspace.Active {
 		return stop("workspace_archiving")
 	}
@@ -258,6 +258,17 @@ func (p *Service) ProgressPlan(ctx context.Context, id string) error {
 	}
 	defer tx.Rollback()
 	plan, d, s, err := p.LockPlan(ctx, tx, id, testcase.ExistingWorkspaceWork)
+	if err == nil && plan.Status == "composed" {
+		// Evidence conflicts leave validation intact. Never commit a partial enqueue.
+		_, err = p.ensureSummary(ctx, tx, plan, d, s, false)
+		if errors.Is(err, core.ErrConflict) || errors.Is(err, core.ErrNotFound) || errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
 	if err == nil && plan.Status == "running" {
 		err = p.advancePlanInTx(ctx, tx, plan, d, s)
 	}

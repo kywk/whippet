@@ -61,7 +61,7 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *se
 		}
 	}
 	var confirmedRun string
-	if mode == "create_pause" {
+	if mode == "create_pause" || mode == "create_last" {
 		limited, ok := any(p.PlanService).(interface {
 			ConfirmPlanThrough(context.Context, string, int, string) (*plandomain.Plan, error)
 		})
@@ -94,7 +94,7 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *se
 		t.Fatal(err)
 	}
 	run := confirmedRun
-	if mode != "create_pause" {
+	if confirmedRun == "" {
 		run, err = p.PlanService.DispatchModule(ctx, tx, plan, item.WorkspaceID, 0)
 	}
 	if mode == "active_session" {
@@ -215,6 +215,16 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *se
 	if err = p.managerWork().ReleaseSlots(ctx, "m10-stage", nil); err != nil {
 		t.Fatal(err)
 	}
+	if mode == "create_last" {
+		if err = p.PlanService.RecoverWork(context.Background(), &plandomain.RecoveryCursor{}); err != nil {
+			t.Fatal(err)
+		}
+		paused, e := p.PlanService.Plan(ctx, item.ID, editing.ID)
+		if e != nil || paused.Status != "confirmed" || paused.ValidationRunID != nil || paused.Stages[0].Status != "ready" {
+			t.Fatal("last stage widened to compose", e)
+		}
+		return
+	}
 	if mode == "create_pause" {
 		paused, e := p.PlanService.Plan(ctx, item.ID, editing.ID)
 		if e != nil || paused.Status != "confirmed" || paused.Stages[0].Status != "ready" || paused.Stages[1].Status != "pending" || paused.Stages[1].AuthorRunID != nil || paused.ValidationRunID != nil {
@@ -305,7 +315,32 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *se
 	if _, err = p.PlanService.CreatePlanSummary(ctx, composed.ID, composed.Revision, usecase.ID); err == nil {
 		t.Fatal("summary allowed before validation reclaim")
 	}
-	if err = settleFixtureResult(ctx, p, usecase.ID, usecaseStatus); err != nil {
+	if mode == "create_missing" {
+		p.WithRun(nil)
+		if err = settleFixtureResult(context.Background(), p, usecase.ID, usecaseStatus); err != nil {
+			t.Fatal(err)
+		}
+		if v, e := p.PlanService.PlanSummary(ctx, composed.ID); e != nil || v != nil {
+			t.Fatal("missing evidence admitted", e)
+		}
+		if _, e := p.PlanService.CreatePlanSummary(ctx, composed.ID, composed.Revision, usecase.ID); e == nil {
+			t.Fatal("manual bypass")
+		}
+		p.WithRun(files)
+		if err = p.PlanService.RecoverWork(context.Background(), &plandomain.RecoveryCursor{}); err != nil {
+			t.Fatal(err)
+		}
+	} else if mode == "create_recover" || mode == "create_race" {
+		// Stop between durable settlement and the progress callback.
+		dispatch, e := readFixtureDispatch(ctx, p.DB, usecase.ID, true)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if e = p.finishGatewayDispatch(ctx, dispatch, usecaseStatus); e != nil {
+			t.Fatal(e)
+		}
+		recoverSummary(t, p, ctx, composed, mode == "create_race")
+	} else if err = settleFixtureResult(context.Background(), p, usecase.ID, usecaseStatus); err != nil {
 		t.Fatal(err)
 	}
 	if mode == "create_compose_cancel" {
@@ -368,8 +403,16 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *se
 		}
 		return
 	}
+	automatic, e := p.PlanService.PlanSummary(ctx, composed.ID)
+	if e != nil || automatic == nil || automatic.Status != "queued" || automatic.Stale {
+		t.Fatal("automatic summary missing", automatic, e)
+	}
+	if mode == "create_budget" {
+		checkSummaryRetry(t, p, ctx, composed)
+		return
+	}
 	summary, err := p.PlanService.CreatePlanSummary(ctx, composed.ID, composed.Revision, usecase.ID)
-	if err != nil {
+	if err != nil || summary.ID != automatic.RunID {
 		t.Fatal("create batch summary", err)
 	}
 	repeat, err := p.PlanService.CreatePlanSummary(ctx, composed.ID, composed.Revision, usecase.ID)
@@ -379,6 +422,12 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *se
 	summaryAssignment, err := claimFixtureAssignment(ctx, p, "m10-stage", 1)
 	if err != nil || summaryAssignment == nil || summaryAssignment.Author.Batch == nil || len(summaryAssignment.Author.Batch.Modules) != 1 || summaryAssignment.Author.Batch.Modules[0].VersionID != candidate {
 		t.Fatal("batch snapshot missing", err)
+	}
+	if mode == "create_late" {
+		target := summaryAssignment.Author.Batch.Modules[0]
+		if _, err = p.TestcaseService.SaveDraft(ctx, target.TestID, *target.EditingSessionID, target.Revision, m10BundleModule+"\n// edited while summarizing"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if bridge != nil {
 		bridge(t, p, summaryAssignment, files)
@@ -403,6 +452,15 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *se
 		t.Fatal(err)
 	}
 	view, err = p.PlanService.PlanSummary(ctx, composed.ID)
+	if mode == "create_late" {
+		if err != nil || view.PublishReady || !view.Stale {
+			t.Fatal("late summary accepted", view, err)
+		}
+		if _, err = p.PlanService.PublishPlan(ctx, composed.ID, composed.Revision, summary.ID); err == nil {
+			t.Fatal("late summary published")
+		}
+		return
+	}
 	if err != nil || view.Status != "succeeded" || view.Stale || len(view.Candidates) != 1 || !view.PublishReady {
 		t.Fatal("batch view unavailable", err)
 	}
@@ -438,8 +496,21 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *se
 		}
 		return
 	}
+	if mode == "create_revoked" {
+		if _, err = p.DB.ExecContext(ctx, "UPDATE workspaces SET authorization_revision=authorization_revision+1 WHERE id=$1", item.WorkspaceID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = p.PlanService.PublishPlan(ctx, composed.ID, composed.Revision, summary.ID); err == nil {
+			t.Fatal("obsolete authorization accepted")
+		}
+		return
+	}
+	if mode == "create_report" {
+		checkSummaryPublication(t, p, ctx, composed, summary.ID)
+		return
+	}
 	published, err := p.PlanService.PublishPlan(ctx, composed.ID, composed.Revision, summary.ID)
-	if err != nil || len(published.ModuleVersions) != 1 || published.ModuleVersions[0].ID != candidate {
+	if err != nil || published.UseCaseVersion.HasCustomReport || len(published.ModuleVersions) != 1 || published.ModuleVersions[0].ID != candidate {
 		t.Fatal("atomic publish", err)
 	}
 	if bridge == nil && (strings.Join(published.UseCaseVersion.SuggestedTags, ",") != "流程,整合" || len(published.ModuleVersions[0].SuggestedTags) != 0) {

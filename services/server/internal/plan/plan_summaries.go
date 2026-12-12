@@ -5,7 +5,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log/slog"
 
+	"github.com/whippet/whippet/services/server/internal/access"
 	"github.com/whippet/whippet/services/server/internal/author"
 	"github.com/whippet/whippet/services/server/internal/core"
 	rundomain "github.com/whippet/whippet/services/server/internal/run"
@@ -22,6 +24,7 @@ type PlanSummaryCandidate struct {
 	BundleHash string `json:"bundleHash"`
 }
 type PlanSummary struct {
+	retryReady        bool
 	RunID             string                 `json:"runId"`
 	PlanID            string                 `json:"planId"`
 	PlanRevision      int                    `json:"planRevision"`
@@ -50,17 +53,92 @@ func (p *Service) CreatePlanSummary(ctx context.Context, id string, revision int
 	if plan.Revision != revision || plan.ValidationRunID == nil || *plan.ValidationRunID != validation {
 		return rundomain.Run{}, core.ErrConflict
 	}
-	batch, err := p.buildPlanBatch(ctx, tx, plan, d, s)
+	if err = checkPlanActor(ctx, tx, s.WorkspaceID); err != nil {
+		return rundomain.Run{}, err
+	}
+	run, err := p.ensureSummary(ctx, tx, plan, d, s, true)
 	if err != nil {
 		return rundomain.Run{}, err
 	}
-	var existing string
-	err = readReusableSummary(ctx, tx, id, batch.BatchHash).Scan(&existing)
-	if err == nil {
-		return p.runs.ReadRun(ctx, tx, existing)
+	return run, tx.Commit()
+}
+
+func checkPlanActor(ctx context.Context, tx *sql.Tx, workspace string) error {
+	actor := core.ActorFromContext(ctx)
+	grant := core.WorkspaceGrantFromContext(ctx)
+	if actor.User.ID == "" || core.AgentTokenFromContext(ctx).ID != "" || (grant.WorkspaceID != "" && !grant.Permissions.ManageTests) {
+		return core.ErrForbidden
 	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return rundomain.Run{}, err
+	if err := core.AuthorizeWorkspace(ctx, workspace); err != nil {
+		return err
+	}
+	roles := access.RoleStore{}
+	site, err := roles.LockActorSiteRole(ctx, tx, actor)
+	if err != nil {
+		return err
+	}
+	member, err := roles.ReadMemberRole(ctx, tx, workspace, actor.User.ID)
+	if err != nil {
+		return err
+	}
+	if !access.PermissionsForWorkspace(site, member).ManageTests {
+		return core.ErrForbidden
+	}
+	return nil
+}
+
+func summaryRetry(ctx context.Context, tx *sql.Tx, run string, input *author.AuthorInput) (*author.ChainBudget, error) {
+	chain, err := author.ReadAuthorChainBudget(ctx, tx, run)
+	if err != nil {
+		return nil, err
+	}
+	next, err := author.NextAuthorChainBudget(chain, *input, nil)
+	if err != nil {
+		return nil, err
+	}
+	return next, next.Constrain(input)
+}
+
+// Called under the same editing and Plan locks by POST, completion and recovery.
+func (p *Service) ensureSummary(ctx context.Context, tx *sql.Tx, plan *Plan, d testcase.DraftState, s testcase.EditingSession, manual bool) (rundomain.Run, error) {
+	var empty rundomain.Run
+	id := plan.ID
+	batch, err := p.buildPlanBatch(ctx, tx, plan, d, s)
+	if err != nil {
+		return empty, err
+	}
+	var existing, status string
+	var released bool
+	var raw, output []byte
+	var binding author.EnqueueBinding
+	if err = readGatewayActor(ctx, tx, id).Scan(&binding.GatewayActor); err != nil {
+		return empty, err
+	}
+	var input author.AuthorInput
+	err = readLatestSummary(ctx, tx, id).Scan(&existing, &status, &released, &raw, &output)
+	if err == nil {
+		if json.Unmarshal(raw, &input) != nil || input.Batch == nil {
+			return empty, core.ErrConflict
+		}
+		if input.Batch.PlanRevision == plan.Revision {
+			hash, e := input.Batch.Hash()
+			if e != nil || hash != batch.BatchHash || input.Batch.BatchHash != hash {
+				return empty, core.ErrConflict
+			}
+			if !manual || status == "succeeded" || !core.Terminal(status) {
+				slog.DebugContext(ctx, "reuse plan summary", "workspace", s.WorkspaceID, "plan", id, "run", existing, "status", status)
+				return p.runs.ReadRun(ctx, tx, existing)
+			}
+			if !released || !retryFailure(status) {
+				return empty, core.ErrConflict
+			}
+			binding.ChainBudget, err = summaryRetry(ctx, tx, existing, &input)
+			if err != nil {
+				return empty, core.ErrConflict
+			}
+		}
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return empty, err
 	}
 	active, err := p.runs.HasPlanSummaryWork(ctx, tx, s.ID)
 	if err != nil {
@@ -69,18 +147,29 @@ func (p *Service) CreatePlanSummary(ctx context.Context, id string, revision int
 	if active {
 		return rundomain.Run{}, core.ErrConflict
 	}
-	input := author.EditingAuthorInput(s, d, "acceptance-summary", []core.ChatMessage{{Role: "user", Content: "Summarize this verified Use Case and the complete reused/new/modified Module batch, including coverage and limitations. Do not claim untested behavior."}})
-	input.Batch = batch
-	input.ValidationEvidence = &batch.UseCase.ValidationEvidence
-	run, err := p.authors.EnqueueAuthor(ctx, tx, d, input)
+	if binding.ChainBudget == nil {
+		input = author.EditingAuthorInput(s, d, "acceptance-summary", []core.ChatMessage{{Role: "user", Content: "Summarize this verified Use Case and the complete reused/new/modified Module batch, including coverage and limitations. Do not claim untested behavior."}})
+		input.Batch = batch
+		input.ValidationEvidence = &batch.UseCase.ValidationEvidence
+		if err = author.SnapshotAuthor(&input); err != nil {
+			return empty, err
+		}
+	}
+	run, err := p.authors.EnqueueAuthorSnapshot(ctx, tx, d, input, binding)
 	if err != nil {
 		return rundomain.Run{}, err
 	}
 	if err = insertSummary(ctx, tx, run.ID, id, batch.BatchHash); err != nil {
 		return rundomain.Run{}, err
 	}
-	return run, tx.Commit()
+	retry := 0
+	if binding.ChainBudget != nil {
+		retry = binding.ChainBudget.Ordinal - 1
+	}
+	slog.InfoContext(ctx, "stage plan summary", "workspace", s.WorkspaceID, "plan", id, "revision", plan.Revision, "validation", batch.UseCase.ValidationEvidence.RunID, "attempt", batch.UseCase.ValidationEvidence.AttemptID, "run", run.ID, "manual", manual, "retry", retry)
+	return run, nil
 }
+
 func (p *Service) CompleteSummary(ctx context.Context, tx *sql.Tx, run, attempt string, input author.AuthorInput, d testcase.DraftState, s testcase.EditingSession, externalOutput []byte) error {
 	if input.Batch == nil || input.SkillID != "acceptance-summary" || input.Platform != nil || len(input.AllowedTools) != 0 {
 		return core.ErrInvalid
@@ -124,7 +213,7 @@ func (p *Service) CompleteSummary(ctx context.Context, tx *sql.Tx, run, attempt 
 	return nil
 }
 func (p *Service) PlanSummary(ctx context.Context, id string) (*PlanSummary, error) {
-	tx, err := p.db.BeginTx(ctx, nil)
+	tx, err := p.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
 	if err != nil {
 		return nil, err
 	}
@@ -161,8 +250,8 @@ func (p *Service) planSummaryInTx(ctx context.Context, tx *sql.Tx, plan *Plan) (
 		}
 	}
 	if status == "succeeded" && len(output) > 0 {
-		var out author.SummaryOutput
-		if json.Unmarshal(output, &out) != nil {
+		out, e := author.DecodeSummaryOutput(output)
+		if e != nil {
 			return nil, core.ErrConflict
 		}
 		result.Message = &out.Message
@@ -179,6 +268,15 @@ func (p *Service) planSummaryInTx(ctx context.Context, tx *sql.Tx, plan *Plan) (
 			result.Stale = e != nil || hash != batch.BatchHash || current.BatchHash != hash
 		}
 	}
-	result.PublishReady = status == "succeeded" && !result.Stale && released && result.Description != nil && plan.Status == "composed"
+	if !result.Stale && released && checkPlanActor(ctx, tx, s.WorkspaceID) == nil {
+		switch status {
+		case "succeeded":
+			err = checkBatchReports(ctx, tx, batch)
+			result.PublishReady = err == nil && result.Description != nil
+		case "failed", "timed_out":
+			_, err = summaryRetry(ctx, tx, run, &input)
+			result.retryReady = err == nil
+		}
+	}
 	return result, nil
 }

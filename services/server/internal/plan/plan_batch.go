@@ -8,8 +8,10 @@ import (
 
 	"github.com/whippet/whippet/services/server/internal/author"
 	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/corgi"
 	rundomain "github.com/whippet/whippet/services/server/internal/run"
 	"github.com/whippet/whippet/services/server/internal/testcase"
+	"github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 func (p *Service) BatchEvidence(ctx context.Context, tx *sql.Tx, d testcase.DraftState) (author.ValidationEvidence, string, error) {
@@ -48,12 +50,35 @@ func (p *Service) BatchEvidence(ctx context.Context, tx *sql.Tx, d testcase.Draf
 	return author.ValidationEvidence{RunID: proof.ID, AttemptID: proof.AttemptID, DraftRevision: d.Revision, ScriptHash: proof.Hash, TimeoutMS: proof.TimeoutMS, Status: "succeeded", ReportsReady: true, Stats: *report.Stats}, hash, nil
 }
 func (p *Service) buildPlanBatch(ctx context.Context, tx *sql.Tx, plan *Plan, d testcase.DraftState, s testcase.EditingSession) (*author.AuthorBatch, error) {
-	if plan.Status != "composed" || plan.BaseRevision != d.Revision || plan.ContextRevision != s.ContextRevision || plan.ValidationRunID == nil || d.ValidationRunID == nil || *plan.ValidationRunID != *d.ValidationRunID {
+	if plan.ThroughStageID != nil || len(plan.Stages) == 0 || len(plan.Stages) != len(d.Stages) || plan.Status != "composed" || plan.BaseRevision != d.Revision || plan.ContextRevision != s.ContextRevision || plan.ValidationRunID == nil || d.ValidationRunID == nil || *plan.ValidationRunID != *d.ValidationRunID {
 		return nil, core.ErrConflict
+	}
+	for i, st := range plan.Stages {
+		version := st.ModuleVersionID
+		if st.Status != "ready" {
+			return nil, core.ErrConflict
+		}
+		if st.Action != "reuse" {
+			version = core.StringValue(st.CandidateVersionID)
+		}
+		expected := testcase.Stage{ID: st.ID, Title: st.Title, Kind: "module", ModuleTestID: st.ModuleTestID, ModuleVersionID: version, Args: st.Args, Bind: st.Bind}
+		if core.JSONText(expected) != core.JSONText(d.Stages[i]) {
+			return nil, core.ErrConflict
+		}
+	}
+	w, err := p.workspaces.ForTest(ctx, tx, d.TestID)
+	if err != nil {
+		return nil, err
+	}
+	if err := p.validationSettled(ctx, tx, d, w); err != nil {
+		return nil, err
 	}
 	evidence, hash, err := p.BatchEvidence(ctx, tx, d)
 	if err != nil {
 		return nil, err
+	}
+	if evidence.Stats.Flaky != 0 || evidence.Stats.Skipped != 0 {
+		return nil, core.ErrConflict
 	}
 	b := &author.AuthorBatch{SchemaVersion: 1, PlanID: plan.ID, PlanRevision: plan.Revision, UseCase: author.BatchUseCase{TestID: d.TestID, EditingSessionID: s.ID, Revision: d.Revision, ContextRevision: s.ContextRevision, BundleHash: hash, ValidationEvidence: evidence}, Modules: []author.BatchModule{}}
 	seen := map[string]string{}
@@ -65,21 +90,18 @@ func (p *Service) buildPlanBatch(ctx context.Context, tx *sql.Tx, plan *Plan, d 
 		mode := "reuse"
 		if stage.Action != "reuse" {
 			mode = "candidate"
-			if stage.CandidateVersionID == nil {
+			if stage.CandidateVersionID == nil || stage.AuthorRunID == nil || stage.DraftRevision == nil || stage.ValidationRunID == nil {
 				return nil, core.ErrConflict
 			}
 			version = *stage.CandidateVersionID
 		}
 		if prior := seen[stage.ModuleTestID]; prior != "" {
-			if prior != version {
+			if prior != version || mode == "candidate" {
 				return nil, core.ErrConflict
 			}
 			continue
 		}
 		seen[stage.ModuleTestID] = version
-		if stage.Status != "ready" {
-			return nil, core.ErrConflict
-		}
 		var md testcase.DraftState
 		var contextRevision int64
 		var editing *string
@@ -87,13 +109,16 @@ func (p *Service) buildPlanBatch(ctx context.Context, tx *sql.Tx, plan *Plan, d 
 			var revision int
 			var boundHash string
 			var session string
-			if err = readBatchCandidate(ctx, tx, version, plan.ID, stage.ModuleTestID).Scan(&session, &revision, &contextRevision, &boundHash); err != nil {
-				return nil, err
+			if err = readPriorCandidate(ctx, tx, version, plan.ID, stage.ID, stage.ModuleTestID, *stage.AuthorRunID, s.WorkspaceID).Scan(&session, &revision, &contextRevision, &boundHash); err != nil {
+				return nil, core.DBError(err)
 			}
 			var ms testcase.EditingSession
 			md, ms, err = p.tests.RequireEditingDraft(ctx, tx, stage.ModuleTestID, session, testcase.ExistingWorkspaceWork)
-			if err != nil || md.Revision != revision || ms.ContextRevision != contextRevision {
+			if err != nil || md.Revision != revision || revision != *stage.DraftRevision || ms.ContextRevision != contextRevision || core.StringValue(md.ValidationRunID) != *stage.ValidationRunID || !p.runs.RunReclaimed(ctx, tx, *stage.AuthorRunID) {
 				return nil, core.ErrConflict
+			}
+			if err = p.validationSettled(ctx, tx, md, w); err != nil {
+				return nil, err
 			}
 			editing = &session
 			current, err := p.runs.BuildValidationBundle(ctx, tx, md)
@@ -120,7 +145,7 @@ func (p *Service) buildPlanBatch(ctx context.Context, tx *sql.Tx, plan *Plan, d 
 		if err != nil {
 			return nil, err
 		}
-		if md.Module == nil {
+		if md.Module == nil || proof.Stats.Flaky != 0 || proof.Stats.Skipped != 0 {
 			return nil, core.ErrConflict
 		}
 		m := md.Module
@@ -141,4 +166,26 @@ func (p *Service) buildPlanBatch(ctx context.Context, tx *sql.Tx, plan *Plan, d 
 	sort.Slice(b.Modules, func(i, j int) bool { return b.Modules[i].VersionID < b.Modules[j].VersionID })
 	b.BatchHash, err = b.Hash()
 	return b, err
+}
+
+func (p *Service) validationSettled(ctx context.Context, tx *sql.Tx, d testcase.DraftState, w workspace.Workspace) error {
+	if d.ValidationRunID == nil || !workspace.SameSettings(d.WorkspaceSettings, &w.WorkspaceSettings) || !workspace.SameContext(d.WorkspaceContext, workspace.ScopeContext(w)) {
+		return core.ErrConflict
+	}
+	id := *d.ValidationRunID
+	valid, err := settledValidationScope(ctx, tx, id, w.AuthorizationRevision, workspace.OfflineManualExecution("manual", d.WorkspaceContext))
+	if err != nil {
+		return err
+	}
+	if !valid {
+		return core.ErrConflict
+	}
+	state, err := p.runs.RecoveryState(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if state.Kind != "validation" || state.Status != "succeeded" || state.Worker != "succeeded" || !state.Released || state.Pending || state.Task == "" || state.Attempt == "" || state.Bundle == "" {
+		return core.ErrConflict
+	}
+	return corgi.CheckRevalidationScope(ctx, tx, id, w.ID)
 }
