@@ -151,7 +151,7 @@ func ReadAuthorChainBudget(ctx context.Context, tx *sql.Tx, source string) (Chai
 }
 
 func SaveAuthorChainBudget(ctx context.Context, tx *sql.Tx, runID string, input AuthorInput, chain *ChainBudget) error {
-	if input.SkillID != "test-author" && !ModuleCheckpointAuthor(input) {
+	if input.SkillID != "test-author" && !ModuleCheckpointAuthor(input) && input.Batch == nil {
 		return nil
 	}
 	if chain == nil {

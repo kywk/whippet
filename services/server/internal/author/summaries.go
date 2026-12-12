@@ -104,11 +104,22 @@ func (p *Service[R]) EnqueueAuthorSnapshot(ctx context.Context, tx *sql.Tx, d te
 	if err = SnapshotRuntime(ctx, tx, workspace, &input); err != nil {
 		return zero[R](), err
 	}
+	id := core.NewID()
+	if input.Batch != nil && binding.ChainBudget == nil {
+		// Summary failures have no trusted usage receipt. Reserve one manual
+		// retry up front and charge each attempt its full allocation.
+		b := *input.Budget
+		binding.ChainBudget = &ChainBudget{RootRunID: id, Ordinal: 1, MaxRuns: 3, Limit: b}
+		if b.MaxModelRequests >= 2 && b.MaxDurationMS >= 2 {
+			b.MaxModelRequests--
+			b.MaxDurationMS = (b.MaxDurationMS + 1) / 2
+			input.Budget = &b
+		}
+	}
 	payload, err := json.Marshal(input)
 	if err != nil {
 		return zero[R](), err
 	}
-	id := core.NewID()
 	if _, err = insertAuthorRun(ctx, tx, id, d.TestID, d.Revision, d.Script, d.Hash, input.Budget.MaxDurationMS, string(payload), workspacedomain.SettingsJSON(d.WorkspaceSettings), d.EditingSessionID, core.JSONText(d.WorkspaceContext), d.ScriptOrigin, binding.AuthorizationRevision, binding.ScopeProposalID); err != nil {
 		return zero[R](), err
 	}

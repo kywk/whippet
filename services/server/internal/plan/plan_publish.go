@@ -37,6 +37,13 @@ func (p *Service) PublishPlan(ctx context.Context, id string, revision int, summ
 	if err != nil {
 		return empty, err
 	}
+	workspace, err := p.tests.ReadPlanWorkspace(ctx, tx, test)
+	if err != nil {
+		return empty, err
+	}
+	if err = checkPlanActor(ctx, tx, workspace); err != nil {
+		return empty, err
+	}
 	var oldRevision int
 	var oldSummary string
 	var prior []byte
@@ -73,13 +80,16 @@ func (p *Service) PublishPlan(ctx context.Context, id string, revision int, summ
 		return empty, core.ErrConflict
 	}
 	var input author.AuthorInput
-	var out author.SummaryOutput
-	if json.Unmarshal(inputRaw, &input) != nil || input.Batch == nil || input.Batch.BatchHash != hash || json.Unmarshal(output, &out) != nil {
+	out, err := author.DecodeSummaryOutput(output)
+	if err != nil || json.Unmarshal(inputRaw, &input) != nil || input.Batch == nil || input.Batch.BatchHash != hash {
 		return empty, core.ErrConflict
 	}
 	snapshotHash, err := input.Batch.Hash()
 	if err != nil || snapshotHash != hash {
 		return empty, core.ErrConflict
+	}
+	if err = checkBatchReports(ctx, tx, batch); err != nil {
+		return empty, err
 	}
 	result := PlanPublication{ModuleVersions: []testcase.Version{}}
 	for _, module := range batch.Modules {

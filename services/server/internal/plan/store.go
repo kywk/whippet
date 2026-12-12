@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 
 	"github.com/lib/pq"
+	"github.com/whippet/whippet/services/server/internal/author"
 	"github.com/whippet/whippet/services/server/internal/core"
 )
 
@@ -80,10 +81,6 @@ func lockBySessionID(ctx context.Context, q *sql.Tx, session string) (*Plan, err
 func saveManualPlan(ctx context.Context, q core.QueryDB, id, test, session string, revision, baseRevision int, contextRevision int64, stages string) (*Plan, error) {
 	return scanPlan(q.QueryRowContext(ctx, `INSERT INTO plans(id,test_id,editing_session_id,revision,base_revision,context_revision,status,stages,script_origin) VALUES($1,$2,$3,$4,$5,$6,'draft',$7,'manual')
  ON CONFLICT(editing_session_id) DO UPDATE SET revision=EXCLUDED.revision,base_revision=EXCLUDED.base_revision,context_revision=EXCLUDED.context_revision,status='draft',stages=EXCLUDED.stages,validation_run_id=NULL,error=NULL,through_stage_id=NULL,script_origin='manual' RETURNING `+planColumns, id, test, session, revision, baseRevision, contextRevision, stages))
-}
-
-func readBatchCandidate(ctx context.Context, q core.QueryDB, version, plan, test string) *sql.Row {
-	return q.QueryRowContext(ctx, `SELECT editing_session_id,revision,context_revision,bundle_hash FROM plan_module_candidates WHERE id=$1 AND plan_id=$2 AND test_id=$3`, version, plan, test)
 }
 
 func insertStageBinding(ctx context.Context, q core.Execer, run, plan, stage, binding string) error {
@@ -216,8 +213,9 @@ func rollbackComposition(ctx context.Context, q *sql.Tx) error {
 
 func listPlanWork(ctx context.Context, q core.QueryDB, runIDs []string) (*sql.Rows, error) {
 	return q.QueryContext(ctx, `SELECT r.id,q.test_id,q.editing_session_id,
- COALESCE(r.author_payload->'platform'->>'planId',c.plan_id::text)
+ COALESCE(r.author_payload->'platform'->>'planId',c.plan_id::text,p.id::text)
  FROM runs r
+ LEFT JOIN plans p ON p.validation_run_id=r.id AND p.status='composed'
  LEFT JOIN module_validation_requests q ON q.source_run_id=r.id AND NOT q.resolved AND r.slot_released AND r.status='succeeded'
  LEFT JOIN module_validation_requests v ON v.validation_run_id=r.id
  LEFT JOIN plan_module_candidates c ON c.source_run_id=v.source_run_id
@@ -244,7 +242,11 @@ func listRecoveryWork(ctx context.Context, q core.QueryDB, id string, kind, limi
  CASE WHEN $1='' THEN -1 ELSE $2::integer END AS kind
  ) SELECT id,kind FROM (
  (SELECT p.id,0 AS kind FROM plans p CROSS JOIN cursor_key k
-  WHERE p.status='running' AND p.id>=k.id AND (p.id,0)>(k.id,k.kind) ORDER BY p.id LIMIT $3)
+  WHERE (p.status='running' OR (p.status='composed' AND p.through_stage_id IS NULL
+    AND EXISTS (SELECT 1 FROM runs r WHERE r.id=p.validation_run_id AND r.status='succeeded' AND r.slot_released)
+    AND NOT EXISTS (SELECT 1 FROM plan_summaries ps JOIN runs sr ON sr.id=ps.run_id
+      WHERE ps.plan_id=p.id AND sr.author_payload->'batch'->>'planRevision'=p.revision::text)))
+    AND p.id>=k.id AND (p.id,0)>(k.id,k.kind) ORDER BY p.id LIMIT $3)
  UNION ALL
  (SELECT q.source_run_id,1 AS kind FROM module_validation_requests q CROSS JOIN cursor_key k
   WHERE NOT q.resolved AND q.source_run_id>=k.id AND (q.source_run_id,1)>(k.id,k.kind) ORDER BY q.source_run_id LIMIT $3)
@@ -260,7 +262,10 @@ func readPublication(ctx context.Context, q core.QueryDB, plan string) *sql.Row 
 }
 
 func lockPublicationSummary(ctx context.Context, q *sql.Tx, summary, plan string) *sql.Row {
-	return q.QueryRowContext(ctx, `SELECT ps.output,ps.batch_hash,r.status,r.slot_released,r.author_payload FROM plan_summaries ps JOIN runs r ON r.id=ps.run_id WHERE ps.run_id=$1 AND ps.plan_id=$2 FOR UPDATE OF r`, summary, plan)
+	return q.QueryRowContext(ctx, `SELECT ps.output,ps.batch_hash,r.status,r.slot_released,r.author_payload FROM plan_summaries ps JOIN runs r ON r.id=ps.run_id WHERE ps.run_id=$1 AND ps.plan_id=$2
+ AND NOT EXISTS (SELECT 1 FROM plan_summaries x JOIN runs newer ON newer.id=x.run_id
+                 WHERE x.plan_id=ps.plan_id AND newer.queue_seq>r.queue_seq)
+ FOR UPDATE OF r,ps`, summary, plan)
 }
 
 func finishPublication(ctx context.Context, q core.Execer, plan string) error {
@@ -325,10 +330,6 @@ func checkSplitRun(ctx context.Context, q core.QueryDB, plan, stage string) *sql
 	return q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM plan_stage_split_runs WHERE plan_id=$1 AND stage_id=$2)`, plan, stage)
 }
 
-func readReusableSummary(ctx context.Context, q core.QueryDB, plan, hash string) *sql.Row {
-	return q.QueryRowContext(ctx, `SELECT r.id FROM plan_summaries ps JOIN runs r ON r.id=ps.run_id WHERE ps.plan_id=$1 AND ps.batch_hash=$2 AND (r.status='succeeded' OR r.status IN ('queued','dispatched','running','collecting')) ORDER BY r.created_at DESC LIMIT 1`, plan, hash)
-}
-
 func insertSummary(ctx context.Context, q core.Execer, run, plan, hash string) error {
 	_, err := q.ExecContext(ctx, `INSERT INTO plan_summaries(run_id,plan_id,batch_hash) VALUES($1,$2,$3)`, run, plan, hash)
 	return err
@@ -343,7 +344,7 @@ func saveSummaryOutput(ctx context.Context, q core.Execer, run, output, plan, ha
 }
 
 func readLatestSummary(ctx context.Context, q core.QueryDB, plan string) *sql.Row {
-	return q.QueryRowContext(ctx, `SELECT r.id,r.status,r.slot_released,r.author_payload,ps.output FROM plan_summaries ps JOIN runs r ON r.id=ps.run_id WHERE ps.plan_id=$1 ORDER BY r.created_at DESC,r.id DESC LIMIT 1`, plan)
+	return q.QueryRowContext(ctx, `SELECT r.id,r.status,r.slot_released,r.author_payload,ps.output FROM plan_summaries ps JOIN runs r ON r.id=ps.run_id WHERE ps.plan_id=$1 ORDER BY r.queue_seq DESC LIMIT 1`, plan)
 }
 
 func countCandidates(ctx context.Context, q core.QueryDB, run, attempt string) *sql.Row {
@@ -394,4 +395,37 @@ func hasPendingModuleValidation(ctx context.Context, q core.QueryDB, test string
 func bindModuleValidation(ctx context.Context, q core.Execer, test string, revision int, run string) error {
 	_, err := q.ExecContext(ctx, `UPDATE module_validation_requests SET resolved=true,validation_run_id=$3 WHERE test_id=$1 AND revision=$2 AND NOT resolved`, test, revision, run)
 	return err
+}
+
+// Custom reports belong only to standalone Tests. Never silently drop
+// conflicting report state when closing a Use Case or candidate session.
+func checkBatchReports(ctx context.Context, tx *sql.Tx, batch *author.AuthorBatch) error {
+	ids := []string{batch.UseCase.EditingSessionID}
+	for _, m := range batch.Modules {
+		if m.EditingSessionID != nil {
+			ids = append(ids, *m.EditingSessionID)
+		}
+	}
+	var conflict bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS (
+        SELECT 1 FROM editing_sessions e
+        LEFT JOIN test_versions v ON v.id=e.source_version_id
+        WHERE e.id=ANY($1::uuid[]) AND (v.custom_report IS NOT NULL OR
+            EXISTS (SELECT 1 FROM custom_report_sessions c WHERE c.editing_session_id=e.id)
+            OR EXISTS (SELECT 1 FROM custom_report_previews p WHERE p.editing_session_id=e.id)))`, pq.Array(ids)).Scan(&conflict)
+	if err != nil {
+		return err
+	}
+	if conflict {
+		return core.ErrConflict
+	}
+	return nil
+}
+
+func settledValidationScope(ctx context.Context, tx *sql.Tx, id string, revision int64, offline bool) (bool, error) {
+	var valid bool
+	err := tx.QueryRowContext(ctx, `SELECT g.settled_at IS NOT NULL AND r.scope_proposal_id IS NULL AND
+        r.authorization_revision IS NOT DISTINCT FROM CASE WHEN $3 AND r.script_origin='manual' THEN NULL ELSE $2::bigint END
+        FROM runs r JOIN gateway_author_dispatches g ON g.run_id=r.id WHERE r.id=$1`, id, revision, offline).Scan(&valid)
+	return valid, err
 }
