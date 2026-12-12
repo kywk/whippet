@@ -1,3 +1,5 @@
+import { ConversationPlan } from './ConversationPlan';
+import { MessageReceipt, ReceiptHistory, receiptPending, useConversationInput } from './ConversationState';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ApiError, errorMessage, type MessageProgress } from './api';
@@ -54,6 +56,7 @@ interface Props {
   planMode?: boolean;
 }
 
+const EXAMPLE = '幫我確認氣泡飲加入購物車後，數量和合計有沒有一起變。';
 const STARTERS = [
   '登入後檢查首頁是否顯示使用者名稱',
   '把商品加入購物車並完成結帳，最後確認出現訂單編號',
@@ -64,11 +67,20 @@ function isAbort(cause: unknown) {
   return cause instanceof DOMException && cause.name === 'AbortError';
 }
 
-export function ConversationPanel({ api, apiBase, testId, editingSessionId, visible, draft, draftDirty, draftBusy, runs, onRun, onRefreshRuns, loadRelatedRuns, onSynchronized, onUseCandidate, onOpenManual, onReplaceDraft, onEditSimilarTest, handoffContent, replacementBusy, onGuardChange, onConversationChanged, onRefreshSession, onShowTab, onWatch, liveView, sideOpen, onToggleSide, aiExploration, testKind, publishReady, planMode = false }: Props) {
+export function ConversationPanel({ api, apiBase, testId, editingSessionId, visible, draft, draftDirty, draftBusy, runs, onRun, onRefreshRuns, loadRelatedRuns, onSynchronized, onUseCandidate, onOpenManual, onReplaceDraft, onEditSimilarTest, handoffContent, replacementBusy, onGuardChange, onConversationChanged, onRefreshSession, onShowTab, onWatch, liveView, sideOpen, onToggleSide, aiExploration, testKind, testName, publishReady, planMode = false }: Props) {
   const avatar = useMemo(() => avatarForSession(editingSessionId), [editingSessionId]);
   const { conversation, fetchConversation, abortLatest, loadOlder, loadingOlder, olderError, setSimilarTest } =
     useConversationPages(api, testId, editingSessionId, visible, loadRelatedRuns);
-  const [content, setContent] = useState('');
+  const [content, setContent] = useConversationInput(editingSessionId);
+  const [planBusy, setPlanBusy] = useState(false);
+  const [planRunning, setPlanRunning] = useState(false);
+  const initialized = useRef(false);
+  useEffect(() => {
+    if (!visible || initialized.current) return;
+    initialized.current = true;
+    if (planMode && sideOpen) onToggleSide?.();
+    document.getElementById('author-message')?.focus();
+  }, [visible, planMode, sideOpen, onToggleSide]);
   const loadedHandoff = useRef(false);
   useEffect(() => {
     if (!handoffContent || loadedHandoff.current) return;
@@ -104,7 +116,7 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
       if (value?.refresh) refreshMessage.current();
     });
   }, [api, editingSessionId]);
-  const composerGuarded = (submitting && !progress?.cancel) || synchronizing || reportWriting;
+  const composerGuarded = planBusy || (submitting && !progress?.cancel) || synchronizing || reportWriting;
   useEffect(() => { onGuardChange(composerGuarded); return () => onGuardChange(false); }, [composerGuarded, onGuardChange]);
   useEffect(() => () => submitController.current?.abort(), []);
   useEffect(() => {
@@ -176,8 +188,9 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
 
   const loading = !conversation && !loadError;
   const similarTest = conversation?.similarTest;
-  const blocked = submitting || !!progress?.cancel || loading || refreshing || composerGuarded || authorActive || draftDirty || draftBusy || !conversation || Boolean(loadError || syncError);
-  const reason = authorActive ? 'AI 正在處理這一輪。可以先輸入下一則，完成後再送出；離開此頁也不會中斷。'
+  const chatBlocked = submitting || receiptPending(progress) || loading || refreshing || composerGuarded || authorActive || draftDirty || draftBusy || !conversation || Boolean(loadError || syncError);
+  const blocked = chatBlocked || planRunning;
+  const reason = planRunning ? '正在製作或驗證測試，可先輸入下一則需求。' : authorActive ? 'AI 正在處理這一輪。可以先輸入下一則，完成後再送出；離開此頁也不會中斷。'
     : draftDirty ? '有未儲存的腳本修改，請先到「腳本」儲存，再送出訊息。'
       : draftBusy ? '正在處理草稿操作、同步或 revision 衝突，完成後即可送出。'
         : loadError || syncError ? '對話尚未同步，請先重新整理。'
@@ -188,10 +201,8 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
     onRun(run);
     setSentRunId(run.id);
     onConversationChanged();
-    setNote(run.authorEngine === 'external'
-      ? testKind === 'usecase'
-        ? `訊息已送出，使用已儲存 revision ${revision}。等待外部 Agent 接單提出 Plan；仍須由你確認 Plan，完成驗證與摘要後才能人工發佈。`
-        : `訊息已送出，使用已儲存 revision ${revision}。等待外部 Agent 接單；候選${testKind === 'module' ? ' Module' : '腳本'}仍需獨立正式驗證與人工確認發佈。`
+    setNote(planMode ? undefined : run.authorEngine === 'external'
+      ? `訊息已送出，使用已儲存 revision ${revision}。等待外部 Agent 接單；候選${testKind === 'module' ? ' Module' : '腳本'}仍需獨立正式驗證與人工確認發佈。`
       : `訊息已送出，使用已儲存 revision ${revision}。`);
     setRefreshRevision((value) => value + 1);
   }
@@ -200,12 +211,13 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
     const outgoing = overrideText ?? content;
     const outgoingCount = Array.from(outgoing).length;
     if (submitLock.current || blocked || similarTest || !outgoing.trim() || outgoingCount > 16_000) return;
-    submitLock.current = true; setSubmitting(true); setSubmitError(undefined); setNote(undefined);
+    submitLock.current = true; setProgress(undefined); setSubmitting(true); setSubmitError(undefined); setNote(undefined);
     const controller = new AbortController(); submitController.current = controller;
     const revision = draft.revision;
     try {
       const result = await api.sendMessage(testId, editingSessionId, outgoing, revision, controller.signal);
       if (controller.signal.aborted) return;
+      if (result.conversationId !== conversation?.id) throw new ApiError('回應的測試對話不符。', 'SESSION_CONFLICT');
       if (overrideText === undefined) setContent('');
       if (result.similarTest) {
         setSimilarTest(result.conversationId, result.similarTest);
@@ -214,6 +226,11 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
       trackSentRun(result.run, revision);
     } catch (cause) {
       if (controller.signal.aborted) return;
+      if (cause instanceof ApiError && ['author_clarification_required', 'needs_input', 'cancelled'].includes(cause.code)) {
+        setProgress({ text: cause.message });
+        setRefreshRevision(value => value + 1);
+        return;
+      }
       const conflict = cause instanceof ApiError && cause.status === 409;
       setSubmitError(`${errorMessage(cause)} ${conflict ? '請確認目前已儲存 revision，或等待既有 AI 任務結束；輸入內容已保留。' : '若請求結果不明，請先重新整理對話與執行紀錄，確認是否已保存或排隊，再決定是否重送；輸入內容已保留。'}`);
       setRefreshRevision((value) => value + 1); onRefreshRuns();
@@ -264,7 +281,7 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
 
   async function continuePartial() {
     if (submitLock.current || !canContinue || !partialRun || expectedRevision === undefined) return;
-    submitLock.current = true; setSubmitting(true); setSubmitError(undefined); setNote(undefined);
+    submitLock.current = true; setProgress(undefined); setSubmitting(true); setSubmitError(undefined); setNote(undefined);
     const controller = new AbortController(); submitController.current = controller;
     try {
       const result = await api.continueAuthor(partialRun.id, editingSessionId, expectedRevision, controller.signal);
@@ -370,23 +387,24 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
     return api.getConversationScript(testId, editingSessionId, conversationId, messageId, signal);
   }, [api, testId, editingSessionId, conversationId]);
 
-  return <div className="chat">
+  return <div className={planMode ? 'chat qa-chat' : 'chat'}>
     <div className="chat-bar">
       <span className={`chip ${aiExploration?.available === true ? 'ok' : 'neutral'}`} title={capabilityReason(aiExploration)}>AI 探索：{aiExploration ? aiExploration.available ? '可用' : '尚未就緒' : '未知'}</span>
       <span className="chat-bar-spacer" />
       {!planMode ? <button className="button quiet compact" disabled={draftBusy || submitting || synchronizing} onClick={onOpenManual}><ScriptIcon />工程師手動修改</button> : null}
       <button className="rail-icon-button light small" aria-label="重新整理對話" title="重新整理對話" disabled={refreshing || composerGuarded} onClick={refreshConversation}><RefreshIcon /></button>
-      {onToggleSide ? <button className={`button ${sideOpen ? 'quiet' : 'secondary'} compact side-toggle${!sideOpen ? ' is-closed' : ''}`} aria-expanded={Boolean(sideOpen)} title={sideOpen ? '收合右側面板' : '展開右側面板'} onClick={onToggleSide}><PanelIcon />{sideOpen ? '收合面板' : '展開右側欄'}{publishReady ? <span className="tab-dot ok" aria-hidden="true" /> : null}</button> : null}
+      {onToggleSide ? <button className={`button ${sideOpen ? 'quiet' : 'secondary'} compact side-toggle${!sideOpen ? ' is-closed' : ''}`} disabled={planBusy} aria-expanded={Boolean(sideOpen)} title={sideOpen ? '收合右側面板' : '展開右側面板'} onClick={onToggleSide}><PanelIcon />{sideOpen ? '收合面板' : '展開右側欄'}{publishReady ? <span className="tab-dot ok" aria-hidden="true" /> : null}</button> : null}
     </div>
+    <div className={planMode ? 'qa-body' : 'qa-body-default'}>
     <ChatScroll watch={scrollWatch} label="對話訊息">
       {loading ? <Loading text="正在載入對話…" /> : null}
       {loadError ? <Notice message={loadError} /> : null}
       {syncError ? <Notice message={syncError} /> : null}
       {conversation && messages.length === 0 && !pendingTurn && !similarTest ? <div className="chat-empty">
         <h2>要驗證什麼流程？</h2>
-        <p>{planMode ? '描述想驗證的流程與預期結果，並到「驗證與發佈」確認測試計畫。' : '描述步驟與預期結果，草稿完成後可檢視驗證報告並發佈。'}</p>
+        <p>{planMode ? '說明測試對象、使用身分、操作與預期結果，送出後在這裡確認測試步驟。' : '描述步驟與預期結果，草稿完成後可檢視驗證報告並發佈。'}</p>
         {aiExploration?.available !== true ? <p className="inline-hint">AI 探索尚未確認可用，仍可送出離線訪談與改稿需求；不代表已造訪網站。</p> : null}
-        <ul className="starters" aria-label="可用的開場">{STARTERS.map((text) => <li key={text}><button className="starter" onClick={() => setContent(text)}>{text}</button></li>)}</ul>
+        {planMode ? <p>{EXAMPLE}</p> : <ul className="starters" aria-label="可用的開場">{STARTERS.map((text) => <li key={text}><button className="starter" onClick={() => setContent(text)}>{text}</button></li>)}</ul>}
       </div> : null}
       {conversation?.before ? <div className="action-row">
         <button className="button secondary compact" disabled={loadingOlder} onClick={() => { void loadOlder(); }}>{loadingOlder ? '正在載入較早訊息…' : '載入較早訊息'}</button>
@@ -395,7 +413,7 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
       <ol className="turns" aria-label="已儲存的對話訊息">
         {messages.map((message, index) => message.role === 'user'
           ? <UserTurn key={message.id} message={message} />
-          : <ConversationMessage key={message.id} avatar={avatar} message={message} latest={index === lastAssistantIndex} loadScript={loadScript} runs={runs} apiBase={apiBase} onRefreshRuns={refreshConversation} onUseCandidate={onUseCandidate} onRequestRepair={() => { void send(repairPrompt); }} candidateDisabled={draftBusy || authorActive || synchronizing} actions={message === lastMessage ? recommendationActions : null} />)}
+          : <ConversationMessage key={message.id} avatar={avatar} message={message} latest={index === lastAssistantIndex} loadScript={loadScript} runs={runs} apiBase={apiBase} onRefreshRuns={refreshConversation} onUseCandidate={onUseCandidate} onRequestRepair={() => { void send(repairPrompt); }} candidateDisabled={blocked || planMode || message !== lastMessage || message.baseRevision !== draft.revision} actions={message === lastMessage ? recommendationActions : null} />)}
         {similarTest ? <UserTurn message={{ id: similarTest.id, role: 'user', content: similarTest.content, createdAt: similarTest.createdAt }} /> : null}
         {similarTest ? <AssistantTurn avatar={avatar}>
           <section className="artifact" aria-label="相似測試確認">
@@ -417,6 +435,7 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
           </div>
         </AssistantTurn> : null}
       </ol>
+      <ReceiptHistory progress={progress} />
       {partialId && partialDetail.loading ? <Loading text="正在載入部分完成明細…" /> : null}
       {partialId && partialDetail.error ? <Notice message={partialDetail.error} retry={partialDetail.retry} retryLabel="重新載入部分完成明細" /> : null}
       {partialRun ? <section className="artifact partial-card" aria-label="部分完成與繼續">
@@ -447,11 +466,22 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
         onDiscuss={() => document.getElementById('author-message')?.focus()} onShowPublish={() => onShowTab('publish')} /> : null}
       {liveView}
     </ChatScroll>
+    {planMode && <ConversationPlan api={api} apiBase={apiBase} name={testName} draft={draft}
+      visible={visible && !sideOpen && !similarTest} blocked={chatBlocked} editing={!!content.trim()}
+      refreshKey={`${refreshRevision}:${completedKey}:${lastMessage?.sequence}`}
+      onBusy={setPlanBusy} onRunning={setPlanRunning}
+      onRefresh={() => { onRefreshRuns(); void onRefreshSession().catch(() => undefined); }}
+      onEdit={() => document.getElementById('author-message')?.focus()} />}
     <div className="composer-dock">
-      {progress?.text ? <div role="status">{progress.text} {progress.cancel ? <button className="button secondary compact" type="button" onClick={() => void progress.cancel?.()}>取消訊息</button> : null}</div> : null}
+      <MessageReceipt progress={progress} sending={submitting} />
       {submitError ? <Notice message={submitError} /> : null}
-      <Composer id="author-message" label="測試需求或修改訊息" value={content} onChange={setContent} onSubmit={() => { void send(); }} placeholder={messages.length ? '與 AI 討論驗證步驟、確認選擇器，或請 AI 排查修正草稿…' : '描述要驗證的 Playwright 測試流程與預期結果…'} sending={submitting} canSend={!blocked && !similarTest} reason={reason ?? (note && !content ? note : undefined)} helper={`Playwright 驗測對話 · 使用已儲存 revision ${draft.revision} · Enter 送出`} />
+      <Composer extraActions={planMode && !messages.length && !similarTest && !content && !submitting ?
+        <button className="button quiet compact" type="button" onClick={() => {
+          setContent(EXAMPLE);
+          document.getElementById('author-message')?.focus();
+        }}>使用範例</button> : null} id="author-message" label="測試需求或修改訊息" value={content} onChange={setContent} onSubmit={() => { void send(); }} placeholder={messages.length ? '與 AI 討論驗證步驟、確認選擇器，或請 AI 排查修正草稿…' : '描述測試流程與預期結果…'} sending={submitting} canSend={!blocked && !similarTest} reason={reason ?? (note && !content ? note : undefined)} helper={planMode ? `草稿 r${draft.revision} · Enter 送出 · Shift+Enter 換行` : `Playwright 驗測對話 · 使用已儲存 revision ${draft.revision} · Enter 送出`} />
       {publishReady ? <p className="dock-hint">驗證與摘要已就緒；繼續送出訊息若修改草稿，將使目前的驗證與摘要失效。</p> : null}
+    </div>
     </div>
   </div>;
 }

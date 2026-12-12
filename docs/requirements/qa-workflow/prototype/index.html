@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; form-action 'none'">
+<title>晴日小舖｜Whippet 對話原型</title>
+<link rel="stylesheet" href="style.css">
+<header>
+  <strong>Whippet</strong> 晴日小舖
+  <div class="tools">
+    <label for="scene">離線原型</label>
+    <select id="scene">
+      <option value="start">E01 新增測試</option>
+      <option value="plan">確認計畫</option>
+      <option value="review">發佈檢視</option>
+      <option value="wrong">E10 金額不符</option>
+      <option value="before">E12 送件前斷線</option>
+      <option value="lost">E12 回應遺失</option>
+      <option value="pending">E12 等待結算</option>
+      <option value="expired">E12 租約逾期</option>
+      <option value="cancelled">E12 已取消</option>
+      <option value="order">訂單狀態不明</option>
+      <option value="denied">缺少發佈權限</option>
+      <option value="summaryError">摘要失敗</option>
+      <option value="missing">缺少報告</option>
+      <option value="similar">相似案例</option>
+      <option value="login">缺少登入資訊</option>
+    </select>
+    <button id="reset">重設</button>
+  </div>
+</header>
+<main>
+  <section>
+    <small>測試案例 ／ 一般 QA</small>
+    <h1 id="title">新增測試</h1>
+    <div id="chat"></div>
+  </section>
+  <article aria-labelledby="phase">
+    <small id="stamp"></small>
+    <h2 id="phase" tabindex="-1" aria-live="polite" aria-atomic="true"></h2>
+    <div id="card"></div>
+  </article>
+  <section id="composer">
+    <label for="request">測試需求</label>
+    <textarea id="request" rows="4" placeholder="描述操作和預期結果，請勿輸入帳密。"></textarea>
+    <a href="#request" id="error" role="alert"></a>
+    <div class="tools">
+      <button id="example">使用範例</button>
+      <button class="primary" id="send">送出需求</button>
+    </div>
+  </section>
+</main>
+<dialog aria-labelledby="reportTitle">
+  <h2 id="reportTitle"></h2>
+  <div id="evidence"></div>
+  <form method="dialog"><button autofocus>關閉</button></form>
+</dialog>
+<script src="demo.js"></script>
+</html>
