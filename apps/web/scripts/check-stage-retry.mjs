@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict';
 import { mkdir,writeFile } from 'node:fs/promises';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? new URL('../../../runtimes/worker/node_modules/playwright/index.mjs', import.meta.url));
+const web = new URL(process.env.WEB_URL ?? 'http://127.0.0.1:5187/');
+assert.equal(web.hostname, '127.0.0.1');
 const out=process.env.REVIEW_OUT ?? '/private/tmp/whippet-m10-web-review/stage-retry/latest';
 await mkdir(out,{recursive:true});
 const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_EXECUTABLE ?? '/Users/kywk/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell'});
@@ -61,7 +63,7 @@ try{for(const [size,width]of [['desktop',1440],['narrow',390]])for(const status 
  const label=`${size}-${status}`;const result={label};
  if (status === 'gates' || status === 'unknown') await page.clock.install();
  try{
- await page.goto('http://127.0.0.1:5187/');await page.getByRole('button',{name:'登入',exact:true}).click();if(width<=960)await page.getByRole('button',{name:'測試列表',exact:true}).click();await page.locator('.test-item').first().click();await page.locator('#side-tab-script').waitFor({state:'attached'});if(width<=1220)await page.getByRole('button',{name:'展開右側欄',exact:true}).click();await page.getByRole('tab',{name:'驗證與發佈',exact:true}).click();const panel=page.locator('.plan-panel');await panel.getByRole('button',{name:'修復並重試',exact:true}).click();const form=page.getByRole('region',{name:'失敗 Stage 人工修復',exact:true});const text=form.getByRole('textbox',{name:'人工修復指示'}),check=form.getByRole('checkbox'),submit=form.getByRole('button',{name:'確認修復並重試',exact:true});
+ await page.goto(web.href);await page.getByRole('button',{name:'登入',exact:true}).click();if(width<=960)await page.getByRole('button',{name:'測試列表',exact:true}).click();await page.locator('.test-item').first().click();await page.locator('#side-tab-script').waitFor({state:'attached'});await page.getByRole('button',{name:'展開右側欄',exact:true}).click();await page.getByRole('tab',{name:'驗證與發佈',exact:true}).click();const panel=page.locator('.plan-panel');await panel.getByRole('button',{name:'修復並重試',exact:true}).click();const form=page.getByRole('region',{name:'失敗 Stage 人工修復',exact:true});const text=form.getByRole('textbox',{name:'人工修復指示'}),check=form.getByRole('checkbox'),submit=form.getByRole('button',{name:'確認修復並重試',exact:true});
  await text.fill('  合成人工修復 🐕  ');await check.check();await text.fill('  合成人工修復 🐕 再核對  ');assert.equal(await check.isChecked(),false);await check.check();
  if(status==='gates'||status==='unknown'){
  const pollEligibility = async ms => {

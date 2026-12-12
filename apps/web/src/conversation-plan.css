@@ -1,0 +1,48 @@
+.message-receipt:not(:empty) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 8px 0;
+  overflow-wrap: anywhere;
+}
+.chat.qa-chat { container-type: inline-size; }
+.qa-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.conversation-plan {
+  padding: 20px;
+  display: grid;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  overflow-wrap: anywhere;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.conversation-plan header span, .conversation-plan li p { color: var(--muted); font-size: .85rem; }
+.conversation-plan h2 { margin-top: 4px; }
+.conversation-plan summary { cursor: pointer; font-weight: 600; }
+.conversation-plan ol { padding-left: 24px; margin-bottom: 0; }
+.conversation-plan li { padding: 8px 0; border-top: 1px solid var(--line); }
+.conversation-plan li::marker { color: var(--blue); font-weight: 700; }
+.conversation-plan pre { overflow: auto; max-height: 300px; }
+.conversation-plan .button { min-height: 44px; }
+.conversation-plan input { accent-color: var(--blue); height: 18px; width: 18px; vertical-align: middle; }
+.conversation-plan dialog { max-width: min(480px, 92vw); color: var(--ink); border: 0; border-radius: var(--radius); }
+.conversation-plan dialog > * { margin: 10px 0; }
+.conversation-plan dialog::backdrop { background: #10204366; }
+.qa-body:has(.conversation-plan) { overflow: auto; }
+.qa-body:has(.conversation-plan) .chat-scroll-wrap { flex: none; max-height: 46vh; }
+.qa-body .conversation-plan { margin: 0 12px 12px; }
+@container (min-width: 800px) {
+  .qa-body:has(.conversation-plan) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(365px, 42%);
+    grid-template-rows: minmax(0, 1fr) auto;
+    overflow: hidden;
+  }
+  .qa-body:has(.conversation-plan) .chat-scroll-wrap { max-height: none; }
+  .qa-body .conversation-plan { grid-area: 1 / 2 / 3; overflow: auto; margin: 16px 16px 16px 0; }
+  .qa-body .composer-dock { grid-column: 1; }
+}
+.qa-body-default { display: contents; }

@@ -1,3 +1,4 @@
+import { ConversationInputs } from './ConversationState';
 import { lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode, RefObject } from 'react';
 import { AppFrame, EmptyState } from '@agent-gateway/ui';
@@ -79,6 +80,7 @@ export function App({ api, apiBase }: AppProps) {
   }
 
   const sessionChanged = useCallback(() => {
+    history.replaceState({ ...history.state, whippet: undefined }, '');
     setUser(null);
     setIdentity(DEFAULT_DEV_USER);
     setLoginError('登入身分已變更或過期。請重新選擇開發身分登入。');
@@ -89,6 +91,7 @@ export function App({ api, apiBase }: AppProps) {
 
   async function logout() {
     if (!confirmNavigation()) return;
+    history.replaceState({ ...history.state, whippet: undefined }, '');
     setUser(null);
     setIdentity(DEFAULT_DEV_USER);
     setAdminKeyInput('');
@@ -227,10 +230,15 @@ function WorkspaceView({ api, apiBase, user, onLogout, onUserUpdated, onSessionC
     window.addEventListener('focus', refresh);
     return () => { clearInterval(timer); window.removeEventListener('focus', refresh); };
   }, [refreshWorkspaces]);
-  const [selectedId, setSelectedId] = useState('');
-  const [surface, setSurface] = useState<Surface>('overview');
+  const inputs = useRef(new Map<string, string>());
+  const [resume] = useState(() => {
+    const saved = history.state?.whippet;
+    return saved?.userId === user.id ? saved : undefined;
+  });
+  const [selectedId, setSelectedId] = useState<string>(resume?.workspaceId ?? '');
+  const [surface, setSurface] = useState<Surface>(resume?.testId ? 'tests' : resume?.setup ? 'settings' : 'overview');
   const [siteRoute, setSiteRoute] = useState(readSiteManagementRoute);
-  const [setupTarget, setSetupTarget] = useState<string>();
+  const [setupTarget, setSetupTarget] = useState<string | undefined>(resume?.setup);
   const [completions, setCompletions] = useState<BackgroundCompletion[]>([]);
   const activityCheckpoints = useRef<WorkspaceActivityCheckpoints>(new Map());
   const addCompletions = useCallback((batch: BackgroundCompletion[]) => setCompletions(current => [...current, ...batch]), []);
@@ -386,14 +394,14 @@ function WorkspaceView({ api, apiBase, user, onLogout, onUserUpdated, onSessionC
       </main>
     </AppFrame>;
   }
-  return <>
+  return <ConversationInputs.Provider value={inputs.current}>
     <TestBrowser key={workspace.id} api={api} apiBase={apiBase} user={user} onLogout={onLogout}
       workspace={workspace} workspaces={allWorkspaces} overviewTitle={overviewTitle} switchWorkspace={switchWorkspace} openSetup={openSetup} rail={rail}
       surface={visibleSurface} setSurface={setSurface} setupTarget={setupTarget} onDirtyChange={onDirtyChange} confirmNavigation={confirmTestNavigation} confirmReload={confirmNavigation}
       workspaceNotice={workspaceNotice} administration={<>{setupView}{membersView}</>} onOpenSurface={openSurface} onOpenSiteManagement={canOpenSiteManagement ? openSiteManagement : undefined}
       activityCheckpoints={activityCheckpoints.current} onBackgroundCompletion={addCompletions} />
     <BackgroundNotices completions={completions} onExpire={expireCompletion} />
-  </>;
+  </ConversationInputs.Provider>;
 }
 
 function useRailDrawer() {
@@ -468,7 +476,14 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, user,
   const { manageTests, manageSettings, manageMembers } = workspace.permissions;
   const loadTests = useCallback((signal: AbortSignal) => manageTests ? api.listTests(workspace.id, signal) : Promise.resolve([]), [api, workspace.id, manageTests]);
   const tests = useResource(loadTests, true);
-  const [selectedId, setSelectedId] = useState<string>();
+  const [resumeSessionId, setResumeSessionId] = useState<string | undefined>(() => {
+    const saved = history.state?.whippet;
+    return saved?.userId === user.id && saved.workspaceId === workspace.id ? saved.sessionId : undefined;
+  });
+  const [selectedId, setSelectedId] = useState<string | undefined>(() => {
+    const saved = history.state?.whippet;
+    return surface === 'tests' && saved?.userId === user.id && saved.workspaceId === workspace.id ? saved.testId : undefined;
+  });
   const [archivedTest, setArchivedTest] = useState<Test>();
   const [search, setSearch] = useState('');
   const [selectedTag, setSelectedTag] = useState<string>();
@@ -510,6 +525,14 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, user,
     ...Object.entries(overrides),
   ]).values()].filter((test) => test !== null) : [], [tests.data, overrides, manageTests]);
   const selected = allTests.find((item) => item.id === selectedId);
+  useEffect(() => {
+    if (surface === 'tests' && tests.loading && !selected) return;
+    const whippet = { userId: user.id, workspaceId: workspace.id,
+      sessionId: surface === 'tests' && selected && visibleConversationTestId === selected.id ? selected.activeEditingSession?.id : undefined,
+      testId: surface === 'tests' ? selected?.id : undefined,
+      setup: surface === 'settings' && setupTarget !== 'create' ? setupTarget : undefined };
+    history.replaceState({ ...history.state, whippet }, '');
+  }, [surface, selected?.id, selected?.activeEditingSession?.id, visibleConversationTestId, setupTarget, tests.loading, user.id, workspace.id]);
   const showOverview = surface === 'overview' || (surface === 'tests' && !selected && !tests.loading);
   const workspaceTags = useMemo(() => {
     const set = new Set<string>();
@@ -552,6 +575,7 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, user,
     api, workspace.id, allTests, { testId: viewedTestId, authorTestId: viewedAuthorTestId }, user.id, manageTests, activityCheckpoints, onBackgroundCompletion,
   );
   const reportConversationVisibility = useCallback((visible: boolean) => {
+    if (visible) setResumeSessionId(undefined);
     setVisibleConversationTestId(visible ? selectedTestId : undefined);
   }, [selectedTestId]);
   // Session closure effects depend on this callback; keep its identity stable
@@ -776,6 +800,7 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, user,
               onEditSimilarTest={openSimilarTest}
               settingsRefresh={0}
               initialEditing={shouldInitialEdit}
+              resumeSessionId={resumeSessionId}
               editHandoff={similarEdit?.testId === selected.id ? similarEdit : undefined}
               preferredMode={selectedPreferredMode}
               onModeChange={handleModeChange}

@@ -1,7 +1,7 @@
 // Serve the production Web build on loopback. The browser intercepts the synthetic API.
 import assert from 'node:assert/strict';
 
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? new URL('../../../runtimes/worker/node_modules/playwright/index.mjs', import.meta.url));
+const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE ?? new URL('../../../runtimes/worker/node_modules/playwright/index.mjs', import.meta.url));
 const web = new URL(process.env.WEB_URL ?? 'http://127.0.0.1:5197');
 assert.equal(web.hostname, '127.0.0.1');
 const at = '2026-12-01T00:00:00Z';
@@ -79,6 +79,16 @@ function serve(path, method, query, body) {
     if (view === 'formal') return { items: [], nextAfter: null, weekly: { total: 0, passed: 0, unsuccessful: 0 } };
     const ids = query.getAll('testId');
     return { items: ids.length && !ids.includes(chat.id) ? [] : chat.runs };
+  }
+  if (path === '/plans/' + planId + '/confirm') {
+    assert.deepEqual(body, { confirmed: true, planRevision: 8, throughStageId: stage.id });
+    plan = { ...plan, status: 'running' };
+    return { plan };
+  }
+  if (path === '/plans/' + planId + '/cancel') {
+    assert.deepEqual(body, { planRevision: 8 });
+    plan = { ...plan, status: 'stopped' };
+    return { plan };
   }
   if (path === summaryPath) return { summary: null };
   if (path === planPath) {
@@ -186,7 +196,7 @@ try {
   await diff.click();
   await old.locator('pre.diff').waitFor();
   assert.match(await old.locator('pre.diff').innerText(), /固定 revision 3 原稿[\s\S]+歷史候選腳本/);
-  assert.equal(await old.getByRole('button', { name: '將候選帶入編輯器' }).isEnabled(), true);
+  assert.equal(await old.getByRole('button', { name: '將候選帶入編輯器' }).isDisabled(), true);
   await diff.click();
   await diff.click();
   assert.equal(chatCalls().filter(({ query }) => query.get('view') === 'script').length, 1);
@@ -205,7 +215,20 @@ try {
   await page.locator('#side-panel-script').getByText('// 續接完成 revision 8', { exact: false }).first().waitFor();
   assert.equal(calls.filter(({ path }) => path === `/runs/${partial.id}/continue`).length, 1);
 
+  const delayed = { started: Promise.withResolvers(), release: Promise.withResolvers() };
+  planReadGate = delayed;
   await select(useCase);
+  await delayed.started.promise;
+  await page.locator('#author-message').fill('只留在計畫案例');
+  await select(chat);
+  delayed.release.resolve();
+  await stored.getByText('續接已完成').waitFor();
+  assert.equal(await page.locator('#author-message').inputValue(), '');
+  assert.equal(await page.locator('.conversation-plan').count(), 0);
+  await select(useCase);
+  await page.locator('#author-message').waitFor();
+  assert.equal(await page.locator('#author-message').inputValue(), '只留在計畫案例');
+  await page.locator('#author-message').fill('');
   await page.getByRole('textbox', { name: '測試需求或修改訊息' }).waitFor();
   const publishTab = page.getByRole('tab', { name: '驗證與發佈' });
   const scriptTab = page.getByRole('tab', { name: '腳本', exact: true });
@@ -217,7 +240,8 @@ try {
     await page.clock.runFor(6_100);
     assert.equal(planReads(), before, reason);
   };
-  assert.equal(planReads(), 0);
+  await page.getByRole('button', { name: '開始製作測試' }).waitFor();
+  await page.getByRole('button', { name: '展開右側欄' }).click();
   await assertQuiet('the Plan should stay quiet before opening its panel');
   await publishTab.click();
   await revision(1);
@@ -251,7 +275,9 @@ try {
     await page.getByRole('button', { name: '收合右側面板' }).click();
     await staleCancelled;
     plan = { ...plan, revision: 5 };
-    await assertQuiet('the collapsed panel should pause an active Plan');
+    await page.getByText('正在製作測試', { exact: true }).waitFor();
+    await page.clock.runFor(3100);
+    await page.getByText(/測試計畫 5 ·/).waitFor();
     await page.getByRole('button', { name: '展開右側欄' }).click();
     await revision(5);
   } finally { gate.release.resolve(); }
@@ -277,8 +303,246 @@ try {
   await revision(8);
   await panel.getByText(/Server 讀回的 Stage/).waitFor();
   assert.equal(calls.filter(({ path, method }) => path === planPath && method === 'PUT').length, 1);
+  await page.getByRole('button', { name: '收合右側面板' }).click();
+  await page.getByText(/測試計畫 8 ·/).waitFor();
+  await page.getByRole('button', { name: '只執行下一步' }).click();
+  await page.getByText('正在製作測試', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '取消計畫' }).click();
+  await page.getByText('已停止', { exact: true }).first().waitFor();
   assert.deepEqual(errors, []);
   console.log('PASS production Web: 40 recent + 2 older, full text, lazy fixed diff and report, one continuation, draft r8, Plan idle/active cadence, four hidden surfaces, stale CAS/editor preservation, and immediate post-write GET.');
 } finally {
   await browser.close();
+}
+
+// W2-02 exercises the production HTTP adapter, including receipt recovery.
+if (process.argv.includes('--workspace')) {
+  for (const engine of [chromium, webkit]) {
+    const instance = await engine.launch();
+    try {
+      for (const width of [1280, 390]) await checkWorkspace(instance, engine.name(), width);
+    } finally { await instance.close(); }
+  }
+}
+
+async function checkWorkspace(instance, engine, width) {
+  const page = await instance.newPage({ viewport: { width, height: 860 }, reducedMotion: 'reduce' });
+  page.setDefaultTimeout(6000);
+  const tag = engine + '-' + width;
+  const screenshot = async name => {
+    if (process.env.EVIDENCE) await page.screenshot({ path: process.env.EVIDENCE + '/' + tag + '-' + name + '.png' });
+  };
+  const posts = [], faults = [];
+  const test = '/tests/' + useCase.id;
+  const author = authorRun(500, { testId: useCase.id, editingSessionId: useCase.sessionId });
+  const result = { ...author, id: uuid(501), kind: 'validation', authorMode: undefined, reportUrl: '/reports/501/index.html' };
+  const summary = { runId: uuid(502), planId, planRevision: 1, batchHash: 'a'.repeat(64), stale: false,
+    publishReady: true, status: 'succeeded', name: '購物車數量', description: '三組數量與金額', backgroundSummary: '訪客購物車', message: null, candidates: [] };
+  const version = { ...useCase.draft, id: uuid(503), createdAt: at, summaryRunId: summary.runId, validationRunId: result.id,
+    description: summary.description, backgroundSummary: summary.backgroundSummary };
+  const former = { ...version, id: uuid(600), revision: 4, editingSessionId: uuid(601), validationRunId: uuid(602), script: '// 原腳本' };
+  const priorRun = { ...result, id: former.validationRunId, editingSessionId: former.editingSessionId, draftRevision: 4, reportUrl: '/reports/602/index.html' };
+  const failed = { ...result, id: uuid(525), status: 'failed', reportUrl: '/reports/525/index.html', error: '預期 120 元，實際 100 元。' };
+  let compare = false;
+  const step = { ...stage, title: '加入兩瓶氣泡飲，預期合計 120 元', action: 'reuse', module: undefined, moduleVersionId: uuid(510) };
+  const proposal = { ...plan, revision: 1, status: 'draft', stages: [step] };
+  let current = null, receipt, published = false, outcome = 'needs_input', created = false;
+  useCase.messages = []; useCase.runs = [];
+  useCase.draft = { ...useCase.draft, validationRunId: undefined, validationStatus: undefined };
+  const requestPath = '/workspaces/' + workspaceId + '/message-requests/';
+  function dispatch(content) {
+    useCase.messages = [message(0, 'user', content), message(1, 'assistant', '請核對數量與合計。', { runId: author.id })];
+    useCase.runs = [author];
+    current = proposal;
+  }
+  page.on('pageerror', error => faults.push(error.message));
+  await page.route('**/*', async route => {
+    const request = route.request(), url = new URL(request.url());
+    if (url.origin !== web.origin) { faults.push(url.origin); return route.abort(); }
+    if (!url.pathname.startsWith('/api/')) return route.continue();
+    const path = url.pathname.slice(4), method = request.method(), body = request.postDataJSON();
+    const reply = (json, status = 200) => route.fulfill({ json, status }).catch(() => {});
+    if (method === 'POST') posts.push(path);
+    try {
+      if (path === '/workspaces') return reply({ items: [{ ...workspace, permissions: { ...workspace.permissions, manageSettings: true } }] });
+      if (path === '/workspaces/' + workspaceId + '/conversation') return reply({ id: workspace.conversationId, workspaceId, ownerType: 'workspace',
+        contextRevision: 0, conversationSummary: null, messages: [], activeRunId: null, messageRequest: receipt });
+      if (path === '/workspaces/' + workspaceId + '/messages') {
+        assert.deepEqual(body, { content: '設定驗測目的', revision: 1, contextRevision: 0 });
+        receipt = { requestId: request.headers()['idempotency-key'], sequence: 1, state: 'accepted' };
+        return reply(receipt, 202);
+      }
+      if (path.endsWith('/tests') && method === 'POST') {
+        assert.deepEqual(body, { kind: 'usecase' });
+        created = true;
+        return reply(useCase.resource(), 201);
+      }
+      if (path.endsWith('/tests') && !created) return reply({ items: [] });
+      if (path === test + '/messages') {
+        const requestId = request.headers()['idempotency-key'];
+        assert.match(requestId, /^[a-f0-9-]{36}$/);
+        assert.equal(body.editingSessionId, useCase.sessionId);
+        receipt = { requestId, sequence: 1, state: 'accepted' };
+        return reply(receipt, 202);
+      }
+      if (path.startsWith(requestPath)) {
+        assert.ok(path.startsWith(requestPath + receipt.requestId));
+        if (path.endsWith('/cancel')) outcome = 'cancelled';
+        if (outcome === 'accepted') return reply(receipt);
+        receipt = { ...receipt, state: outcome, sequence: 2, conversationId: useCase.conversationId };
+        if (outcome === 'needs_input') Object.assign(receipt, { reasonCode: 'author_clarification_required', message: '請補充預期金額。' });
+        if (outcome === 'similar') receipt.similarTest = { id: uuid(505), name: '原購物車', testId: chat.id, content: '兩瓶合計 120 元', createdAt: at };
+        if (outcome === 'dispatched') { dispatch('兩瓶合計 120 元'); receipt.runId = author.id; }
+        return reply(receipt);
+      }
+      if (path.endsWith('/similar-test')) {
+        assert.equal(body.choice, 'continue');
+        dispatch(receipt.similarTest.content); receipt = undefined;
+        return reply({ run: author }, 202);
+      }
+      if (path === planPath) return reply({ plan: current });
+      if (path === '/plans/' + planId + '/confirm') {
+        assert.deepEqual(body, { planRevision: 1, confirmed: true });
+        current = { ...proposal, status: 'running' };
+        return reply({ plan: current });
+      }
+      if (path === summaryPath) return reply({ summary });
+      if (path === '/runs/' + failed.id) return reply(failed);
+      if (path === '/runs/' + priorRun.id) return reply(priorRun);
+      if (path === test + '/versions/' + former.id) return reply(former);
+      if (compare && !published && path === test) return reply({ ...useCase.resource(), publishedVersionId: former.id });
+      if (path === '/runs/' + result.id) return reply(result);
+      if (path === '/runs/' + author.id) return reply(author);
+      if (path === '/plans/' + planId + '/publish') {
+        assert.deepEqual(body, { planRevision: 1, confirmed: true, summaryRunId: summary.runId });
+        published = true;
+        return reply({ usecaseVersion: version, moduleVersions: [] });
+      }
+      if (published && path === test) return reply({ ...useCase.resource(), activeEditingSession: null, publishedVersionId: version.id });
+      if (path === test + '/versions/' + version.id) return reply(version);
+      const data = serve(path, method, url.searchParams, body);
+      if (path === test + '/conversation' && receipt) data.messageRequest = receipt;
+      return reply(data);
+    } catch (error) { faults.push(error.message); return reply({}, 500); }
+  });
+  const button = name => page.getByRole('button', { name, exact: true });
+  const input = page.locator('#author-message');
+  const checkbox = page.locator('.conversation-plan input');
+  const messages = () => posts.filter(path => path === test + '/messages').length;
+  try {
+    await page.goto(web.href);
+    if (width < 600) await button('測試列表').first().click();
+    await button('新增測試').first().click();
+    await page.waitForSelector('#author-message:focus');
+    await button('使用範例').click();
+    assert.match(await input.inputValue(), /氣泡飲/);
+    await input.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+    await input.press('Shift+Enter');
+    assert.ok((await input.inputValue()).includes('\n'));
+    assert.equal(messages(), 0);
+    await input.fill('兩瓶合計 120 元');
+    if (width === 1280) {
+      await input.press('Enter');
+      await page.getByText(/請補充預期金額/).first().waitFor();
+      assert.equal(await input.inputValue(), '兩瓶合計 120 元');
+      outcome = 'accepted';
+      await input.press('Enter');
+      await button('取消訊息').click();
+      await page.getByText(/訊息已取消/).first().waitFor();
+      assert.equal(await input.inputValue(), '兩瓶合計 120 元');
+      outcome = 'similar';
+      await input.press('Enter');
+      await button('調整既有腳本').waitFor();
+      await button('繼續新增').click();
+    } else {
+      outcome = 'accepted';
+      await input.press('Enter');
+      await button('取消訊息').waitFor();
+      await page.reload();
+      await button('取消訊息').waitFor();
+      outcome = 'dispatched';
+    }
+    const start = button('開始製作測試');
+    await start.waitFor();
+    await page.waitForSelector('.conversation-plan button.primary:enabled');
+    const heights = await page.locator('.conversation-plan .action-row:first-of-type button').evaluateAll(items => items.map(item => item.getBoundingClientRect().height));
+    assert.deepEqual(heights, [44, 44]);
+    await screenshot('plan');
+    assert.equal(messages(), width === 1280 ? 3 : 1);
+    await start.press('Enter');
+    await page.getByText('正在製作測試', { exact: true }).waitFor();
+    await screenshot('progress');
+    current = { ...proposal, status: 'composed', validationRunId: result.id, stages: [{ ...step, status: 'ready' }] };
+    useCase.runs = [result, author];
+    Object.assign(useCase.draft, { validationRunId: result.id, validationStatus: 'succeeded' });
+    await checkbox.check();
+    if (width === 1280) {
+      summary.batchHash = 'c'.repeat(64);
+      summary.stale = true;
+      await button('重新整理對話').click();
+      await page.getByText('摘要已過期。').waitFor();
+      assert.equal(await button('確認發佈').count(), 0);
+      summary.stale = false;
+      await button('重新整理對話').click();
+      await checkbox.waitFor();
+      assert.equal(await checkbox.isChecked(), false);
+      await checkbox.check();
+    }
+    compare = width === 1280;
+    await page.reload();
+    await checkbox.waitFor();
+    if (compare) {
+      await page.getByText('正式版本 r4 與目前草稿 r7 的差異').click();
+      assert.equal(await page.getByRole('link', { name: /正式版本驗證報告/ }).getAttribute('href'), new URL(priorRun.reportUrl, web).href);
+      assert.match(await page.locator('.conversation-plan pre.diff').innerText(), /原腳本/);
+      await screenshot('versions');
+    }
+    assert.equal(await checkbox.isChecked(), false);
+    assert.equal(await button('確認發佈').isDisabled(), true);
+    await button('查看驗證報告').press('Enter');
+    await page.getByRole('dialog').getByText('未提供逐項結果').waitFor();
+    assert.equal(await page.getByRole('dialog').getByRole('link').getAttribute('href'), new URL(result.reportUrl, web).href);
+    await page.keyboard.press('Escape');
+    assert.equal(await button('查看驗證報告').evaluate(el => el === document.activeElement), true);
+    await checkbox.press('Space');
+    await page.waitForSelector('.conversation-plan button.primary:enabled');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await screenshot('review');
+    if (width === 390) {
+      current = { ...current, status: 'stopped', validationRunId: failed.id };
+      await button('重新整理對話').click();
+      await page.getByText(failed.error, { exact: true }).first().waitFor();
+      assert.equal(await button('確認發佈').count(), 0);
+      await screenshot('failure-report');
+      current = { ...current, status: 'composed', validationRunId: result.id };
+      await button('重新整理對話').click();
+      await checkbox.check();
+    }
+    await button('確認發佈').press('Enter');
+    await button('執行測試').waitFor();
+    assert.equal(published, true);
+    assert.equal(posts.filter(path => path.endsWith('/confirm')).length, 1);
+    assert.equal(posts.filter(path => path.endsWith('/publish')).length, 1);
+    assert.equal(posts.filter(path => path.endsWith('/runs')).length, 0);
+    if (width === 1280) {
+      receipt = undefined;
+      outcome = 'accepted';
+      await button('更多功能').click();
+      await button('Workspace 設定').click();
+      const workspaceInput = page.locator('#workspace-message');
+      await workspaceInput.fill('設定驗測目的');
+      await workspaceInput.press('Enter');
+      await button('取消訊息').waitFor();
+      await page.reload();
+      await button('取消訊息').click();
+      await page.getByText('已取消訊息。').first().waitFor();
+      assert.equal(posts.filter(path => path === '/workspaces/' + workspaceId + '/messages').length, 1);
+    }
+    assert.deepEqual(faults, []);
+    console.log('PASS', tag, instance.version(), heights, posts);
+  } catch (error) {
+    await screenshot('failure');
+    console.error(tag, faults, posts, (await page.locator('body').innerText()).slice(-850));
+    throw error;
+  } finally { await page.close(); }
 }
