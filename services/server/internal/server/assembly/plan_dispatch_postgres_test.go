@@ -195,6 +195,9 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *se
 	if err = p.DB.QueryRowContext(ctx, `SELECT count(*) FROM module_validation_requests WHERE source_run_id=$1 AND validation_run_id IS NOT NULL`, a.ID).Scan(&count); err != nil || count != 1 {
 		t.Fatal("candidate not validated after reclaim", err)
 	}
+	if strings.HasPrefix(mode, "create_image_") {
+		workerHello(t, p, ctx, "m10-stage", "a")
+	}
 	validation, err := claimFixtureAssignment(ctx, p, "m10-stage", 1)
 	if err != nil || validation == nil || validation.Kind != "validation" {
 		t.Fatal("claim validation", err)
@@ -289,6 +292,10 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *se
 	if err != nil || composed.Status != "composed" || composed.Stages[0].CandidateVersionID == nil || *composed.Stages[0].CandidateVersionID != candidate {
 		t.Fatalf("candidate Compose: %+v, reason=%s err=%v", composed, core.StringValue(composed.Error), err)
 	}
+	if mode == "create_image_module" {
+		// Only the module proof is stale. The whole validation runs on B.
+		workerHello(t, p, ctx, "m10-stage", "b")
+	}
 	usecase, err := claimFixtureAssignment(ctx, p, "m10-stage", 1)
 	if err != nil || usecase == nil || usecase.TestID == nil || *usecase.TestID != item.ID || len(usecase.Files) != 2 {
 		t.Fatal("pinned Use Case bundle missing", err)
@@ -314,6 +321,24 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *se
 	}
 	if _, err = p.PlanService.CreatePlanSummary(ctx, composed.ID, composed.Revision, usecase.ID); err == nil {
 		t.Fatal("summary allowed before validation reclaim")
+	}
+	if mode == "create_image_same" {
+		workerHello(t, p, ctx, "m10-stage", "a")
+	}
+	if mode == "create_image_module" {
+		if err = settleFixtureResult(context.Background(), p, usecase.ID, usecaseStatus); err != nil {
+			t.Fatal(err)
+		}
+		if err = p.PlanService.RecoverWork(context.Background(), &plandomain.RecoveryCursor{}); err != nil {
+			t.Fatal(err)
+		}
+		if _, e := p.PlanService.CreatePlanSummary(ctx, composed.ID, composed.Revision, usecase.ID); e != core.ErrConflict {
+			t.Fatal("manual summary accepted stale module", e)
+		}
+		if e := p.DB.QueryRowContext(ctx, "SELECT count(*) FROM plan_summaries WHERE plan_id=$1", composed.ID).Scan(&count); e != nil || count != 0 {
+			t.Fatal("summary queued with stale module", count, e)
+		}
+		return
 	}
 	if mode == "create_missing" {
 		p.WithRun(nil)
@@ -423,6 +448,9 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *se
 	if err != nil || summaryAssignment == nil || summaryAssignment.Author.Batch == nil || len(summaryAssignment.Author.Batch.Modules) != 1 || summaryAssignment.Author.Batch.Modules[0].VersionID != candidate {
 		t.Fatal("batch snapshot missing", err)
 	}
+	if mode == "create_image_late" {
+		workerHello(t, p, ctx, "m10-stage", "b")
+	}
 	if mode == "create_late" {
 		target := summaryAssignment.Author.Batch.Modules[0]
 		if _, err = p.TestcaseService.SaveDraft(ctx, target.TestID, *target.EditingSessionID, target.Revision, m10BundleModule+"\n// edited while summarizing"); err != nil {
@@ -452,12 +480,27 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *se
 		t.Fatal(err)
 	}
 	view, err = p.PlanService.PlanSummary(ctx, composed.ID)
-	if mode == "create_late" {
-		if err != nil || view.PublishReady || !view.Stale {
+	if mode == "create_image_publish" || mode == "create_image_missing" {
+		if err != nil || view == nil || !view.PublishReady {
+			t.Fatal("summary was never eligible", err)
+		}
+		digit := "b"
+		if mode == "create_image_missing" {
+			digit = ""
+		}
+		workerHello(t, p, ctx, "m10-stage", digit)
+		view, err = p.PlanService.PlanSummary(ctx, composed.ID)
+	}
+	if mode == "create_late" || mode == "create_image_late" || mode == "create_image_publish" || mode == "create_image_missing" {
+		if err != nil || view == nil || view.PublishReady || !view.Stale {
 			t.Fatal("late summary accepted", view, err)
 		}
-		if _, err = p.PlanService.PublishPlan(ctx, composed.ID, composed.Revision, summary.ID); err == nil {
-			t.Fatal("late summary published")
+		_, err = p.PlanService.PublishPlan(ctx, composed.ID, composed.Revision, summary.ID)
+		if err == nil || (mode != "create_late" && !errors.Is(err, core.ErrConflict)) {
+			t.Fatal("unexpected stale summary publication result", err)
+		}
+		if err = p.DB.QueryRowContext(ctx, "SELECT count(*) FROM test_versions WHERE summary_run_id=$1", summary.ID).Scan(&count); err != nil || count != 0 {
+			t.Fatal("partial publication", count, err)
 		}
 		return
 	}

@@ -221,7 +221,11 @@ func (e *Engine) attachPrincipal(ctx context.Context, principal Principal, manag
 	}()
 	var err error
 	if e.service != nil {
-		err = e.service.store.register(ctx, principal, managerID, capacity)
+		var revision *string
+		if caps != nil {
+			revision = &caps.WorkerRevision
+		}
+		err = e.service.store.register(ctx, principal, managerID, capacity, revision)
 	} else {
 		err = e.store.RegisterManager(ctx, managerID, capacity)
 	}

@@ -45,18 +45,18 @@ func (p store) authorize(ctx context.Context, secret string, deploymentToken boo
 	return node, core.DBError(err)
 }
 
-func (p store) register(ctx context.Context, principal Principal, id string, capacity int) error {
+func (p store) register(ctx context.Context, principal Principal, id string, capacity int, revision *string) error {
 	if !principal.DeploymentToken {
 		if id != principal.ID || principal.TokenID == "" {
 			return core.ErrForbidden
 		}
-		return affected(p.db.ExecContext(ctx, `UPDATE managers SET capacity=$3,last_seen_at=now()
- WHERE id=$1 AND access_token_id=$2 AND access_token_hash IS NOT NULL`, id, principal.TokenID, capacity))
+		return affected(p.db.ExecContext(ctx, `UPDATE managers SET capacity=$3,worker_revision=$4,last_seen_at=now()
+ WHERE id=$1 AND access_token_id=$2 AND access_token_hash IS NOT NULL`, id, principal.TokenID, capacity, revision))
 	}
 	if principal.ID != "" && principal.ID != id {
 		return core.ErrForbidden
 	}
-	return p.registerManager(ctx, id, capacity)
+	return p.registerManager(ctx, id, capacity, revision)
 }
 
 func nodeSessionAuthorized(ctx context.Context, q core.QueryDB, s *Session, lock bool) (bool, error) {
@@ -92,10 +92,10 @@ func (p store) targetAllowed(ctx context.Context, runID, sessionID string, node 
 	return target == nil || *target == node.ID
 }
 
-func (p store) registerManager(ctx context.Context, id string, capacity int) error {
-	res, err := p.db.ExecContext(ctx, `INSERT INTO managers(id,capacity,deployment_token_node,deployment_token_enabled)
- VALUES($1,$2,true,true) ON CONFLICT (deployment_token_node) WHERE deployment_token_node DO UPDATE
- SET capacity=EXCLUDED.capacity,last_seen_at=now() WHERE managers.id=EXCLUDED.id AND managers.deployment_token_enabled`, id, capacity)
+func (p store) registerManager(ctx context.Context, id string, capacity int, revision *string) error {
+	res, err := p.db.ExecContext(ctx, `INSERT INTO managers(id,capacity,deployment_token_node,deployment_token_enabled,worker_revision)
+ VALUES($1,$2,true,true,$3) ON CONFLICT (deployment_token_node) WHERE deployment_token_node DO UPDATE
+ SET capacity=EXCLUDED.capacity,worker_revision=EXCLUDED.worker_revision,last_seen_at=now() WHERE managers.id=EXCLUDED.id AND managers.deployment_token_enabled`, id, capacity, revision)
 	var pg *pq.Error
 	if errors.As(err, &pg) && pg.Code == "23505" {
 		return core.ErrConflict
@@ -130,7 +130,7 @@ func (s *Service) TargetAllowed(ctx context.Context, runID, sessionID string, pr
 }
 
 func (s *Service) RegisterManager(ctx context.Context, id string, capacity int) error {
-	return s.store.registerManager(ctx, id, capacity)
+	return s.store.registerManager(ctx, id, capacity, nil)
 }
 
 func (p store) heartbeat(ctx context.Context, id string) error {

@@ -4,12 +4,40 @@ package assembly
 
 import (
 	"context"
+	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/node"
 	"github.com/whippet/whippet/services/server/internal/plan"
 	"github.com/whippet/whippet/services/server/internal/run"
 )
+
+func workerHello(t *testing.T, p *services, ctx context.Context, manager, digit string) {
+	t.Helper()
+	var admin []byte
+	if digit != "" {
+		admin = []byte(core.JSONText(node.Capabilities{Version: 1, Engines: []string{"builtin"}, Skills: []string{"test-author"}, WorkerRevision: strings.Repeat(digit, 64)}))
+	}
+	caps, err := node.ParseCapabilities(admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine := newFixtureEngine(p, slog.Default())
+	session, err := engine.AttachAuthenticatedManager(node.WithPrincipal(ctx, node.Principal{DeploymentToken: true}), manager, &recordPeer{}, core.ManagerHello{Capacity: 1, Admin: admin}, caps, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Proofs must survive disconnect and reconstruction of the engine.
+	engine.Detach(session)
+}
+
+func TestPlanWorkerRevision(t *testing.T) {
+	for _, mode := range []string{"create_image_same", "create_image_module", "create_image_late", "create_image_publish", "create_image_missing"} {
+		t.Run(mode, func(t *testing.T) { runM10PlanModuleFlow(t, mode, nil) })
+	}
+}
 
 func TestPlanAutoSummary(t *testing.T) {
 	for _, mode := range []string{"create_last", "create_recover", "create_race", "create_budget", "create_report", "create_missing", "create_revoked", "create_late"} {

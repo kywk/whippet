@@ -64,12 +64,24 @@ type validationSnapshot struct {
 	bundleHash                       *string
 }
 
-func readValidationSnapshot(ctx context.Context, tx *sql.Tx, runID, lockClause string) (validationSnapshot, error) {
+func readValidationSnapshot(ctx context.Context, tx *sql.Tx, runID string, lock bool) (validationSnapshot, error) {
 	var r validationSnapshot
 	v := &r.proof
+	// Lock the reporting Manager through commit when admitting evidence.
+	// Two absent revisions preserve the legacy hello without inventing an image.
+	var current bool
+	var managerLock, runLock string
+	if lock {
+		managerLock, runLock = " FOR SHARE", " FOR UPDATE OF r"
+	}
 	err := tx.QueryRowContext(ctx, `SELECT r.id,r.test_id,r.kind,r.draft_revision,r.script_snapshot,COALESCE(r.script_hash,''),r.timeout_ms,r.status,
- a.storage_key,a.size_bytes,r.workspace_settings,r.editing_session_id,COALESCE(r.attempt_id::text,''),r.workspace_context,r.script_origin,r.files_snapshot,r.bundle_hash,r.bundle_metadata FROM runs r
- LEFT JOIN artifacts a ON a.run_id=r.id AND a.attempt_id=r.attempt_id AND a.name='report.html' WHERE r.id=$1`+lockClause, runID).
-		Scan(&v.ID, &v.TestID, &v.Kind, &v.Revision, &v.Script, &v.Hash, &v.TimeoutMS, &v.Status, &r.key, &r.size, &r.settings, &v.SessionID, &v.AttemptID, &r.scope, &v.ScriptOrigin, &r.files, &r.bundleHash, &r.metadata)
+ a.storage_key,a.size_bytes,r.workspace_settings,r.editing_session_id,COALESCE(r.attempt_id::text,''),r.workspace_context,r.script_origin,r.files_snapshot,r.bundle_hash,r.bundle_metadata,
+ r.worker_revision IS NOT DISTINCT FROM (SELECT worker_revision FROM managers WHERE id=r.manager_id`+managerLock+`)
+ FROM runs r
+ LEFT JOIN artifacts a ON a.run_id=r.id AND a.attempt_id=r.attempt_id AND a.name='report.html' WHERE r.id=$1`+runLock, runID).
+		Scan(&v.ID, &v.TestID, &v.Kind, &v.Revision, &v.Script, &v.Hash, &v.TimeoutMS, &v.Status, &r.key, &r.size, &r.settings, &v.SessionID, &v.AttemptID, &r.scope, &v.ScriptOrigin, &r.files, &r.bundleHash, &r.metadata, &current)
+	if err == nil && !current {
+		return validationSnapshot{}, core.ErrConflict
+	}
 	return r, err
 }

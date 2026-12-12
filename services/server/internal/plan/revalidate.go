@@ -32,7 +32,7 @@ type recoveryTarget struct {
 
 // Both projection and POST use the same evidence. The POST holds the
 // Use Case, Plan and ordered module locks until all bindings are committed.
-func (p *Service) target(ctx context.Context, tx *sql.Tx, pl *Plan, d testcase.DraftState, s testcase.EditingSession, stage string, r Revalidation) (*recoveryTarget, error) {
+func (p *Service) target(ctx context.Context, tx *sql.Tx, pl *Plan, d testcase.DraftState, s testcase.EditingSession, stage string, r Revalidation, lock bool) (*recoveryTarget, error) {
 	if pl.Status != "stopped" || pl.Revision != r.PlanRevision || s.Status != "active" || d.Revision != pl.BaseRevision || s.ContextRevision != pl.ContextRevision || d.EditingSessionID != pl.EditingSessionID || core.StringValue(pl.Error) == "cancelled" {
 		return nil, core.ErrConflict
 	}
@@ -106,7 +106,7 @@ func (p *Service) target(ctx context.Context, tx *sql.Tx, pl *Plan, d testcase.D
 	if err != nil || classifying {
 		return nil, core.ErrConflict
 	}
-	proof, err := p.runs.ReadValidationProof(ctx, tx, t.draft, false)
+	proof, err := p.runs.ReadValidationProof(ctx, tx, t.draft, lock)
 	if err != nil || proof.ExpectedBundle == nil || proof.Bundle == nil || !proof.ReportReady || proof.TestID != t.draft.TestID || proof.Revision != t.draft.Revision || proof.TimeoutMS != t.draft.TimeoutMS || !workspace.SameSettings(proof.Settings, t.draft.WorkspaceSettings) || !workspace.SameContext(proof.WorkspaceContext, t.draft.WorkspaceContext) {
 		return nil, core.ErrConflict
 	}
@@ -181,7 +181,7 @@ func (p *Service) Revalidate(ctx context.Context, id, stage, key string, r Reval
 	if err = p.lockModules(ctx, tx, pl); err != nil {
 		return result, err
 	}
-	t, err := p.target(ctx, tx, pl, d, s, stage, r)
+	t, err := p.target(ctx, tx, pl, d, s, stage, r, true)
 	if err != nil {
 		return result, err
 	}
