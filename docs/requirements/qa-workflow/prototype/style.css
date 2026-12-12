@@ -1,0 +1,70 @@
+:root {
+  --ink: #142f40;
+  --blue: #1151b5;
+  --line: #cbd7de;
+  --muted: #496275;
+  --paper: #f3f7fa;
+  font: 16px/1.65 system-ui, "PingFang TC", sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+* { box-sizing: border-box }
+body { margin: 0 }
+header, .tools, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px }
+header { background: var(--ink); color: white; padding: 14px 5% }
+strong { font: italic 800 23px system-ui; margin-right: 12px }
+.tools { margin-left: auto }
+main {
+  max-width: 1160px;
+  margin: 5vh auto;
+  padding: 0 4%;
+  display: grid;
+  grid-template-columns: 4fr 5fr;
+  grid-template-rows: auto 1fr;
+  gap: 24px 5%;
+  align-items: start;
+  overflow-wrap: anywhere;
+}
+article, dialog { background: white; border: 1px solid var(--line); border-radius: 14px; padding: clamp(18px,3vw,36px); color: inherit }
+article { grid-area: 1 / 2 / 3; border-top: 5px solid var(--blue) }
+h1, h2 { margin: 4px 0 18px; line-height: 1.35 }
+h1 { font-size: 1.8rem }
+h2 { font-size: 1.35rem }
+small, summary { color: var(--muted); font-size: .9rem }
+p { margin: 10px 0 }
+.mine { margin: 18px 0 16px 8%; background: #dfebfb; padding: 14px 18px; border-radius: 14px 14px 2px 14px; white-space: pre-wrap }
+textarea, button, select {
+  font: inherit;
+  background: white;
+  color: var(--ink);
+  border: 1px solid #91a7b6;
+  border-radius: 8px;
+  padding: 0 12px;
+}
+textarea { display: block; resize: vertical; width: 100%; padding: 12px; margin: 8px 0 }
+button, select { height: 44px; cursor: pointer }
+button:hover { border-color: var(--blue); color: var(--blue) }
+.primary { background: var(--blue); color: white; border-color: transparent; font-weight: 600 }
+.primary:hover { background: var(--ink); color: white }
+:disabled { opacity: .48; cursor: default }
+:focus-visible { outline: 3px solid #cf7300; outline-offset: 3px }
+#send { margin-left: auto }
+.actions, details, .confirm { margin-top: 16px }
+.confirm { display: block; padding: 12px; background: var(--paper) }
+input { width: 18px; height: 18px; vertical-align: middle }
+summary { cursor: pointer; text-decoration: underline; text-underline-offset: 4px }
+ol { padding-left: 26px }
+li { padding: 9px 0; border-top: 1px solid var(--line) }
+li::marker, b { color: var(--blue); font-weight: 700 }
+li span { display: block; font-variant-numeric: tabular-nums }
+.bad, a { color: #ab3218; font-weight: 600 }
+dialog { width: min(94%, 540px) }
+dialog::backdrop { background: #142f4077 }
+table { width: 100%; text-align: left; margin-bottom: 16px; border-collapse: collapse }
+td, th { padding: 7px 3px; border-bottom: 1px solid var(--line) }
+@media (max-width: 760px) {
+  header .tools { width: 100%; gap: 6px; font-size: .875rem }
+  select { min-width: 0; flex: 1; padding: 0 4px }
+  main { display: flex; flex-direction: column; align-items: stretch; margin: 24px auto }
+  h1 { font-size: 1.5rem }
+}
