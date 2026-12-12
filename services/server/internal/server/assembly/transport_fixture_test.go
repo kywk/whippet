@@ -19,6 +19,7 @@ func newFixtureAPI(fixture any, artifacts run.ArtifactStorage, engine *server.En
 		return s.httpAPI(artifacts, engine, token, log)
 	}
 	var deps httpapi.Dependencies
+	assignFixture(&deps.Messages, fixture)
 	assignFixture(&deps.Workspace, fixture)
 	assignFixture(&deps.WorkspaceAuthor, fixture)
 	assignFixture(&deps.Tests, fixture)
@@ -87,7 +88,6 @@ type fixtureWorkspace interface {
 
 type fixtureWorkspaceAuthor interface {
 	WorkspaceConversation(context.Context, string) (workspace.WorkspaceConversation, error)
-	CreateWorkspaceAuthor(context.Context, string, string, int, int64) (author.AuthorSubmission[run.Run], error)
 }
 
 type fixtureTests interface {
@@ -111,7 +111,6 @@ type fixtureTests interface {
 type fixtureAuthor interface {
 	VersionConversation(context.Context, string, string, int64) (author.VersionConversationPage, error)
 	Conversation(context.Context, string, string) (author.Conversation, error)
-	CreateAuthor(context.Context, string, string, string, int) (author.AuthorSubmission[run.Run], error)
 	DecideSimilarTest(context.Context, string, string, string, int, string) (author.SimilarTestDecision[run.Run], error)
 	CreateSummary(context.Context, string, string, int, string) (run.Run, error)
 }

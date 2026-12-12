@@ -120,6 +120,7 @@ type Dependencies[R RunReference] struct {
 	Tokens        TokenStore
 	Plans         PlanService
 	Reports       ReportService
+	MessageActor  MessageActor
 	AuthorIntent  func() AuthorIntentGate
 	NewTestReview func() NewTestReviewGate
 	Browser       BrowserLeases
@@ -136,6 +137,7 @@ type Service[R RunReference] struct {
 	tokens        TokenStore
 	plans         PlanService
 	reports       ReportService
+	messageActor  MessageActor
 	authorIntent  func() AuthorIntentGate
 	newTestReview func() NewTestReviewGate
 	browser       BrowserLeases
@@ -143,7 +145,7 @@ type Service[R RunReference] struct {
 
 func NewService[R RunReference](db *sql.DB, deps Dependencies[R]) *Service[R] {
 	return &Service[R]{
-		tests: deps.Tests, store: store{db}, runs: deps.Runs, workspaces: deps.Workspaces, gateway: deps.Gateway,
+		messageActor: deps.MessageActor, tests: deps.Tests, store: store{db}, runs: deps.Runs, workspaces: deps.Workspaces, gateway: deps.Gateway,
 		tokens: deps.Tokens, plans: deps.Plans, reports: deps.Reports, authorIntent: deps.AuthorIntent, newTestReview: deps.NewTestReview, browser: deps.Browser,
 	}
 }

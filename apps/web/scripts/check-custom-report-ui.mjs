@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? new URL('../../../runtimes/worker/node_modules/playwright/index.mjs', import.meta.url));
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_EXECUTABLE });
-const origin = 'http://127.0.0.1:5187';
+const origin = process.env.WHIPPET_FIXTURE_ORIGIN ?? 'http://127.0.0.1:5187';
 const at = '2026-12-01T00:00:00Z';
 const uuid = (number) => `00000000-0000-4000-8000-${String(number).padStart(12, '0')}`;
 const workspaceId = uuid(1), testId = uuid(2), sessionId = uuid(3), versionId = uuid(4);
@@ -26,6 +26,7 @@ const itemA = { id: 'before', stepId: 'submit-order', timing: 'before', title: '
 const itemB = { id: 'after', stepId: 'submit-order', timing: 'after', title: '訂單總額', capture: 'element', target: '#receipt', highlight: '#order-total' };
 let serial = 10;
 const runs = [];
+const receipts = new Map();
 function addRun(fields) {
   const number = ++serial;
   const run = { id: uuid(number), testId, workspaceId, editingSessionId: sessionId, draftRevision,
@@ -98,6 +99,8 @@ async function useFixture(route) {
     if (query.get('view') === 'formal') return respond({ items: [], nextAfter: null, weekly: { total: 0, passed: 0, unsuccessful: 0 } });
     return respond({ items: [], testIds: [testId], cursor: 'fixture', nextAfter: null, completed: [], formalChanged: false, hasMore: false });
   }
+  if (receipts.has(path)) return respond(receipts.get(path));
+  if (runs.some(run => path === `/api/runs/${run.id}`)) return respond(runs.find(run => path === `/api/runs/${run.id}`));
   if (path === testPath) return respond(test);
   if (path === `${testPath}/versions`) return history([version]);
   if (path === `${testPath}/versions/${versionId}`) return respond(version);
@@ -141,7 +144,10 @@ async function useFixture(route) {
     }
     state.candidate = { schemaVersion: 1, items: options.get(body.content) };
     state.stateRevision++;
-    return respond({ conversationId, run }, 202);
+    const requestId = route.request().headers()['idempotency-key'];
+    assert.match(requestId, /^[0-9a-f-]{36}$/);
+    receipts.set(`${workspacePath}/message-requests/${requestId}`, { requestId, state: 'dispatched', sequence: 3, conversationId, runId: run.id });
+    return respond({ requestId, state: 'accepted', sequence: 1, actions: ['cancel'] }, 202);
   }
   if (path === reportPath && method === 'GET') return respond(state);
   if (path === `${reportPath}/decision` && method === 'POST') {

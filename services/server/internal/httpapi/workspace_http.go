@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"github.com/whippet/whippet/services/server/internal/author"
 	"net"
 	"net/http"
 	"strings"
@@ -36,7 +37,18 @@ func (a *API) workspaceConversation(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
-	writeJSON(w, 200, item)
+	var latest *author.MessageReceipt
+	if a.services.Messages != nil {
+		latest, err = a.services.Messages.LatestMessage(r.Context(), id, "")
+		if err != nil {
+			a.fail(w, err)
+			return
+		}
+	}
+	writeJSON(w, 200, struct {
+		workspacedomain.WorkspaceConversation
+		MessageRequest *author.MessageReceipt `json:"messageRequest,omitempty"`
+	}{item, latest})
 }
 func (a *API) workspaceMessage(w http.ResponseWriter, r *http.Request) {
 	id, ok := a.id(w, r)
@@ -56,13 +68,7 @@ func (a *API) workspaceMessage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "invalid_request", "revision and contextRevision are required")
 		return
 	}
-	item, err := a.services.WorkspaceAuthor.CreateWorkspaceAuthor(r.Context(), id, body.Content, body.Revision, *body.ContextRevision)
-	if err != nil {
-		a.fail(w, err)
-		return
-	}
-	a.engine.Wake()
-	writeJSON(w, 202, item)
+	a.acceptMessage(w, r, author.MessageInput{TargetID: id, Content: body.Content, Revision: body.Revision, ContextRevision: *body.ContextRevision})
 }
 func (a *API) workspaceProposal(w http.ResponseWriter, r *http.Request) {
 	id, ok := a.id(w, r)

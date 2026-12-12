@@ -17,8 +17,9 @@ import (
 
 func (s *services) httpDependencies(engine *server.Engine) httpapi.Dependencies {
 	deps := httpapi.Dependencies{
+		Messages:            s.AuthorService,
 		Workspace:           s.WorkspaceService,
-		WorkspaceAuthor:     workspaceAuthorHTTP{s.WorkspaceService, s.AuthorService},
+		WorkspaceAuthor:     s.WorkspaceService,
 		Tests:               testcaseHTTP{s.TestcaseService},
 		Author:              s.AuthorService,
 		Runs:                s.RunService,
@@ -73,15 +74,6 @@ func (s *services) httpAPI(artifacts run.ArtifactStorage, engine *server.Engine,
 		return httpapi.New(deps, artifacts, nil, token, log)
 	}
 	return httpapi.New(deps, artifacts, engine, token, log)
-}
-
-type workspaceAuthorHTTP struct {
-	*workspace.Service
-	authoring *author.Service[run.Run]
-}
-
-func (a workspaceAuthorHTTP) CreateWorkspaceAuthor(ctx context.Context, id, content string, revision int, contextRevision int64) (author.AuthorSubmission[run.Run], error) {
-	return a.authoring.CreateWorkspaceAuthor(ctx, id, content, revision, contextRevision)
 }
 
 type testcaseHTTP struct{ *testcase.Service }

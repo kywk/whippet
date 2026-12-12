@@ -56,6 +56,14 @@ func (p *Service[R]) CreateWorkspaceAuthor(ctx context.Context, id, content stri
 		return AuthorSubmission[R]{}, err
 	}
 	defer tx.Rollback()
+	result, err := p.interviewInTx(ctx, tx, id, content, revision, contextRevision, nil)
+	if err != nil {
+		return AuthorSubmission[R]{}, err
+	}
+	return result, tx.Commit()
+}
+
+func (p *Service[R]) interviewInTx(ctx context.Context, tx *sql.Tx, id, content string, revision int, contextRevision int64, decision *intentDecisionInput) (AuthorSubmission[R], error) {
 	w, c, err := p.workspaces.OpenInterview(ctx, tx, id, revision, contextRevision)
 	if err != nil {
 		return AuthorSubmission[R]{}, err
@@ -76,7 +84,7 @@ func (p *Service[R]) CreateWorkspaceAuthor(ctx context.Context, id, content stri
 			input.WorkspaceProposal = &workspacedomain.WorkspaceInterviewProposal{Content: *w.Settings, SiteReadiness: w.SiteReadiness}
 		}
 	}
-	if err = p.CheckAuthorIntent(IntentContext(ctx, tx, id), input.SkillID, input.Messages); err != nil {
+	if err = p.messageIntent(IntentContext(ctx, tx, id), decision, input.SkillID, input.Messages); err != nil {
 		return AuthorSubmission[R]{}, err
 	}
 	input.History, err = ConversationHistorySnapshot(ctx, tx, c.ID)
@@ -116,9 +124,6 @@ func (p *Service[R]) CreateWorkspaceAuthor(ctx context.Context, id, content stri
 	}
 	run, err := p.runs.ReadRun(ctx, tx, runID)
 	if err != nil {
-		return AuthorSubmission[R]{}, err
-	}
-	if err = tx.Commit(); err != nil {
 		return AuthorSubmission[R]{}, err
 	}
 	return AuthorSubmission[R]{Run: run, ConversationID: c.ID}, nil

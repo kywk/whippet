@@ -179,10 +179,10 @@ func (p *Service[R]) CreateAuthorInTx(ctx context.Context, tx *sql.Tx, d testcas
 }
 
 func (p *Service[R]) CreateAuthorInTxForEngine(ctx context.Context, tx *sql.Tx, d testcase.DraftState, session testcase.EditingSession, content, engine string, toolCeiling ...[]string) (AuthorSubmission[R], error) {
-	return p.createAuthorInTxForRuntime(ctx, tx, d, session, content, engine, nil, nil, toolCeiling...)
+	return p.createAuthorInTxForRuntime(ctx, tx, d, session, content, engine, nil, nil, nil, toolCeiling...)
 }
 
-func (p *Service[R]) createAuthorInTxForRuntime(ctx context.Context, tx *sql.Tx, d testcase.DraftState, session testcase.EditingSession, content, engine string, runtime *AuthorRuntime, chain *ChainBudget, toolCeiling ...[]string) (AuthorSubmission[R], error) {
+func (p *Service[R]) createAuthorInTxForRuntime(ctx context.Context, tx *sql.Tx, d testcase.DraftState, session testcase.EditingSession, content, engine string, runtime *AuthorRuntime, chain *ChainBudget, decision *intentDecisionInput, toolCeiling ...[]string) (AuthorSubmission[R], error) {
 	if err := p.workspaces.RequireActiveWorkspace(ctx, tx, session.WorkspaceID); err != nil {
 		return AuthorSubmission[R]{}, err
 	}
@@ -271,7 +271,7 @@ func (p *Service[R]) createAuthorInTxForRuntime(ctx context.Context, tx *sql.Tx,
 	}
 	// Interactive MCP requests claim a Run immediately. Similar-case decisions belong to the Web conversation.
 	if (testKind == "test" || testKind == "usecase") && engine == "" && !published && session.SourceVersionID == nil {
-		suggestion, err := p.checkNewTestRequest(ctx, tx, session, input.SkillID, input.Messages, chain != nil)
+		suggestion, err := p.checkNewTestRequest(ctx, tx, session, input.SkillID, input.Messages, chain != nil, decision)
 		if err != nil {
 			return AuthorSubmission[R]{}, err
 		}
@@ -279,7 +279,7 @@ func (p *Service[R]) createAuthorInTxForRuntime(ctx context.Context, tx *sql.Tx,
 			return AuthorSubmission[R]{SimilarTest: suggestion, ConversationID: conversationID}, nil
 		}
 	} else if chain == nil {
-		if err = p.CheckAuthorIntent(IntentContext(ctx, tx, session.WorkspaceID), input.SkillID, input.Messages); err != nil {
+		if err = p.messageIntent(IntentContext(ctx, tx, session.WorkspaceID), decision, input.SkillID, input.Messages); err != nil {
 			return AuthorSubmission[R]{}, err
 		}
 	}

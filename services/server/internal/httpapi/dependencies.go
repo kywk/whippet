@@ -23,6 +23,11 @@ type transport interface {
 
 // Dependencies supplies domain operations to the HTTP routes.
 type Dependencies struct {
+	Messages interface {
+		AcceptMessage(context.Context, string, author.MessageInput) (author.MessageReceipt, error)
+		MessageStatus(context.Context, string, bool) (author.MessageReceipt, error)
+		LatestMessage(context.Context, string, string) (*author.MessageReceipt, error)
+	}
 	Ready            func(context.Context) error
 	Sessions         *access.Sessions
 	Runs             runAPI
@@ -47,7 +52,6 @@ type Dependencies struct {
 	}
 	WorkspaceAuthor interface {
 		WorkspaceConversation(context.Context, string) (workspacedomain.WorkspaceConversation, error)
-		CreateWorkspaceAuthor(context.Context, string, string, int, int64) (author.AuthorSubmission[run.Run], error)
 	}
 	Tests interface {
 		Tests(context.Context, string) ([]testcase.Test, error)
@@ -69,7 +73,6 @@ type Dependencies struct {
 	Author interface {
 		VersionConversation(context.Context, string, string, int64) (author.VersionConversationPage, error)
 		Conversation(context.Context, string, string) (author.Conversation, error)
-		CreateAuthor(context.Context, string, string, string, int) (author.AuthorSubmission[run.Run], error)
 		DecideSimilarTest(context.Context, string, string, string, int, string) (author.SimilarTestDecision[run.Run], error)
 		CreateSummary(context.Context, string, string, int, string) (run.Run, error)
 	}

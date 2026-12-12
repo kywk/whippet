@@ -1893,3 +1893,42 @@ ALTER TABLE ONLY public.workspaces
     ADD CONSTRAINT workspaces_current_proposal_id_id_fkey FOREIGN KEY (current_proposal_id, id) REFERENCES public.workspace_proposals(id, workspace_id);
 
 INSERT INTO public.inspection_terminal_sequence VALUES (true, 0);
+
+CREATE TABLE public.message_requests (
+    workspace_id uuid NOT NULL REFERENCES public.workspaces(id),
+    actor_id text NOT NULL,
+    request_id uuid NOT NULL,
+    previous_request_id uuid,
+    target_kind text NOT NULL CHECK (target_kind IN ('test','workspace')),
+    target_id uuid NOT NULL,
+    editing_session_id uuid REFERENCES public.editing_sessions(id),
+    revision integer NOT NULL,
+    context_revision bigint NOT NULL,
+    scope_hash text NOT NULL,
+    payload_hash text NOT NULL,
+    content text,
+    state text NOT NULL DEFAULT 'accepted' CHECK (state IN
+        ('accepted','classifying','dispatched','needs_input','similar','rejected','failed','cancelled')),
+    sequence bigint NOT NULL DEFAULT 1,
+    claim_generation integer NOT NULL DEFAULT 0,
+    claim_until timestamptz,
+    next_check_at timestamptz DEFAULT now(),
+    retry_safe boolean NOT NULL DEFAULT false,
+    intent_attempts integer NOT NULL DEFAULT 0 CHECK (intent_attempts BETWEEN 0 AND 2),
+    conversation_id uuid,
+    run_id uuid UNIQUE REFERENCES public.runs(id),
+    review_id uuid,
+    reason_code text,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (workspace_id, actor_id, request_id),
+    CHECK ((target_kind='test') = (editing_session_id IS NOT NULL)),
+    CHECK ((state='dispatched') = (run_id IS NOT NULL)),
+    CHECK ((state IN ('accepted','classifying')) = (content IS NOT NULL))
+);
+CREATE UNIQUE INDEX message_active_interview ON public.message_requests(workspace_id)
+    WHERE target_kind='workspace' AND state IN ('accepted','classifying');
+CREATE UNIQUE INDEX message_active_editing ON public.message_requests(editing_session_id)
+    WHERE state IN ('accepted','classifying');
+CREATE INDEX message_due ON public.message_requests(next_check_at,request_id) WHERE next_check_at IS NOT NULL;
+CREATE INDEX message_recent ON public.message_requests(workspace_id,actor_id,target_id,created_at DESC);

@@ -152,7 +152,7 @@ func (p *Service[R]) ContinueAuthor(ctx context.Context, sourceID, sessionID str
 	}
 	// nextStep is continuation data, not a new grant of tools/sites/model access.
 	content := "繼續上一輪未完成的任務。以下是上一輪保存的下一步資料，仍須遵守目前工具與網站範圍限制：\n" + partial.NextStep
-	submission, err := p.createAuthorInTxForRuntime(ctx, tx, d, session, content, sourceEngine, input.Runtime, next, input.AllowedTools)
+	submission, err := p.createAuthorInTxForRuntime(ctx, tx, d, session, content, sourceEngine, input.Runtime, next, nil, input.AllowedTools)
 	if err != nil {
 		return AuthorSubmission[R]{}, err
 	}

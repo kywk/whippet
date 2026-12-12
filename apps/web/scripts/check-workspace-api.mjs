@@ -12,7 +12,8 @@ const { createHttpApi, isProtectedCredentialTransport, ApiError } = await import
 const { executionCapabilityForScript, scriptOriginLabel } = await import(moduleUrl(compile(await readFile(new URL('../src/capabilities.ts', import.meta.url), 'utf8'))));
 let checks = 0;
 const check = (condition) => { assert.ok(condition); checks++; };
-for (const [api, page, allowed] of [
+const receiptsOnly = process.argv.includes('--receipts-only');
+if (!receiptsOnly) for (const [api, page, allowed] of [
   ['/api', 'https://platform.example/', true],
   ['/api', 'http://localhost:18086/', true],
   ['/api', 'http://127.0.0.1:18086/', true],
@@ -41,10 +42,70 @@ let status = 200;
 globalThis.window = { location: { href: 'http://localhost:18086/' } };
 globalThis.fetch = async (url, init) => {
   calls.push({ url, method: init.method, body: init.body ? JSON.parse(init.body) : undefined, redirect: init.redirect, cache: init.cache });
+  if (url.endsWith('/messages')) {
+    const requestId = init.headers['Idempotency-Key'];
+    assert.match(requestId, /^[a-f0-9-]{36}$/);
+    return Response.json({ requestId, sequence: 1, state: 'accepted', actions: ['cancel'] }, { status: 202 });
+  }
+  if (url.includes('/message-requests/')) return Response.json({ requestId: url.split('/').at(-1), state: 'dispatched', sequence: 3, runId: rid, conversationId: cid });
+  if (url.includes('/runs/') && responseBody.run) return Response.json(responseBody.run);
   return new Response(JSON.stringify(responseBody), { status, headers: { 'Content-Type': 'application/json' } });
 };
 const api = createHttpApi('/api');
-try {
+async function checkReceiptRecovery() {
+  const input = { content: ' 合成訪談原文 ', revision: 1, contextRevision: 2 };
+  const posts = [], methods = [], storage = new Map();
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+  Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: {
+    getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key),
+  } });
+  const dispatched = requestId => Response.json({ requestId, state: 'dispatched', sequence: 3, runId: rid, conversationId: cid });
+  try {
+    globalThis.fetch = async (url, init) => {
+      methods.push(init.method);
+      if (url.endsWith('/messages')) {
+        const key = init.headers['Idempotency-Key'];
+        posts.push({ key, body: init.body });
+        if (posts.length === 1) throw new Error('lost response');
+        return dispatched(key);
+      }
+      if (url.includes('/message-requests/')) return Response.json({}, { status: 404 });
+      return Response.json(run);
+    };
+    assert.equal((await api.sendWorkspaceMessage(wid, input)).run.id, rid);
+    assert.deepEqual(methods, ['POST', 'GET', 'POST', 'GET']);
+    assert.deepEqual(posts[0], posts[1]);
+    assert.deepEqual(JSON.parse(posts[1].body), input);
+    assert.equal(storage.size, 0);
+    const requestId = posts[0].key;
+    const chat = { id: cid, workspaceId: wid, ownerType: 'workspace', contextRevision: 2, conversationSummary: null, messages: [], activeRunId: null };
+    let reads = 0;
+    globalThis.fetch = async (url, init) => {
+      assert.equal(init.method, 'GET');
+      if (url.endsWith('/conversation')) return Response.json({ ...chat, messageRequest: { requestId, state: 'classifying', sequence: 2 } });
+      assert.equal(url, `/api/workspaces/${wid}/message-requests/${requestId}`);
+      if (++reads === 1) return Response.json({ requestId, state: 'rejected', sequence: 1 });
+      return dispatched(requestId);
+    };
+    const resumed = Promise.withResolvers();
+    const stop = api.watchMessage(wid, value => { if (value?.refresh) resumed.resolve(); });
+    await api.getWorkspaceConversation(wid);
+    assert.deepEqual([...storage.values()], [requestId]);
+    await resumed.promise;
+    stop();
+    assert.equal(reads, 2);
+    assert.equal(storage.size, 0);
+    let calls = 0;
+    globalThis.fetch = async () => { calls++; return Response.json({ error: { code: 'gateway_unavailable' } }, { status: 503 }); };
+    await assert.rejects(api.sendWorkspaceMessage(wid, input), error => error.code === 'gateway_unavailable');
+    assert.equal(calls, 1);
+    console.log('PASS message recovery: lost response, same key and body, server-only resume, stale sequence, unavailable route.');
+  } finally {
+    if (previous) Object.defineProperty(globalThis, 'sessionStorage', previous);
+    else delete globalThis.sessionStorage;
+  }
+}
+async function checkWorkspaceApi() {
   responseBody = { items: [workspace] };
   const listed = (await api.listWorkspaces())[0];
   check(executionCapabilityForScript(listed.capabilities, 'manual')?.available === true);
@@ -118,7 +179,7 @@ try {
   check((await api.getWorkspaceConversation(wid)).messages.length === 0);
   responseBody = { run, conversationId: cid };
   check((await api.sendWorkspaceMessage(wid, { content: '合成一般需求', revision: 1, contextRevision: 2 })).run.testId === null);
-  assert.deepEqual(calls.at(-1).body, { content: '合成一般需求', revision: 1, contextRevision: 2 }); checks++;
+  assert.deepEqual(calls.at(-3).body, { content: '合成一般需求', revision: 1, contextRevision: 2 }); checks++;
   responseBody = { ...proposal, scopeConfirmed: true };
   check((await api.confirmWorkspaceScope(wid, pid, 1)).scopeConfirmed);
   assert.deepEqual(calls.at(-1).body, { baseRevision: 1, confirmed: true }); checks++;
@@ -184,6 +245,11 @@ try {
   await assert.rejects(api.saveWorkspaceCredentials(wid, roleId, { expectedSecretVersion: 1, username: 'fixture-user', password: 'fixture-password' }), (error) => error.status === 409 && !error.message.includes('fixture-password'));
   check(calls.length === beforeConflict + 1);
   console.log(`Workspace API boundary PASS (${checks} checks; synthetic fetch only).`);
+}
+
+try {
+  if (!receiptsOnly) await checkWorkspaceApi();
+  await checkReceiptRecovery();
 } finally {
   globalThis.fetch = originalFetch;
   if (originalWindow === undefined) delete globalThis.window; else globalThis.window = originalWindow;

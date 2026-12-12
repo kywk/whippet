@@ -9,7 +9,7 @@ import (
 
 func readReview(ctx context.Context, q core.QueryDB, session string, workspace string) *sql.Row {
 	return q.QueryRowContext(ctx, `SELECT r.id,COALESCE(t.id::text,''),COALESCE(t.name,''),COALESCE(r.request_text,''),r.created_at,r.continued_run_id
- FROM new_test_reviews r LEFT JOIN tests t ON t.id=r.matched_test_id AND t.workspace_id=$2
+ FROM new_test_reviews r LEFT JOIN tests t ON t.id=r.matched_test_id AND t.workspace_id=$2 AND t.deleted_at IS NULL
  WHERE r.editing_session_id=$1`, session, workspace)
 }
 

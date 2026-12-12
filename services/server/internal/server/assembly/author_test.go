@@ -112,11 +112,17 @@ func (conversationHTTPStore) Conversation(_ context.Context, testID, sessionID s
 	return author.Conversation{ID: core.NewID(), TestID: testID, Messages: []workspacedomain.Message{{ID: core.NewID(), Role: "assistant", Content: "updated", BaseRevision: &revision, AppliedRevision: &revision, BaseScript: &base, ProposedScript: &proposed}}}, nil
 }
 
-func (conversationHTTPStore) CreateAuthor(_ context.Context, testID, _sessionID, _ string, revision int) (author.AuthorSubmission[rundomain.Run], error) {
-	if revision != 2 {
-		return author.AuthorSubmission[rundomain.Run]{}, core.ErrConflict
+func (conversationHTTPStore) LatestMessage(context.Context, string, string) (*author.MessageReceipt, error) {
+	return nil, nil
+}
+func (conversationHTTPStore) MessageStatus(context.Context, string, bool) (author.MessageReceipt, error) {
+	return author.MessageReceipt{}, core.ErrNotFound
+}
+func (conversationHTTPStore) AcceptMessage(_ context.Context, key string, in author.MessageInput) (author.MessageReceipt, error) {
+	if in.Revision != 2 {
+		return author.MessageReceipt{}, core.ErrConflict
 	}
-	return author.AuthorSubmission[rundomain.Run]{Run: rundomain.Run{ID: core.NewID(), TestID: core.StringPointer(testID), Kind: "author", Status: "queued", DraftRevision: &revision}, ConversationID: core.NewID()}, nil
+	return author.MessageReceipt{RequestID: key, State: "accepted", Sequence: 1}, nil
 }
 
 func TestConversationHTTPAndStoredDiffFields(t *testing.T) {
@@ -142,6 +148,7 @@ func TestConversationHTTPAndStoredDiffFields(t *testing.T) {
 	} {
 		r := httptest.NewRequest("POST", "/api/tests/"+id+"/messages", strings.NewReader(tc.body))
 		r.Header.Set("X-Whippet-Admin-Token", fixtureAdminKey)
+		r.Header.Set("Idempotency-Key", core.NewID())
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
 		if w.Code != tc.status {
