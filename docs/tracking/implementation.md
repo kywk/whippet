@@ -6,19 +6,19 @@
 
 [規格](../requirements/qa-workflow/spec.md) · [系統設計](../architecture/qa-workflow.md) · [任務卡](../requirements/qa-workflow/tickets/README.md) · [驗收](../requirements/qa-workflow/acceptance.md) · [開工交接](../requirements/qa-workflow/pm-prompt.md) · [分工](delegation.md#qa-測試流程與執行可靠性)
 
-**2026-12-12**　Lab 首次試行完成，修正 `4aeb857`，證據見下方 NX-4 Lab 試行與[歷史基線](../requirements/qa-workflow/acceptance.md)。本輪完成設計與派工文件，17 項實作及驗收尚未開始。下一項為 W1-01 受理契約，可平行進行 W1-04、W1-05、W1-06 與 W2-01 原型。準備隔離 PostgreSQL、Docker、Go、Node，真實整合另需測試 Workspace、Corgi、模型、Manager 及 Worker。
+**2026-12-12**　Lab 首次試行完成，修正 `4aeb857`，證據見下方 NX-4 Lab 試行與[歷史基線](../requirements/qa-workflow/acceptance.md)。首批以 Whippet `dc85b4d`、Corgi `cad6d7e` 為基準。共同介面採系統設計第二至四節的收據、存取權、錯誤分類與快照規則，證據採驗收矩陣「每輪證據範本」。準備隔離 PostgreSQL、Docker、Go、Node，真實整合另需測試 Workspace、Corgi、模型、Manager 及 Worker。
 
 W1 交付可恢復的受理與派工，W2 交付兩次主要決策的 QA 流程，W3 交付真實案例及放行報告。舊表 NX-3、NX-4 保留先前環境與受阻紀錄，本輪由 W2-06、W3-02 至 W3-04 接續相關驗收。單一 Lab 案例不代表整組已通過。
 
 | 任務 | 狀態與承接者 | 前置 | 完成條件 |
 | --- | --- | --- | --- |
-| [W1-01](../requirements/qa-workflow/tickets/w1-01.md) 非同步訊息受理 | 待辦 | — | 兩入口各 30 筆、慢回、兩分頁競態、撤權、重啟及拒絕路由，核對 Run 數量。 |
+| [W1-01](../requirements/qa-workflow/tickets/w1-01.md) 非同步訊息受理 | 進行中 · qa-w1-01 | — | 兩入口各 30 筆、慢回、兩分頁競態、撤權、重啟及拒絕路由，核對 Run 數量。 |
 | [W1-02](../requirements/qa-workflow/tickets/w1-02.md) 結果對帳與原案例復原 | 待辦 | W1-01 | E11、E12 在原案例恢復，雙擊無重複、過期快照拒絕、容量 1 不早釋放。 |
-| [W1-03](../requirements/qa-workflow/tickets/w1-03.md) 模型輸出與預算保護 | 待辦 | — | 錯後成功、連錯、無剩餘額度、已執行工具不重播，受管及 MCP 各入口附結果。 |
-| [W1-04](../requirements/qa-workflow/tickets/w1-04.md) Corgi 排程效能與租約 | 待辦 | — | 正常壓力無逾期，撤權有效，跨專案不飢餓；E12、R1–R8 交由整合者重跑。 |
-| [W1-05](../requirements/qa-workflow/tickets/w1-05.md) Lab 部署與健康檢查 | 待辦 | — | 連續部署兩次不清庫或重發 Key，錯庫拒絕，斷開 Provider 能定位且正式 Run 可用。 |
-| [W1-06](../requirements/qa-workflow/tickets/w1-06.md) 真實驗收基準 | 待辦 | — | 現行 E01、E10 各一筆，E11/E12 可重現；不以 DB 填值或假模型作真實通過。 |
-| [W2-01](../requirements/qa-workflow/tickets/w2-01.md) QA 對話互動原型 | 待辦 | — | E01 兩次主要決策，E10 不引導改預期，E12 不顯示危險重跑。 |
+| [W1-03](../requirements/qa-workflow/tickets/w1-03.md) 模型輸出與預算保護 | 進行中 · qa-w1-03 | — | 錯後成功、連錯、無剩餘額度、已執行工具不重播，受管及 MCP 各入口附結果。 |
+| [W1-04](../requirements/qa-workflow/tickets/w1-04.md) Corgi 排程效能與租約 | 進行中 · qa-w1-04 | — | 正常壓力無逾期，撤權有效，跨專案不飢餓；E12、R1–R8 交由整合者重跑。 |
+| [W1-05](../requirements/qa-workflow/tickets/w1-05.md) Lab 部署與健康檢查 | 進行中 · qa-w1-05 | — | 連續部署兩次不清庫或重發 Key，錯庫拒絕，斷開 Provider 能定位且正式 Run 可用。 |
+| [W1-06](../requirements/qa-workflow/tickets/w1-06.md) 真實驗收基準 | 進行中 · qa-w1-06 | — | 現行 E01、E10 各一筆，E11/E12 可重現；不以 DB 填值或假模型作真實通過。 |
+| [W2-01](../requirements/qa-workflow/tickets/w2-01.md) QA 對話互動原型 | 進行中 · qa-w2-01 | — | E01 兩次主要決策，E10 不引導改預期，E12 不顯示危險重跑。 |
 | [W2-02](../requirements/qa-workflow/tickets/w2-02.md) 對話工作區整合 | 待辦 | W2-01,W1-01 | 重整、切換案例及延遲回應不串案；相似、澄清、取消及鍵盤送出通過。 |
 | [W2-03](../requirements/qa-workflow/tickets/w2-03.md) 自動推進及驗收摘要 | 待辦 | W1-02,W1-03 | 關頁仍完成，手動與自動競態只建一次，摘要失敗不重跑網站，舊結果不能發佈。 |
 | [W2-04](../requirements/qa-workflow/tickets/w2-04.md) 進度與錯誤復原介面 | 待辦 | W2-02,W2-03 | E09–E12、取消與回收中、過期確認、離線重連；未知狀態禁止派工。 |
