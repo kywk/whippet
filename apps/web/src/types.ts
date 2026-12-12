@@ -394,6 +394,10 @@ export interface PlanStage extends PlanStageInput {
   error?: string;
 }
 export interface Plan {
+  workflow?: {
+    phase: string; sequence: number; reasonCode?: string; actions: string[]; delayed: boolean;
+    runId?: string; stageId?: string; taskId?: string; candidateVersionId?: string; bundleHash?: string;
+  };
  throughStageId?: string;
   id: string;
   testId: string;
@@ -745,6 +749,7 @@ export interface WhippetApi {
   savePlan: (testId: string, input: { editingSessionId: string; revision: number; planRevision: number; stages: PlanStageInput[] }, signal?: AbortSignal) => Promise<Plan>;
   getStageRetry: (planId: string, stageId: string, signal?: AbortSignal) => Promise<StageRetry>;
   continuePlanStage: (planId: string, stageId: string, input: {planRevision: number; sourceRunId: string; moduleRevision: number; confirmed: true}, signal?: AbortSignal) => Promise<Plan>;
+  revalidatePlan?: (plan: Plan, key: string, signal: AbortSignal) => Promise<Run>;
   retryStage: (planId: string, stageId: string, input: StageRetryInput, signal?: AbortSignal) => Promise<Plan>;
   splitPlanStage: (planId: string, stageId: string, input: { planRevision: number; confirmed: true; stages: PlanStageInput[] }, signal?: AbortSignal) => Promise<Plan>;
   confirmPlan: (planId: string, planRevision: number, signal?: AbortSignal, throughStageId?: string) => Promise<Plan>;

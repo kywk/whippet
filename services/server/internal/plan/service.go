@@ -53,6 +53,9 @@ type Versions interface {
 }
 
 type Runs interface {
+	RecoveryState(context.Context, core.QueryDB, string) (run.RecoveryState, error)
+	SameValidation(context.Context, *sql.Tx, string, string) error
+	PendingEditingRuns(context.Context, core.QueryDB, string) ([]string, bool, error)
 	ReadRun(context.Context, core.QueryDB, string) (run.Run, error)
 	RunReclaimed(context.Context, core.QueryDB, string) bool
 	ReadValidationProof(context.Context, *sql.Tx, testcase.DraftState, bool) (testcase.PublicationProof, error)
@@ -74,6 +77,7 @@ type Runs interface {
 }
 
 type Authoring interface {
+	ReadEditingSummary(context.Context, core.QueryDB, testcase.EditingSession, testcase.DraftState) (*testcase.EditingSummary, error)
 	PrepareAuthor(context.Context, core.QueryDB, testcase.DraftState, *author.AuthorInput) (*int64, *string, error)
 	EnqueueAuthor(context.Context, *sql.Tx, testcase.DraftState, author.AuthorInput, ...author.EnqueueBinding) (run.Run, error)
 	EnqueueAuthorSnapshot(context.Context, *sql.Tx, testcase.DraftState, author.AuthorInput, ...author.EnqueueBinding) (run.Run, error)

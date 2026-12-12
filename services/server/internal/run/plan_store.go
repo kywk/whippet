@@ -26,7 +26,7 @@ func (PlanStore) ReadPlanComposeFailure(ctx context.Context, q core.QueryDB, run
 }
 
 func (PlanStore) CancelPlanRun(ctx context.Context, q core.Execer, run string) error {
-	_, err := q.ExecContext(ctx, `UPDATE runs SET status=CASE WHEN status='queued' THEN 'cancelled' ELSE 'cancelling' END,finished_at=CASE WHEN status='queued' THEN now() ELSE finished_at END WHERE id=$1 AND status IN ('queued','dispatched','running','collecting')`, run)
+	_, err := q.ExecContext(ctx, `UPDATE runs SET cancellation_reason='user_cancelled',status=CASE WHEN status='queued' THEN 'cancelled' ELSE 'cancelling' END,finished_at=CASE WHEN status='queued' THEN now() ELSE finished_at END WHERE id=$1 AND status IN ('queued','dispatched','running','collecting')`, run)
 	return err
 }
 

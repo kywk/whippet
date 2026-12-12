@@ -53,8 +53,8 @@ POST /tests/:id/runs 回 202 {id,testId,status,createdAt}；GET /tests/:id/runs 
 | 介面 | 回應與規則 |
 | --- | --- |
 | POST /api/tests/:id/editing-session，body {} | 無活躍週期：201 `{session:EditingSession}`；已有 active：200 同一 session（即 resume），不建立 revision／Run；discarding：409。一個 endpoint 合併 start/resume。 |
-| GET /api/tests/:id/editing-session | 200 `{session:EditingSession|null}`，未知 Test 404。純讀取。 |
-| GET /api/tests/:id/editing-sessions/:sessionId | 200 `{session:EditingSession}`，供放棄進度／已結束週期查詢；不存在或不屬於 Test 回 404，純讀取。 |
+| GET /api/tests/:id/editing-session | 200 `{session:EditingSession|null,workflow:Workflow|null}`，未知 Test 404。純讀取。 |
+| GET /api/tests/:id/editing-sessions/:sessionId | 200 `{session:EditingSession,workflow:Workflow}`，供放棄進度／已結束週期查詢；不存在或不屬於 Test 回 404，純讀取。 |
 | GET /api/tests/:id/versions/:versionId/conversation，選填 `after` | 200 `{testId,versionId,messages:[{id,role,content,createdAt}],nextCursor}`。限發佈時來源為 `ai` 且綁定封存對話的版本，依訊息順序每頁至多 40 則。`after` 使用上一頁傳回的 `nextCursor`，末頁為 `null`。未綁定或跨 Test 版本回 404。 |
 | POST /api/tests/:id/editing-sessions/:sessionId/discard，body {revision,confirmed:true} | active 須核對 revision；若可立即結束回 200，等待取消／回收回 202。重複 discarding／discarded 請求冪等；不得放棄 published session。 |
 
@@ -227,6 +227,16 @@ version_dependencies(version_id,module_version_id) 是不可變集合，stages �
 - POST `/api/plans/{id}/confirm` body `{planRevision,confirmed:true}` → 200 `{plan:Plan}`；交易 CAS 並排第一個需要處理的 Stage。只允許 UI 人工確認，不提供 Agent tool。
 - POST `/api/plans/{id}/cancel` body `{planRevision}` → 200 `{plan:Plan}`；原子停止並取消 active Run，回收另行等待。
 - POST `/api/plans/{id}/publish` body `{planRevision,confirmed:true,summaryRunId}` → 200 `{usecaseVersion,moduleVersions}`。僅 UI；核對全部 revision/context/bundle hash/validation/summary及候選ID，任一失效整批回滾。確認頁必須列出批次 Module 清單；Use Case summary 必須涵蓋整包候選清單，不能以單份 script summary 冒充。
+
+### 原案例復原
+
+編輯週期 GET 的 `workflow` 與計畫 GET 的 `plan.workflow` 是同一套唯讀投影。每次讀取以同一資料庫快照組合。沿用原訊息收據，`dispatched` 之後以投影判斷進度。只在相同 Test 與 editingSession 內比較 sequence。讀取序號可跳號，不作寫入版本。
+
+- `Workflow` 包含 `testId, editingSessionId, revision, contextRevision, sequence, phase, actions, completedStages, lastProgressAt, delayed`。適用時附 `planId, planRevision, stageId, runId, taskId, attemptId, reasonCode, candidateVersionId, bundleHash`。
+- `reconciling` 僅供查詢與檢視證據，逾 60 秒顯示延遲與追蹤 ID。用原 task 對帳，Manager 依相同 Run、attempt 重送已回收的 journal 結果。缺少成功驗證的報告時保留名額。
+- `blocked` 且 actions 包含 `revalidate` 時才提供重驗。限有權限的 QA 明確核對外部寫入後確認。僅接受可證明 `lease_expired`、已結算回收、同 attempt 的成功 Worker 證據完整及原快照仍有效的驗證。`user_cancelled`、`result_unknown`、`missing_report` 及過期版本均不得重驗。
+- 模組使用 POST `/api/plans/{id}/stages/{stageId}/revalidate`，傳入 `{planRevision,sourceValidationRunId,candidateVersionId,confirmed:true}`。整體使用 POST `/api/plans/{id}/revalidate`，傳入 `{planRevision,sourceValidationRunId,bundleHash,confirmed:true}`。
+- 兩者需單一 UUID `Idempotency-Key`，回 202 `{run:Run}`。同 Plan、使用者、鍵與相同內容重放取得同一 Run。異內容、舊版本或來源不符回 409，格式錯誤或未確認回 400。遺失回覆可 GET 原 Plan 查詢綁定。原 Run、attempt、候選、報告及歷史摘要保留。新驗證沿用原草稿與派送目標，原摘要不得發佈。既有 retry、continue 和 split 維持各自語義。
 
 ## HTTP 與帳密版本
 

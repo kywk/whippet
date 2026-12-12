@@ -83,6 +83,8 @@ func classifyGatewayConsumerFailure(err error) gatewayConsumerFailure {
 			return gatewayConsumerFailure{code: "unauthenticated", delay: time.Minute, governance: true}
 		case fault.IsProjectSuspended():
 			return gatewayConsumerFailure{code: "project_suspended", delay: time.Minute, governance: true}
+		case fault.Status == http.StatusForbidden && fault.Code != "policy_denied":
+			return gatewayConsumerFailure{code: "unauthenticated", delay: time.Minute, governance: true}
 		case fault.IsRateLimited():
 			delay := fault.RetryAfter
 			if delay == 0 {

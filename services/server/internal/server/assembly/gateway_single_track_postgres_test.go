@@ -256,6 +256,20 @@ func TestGatewayWorkspaceGovernanceBackoff(t *testing.T) {
 			if err := restarted.Corgi.Configure(cfg); err != nil {
 				t.Fatal(err)
 			}
+			if tc.status == 401 || tc.status == 403 {
+				if err := fixtureCorgiController(restarted, false).reconcile(ctx, blockedRun.ID); err != nil {
+					t.Fatal(err)
+				}
+				mu.Lock()
+				if len(requests) != callCount {
+					t.Error("automatically retried denied credentials")
+				}
+				mu.Unlock()
+				key := "alpha-key"
+				if _, err := restarted.SaveGatewayWorkspaceConfig(ctx, a, corgi.GatewayWorkspaceConfigUpdate{ProjectKey: &key}); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if err := fixtureCorgiController(restarted, false).reconcile(ctx, blockedRun.ID); err != nil {
 				t.Fatal(err)
 			}

@@ -16,6 +16,16 @@ func (a *API) editingSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "invalid_request", "valid editing session ID required")
 		return
 	}
+	if store, ok := a.services.Plans.(workflowStore); ok {
+		session, workflow, err := store.EditingWorkflow(r.Context(), id, sessionID)
+		if err != nil {
+			a.fail(w, err)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, 200, map[string]any{"session": session, "workflow": workflow})
+		return
+	}
 	session, err := a.services.Tests.EditingSession(r.Context(), id, sessionID)
 	if err != nil {
 		a.fail(w, err)

@@ -126,3 +126,7 @@ func (planWorkspaces) LockWorkStatus(ctx context.Context, tx *sql.Tx, id string)
 func (planWorkspaces) ContextForTest(ctx context.Context, q core.QueryDB, id string) (*workspace.WorkspaceContext, error) {
 	return workspace.ContextForTest(ctx, q, id)
 }
+
+func (a planAuthors) ReadEditingSummary(ctx context.Context, q core.QueryDB, s testcase.EditingSession, d testcase.DraftState) (*testcase.EditingSummary, error) {
+	return (*a.authoring).ReadEditingSummary(ctx, q, s, d)
+}

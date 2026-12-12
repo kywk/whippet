@@ -111,10 +111,12 @@ export function PlanPanel({ api, testId, session, draft, runs, blocked, visible,
 
   const checkpointPaused = plan?.status === 'stopped' && plan.error === 'Module 候選已保存，等待人工續接' && plan.stages.some(stage => stage.status === 'authoring');
   const editable = !plan || plan.status === 'draft' || plan.status === 'stopped' && !checkpointPaused;
-  const disabled = !visible || blocked || pending || loading || !fresh || conflict;
+  const workflow = plan?.workflow;
+  const reconciling = workflow?.phase === 'reconciling';
+  const disabled = reconciling || !visible || blocked || pending || loading || !fresh || conflict;
   const editorStale = Boolean(editor && (editor.planRevision !== (plan?.revision ?? 0) || editor.draftRevision !== draft.revision));
   const splitStale = Boolean(splitEditor && splitEditor.plan.revision !== plan?.revision);
-  const confirmationKey = plan && summary ? JSON.stringify({ plan, summary }) : '';
+  const confirmationKey = plan && summary ? JSON.stringify({ plan: { ...plan, workflow: undefined }, summary }) : '';
   const publishReady = !summaryError && batchPublishReady(plan, summary);
   const mayPublish = !disabled && !editor && !splitEditor && publishReady;
   const validationReady = validation?.status === 'succeeded' && validation.id === plan?.validationRunId;
@@ -131,6 +133,22 @@ export function PlanPanel({ api, testId, session, draft, runs, blocked, visible,
   function finishMutation(controller: AbortController) {
     lock.current = false;
     if (!controller.signal.aborted) setPending(false);
+  }
+
+  async function revalidate() {
+    if (!plan || lock.current || disabled || !api.revalidatePlan || !workflow?.actions.includes('revalidate')) return;
+    if (!window.confirm('原驗證可能已送出訂單或變更資料。請先核對外部狀態，確認再次執行不會造成重複寫入。確定使用同一份內容重新驗證？')) return;
+    const controller = beginMutation();
+    try {
+      const run = await api.revalidatePlan(plan, crypto.randomUUID(), controller.signal);
+      if (controller.signal.aborted) return;
+      setNote(`已受理重新驗證，原紀錄保留。新任務 ${run.id}`);
+      onRefresh();
+    } catch (cause) {
+      if (controller.signal.aborted) return;
+      setConflict(true);
+      setError(cause instanceof ApiError && cause.status === 409 ? '驗證來源已變更，請重新載入。' : '未收到確認，正在查詢原計畫。請核對任務，系統不會自動重送。');
+    } finally { finishMutation(controller); }
   }
 
   async function retryStage(stageId: string, input: StageRetryInput) {
@@ -232,7 +250,12 @@ export function PlanPanel({ api, testId, session, draft, runs, blocked, visible,
     {plan === null && fresh ? <p>在對話中描述測試流程，AI 擬定的步驟會顯示在這裡。</p> : null}
     {plan ? <><p className="identifier">{checkpointPaused ? '已暫停，等待候選續接' : planLabels[plan.status]} · Plan r{plan.revision} · 草稿基底 r{plan.baseRevision}</p>
       <p>{plan.stages.filter((stage) => stage.status === 'ready').length} / {plan.stages.length} 階段就緒</p>
-      {plan.error ? checkpointPaused ? <p role="status">{plan.error}</p> : <Notice message={plan.error} /> : null}
+      {reconciling ? <p role="status">{workflow.delayed ? '對帳已超過一分鐘。' : ''}正在查詢原任務並等待回收，請勿重跑。追蹤 ID {workflow.taskId ?? workflow.runId}</p>
+        : workflow?.reasonCode === 'lease_expired' ? <section><p>租約已逾期，原驗證已取消。網站可能已變更，請先核對外部狀態。原任務 {workflow.runId}</p>
+          {workflow.actions.includes('revalidate') && api.revalidatePlan ? <button className="button primary" disabled={disabled || Boolean(editor || splitEditor)} onClick={() => void revalidate()}>以原{workflow.stageId ? '候選' : '計畫'}重新驗證</button> : null}</section>
+        : workflow?.reasonCode === 'user_cancelled' ? <p>已依要求停止，不會自動續跑。</p>
+        : workflow?.reasonCode === 'result_unknown' ? <p>結果尚未確認，請核對原任務與網站狀態。</p>
+        : plan.error ? checkpointPaused ? <p role="status">{plan.error}</p> : <Notice message={plan.error} /> : null}
       <ol className="platform-stages">{plan.stages.map((stage, index) => { const authorRun = stage.authorRunId === activeStageRun?.id ? activeStageRun : runs.find((run) => run.id === stage.authorRunId && run.kind === 'author'); return <li key={stage.id}><div className="platform-heading"><h4>{index + 1}. {stage.title} · {actionLabels[stage.action]}</h4><strong>{checkpointPaused && stage.status === 'authoring' ? '等待人工續接' : stageLabels[stage.status]}</strong></div>
         <p className="identifier">{stage.module?.slug ?? stage.moduleTestId ?? '待建立 Module'} · 固定來源版本 {stage.moduleVersionId ?? '新建'}</p>
         {stage.candidateVersionId ? <p className="identifier">候選版本 {stage.candidateVersionId}（尚未發佈）</p> : null}

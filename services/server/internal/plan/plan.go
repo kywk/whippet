@@ -40,6 +40,7 @@ type PlanStage struct {
 	Error              *string             `json:"error,omitempty"`
 }
 type Plan struct {
+	Workflow         *Workflow   `json:"workflow,omitempty"`
 	ThroughStageID   *string     `json:"throughStageId,omitempty"`
 	ID               string      `json:"id"`
 	TestID           string      `json:"testId"`
@@ -142,9 +143,14 @@ func (p *Service) PrepareStages(ctx context.Context, q core.QueryDB, workspace s
 	return stages, nil
 }
 func (p *Service) Plan(ctx context.Context, test, session string) (*Plan, error) {
+	tx, err := p.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
 	// Resolve ownership through the Test before choosing the historical branch.
 	// Workspace is inherited from that same Test; a foreign session cannot match.
-	kind, status, err := p.tests.ReadPlanEditingStatus(ctx, p.db, test, session)
+	kind, status, err := p.tests.ReadPlanEditingStatus(ctx, tx, test, session)
 	if err != nil {
 		return nil, core.DBError(err)
 	}
@@ -152,18 +158,22 @@ func (p *Service) Plan(ctx context.Context, test, session string) (*Plan, error)
 		return nil, core.ErrConflict
 	}
 	if status == "published" || status == "discarded" {
-		plan, err := readByEditingSession(ctx, p.db, test, session)
+		plan, err := readByEditingSession(ctx, tx, test, session)
 		if errors.Is(err, core.ErrNotFound) {
 			return nil, nil
 		}
+		if err != nil {
+			return nil, err
+		}
+		s, err := p.tests.ReadEditing(ctx, tx, test, session)
+		if err != nil {
+			return nil, err
+		}
+		plan.Workflow, err = p.workflow(ctx, tx, s, testcase.DraftState{}, plan)
 		return plan, err
 	}
-	tx, err := p.db.BeginTx(ctx, nil)
+	d, s, err := p.tests.RequireEditingDraft(ctx, tx, test, session, testcase.ExistingWorkspaceWork)
 	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-	if _, _, err = p.tests.RequireEditingDraft(ctx, tx, test, session, testcase.ExistingWorkspaceWork); err != nil {
 		return nil, err
 	}
 	if err = p.requireUseCase(ctx, tx, test); err != nil {
@@ -176,6 +186,10 @@ func (p *Service) Plan(ctx context.Context, test, session string) (*Plan, error)
 	if errors.Is(err, core.ErrNotFound) {
 		return nil, tx.Commit()
 	}
+	if err != nil {
+		return nil, err
+	}
+	plan.Workflow, err = p.workflow(ctx, tx, s, d, plan)
 	if err != nil {
 		return nil, err
 	}

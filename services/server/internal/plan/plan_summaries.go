@@ -134,6 +134,11 @@ func (p *Service) PlanSummary(ctx context.Context, id string) (*PlanSummary, err
 	if err != nil {
 		return nil, err
 	}
+	return p.planSummaryInTx(ctx, tx, plan)
+}
+func (p *Service) planSummaryInTx(ctx context.Context, tx *sql.Tx, plan *Plan) (*PlanSummary, error) {
+	id := plan.ID
+	var err error
 	var raw, output []byte
 	var run, status string
 	var released bool

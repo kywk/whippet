@@ -125,7 +125,10 @@ func dispatchByRemoteTask(ctx context.Context, q core.QueryDB, task string) (Dis
 func pendingDispatchRows(ctx context.Context, q core.QueryDB, engine string) (*sql.Rows, error) {
 	return q.QueryContext(ctx, `SELECT g.run_id FROM gateway_author_dispatches g JOIN runs r ON r.id=g.run_id
 		WHERE g.settled_at IS NULL AND (g.capability='whippet.author.external')=($1='external')
-		AND (g.retry_after IS NULL OR g.retry_after<=now() OR g.remote_cancelling
+		AND (g.task_id IS NOT NULL OR (g.submission_attempts<3 AND (g.submission_blocked_key IS NULL OR EXISTS(
+            SELECT FROM workspace_gateway_configs cfg WHERE cfg.workspace_id=g.workspace_id AND cfg.key_version<>g.submission_blocked_key)))
+            OR (NOT g.submit_started AND r.status<>'queued'))
+        AND (g.retry_after IS NULL OR g.retry_after<=now() OR g.remote_cancelling
 		  OR (NOT g.submit_started AND r.status IN ('cancelling','cancelled','failed','timed_out','interrupted')))
 		AND (g.task_id IS NULL OR g.worker_result IS NOT NULL
 		  OR r.status IN ('queued','cancelling','cancelled','failed','timed_out','interrupted')
@@ -188,4 +191,13 @@ func gatewayResultArtifactsExist(ctx context.Context, q core.QueryDB, run string
 	var saved bool
 	err := q.QueryRowContext(ctx, query, run, attempt).Scan(&saved)
 	return saved, err
+}
+
+// The cancellation trigger also marks remote cancellations. Capture the
+// trusted lease cause before that transition, never over a local stop.
+func recordExpiry(ctx context.Context, q core.Execer, id string) error {
+	_, err := q.ExecContext(ctx, `UPDATE runs SET cancellation_reason='lease_expired'
+ WHERE id=$1 AND NOT cancel_requested AND cancellation_reason IS NULL
+ AND status IN ('queued','dispatched','running','collecting')`, id)
+	return err
 }

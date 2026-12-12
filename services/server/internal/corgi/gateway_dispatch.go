@@ -271,6 +271,11 @@ func (c *Controller) Bind(ctx context.Context, assignment agentgateway.Assignmen
 	if err != nil {
 		return err
 	}
+	if assignment.CancelRequested && allowed && assignment.Reason == "lease_expired" {
+		if err = recordExpiry(ctx, tx, d.RunID); err != nil {
+			return err
+		}
+	}
 	if assignment.CancelRequested || !allowed {
 		if err = cancelGatewayRun(ctx, tx, d.RunID); err != nil {
 			return err
@@ -362,6 +367,17 @@ func (c *Controller) Reconcile(ctx context.Context, runID string) error {
 	switch {
 	case d.remoteCancelling && d.attempt != nil && (d.HostAttempt == nil || d.result != nil):
 		task, err = g.node.Finish(ctx, d.lease(), "cancelled", "")
+		// A lost Finish response can leave an already terminal lease.
+		// Recover its receipt by task ID, never by a fresh submission.
+		if err != nil && ctx.Err() == nil {
+			client, config, err = d.client(ctx, p, p.db)
+			if err == nil {
+				d, task, err = p.lookupGatewayTask(ctx, client, config, d)
+			}
+			if err == nil && task.Status != "cancelled" && task.Status != "failed" {
+				return core.ErrConflict
+			}
+		}
 	case d.remoteCancelling:
 		return nil // Wait for the Manager's reclamation receipt.
 	case stopping:
@@ -377,6 +393,11 @@ func (c *Controller) Reconcile(ctx context.Context, runID string) error {
 	}
 	if task.Status == "running" || task.Status == "cancelling" {
 		if task.Status == "cancelling" && d.attempt != nil && task.Attempt != nil && task.Attempt.ID == *d.attempt && task.Attempt.Version == *d.version && task.Attempt.NodeID == g.config.NodeID {
+			if task.Reason == "lease_expired" && !stopping {
+				if err = recordExpiry(ctx, p.db, d.RunID); err != nil {
+					return err
+				}
+			}
 			if err = markRemoteCancelling(ctx, p.db, d.RunID); err != nil {
 				return err
 			}
@@ -403,8 +424,10 @@ func (c *Controller) Reconcile(ctx context.Context, runID string) error {
 				}
 				if saved {
 					ref = d.resultRef()
-				} else {
+				} else if d.kind != "validation" {
 					status = "failed"
+				} else {
+					return core.ErrConflict // Collect the same attempt's missing artifacts.
 				}
 			}
 		}
@@ -418,6 +441,11 @@ func (c *Controller) Reconcile(ctx context.Context, runID string) error {
 	}
 	switch task.Status {
 	case "cancelled":
+		if !stopping && task.Reason == "lease_expired" && task.Attempt != nil && d.matchesLease(task.Attempt.ID, task.Attempt.NodeID, task.Attempt.Version) {
+			if err = recordExpiry(ctx, p.db, d.RunID); err != nil {
+				return err
+			}
+		}
 		return p.SettleDispatch(ctx, d, "cancelled")
 	case "failed":
 		if core.StringValue(d.result) == "timed_out" {
@@ -593,6 +621,15 @@ func (p *Service) FinishDispatch(ctx context.Context, d Dispatch, status string)
 	}
 	completion := Completion{RunID: d.RunID, WorkspaceID: d.workspace, ManagerID: core.StringValue(d.manager), AttemptID: *d.HostAttempt, TestID: d.test}
 	if d.kind == "validation" {
+		if *d.result == "succeeded" {
+			ready, err := gatewayResultArtifactsExist(ctx, p.db, d.RunID, d.HostAttempt, d.kind)
+			if err != nil {
+				return err
+			}
+			if !ready {
+				return core.ErrConflict
+			}
+		}
 		payload := func(tx *sql.Tx) ([]byte, error) {
 			raw, err := lockWorkerResult(ctx, tx, d.RunID)
 			return raw, err
@@ -632,4 +669,25 @@ func ReadDispatch(ctx context.Context, q core.QueryDB, run string, active bool) 
 		return readActiveDispatch(ctx, q, run)
 	}
 	return readDispatch(ctx, q, run)
+}
+
+// Recheck the original principal and route before offering a new validation.
+// Never use a recovery request to change Project or browser Agent.
+func CheckRevalidationScope(ctx context.Context, tx *sql.Tx, id, workspace string) error {
+	d, err := readDispatch(ctx, tx, id)
+	if err != nil || d.workspace != workspace || d.kind != "validation" || d.rejectedCapability != "" {
+		return core.ErrConflict
+	}
+	allowed, err := gatewayActorAllowed(ctx, tx, d)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return core.ErrConflict
+	}
+	cfg, err := readWorkspaceConfig(ctx, tx, workspace, nil)
+	if err != nil || cfg.BrowserTarget == nil || agentgateway.Target(*cfg.BrowserTarget) != d.Target || cfg.CorgiProjectID != d.CorgiProjectID || cfg.CorgiWorkspaceID != d.CorgiWorkspaceID {
+		return core.ErrConflict
+	}
+	return nil
 }

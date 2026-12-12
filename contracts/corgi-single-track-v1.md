@@ -118,3 +118,9 @@ Workspace 已完成設定時，僅更新 Key（其餘欄位省略即沿用現值
 | `5xx` 或網路逾時 | 指數退避（2s → 4s → 8s → 最大 30s），以相同冪等鍵與內容重送 | **否** |
 
 Whippet 在排隊期間將最近的 `last_reason_code` 透過 Run API 的 `gatewayReasonCode` 欄位回傳。
+
+### 派送中斷與對帳
+
+Whippet 在送件前持久化次數，原始送件加上最多兩次同鍵重試。預設退避 1、2 秒，各加最多 250 毫秒抖動。依供應商較長的 Retry-After 等待。401、403 暫停該鍵版本的派送，重新設定 Project Key 後才有資格再試。明確的永久拒絕直接結束。已開始送件而回覆不明時，不另建 Run 或換鍵。取得 task ID 後以該 ID 持續對帳，核對 Workspace、Project、使用者、Agent、attempt、Node 和 lease version。
+
+Worker 成功回條與 Corgi 終態分別保存。已取消的 task 即使有成功產物仍為取消。只有原租約明確回報 `lease_expired` 且無本機停止要求，才可進入人工重驗判定。Worker 回收、結果或必要產物未確認時不得釋放名額。
