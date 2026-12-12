@@ -1,0 +1,24 @@
+{
+  "ticket": "W1-06",
+  "whippet": "dc85b4d",
+  "corgi": "cad6d7e",
+  "data": "sunny-cart-v1",
+  "sha256": {
+    "E01": "6ac21f55a35f403009c3d5b5f3d1393500b784153fe28bc88dd3643dfad40629",
+    "E10": "3f77a5f5ed6feaffa894df4eeb3bb0920df93bbff495da3a9897c96d7eef84ef"
+  },
+  "identity": {"user": "dev-qa", "siteRole": "none", "workspaceRole": "qa", "visitor": "guest"},
+  "prompt": "訪客開啟晴日小舖，確認購物車是空的。柳橙氣泡飲一罐 60 元，加入一罐再增加一罐，每一步都檢查數量和合計。",
+  "steps": [
+    {"action": "開啟購物車", "quantity": "0", "total": "NT$0"},
+    {"action": "加入購物車", "quantity": "1", "total": "NT$60"},
+    {"action": "增加一罐", "quantity": "2", "total": "NT$120"}
+  ],
+  "livePrerequisites": [
+    "同源 Web、Server、Manager、Worker 映像 digest",
+    "隔離 PostgreSQL 與全新 Workspace、合成 QA 身分",
+    "Corgi 版本、Project、撰稿及 browser.verify 目標",
+    "固定模型版本、token、時間與修復預算",
+    "在線 Manager 容量 1、Docker Worker 可達的核准站點與內容摘要"
+  ]
+}
