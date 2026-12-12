@@ -496,7 +496,7 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *se
 			t.Fatal("late summary accepted", view, err)
 		}
 		_, err = p.PlanService.PublishPlan(ctx, composed.ID, composed.Revision, summary.ID)
-		if err == nil || (mode != "create_late" && !errors.Is(err, core.ErrConflict)) {
+		if !errors.Is(err, core.ErrConflict) {
 			t.Fatal("unexpected stale summary publication result", err)
 		}
 		if err = p.DB.QueryRowContext(ctx, "SELECT count(*) FROM test_versions WHERE summary_run_id=$1", summary.ID).Scan(&count); err != nil || count != 0 {

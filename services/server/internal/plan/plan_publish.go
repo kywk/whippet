@@ -69,6 +69,11 @@ func (p *Service) PublishPlan(ctx context.Context, id string, revision int, summ
 		return empty, err
 	}
 	batch, err := p.buildPlanBatch(ctx, tx, plan, d, s)
+	// The caller already owns the locked Plan. Missing dependencies mean
+	// its reviewed snapshot is stale, not that the Plan disappeared.
+	if errors.Is(err, core.ErrNotFound) || errors.Is(err, sql.ErrNoRows) {
+		return empty, core.ErrConflict
+	}
 	if err != nil {
 		return empty, err
 	}
