@@ -11,15 +11,11 @@ import (
 )
 
 func (p *Service) ReadValidationProof(ctx context.Context, tx *sql.Tx, d testcase.DraftState, lock bool) (testcase.PublicationProof, error) {
-	suffix := ""
-	if lock {
-		suffix = " FOR UPDATE OF r"
-	}
 	var v testcase.PublicationProof
 	if d.ValidationRunID == nil {
 		return v, fmt.Errorf("%w: current revision needs validation", core.ErrConflict)
 	}
-	row, err := readValidationSnapshot(ctx, tx, *d.ValidationRunID, suffix)
+	row, err := readValidationSnapshot(ctx, tx, *d.ValidationRunID, lock)
 	v = row.proof
 	if err != nil {
 		return v, err

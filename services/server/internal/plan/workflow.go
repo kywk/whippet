@@ -136,7 +136,7 @@ func (p *Service) workflow(ctx context.Context, tx *sql.Tx, s testcase.EditingSe
 					w.Bundle = state.Bundle
 				}
 				r := Revalidation{PlanRevision: pl.Revision, Source: w.Run, Candidate: w.Candidate, Bundle: w.Bundle, Confirmed: true}
-				if _, e = p.target(ctx, tx, pl, d, s, w.Stage, r); e == nil {
+				if _, e = p.target(ctx, tx, pl, d, s, w.Stage, r, false); e == nil {
 					return w.set("blocked", "revalidate")
 				}
 			}

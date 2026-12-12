@@ -541,6 +541,7 @@ CREATE TABLE public.inspection_terminal_sequence (
 );
 
 CREATE TABLE public.managers (
+    worker_revision text CHECK (worker_revision ~ '^[a-f0-9]{64}$'),
     id text NOT NULL,
     capacity integer,
     last_seen_at timestamp with time zone DEFAULT now() NOT NULL,
@@ -770,6 +771,7 @@ CREATE TABLE public.run_events (
 );
 
 CREATE TABLE public.runs (
+    worker_revision text,
     id uuid NOT NULL,
     queue_seq bigint NOT NULL,
     test_id uuid,
@@ -1951,3 +1953,33 @@ CREATE TABLE public.plan_revalidations (
 );
 CREATE TRIGGER immutable_plan_revalidations BEFORE DELETE OR UPDATE ON public.plan_revalidations
     FOR EACH ROW EXECUTE FUNCTION public.whippet_reject_snapshot_mutation();
+
+-- Local and Corgi dispatch both lock the Manager before binding the attempt.
+-- Capture the hello revision once, before a reconnect can change it.
+CREATE FUNCTION public.whippet_bind_validation_worker() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF OLD.attempt_id IS NULL AND NEW.attempt_id IS NOT NULL THEN
+        SELECT worker_revision INTO NEW.worker_revision FROM managers WHERE id=NEW.manager_id;
+
+        -- A confirmed recovery can wait in the queue across another hello.
+        -- Leave a stale lease unassigned for normal Corgi cancellation.
+        IF EXISTS (
+            SELECT FROM plan_revalidations pr JOIN runs source ON source.id=pr.source_run_id
+            WHERE pr.run_id=NEW.id AND source.worker_revision IS DISTINCT FROM NEW.worker_revision
+        ) THEN
+            NEW := OLD;
+            NEW.status := 'cancelling';
+            NEW.error := 'snapshot_mismatch';
+        END IF;
+    ELSIF NEW.worker_revision IS DISTINCT FROM OLD.worker_revision OR
+          (OLD.attempt_id IS NOT NULL AND (NEW.manager_id,NEW.attempt_id) IS DISTINCT FROM (OLD.manager_id,OLD.attempt_id)) THEN
+        RAISE EXCEPTION 'immutable validation worker snapshot';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER bind_validation_worker BEFORE UPDATE OF manager_id,attempt_id,worker_revision ON public.runs
+    FOR EACH ROW WHEN (OLD.kind='validation') EXECUTE FUNCTION public.whippet_bind_validation_worker();

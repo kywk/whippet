@@ -19,7 +19,7 @@ import (
 )
 
 func TestPlanRevalidation(t *testing.T) {
-	for _, mode := range []string{"stage", "whole", "cancel", "unknown", "missing", "stale", "capacity"} {
+	for _, mode := range []string{"stage", "whole", "image", "queued_image", "cancel", "unknown", "missing", "stale", "capacity"} {
 		t.Run(mode, func(t *testing.T) {
 			var p *services
 			var ctx context.Context
@@ -42,6 +42,9 @@ func TestPlanRevalidation(t *testing.T) {
 				}
 				if err = p.Nodes.RegisterManager(ctx, manager, 1); err != nil {
 					t.Fatal(err)
+				}
+				if mode == "image" || mode == "queued_image" {
+					workerHello(t, p, ctx, manager, "a")
 				}
 				a, err = claimFixtureAssignment(ctx, p, manager, 1)
 				if err != nil || a == nil {
@@ -219,6 +222,20 @@ func TestPlanRevalidation(t *testing.T) {
 			if len(w.Actions) != 1 || w.Actions[0] != "revalidate" {
 				t.Fatalf("no recovery %+v", w)
 			}
+			if mode == "image" {
+				workerHello(t, p, ctx, manager, "b")
+				if current := read().Workflow; len(current.Actions) != 0 {
+					t.Fatal("stale validation offered", current)
+				}
+				if out := call(core.NewID(), body); out.Code != 409 {
+					t.Fatal(out.Code, out.Body)
+				}
+				var snapshot string
+				if err = p.DB.QueryRowContext(ctx, "SELECT worker_revision FROM runs WHERE id=$1", a.ID).Scan(&snapshot); err != nil || snapshot != strings.Repeat("a", 64) {
+					t.Fatal("lost original snapshot", err)
+				}
+				return
+			}
 			if mode == "stale" {
 				if _, err = p.DB.ExecContext(ctx, `UPDATE editing_sessions SET context_revision=context_revision+1 WHERE id=$1`, pl.EditingSessionID); err != nil {
 					t.Fatal(err)
@@ -263,6 +280,18 @@ func TestPlanRevalidation(t *testing.T) {
 			}
 			if out := call(core.NewID(), body); out.Code != 409 {
 				t.Fatal(out.Code)
+			}
+			if mode == "queued_image" {
+				workerHello(t, p, ctx, manager, "b")
+				if next, err := claimFixtureAssignment(ctx, p, manager, 1); err != nil || next != nil {
+					t.Fatal("stale recovery dispatched", next, err)
+				}
+				var blocked bool
+				if err := p.DB.QueryRowContext(ctx, `SELECT status='cancelling' AND error='snapshot_mismatch'
+ AND attempt_id IS NULL AND manager_id IS NULL AND slot_released FROM runs WHERE id=$1`, ids[0]).Scan(&blocked); err != nil || !blocked {
+					t.Fatal("expected unassigned cancellation", err)
+				}
+				return
 			}
 			next, err := claimFixtureAssignment(ctx, p, manager, 1)
 			if err != nil || next == nil || next.ID != ids[0] || next.Kind != "validation" {
