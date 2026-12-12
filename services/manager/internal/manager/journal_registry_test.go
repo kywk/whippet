@@ -150,3 +150,20 @@ func TestTerminalJournalRegistryUpgradeRejectsActiveAndMalformed(t *testing.T) {
 		}
 	})
 }
+
+func TestJournalRequiresReclamationBeforeReplay(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "journal"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	r := record{ScriptOrigin: "manual", Kind: "run", RunID: newID(), AttemptID: newID(), ResultMessageID: newID(), Phase: "complete", Result: &Result{Status: "succeeded"}}
+	if !r.holdsSlot() {
+		t.Fatal("missing reclamation released capacity")
+	}
+	if err := atomicJSON(filepath.Join(dir, "journal", r.AttemptID+".json"), r); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadRecords(dir); err == nil || !strings.Contains(err.Error(), "unreclaimed") {
+		t.Fatalf("unverified receipt replayable: %v", err)
+	}
+}

@@ -433,6 +433,8 @@ CREATE TABLE public.gateway_author_dispatches (
     actor_id text,
     submission jsonb NOT NULL,
     checked_at timestamp with time zone DEFAULT now() NOT NULL,
+    submission_attempts integer NOT NULL DEFAULT 0,
+    submission_blocked_key integer,
     submit_started boolean DEFAULT false NOT NULL,
     task_id text,
     gateway_attempt_id text,
@@ -801,6 +803,7 @@ CREATE TABLE public.runs (
     files_snapshot jsonb,
     bundle_hash text,
     bundle_metadata jsonb,
+    cancellation_reason text,
     cancel_requested boolean DEFAULT false NOT NULL,
     author_intent_checked boolean DEFAULT false NOT NULL,
     login_verification jsonb,
@@ -1932,3 +1935,19 @@ CREATE UNIQUE INDEX message_active_editing ON public.message_requests(editing_se
     WHERE state IN ('accepted','classifying');
 CREATE INDEX message_due ON public.message_requests(next_check_at,request_id) WHERE next_check_at IS NOT NULL;
 CREATE INDEX message_recent ON public.message_requests(workspace_id,actor_id,target_id,created_at DESC);
+
+CREATE SEQUENCE public.workflow_read_sequence;
+
+CREATE TABLE public.plan_revalidations (
+    plan_id uuid NOT NULL REFERENCES public.plans(id),
+    actor_id text NOT NULL,
+    request_id uuid NOT NULL,
+    stage_id text NOT NULL,
+    request jsonb NOT NULL,
+    source_run_id uuid NOT NULL UNIQUE REFERENCES public.runs(id),
+    run_id uuid NOT NULL UNIQUE REFERENCES public.runs(id),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (plan_id, actor_id, request_id)
+);
+CREATE TRIGGER immutable_plan_revalidations BEFORE DELETE OR UPDATE ON public.plan_revalidations
+    FOR EACH ROW EXECUTE FUNCTION public.whippet_reject_snapshot_mutation();

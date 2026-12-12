@@ -34,7 +34,7 @@ type record struct {
 	WorkspaceContext     json.RawMessage `json:"workspaceContext,omitempty"`
 }
 
-func (r record) holdsSlot() bool { return r.Phase != "complete" && !r.Reclaimed }
+func (r record) holdsSlot() bool { return !r.Reclaimed }
 
 // The slot indexes contain only journal entries still occupying worker capacity.
 // The full records remain available for duplicate dispatches and result replay.
@@ -57,6 +57,9 @@ func (m *Manager) freeSlotsLocked() int {
 }
 
 func (m *Manager) saveRecordLocked(r record) error {
+	if r.Phase == "complete" && !r.Reclaimed {
+		return errors.New("terminal journal requires verified reclamation")
+	}
 	if err := atomicJSON(m.journalPath(r), r); err != nil {
 		return err
 	}
@@ -158,6 +161,9 @@ func loadRecords(workDir string) (map[string]record, error) {
 		}
 		if r.CustomReport && r.Kind != "run" {
 			return nil, errCustomReport
+		}
+		if r.Phase == "complete" && !r.Reclaimed {
+			return nil, fmt.Errorf("unreclaimed terminal journal: %s", entry.Name())
 		}
 		resultValid := r.Result != nil && r.Result.valid()
 		if r.Kind == workspaceLoginVerificationKind {

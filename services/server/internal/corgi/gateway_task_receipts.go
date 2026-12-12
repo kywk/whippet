@@ -22,11 +22,15 @@ func (c *Controller) submitGatewayDispatch(ctx context.Context, client *agentgat
 	if err := json.Unmarshal(d.submission, &request); err != nil || request.Target != d.Target || request.IdempotencyKey != d.RunID {
 		return core.ErrInvalid
 	}
+	reserved, err := reserveDelivery(ctx, p.db, d.RunID, config.KeyVersion)
+	if err != nil || reserved == 0 {
+		return err
+	}
 	if !d.started {
 		targets, err := client.Targets(ctx, d.ActorID)
 		if err != nil {
 			failure := classifyGatewayConsumerFailure(err)
-			if failure.permanent {
+			if failure.permanent || reserved == 3 && !failure.governance {
 				return reject(failure.code)
 			}
 			return errors.Join(err, p.deferGatewayDispatch(ctx, d, config, failure))

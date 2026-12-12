@@ -199,6 +199,8 @@ func (a *API) Handler(managerConnect http.Handler) http.Handler {
 	workspace("GET /api/workspaces/{id}/catalog", core.UseTests, a.catalog)
 	test("GET /api/tests/{id}/plan", a.getPlan)
 	test("PUT /api/tests/{id}/plan", a.putPlan)
+	plan("POST /api/plans/{id}/revalidate", a.revalidate)
+	plan("POST /api/plans/{id}/stages/{stageId}/revalidate", a.revalidate)
 	plan("POST /api/plans/{id}/confirm", a.confirmPlan)
 	plan("POST /api/plans/{id}/stages/{stageId}/split", a.splitPlanStage)
 	plan("GET /api/plans/{id}/stages/{stageId}/retry", a.stageRetry)

@@ -37,7 +37,7 @@ const runSummaryColumns = `r.id,r.test_id,r.status,r.created_at,r.started_at,r.f
     r.custom_report IS NOT NULL,
     r.custom_report IS NOT NULL AND EXISTS(SELECT FROM artifacts a WHERE a.run_id=r.id AND a.attempt_id=r.attempt_id AND a.name='` + CustomReportHTML + `'),
 	` + customReportIndexStatusSQL + `,
-	CASE WHEN r.status='queued' THEN COALESCE((SELECT g.last_reason_code FROM gateway_author_dispatches g WHERE g.run_id=r.id),'') ELSE '' END`
+	CASE WHEN r.status='cancelled' THEN coalesce(r.cancellation_reason,'result_unknown') WHEN r.status='queued' THEN COALESCE((SELECT g.last_reason_code FROM gateway_author_dispatches g WHERE g.run_id=r.id),'') ELSE '' END`
 
 const runColumns = runSummaryColumns + `,r.workspace_settings,r.workspace_context,r.authorization_revision,r.scope_proposal_id,
     CASE WHEN r.attempt_id IS NOT NULL THEN ` + runProgressEvents + ` ELSE '[]'::jsonb END,
@@ -128,7 +128,7 @@ func readCancellation(ctx context.Context, tx *sql.Tx, id string) (workspace, ki
 
 func cancelRun(ctx context.Context, tx *sql.Tx, id string, gateway bool) (sql.Result, error) {
 	return tx.ExecContext(ctx, `UPDATE runs SET
-		status=CASE WHEN NOT $2 AND (status='queued' OR EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=runs.id AND route.capability='whippet.author.external')) THEN 'cancelled' ELSE 'cancelling' END,
+		cancellation_reason='user_cancelled',status=CASE WHEN NOT $2 AND (status='queued' OR EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=runs.id AND route.capability='whippet.author.external')) THEN 'cancelled' ELSE 'cancelling' END,
 		finished_at=CASE WHEN NOT $2 AND (status='queued' OR EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=runs.id AND route.capability='whippet.author.external')) THEN now() ELSE finished_at END
         WHERE id=$1 AND status IN ('queued','dispatched','running','collecting')`, id, gateway)
 }

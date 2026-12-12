@@ -327,19 +327,8 @@ func (p *Service) RetryPlanStage(ctx context.Context, id, stageID string, reques
 	if plan.Revision != request.PlanRevision {
 		return nil, core.ErrConflict
 	}
-	ids := []string{}
-	seen := map[string]bool{}
-	for _, s := range plan.Stages {
-		if s.Action != "reuse" && s.ModuleTestID != "" && !seen[s.ModuleTestID] {
-			ids = append(ids, s.ModuleTestID)
-			seen[s.ModuleTestID] = true
-		}
-	}
-	sort.Strings(ids)
-	for _, test := range ids {
-		if _, err = p.tests.LockEditingTest(ctx, tx, test); err != nil {
-			return nil, err
-		}
+	if err = p.lockModules(ctx, tx, plan); err != nil {
+		return nil, err
 	}
 	eligibility, err := p.inspectStageRetry(ctx, tx, plan, stageID)
 	if err != nil {
@@ -380,4 +369,22 @@ func (p *Service) RetryPlanStage(ctx context.Context, id, stageID string, reques
 		return nil, err
 	}
 	return plan, tx.Commit()
+}
+
+func (p *Service) lockModules(ctx context.Context, tx *sql.Tx, plan *Plan) error {
+	ids := []string{}
+	seen := map[string]bool{}
+	for _, s := range plan.Stages {
+		if s.Action != "reuse" && s.ModuleTestID != "" && !seen[s.ModuleTestID] {
+			ids = append(ids, s.ModuleTestID)
+			seen[s.ModuleTestID] = true
+		}
+	}
+	sort.Strings(ids)
+	for _, test := range ids {
+		if _, err := p.tests.LockEditingTest(ctx, tx, test); err != nil {
+			return err
+		}
+	}
+	return nil
 }

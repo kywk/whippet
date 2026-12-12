@@ -22,7 +22,7 @@ import (
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
-func retryFixture(t *testing.T, validation bool) (*services, context.Context, *plandomain.Plan, plandomain.StageRetryRequest) {
+func activeRetryFixture(t *testing.T, validation bool) (*services, context.Context, *plandomain.Plan, *rundomain.Assignment) {
 	t.Helper()
 	p, ctx, item, editing, reuse := m10PlanFixture(t)
 	config := workspacedomain.WorkspaceConfig{Name: "retry", Purpose: "synthetic", BackgroundSummary: "synthetic", TimeoutMS: 60000, Targets: []workspacedomain.WorkspaceOrigin{{Name: "target", Origin: "https://example.test", Purpose: "test"}}}
@@ -82,13 +82,20 @@ func retryFixture(t *testing.T, validation bool) (*services, context.Context, *p
 			t.Fatal("validation", err)
 		}
 	}
+	return p, ctx, plan, a
+}
+
+func retryFixture(t *testing.T, validation bool) (*services, context.Context, *plandomain.Plan, plandomain.StageRetryRequest) {
+	t.Helper()
+	p, ctx, plan, a := activeRetryFixture(t, validation)
+	var err error
 	if err = completeFixtureAssignment(ctx, p, "retry-manager", a.ID, a.AttemptID, rundomain.Result{Status: "failed", Error: "synthetic"}); err != nil {
 		t.Fatal(err)
 	}
 	if err = p.managerWork().ReleaseSlots(ctx, "retry-manager", nil); err != nil {
 		t.Fatal(err)
 	}
-	plan, err = p.PlanService.Plan(ctx, item.ID, editing.ID)
+	plan, err = p.PlanService.Plan(ctx, plan.TestID, plan.EditingSessionID)
 	if err != nil || plan.Status != "stopped" {
 		t.Fatal("not stopped", err)
 	}

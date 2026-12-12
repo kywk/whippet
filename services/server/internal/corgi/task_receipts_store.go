@@ -43,3 +43,17 @@ func recordDispatchFailure(ctx context.Context, q core.Execer, run, code string)
 			WHERE run_id=$1 AND settled_at IS NULL`, run, code)
 	return err
 }
+
+// Reserve a delivery before network I/O. A process dying here spends one
+// attempt; a concurrent scanner cannot spend another until the hold expires.
+func reserveDelivery(ctx context.Context, q core.QueryDB, run string, key int) (int, error) {
+	var n int
+	err := q.QueryRowContext(ctx, `UPDATE gateway_author_dispatches SET submission_attempts=submission_attempts+1,
+ retry_after=now()+interval '30 seconds', checked_at=now()
+ WHERE run_id=$1 AND task_id IS NULL AND settled_at IS NULL AND submission_attempts<3
+ AND submission_blocked_key IS DISTINCT FROM $2 AND (retry_after IS NULL OR retry_after<=now()) RETURNING submission_attempts`, run, key).Scan(&n)
+	if err == sql.ErrNoRows {
+		return 0, nil
+	}
+	return n, err
+}

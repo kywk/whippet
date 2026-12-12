@@ -393,8 +393,16 @@ function parseStageRetry(value: unknown): StageRetry {
 function parsePlan(value: unknown): Plan {
   const data = record(value);
   const stages = array(data.stages, parsePlanStage);
+  const w = data.workflow == null ? undefined : record(data.workflow);
+  if (w && (w.planId !== data.id || w.editingSessionId !== data.editingSessionId || w.testId !== data.testId || w.planRevision !== data.revision)) throw new ApiError('計畫進度不符，請重新載入。', 'INVALID_RESPONSE');
+  const workflow = w && {
+    phase: choice(w.phase, ['preparing','running','awaiting_input','awaiting_confirmation','reconciling','blocked','ready_to_publish','published'] as const),
+    sequence: revision(w.sequence), actions: array(w.actions, string), reasonCode: optionalString(w.reasonCode), delayed: bool(w.delayed),
+    runId: optionalString(w.runId), taskId: optionalString(w.taskId), stageId: optionalString(w.stageId),
+    candidateVersionId: optionalString(w.candidateVersionId), bundleHash: w.bundleHash == null ? undefined : hash(w.bundleHash),
+  };
   if (!stages.length || stages.length > 32 || new Set(stages.map((stage) => stage.id)).size !== stages.length) throw new ApiError('Plan Stage 清單格式不符。', 'INVALID_RESPONSE');
-  return { id: string(data.id), testId: string(data.testId), editingSessionId: string(data.editingSessionId),
+  return { workflow, id: string(data.id), testId: string(data.testId), editingSessionId: string(data.editingSessionId),
     revision: revision(data.revision), baseRevision: revision(data.baseRevision), contextRevision: revision(data.contextRevision),
     status: choice(data.status, ['draft', 'confirmed', 'running', 'composed', 'done', 'stopped'] as const), stages, throughStageId: optionalString(data.throughStageId),
     validationRunId: optionalString(data.validationRunId), error: optionalString(data.error) };
@@ -1101,6 +1109,15 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
       const plan = parsePlan(data.plan);
       if (plan.id !== planId) throw new ApiError('續接回應所屬 Plan 不符。', 'INVALID_RESPONSE');
       return plan;
+    },
+    async revalidatePlan(plan, key, signal) {
+      const w = plan.workflow;
+      if (!w?.actions.includes('revalidate') || !w.runId || !(w.stageId ? w.candidateVersionId : w.bundleHash)) throw new ApiError('請重新確認驗證來源。', 'INVALID_REQUEST');
+      const path = `/plans/${id(plan.id)}${w.stageId ? '/stages/' + id(w.stageId) : ''}/revalidate`;
+      const body = { planRevision: plan.revision, sourceValidationRunId: w.runId, confirmed: true,
+        ...(w.stageId ? { candidateVersionId: w.candidateVersionId } : { bundleHash: w.bundleHash }) };
+      const response = record(await request(path, 'POST', signal, body, true, 202, undefined, undefined, key));
+      return parseRun(response.run);
     },
     async retryStage(planId, stageId, input, signal) {
       if (!validRepairContent(input.content) || input.confirmed !== true || !Number.isSafeInteger(input.planRevision) || input.planRevision < 1 || !Number.isSafeInteger(input.moduleRevision) || input.moduleRevision < 1 || !Number.isSafeInteger(input.moduleContextRevision) || input.moduleContextRevision < 0) throw new ApiError('修復指示或重試 CAS 格式不符。', 'INVALID_REQUEST');

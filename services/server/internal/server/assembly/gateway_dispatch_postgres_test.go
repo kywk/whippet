@@ -144,7 +144,7 @@ func TestGatewayAuthorRecoversLostReceipts(t *testing.T) {
 		t.Fatal("expected uncertain submit")
 	}
 	if _, err := p.DB.ExecContext(ctx, `UPDATE gateway_author_dispatches SET retry_after=now()-interval '1 second'
-		WHERE run_id=$1 AND retry_after-checked_at=interval '2 seconds'`, expectedRun); err != nil {
+		WHERE run_id=$1 AND retry_after-checked_at BETWEEN interval '1 second' AND interval '1.25 seconds'`, expectedRun); err != nil {
 		t.Fatal(err)
 	}
 	restarted := fixtureCorgiController(p, false)
@@ -422,4 +422,40 @@ func TestGatewayValidationSnapshotsBrowserAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 
+}
+
+func TestGatewayPreSubmitDisconnectBound(t *testing.T) {
+	p, ctx, item, _, _ := m10PlanFixture(t)
+	queued := queueCutoverValidation(t, p, ctx, item.WorkspaceID)
+	var mu sync.Mutex
+	calls := 0
+	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if r.Method != "GET" || r.URL.Path != "/v1/targets" {
+			t.Error("unverified submission", r.URL)
+		}
+		calls++
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer gateway.Close()
+	if err := p.Corgi.Configure(corgi.AgentGatewayConfig{URL: gateway.URL, NodeID: "managed", NodeToken: "fixture", ManagerID: "managed", ModelIDs: []string{"fixture-model"}}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 3; i++ {
+		_ = fixtureCorgiController(p, false).reconcile(ctx, queued.ID)
+		if i < 3 {
+			var delay float64
+			if err := p.DB.QueryRowContext(ctx, `SELECT extract(epoch from retry_after-checked_at) FROM gateway_author_dispatches WHERE run_id=$1`, queued.ID).Scan(&delay); err != nil || delay < float64(i) || delay > float64(i)+0.25 {
+				t.Fatalf("backoff %d %f %v", i, delay, err)
+			}
+			gatewayConfigExec(t, ctx, p.DB, `UPDATE gateway_author_dispatches SET retry_after=now()-interval '1 second' WHERE run_id=$1`, queued.ID)
+		}
+	}
+	current, err := p.RunService.Run(ctx, queued.ID)
+	mu.Lock()
+	defer mu.Unlock()
+	if err != nil || calls != 3 || current.Status != "failed" {
+		t.Fatalf("calls=%d status=%s err=%v", calls, current.Status, err)
+	}
 }
