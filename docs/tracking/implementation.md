@@ -2,6 +2,34 @@
 
 需求與技術邊界見 [MVP 規格](../requirements/mvp.md) 與 [架構設計](../architecture/design.md)。
 
+## QA 測試流程與執行可靠性
+
+[規格](../requirements/qa-workflow/spec.md) · [系統設計](../architecture/qa-workflow.md) · [任務卡](../requirements/qa-workflow/tickets/README.md) · [驗收](../requirements/qa-workflow/acceptance.md) · [開工交接](../requirements/qa-workflow/pm-prompt.md) · [分工](delegation.md#qa-測試流程與執行可靠性)
+
+**2026-12-12**　Lab 首次試行完成，修正 `4aeb857`，證據見下方 NX-4 Lab 試行與[歷史基線](../requirements/qa-workflow/acceptance.md)。本輪完成設計與派工文件，17 項實作及驗收尚未開始。下一項為 W1-01 受理契約，可平行進行 W1-04、W1-05、W1-06 與 W2-01 原型。準備隔離 PostgreSQL、Docker、Go、Node，真實整合另需測試 Workspace、Corgi、模型、Manager 及 Worker。
+
+W1 交付可恢復的受理與派工，W2 交付兩次主要決策的 QA 流程，W3 交付真實案例及放行報告。舊表 NX-3、NX-4 保留先前環境與受阻紀錄，本輪由 W2-06、W3-02 至 W3-04 接續相關驗收。單一 Lab 案例不代表整組已通過。
+
+| 任務 | 狀態與承接者 | 前置 | 完成條件 |
+| --- | --- | --- | --- |
+| [W1-01](../requirements/qa-workflow/tickets/w1-01.md) 非同步訊息受理 | 待辦 | — | 兩入口各 30 筆、慢回、兩分頁競態、撤權、重啟及拒絕路由，核對 Run 數量。 |
+| [W1-02](../requirements/qa-workflow/tickets/w1-02.md) 結果對帳與原案例復原 | 待辦 | W1-01 | E11、E12 在原案例恢復，雙擊無重複、過期快照拒絕、容量 1 不早釋放。 |
+| [W1-03](../requirements/qa-workflow/tickets/w1-03.md) 模型輸出與預算保護 | 待辦 | — | 錯後成功、連錯、無剩餘額度、已執行工具不重播，受管及 MCP 各入口附結果。 |
+| [W1-04](../requirements/qa-workflow/tickets/w1-04.md) Corgi 排程效能與租約 | 待辦 | — | 正常壓力無逾期，撤權有效，跨專案不飢餓；E12、R1–R8 交由整合者重跑。 |
+| [W1-05](../requirements/qa-workflow/tickets/w1-05.md) Lab 部署與健康檢查 | 待辦 | — | 連續部署兩次不清庫或重發 Key，錯庫拒絕，斷開 Provider 能定位且正式 Run 可用。 |
+| [W1-06](../requirements/qa-workflow/tickets/w1-06.md) 真實驗收基準 | 待辦 | — | 現行 E01、E10 各一筆，E11/E12 可重現；不以 DB 填值或假模型作真實通過。 |
+| [W2-01](../requirements/qa-workflow/tickets/w2-01.md) QA 對話互動原型 | 待辦 | — | E01 兩次主要決策，E10 不引導改預期，E12 不顯示危險重跑。 |
+| [W2-02](../requirements/qa-workflow/tickets/w2-02.md) 對話工作區整合 | 待辦 | W2-01,W1-01 | 重整、切換案例及延遲回應不串案；相似、澄清、取消及鍵盤送出通過。 |
+| [W2-03](../requirements/qa-workflow/tickets/w2-03.md) 自動推進及驗收摘要 | 待辦 | W1-02,W1-03 | 關頁仍完成，手動與自動競態只建一次，摘要失敗不重跑網站，舊結果不能發佈。 |
+| [W2-04](../requirements/qa-workflow/tickets/w2-04.md) 進度與錯誤復原介面 | 待辦 | W2-02,W2-03 | E09–E12、取消與回收中、過期確認、離線重連；未知狀態禁止派工。 |
+| [W2-05](../requirements/qa-workflow/tickets/w2-05.md) QA 用語與進階資訊 | 待辦 | W2-04 | 一般路徑不用解讀內部名詞；窄畫面、鍵盤、狀態宣告、Chromium 與 WebKit 控制項高度通過。 |
+| [W2-06](../requirements/qa-workflow/tickets/w2-06.md) 一般 QA 全流程走查 | 待辦 | W2-05,W1-04,W1-05,W1-06 | E01、E10–E12、兩次決策及人工操作次數；真人與自動化結果分列。 |
+| [W3-01](../requirements/qa-workflow/tickets/w3-01.md) 擴充晴日小舖 | 待辦 | W1-06 | 分別驗證 E02–E10 預期值、錯價及去重，無真實付款或真實個資。 |
+| [W3-02](../requirements/qa-workflow/tickets/w3-02.md) E01 至 E12 正式驗收 | 待辦 | W3-01,W2-06 | 連續 5/5，負向皆正確拒絕，保留每次失敗及重測紀錄。 |
+| [W3-03](../requirements/qa-workflow/tickets/w3-03.md) 黃金題真實模型驗收 | 待辦 | W2-06 | 分列 PASS、FAIL、UNVERIFIED 與受阻，無改題、降門檻或把離線當 live。 |
+| [W3-04](../requirements/qa-workflow/tickets/w3-04.md) 客製報告驗收 | 待辦 | W2-06 | 十二項逐項核對預覽、證據、拒絕與發佈條件，不沿用 SQL 合成成功結果。 |
+| [W3-05](../requirements/qa-workflow/tickets/w3-05.md) 試行總驗收與交接 | 待辦 | W3-02,W3-03,W3-04 | 每項有判定及可查證據；阻擋項未清不得宣告整體通過。 |
+
 ## 單軌收斂與架構重構
 
 [規格與驗收 R1–R8](../requirements/single-track-consolidation/spec.md) · [任務卡](../requirements/single-track-consolidation/tickets/) · [分工](delegation.md#單軌收斂與架構重構) · [開工交接](../requirements/single-track-consolidation/pm-prompt.md)。分支 `refactor/single-track`，worktree `~/workspace/worktree/whippet/refactor-single-track`。本表為唯一進度來源，開工時登記實際承接者。
@@ -57,7 +85,7 @@
 | CST-2 Migration 060 與多租戶加密持久層（Ticket 02） | 持久層完成（2026-12-10，Herdr `cst-t02` GPT-6.2-Sol max，`45ea86c`）；管理 API 接線併入 CST-3 | CST-0 | 完成 `060_gateway_single_track.sql`（排空守門、`workspace_gateway_configs` 與派工／租約增量）、`gateway_workspace_config.go`（`SecretVault` 加密存讀、`key_version` 快取與熱輪替、健康狀態寫回）與 `gateway_workspace_config_postgres_test.go`。合併前隔離 PostgreSQL 競態測試（5.077s）與 `go build ./...` 通過。 |
 | CST-3 Server 路由、調度、外部接單、瀏覽器租約與韌性整合（Ticket 03） | 完成（2026-12-10，Codex `cst-t03`） | CST-1、CST-2 | 逐 Workspace 加密 Key 與熱輪替、Group 成員對帳及 `not_sent` 重綁、Outbound Session 與資源收據、治理退避已接線，移除直連模型。隔離 PostgreSQL `55433` 定向競態測試、Server `go build ./...`／`go vet ./...`、Corgi `7f273b2` 完整與外部重啟 smoke 通過。Playwright 斷言失敗保留報告。全套整合的 `TestTeamRoutingUpgradePostgres` 在 Wave 1 前基準 `c4868e4` 同樣失敗。 |
 | CST-4 單軌 Smoke 腳本更新（Ticket 04） | 腳本完成（2026-12-10，Herdr `cst-t04` GPT-6.2-Sol max，`ab7ddb2`）；實跑併入 CST-5 | CST-0 | 重寫 `scripts/test/gateway-whippet-smoke.py` 對接單軌 Corgi 管理 API（雙 Project、雙人覆核發布、Group 換模、Key 熱輪替、401 暫停恢復、三引擎、Playwright、MCP 與排空回切），移除 `--node-direct-image`。合併後 `py_compile` 與 `--help` 通過。 |
-| CST-5 端到端整合驗收、文件回填與合併（Ticket 05） | 完成（2026-12-10） | CST-3、CST-4 | Corgi `7f273b2` 真實 [A1–A6 smoke](../guides/agent-gateway-integration.md#2026-12-10-單軌實測結果) 通過（`7dcf2e7`）。修正 migration 057 新增欄位的歷史快照斷言（`72540b8`）後，完整 PostgreSQL integration/race 通過。已合併至本機 develop 並完成清理。 |
+| CST-5 端到端整合驗收、文件回填與合併（Ticket 05） | 完成（2026-12-10） | CST-3、CST-4 | Corgi `7f273b2` 真實 A1–A6 smoke 通過（原始紀錄見 `git show 7dcf2e7:docs/guides/agent-gateway-integration.md`）。修正 migration 057 新增欄位的歷史快照斷言（`72540b8`）後，完整 PostgreSQL integration/race 通過。已合併至本機 develop 並完成清理。 |
 
 開發與整合驗收已結案。測試 Workspace 的部署與驗證步驟見 PM 試行交接。
 

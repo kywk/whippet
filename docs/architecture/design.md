@@ -1,5 +1,7 @@
 # Whippet 架構與協定
 
+下一階段的[QA 測試流程設計](qa-workflow.md)說明待實作的非同步訊息、對帳與安全復原。上線介面以現行契約為準。
+
 ## 執行邊界
 
 對話撰稿與撰稿後驗證、外部 MCP 接單及 MCP 互動瀏覽器由 Corgi 派工。Workspace 缺少 Project、有效 Key 或對應目標時，入口回覆 `gateway_unavailable`。正式 Run、retest、inspection 與登入驗證由受管 Manager 從 PostgreSQL 佇列領取。兩種工作共用 Manager 的實體容量與占用計算。

@@ -2,6 +2,36 @@
 
 依任務編號查詢負責角色與寫入範圍。各任務進度與驗收結果統一記錄於 [實作計畫](implementation.md)。
 
+## QA 測試流程與執行可靠性
+
+[規格](../requirements/qa-workflow/spec.md) · [系統設計](../architecture/qa-workflow.md) · [任務卡](../requirements/qa-workflow/tickets/README.md) · [驗收](../requirements/qa-workflow/acceptance.md) · [開工交接](../requirements/qa-workflow/pm-prompt.md) · [進度](implementation.md#qa-測試流程與執行可靠性)
+
+總指揮持有共同契約、AGENTS.md、追蹤文件及跨模組組裝衝突的整合權。每次開工先指定具名承接者。表中為責任範圍，不代表可同時修改同一檔。共享檔由當批 owner 落筆，其他人提供介面需求與測試案例。
+
+- **第一批**　W1-01 先持有 V1、HTTP 路由、Web API 與訊息入口，再交 W1-02。W1-03 負責模型輸出。W1-04 在 Corgi 獨立工作，W1-05 先交部署與唯讀檢查，後台接線由總指揮協調。W1-06 先凍結基準，W2-01 只做原型。
+- **第二批**　W2-02 與 W2-03 依已鎖定的動作欄位平行，整合後依序 W2-04、05、06。W3-01 可在 W1-06 後獨立擴充站點，保留原版 E01。
+- **第三批**　W3-02、03、04 分開使用 Workspace、資料庫、工作目錄及證據目錄。共用 Manager 或模型額度不能隔離時，序列執行實測。W3-05 彙整。純測試派工依[驗證規範](../../.agent-rules/verification.md)辦理。
+
+| 任務 | 負責角色 | 寫入範圍 | 交接 |
+| --- | --- | --- | --- |
+| [W1-01](../requirements/qa-workflow/tickets/w1-01.md) | Server API | author、httpapi、assembly、V1、apps/web/src/api.ts 與送出端 | 實作持久受理、背景分類、取消、同鍵重放、相似案例與重整接續，Web 先提供最小可操作狀態。 |
+| [W1-02](../requirements/qa-workflow/tickets/w1-02.md) | Workflow | plan、run、corgi、Manager journal 介面、復原端點及必要 Web 控制 | 增加可用動作投影、同快照重驗、遺失回覆查詢、容量與副作用檢查，保留舊終態及證據。 |
+| [W1-03](../requirements/qa-workflow/tickets/w1-03.md) | AI Runtime | runtimes/worker/src/author、skills、agent-bridge 對應測試 | 驗 schema、來源與機密，只允許一次無工具的格式更正，保留原用量並處理取消。 |
+| [W1-04](../requirements/qa-workflow/tickets/w1-04.md) | Corgi | Corgi repo 的 gateway、DB 測試與跨產品證據 | 依量測修正到期掃描與鎖範圍，核對兩租戶隔離，交付版本、部署與回退差異。 |
+| [W1-05](../requirements/qa-workflow/tickets/w1-05.md) | DevOps | deploy/lab-masa、管理健康 API 與後台獨立元件 | 提供八支工具、同源清單、診斷與管理員頁，演練空庫、憑證輪替及回復。 |
+| [W1-06](../requirements/qa-workflow/tickets/w1-06.md) | QA | scripts/test/qa-workflow、晴日小舖基準 fixture | 建立可重設站點、故意錯價及隔離斷線控制，分開測試準備與瀏覽器操作。 |
+| [W2-01](../requirements/qa-workflow/tickets/w2-01.md) | Product Design | 獨立原型及 qa-experience.md 的補充圖 | 交付寬窄畫面、進度卡、單一主要動作、發佈檢視、用語與焦點順序。 |
+| [W2-02](../requirements/qa-workflow/tickets/w2-02.md) | Web | App、TestWorkspace、ConversationPanel、WorkspaceConversation | 在對話內確認步驟、呈現報告和版本差異、確認發佈；使用現有 Plan 能力，保留分步模式。 |
+| [W2-03](../requirements/qa-workflow/tickets/w2-03.md) | Workflow | plan、testcase、author、assembly 與摘要測試 | 實作自動摘要、並發去重、候選變更失效、受限定位修復及批次發佈檢查。 |
+| [W2-04](../requirements/qa-workflow/tickets/w2-04.md) | Web | Plan 面板、復原表單、進度卡與狀態映射 | 提供查詢、繼續、重新驗證、修正與保留差異，摘要自動進行時移除多餘操作。 |
+| [W2-05](../requirements/qa-workflow/tickets/w2-05.md) | Web | 登入、工作區、報告、共用樣式及進階面板 | 統一用語，預設呈現步驟與結果，進階保留唯讀腳本和追蹤資訊。 |
+| [W2-06](../requirements/qa-workflow/tickets/w2-06.md) | QA | 瀏覽器驗收腳本與操作證據 | 從空案例完成製作至正式報告，插入斷線、錯價及權限異動，記錄需要提示的位置。 |
+| [W3-01](../requirements/qa-workflow/tickets/w3-01.md) | QA Fixture | 測試站與合成資料 | 提供可隔離重設的資料與請求計數，故障開關只能由測試控制端操作。 |
+| [W3-02](../requirements/qa-workflow/tickets/w3-02.md) | QA | E 系列腳本、結果清單與報告 | 五輪完整 E01，實測 E02–E12，交叉核對任務 ID、時間與副作用。 |
+| [W3-03](../requirements/qa-workflow/tickets/w3-03.md) | AI QA | scripts/test/golden 與獨立 QA manifest | 先驗定義與回放，再依原評分器逐題執行 G01–G14，保留未判定原因。 |
+| [W3-04](../requirements/qa-workflow/tickets/w3-04.md) | Report QA | custom-report-acceptance.py、隔離故障 fixture | 使用真實 draft/validate 取得證據，執行 R1–R7 與三個引擎、兩個 MCP 入口。 |
+| [W3-05](../requirements/qa-workflow/tickets/w3-05.md) | 整合 | docs/tracking、交付摘要與操作指南 | 整理環境差異、失敗、回退、責任人與尚未覆蓋項，更新開工入口。 |
+
 ## 單軌收斂與架構重構
 
 進度見[實作計畫](implementation.md#單軌收斂與架構重構)，任務內容見[任務卡](../requirements/single-track-consolidation/tickets/)。同一時間每個檔案只有一位 owner。
