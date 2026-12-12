@@ -1,3 +1,7 @@
+import { runtimeDigest, managedModelConfig, type AuthorRuntime } from "./runtime.js";
+import { PassThrough } from "node:stream";
+import { GatewayAuthorTransport } from "./gateway-transport.js";
+import { KnownSecrets } from "../login/client.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
@@ -7,7 +11,7 @@ import {runAuthor} from "./loop.js";
 import {authorNeedsBrowser,AuthorError,parseWorkspaceAuthorOutput,validateAuthorInput,type AuthorInput} from "./types.js";
 import {publicWorkspaceContext,validateWorkspaceConfig,type WorkspaceConfig, type WorkspaceProposalConfig, type WorkspaceProposalSnapshot} from "../workspace-context.js";
 import { loadToolRegistry, sha256 } from "./registry.js";
-import { envelope, text } from "./test-support/fixture.js";
+import { envelope, text, pinSkill, call } from "./test-support/fixture.js";
 
 const id="11111111-1111-4111-8111-111111111111",other="22222222-2222-4222-8222-222222222222";
 const cfg=readAIConfig({WHIPPET_AI_ENABLED:"true",OPENCODE_API_KEY:"synthetic-m8-only",WHIPPET_AI_REASONING_EFFORT:"high"});
@@ -204,3 +208,141 @@ test("M8 edit rejects undeclared validation and B accepts Server-granted validat
   assert.deepEqual(result,{message:"候選已更新，受限驗證尚未就緒",script:"updated candidate; not executed",requestValidation:false});assert.equal(requests,3);
   task.author.allowedTools.push("request_validation");assert.equal(validateAuthorInput(task),task); // B: Server may now grant real validation.
 });
+
+for (const engine of ["builtin", "vercel", "pi"] as const) {
+  test(`W1-03 ${engine} repairs missing interview fields without replaying tools`, async () => {
+    const task = pinSkill(input());
+    task.author.allowedTools = ["read_skill_reference"];
+    const good = { message: "請確認", proposal: guestProposal() };
+    const replies = [call("read_skill_reference", "once", { skillId: "workspace-author", referenceId: "external-mcp" }),
+      text(JSON.stringify({ message: "raw-private", proposal: { ...good.proposal, testAccounts: undefined } })),
+      text(JSON.stringify(good))];
+    const bodies: any[] = [], events: string[] = [];
+    const result = await runAuthor(task, { ...cfg, engine }, undefined, {
+      progress: event => events.push(event),
+      fetcher: async (_, init) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        return Response.json(envelope([replies.shift()!]));
+      },
+    });
+    assert.deepEqual(result, good);
+    assert.equal(bodies.length, 3);
+    assert.equal(events.filter(e => e === "author:usage:20:10").length, 3);
+    assert.deepEqual(bodies[2].tools, []);
+    assert.equal(bodies[2].tool_choice, "none");
+    assert.match(bodies[2].instructions, /proposal.testAccounts/);
+    assert.doesNotMatch(JSON.stringify(bodies[2]), /raw-private/);
+    assert.equal(events.filter(e => /^author:tool:.*:started$/.test(e)).length, 1);
+    assert.deepEqual(events.filter(e => /^author:model:.*:started$/.test(e)),
+      [1,2,3].map(i => `author:model:${i}:started`));
+  });
+}
+
+test("W1-03 stops after one correction and rejects tools, secrets and foreign sources", async () => {
+  const secrets = new KnownSecrets();
+  secrets.add("known-credential");
+  const forged = guestProposal();
+  forged.testAccounts.push({ accountId: other, name: "會員", role: "會員", purpose: "檢查",
+    sites: [{ targetOrigin: "https://example.test", loginMethod: null, entryUrl: null, form: null, success: null }] });
+  const foreign = text(JSON.stringify({ message: "請確認", proposal: forged }));
+  let sourceRequests = 0;
+  await assert.rejects(runAuthor(pinSkill(input()), cfg, undefined, {
+    fetcher: async () => { sourceRequests++; return Response.json(envelope([foreign])); },
+  }), { code: "invalid_response" });
+  assert.equal(sourceRequests, 1);
+  for (const [reply, code] of [
+    [text("{"), "invalid_response"], [foreign, "invalid_response"],
+    [text('{"message":"known-credential"}'), "sensitive_output"],
+    [call("browser_snapshot", "never"), "invalid_response"],
+  ] as const) {
+    let requests = 0, tools = 0;
+    const task = pinSkill(input());
+    await assert.rejects(runAuthor(task, cfg, undefined, { secrets,
+      progress(event) { if (event.startsWith("author:tool:")) tools++; },
+      fetcher: async () => Response.json(envelope([++requests === 1 ? text("{}") : reply])),
+    }), { code });
+    assert.equal(requests, 2);
+    assert.equal(tools, 0);
+  }
+});
+
+test("W1-03 cancellation, provider failure and incomplete envelopes never restart the loop", async () => {
+  for (const failure of ["cancelled", "provider_failed", "invalid_response", "sensitive_output"]) {
+    const controller = new AbortController();
+    let requests = 0;
+    await assert.rejects(runAuthor(pinSkill(input()), cfg, undefined, {
+      signal: controller.signal, fetcher: async () => {
+        requests++;
+        if (failure === "cancelled") {
+          if (requests === 1) return final({});
+          queueMicrotask(() => controller.abort());
+          return new Promise<Response>(() => {});
+        }
+        if (failure === "provider_failed") return new Response(null, { status: 503 });
+        if (failure === "sensitive_output") return final({ message: cfg.apiKey });
+        return Response.json(envelope([text("{")], { status: "incomplete" }));
+      },
+    }), { code: failure });
+    assert.equal(requests, failure === "cancelled" ? 2 : 1);
+  }
+});
+
+for (const engine of ["builtin", "vercel", "pi"] as const) {
+  test(`W1-03 ${engine} stops at the pinned limit and refuses tool requests during correction`, async () => {
+    for (const budget of [1, 8]) {
+      const task = pinSkill(input(), budget);
+      task.author.allowedTools = ["read_skill_reference"];
+      let requests = 0, tools = 0;
+      await assert.rejects(runAuthor(task, { ...cfg, engine }, undefined, {
+        progress(event) { if (event.startsWith("author:tool:")) tools++; },
+        fetcher: async () => Response.json(envelope([++requests === 1 ? text("{") :
+          call("read_skill_reference", "forbidden", { skillId: "workspace-author", referenceId: "external-mcp" })])),
+      }), { code: "invalid_response" });
+      assert.equal(requests, Math.min(2, budget));
+      assert.equal(tools, 0);
+    }
+  });
+}
+
+for (const engine of ["builtin", "vercel", "pi"] as const) {
+  test(`W1-03 Gateway ${engine} keeps tool failure as data and sends a tool-free correction`, async () => {
+    const task = pinSkill(input());
+    task.agentGateway = true;
+    const runtime: AuthorRuntime = JSON.parse(readFileSync(new URL("../../../../contracts/testdata/agent-runtime.json", import.meta.url), "utf8"));
+    runtime.engine = engine;
+    runtime.sha256 = runtimeDigest(runtime);
+    task.author.runtime = runtime;
+    task.author.allowedTools = ["read_skill_reference"];
+    const read = new PassThrough(), write = new PassThrough();
+    const gateway = new GatewayAuthorTransport(task.attemptId, { read, write });
+    const requests: any[] = [], tools: string[] = [];
+    write.on("data", chunk => {
+      const { kind, requestId, attemptId, name, request } = JSON.parse(chunk.toString());
+      let result;
+      if (kind === "gateway_tool_request") {
+        tools.push(name);
+        result = { authorized: false };
+      } else {
+        requests.push(request);
+        const message = requests.length === 1
+          ? { role: "assistant", content: null, tool_calls: [{ id: "ref", type: "function", function: {
+              name: "read_skill_reference", arguments: '{"skillId":"workspace-author","referenceId":"external-mcp"}' } }] }
+          : { role: "assistant", content: requests.length === 2 ? "{" : '{"message":"請確認範圍"}' };
+        result = { id: "reply_" + requests.length, model: cfg.model,
+          choices: [{ message, finish_reason: requests.length === 1 ? "tool_calls" : "stop" }] };
+      }
+      read.write(JSON.stringify({ kind: "gateway_response", requestId, attemptId, result }) + "\n");
+    });
+    try {
+      assert.deepEqual(await runAuthor(task, managedModelConfig(runtime, "synthetic-transport-only"), undefined, {
+        fetcher: gateway.fetch, authorizeTool: gateway.authorize,
+      }), { message: "請確認範圍" });
+      assert.deepEqual(tools, ["read_skill_reference"]);
+      assert.equal(requests.length, 3);
+      assert.match(JSON.stringify(requests[1].messages), /tool_failed/);
+      assert.ok(requests[1].tools.length);
+      assert.equal(requests[2].tools, undefined);
+      assert.deepEqual(requests[2].messages.slice(1), requests[1].messages.slice(1));
+    } finally { gateway.close(); read.destroy(); write.destroy(); }
+  });
+}

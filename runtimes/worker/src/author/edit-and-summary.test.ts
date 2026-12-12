@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readAIConfig } from "../ai/config.js";
 import { runAuthor } from "./loop.js";
-import { envelope, text as responseText } from "./test-support/fixture.js";
+import { envelope, text as responseText, pinSkill } from "./test-support/fixture.js";
 import { AuthorError, validateAuthorInput, type AuthorInput } from "./types.js";
 import type { ExplorationBrowser } from "./tools.js";
 
@@ -118,4 +118,18 @@ test("M7 summary rejects function calls, scripts, validation flags, metadata and
   for(const output of variants){let calls=0;await assert.rejects(runAuthor(input(true),cfg,undefined,{fetcher:async()=>{calls++;return final(output);}}),(e:unknown)=>e instanceof AuthorError&&e.code==="invalid_response");assert.equal(calls,1);}
   let calls=0;await assert.rejects(runAuthor(input(true),cfg,undefined,{fetcher:async()=>{calls++;return call("update_draft",{script:"forbidden"},1);}}),AuthorError);assert.equal(calls,1);
   await assert.rejects(runAuthor(input(),cfg,undefined,{fetcher:async()=>final({message:"完成",conversationSummary:"a".repeat(8193)})}),AuthorError);
+});
+
+test("W1-03 summary repairs duplicate keys only with remaining pinned budget", async () => {
+  const good = { message: "摘要", description: "測試", backgroundSummary: "背景" };
+  for (const budget of [1, 2]) {
+    let requests = 0;
+    const result = runAuthor(pinSkill(input(true), budget), cfg, undefined, {
+      fetcher: async () => Response.json(envelope([responseText(++requests === 1
+        ? '{"message":"bad","message":"ok","description":"a","backgroundSummary":"b"}' : JSON.stringify(good))])),
+    });
+    if (budget === 1) await assert.rejects(result, { code: "invalid_response" });
+    else assert.deepEqual(await result, good);
+    assert.equal(requests, budget);
+  }
 });

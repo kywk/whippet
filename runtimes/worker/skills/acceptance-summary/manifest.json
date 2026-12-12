@@ -3,7 +3,7 @@
   "version": "1",
   "defaultTools": [],
   "budget": {
-    "maxModelRequests": 1,
+    "maxModelRequests": 2,
     "maxToolCalls": 0,
     "maxDurationMs": 180000
   },

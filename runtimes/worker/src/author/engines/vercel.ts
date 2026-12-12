@@ -24,8 +24,6 @@ export function vercelEngine(config: AIConfig): AgentEngine {
         const raw = await withAbort(input.request(body), input.signal);
         policy.checkAbort();
         policy.validateEnvelope(raw);
-        const usage = (raw as { usage?: { input_tokens?: number; output_tokens?: number } }).usage;
-        policy.usage(usage?.input_tokens, usage?.output_tokens);
         policy.accepted();
         return Response.json(raw);
       } });

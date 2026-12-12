@@ -4,12 +4,12 @@ import { HarnessError, isForwardedHarnessTool, type HarnessClient } from "./harn
 import { moduleAuthor, plannerAuthor, PLATFORM_TOOLS, validateModule, plannerCandidate, moduleCheckpointHash, type ModuleMetadata, type PlannerOutput } from "./platform.js";
 import { capabilitySnapshot, loadSkillBundle } from "./manifest.js";
 import { loadToolRegistry, sha256, modelTool, validateToolArguments, validateToolResult } from "./registry.js";
-import type { AgentEngine, EnginePartial } from "./engine.js";
+import type { AgentEngine, EnginePartial, EngineRun } from "./engine.js";
 import { selectAgentEngine } from "./engines/select.js";
 import { runtimeConfig } from "./runtime.js";
 import { AIError, type AIConfig } from "../ai/config.js";
 import { availableModelCapacity } from "../ai/capacity.js";
-import { parseUniqueJSON } from "../strict-json.js";
+import { runWithCorrection } from "./correction.js";
 import { findAccountBinding, publicWorkspaceContext } from "../workspace-context.js";
 import { FrozenAuthorSnapshot } from "./snapshot.js";
 import { buildResponsesRequest } from "../ai/responses.js";
@@ -161,9 +161,11 @@ export async function runAuthor(
     const reportGuidance = customReport ? `\n\n${bundle!.readReference("test-author", "custom-report").content}` : "";
     const packaged = `${bundle?.instructions ?? loadAuthorSkill(input.author)}${reportGuidance}${bundle ? `\nPackaged reference IDs (read only when needed): ${JSON.stringify(bundle.references)}` : ""}`;
     const instructions = withCompanyAgentGuidance(`${baseInstructions}\n\n${packaged}`, input.author.companyAgent);
-    const engineResult = await (options.engine ?? selectAgentEngine(config)).run({
+    const engine = options.engine ?? selectAgentEngine(config);
+    const maxModelRequests = capability?.budget.maxModelRequests ?? (summary || workspace && allowedTools.length === 0 ? 1 : 8);
+    const run: EngineRun = {
       instructions, context: transcript, tools: allowedTools,
-      budget: { modelRequests: capability?.budget.maxModelRequests ?? (summary || workspace && allowedTools.length === 0 ? 1 : 8), toolExecutions: capability?.budget.maxToolCalls ?? 12, maxOutputTokens: capability?.budget.maxOutputTokens ?? 8192 },
+      budget: { modelRequests: maxModelRequests, toolExecutions: capability?.budget.maxToolCalls ?? 12, maxOutputTokens: capability?.budget.maxOutputTokens ?? 8192 },
       model: config, signal,
       capacity: availableModelCapacity(config),
       snapshot, memory, moduleCandidates: moduleEditing ? moduleCandidates : undefined,
@@ -171,7 +173,8 @@ export async function runAuthor(
       ...(capability ? { maxRequestBytes: 64 * 1024 * 1024, maxToolOutputBytes: module || planner ? 25 * 1024 * 1024 : 13 * 1024 * 1024 } : {}),
       ...(options.moduleDiagnostics ? { onModelRequestFailure: recordModelFailure } : {}),
       request: async (body) => {
-        if (chargedModelRequests >= (capability?.budget.maxModelRequests ?? 8)) throw new AuthorError("limit");
+        if (signal.aborted) throw new AuthorError("cancelled");
+        if (chargedModelRequests >= maxModelRequests) throw new AuthorError("limit");
         chargedModelRequests++;
         const prepared = buildResponsesRequest(config, { sessionId: input.author.conversationId, input: "Whippet author coding task" });
         const serializedBody=JSON.stringify({ ...JSON.parse(prepared.init.body), ...body });
@@ -462,7 +465,29 @@ export async function runAuthor(
         return result;
 
       },
-    });
+    };
+    if (workspace || summary || planner) {
+      const format = workspace ? "workspace-author" : summary ? "acceptance-summary" : "usecase-planner";
+      const result = await runWithCorrection(engine, run, format, value => {
+        if (workspace) return parseWorkspaceAuthorOutput(value, input.workspaceContext!, workspaceProposal);
+        if (summary) return parseSummaryOutput(value);
+        const final = value as PlannerOutput;
+        if (!final || typeof final !== "object" || Array.isArray(final) ||
+            Object.keys(final).some(k => !["message", "conversationSummary"].includes(k)) ||
+            !boundedText(final.message, 128000, true) || final.message.length > 32000 ||
+            final.conversationSummary !== undefined && !boundedText(final.conversationSummary, 8192))
+          throw new AuthorError("invalid_response");
+        return { ...final, ...(planRef ? { planCandidate: { candidateRef: planRef } } : {}) };
+      }, guardSensitiveData, code => new AuthorError(code));
+      if (signal.aborted) throw new AuthorError("cancelled");
+      const grounded = memory?.summary();
+      if (grounded && !summary) Object.assign(result, { conversationSummary: grounded });
+      guardSensitiveData(result);
+      serializeAuthorArtifact(result, input.author.skillId);
+      return result;
+    }
+    const engineResult = await engine.run(run);
+
     if (signal.aborted) throw new AuthorError(options.signal?.aborted ? "cancelled" : "timed_out");
     options.moduleDiagnostics?.checkpoint(!!moduleCheckpoint);
     if (canCheckpointModule && moduleNextStep) {
@@ -484,7 +509,7 @@ export async function runAuthor(
       return output;
     }
     if (engineResult.partial) {
-      if (summary || workspace || module || planner) throw new AuthorError("limit");
+      if (module) throw new AuthorError("limit");
       // The adapter's claimed checkpoint is never authority. Rebuild from guard state.
       const { reason, nextStep } = engineResult.partial;
       if (!["model_budget", "tool_budget", "context_capacity", "output_truncated"].includes(reason) || !boundedText(nextStep, 8192, true)) throw new AuthorError("invalid_response");
@@ -520,45 +545,34 @@ export async function runAuthor(
       return output;
     }
     let message = engineResult.finalText;
-    let result: AuthorOutput | SummaryOutput | WorkspaceAuthorOutput | PlannerOutput;
-    if (workspace) {
-      let output: unknown;
-      try { output = parseUniqueJSON(message); } catch { throw new AuthorError("invalid_response"); }
-      result = parseWorkspaceAuthorOutput(output, input.workspaceContext!, workspaceProposal);
-    } else if (summary) {
-      result = parseSummaryOutput(JSON.parse(message) as unknown);
-    } else {
-      let conversationSummary: string | undefined;
-      let parsedFinal:unknown;
-      try{parsedFinal=JSON.parse(message);}catch(error){options.moduleDiagnostics?.failure('FINAL_JSON_PARSE');throw error;}
-      const final = parsedFinal as { message: string; conversationSummary?: string; newTestNeeded?: true };
-      if (!final || typeof final !== "object" || Array.isArray(final) ||
-        Object.keys(final).some((k) => !["message","conversationSummary"].includes(k) && !(k === "newTestNeeded" && revisingTest && final.newTestNeeded === true)) ||
-        !boundedText(final.message,128000,true) || final.message.length>32000 || final.conversationSummary !== undefined && !boundedText(final.conversationSummary,8192)) {options.moduleDiagnostics?.failure('FINAL_SHAPE');throw new AuthorError("invalid_response");}
-      message = final.message; conversationSummary = final.conversationSummary;
-      if (final.newTestNeeded) {
-        // Redirects are conversation replies. Discard any staged edit or validation request.
-        message = [...message.trim()].slice(0, 16000).join("").trimEnd();
-        const reply: AuthorOutput = { message, requestValidation: false, newTestNeeded: true };
-        if (options.secrets) reply.message = options.secrets.redact(reply.message);
-        noSecret(reply, config);
-        return reply;
-      }
-      if (!message) throw new AuthorError("invalid_response");
-      if(module){
-        if(!moduleCheckpoint){options.moduleDiagnostics?.failure('CHECKPOINT_MISSING');throw new AuthorError("invalid_response");}
-        if(options.secrets && JSON.stringify(options.secrets.clean(moduleCheckpoint))!==JSON.stringify(moduleCheckpoint)){options.moduleDiagnostics?.failure('CHECKPOINT_REJECTED');throw new AuthorError("invalid_response");}
-        options.moduleDiagnostics?.checkpoint(true,true);
-        result={message,...structuredClone(moduleCheckpoint),requestValidation:validation,...(conversationSummary!==undefined?{conversationSummary}:{})};
-      } else if(planner){
-        if(planRef && options.secrets && options.secrets.redact(planRef)!==planRef)throw new AuthorError("invalid_response");
-        result={message,...(planRef?{planCandidate:{candidateRef:planRef}}:{}),...(conversationSummary!==undefined?{conversationSummary}:{})};
-      } else result = { message, requestValidation: validation, ...(changed ? { script } : {}), ...(conversationSummary !== undefined ? { conversationSummary } : {}) };
+    let result: AuthorOutput;
+    let conversationSummary: string | undefined;
+    let parsedFinal:unknown;
+    try{parsedFinal=JSON.parse(message);}catch(error){options.moduleDiagnostics?.failure('FINAL_JSON_PARSE');throw error;}
+    const final = parsedFinal as { message: string; conversationSummary?: string; newTestNeeded?: true };
+    if (!final || typeof final !== "object" || Array.isArray(final) ||
+      Object.keys(final).some((k) => !["message","conversationSummary"].includes(k) && !(k === "newTestNeeded" && revisingTest && final.newTestNeeded === true)) ||
+      !boundedText(final.message,128000,true) || final.message.length>32000 || final.conversationSummary !== undefined && !boundedText(final.conversationSummary,8192)) {options.moduleDiagnostics?.failure('FINAL_SHAPE');throw new AuthorError("invalid_response");}
+    message = final.message; conversationSummary = final.conversationSummary;
+    if (final.newTestNeeded) {
+      // Redirects are conversation replies. Discard any staged edit or validation request.
+      message = [...message.trim()].slice(0, 16000).join("").trimEnd();
+      const reply: AuthorOutput = { message, requestValidation: false, newTestNeeded: true };
+      if (options.secrets) reply.message = options.secrets.redact(reply.message);
+      noSecret(reply, config);
+      return reply;
     }
+    if (!message) throw new AuthorError("invalid_response");
+    if(module){
+      if(!moduleCheckpoint){options.moduleDiagnostics?.failure('CHECKPOINT_MISSING');throw new AuthorError("invalid_response");}
+      if(options.secrets && JSON.stringify(options.secrets.clean(moduleCheckpoint))!==JSON.stringify(moduleCheckpoint)){options.moduleDiagnostics?.failure('CHECKPOINT_REJECTED');throw new AuthorError("invalid_response");}
+      options.moduleDiagnostics?.checkpoint(true,true);
+      result={message,...structuredClone(moduleCheckpoint),requestValidation:validation,...(conversationSummary!==undefined?{conversationSummary}:{})};
+    } else result = { message, requestValidation: validation, ...(changed ? { script } : {}), ...(conversationSummary !== undefined ? { conversationSummary } : {}) };
     if(options.secrets)result=options.secrets.clean(result);
     noSecret(result, config);
     const groundedSummary = memory?.summary();
-    if (groundedSummary && !summary) (result as AuthorOutput).conversationSummary = groundedSummary;
+    if (groundedSummary) result.conversationSummary = groundedSummary;
     try{serializeAuthorArtifact(result,input.author.skillId);}catch(error){options.moduleDiagnostics?.failure('ARTIFACT_SERIALIZE_LIMIT');throw error;}
     return result;
   } catch (error) {

@@ -55,8 +55,7 @@ export function piEngine(config: AIConfig): AgentEngine {
         const response = await withAbort(input.request(body), input.signal);
         policy.checkAbort();
         policy.validateEnvelope(response);
-        const raw = response as { output: EngineItem[]; output_text?: string; usage?: { input_tokens?: number; output_tokens?: number } };
-        policy.usage(raw.usage?.input_tokens, raw.usage?.output_tokens);
+        const raw = response as { output: EngineItem[]; output_text?: string };
         policy.accepted();
         transcript.push(...raw.output);
         calls.clear();
