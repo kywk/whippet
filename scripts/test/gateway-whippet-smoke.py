@@ -1243,7 +1243,7 @@ COMMIT;
 
     def suspend_project(self, other, proxy, held, release_hold):
         new = self.new_test("GW3 paused Project submission")
-        queued = self.new_test("GW3 new submission during Project A backoff")
+        blocked = self.new_test("GW3 new submission during Project A backoff")
         independent = other.new_test("GW3 Project B during Project A suspension")
         path = self.project.path + "/status"
 
@@ -1259,7 +1259,8 @@ COMMIT;
                     run_id = self.author(new, "請撰寫合成標題測試。")
                     paused, rejected = self.check_submission_backoff(proxy, run_id, 403, "project_suspended")
                 assert paused["backoff_seconds"] >= 60
-                queued_run = self.author(queued, "請撰寫合成標題測試。")
+                denied = self.author(blocked, "請撰寫合成標題測試。", expected=(503,))
+                assert denied["error"]["code"] == "gateway_unavailable"
                 other_run = other.author(independent, "請撰寫合成標題測試。")
                 other_task = other.wait_for_submission(other_run)
                 time.sleep(2)
@@ -1272,19 +1273,20 @@ COMMIT;
                 lookups = proxy.exchanges("GET", "/v1/tasks/" + active["task_id"], since=rejected["responded"])
                 assert any(event["status"] == 200 for event in lookups), "Whippet stopped Lookup of the admitted task"
                 assert self.route_state()["lastHealthErrorCode"] == "project_suspended"
-                assert self.api("GET", f"/runs/{queued_run}")["status"] == "queued"
-                assert self.dispatch_row(queued_run)["task_id"] is None and not proxy.submissions(queued_run)
+                assert command("docker", "exec", self.db_name, "psql", "-U", "postgres", "-Atc",
+                               f"SELECT count(*) FROM runs WHERE test_id='{uuid.UUID(blocked['test'])}'") == "0"
                 assert not other.route_state().get("lastHealthErrorCode")
             finally:
                 set_status("active")
 
         self.check_independent_task(other, other_run, other_task)
         task_id = self.check_resubmitted(proxy, run_id, paused, rejected, 60)
-        self.done(queued_run)
-        queued_result, _ = self.gateway_task(queued_run)
+        resumed_run = self.author(blocked, "請撰寫合成標題測試。")
+        self.done(resumed_run)
+        resumed, _ = self.gateway_task(resumed_run)
         print(json.dumps({"entry": "project-suspended", "httpStatus": 403, "runId": run_id, "taskId": task_id,
                           "lookupTaskId": active["task_id"], "otherProjectTaskId": other_task,
-                          "queuedRunTaskId": queued_result["task"]["task_id"],
+                          "blockedHttpStatus": 503, "resumedTaskId": resumed["task"]["task_id"],
                           "retryAfter": paused["retry_after"], "resumed": True}), flush=True)
 
     def rate_limit_key(self, other, proxy):
@@ -1567,7 +1569,22 @@ WHERE attempt_id=:'attempt' AND state='active';
         return self.corgi.admin("GET", f"/resource-pools/{self.pool_id}")["occupied_slots"]
 
     def wait_for_pool_release(self):
-        until("Gateway reclaimed pool slot", lambda: True if self.pool_occupancy() == 0 else None)
+        # The author slot can be free while its automatic validation is still
+        # queued locally. Do not apply the next fault to that earlier Run.
+        workspace = str(uuid.UUID(self.workspace))
+
+        def drained():
+            pending = command("docker", "exec", self.db_name, "psql", "-U", "postgres", "-Atc", f"""
+                SELECT EXISTS (
+                    SELECT FROM runs r LEFT JOIN gateway_author_dispatches d ON r.id=d.run_id
+                    WHERE r.workspace_id='{workspace}' AND (r.status IN
+                        ('queued','dispatched','running','collecting','cancelling')
+                        OR NOT r.slot_released OR (d.run_id IS NOT NULL AND d.settled_at IS NULL))
+                )
+            """)
+            return True if pending == "f" and self.pool_occupancy() == 0 else None
+
+        until("Whippet dispatch settlement and Gateway slot reclamation", drained)
 
 
 def main():
