@@ -4,7 +4,8 @@ import { readFileSync, cpSync, mkdtempSync, writeFileSync, rmSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { defaultSkillsPath, type SkillManifest } from './manifest.js';
-import { loadToolRegistry, sha256 } from './registry.js';
+import type { JsonSchema } from './schema.js';
+import { loadToolRegistry, sha256, type ToolDefinition } from './registry.js';
 import { validateAuthorInput, serializeAuthorArtifact, type AuthorInput } from './types.js';
 import { runAuthor } from './loop.js';
 import { readAIConfig } from '../ai/config.js';
@@ -189,6 +190,22 @@ test('observer does not count forged feedback content and observer exceptions ca
 test('only fully required schemas become provider strict while local guards stay closed',async()=>{
  const {modelTool,validateToolArguments}=await import('./registry.js');
  const registry=loadToolRegistry(),search=registry.tools.find(t=>t.name==='catalog_search')!;
+ // The proposal requires settings, but individual report items have optional fields.
+ const proposal=registry.tools.find(t=>t.name==='propose_custom_report')!;
+ const item={id:'one',stepId:'step',timing:'after',title:'Result'};
+ const report=(entry:object)=>({stateRevision:0,settings:{schemaVersion:1,items:[entry]}});
+ assert.doesNotThrow(()=>validateToolArguments(proposal,report(item)));
+ assert.throws(()=>validateToolArguments(proposal,report({...item,unknown:true})));
+ assert.throws(()=>validateToolArguments(proposal,report({...item,timing:'during'})));
+ function fullyRequired(schema:JsonSchema):boolean{
+  const properties=schema.properties??{};
+  return Object.keys(properties).every(key=>schema.required?.includes(key)) &&
+   Object.values(properties).every(fullyRequired) && (!schema.items||fullyRequired(schema.items));
+ }
+ function expectedStrict(tool:ToolDefinition){
+  return tool.name==='catalog_search'||(fullyRequired(tool.inputSchema)&&!/"x-max|"oneOf"/.test(JSON.stringify(tool.inputSchema)));
+ }
+ assert.equal(modelTool(proposal).strict,false);
  const before=JSON.stringify(search.inputSchema);
  const v=input('usecase-planner');v.author.allowedTools=['catalog_search','catalog_get','propose_plan'];
  let requests=0;
@@ -197,15 +214,15 @@ test('only fully required schemas become provider strict while local guards stay
   for(const definition of body.tools){
    const original=registry.tools.find(t=>t.name===definition.name)!;
    assert.deepEqual(definition.parameters,JSON.parse(JSON.stringify(original.inputSchema,(key,value)=>key.startsWith('x-')?undefined:value)));
-   const oldStrict=Object.keys(original.inputSchema.properties).every(name=>original.inputSchema.required.includes(name))&&!JSON.stringify(original.inputSchema).includes('"x-max')&&!JSON.stringify(original.inputSchema).includes('"oneOf"');
-   assert.equal(definition.strict,definition.name==='catalog_search'?true:oldStrict);
+   assert.equal(definition.strict,expectedStrict(original),definition.name);
   }
   assert.equal(body.tools.find((t:any)=>t.name==='catalog_search').strict,true);
   assert.deepEqual(Object.keys(body.tools.find((t:any)=>t.name==='catalog_search').parameters.properties).sort(),['limit','query']);
   return new Response('SECRET_SENTINEL strict unsupported',{status:400});
  }}),(e:any)=>e.code==='provider_failed'&&!e.message.includes('SECRET_SENTINEL'));
  assert.equal(requests,1,'provider rejection must not fallback or retry');
- for(const tool of registry.tools){const oldStrict=Object.keys(tool.inputSchema.properties).every(name=>tool.inputSchema.required.includes(name))&&!JSON.stringify(tool.inputSchema).includes('"x-max')&&!JSON.stringify(tool.inputSchema).includes('"oneOf"');assert.equal(modelTool(tool).strict,tool.name==='catalog_search'?true:oldStrict);}
+ for(const tool of registry.tools)assert.equal(modelTool(tool).strict,expectedStrict(tool),tool.name);
+ assert.deepEqual(modelTool(proposal).parameters,proposal.inputSchema);
  assert.equal(JSON.stringify(search.inputSchema),before);
  for(const args of [{query:'界'.repeat(400),limit:10},{query:'x',limit:0},{query:'x',limit:21},{query:'x',limit:1.5}])assert.throws(()=>validateToolArguments(search,args));
  assert.throws(()=>modelTool({...search,inputSchema:{...search.inputSchema,required:['query']}}));

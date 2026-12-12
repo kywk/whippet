@@ -27,25 +27,59 @@ test('non-OK response cleanup obeys total deadline and cancellation without chan
  }
 });
 
-import {mkdtemp,writeFile,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {spawnSync} from 'node:child_process';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {createInterface} from 'node:readline';
+import {loadToolRegistry,sha256} from './registry.js';
+import type {SkillManifest} from './manifest.js';
+import {runtimeDigest,type AuthorRuntime} from './runtime.js';
 import {fileURLToPath} from 'node:url';
 
 test('real main entry emits fixed observations only for explicit M109 opt-in',async()=>{
  const root=await mkdtemp(join(tmpdir(),'whippet-observer-gate-'));
  try{
-  const preload=join(root,'fetch.mjs');
-  // No network or inherited process environment: the real entry runs against a synthetic rejection.
-  await writeFile(preload,"globalThis.fetch=async()=>{throw new Error('synthetic-fetch-rejection');};\n");
+  const skills=new URL('../../skills/test-author/',import.meta.url);
+  const raw=await readFile(new URL('manifest.json',skills));
+  const manifest:SkillManifest=JSON.parse(raw.toString());
+  const registry=loadToolRegistry();
+  const runtime:AuthorRuntime=JSON.parse(await readFile(new URL('../../../../contracts/testdata/agent-runtime.json',import.meta.url),'utf8'));
+  runtime.engine=runtime.profileId='builtin';
+  runtime.sha256=runtimeDigest(runtime);
+  const task:AuthorInput={
+   kind:'author',scriptOrigin:'ai',runId:id,attemptId:id,workspaceId:id,testId:id,agentGateway:true,script:'',timeoutMs:3000,
+   author:{conversationId:id,baseRevision:1,skillId:'test-author',skillVersion:'1',editingSessionId:id,
+    contextRevision:1,sourceVersion:null,conversationSummary:null,allowedTools:[],messages:[{role:'user',content:'synthetic'}],
+    companyAgent:{id:'fixture',harness:runtime.engine,domainInstructions:'Synthetic test only.'},runtime,
+    skills:[{id:manifest.id,version:manifest.version,sha256:sha256(await readFile(new URL('SKILL.md',skills))),
+     manifestSha256:sha256(raw),referenceHashes:Object.fromEntries(manifest.references.map(ref=>[ref.id,ref.sha256]))}],
+    budget:manifest.budget,model:manifest.model,toolRegistryVersion:registry.version,toolRegistrySha256:registry.sha256},
+  };
   for(const [m109,enabled] of [['',false],['0',false],['true',false],['1',true]] as const){
    const work=await mkdtemp(join(root,'attempt-'));
-   await writeFile(join(work,'input.json'),JSON.stringify({kind:'author', scriptOrigin: "ai",runId:id,attemptId:id,script:'',timeoutMs:1000,author:{conversationId:id,baseRevision:1,skillId:'test-author',skillVersion:'1',editingSessionId:id,contextRevision:1,sourceVersion:null,conversationSummary:null,allowedTools:[],messages:[{role:'user',content:'synthetic'}]}}));
-   const child=spawnSync(process.execPath,['--import',preload,fileURLToPath(new URL('./main.js',import.meta.url))],{encoding:'utf8',timeout:5000,env:{WHIPPET_WORK_DIR:work,WHIPPET_AI_ENABLED:'true',OPENCODE_API_KEY:'synthetic-only',WHIPPET_M109_DIAGNOSTICS:m109}});
-   assert.equal(child.status,1);assert.equal(child.error,undefined);
-   assert(!child.stdout.includes('synthetic-fetch-rejection'));assert(!child.stderr.includes('synthetic-fetch-rejection'));
-   const messages=child.stdout.trim().split('\n').map(line=>JSON.parse(line).message as string);
+   await writeFile(join(work,'input.json'),JSON.stringify(task));
+   // Reject the actual Gateway request over stdio without credentials or network access.
+   const child=spawn(process.execPath,[fileURLToPath(new URL('./main.js',import.meta.url)),'--agent-gateway'],
+    {timeout:5000,env:{WHIPPET_WORK_DIR:work,WHIPPET_M109_DIAGNOSTICS:m109}});
+   const closed=once(child,'close');
+   let stderr='',requests=0;
+   const messages:string[]=[];
+   child.stderr.on('data',chunk=>{stderr+=chunk;});
+   for await(const line of createInterface({input:child.stdout})){
+    assert(!line.includes('synthetic-fetch-rejection'));
+    const frame=JSON.parse(line);
+    if(frame.kind==='log'){messages.push(frame.message);continue;}
+    assert.equal(frame.kind,'gateway_model_request');
+    assert.equal(frame.attemptId,id);
+    requests++;
+    child.stdin.write(JSON.stringify({kind:'gateway_response',attemptId:id,requestId:frame.requestId,
+     result:{error:'synthetic-fetch-rejection'}})+'\n');
+   }
+   assert.deepEqual(await closed,[1,null]);
+   assert(!stderr.includes('synthetic-fetch-rejection'));
+   assert.equal(requests,1);
    const observations=messages.filter(message=>message.startsWith('author:observe:'));
    assert.deepEqual(observations,enabled?['author:observe:1:started','author:observe:1:fetchInvoked','author:observe:1:failed']:[]);
    assert.equal(messages.some(message=>message.startsWith('m109_diagnostic:')),m109==='1');

@@ -55,7 +55,9 @@ test("packaged Playwright authoring skill reaches a real request body from a dif
   assert.match(captured, /NOT its accessible name/);
   assert.match(captured, /web-first assertions/);
   assert.match(captured, /read_validation_report/);
-  assert.match(captured, /run independently/);
+  assert.match(captured, /Read the pinned playwright-authoring\/recipe reference/);
+  assert.equal(captured.split("# Playwright recipe").length - 1, 1);
+  assert.match(captured, /Formal validation is a separate keyless Run after reclaim/);
   assert.match(captured, /No skip\/only/);
   assert.ok(captured.includes("await testInfo.attach('after-submit',"));
   assert.match(captured, /Failed runs automatically retain trace ZIP\/error-context Markdown/);
