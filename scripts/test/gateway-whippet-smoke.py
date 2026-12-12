@@ -963,7 +963,7 @@ COMMIT;
         row = command("docker", "exec", self.db_name, "psql", "-U", "postgres", "-Atc", f"""
             SELECT row_to_json(dispatch) FROM (
                 SELECT workspace_id, corgi_workspace_id, corgi_project_id, task_id, assigned_agent_id,
-                       submission, retry_after, retry_after > now() AS backoff_active,
+                       submission, submission_blocked_key, retry_after, retry_after > now() AS backoff_active,
                        last_reason_code, EXTRACT(EPOCH FROM (retry_after - checked_at)) AS backoff_seconds,
                        COALESCE(actor_id, 'whippet-mcp:' || actor_token_id::text) AS actor
                 FROM gateway_author_dispatches WHERE run_id='{safe_id}'
@@ -1147,6 +1147,17 @@ COMMIT;
         print(json.dumps({"entry": "key-rotation", "projectId": self.project.id, "keyVersion": state["keyVersion"],
                           "inFlightTaskId": active["task_id"], "newTaskId": new_task["task"]["task_id"]}), flush=True)
 
+    def reauthorize(self, run_id):
+        # Restoring the remote service alone cannot unlock a rejected key.
+        before = self.route_state()["keyVersion"]
+        row = self.dispatch_row(run_id)
+        assert row["submission_blocked_key"] == before and row["task_id"] is None
+        key = self.project.key
+        state = self.api("PUT", self.route, {
+            "projectKey": key["token"], "keyExpiresAt": key["key"]["expires_at"],
+        })
+        assert state["keyVersion"] == before + 1
+
     def suspend_key(self, other):
         self.wait_for_pool_release()
         key = self.project.key["key"]
@@ -1174,6 +1185,7 @@ COMMIT;
         finally:
             self.set_key_status(key, "resume")
 
+        self.reauthorize(run_id)
         self.done(run_id)
         completed, _ = self.gateway_task(run_id)
         assert self.dispatch_row(run_id)["submission"] == paused["submission"]
@@ -1280,6 +1292,9 @@ COMMIT;
                 set_status("active")
 
         self.check_independent_task(other, other_run, other_task)
+        until("Project suspension window", lambda: None if self.dispatch_row(run_id)["backoff_active"] else True)
+        self.check_unsent_run(proxy, run_id, paused)
+        self.reauthorize(run_id)
         task_id = self.check_resubmitted(proxy, run_id, paused, rejected, 60)
         resumed_run = self.author(blocked, "請撰寫合成標題測試。")
         self.done(resumed_run)

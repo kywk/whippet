@@ -110,12 +110,12 @@ Workspace 已完成設定時，僅更新 Key（其餘欄位省略即沿用現值
 
 | Corgi HTTP / `error.code` | Whippet 行為 | 是否將未送出 Run 標為 `failed` |
 | --- | --- | --- |
-| `401 credential_suspended` | 寫入 `last_health_error_code='credential_suspended'`，設定 `retry_after = now() + 60s`，停止重試 | **否**（恢復後以原冪等鍵續送） |
+| `401 credential_suspended` | 寫入 `last_health_error_code='credential_suspended'`，設定 `retry_after = now() + 60s`，停止重試 | **否**（恢復並重新設定金鑰後以原冪等鍵續送） |
 | `401 unauthenticated` | 寫入 `last_health_error_code='unauthenticated'`，設定 `retry_after = now() + 60s`，發 warning log 等待熱輪替 | **否** |
-| `403 project_suspended` | 寫入 `last_health_error_code='project_suspended'`，新送件設 `retry_after = now() + 60s`；既有任務持續 `Lookup` | **否** |
+| `403 project_suspended` | 寫入 `last_health_error_code='project_suspended'`，已受理但未送達的請求封鎖原鍵版本。既有任務持續 `Lookup` | **否** |
 | `429 rate_limited` | 解析 `Retry-After` 標頭（預設至少 5s），寫入 `retry_after`，不影響其他 Workspace | **否** |
 | `400 invalid_request`／`403 policy_denied`／`404 not_found`（首次送件前或首次送件） | 記錄 `last_reason_code`，立即結算該筆未受理 Run | **是**（僅限尚未受理的首次請求） |
-| `5xx` 或網路逾時 | 指數退避（2s → 4s → 8s → 最大 30s），以相同冪等鍵與內容重送 | **否** |
+| `5xx` 或網路逾時 | 未取得 task ID 時依下節上限以相同冪等鍵和內容重送，已取得時只對帳 | **否** |
 
 Whippet 在排隊期間將最近的 `last_reason_code` 透過 Run API 的 `gatewayReasonCode` 欄位回傳。
 
