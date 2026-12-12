@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent, ReactNode } from 'react';
-import { ApiError, errorMessage } from './api';
+import { ApiError, errorMessage, type MessageProgress } from './api';
 import { Loading, Notice, RunProblem, RunStatusBadge } from './components';
-import { AssistantTurn, ChatScroll, Composer, UserTurn, useStoredText } from './chat';
+import { AssistantTurn, ChatScroll, Composer, UserTurn } from './chat';
 import { avatarForSession } from './assistantAvatar';
 import { CancelRunButton } from './TestActions';
 import { AuthorLiveStatus, isBadStatus } from './trail';
@@ -73,7 +73,7 @@ function WorkspaceInterview({ api, apiBase, workspace, active, onReturn, onDirty
   const [current, setCurrent] = useState(workspace);
   const avatar = useMemo(() => avatarForSession(current.conversationId), [current.conversationId]);
   const [conversation, setConversation] = useState<WorkspaceConversationData>();
-  const [content, setContent] = useStoredText(`workspace-${workspace.id}`);
+  const [content, setContent] = useState('');
   const [run, setRun] = useState<Run>();
   const [liveSelection, setLiveSelection] = useState<Run>();
   const [refreshing, setRefreshing] = useState(false);
@@ -152,7 +152,17 @@ function WorkspaceInterview({ api, apiBase, workspace, active, onReturn, onDirty
     return () => { request.abort(); clearTimeout(timer); };
   }, [api, workspace.id, trackedId, refresh]);
 
-  const mutating = sending || proposalBusy || credentialGuard.busy || accountGuard.busy || runtimeGuard.busy;
+  const [progress, setProgress] = useState<MessageProgress>();
+  const refreshMessage = useRef(() => {});
+  refreshMessage.current = () => { void refresh().catch(() => undefined); };
+  useEffect(() => {
+    setProgress(undefined);
+    return api.watchMessage?.(workspace.id, value => {
+      setProgress(value);
+      if (value?.refresh) refreshMessage.current();
+    });
+  }, [api, workspace.id]);
+  const mutating = (sending && !progress?.cancel) || proposalBusy || credentialGuard.busy || accountGuard.busy || runtimeGuard.busy;
   const draft = current.currentProposal;
   const verifyingProposalId = draft?.status === 'pending' && draft.siteReadiness.some((site) => site.accounts.some((account) => account.state === 'running')) ? draft.id : undefined;
   useEffect(() => {
@@ -171,7 +181,7 @@ function WorkspaceInterview({ api, apiBase, workspace, active, onReturn, onDirty
   const reportCredentialGuard = useCallback((state: { dirty: boolean; busy: boolean }) => setCredentialGuard(state), []);
   const reportAccountGuard = useCallback((state: { dirty: boolean; busy: boolean }) => setAccountGuard(state), []);
   const reportRuntimeGuard = useCallback((state: { dirty: boolean; busy: boolean }) => setRuntimeGuard(state), []);
-  const canSend = Boolean(fresh && conversation && !refreshing && !mutating && !runActive && !credentialGuard.dirty);
+  const canSend = Boolean(!sending && !progress?.cancel && fresh && conversation && !refreshing && !mutating && !runActive && !credentialGuard.dirty);
 
   function draftScopeAnswer(origin: string, answer: string) {
     if (!canSend || content) return;
@@ -185,7 +195,7 @@ function WorkspaceInterview({ api, apiBase, workspace, active, onReturn, onDirty
     sendLock.current = true; setSending(true); setSendError(undefined); setNote(undefined); setFresh(false); ++sequence.current;
     const request = new AbortController(); controllers.current.add(request);
     try {
-      const result = await api.sendWorkspaceMessage(workspace.id, { content: content.trim(), revision: current.revision, contextRevision: conversation.contextRevision }, request.signal);
+      const result = await api.sendWorkspaceMessage(workspace.id, { content, revision: current.revision, contextRevision: conversation.contextRevision }, request.signal);
       if (request.signal.aborted) return;
       if (result.conversationId !== conversation.id) throw new ApiError('回應的設定對話不符。', 'WORKSPACE_CONFLICT');
       setContent(''); setRun(result.run); setConversation((previous) => previous ? { ...previous, activeRunId: result.run.id } : previous); setCurrent((previous) => ({ ...previous, activeRunId: result.run.id })); setNote(`訊息已保存並排入設定任務。未確認網站範圍時只能文字訪談；設定提案仍須人工確認。`);
@@ -211,7 +221,7 @@ function WorkspaceInterview({ api, apiBase, workspace, active, onReturn, onDirty
     if (mutating) return;
     if (runtimeGuard.dirty && !window.confirm('Runtime 的選擇尚未儲存。確定返回測試工作台？')) return;
     if (accountGuard.dirty && !window.confirm('測試帳號的說明尚未保存。確定返回測試工作台？')) return;
-    if (credentialGuard.dirty && !window.confirm('返回測試工作台會清除尚未保存的帳密；一般未送出訊息會保留。確定繼續？')) return;
+    if (credentialGuard.dirty && !window.confirm('返回測試工作台會清除尚未保存的帳密；未送出的訊息也會清除。確定繼續？')) return;
     setLiveSelection(undefined);
     onReturn();
   }
@@ -294,6 +304,7 @@ function WorkspaceInterview({ api, apiBase, workspace, active, onReturn, onDirty
           {runError ? <Notice message={runError} /> : null}
         </ChatScroll>
         <div className="composer-dock">
+          {progress?.text ? <div role="status">{progress.text} {progress.cancel ? <button className="button secondary compact" type="button" onClick={() => void progress.cancel?.()}>取消訊息</button> : null}</div> : null}
           {sendError ? <Notice message={sendError} /> : null}
           <Composer id={workspaceMessageId} label="Workspace 需求或修改訊息" value={content} onChange={setContent} onSubmit={() => { void send(); }} placeholder="描述目標網站 URL、驗測目的或需要調整的範圍（請勿填帳密）…" sending={sending} canSend={canSend} reason={reason ?? (note && !content ? note : undefined)} helper={`設定 revision ${current.revision} · 對話版本 ${conversation?.contextRevision ?? '尚未取得'} · 請勿填帳密`} />
         </div>

@@ -11,6 +11,7 @@ import (
 )
 
 type Conversation struct {
+	MessageRequest   *MessageReceipt           `json:"messageRequest,omitempty"`
 	EditingSessionID string                    `json:"editingSessionId"`
 	ID               string                    `json:"id"`
 	TestID           string                    `json:"testId"`

@@ -54,6 +54,27 @@ func (a *API) conversation(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
+	if a.services.Messages != nil && view != "script" {
+		switch v := result.(type) {
+		case author.Conversation:
+			sessionID = v.EditingSessionID
+		case author.ConversationPage:
+			sessionID = v.EditingSessionID
+		}
+		latest, e := a.services.Messages.LatestMessage(r.Context(), id, sessionID)
+		if e != nil {
+			a.fail(w, e)
+			return
+		}
+		switch v := result.(type) {
+		case author.Conversation:
+			v.MessageRequest = latest
+			result = v
+		case author.ConversationPage:
+			v.MessageRequest = latest
+			result = v
+		}
+	}
 	writeJSON(w, http.StatusOK, result)
 }
 
@@ -124,15 +145,5 @@ func (a *API) createAuthor(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "positive revision is required")
 		return
 	}
-	submission, err := a.services.Author.CreateAuthor(r.Context(), id, body.EditingSessionID, body.Content, body.Revision)
-	if err != nil {
-		a.fail(w, err)
-		return
-	}
-	if submission.SimilarTest != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"conversationId": submission.ConversationID, "similarTest": submission.SimilarTest})
-		return
-	}
-	a.engine.Wake()
-	writeJSON(w, http.StatusAccepted, submission)
+	a.acceptMessage(w, r, author.MessageInput{TargetID: id, SessionID: body.EditingSessionID, Content: body.Content, Revision: body.Revision})
 }

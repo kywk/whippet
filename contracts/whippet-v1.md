@@ -74,13 +74,48 @@ EditingSession 包含所屬 Test、來源版本、對話、狀態及目前 revis
 ## 對話、提案與背景
 
 - Message {id,role:"user"|"assistant",content,createdAt,runId?,baseRevision?,baseScript?,appliedRevision?,proposedScript?,validationRunId?}。
-- POST /api/tests/:id/messages {content,revision} → 202 {run:Run,conversationId}；revision 必須等於已儲存草稿，空訊息/超過16000字元回400，有未完成author回409。交易保存user訊息與author Run快照。
+### 非同步訊息
+
+兩種 POST 都必須帶一個 UUID 格式的 `Idempotency-Key`。例如
+`8cc50265-6bdd-442c-b9ef-c089d4ae6d35`。保留完整原文，限 1–16000 字。
+
+| 入口 | JSON 範例 |
+| --- | --- |
+| POST /api/tests/:id/messages | `{"editingSessionId":"cb1a15fa-202e-4050-89de-b469691be708","revision":2,"content":"驗證登入"}` |
+| POST /api/workspaces/:id/messages | `{"revision":1,"contextRevision":0,"content":"設定測試站台"}` |
+
+提交後回 202，Location 為 `/api/workspaces/{wid}/message-requests/{key}`。
+GET 同址回 200。僅本人有目標權限時可查，跨人、跨區或目標隱藏回 404。
+同人同區同鍵同內容重送即使版本已前進也回原收據，處理中 202、已決定 200。
+POST 同址加 `/cancel` 取消未派工請求回 200，已派工走 Run 取消回 202，終態回 200。
+兩種 conversation（含 Test page）附本人最近的 `messageRequest`，依 requestId 合併、忽略舊 sequence。
+新回答使用新鍵，previousRequestId 指向本人同一對話的前一筆。requestId 亦為追蹤碼。
+
+以下依序是受理、分類、派工及其他結果的範例，首筆以外只列變動欄位。dispatched 後以 runId 查 Run。
+similar 沿用原有決策流程，開啟案例時重新驗權。needs_input、similar、rejected、failed、cancelled 都不派工。
+
+```jsonl
+{"requestId":"8cc50265-6bdd-442c-b9ef-c089d4ae6d35","state":"accepted","sequence":1,"conversationId":null,"runId":null,"reasonCode":null,"actions":["cancel"]}
+{"state":"classifying","sequence":2,"actions":["cancel"]}
+{"state":"dispatched","sequence":3,"conversationId":"72a74522-5885-4813-afaf-874618586fd7","runId":"6cf7895c-efa9-4e36-b38d-03e0ad93269a","actions":[]}
+{"state":"needs_input","sequence":3,"reasonCode":"author_clarification_required","message":"請補充頁面、操作或預期結果。","actions":["reply"]}
+{"state":"cancelled","sequence":3,"actions":[]}
+{"state":"similar","sequence":3,"conversationId":"72a74522-5885-4813-afaf-874618586fd7","actions":["edit","continue"],"similarTest":{"id":"1e97f4b1-8901-44ac-ad93-940ac90f4376","testId":"bc5f56e3-39fe-4250-a52e-bc26a3897df1","name":"登入","content":"驗證登入","createdAt":"2026-12-12T00:00:00Z"}}
+{"state":"rejected","sequence":3,"reasonCode":"author_off_topic","message":"請描述要驗證的測試行為。","actions":["reply"]}
+{"state":"failed","sequence":3,"reasonCode":"author_policy_unavailable","message":"無法確認分類結果，請檢查後再送出。","actions":["review"]}
+```
+
+格式錯誤 400、未登入 401、無權 403 或 404、同鍵異文／版本或作用中工作衝突 409、治理限流 429 搭配 Retry-After。缺少路由不呼叫分類，回 503
+`{"error":{"code":"gateway_unavailable","message":"Agent Gateway 暫時無法執行這項工作。"}}`。
+已知未送至 Manager 時最多重試一次。無法確認分類用量時停止，自行確認後以新請求繼續。
+Web 收不到 POST 回覆時先查，查無收據才以原鍵原文重送，前景按 1、2、4、5 秒輪詢，背景暫停。
+
 - assistant baseScript 從 baseRevision 的不可變草稿取得；proposedScript 有產生腳本時即使已套用也回傳，支援重開後前後對照。
 
 | Workspace 操作 | 回應與條件 |
 | --- | --- |
 | GET /api/workspaces/:id/conversation | 純讀設定 Conversation 與完整已存歷史 |
-| POST /api/workspaces/:id/messages | `{content,revision,contextRevision}` → 202 `{run,conversationId}`，透過 Corgi 派工；最多一個未結束設定author |
+| POST /api/workspaces/:id/messages | `{content,revision,contextRevision}` → 202 訊息收據（見上節），透過 Corgi 派工；最多一個未結束設定author |
 | GET /api/workspaces/:id/proposals/:proposalId | 純讀該 Workspace 的 Proposal；跨Workspace404 |
 | POST /api/workspaces/:id/proposals/:proposalId/confirm-scope | `{baseRevision,confirmed:true}` → Proposal＋scope確認狀態；僅授予該提案範圍內的設定探索，不啟用測試或覆寫現行設定 |
 | POST /api/workspaces/:id/proposals/:proposalId/confirm | `{baseRevision,confirmed:true}` → `{workspace,proposal}`；QA 已檢視範圍／角色，原子套用設定及許可，revision+1／active |

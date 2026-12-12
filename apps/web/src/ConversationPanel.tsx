@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { ApiError, errorMessage } from './api';
+import { ApiError, errorMessage, type MessageProgress } from './api';
 import { Loading, Notice, ReportLink, RunProblem, RunStatusBadge } from './components';
-import { AssistantTurn, ChatScroll, Composer, UserTurn, useStoredText } from './chat';
+import { AssistantTurn, ChatScroll, Composer, UserTurn } from './chat';
 import { CustomReportConversation } from './CustomReportConversation';
 import { avatarForSession } from './assistantAvatar';
 import type { AssistantAvatar } from './assistantAvatar';
@@ -68,7 +68,7 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
   const avatar = useMemo(() => avatarForSession(editingSessionId), [editingSessionId]);
   const { conversation, fetchConversation, abortLatest, loadOlder, loadingOlder, olderError, setSimilarTest } =
     useConversationPages(api, testId, editingSessionId, visible, loadRelatedRuns);
-  const [content, setContent] = useStoredText(editingSessionId);
+  const [content, setContent] = useState('');
   const loadedHandoff = useRef(false);
   useEffect(() => {
     if (!handoffContent || loadedHandoff.current) return;
@@ -94,8 +94,17 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
   const handledRuns = useRef(new Set<string>());
   const submitLock = useRef(false);
   const submitController = useRef<AbortController | null>(null);
-  // 只保護「請求正在送達」：未送出的文字已自動保存，AI 任務在背景進行，兩者都不需要綁住畫面。
-  const composerGuarded = submitting || synchronizing || reportWriting;
+  const [progress, setProgress] = useState<MessageProgress>();
+  const refreshMessage = useRef(() => {});
+  refreshMessage.current = () => { setRefreshRevision(value => value + 1); onRefreshRuns(); };
+  useEffect(() => {
+    setProgress(undefined);
+    return api.watchMessage?.(editingSessionId, value => {
+      setProgress(value);
+      if (value?.refresh) refreshMessage.current();
+    });
+  }, [api, editingSessionId]);
+  const composerGuarded = (submitting && !progress?.cancel) || synchronizing || reportWriting;
   useEffect(() => { onGuardChange(composerGuarded); return () => onGuardChange(false); }, [composerGuarded, onGuardChange]);
   useEffect(() => () => submitController.current?.abort(), []);
   useEffect(() => {
@@ -167,7 +176,7 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
 
   const loading = !conversation && !loadError;
   const similarTest = conversation?.similarTest;
-  const blocked = loading || refreshing || composerGuarded || authorActive || draftDirty || draftBusy || !conversation || Boolean(loadError || syncError);
+  const blocked = submitting || !!progress?.cancel || loading || refreshing || composerGuarded || authorActive || draftDirty || draftBusy || !conversation || Boolean(loadError || syncError);
   const reason = authorActive ? 'AI 正在處理這一輪。可以先輸入下一則，完成後再送出；離開此頁也不會中斷。'
     : draftDirty ? '有未儲存的腳本修改，請先到「腳本」儲存，再送出訊息。'
       : draftBusy ? '正在處理草稿操作、同步或 revision 衝突，完成後即可送出。'
@@ -188,9 +197,9 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
   }
 
   async function send(overrideText?: string) {
-    const outgoing = (overrideText ?? content).trim();
+    const outgoing = overrideText ?? content;
     const outgoingCount = Array.from(outgoing).length;
-    if (submitLock.current || blocked || similarTest || !outgoing || outgoingCount > 16_000) return;
+    if (submitLock.current || blocked || similarTest || !outgoing.trim() || outgoingCount > 16_000) return;
     submitLock.current = true; setSubmitting(true); setSubmitError(undefined); setNote(undefined);
     const controller = new AbortController(); submitController.current = controller;
     const revision = draft.revision;
@@ -439,6 +448,7 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
       {liveView}
     </ChatScroll>
     <div className="composer-dock">
+      {progress?.text ? <div role="status">{progress.text} {progress.cancel ? <button className="button secondary compact" type="button" onClick={() => void progress.cancel?.()}>取消訊息</button> : null}</div> : null}
       {submitError ? <Notice message={submitError} /> : null}
       <Composer id="author-message" label="測試需求或修改訊息" value={content} onChange={setContent} onSubmit={() => { void send(); }} placeholder={messages.length ? '與 AI 討論驗證步驟、確認選擇器，或請 AI 排查修正草稿…' : '描述要驗證的 Playwright 測試流程與預期結果…'} sending={submitting} canSend={!blocked && !similarTest} reason={reason ?? (note && !content ? note : undefined)} helper={`Playwright 驗測對話 · 使用已儲存 revision ${draft.revision} · Enter 送出`} />
       {publishReady ? <p className="dock-hint">驗證與摘要已就緒；繼續送出訊息若修改草稿，將使目前的驗證與摘要失效。</p> : null}

@@ -44,6 +44,9 @@ func TestWLA1WorkspaceProposalHTTP(t *testing.T) {
 		t.Helper()
 		request := httptest.NewRequest(method, fixtureOrigin+path, strings.NewReader(body))
 		request.Header.Set("Origin", fixtureOrigin)
+		if strings.HasSuffix(path, "/messages") {
+			request.Header.Set("Idempotency-Key", core.NewID())
+		}
 		if cookie == nil {
 			request.Header.Set("X-Whippet-Admin-Token", fixtureAdminKey)
 		} else {
@@ -76,11 +79,17 @@ func TestWLA1WorkspaceProposalHTTP(t *testing.T) {
 		t.Helper()
 		var conversation workspacedomain.WorkspaceConversation
 		decode(call("GET", path+"/conversation", "", admin, 200), &conversation)
-		var submission author.AuthorSubmission[rundomain.Run]
+		var submission author.MessageReceipt
 		decode(call("POST", path+"/messages", core.JSONText(map[string]any{
 			"content": "設定這次要測試的站台", "revision": read().Revision, "contextRevision": conversation.ContextRevision,
 		}), admin, 202), &submission)
-		a := h.claim(submission.Run.ID)
+		_, err := p.AuthorService.ProcessMessage(ctx)
+		cr2Must(t, err)
+		decode(call("GET", path+"/message-requests/"+submission.RequestID, "", admin, 200), &submission)
+		if submission.RunID == nil {
+			t.Fatal(submission)
+		}
+		a := h.claim(*submission.RunID)
 		if previous == nil {
 			if !strings.Contains(core.JSONText(a.Author), `"workspaceProposal":null`) || author.HasBrowserTools(a.Author) {
 				t.Fatal("first interview had prior content or browser tools")

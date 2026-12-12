@@ -2,7 +2,7 @@ package author
 
 import (
 	"context"
-	"database/sql"
+	"fmt"
 	"sort"
 	"sync"
 	"time"
@@ -11,13 +11,16 @@ import (
 	"github.com/whippet/whippet/services/server/internal/node"
 )
 
+// Only failures before Send prove that no model usage occurred.
+var intentNotSent = fmt.Errorf("%w: no available manager", ErrAuthorPolicy)
+
 type intentScope struct {
-	tx          *sql.Tx
+	tx          core.QueryDB
 	workspaceID string
 }
 type intentScopeKey struct{}
 
-func IntentContext(ctx context.Context, tx *sql.Tx, workspaceID string) context.Context {
+func IntentContext(ctx context.Context, tx core.QueryDB, workspaceID string) context.Context {
 	return context.WithValue(ctx, intentScopeKey{}, intentScope{tx, workspaceID})
 }
 
@@ -93,7 +96,7 @@ func (b *ManagerIntentBroker) request(ctx context.Context, instructions string, 
 		}
 	}
 	if s == nil {
-		return "", ErrAuthorPolicy
+		return "", intentNotSent
 	}
 	id := core.NewID()
 	payload := struct {
@@ -109,7 +112,7 @@ func (b *ManagerIntentBroker) request(ctx context.Context, instructions string, 
 	b.mu.Lock()
 	if b.sessions[s.ManagerID()] != s || len(b.pending) >= 16 {
 		b.mu.Unlock()
-		return "", ErrAuthorPolicy
+		return "", intentNotSent
 	}
 	b.pending[id] = intentReply{s, ch}
 	b.mu.Unlock()

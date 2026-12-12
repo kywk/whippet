@@ -110,6 +110,25 @@ func Run(cfg Config, log *slog.Logger) error {
 		WriteTimeout: 90 * time.Second, IdleTimeout: 90 * time.Second, MaxHeaderBytes: 32 << 10,
 	}
 	go engine.Run(ctx)
+	for i := 0; i < 4; i++ {
+		go func() {
+			for ctx.Err() == nil {
+				worked, err := store.AuthorService.ProcessMessage(ctx)
+				if err != nil && ctx.Err() == nil {
+					log.Error("message worker failed", "error", err)
+				}
+				if worked && err == nil {
+					engine.Wake()
+					continue
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(500 * time.Millisecond):
+				}
+			}
+		}()
+	}
 	gatewayDone := make(chan struct{})
 	go func() {
 		defer close(gatewayDone)

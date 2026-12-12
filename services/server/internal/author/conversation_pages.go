@@ -17,6 +17,7 @@ type ConversationPageQuery struct {
 }
 
 type ConversationPage struct {
+	MessageRequest   *MessageReceipt           `json:"messageRequest,omitempty"`
 	ID               string                    `json:"id"`
 	TestID           string                    `json:"testId"`
 	EditingSessionID string                    `json:"editingSessionId"`

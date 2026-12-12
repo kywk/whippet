@@ -387,7 +387,18 @@ func TestCustomReportToolsPostgres(t *testing.T) {
 				var submission authordomain.AuthorSubmission[rundomain.Run]
 				args := map[string]any{"revision": f.draft.Revision, "editingSessionId": f.draft.EditingSessionID, "content": start["instruction"]}
 				path := "/api/tests/" + f.draft.TestID + "/messages"
-				cr2Must(t, json.Unmarshal(f.qa(t, "POST", path, args, 202), &submission))
+				key := core.NewID()
+				f.request(t, "POST", path, []byte(core.JSONText(args)), map[string]string{"X-Whippet-Admin-Token": fixtureAdminKey, "Idempotency-Key": key}, 202)
+				_, err := f.store.AuthorService.ProcessMessage(f.ctx)
+				cr2Must(t, err)
+				var receipt authordomain.MessageReceipt
+				cr2Must(t, json.Unmarshal(f.qa(t, "GET", "/api/workspaces/"+workspace.ID+"/message-requests/"+key, nil, 200), &receipt))
+				if receipt.RunID == nil {
+					t.Fatal(receipt)
+				}
+				submission.Run, err = f.store.RunService.Run(f.ctx, *receipt.RunID)
+				cr2Must(t, err)
+				submission.ConversationID = *receipt.ConversationID
 				return submission
 			}
 			var invoke func(string, any, bool) json.RawMessage

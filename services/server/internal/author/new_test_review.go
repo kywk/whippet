@@ -138,7 +138,7 @@ func shortlistSimilarTests(ctx context.Context, tx *sql.Tx, s testcase.EditingSe
 	return candidates, rows.Err()
 }
 
-func (p *Service[R]) checkNewTestRequest(ctx context.Context, tx *sql.Tx, s testcase.EditingSession, skill string, messages []core.ChatMessage, continuation bool) (*SimilarTestSuggestion, error) {
+func (p *Service[R]) checkNewTestRequest(ctx context.Context, tx *sql.Tx, s testcase.EditingSession, skill string, messages []core.ChatMessage, continuation bool, decision *intentDecisionInput) (*SimilarTestSuggestion, error) {
 	review, err := readNewTestReview(ctx, tx, s)
 	if err != nil {
 		return nil, err
@@ -165,7 +165,12 @@ func (p *Service[R]) checkNewTestRequest(ctx context.Context, tx *sql.Tx, s test
 				return nil, err
 			}
 			if len(candidates) > 0 {
-				match, err := gate(IntentContext(ctx, tx, s.WorkspaceID), messages, candidates)
+				var match string
+				if decision != nil {
+					match, err = decision.resolve(skill, messages, candidates)
+				} else {
+					match, err = gate(IntentContext(ctx, tx, s.WorkspaceID), messages, candidates)
+				}
 				if err != nil || match == "" {
 					return nil, err
 				}
@@ -182,7 +187,7 @@ func (p *Service[R]) checkNewTestRequest(ctx context.Context, tx *sql.Tx, s test
 			}
 		}
 	}
-	return nil, p.CheckAuthorIntent(IntentContext(ctx, tx, s.WorkspaceID), skill, messages)
+	return nil, p.messageIntent(IntentContext(ctx, tx, s.WorkspaceID), decision, skill, messages)
 }
 
 func (p *Service[R]) DecideSimilarTest(ctx context.Context, testID, sessionID, reviewID string, revision int, choice string) (SimilarTestDecision[R], error) {

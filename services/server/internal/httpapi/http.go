@@ -144,6 +144,8 @@ func (a *API) Handler(managerConnect http.Handler) http.Handler {
 	workspace("GET /api/workspaces/{id}/agent-tool-audit", core.ManageAgentTokens, a.mcpFeature(a.listAgentAudit))
 	handle("GET /api/workspaces/{id}/browser-sessions", a.mcpFeature(a.workspaceAPI(workspaceByID, core.ManageSettings, a.listBrowserSessions)))
 	workspace("GET /api/workspaces/{id}/conversation", core.ManageSettings, a.workspaceConversation)
+	workspace("GET /api/workspaces/{id}/message-requests/{key}", core.UseTests, a.messageStatus)
+	workspace("POST /api/workspaces/{id}/message-requests/{key}/cancel", core.UseTests, a.messageStatus)
 	workspace("POST /api/workspaces/{id}/messages", core.ManageSettings, a.workspaceMessage)
 	workspace("GET /api/workspaces/{id}/proposals/{proposalId}", core.ManageSettings, a.workspaceProposal)
 	workspace("POST /api/workspaces/{id}/proposals/{proposalId}/{action}", core.ManageSettings, a.workspaceProposalAction)
