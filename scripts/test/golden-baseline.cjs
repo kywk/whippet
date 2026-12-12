@@ -152,9 +152,10 @@ function parseJsonSafe(buf) {
   try { return JSON.parse(buf.toString('utf8')); } catch (_) { return null; }
 }
 
-async function apiCall(apiBase, timeoutMs, method, p, body, sessionCookie) {
+async function apiCall(apiBase, timeoutMs, method, p, body, sessionCookie, requestId) {
   const url = apiBase.replace(/\/+$/, '') + p;
   const headers = sessionCookie ? { Cookie: sessionCookie, Origin: new URL(apiBase).origin } : {};
+  if (requestId) headers['Idempotency-Key'] = requestId;
   const r = await fetchUrl(url, timeoutMs, method, body, headers);
   const text = r.body.toString('utf8');
   const json = parseJsonSafe(r.body);
@@ -908,17 +909,36 @@ async function runLiveOneTask(apiBase, o, task, idx, manifest) {
         _submittedContent = task.prompt;
       }
     }
-    r = await call('POST', `/api/tests/${rec.testId}/messages`, { editingSessionId: rec.sessionId, revision, content: _submittedContent });
+    rec.requestId = require('node:crypto').randomUUID();
+    r = await apiCall(apiBase, o.timeout, 'POST', `/api/tests/${rec.testId}/messages`,
+      { editingSessionId: rec.sessionId, revision, content: _submittedContent }, o.sessionCookie, rec.requestId);
     if (r.status !== 202 && r.status !== 200 && r.status !== 201) {
       if (isCapabilityMissing(r.status)) { rec.verdict = 'BLOCKED'; rec.reason = `POST messages -> HTTP ${r.status}（未部署）`; }
       else { rec.verdict = 'FAIL'; rec.reason = `POST messages -> HTTP ${r.status}（${(r.json && r.json.error && r.json.error.code) || r.text.slice(0, 200)}），不假 PASS`; }
       rec.details.push('FAIL-obs:' + rec.reason);
       return rec;
     }
-    const runObj = r.json.run || r.json;
-    rec.authorRunId = runObj.id || runObj.runId || null;
-    rec.conversationId = r.json.conversationId || (r.json.conversation && r.json.conversation.id) || null;
-    if (!rec.authorRunId) { rec.verdict = 'FAIL'; rec.reason = 'messages 回應缺 run id'; return rec; }
+    const deadline = Date.now() + o.runTimeout;
+    while (true) {
+      const receipt = r.json;
+      if (![200, 202].includes(r.status) || receipt?.requestId !== rec.requestId) {
+        rec.verdict = 'FAIL';
+        rec.reason = `收據不符或查詢失敗 HTTP ${r.status}`;
+        return rec;
+      }
+      if (receipt.state === 'dispatched' && isUuid(receipt.runId)) {
+        rec.authorRunId = receipt.runId;
+        rec.conversationId = receipt.conversationId || null;
+        break;
+      }
+      if (!['accepted', 'classifying'].includes(receipt.state) || Date.now() >= deadline) {
+        rec.verdict = 'FAIL';
+        rec.reason = `未取得派工 Run（${receipt.state} / ${receipt.reasonCode || '-'}）`;
+        return rec;
+      }
+      await sleep(o.pollInterval);
+      r = await call('GET', `/api/workspaces/${rec.workspaceId}/message-requests/${rec.requestId}`);
+    }
 
     // 7. 輪詢至終態（僅 v1 終態停止；timed_out/interrupted 亦停止並如實記錄）
     const polled = await pollRun(apiBase, o.timeout, o.pollInterval, o.runTimeout, rec.authorRunId, o.sessionCookie);
@@ -1365,7 +1385,7 @@ async function main() {
     id: r.id, category: r.category, title: r.title,
     builtin: r.verdict, reason: r.reason, details: r.details,
     workspaceId: r.workspaceId, testId: r.testId, testKind: r.testKind || null, sessionId: r.sessionId,
-    authorRunId: r.authorRunId, validationRunId: r.validationRunId || null, conversationId: r.conversationId || null,
+    requestId: r.requestId || null, authorRunId: r.authorRunId, validationRunId: r.validationRunId || null, conversationId: r.conversationId || null,
     authorRunStatus: r.authorRunStatus || null, validationStatus: r.validationStatus || null,
     metrics: r.metrics, m10Probe: r.m10Probe || {}, cleanup: r.cleanup || null, elapsedMs: r.elapsedMs,
   }));

@@ -1167,8 +1167,19 @@ class Acceptance:
             yield
 
     def author(self, draft, instruction):
-        result = self.api.api("POST", draft.path + "/messages", {**draft.edit_body(), "content": instruction}, codes=(202,))
-        return id_of(result["run"])
+        key = str(uuid4())
+        result = self.api.send("POST", "/api" + draft.path + "/messages",
+                               {**draft.edit_body(), "content": instruction},
+                               headers={"Idempotency-Key": key}, codes=(202,)).json()
+        require(result.get("requestId") == key, "author receipt mismatch")
+
+        def decided(receipt):
+            require(receipt.get("requestId") == key, "author lookup mismatch")
+            return receipt.get("state") not in ("accepted", "classifying")
+
+        result = self.poll(key, lambda: self.api.api("GET", f"/workspaces/{self.workspace}/message-requests/{key}"), decided)
+        require(result.get("state") == "dispatched", f"author not dispatched: {key} {result.get('reasonCode')}")
+        return id_of(result, "runId")
 
     def mcp_call(self, token, tool, arguments, *, denial=False):
         call_id = str(uuid4())
