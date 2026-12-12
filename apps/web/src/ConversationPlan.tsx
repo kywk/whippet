@@ -1,10 +1,11 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { errorMessage, resolveReportUrl } from './api';
+import { ApiError, errorMessage, resolveReportUrl } from './api';
 import { EditorContext } from './ConversationState';
 import { Notice, ReportLink, RunStatusBadge } from './components';
 import { collapseDiff, diffLines } from './diff';
 import { useResource } from './hooks';
-import { batchPublishReady, PLAN_ACTIVE_POLL_MS, PLAN_IDLE_POLL_MS } from './plan';
+import { PlanRecovery, type Recovery } from './PlanRecovery';
+import { batchKey, olderWorkflow, planControls, summaryMatches, batchPublishReady, PLAN_ACTIVE_POLL_MS, PLAN_IDLE_POLL_MS } from './plan';
 import { RunArtifacts } from './RunArtifacts';
 import { isActiveRun } from './types';
 import type { Draft, Plan, PlanSummary, Run, Version, WhippetApi } from './types';
@@ -26,6 +27,9 @@ async function readPlan(api: WhippetApi, test: string, session: string, workspac
     api.getRun(plan.validationRunId, signal),
     plan.status === 'composed' ? api.getPlanSummary(plan.id, signal) : null,
   ]);
+  for (const response of [run, summary]) {
+    if (response.status === 'rejected' && response.reason instanceof ApiError && [401, 403].includes(response.reason.status)) throw response.reason;
+  }
   if (run.status === 'fulfilled' && run.value.kind === 'validation' && run.value.id === plan.validationRunId &&
     run.value.workspaceId === workspace && run.value.testId === test && run.value.editingSessionId === session && run.value.draftRevision === plan.baseRevision) {
     snapshot.validation = run.value;
@@ -35,7 +39,7 @@ async function readPlan(api: WhippetApi, test: string, session: string, workspac
   return snapshot;
 }
 
-type Action = 'start' | 'step' | 'cancel' | 'publish' | 'summary';
+type Action = 'recovery' | 'start' | 'step' | 'cancel' | 'publish' | 'summary';
 interface Props {
   api: WhippetApi; apiBase: string; draft: Draft; name?: string; visible: boolean; blocked: boolean; editing: boolean;
   refreshKey: string; onRefresh: () => void; onEdit: () => void;
@@ -45,6 +49,8 @@ interface Props {
 export function ConversationPlan({ api, apiBase, draft, name, visible, blocked, editing, refreshKey, onRefresh, onEdit, onBusy, onRunning }: Props) {
   const { session, release, published } = useContext(EditorContext)!;
   const { id, testId, workspaceId, contextRevision } = session;
+  const [query, setQuery] = useState(0);
+  const [offline, setOffline] = useState(!navigator.onLine);
   const [snapshot, setSnapshot] = useState<Snapshot | null>();
   const [decisions, setDecisions] = useState<string[]>([]);
   const [previous, setPrevious] = useState<Snapshot[]>([]);
@@ -61,9 +67,15 @@ export function ConversationPlan({ api, apiBase, draft, name, visible, blocked, 
   useEffect(() => () => mutation.current?.abort(), []);
 
   useEffect(() => {
+    function sync() { setOffline(!navigator.onLine); setFresh(false); setQuery(n => n + 1); }
+    window.addEventListener('offline', sync);
+    window.addEventListener('online', sync);
+    return () => { window.removeEventListener('offline', sync); window.removeEventListener('online', sync); };
+  }, []);
+  useEffect(() => {
     setFresh(false);
     setChecked('');
-    if (!visible || pending) return;
+    if (!visible || pending || offline) return;
     const controller = new AbortController();
     const { signal } = controller;
     let timer: ReturnType<typeof setTimeout>;
@@ -73,6 +85,7 @@ export function ConversationPlan({ api, apiBase, draft, name, visible, blocked, 
         const next = await readPlan(api, testId, id, workspaceId, signal);
         if (signal.aborted || mutation.current) return;
         const old = last.current;
+        if (olderWorkflow(old?.plan, next?.plan ?? null)) throw new Error('收到較舊進度，請重新查詢。');
         if (old && (old.plan.id !== next?.plan.id || old.plan.revision !== next.plan.revision ||
           (old.validation && old.validation.id !== next.plan.validationRunId))) {
           setPrevious(items => [...items.filter(item => item.plan.id !== old.plan.id ||
@@ -83,13 +96,19 @@ export function ConversationPlan({ api, apiBase, draft, name, visible, blocked, 
         setSnapshot(next);
         setFresh(true);
         setProblem(undefined);
-        active = next?.plan.status === 'running' || (next?.plan.status === 'composed' &&
+        active = !!(next && planControls(next.plan, draft.revision, contextRevision).active) || next?.plan.status === 'running' || (next?.plan.status === 'composed' &&
           (!next.summary || isActiveRun(next.summary) || !next.validation || isActiveRun(next.validation)));
-        if (next && (next.plan.status === 'done' || next.plan.baseRevision > draft.revision || next.plan.contextRevision > (contextRevision ?? 0) ||
+        if (next && (next.plan.workflow?.phase !== old?.plan.workflow?.phase || next.plan.status === 'done' || next.plan.baseRevision > draft.revision || next.plan.contextRevision > (contextRevision ?? 0) ||
           next.plan.validationRunId !== old?.plan.validationRunId || next.validation?.status !== old?.validation?.status)) refresh.current();
       } catch (cause) {
         if (signal.aborted || mutation.current) return;
-        setProblem(`正在重新連線，已保留上次進度。${errorMessage(cause)}`);
+        if (cause instanceof ApiError && [401, 403].includes(cause.status)) {
+          setSnapshot(undefined); last.current = null; setPrevious([]); setDecisions([]);
+          setProblem('無權讀取計畫，請聯絡工作區管理員。');
+          setFresh(false); setChecked(''); return;
+        }
+        setProblem(cause instanceof ApiError && cause.code === 'INVALID_RESPONSE'
+          ? '無法辨識進度，已停用操作。請重新載入。' : '重新連線中，已保留上次進度。');
         setFresh(false);
         setChecked('');
       }
@@ -97,32 +116,44 @@ export function ConversationPlan({ api, apiBase, draft, name, visible, blocked, 
     }
     void poll();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [api, testId, id, workspaceId, draft.revision, contextRevision, refreshKey, visible, pending]);
+  }, [api, testId, id, workspaceId, draft.revision, contextRevision, refreshKey, visible, pending, query, offline]);
 
   const plan = snapshot?.plan;
   const summary = snapshot?.summary;
   const validation = snapshot?.validation;
-  const running = plan?.status === 'running' || !!(validation && isActiveRun(validation)) || !!(summary && isActiveRun(summary));
-  useEffect(() => { onRunning(visible && running); return () => onRunning(false); }, [visible, running, onRunning]);
+  const controls = plan && planControls(plan, draft.revision, contextRevision);
+  const running = controls?.active || plan?.status === 'running' || !!(validation && isActiveRun(validation)) || !!(summary && isActiveRun(summary));
+  const hold = running || !fresh || !!failure || !!snapshot?.problem || session.reclaimPending ||
+    (!!plan && (!controls?.current || (!controls.edit && !controls.publish && !plan.workflow?.actions.includes('reply'))));
+  useEffect(() => { onRunning(visible && hold); return () => onRunning(false); }, [visible, hold, onRunning]);
   const matching = plan && plan.baseRevision === draft.revision && plan.contextRevision === contextRevision;
-  const locked = !fresh || blocked || !!pending || !visible || session.reclaimPending;
-  const disabled = locked || editing;
-  const review = plan?.status === 'draft' || plan?.status === 'confirmed';
+  const locked = !!failure || !controls?.current || !fresh || offline || blocked || !!pending || !visible || session.status !== 'active' || !!snapshot?.problem;
+  const disabled = locked || editing || session.reclaimPending;
+  const review = controls?.confirm;
   const verified = matching && validation && validation.status === 'succeeded' && draft.validationRunId === validation.id &&
     draft.validationStatus === 'succeeded' && resolveReportUrl(validation.reportUrl, apiBase, location.href);
-  const ready = verified && !snapshot?.problem && batchPublishReady(plan, summary);
-  const confirmation = ready ? JSON.stringify([plan, summary, validation?.reportUrl, draft.updatedAt]) : '';
+  const related = plan && summaryMatches(plan, summary);
+  const maySummarize = controls?.retrySummary && verified && related && (summary?.status === 'failed' || summary?.status === 'timed_out');
+  const ready = controls?.publish && related && verified && !snapshot?.problem && batchPublishReady(plan, summary);
+  const confirmation = ready && summary ? batchKey(plan, summary, verified, draft.updatedAt) : '';
   const confirmed = !!confirmation && checked === confirmation;
-  useEffect(() => { if (disabled || !confirmation) setChecked(''); }, [disabled, confirmation]);
+  useEffect(() => { if (disabled || !confirmation) setChecked(''); else setChecked(previous => previous === confirmation ? previous : ''); }, [disabled, confirmation]);
 
-  async function act(action: Action) {
-    if (locked || (editing && action !== 'cancel') || mutation.current || !plan) return;
+  async function act(action: Action, recover?: Recovery) {
+    if (locked || (disabled && action !== 'cancel') || mutation.current || !plan) return;
+    if ((action === 'start' || action === 'step') && !review || action === 'cancel' && !controls?.cancel ||
+        action === 'summary' && !maySummarize || action === 'publish' && !confirmed) return;
     const controller = new AbortController();
     mutation.current = controller;
     const { signal } = controller;
     setFresh(false); setPending(action); onBusy(true); setChecked(''); setFailure(undefined);
     heading.current?.focus();
     try {
+      if (recover) {
+        const note = await recover(signal);
+        if (!signal.aborted) setDecisions(items => [...items, note]);
+        return;
+      }
       if (action === 'publish' && confirmed && summary) {
         const result = await api.publishPlan(plan.id, plan.revision, summary.runId, signal);
         if (signal.aborted) return;
@@ -148,7 +179,9 @@ export function ConversationPlan({ api, apiBase, draft, name, visible, blocked, 
         setDecisions(items => [...items, `測試計畫 ${plan.revision} · ${decision}`]);
       }
     } catch (cause) {
-      if (!signal.aborted) setFailure(`${errorMessage(cause)} 正在查詢目前狀態，請重新核對。`);
+      if (!signal.aborted) setFailure(cause instanceof ApiError && [401, 403].includes(cause.status)
+        ? '操作權限不足，請聯絡工作區管理員。'
+        : `${errorMessage(cause)} 正在查詢目前狀態，請重新核對。不會自動重送。`);
     } finally {
       if (!signal.aborted) {
         mutation.current = null;
@@ -158,10 +191,19 @@ export function ConversationPlan({ api, apiBase, draft, name, visible, blocked, 
   }
 
   if (!visible) return null;
-  if (!plan) return problem ? <Notice message={problem} /> : null;
+  const queryButton = <button className="button secondary" disabled={!!pending || offline}
+    onClick={() => { setFailure(undefined); setFresh(false); setQuery(n => n + 1); onRefresh(); }}>查詢進度</button>;
+  if (!plan || !controls) return problem ? <div><Notice message={problem} />{queryButton}</div> : null;
   const completed = plan.stages.filter(stage => stage.status === 'ready').length;
   const title = pending === 'publish' ? '發佈中' : pending === 'cancel' ? '取消中' : pending ? '正在確認進度'
+    : !controls.known || problem || offline ? '等待確認進度'
+    : plan.workflow?.phase === 'reconciling' ? plan.workflow.reasonCode === 'user_cancelled' ? '取消中' : '正在取得結果'
+    : plan.workflow?.phase === 'preparing' && plan.status !== 'composed' ? '正在準備測試'
+    : controls.active && plan.status === 'composed' && verified ? '正在整理摘要'
+    : controls.active && controls.stage?.status === 'validating' ? '驗證中'
+    : controls.resume ? '已停止，可接續' : controls.retrySummary ? '摘要尚未完成'
     : review ? plan.status === 'confirmed' ? '請確認剩餘步驟' : '請確認測試內容'
+    : plan.workflow?.phase === 'blocked' ? '已停止'
     : plan.status === 'running' ? '正在製作測試' : plan.status === 'done' ? '已發佈'
     : plan.status === 'stopped' ? '已停止' : ready ? '驗證通過，請確認發佈'
     : summary && !isActiveRun(summary) && verified ? '請核對摘要與發佈資格'
@@ -171,8 +213,10 @@ export function ConversationPlan({ api, apiBase, draft, name, visible, blocked, 
     <header><span>測試計畫 {plan.revision} · 已完成 {completed} / {plan.stages.length} 步</span>
       <h2 tabIndex={-1} ref={heading} aria-live="polite">{title}</h2>
     </header>
+    {offline && <p>重新連線中，已保留上次進度。</p>}
     {problem && <Notice message={problem} />}
     {failure && <Notice message={failure} />}
+    {session.reclaimPending && !running && <p>正在等待回收，請稍後查詢進度。</p>}
     {snapshot?.problem && <Notice message={snapshot.problem} />}
     <p>{draft.workspaceSettings?.defaultTestUrl || name || '目前測試案例'} · 目前草稿 r{draft.revision}</p>
     {release && <VersionComparison api={api} apiBase={apiBase} version={release} draft={draft} />}
@@ -182,7 +226,8 @@ export function ConversationPlan({ api, apiBase, draft, name, visible, blocked, 
       <p className="inline-hint">請核對使用身分、寫入資料與每步預期。若有遺漏，請在對話補充。</p>
     </details>
     {plan.throughStageId && <p>分步模式 · 本次只做到「{plan.stages.find(stage => stage.id === plan.throughStageId)?.title}」</p>}
-    {plan.error && <p className="blocked-hint">{plan.error}</p>}
+    <PlanRecovery api={api} apiBase={apiBase} plan={plan} controls={controls} disabled={disabled}
+      workspace={workspaceId} validation={validation} submit={request => act('recovery', request)} />
     {!matching && <p className="blocked-hint">草稿或需求已變更，請重新核對最新計畫。</p>}
     {editing && !running && <p className="inline-hint">有尚未送出的修改，請先送出或清空輸入。</p>}
     {review && <div className="action-row">
@@ -195,7 +240,7 @@ export function ConversationPlan({ api, apiBase, draft, name, visible, blocked, 
       {validation.error && <p className="blocked-hint">{validation.error}</p>}
       <RunArtifacts key={validation.id} api={api} apiBase={apiBase} run={validation} />
     </div>}
-    {summary && validation?.status === 'succeeded' && (summary.stale || summary.planRevision !== plan.revision ? <p>摘要已過期。</p> : <>
+    {summary && validation?.status === 'succeeded' && (!related ? <p>摘要已過期。</p> : <>
       <h3>一起發佈的案例與共用步驟</h3>
       <p>{summary.name || name || '目前測試案例'} · r{plan.baseRevision}</p>
       {summary.candidates.map(item => <p key={item.versionId}>{item.name} · r{item.revision}</p>)}
@@ -210,11 +255,14 @@ export function ConversationPlan({ api, apiBase, draft, name, visible, blocked, 
       <button className="button primary" disabled={disabled || !confirmed} onClick={() => act('publish')}>確認發佈</button>
     </>}
     {validation && !isActiveRun(validation) && <Report key={validation.id} apiBase={apiBase} run={validation} />}
-    {verified && !ready && !snapshot?.problem && plan.status === 'composed' && (!summary || summary.stale || summary.status === 'failed') &&
-      <button className="button secondary" disabled={disabled} onClick={() => act('summary')}>{summary ? '重新產生摘要' : '產生摘要'}</button>}
+    {maySummarize && <>
+      <p>已保留驗證結果，只重新整理摘要，不會重跑測試。</p>
+      <button className="button primary" disabled={disabled} onClick={() => act('summary')}>重新產生摘要</button>
+    </>}
     <div className="action-row">
-      {!running && plan.status !== 'done' && <button className="button quiet" disabled={disabled} onClick={onEdit}>修改需求</button>}
-      {(review || plan.status === 'running') && <button className="button quiet" disabled={locked} onClick={() => act('cancel')}>取消計畫</button>}
+      {queryButton}
+      {controls.edit && <button className="button quiet" disabled={disabled} onClick={onEdit}>修改需求</button>}
+      {controls.cancel && <button className="button quiet" disabled={locked} onClick={() => act('cancel')}>取消計畫</button>}
     </div>
     {decisions.length > 0 && <details>
       <summary>本次操作紀錄</summary>

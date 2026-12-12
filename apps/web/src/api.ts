@@ -397,6 +397,8 @@ function parsePlan(value: unknown): Plan {
   if (w && (w.planId !== data.id || w.editingSessionId !== data.editingSessionId || w.testId !== data.testId || w.planRevision !== data.revision)) throw new ApiError('計畫進度不符，請重新載入。', 'INVALID_RESPONSE');
   const workflow = w && {
     phase: choice(w.phase, ['preparing','running','awaiting_input','awaiting_confirmation','reconciling','blocked','ready_to_publish','published'] as const),
+    revision: revision(w.revision), contextRevision: revision(w.contextRevision), completedStages: revision(w.completedStages),
+    lastProgressAt: string(w.lastProgressAt), attemptId: optionalString(w.attemptId),
     sequence: revision(w.sequence), actions: array(w.actions, string), reasonCode: optionalString(w.reasonCode), delayed: bool(w.delayed),
     runId: optionalString(w.runId), taskId: optionalString(w.taskId), stageId: optionalString(w.stageId),
     candidateVersionId: optionalString(w.candidateVersionId), bundleHash: w.bundleHash == null ? undefined : hash(w.bundleHash),

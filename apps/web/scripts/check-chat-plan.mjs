@@ -60,6 +60,22 @@ const planId = uuid(400), planPath = `/tests/${useCase.id}/plan`, summaryPath = 
 const stage = { id: 'check', title: '合成 Stage', action: 'create', status: 'pending', args: {},
   module: { slug: 'fixture-stage', moduleKind: 'step', description: '合成驗證' } };
 let plan = { id: planId, testId: useCase.id, editingSessionId: useCase.sessionId, revision: 1, baseRevision: 7, contextRevision: 1, status: 'draft', stages: [stage] };
+let sequence = 0;
+function projected(value, override) {
+  if (!value) return null;
+  const stage = value.stages.find(item => item.status !== 'ready');
+  const [phase, actions] = {
+    draft: ['awaiting_confirmation', ['confirm_plan', 'edit_plan']],
+    running: ['running', ['cancel', 'view_progress']],
+    composed: ['ready_to_publish', ['review', 'publish']],
+    stopped: ['blocked', []],
+  }[value.status];
+  return { ...value, workflow: { testId: value.testId, editingSessionId: value.editingSessionId,
+    planId: value.id, planRevision: value.revision, contextRevision: value.contextRevision, revision: value.baseRevision,
+    sequence: ++sequence, lastProgressAt: at, delayed: false, phase, actions, stageId: stage?.id,
+    completedStages: stage ? value.stages.indexOf(stage) : value.stages.length,
+    runId: value.status === 'composed' ? uuid(502) : value.validationRunId, ...override } };
+}
 let signedIn = false;
 let planReadGate;
 const calls = [], errors = [];
@@ -83,12 +99,12 @@ function serve(path, method, query, body) {
   if (path === '/plans/' + planId + '/confirm') {
     assert.deepEqual(body, { confirmed: true, planRevision: 8, throughStageId: stage.id });
     plan = { ...plan, status: 'running' };
-    return { plan };
+    return { plan: projected(plan) };
   }
   if (path === '/plans/' + planId + '/cancel') {
     assert.deepEqual(body, { planRevision: 8 });
     plan = { ...plan, status: 'stopped' };
-    return { plan };
+    return { plan: projected(plan) };
   }
   if (path === summaryPath) return { summary: null };
   if (path === planPath) {
@@ -101,7 +117,7 @@ function serve(path, method, query, body) {
       return { plan: receipt };
     }
     assert.equal(query.get('editingSessionId'), useCase.sessionId);
-    return { plan };
+    return { plan: projected(plan) };
   }
   if (path === `/runs/${partial.id}/continue` && method === 'POST') {
     assert.deepEqual(body, { editingSessionId: chat.sessionId, revision: 7 });
@@ -181,7 +197,7 @@ try {
   const select = (test) => page.locator('.test-item').filter({ hasText: test.name }).click();
   await select(chat);
   const stored = page.getByRole('list', { name: '已儲存的對話訊息' });
-  await stored.getByText(fullReply, { exact: true }).waitFor();
+  await stored.getByText(fullReply, { exact: true }).waitFor().catch(async error => { console.error(errors, (await page.locator('body').innerText()).slice(-650)); throw error; });
   assert.equal(await stored.locator(':scope > li:not(.pending)').count(), 40);
   const chatCalls = () => calls.filter(({ path }) => path === `/tests/${chat.id}/conversation`);
   assert.ok(chatCalls().every(({ query }) => query.get('view') === 'page'));
@@ -301,7 +317,7 @@ try {
   await panel.getByRole('button', { name: '修訂 Stage', exact: true }).click();
   await panel.getByRole('button', { name: '儲存 Plan', exact: true }).click();
   await revision(8);
-  await panel.getByText(/Server 讀回的 Stage/).waitFor();
+  await panel.getByRole('heading', { name: /Server 讀回的 Stage/ }).waitFor();
   assert.equal(calls.filter(({ path, method }) => path === planPath && method === 'PUT').length, 1);
   await page.getByRole('button', { name: '收合右側面板' }).click();
   await page.getByText(/測試計畫 8 ·/).waitFor();
@@ -327,7 +343,7 @@ if (process.argv.includes('--workspace')) {
 
 async function checkWorkspace(instance, engine, width) {
   const page = await instance.newPage({ viewport: { width, height: 860 }, reducedMotion: 'reduce' });
-  page.setDefaultTimeout(6000);
+  page.setDefaultTimeout(12000);
   const tag = engine + '-' + width;
   const screenshot = async name => {
     if (process.env.EVIDENCE) await page.screenshot({ path: process.env.EVIDENCE + '/' + tag + '-' + name + '.png' });
@@ -343,9 +359,14 @@ async function checkWorkspace(instance, engine, width) {
   const former = { ...version, id: uuid(600), revision: 4, editingSessionId: uuid(601), validationRunId: uuid(602), script: '// 原腳本' };
   const priorRun = { ...result, id: former.validationRunId, editingSessionId: former.editingSessionId, draftRevision: 4, reportUrl: '/reports/602/index.html' };
   const failed = { ...result, id: uuid(525), status: 'failed', reportUrl: '/reports/525/index.html', error: '預期 120 元，實際 100 元。' };
-  let compare = false;
+  let compare = false, workflow, deny = false;
+  const expired = { ...result, id: uuid(526), status: 'cancelled', reportUrl: undefined };
+  const saved = { ...author, id: uuid(527), testId: uuid(528), editingSessionId: uuid(529),
+    authorPartial: { reason: 'checkpoint_saved', appliedRevision: 4, nextStep: '補上檢查',
+      checkpoint: { moduleHash: 'b'.repeat(64), scriptHash: 'c'.repeat(64), selfTestPassed: true } } };
   const step = { ...stage, title: '加入兩瓶氣泡飲，預期合計 120 元', action: 'reuse', module: undefined, moduleVersionId: uuid(510) };
   const proposal = { ...plan, revision: 1, status: 'draft', stages: [step] };
+  const moduleRun = { ...expired, id: uuid(533), testId: saved.testId, editingSessionId: saved.editingSessionId, draftRevision: 4 };
   let current = null, receipt, published = false, outcome = 'needs_input', created = false;
   useCase.messages = []; useCase.runs = [];
   useCase.draft = { ...useCase.draft, validationRunId: undefined, validationStatus: undefined };
@@ -400,11 +421,40 @@ async function checkWorkspace(instance, engine, width) {
         dispatch(receipt.similarTest.content); receipt = undefined;
         return reply({ run: author }, 202);
       }
-      if (path === planPath) return reply({ plan: current });
+      if (path === planPath && deny) return reply({ error: { code: 'forbidden', message: '禁止讀取' } }, 403);
+      if (path === planPath && workflow) return reply({ plan: projected(current, workflow) });
+      if (path === planPath) return reply({ plan: projected(current, current?.validationRunId === failed.id
+        ? { reasonCode: 'assertion_failed', actions: ['view_difference'] } : undefined) });
       if (path === '/plans/' + planId + '/confirm') {
         assert.deepEqual(body, { planRevision: 1, confirmed: true });
         current = { ...proposal, status: 'running' };
         return reply({ plan: current });
+      }
+      if (path === '/runs/' + moduleRun.id) return reply(moduleRun);
+      if (path === '/plans/' + planId + '/stages/check/revalidate') {
+        assert.match(request.headers()['idempotency-key'], /^[a-f0-9-]{36}$/);
+        assert.deepEqual(body, { confirmed: true, planRevision: 1, sourceValidationRunId: moduleRun.id, candidateVersionId: uuid(534) });
+        workflow = { phase: 'reconciling', actions: ['refresh'], reasonCode: 'result_unknown' };
+        return reply({ run: { ...moduleRun, id: uuid(535), status: 'queued' } }, 202);
+      }
+      if (path === '/runs/' + expired.id) return reply(expired);
+      if (path === '/runs/' + saved.id) return reply(saved);
+      if (path === '/plans/' + planId + '/stages/check/continue') {
+        assert.deepEqual(body, { planRevision: 1, sourceRunId: saved.id, moduleRevision: 4, confirmed: true });
+        workflow = { phase: 'running', actions: ['view_progress'] };
+        current = { ...proposal, status: 'running' };
+        return reply({ plan: current });
+      }
+      if (path === '/plans/' + planId + '/revalidate') {
+        assert.match(request.headers()['idempotency-key'], /^[a-f0-9-]{36}$/);
+        assert.deepEqual(body, { confirmed: true, planRevision: 1, sourceValidationRunId: expired.id, bundleHash: 'e'.repeat(64) });
+        workflow = { phase: 'reconciling', actions: ['refresh'], reasonCode: 'result_unknown' };
+        return reply({ run: { ...result, id: uuid(530), status: 'queued' } }, 202);
+      }
+      if (path === summaryPath && method === 'POST') {
+        assert.deepEqual(body, { planRevision: 1, validationRunId: result.id });
+        workflow = { phase: 'running', actions: ['view_progress'] };
+        return reply({ run: { ...author, id: uuid(531), authorMode: 'summary', status: 'queued' } }, 202);
       }
       if (path === summaryPath) return reply({ summary });
       if (path === '/runs/' + failed.id) return reply(failed);
@@ -477,6 +527,85 @@ async function checkWorkspace(instance, engine, width) {
     Object.assign(useCase.draft, { validationRunId: result.id, validationStatus: 'succeeded' });
     await checkbox.check();
     if (width === 1280) {
+      const card = page.locator('.conversation-plan');
+      const query = () => button('查詢進度').click();
+      const before = posts.length;
+      await page.context().setOffline(true);
+      await card.getByText(/重新連線中/).first().waitFor();
+      assert.equal(await checkbox.isChecked(), false);
+      await page.context().setOffline(false);
+      await checkbox.check();
+      const completed = current;
+      workflow = { phase: 'preparing', actions: ['view_progress'], runId: result.id };
+      await query();
+      await card.getByText('正在整理摘要').waitFor();
+      assert.equal(await card.getByRole('button', { name: /產生摘要|確認發佈/ }).count(), 0);
+      workflow = { phase: 'ready_to_publish', actions: ['review'] };
+      await query();
+      await card.getByText('請核對摘要與發佈資格').waitFor();
+      assert.equal(await checkbox.count(), 0);
+      workflow = { phase: 'ready_to_publish', actions: ['publish'], reasonCode: 'future_reason' };
+      await query();
+      await card.getByText(/無法辨識目前進度/).waitFor();
+      assert.equal(await checkbox.count(), 0);
+      workflow = { phase: 'future_phase', actions: ['publish'] };
+      await query();
+      await card.getByText(/無法辨識進度/).waitFor();
+      assert.equal(await card.locator('button.primary:enabled').count(), 0);
+      current = { ...completed, status: 'stopped', validationRunId: expired.id };
+      workflow = { phase: 'reconciling', actions: ['refresh', 'view_evidence'], reasonCode: 'user_cancelled', delayed: true, taskId: 'E11' };
+      await query();
+      await card.getByText(/取消中，正在等待回收/).waitFor();
+      assert.equal(await button('重新驗證').count(), 0);
+      await screenshot('reclaim');
+      workflow = { phase: 'blocked', actions: [], reasonCode: 'user_cancelled' };
+      await query();
+      await card.getByText(/已依要求停止/).waitFor();
+      workflow = { phase: 'blocked', actions: ['revalidate'], reasonCode: 'lease_expired', bundleHash: 'e'.repeat(64) };
+      await query();
+      page.once('dialog', dialog => dialog.dismiss());
+      await button('重新驗證').click();
+      assert.equal(posts.length, before);
+      await screenshot('expired');
+      page.once('dialog', dialog => dialog.accept());
+      await button('重新驗證').click();
+      await card.getByText(/正在核對這次執行結果/).waitFor();
+      assert.deepEqual(posts.slice(before), ['/plans/' + planId + '/revalidate']);
+      current = { ...proposal, status: 'stopped', stages: [{ ...stage, status: 'failed', moduleTestId: saved.testId,
+        draftRevision: 4, authorRunId: saved.id, candidateVersionId: uuid(534), validationRunId: moduleRun.id }] };
+      workflow = { phase: 'blocked', actions: ['revalidate'], reasonCode: 'lease_expired', runId: moduleRun.id, candidateVersionId: uuid(536) };
+      await query();
+      await card.getByText(/租約已逾期/).waitFor();
+      assert.equal(await button('重新驗證').count(), 0);
+      workflow.candidateVersionId = uuid(534);
+      await query();
+      page.once('dialog', dialog => dialog.accept());
+      await button('重新驗證').click();
+      await card.getByText(/正在核對這次執行結果/).waitFor();
+      workflow = { phase: 'blocked', actions: ['continue'], runId: saved.id };
+      current = { ...proposal, status: 'stopped', stages: [{ ...stage, status: 'authoring', moduleTestId: saved.testId, draftRevision: 4, authorRunId: saved.id }] };
+      await query();
+      await button('繼續未完成工作').click();
+      await card.getByText('正在製作測試', { exact: true }).waitFor();
+      current = completed;
+      workflow = { phase: 'blocked', actions: ['retry_summary'], reasonCode: 'invalid_output' };
+      Object.assign(summary, { status: 'failed', publishReady: false });
+      await query();
+      await button('重新產生摘要').click();
+      await card.getByText('正在整理摘要').waitFor();
+      assert.deepEqual(posts.slice(before + 1), ['/plans/' + planId + '/stages/check/revalidate',
+        '/plans/' + planId + '/stages/check/continue', summaryPath]);
+      workflow = undefined;
+      Object.assign(summary, { status: 'succeeded', publishReady: true });
+      await query();
+      await checkbox.check();
+      deny = true;
+      await query();
+      await page.getByText(/無權讀取計畫/).waitFor();
+      assert.equal(await checkbox.count(), 0);
+      deny = false;
+      await query();
+      await checkbox.check();
       summary.batchHash = 'c'.repeat(64);
       summary.stale = true;
       await button('重新整理對話').click();
@@ -511,8 +640,11 @@ async function checkWorkspace(instance, engine, width) {
     if (width === 390) {
       current = { ...current, status: 'stopped', validationRunId: failed.id };
       await button('重新整理對話').click();
-      await page.getByText(failed.error, { exact: true }).first().waitFor();
+      await page.locator('.plan-result').getByText(failed.error, { exact: true }).waitFor();
       assert.equal(await button('確認發佈').count(), 0);
+      await page.locator('.conversation-plan summary').filter({ hasText: '查看差異' }).click();
+      assert.equal(await page.getByRole('link', { name: '查看原始報告' }).getAttribute('href'), new URL(failed.reportUrl, web).href);
+      assert.equal(await button('請 AI 修正').count(), 0);
       await screenshot('failure-report');
       current = { ...current, status: 'composed', validationRunId: result.id };
       await button('重新整理對話').click();

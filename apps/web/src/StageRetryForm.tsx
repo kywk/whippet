@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { errorMessage } from './api';
 import { PLAN_ACTIVE_POLL_MS, PLAN_IDLE_POLL_MS, validRepairContent } from './plan';
-import type { StageRetry, StageRetryInput, WhippetApi } from './types';
+import type { PlanStage, StageRetry, StageRetryInput, WhippetApi } from './types';
 
 const reasons: Record<NonNullable<StageRetry['reason']>, string> = {
   split_budget_reserved: '拆分子 Stage 的額度已固定，不能用重試補回額度',
@@ -10,10 +10,11 @@ const reasons: Record<NonNullable<StageRetry['reason']>, string> = {
   snapshot_mismatch: '來源快照與目前版本不一致', prior_stage_invalid: '前序 Stage 資格已失效', scope_unavailable: '執行範圍尚未就緒',
 };
 interface Props {
-  api: WhippetApi; planId: string; stageId: string; planRevision: number; blocked: boolean; visible: boolean;
+  api: WhippetApi; planId: string; stage: PlanStage; planRevision: number; blocked: boolean;
   onSubmit: (stageId: string, input: StageRetryInput) => Promise<void>;
 }
-export function StageRetryForm({ api, planId, stageId, planRevision, blocked, visible, onSubmit }: Props) {
+export function StageRetryForm({ api, planId, stage, planRevision, blocked, onSubmit }: Props) {
+  const stageId = stage.id;
   const [open, setOpen] = useState(false);
   const [snapshot, setSnapshot] = useState<StageRetry>();
   const [content, setContent] = useState('');
@@ -25,8 +26,9 @@ export function StageRetryForm({ api, planId, stageId, planRevision, blocked, vi
   const [loading, setLoading] = useState(false);
   const sending = useRef(false);
   const snapshotKey = useRef('');
+  useEffect(() => { if (blocked) setConfirmation(''); }, [blocked]);
   useEffect(() => {
-    if (!open || !visible || pending) return;
+    if (!open || pending) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     let waitingForReclaim = false;
@@ -51,10 +53,12 @@ export function StageRetryForm({ api, planId, stageId, planRevision, blocked, vi
     }
     void read();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [api, planId, stageId, planRevision, open, visible, pending, refresh]);
+  }, [api, planId, stageId, planRevision, open, pending, refresh]);
   const key = JSON.stringify({ snapshot, content });
   const source = snapshot?.source;
-  const eligible = snapshot?.eligible && source?.reclaimed && snapshot.planRevision === planRevision;
+  const eligible = snapshot?.eligible && source?.reclaimed && snapshot.planRevision === planRevision &&
+    source.moduleTestId === stage.moduleTestId && source.authorRunId === stage.authorRunId &&
+    source.validationRunId === (stage.validationRunId ?? null);
   const disabled = blocked || pending || loading || locked || !eligible;
   async function submit() {
     if (sending.current || disabled || !source || !validRepairContent(content) || confirmation !== key) return;
@@ -66,10 +70,11 @@ export function StageRetryForm({ api, planId, stageId, planRevision, blocked, vi
     finally { sending.current = false; setPending(false); }
   }
   return <section aria-label="失敗 Stage 人工修復" className="platform-card">
-    <button className="button secondary" disabled={pending} onClick={() => setOpen(!open)}>{open ? '收合修復表單' : '修復並重試'}</button>
+    <button className="button secondary" disabled={pending || blocked && !open} onClick={() => { setConfirmation(''); setOpen(!open); }}>{open ? '收合修復表單' : '請 AI 修正'}</button>
     {open ? <>
-      <p>沿原 Stage 與 Module 編輯週期修復；不獨立發佈 Module，仍須整批驗證、摘要與發佈。</p>
+      <p>只修正草稿，保留原預期、步驟與失敗證據。修正後仍須重新驗證及人工發佈。</p>
       {source ? <><p className="identifier">Module {source.moduleTestId}<br />編輯週期 {source.editingSessionId}<br />Author {source.authorRunId} · {source.authorStatus}<br />Validation {source.validationRunId ?? '無'} · {source.validationStatus ?? '無'}<br />Plan r{snapshot!.planRevision} / Module r{source.moduleRevision} / 背景 r{source.moduleContextRevision}</p><p>{source.reclaimed ? 'Server 資格快照：原工作已回收；送出時仍會重新核對。' : '原工作尚未回收，不可重試。'}</p></> : <p>尚無完整來源與回收證據，不可重試。</p>}
+      {snapshot?.eligible && !eligible && <p>修正來源與目前步驟不符，請重新查詢計畫。</p>}
       {snapshot?.reason ? <p className="blocked-hint">{reasons[snapshot.reason]}（{snapshot.reason}）</p> : null}
       {snapshot && snapshot.planRevision !== planRevision ? <p className="blocked-hint">Plan 版本已變，請重新檢視現況。</p> : null}
       {error ? <p role="alert">{error}</p> : null}
