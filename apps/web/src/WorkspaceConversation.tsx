@@ -44,28 +44,28 @@ function CreateWorkspace({ api, onReturn, onCreated, onDirtyChange, onRefreshLis
   async function create(event: FormEvent) {
     event.preventDefault();
     if (lock.current) return;
-    if (new TextEncoder().encode(name.trim()).length > 200) { setError('Workspace 名稱最多 200 UTF-8 bytes，請縮短名稱。'); return; }
+    if (new TextEncoder().encode(name.trim()).length > 200) { setError('工作區名稱最多 200 UTF-8 bytes，請縮短名稱。'); return; }
     lock.current = true; setBusy(true); setError(undefined);
     const request = new AbortController(); controller.current = request;
     try { const workspace = await api.createWorkspace(name.trim() || undefined, request.signal); if (!request.signal.aborted) onCreated(workspace); }
-    catch (cause) { if (!request.signal.aborted) setError(`${errorMessage(cause)} 若結果不明，請先重新載入 Workspace 列表確認，避免重複建立。`); }
+    catch (cause) { if (!request.signal.aborted) setError(`${errorMessage(cause)} 若結果不明，請先重新載入工作區列表確認，避免重複建立。`); }
     finally { lock.current = false; if (!request.signal.aborted) setBusy(false); }
   }
   return <section id="workspace-conversation" className="workspace-create-wrap" aria-labelledby="workspace-create-title">
     <div className="workspace-create-card">
       <div className="workspace-create-head">
-        <div><h1 id="workspace-create-title">建立 Workspace</h1><p>先建立未啟用的工作區，再透過對話整理驗測目標、網站範圍與登入角色。</p></div>
+        <div><h1 id="workspace-create-title">建立工作區</h1><p>先建立未啟用的工作區，再透過對話整理驗測目標、網站範圍與登入角色。</p></div>
         <button className="button secondary compact" disabled={busy} onClick={onReturn}>返回測試工作台</button>
       </div>
       <form className="workspace-create-form" onSubmit={(event) => { void create(event); }}>
-        <label className="settings-field">Workspace 名稱（選填）<input className="text-input" value={name} disabled={busy} placeholder="例如：電商結帳 QA" onChange={(event) => setName(event.target.value)} autoComplete="off" /></label>
+        <label className="settings-field">工作區名稱（選填）<input id="workspace-create-name" className="text-input" value={name} disabled={busy} placeholder="例如：電商結帳 QA" onChange={(event) => setName(event.target.value)} autoComplete="off" /></label>
         <p className="inline-hint">建立本身不啟用設定、不探索網站，也不執行測試。</p>
         <div className="action-row">
           <button className="button primary" type="submit" disabled={busy}>{busy ? '建立中…' : '建立並開始訪談'}<ArrowRightIcon /></button>
-          <button className="button quiet" type="button" disabled={busy} onClick={onRefreshList}>重新載入 Workspace 列表</button>
+          <button className="button quiet" type="button" disabled={busy} onClick={onRefreshList}>重新載入工作區列表</button>
         </div>
       </form>
-      {error ? <Notice message={error} /> : null}
+      {error ? <><Notice message={error} /><a href="#workspace-create-name">檢查工作區名稱</a></> : null}
     </div>
   </section>;
 }
@@ -142,7 +142,7 @@ function WorkspaceInterview({ api, apiBase, workspace, active, onReturn, onDirty
     async function poll() {
       try {
         const next = await api.getRun(trackedId!, request.signal);
-        if (next.id !== trackedId || next.workspaceId !== workspace.id || next.testId !== null || next.authorMode !== 'workspace') throw new ApiError('設定任務所屬 Workspace 不符。', 'WORKSPACE_CONFLICT');
+        if (next.id !== trackedId || next.workspaceId !== workspace.id || next.testId !== null || next.authorMode !== 'workspace') throw new ApiError('設定任務所屬工作區不符。', 'WORKSPACE_CONFLICT');
         if (request.signal.aborted) return;
         setRun(next); setRunError(undefined);
         if (isActiveRun(next)) timer = setTimeout(poll, 2_000);
@@ -213,7 +213,7 @@ function WorkspaceInterview({ api, apiBase, workspace, active, onReturn, onDirty
   function proposalUpdated(proposal: WorkspaceProposal, next?: WorkspaceDetail) {
     ++sequence.current; setRefreshing(false);
     const updated = next ?? { ...current, currentProposal: proposal }; setCurrent(updated); onWorkspaceUpdated(updated);
-    setNote(proposal.status === 'applied' ? `提案已套用於正式設定 revision ${proposal.appliedRevision}。` : proposal.status === 'cancelled' ? 'Server 已取消提案，正式設定未被取代。' : proposal.scopeConfirmed ? 'Server 已保存提案範圍確認；這不代表已探索網站。' : '提案狀態已更新。');
+    setNote(proposal.status === 'applied' ? `提案已套用於正式設定版本 ${proposal.appliedRevision}。` : proposal.status === 'cancelled' ? 'Server 已取消提案，正式設定未被取代。' : proposal.scopeConfirmed ? 'Server 已保存提案範圍確認；這不代表已探索網站。' : '提案狀態已更新。');
     setFresh(false);
   }
 
@@ -258,7 +258,7 @@ function WorkspaceInterview({ api, apiBase, workspace, active, onReturn, onDirty
         <h1 id="workspace-conversation-title">Workspace：{current.name}</h1>
         <div className="test-chips">
           <span className={`chip ${current.lifecycle === 'active' ? 'ok' : 'warm'}`}>{lifecycleLabel}</span>
-          <span className="chip neutral">設定 revision <span className="mono">{current.revision}</span></span>
+          <span className="chip neutral">設定版本 <span className="mono">{current.revision}</span></span>
         </div>
       </div>
       <div className="test-actions">
@@ -269,40 +269,40 @@ function WorkspaceInterview({ api, apiBase, workspace, active, onReturn, onDirty
       {sideOpen ? <div className="side-backdrop" aria-hidden="true" onClick={() => { setSideOpen(false); setSideTab('proposal'); }} /> : null}
       <section className="studio-chat" aria-labelledby="workspace-chat-title">
         <div className="chat-bar">
-          <h2 id="workspace-chat-title" className="chat-bar-title">Workspace 設定對話</h2>
+          <h2 id="workspace-chat-title" className="chat-bar-title">工作區設定對話</h2>
           <span className="chat-bar-spacer" />
           <button className="button quiet compact side-toggle" aria-expanded={sideOpen} onClick={() => { if (sideOpen) setSideTab('proposal'); setSideOpen((open) => !open); }}><PanelIcon />{sideOpen ? '收合設定面板' : '提案與登入資料'}</button>
           <button className="rail-icon-button light small" aria-label="重新載入設定對話" title="重新載入設定對話" disabled={refreshing || mutating} onClick={() => { void refresh().catch(() => undefined); }}><RefreshIcon /></button>
         </div>
-        <ChatScroll watch={`${messages.length}:${pendingTurn}:${trackedId}:${run?.status}:${Boolean(liveRun)}`} label="Workspace 設定對話">
+        <ChatScroll watch={`${messages.length}:${pendingTurn}:${trackedId}:${run?.status}:${Boolean(liveRun)}`} label="工作區設定對話">
           {!conversation && refreshing ? <Loading text="正在載入持久設定對話…" /> : null}
           {loadError ? <Notice message={loadError} /> : null}
           {conversation && messages.length === 0 && !pendingTurn ? <div className="chat-empty">
-            <h2>設定這個 Workspace 的目標與範圍</h2>
+            <h2>設定這個工作區的目標與範圍</h2>
             <p>描述目標網址、驗測目的與非機密背景，並說明每站是只測訪客、只測登入後，或兩者都測。AI 會透過訪談整理設定提案。</p>
             <p className="inline-hint">請勿在對話中輸入帳號、密碼或 token；登入資料請統一由右側「登入資料」欄位保存。</p>
           </div> : null}
-          <ol className="turns" aria-label="已儲存的 Workspace 訊息">
+          <ol className="turns" aria-label="已儲存的工作區訊息">
             {messages.map((message) => message.role === 'user'
               ? <UserTurn key={message.id} message={message} />
-              : <AssistantTurn key={message.id} avatar={avatar} name="Workspace 助手" time={message.createdAt}><p className="message-content">{message.content}</p></AssistantTurn>)}
-            {pendingTurn ? <AssistantTurn avatar={avatar} name="Workspace 助手" pending><AuthorLiveStatus run={run} mode="workspace" /></AssistantTurn> : null}
+              : <AssistantTurn key={message.id} avatar={avatar} name="工作區助手" time={message.createdAt}><p className="message-content">{message.content}</p></AssistantTurn>)}
+            {pendingTurn ? <AssistantTurn avatar={avatar} name="工作區助手" pending><AuthorLiveStatus run={run} mode="workspace" /></AssistantTurn> : null}
           </ol>
           <ReceiptHistory progress={progress} />
-          {trackedId ? <section className={`artifact trail-card ${run && isActiveRun(run) ? 'is-running' : run?.status === 'failed' ? 'is-failed' : ''}`} aria-live="polite" aria-label="設定訪談狀態">
-            <header className="artifact-head">
+          {trackedId ? <section className={`artifact trail-card ${run && isActiveRun(run) ? 'is-running' : run?.status === 'failed' ? 'is-failed' : ''}`} aria-label="設定訪談狀態">
+            <header className="artifact-head" aria-live="polite">
               <strong>設定訪談狀態</strong>
               {run?.id === trackedId ? <RunStatusBadge run={run} /> : <span className="muted">讀取中…</span>}
             </header>
             <div className="artifact-body">
-              {run && isBadStatus(run.status) ? <RunProblem run={run} /> : <p className="run-id">Run <span className="identifier">{trackedId}</span></p>}
-              <p className="inline-hint">訪談完成不代表已探索網站或執行測試；具瀏覽器工具的 Workspace 任務才提供唯讀監看。</p>
+              {run && isBadStatus(run.status) ? <RunProblem run={run} /> : <details className="advanced-info"><summary>進階資訊</summary>任務編號 {trackedId}</details>}
+              <p className="inline-hint">訪談完成不代表已探索網站或執行測試；具瀏覽器工具的工作區任務才提供唯讀監看。</p>
             </div>
             <footer className="artifact-foot">
               <span className="foot-note">離開此頁不會取消任務。</span>
               <span className="foot-actions">
                 {run?.id === trackedId ? <CancelRunButton api={api} run={run} onUpdated={(next) => { setRun(next); void refresh().catch(() => undefined); }} /> : null}
-                {run?.id === trackedId && isActiveRun(run) && explorationAvailable ? <button className="button secondary compact" disabled={liveSelection?.id === run.id} aria-label={`開始監看 Workspace Run ${run.id}`} onClick={() => setLiveSelection(run)}><EyeIcon />開始監看</button> : null}
+                {run?.id === trackedId && isActiveRun(run) && explorationAvailable ? <button className="button secondary compact" disabled={liveSelection?.id === run.id} aria-label={`開始監看工作區任務 ${run.id}`} onClick={() => setLiveSelection(run)}><EyeIcon />開始監看</button> : null}
               </span>
             </footer>
           </section> : null}
@@ -311,12 +311,12 @@ function WorkspaceInterview({ api, apiBase, workspace, active, onReturn, onDirty
         </ChatScroll>
         <div className="composer-dock">
           <MessageReceipt progress={progress} sending={sending} />
-          {sendError ? <Notice message={sendError} /> : null}
-          <Composer id={workspaceMessageId} label="Workspace 需求或修改訊息" value={content} onChange={setContent} onSubmit={() => { void send(); }} placeholder="描述目標網站 URL、驗測目的或需要調整的範圍（請勿填帳密）…" sending={sending} canSend={canSend} reason={reason ?? (note && !content ? note : undefined)} helper={`設定 revision ${current.revision} · 對話版本 ${conversation?.contextRevision ?? '尚未取得'} · 請勿填帳密`} />
+          {sendError ? <><Notice message={sendError} /><a href={`#${workspaceMessageId}`}>返回工作區需求</a></> : null}
+          <Composer id={workspaceMessageId} label="工作區需求或修改訊息" value={content} onChange={setContent} onSubmit={() => { void send(); }} placeholder="描述目標網站 URL、驗測目的或需要調整的範圍（請勿填帳密）…" sending={sending} canSend={canSend} reason={reason ?? (note && !content ? note : undefined)} helper={`設定版本 ${current.revision} · 對話版本 ${conversation?.contextRevision ?? '尚未取得'} · 請勿填帳密`} />
         </div>
       </section>
-      <aside className="studio-side" aria-label="Workspace 設定與提案">
-        <div className="side-tabs" role="tablist" aria-label="Workspace 面板">
+      <aside className="studio-side" aria-label="工作區設定與提案">
+        <div className="side-tabs" role="tablist" aria-label="工作區面板">
           {tabs.map(([id, label]) => <button key={id} id={`ws-tab-${id}`} role="tab" aria-selected={sideTab === id} aria-controls={`ws-panel-${id}`} tabIndex={sideTab === id ? 0 : -1} className={sideTab === id ? 'on' : ''} onClick={() => setSideTab(id)} onKeyDown={focusTab}>{label}{sideBadge[id]}</button>)}
           <button className="rail-icon-button light small side-close" aria-label="關閉右側面板" onClick={() => setSideOpen(false)}><CloseIcon /></button>
         </div>
@@ -337,7 +337,7 @@ function WorkspaceInterview({ api, apiBase, workspace, active, onReturn, onDirty
           <WorkspaceAgentRuntime api={api} workspaceId={workspace.id} workspaceRevision={current.revision} active={active && sideTab === 'settings'} blocked={!fresh || refreshing || sending || proposalBusy || credentialGuard.busy || accountGuard.busy} onRefresh={refresh} onGuardChange={reportRuntimeGuard} />
           {workspace.permissions.manageAgentTokens ? <WorkspaceAgentAccess api={api} workspaceId={workspace.id} active={active && sideTab === 'settings'} /> : null}
           <WorkspaceBrowserSessions api={api} apiBase={apiBase} workspaceId={workspace.id} active={active && sideTab === 'settings'} />
-          {conversation?.conversationSummary ? <section className="session-background" aria-label="Workspace 對話背景"><h4>Workspace 對話背景</h4><p className="summary-content">{conversation.conversationSummary}</p></section> : null}
+          {conversation?.conversationSummary ? <section className="session-background" aria-label="工作區對話背景"><h4>工作區對話背景</h4><p className="summary-content">{conversation.conversationSummary}</p></section> : null}
         </div>
       </aside>
     </div>

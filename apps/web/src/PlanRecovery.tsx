@@ -1,3 +1,4 @@
+import { diagnostic } from './AdvancedInfo';
 import { useEffect, useState } from 'react';
 import { ReportLink } from './components';
 import { RunArtifacts } from './RunArtifacts';
@@ -46,18 +47,15 @@ export function PlanRecovery({ plan, controls, api, apiBase, workspace, disabled
       {stage && <>目前步驟「{stage.title}」 · </>}上次更新時間 <time dateTime={w.lastProgressAt}>{new Date(w.lastProgressAt).toLocaleString('zh-TW')}</time>
     </p>}
     {message && <p className="blocked-hint">{message}</p>}
-    {w && (w.phase === 'blocked' || w.phase === 'reconciling') && <p className="identifier">
-      {w.runId && <>原任務 {w.runId} </>}{w.taskId && <>追蹤 ID {w.taskId} </>}{w.attemptId && <>執行識別 {w.attemptId}</>}
-    </p>}
     {unavailable && <p>無法核對原步驟紀錄，請重新查詢或聯絡工作區管理員。</p>}
     {difference && <details>
       <summary>查看差異</summary>
-      <p>{evidence?.error || stage?.error || '未提供逐項結果'}</p>
+      <p>{diagnostic(evidence?.error || stage?.error) || '未提供逐項結果'}</p>
       <p>已保留原始紀錄，不會修改預期或自動重跑。</p>
       {evidence?.reportUrl && <ReportLink apiBase={apiBase} reportUrl={evidence.reportUrl} label="查看原始報告" />}
     </details>}
     {run?.kind === 'validation' && <>
-      {!difference && <><p>{run.error}</p><ReportLink apiBase={apiBase} reportUrl={run.reportUrl} /></>}
+      {!difference && <><p>{diagnostic(run.error)}</p><ReportLink apiBase={apiBase} reportUrl={run.reportUrl} /></>}
       <RunArtifacts api={api} apiBase={apiBase} run={run} />
     </>}
     {canRevalidate && api.revalidatePlan && <button className="button primary" disabled={disabled} onClick={() => {

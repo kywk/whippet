@@ -37,8 +37,8 @@ const TOOL_LABELS: Record<string, { running: string; done: string; failed: strin
     failed: '目標頁面導覽失敗（正在檢測環境或範圍限制）',
   },
   browser_snapshot: {
-    running: '正在擷取頁面 DOM 結構與可用選擇器…',
-    done: '已擷取頁面結構與可用選擇器',
+    running: '正在辨識網頁中的操作項目…',
+    done: '已辨識網頁中的操作項目',
     failed: '擷取頁面結構失敗',
   },
   browser_click: {
@@ -133,16 +133,16 @@ export function AuthorLiveStatus({ run, mode = 'edit' }: { run?: Run; mode?: 'ed
   }, [startIso]);
 
   const statusText = !run ? '正在同步任務狀態…'
-    : external ? run.status === 'queued' || run.status === 'dispatched' ? '等待外部 Agent 接單…'
-      : run.status === 'running' || run.status === 'collecting' ? '外部 Agent 正在處理需求…'
+    : external ? run.status === 'queued' || run.status === 'dispatched' ? '等待外部助手接單…'
+      : run.status === 'running' || run.status === 'collecting' ? '外部助手正在處理需求…'
         : '正在同步任務狀態…'
-      : run.status === 'queued' ? '已在佇列中等待 Worker 啟動…'
-        : run.status === 'dispatched' && steps.length === 0 ? '正在啟動隔離 Worker 容器與執行環境…'
+      : run.status === 'queued' ? '排隊中，等待開始…'
+        : run.status === 'dispatched' && steps.length === 0 ? '正在準備執行環境…'
           : headline;
 
-  return <div className="author-live-status" role="status" aria-live="polite">
+  return <div className="author-live-status">
     <div className="author-live-head">
-      <span className="pending-line"><TypingDots /><strong>{statusText}</strong></span>
+      <span className="pending-line"><TypingDots /><strong aria-live="polite">{statusText}</strong></span>
       <span className="author-live-meta">
         <span className="live-conn-dot" aria-hidden="true" />{external ? '任務經過' : '連線保持中'}{elapsedSec > 0 ? ` · ${elapsedSec}s` : ''}
       </span>
@@ -192,14 +192,14 @@ export function trailFromRuns(runs: RunActivity[], session: { id?: string; draft
   const publishReady = sState === 'done';
   const conversationalReply = aState === 'done' && (author?.authorRepliedOnly || session.latestTurnChangedDraft === false);
   const activeAuthorProgress = aState === 'active' && author?.authorEngine !== 'external' ? parseAuthorProgress(author?.progressEvents, 'edit').headline : undefined;
-  const externalAuthorDetail = author?.status === 'queued' || author?.status === 'dispatched' ? '等待外部 Agent 接單'
-    : author?.status === 'running' || author?.status === 'collecting' ? '外部 Agent 正在處理需求'
+  const externalAuthorDetail = author?.status === 'queued' || author?.status === 'dispatched' ? '等待外部助手接單'
+    : author?.status === 'running' || author?.status === 'collecting' ? '外部助手正在處理需求'
       : author?.status === 'cancelling' ? '取消中' : undefined;
   const stages: Stage[] = [
-    { key: 'author', label: '改稿', state: author ? aState : 'done', detail: !author ? '腳本已儲存' : aState === 'active' ? (externalAuthorDetail ?? activeAuthorProgress ?? 'AI 分析與試跑中') : aState === 'done' ? (conversationalReply ? 'AI 已回覆，草稿維持原樣' : author.authorEngine === 'external' ? '外部 Agent 已完成，請檢視草稿與正式驗證' : '試跑完成，已套用草稿') : '處理未成功', at: stamp(author), runId: author?.id },
-    { key: 'validate', label: '驗證', state: vState, detail: !validation ? '尚未驗證目前 revision' : vState === 'active' ? '正在真實執行腳本' : vState === 'done' ? '驗證通過，報告已保存' : '驗證未通過', at: stamp(validation), runId: validation?.id },
-    { key: 'summary', label: '摘要', state: sState, detail: sState === 'todo' ? '驗證通過後自動產生' : sState === 'active' ? summary?.authorEngine === 'external' ? summary.status === 'queued' || summary.status === 'dispatched' ? '等待外部 Agent 接單' : '外部 Agent 正在撰寫摘要' : 'AI 撰寫驗收摘要' : sState === 'done' ? '版本說明已就緒' : '摘要未成功，可重試', at: stamp(summary), runId: summary?.id },
-    { key: 'publish', label: '發佈', state: publishReady ? 'active' : 'todo', detail: publishReady ? '請檢視 Server 發佈資格後確認' : 'AI 不會自動發佈', at: undefined },
+    { key: 'author', label: '改稿', state: author ? aState : 'done', detail: !author ? '腳本已儲存' : aState === 'active' ? (externalAuthorDetail ?? activeAuthorProgress ?? 'AI 分析與試跑中') : aState === 'done' ? (conversationalReply ? 'AI 已回覆，草稿維持原樣' : author.authorEngine === 'external' ? '外部助手已完成，請檢視草稿與正式驗證' : '試跑完成，已套用草稿') : '處理未成功', at: stamp(author), runId: author?.id },
+    { key: 'validate', label: '驗證', state: vState, detail: !validation ? '尚未驗證目前草稿' : vState === 'active' ? '正在真實執行腳本' : vState === 'done' ? '驗證通過，報告已保存' : '驗證未通過', at: stamp(validation), runId: validation?.id },
+    { key: 'summary', label: '摘要', state: sState, detail: sState === 'todo' ? '驗證通過後自動產生' : sState === 'active' ? summary?.authorEngine === 'external' ? summary.status === 'queued' || summary.status === 'dispatched' ? '等待外部助手接單' : '外部助手正在撰寫摘要' : 'AI 撰寫驗收摘要' : sState === 'done' ? '版本說明已就緒' : '摘要未成功，可重試', at: stamp(summary), runId: summary?.id },
+    { key: 'publish', label: '發佈', state: publishReady ? 'active' : 'todo', detail: publishReady ? '請核對發佈條件' : 'AI 不會自動發佈', at: undefined },
   ];
   // 若改稿正在進行，後面各站都屬於舊 revision，一律退回待辦。
   if (aState === 'active') for (const stage of stages.slice(1)) { stage.state = 'todo'; stage.at = undefined; stage.runId = undefined; stage.detail = stage.key === 'publish' ? 'AI 不會自動發佈' : stage.key === 'summary' ? '驗證通過後自動產生' : '改稿完成後驗證'; }
@@ -240,7 +240,7 @@ export function TrailCard({ trail, title = '這一輪的進度', footer, compact
   return <section className={`artifact trail-card ${trail.running ? 'is-running' : ''} ${trail.failed ? 'is-failed' : ''}`} aria-label={title}>
     <header className="artifact-head">
       <strong>{title}</strong>
-      <span className={`trail-pill ${trail.failed ? 'failed' : trail.running ? 'running' : trail.awaitingPublish ? 'waiting' : 'idle'}`}>{trail.headline} · 第 {trail.step}／4 站</span>
+      <span aria-live="polite" className={`trail-pill ${trail.failed ? 'failed' : trail.running ? 'running' : trail.awaitingPublish ? 'waiting' : 'idle'}`}>{trail.headline} · 第 {trail.step}／4 站</span>
     </header>
     {compact ? <details className="trail-collapse"><summary>展開各站</summary>{body}</details> : body}
     {footer ? <footer className="artifact-foot">{footer}</footer> : null}

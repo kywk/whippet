@@ -22,9 +22,9 @@ export function RunArtifacts({ api, apiBase, run }: Props) {
   const label = expectsReport ? `查看${title}` : '下載失敗證據';
   return <div className="run-artifacts">
     <button className="button secondary compact" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen((current) => !current)}>{label}</button>
-    <section id={panelId} hidden={!open} className="artifact-panel" aria-label={`Run ${run.id} 的${title}`}>
+    <section id={panelId} hidden={!open} className="artifact-panel" aria-label={`執行紀錄的${title}`}>
       {open ? <>
-        <h4>{title}</h4><p className="artifact-run identifier">Run {run.id}</p>
+        <h4>{title}</h4><details className="advanced-info"><summary>進階資訊</summary>任務編號 {run.id}</details>
         <ArtifactList api={api} apiBase={apiBase} run={run} showFailureEvidence={showFailureEvidence} expectsReport={expectsReport} />
       </> : null}
     </section>
@@ -49,7 +49,7 @@ function ArtifactList({ api, apiBase, run, showFailureEvidence, expectsReport }:
           ? <p className="artifact-empty" role="status">目前沒有可開啟的客製報告。</p> : null}
     </> : null}
     {showFailureEvidence ? <p className="artifact-help">Trace ZIP 請下載後，使用本機 Playwright Trace Viewer 開啟。Markdown 也會下載為檔案。</p> : null}
-    {evidence?.length === 0 ? <p className="artifact-empty" role="status">未取得 ZIP／Markdown 失敗證據；請以此 Run 的執行狀態與報告判讀結果。</p> : null}
+    {evidence?.length === 0 ? <p className="artifact-empty" role="status">未取得 ZIP／Markdown 失敗證據；請以這次執行狀態與報告判讀結果。</p> : null}
     {evidence?.length ? <ul className="artifact-list" aria-label="ZIP 與 Markdown 下載清單">{evidence.map((artifact) => <ArtifactDownload key={artifact.name} artifact={artifact} apiBase={apiBase} />)}</ul> : null}
     {result.data ? <div className="artifact-footer"><p className="inline-hint">只列已保存的附件；若執行尚未完成，可稍後手動重新載入。</p><button className="button quiet compact" disabled={result.loading} onClick={result.retry}>重新載入附件</button></div> : null}
   </>;

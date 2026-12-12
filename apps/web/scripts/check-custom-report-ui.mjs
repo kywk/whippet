@@ -191,7 +191,7 @@ await page.context().route('**/api/**', async (route) => {
 
 async function openEditor() {
   await page.getByRole('list', { name: '測試案例' }).getByRole('button', { name: new RegExp(`^${test.name}`) }).click();
-  await page.getByRole('tab', { name: /調整測試腳本/ }).click();
+  await page.getByRole('tab', { name: /調整測試/ }).click();
   await page.getByRole('button', { name: '繼續調整', exact: true }).click();
   await page.getByRole('textbox', { name: '測試需求或修改訊息' }).waitFor();
 }
@@ -207,7 +207,7 @@ try {
   await page.getByRole('button', { name: '登入', exact: true }).click();
   const more = page.getByRole('button', { name: '更多功能', exact: true });
   await more.click();
-  const workspaceOption = page.getByRole('group', { name: '切換 Workspace' }).getByRole('button', { name: workspace.name, exact: true });
+  const workspaceOption = page.getByRole('group', { name: '切換工作區' }).getByRole('button', { name: workspace.name, exact: true });
   assert.equal(await workspaceOption.getAttribute('aria-current'), 'true');
   await more.click();
   await openEditor();
@@ -230,7 +230,7 @@ try {
   assert.equal(await page.getByRole('button', { name: '確認發佈 revision 7' }).isEnabled(), true);
 
   await page.reload();
-  await openEditor();
+  await page.getByRole('textbox', { name: '測試需求或修改訊息' }).waitFor();
   await page.getByText('已略過客製報告。可照常檢視發佈資格。').waitFor();
   assert.equal(await page.getByText('要為這份測試設定客製報告嗎？').count(), 0);
   assert.deepEqual(decisions, ['confirm_behavior', 'skip']);
@@ -263,7 +263,7 @@ try {
   assert.equal(freshEvidenceCount, 1);
   assert.match(await previewLink.getAttribute('href'), new RegExp(`${original.evidenceRunId}/artifacts/custom-report-preview-`));
   await page.reload();
-  await openEditor();
+  await page.getByRole('textbox', { name: '測試需求或修改訊息' }).waitFor();
   await report.getByText('沿用先前的試跑證據').waitFor();
   await previewLink.waitFor();
   assert.equal(previewWrites.length, 2, 'opening the conversation must restore the saved preview');
@@ -291,7 +291,7 @@ try {
   assert.equal(await previewLink.count(), 0);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.reload();
-  await openEditor();
+  await page.getByRole('textbox', { name: '測試需求或修改訊息' }).waitFor();
   await report.getByText('已略過客製報告。可照常檢視發佈資格。').waitFor();
   assert.deepEqual(errors, []);
   console.log('PASS CR2 custom report: QA gating, skip/reopen, conversation, real-run and reuse requests, lost-response recovery, partial and summary-only previews, discard.');

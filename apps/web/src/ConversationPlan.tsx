@@ -1,4 +1,5 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { AdvancedInfo, diagnostic } from './AdvancedInfo';
 import { ApiError, errorMessage, resolveReportUrl } from './api';
 import { EditorContext } from './ConversationState';
 import { Notice, ReportLink, RunStatusBadge } from './components';
@@ -21,6 +22,7 @@ interface Snapshot {
 async function readPlan(api: WhippetApi, test: string, session: string, workspace: string, signal: AbortSignal): Promise<Snapshot | null> {
   const plan = await api.getPlan(test, session, signal);
   if (!plan) return null;
+  if (plan.testId !== test || plan.editingSessionId !== session) throw new ApiError('計畫不屬於目前草稿。', 'INVALID_RESPONSE');
   const snapshot: Snapshot = { plan };
   if (!plan.validationRunId) return snapshot;
   const [run, summary] = await Promise.allSettled([
@@ -103,9 +105,8 @@ export function ConversationPlan({ api, apiBase, draft, name, visible, blocked, 
       } catch (cause) {
         if (signal.aborted || mutation.current) return;
         if (cause instanceof ApiError && [401, 403].includes(cause.status)) {
-          setSnapshot(undefined); last.current = null; setPrevious([]); setDecisions([]);
-          setProblem('無權讀取計畫，請聯絡工作區管理員。');
-          setFresh(false); setChecked(''); return;
+          clearRestricted();
+          return;
         }
         setProblem(cause instanceof ApiError && cause.code === 'INVALID_RESPONSE'
           ? '無法辨識進度，已停用操作。請重新載入。' : '重新連線中，已保留上次進度。');
@@ -117,6 +118,17 @@ export function ConversationPlan({ api, apiBase, draft, name, visible, blocked, 
     void poll();
     return () => { controller.abort(); clearTimeout(timer); };
   }, [api, testId, id, workspaceId, draft.revision, contextRevision, refreshKey, visible, pending, query, offline]);
+
+  function clearRestricted() {
+    setSnapshot(undefined);
+    last.current = null;
+    setPrevious([]);
+    setDecisions([]);
+    setFailure(undefined);
+    setChecked('');
+    setFresh(false);
+    setProblem('無權讀取計畫，請聯絡工作區管理員。');
+  }
 
   const plan = snapshot?.plan;
   const summary = snapshot?.summary;
@@ -179,9 +191,9 @@ export function ConversationPlan({ api, apiBase, draft, name, visible, blocked, 
         setDecisions(items => [...items, `測試計畫 ${plan.revision} · ${decision}`]);
       }
     } catch (cause) {
-      if (!signal.aborted) setFailure(cause instanceof ApiError && [401, 403].includes(cause.status)
-        ? '操作權限不足，請聯絡工作區管理員。'
-        : `${errorMessage(cause)} 正在查詢目前狀態，請重新核對。不會自動重送。`);
+      if (signal.aborted) return;
+      if (cause instanceof ApiError && [401, 403].includes(cause.status)) clearRestricted();
+      else setFailure(`${errorMessage(cause)} 正在查詢目前狀態，請重新核對。不會自動重送。`);
     } finally {
       if (!signal.aborted) {
         mutation.current = null;
@@ -210,7 +222,7 @@ export function ConversationPlan({ api, apiBase, draft, name, visible, blocked, 
     : validation?.status === 'failed' ? '驗證未通過' : validation && isActiveRun(validation) ? '驗證中'
     : summary && isActiveRun(summary) ? '正在整理摘要' : '正在核對驗證結果';
   return <section className="conversation-plan" aria-label="測試計畫">
-    <header><span>測試計畫 {plan.revision} · 已完成 {completed} / {plan.stages.length} 步</span>
+    <header><span aria-hidden="true">{ready ? '✓ ' : running ? '◷ ' : '◇ '}</span><span>測試計畫 {plan.revision} · 已完成 {completed} / {plan.stages.length} 步</span>
       <h2 tabIndex={-1} ref={heading} aria-live="polite">{title}</h2>
     </header>
     {offline && <p>重新連線中，已保留上次進度。</p>}
@@ -218,9 +230,9 @@ export function ConversationPlan({ api, apiBase, draft, name, visible, blocked, 
     {failure && <Notice message={failure} />}
     {session.reclaimPending && !running && <p>正在等待回收，請稍後查詢進度。</p>}
     {snapshot?.problem && <Notice message={snapshot.problem} />}
-    <p>{draft.workspaceSettings?.defaultTestUrl || name || '目前測試案例'} · 目前草稿 r{draft.revision}</p>
-    {release && <VersionComparison api={api} apiBase={apiBase} version={release} draft={draft} />}
-    <details key={String(review)} open={review || plan.status === 'running' || plan.status === 'stopped'}>
+    <p>{draft.workspaceSettings?.defaultTestUrl || name || '目前測試案例'} · 目前草稿版本 {draft.revision}</p>
+
+    <details key={String(review)} open>
       <summary>測試步驟與資料</summary>
       <Steps plan={plan} />
       <p className="inline-hint">請核對使用身分、寫入資料與每步預期。若有遺漏，請在對話補充。</p>
@@ -237,13 +249,13 @@ export function ConversationPlan({ api, apiBase, draft, name, visible, blocked, 
     {validation && <div className="plan-result">
       <RunStatusBadge run={validation} />
       {!isActiveRun(validation) && <p>未提供逐項結果</p>}
-      {validation.error && <p className="blocked-hint">{validation.error}</p>}
+      {validation.error && <p className="blocked-hint">{diagnostic(validation.error)}</p>}
       <RunArtifacts key={validation.id} api={api} apiBase={apiBase} run={validation} />
     </div>}
     {summary && validation?.status === 'succeeded' && (!related ? <p>摘要已過期。</p> : <>
       <h3>一起發佈的案例與共用步驟</h3>
-      <p>{summary.name || name || '目前測試案例'} · r{plan.baseRevision}</p>
-      {summary.candidates.map(item => <p key={item.versionId}>{item.name} · r{item.revision}</p>)}
+      <p>{summary.name || name || '目前測試案例'} · 草稿版本 {plan.baseRevision}</p>
+      {summary.candidates.map(item => <p key={item.versionId}>{item.name} · 草稿版本 {item.revision}</p>)}
       {!summary.candidates.length && <p>沒有需要一起發佈的共用步驟。</p>}
       <p className="summary-content">{summary.description}</p>
       {summary.message && <p>{summary.message}</p>}
@@ -264,14 +276,17 @@ export function ConversationPlan({ api, apiBase, draft, name, visible, blocked, 
       {controls.edit && <button className="button quiet" disabled={disabled} onClick={onEdit}>修改需求</button>}
       {controls.cancel && <button className="button quiet" disabled={locked} onClick={() => act('cancel')}>取消計畫</button>}
     </div>
+    <AdvancedInfo key={`${plan.id}:${plan.revision}:${validation?.id}`} plan={plan} run={validation}>
+      {release && <VersionComparison api={api} apiBase={apiBase} version={release} draft={draft} workspace={workspaceId} />}
+    </AdvancedInfo>
     {decisions.length > 0 && <details>
       <summary>本次操作紀錄</summary>
       {decisions.map((decision, index) => <p key={index}>{decision}</p>)}
     </details>}
     {previous.map(({ plan: old, validation: result }) => <details key={`${old.id}:${old.revision}:${result?.id}`}>
-      <summary>歷史計畫 {old.revision} · 草稿 r{old.baseRevision}</summary>
+      <summary>歷史計畫 {old.revision} · 草稿版本 {old.baseRevision}</summary>
       <Steps plan={old} />
-      {result?.error && <p>{result.error}</p>}
+      {result?.error && <p>{diagnostic(result.error)}</p>}
       {result && <><RunStatusBadge run={result} /><ReportLink apiBase={apiBase} reportUrl={result.reportUrl} /></>}
     </details>)}
   </section>;
@@ -285,8 +300,8 @@ function Steps({ plan }: { plan: Plan }) {
     <p>{actions[stage.action]}共用步驟 · {states[stage.status]}</p>
     {stage.module?.description && <p>{stage.module.description}</p>}
     {Object.entries(stage.args).map(([field, value]) => <p key={field}>{field}　{value.kind === 'literal'
-      ? JSON.stringify(value.value) : [value.stageId, ...value.path].join('.')}</p>)}
-    {stage.error && <p className="blocked-hint">{stage.error}</p>}
+      ? JSON.stringify(value.value) : [`步驟「${plan.stages.find(source => source.id === value.stageId)?.title ?? '未提供'}」`, ...value.path].join(' → ')}</p>)}
+    {stage.error && <p className="blocked-hint">{diagnostic(stage.error)}</p>}
   </li>)}</ol>;
 }
 
@@ -296,24 +311,24 @@ function Report({ apiBase, run }: { apiBase: string; run: Run }) {
   return <>
     <button className="button secondary" onClick={() => dialog.current?.showModal()}>查看驗證報告</button>
     <dialog ref={dialog} aria-label="驗證報告">
-      <h2>草稿 r{run.draftRevision} · 驗證報告</h2>
+      <h2>草稿版本 {run.draftRevision} · 驗證報告</h2>
       <RunStatusBadge run={run} />
       <p>未提供逐項結果</p>
-      <p>{run.error}</p>
+      <p>{diagnostic(run.error)}</p>
       <ReportLink apiBase={apiBase} reportUrl={run.reportUrl} label="開啟完整報告" />
       <form method="dialog"><button className="button secondary">關閉</button></form>
     </dialog>
   </>;
 }
 
-function VersionComparison({ api, apiBase, version, draft }: { api: WhippetApi; apiBase: string; version: Version; draft: Draft }) {
+function VersionComparison({ api, apiBase, version, draft, workspace }: { workspace: string; api: WhippetApi; apiBase: string; version: Version; draft: Draft }) {
   const load = useCallback((signal: AbortSignal) => api.getRun(version.validationRunId, signal), [api, version.validationRunId]);
   const { data, error } = useResource(load);
-  const run = data?.id === version.validationRunId && data.kind === 'validation' && data.testId === version.testId &&
+  const run = data?.workspaceId === workspace && data.id === version.validationRunId && data.kind === 'validation' && data.testId === version.testId &&
     data.editingSessionId === version.editingSessionId ? data : undefined;
   const lines = useMemo(() => diffLines(version.script, draft.script), [version.script, draft.script]);
   return <details>
-    <summary>正式版本 r{version.revision} 與目前草稿 r{draft.revision} 的差異</summary>
+    <summary>正式版本 {version.revision} 與目前草稿版本 {draft.revision} 的差異</summary>
     <p>{version.description}</p>
     {error ? <Notice message={error} /> : <ReportLink apiBase={apiBase} reportUrl={run?.reportUrl} label="正式版本驗證報告" />}
     {version.script === draft.script ? <p>腳本沒有變更。</p> : lines ? <pre className="diff" tabIndex={0}>{collapseDiff(lines).map((line, index) =>

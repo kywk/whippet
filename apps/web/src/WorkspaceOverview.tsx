@@ -50,7 +50,7 @@ export function WorkspaceOverview({ workspace, titleRef, tests, testsLoading, te
 
   const testsReady = !testsLoading && !testsError;
   const { total: weeklyRuns = 0, passed = 0, unsuccessful = 0 } = formalRuns.data?.page.weekly ?? {};
-  const runsReady = Boolean(formalRuns.data) || !canReadRuns;
+  const runsReady = Boolean(formalRuns.data);
   const page = formalRuns.data?.after === after ? formalRuns.data?.page : undefined;
   const recent = page?.items ?? [];
   const currentPage = pageAfters.length;
@@ -79,27 +79,28 @@ export function WorkspaceOverview({ workspace, titleRef, tests, testsLoading, te
     <div className="workspace-overview-frame">
       <header className="workspace-masthead">
         <div className="workspace-masthead-identity">
-          <div className="workspace-masthead-context"><HomeIcon /><span>Workspace 概覽</span><span className={`chip ${setupNeeded ? 'warm' : 'ok'}`}>{scopeLabels[workspace.scopeStatus]}</span></div>
+          <div className="workspace-masthead-context"><HomeIcon /><span>工作區概覽</span><span className={`chip ${setupNeeded ? 'warm' : 'ok'}`}>{scopeLabels[workspace.scopeStatus]}</span></div>
           <h1 id="workspace-overview-title" ref={titleRef} tabIndex={-1}>{workspace.name}</h1>
           <p>{workspace.settings?.purpose.trim() || '尚未設定驗測目的。'}</p>
         </div>
         {onCreate || onSettings ? <div className="workspace-masthead-actions">
           {onCreate ? <Button variant={setupNeeded && onSettings ? 'secondary' : 'primary'} disabled={creating} onClick={onCreate}><PlusIcon />{creating ? '正在建立…' : '建立測試案例'}</Button> : null}
-          {onSettings ? <Button variant={setupNeeded ? 'primary' : 'secondary'} onClick={onSettings}><GearIcon />管理 Workspace</Button> : null}
+          {onSettings ? <Button variant={setupNeeded ? 'primary' : 'secondary'} onClick={onSettings}><GearIcon />管理工作區</Button> : null}
         </div> : null}
       </header>
 
       {createError ? <Notice message={createError} /> : null}
       {testsError ? <Notice message={`無法載入測試列表。${testsError}`} retry={onRefreshTests} /> : null}
-      <dl className="workspace-metrics" aria-label="Workspace 統計" aria-busy={canReadRuns && formalRuns.loading && !runsReady}>
-        <Metric label="測試案例" icon={<ReportIcon />} value={testsReady ? number.format(cases) : '—'} detail={testsReady ? `已發佈 ${number.format(publishedCases)} 個` : '測試與 Use Case'} />
-        <Metric label="已發佈模組" icon={<BookIcon />} value={testsReady ? number.format(publishedModules) : '—'} detail={testsReady ? `共 ${number.format(modules)} 個模組` : 'Workspace 模組庫'} />
+      {!canReadRuns && <p role="status">沒有測試與報告的存取權限，請聯絡工作區管理員。</p>}
+      {canReadRuns && <dl className="workspace-metrics" aria-label="工作區統計" aria-busy={canReadRuns && formalRuns.loading && !runsReady}>
+        <Metric label="測試案例" icon={<ReportIcon />} value={testsReady ? number.format(cases) : '—'} detail={testsReady ? `已發佈 ${number.format(publishedCases)} 個` : '全部測試案例'} />
+        <Metric label="已發佈共用步驟" icon={<BookIcon />} value={testsReady ? number.format(publishedModules) : '—'} detail={testsReady ? `共 ${number.format(modules)} 個共用步驟` : '共用步驟庫'} />
         <Metric label="正式執行" icon={<PlayIcon />} value={runsReady ? number.format(weeklyRuns) : '—'} detail="近 7 天建立的執行" />
         <Metric label="正式執行通過率" icon={<CheckIcon />} value={passRate === undefined ? '—' : `${passRate}%`} detail={runsReady ? completed ? `近 7 天 · 通過 ${number.format(passed)}／${number.format(completed)} 次` : '近 7 天尚無可計算結果' : '近 7 天 · 排除取消與進行中'} />
-      </dl>
+      </dl>}
 
       <div className="workspace-overview-panels">
-        <section className="workspace-home-panel" aria-labelledby="workspace-recent-title">
+        {canReadRuns && <section className="workspace-home-panel" aria-labelledby="workspace-recent-title">
           <header className="workspace-home-panel-head">
             <div><h2 id="workspace-recent-title">近期正式執行</h2><p>每頁 {runsPerPage} 筆，最新在前</p></div>
             <Button compact disabled={!canReadRuns || formalRuns.loading} onClick={refreshRuns}><RefreshIcon />{formalRuns.loading ? '更新中…' : '更新執行紀錄'}</Button>
@@ -107,7 +108,7 @@ export function WorkspaceOverview({ workspace, titleRef, tests, testsLoading, te
           {activityError ? <p className="workspace-history-note" role="status">背景活動更新失敗，將自動重試。{activityError}</p> : null}
           {formalRuns.error ? <Notice message={formalRuns.error} retry={refreshRuns} /> : null}
           {canReadRuns && !page && formalRuns.loading ? <div className="workspace-home-empty"><Loading text="正在載入執行紀錄…" /></div> : null}
-          {!recent.length && (page || !canReadRuns) ? <EmptyState className="workspace-home-empty" icon={<PlayIcon />} heading="h3"
+          {!recent.length && page ? <EmptyState className="workspace-home-empty" icon={<PlayIcon />} heading="h3"
             title="尚無正式執行紀錄" text="執行已發佈的測試後，結果會出現在這裡。" /> : null}
           {currentPage > 1 || page?.nextAfter ? <nav className="workspace-run-pages" aria-label="近期正式執行分頁">
             <p role="status">第 {number.format(currentPage)} 頁</p>
@@ -130,12 +131,14 @@ export function WorkspaceOverview({ workspace, titleRef, tests, testsLoading, te
               </li>;
             })}
           </ol> : null}
-        </section>
+        </section>}
 
         <div className="workspace-overview-context">
           <WorkspaceScope workspace={workspace} />
           <WorkspaceAccountDescriptions workspace={workspace} />
-          <WorkspaceAvailability workspace={workspace} heading="h2" />
+          <details className="advanced-info"><summary>進階資訊</summary>
+            <WorkspaceAvailability workspace={workspace} heading="h2" />
+          </details>
         </div>
       </div>
     </div>

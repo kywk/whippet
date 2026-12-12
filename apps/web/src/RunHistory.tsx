@@ -6,6 +6,7 @@ import { CancelRunButton } from './TestActions';
 import { scriptOriginLabel } from './capabilities';
 import { RefreshIcon } from './icons';
 import { isBadStatus } from './trail';
+import { AdvancedInfo, diagnostic } from './AdvancedInfo';
 import { canWatchRun, isActiveRun } from './types';
 import type { Run, WhippetApi } from './types';
 
@@ -54,7 +55,7 @@ export function RunHistory({ api, apiBase, runs, group, showReportChoice, loadin
           <FeedbackReportLink url={latest.feedbackReportUrl} />
         </div>
         <RunProblem run={latest} />
-        {latest.kind !== 'author' && latest.error ? <details className="error-details"><summary>查看技術細節</summary><pre className="run-error">{latest.error}</pre></details> : null}
+        {latest.kind !== 'author' && latest.error ? <details className="error-details"><summary>查看技術細節</summary><pre className="run-error">{diagnostic(latest.error)}</pre></details> : null}
         {isActiveRun(latest) && (onWatch || onRun) ? <div className="action-row">
           {onWatch && canWatchRun(latest) ? <button className="button secondary compact" onClick={() => onWatch(latest)}>開始監看</button> : null}
           {onRun ? <CancelRunButton api={api} run={latest} onUpdated={onRun} /> : null}
@@ -63,17 +64,15 @@ export function RunHistory({ api, apiBase, runs, group, showReportChoice, loadin
     </section> : null}
     {liveView}
     {runs.length ? <DataTable caption={`${historyTitle}，最新紀錄在前`}>
-        <thead><tr><th scope="col">狀態／Run</th>{formal ? null : <th scope="col">種類</th>}<th scope="col">建立時間</th><th scope="col" className="run-duration-col">耗時</th><th scope="col">報告／操作</th></tr></thead>
+        <thead><tr><th scope="col">執行結果</th>{formal ? null : <th scope="col">種類</th>}<th scope="col">建立時間</th><th scope="col" className="run-duration-col">耗時</th><th scope="col">報告／操作</th></tr></thead>
         <tbody>{runs.map((run) => <tr key={run.id} data-run-id={run.id} data-version-id={run.versionId}>
           <td>
-            <RunStatusBadge run={run} /><span className="table-run-id identifier mono" title={run.id}>{shortRunId(run.id)}</span>
-            <span className="run-origin">{scriptOriginLabel(run.scriptOrigin)}</span>
-            {formal && run.versionId ? <span className="run-origin" title={run.versionId}>版本 <code className="identifier">{shortRunId(run.versionId)}</code></span> : null}
+            <RunStatusBadge run={run} />
+            <AdvancedInfo run={run}><p>編寫方式 · {scriptOriginLabel(run.scriptOrigin)}</p></AdvancedInfo>
             {showReportChoice && run.customReportEnabled !== undefined ? <span className="run-origin">{reportChoice(run)}</span> : null}
             {isBadStatus(run.status) ? <details className="error-details">
               <summary>查看處理建議</summary>
               <RunProblem run={run} />
-              {run.kind !== 'author' && run.error ? <pre className="run-error">{run.error}</pre> : null}
             </details> : null}
           </td>
           {formal ? null : <td className="col-nowrap">{runKindLabel(run)}</td>}
@@ -86,7 +85,7 @@ export function RunHistory({ api, apiBase, runs, group, showReportChoice, loadin
               <RunArtifacts api={api} apiBase={apiBase} run={run} />
             </>}
             {isActiveRun(run) ? <>
-              {onWatch && canWatchRun(run) ? <button className="button secondary compact" aria-label={`開始監看 Run ${run.id}`} onClick={() => onWatch(run)}>開始監看</button> : null}
+              {onWatch && canWatchRun(run) ? <button className="button secondary compact" aria-label={`開始監看任務 ${run.id}`} onClick={() => onWatch(run)}>開始監看</button> : null}
               {onRun ? <CancelRunButton api={api} run={run} onUpdated={onRun} /> : null}
             </> : null}
           </div></td>
@@ -108,10 +107,6 @@ function FeedbackReportLink({ url }: { url?: string }) {
   } catch {
     return null;
   }
-}
-
-function shortRunId(id: string): string {
-  return id.length > 16 ? `${id.slice(0, 8)}…` : id;
 }
 
 function reportChoice(run: Run): string {

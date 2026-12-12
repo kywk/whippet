@@ -77,7 +77,7 @@ export function RunStatusBadge({ run }: { run: RunActivity }) {
 
 export function runKindLabel(run: Run): string {
   if (run.kind === 'author') return run.authorMode === 'workspace' ? 'Workspace 訪談' : run.authorMode === 'summary' ? '驗收摘要' : 'AI 撰寫';
-  if (run.kind === 'validation') return `${isCustomReportPreviewRun(run) ? '客製報告試跑' : '草稿驗證'} · r${run.draftRevision ?? '—'}`;
+  if (run.kind === 'validation') return `${isCustomReportPreviewRun(run) ? '客製報告試跑' : '草稿驗證'} · 版本 ${run.draftRevision ?? '—'}`;
   return '正式執行';
 }
 
@@ -107,7 +107,7 @@ export function RunProblem({ run }: { run: Pick<Run, 'id' | 'status' | 'kind' | 
   return <div className="notice run-problem">
     <strong>{task}{outcome}</strong>
     <p>{next}</p>
-    {run.status !== 'cancelled' ? <p>若問題持續，請把任務編號 <code className="identifier">{run.id}</code> 提供給工程師。</p> : null}
+    {run.status !== 'cancelled' ? <p>若問題持續，請聯絡工作區管理員。</p> : null}
   </div>;
 }
 

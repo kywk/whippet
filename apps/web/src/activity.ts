@@ -223,7 +223,7 @@ export function useActivity(api: WhippetApi, workspaceId: string, tests: Test[],
           stages = [];
           const editingRunning = runs.some((run) => run.editingSessionId === session.id && isActiveRun(run));
           bad = false;
-          label = editingRunning ? 'Use Case 任務進行中 · 詳見 Plan' : 'Use Case · 至編輯頁檢視 Plan';
+          label = editingRunning ? '測試進行中 · 查看測試計畫' : '查看測試計畫';
         }
       } else if (test.publishedVersionId) {
         stages = publishedTrail;

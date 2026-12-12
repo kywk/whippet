@@ -72,9 +72,9 @@ export function TestOverview({ test, version, loading, versionError, executionCa
     <div className="overview-main">
       <section className="overview-summary" aria-labelledby="version-description-title">
         <div className="overview-summary-heading">
-          <h2 id="version-description-title">腳本說明</h2>
+          <h2 id="version-description-title">測試步驟與說明</h2>
           {version ? <div className="overview-summary-actions">
-            <div className="overview-release"><span>目前正式版本</span><strong className="overview-revision mono">revision {version.revision}</strong></div>
+            <div className="overview-release"><span>目前正式版本</span><strong className="overview-revision mono">第 {version.revision} 版</strong></div>
             {onSaveMetadata && !loading && metadataRevision ? <button type="button" className="button quiet compact" aria-haspopup="dialog" disabled={savingTags}
               onClick={() => setNotes({ version, metadataRevision })}>編輯說明與背景</button> : null}
           </div> : null}
@@ -107,7 +107,7 @@ export function TestOverview({ test, version, loading, versionError, executionCa
           </div> : onSaveMetadata ? null : <p className="muted">尚無標籤。</p>}
           {onSaveMetadata ? <>
           <form className="tag-form" onSubmit={(event) => { event.preventDefault(); addTags(parseTagInput(tagInput), true); }}>
-            <input type="text" className="text-input tag-input" value={tagInput} maxLength={32} disabled={!canEditTags || atLimit}
+            <input id="test-tag-input" type="text" className="text-input tag-input" value={tagInput} maxLength={32} disabled={!canEditTags || atLimit}
               placeholder="輸入標籤" aria-label="新增測試標籤" onChange={(event) => setTagInput(event.target.value)} />
             <button type="submit" className="button secondary" disabled={!canEditTags || atLimit || !parseTagInput(tagInput).length}><PlusIcon />新增標籤</button>
           </form>
@@ -117,20 +117,20 @@ export function TestOverview({ test, version, loading, versionError, executionCa
             {aiTags.map((tag) => <button key={tag} type="button" className="tag-suggestion" disabled={!canEditTags || atLimit}
               aria-label={`採用 AI 建議標籤 ${tag}`} onClick={() => addTags([tag])}>+ #{tag}</button>)}
           </div> : null}
-          {suggestions.length ? <div className="tag-suggestions" role="group" aria-label="Workspace 常用標籤">
+          {suggestions.length ? <div className="tag-suggestions" role="group" aria-label="工作區常用標籤">
             {suggestions.map((tag) => <button key={tag} type="button" className="tag-suggestion" disabled={!canEditTags || atLimit}
               onClick={() => addTags([tag])}>+ #{tag}</button>)}
           </div> : null}
           {savingTags ? <p className="inline-hint" role="status">正在儲存標籤…</p> : null}
-          {tagError ? <Notice message={tagError} /> : null}
+          {tagError ? <><Notice message={tagError} /><a href="#test-tag-input">檢查標籤</a></> : null}
           </> : null}
         </div>
       </section>
-      {version ? <section className="published-script-section" aria-labelledby="published-script-title">
+      {version ? <details className="published-script-section advanced-info"><summary>進階資訊</summary>
         <div className="section-heading"><h2 id="published-script-title">腳本內容</h2><span className="overview-readonly"><LockIcon />唯讀</span></div>
-        <p className="script-version-label">{scriptOriginLabel(version.scriptOrigin)}</p>
+        <p className="script-version-label">編寫方式 · {scriptOriginLabel(version.scriptOrigin)}</p>
         <textarea className="overview-code" aria-label="正式版本腳本（唯讀）" readOnly spellCheck={false} rows={8} value={version.script} />
-      </section> : null}
+      </details> : null}
       {versionHistory}
     </aside>
     {notes && onSaveMetadata ? <ScriptNotesDialog version={notes.version} metadataRevision={notes.metadataRevision} onSave={onSaveMetadata} onClose={() => setNotes(undefined)} /> : null}

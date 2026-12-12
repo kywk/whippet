@@ -23,7 +23,7 @@ function editingTest(number, name, kind) {
     messages: [],
     runs: [],
     resource() {
-      return { id, workspaceId, kind, name, tags: [], publishedVersionId: null,
+      return { id, workspaceId, kind, name, tags: ['購物車'], publishedVersionId: null,
         activeEditingSession: { id: sessionId, status: 'active', draftRevision: this.draft.revision, updatedAt: at } };
     },
     session() {
@@ -35,7 +35,7 @@ function editingTest(number, name, kind) {
 }
 
 const chat = editingTest(100, '對話候選續接', 'test');
-const useCase = editingTest(200, 'Plan 輪詢', 'usecase');
+const useCase = editingTest(200, '購物車金額', 'usecase');
 const reportUrl = '/fixture-report.html';
 const authorRun = (id, fields = {}) => ({
   scriptOrigin: 'ai', id: uuid(id), testId: chat.id, workspaceId, kind: 'author', authorMode: 'edit',
@@ -228,6 +228,7 @@ try {
   chat.messages.push(message(43, 'assistant', '續接已完成', { runId: continued.id, baseRevision: 7, appliedRevision: 8 }));
   await page.clock.runFor(2_100);
   await stored.getByText('續接已完成').waitFor();
+  await page.getByRole('tab', { name: '腳本', exact: true }).click();
   await page.locator('#side-panel-script').getByText('// 續接完成 revision 8', { exact: false }).first().waitFor();
   assert.equal(calls.filter(({ path }) => path === `/runs/${partial.id}/continue`).length, 1);
 
@@ -257,7 +258,7 @@ try {
     assert.equal(planReads(), before, reason);
   };
   await page.getByRole('button', { name: '開始製作測試' }).waitFor();
-  await page.getByRole('button', { name: '展開右側欄' }).click();
+  await page.getByRole('button', { name: '進階資訊' }).click();
   await assertQuiet('the Plan should stay quiet before opening its panel');
   await publishTab.click();
   await revision(1);
@@ -294,7 +295,7 @@ try {
     await page.getByText('正在製作測試', { exact: true }).waitFor();
     await page.clock.runFor(3100);
     await page.getByText(/測試計畫 5 ·/).waitFor();
-    await page.getByRole('button', { name: '展開右側欄' }).click();
+    await page.getByRole('button', { name: '進階資訊' }).click();
     await revision(5);
   } finally { gate.release.resolve(); }
   await page.getByRole('tab', { name: '概覽', exact: true }).click();
@@ -359,6 +360,7 @@ async function checkWorkspace(instance, engine, width) {
   const former = { ...version, id: uuid(600), revision: 4, editingSessionId: uuid(601), validationRunId: uuid(602), script: '// 原腳本' };
   const priorRun = { ...result, id: former.validationRunId, editingSessionId: former.editingSessionId, draftRevision: 4, reportUrl: '/reports/602/index.html' };
   const failed = { ...result, id: uuid(525), status: 'failed', reportUrl: '/reports/525/index.html', error: '預期 120 元，實際 100 元。' };
+  let loggedIn = false, allowed = true;
   let compare = false, workflow, deny = false;
   const expired = { ...result, id: uuid(526), status: 'cancelled', reportUrl: undefined };
   const saved = { ...author, id: uuid(527), testId: uuid(528), editingSessionId: uuid(529),
@@ -385,7 +387,12 @@ async function checkWorkspace(instance, engine, width) {
     const reply = (json, status = 200) => route.fulfill({ json, status }).catch(() => {});
     if (method === 'POST') posts.push(path);
     try {
-      if (path === '/workspaces') return reply({ items: [{ ...workspace, permissions: { ...workspace.permissions, manageSettings: true } }] });
+      if (path === '/me' && !loggedIn) return reply({}, 401);
+      if (path === '/dev-login') {
+        loggedIn = true;
+        return reply({ user });
+      }
+      if (path === '/workspaces') return reply({ items: [{ ...workspace, permissions: { ...workspace.permissions, manageTests: allowed, manageSettings: true } }] });
       if (path === '/workspaces/' + workspaceId + '/conversation') return reply({ id: workspace.conversationId, workspaceId, ownerType: 'workspace',
         contextRevision: 0, conversationSummary: null, messages: [], activeRunId: null, messageRequest: receipt });
       if (path === '/workspaces/' + workspaceId + '/messages') {
@@ -399,6 +406,9 @@ async function checkWorkspace(instance, engine, width) {
         return reply(useCase.resource(), 201);
       }
       if (path.endsWith('/tests') && !created) return reply({ items: [] });
+      if (published && path.endsWith('/tests')) {
+        return reply({ items: [{ ...useCase.resource(), activeEditingSession: null, publishedVersionId: version.id }] });
+      }
       if (path === test + '/messages') {
         const requestId = request.headers()['idempotency-key'];
         assert.match(requestId, /^[a-f0-9-]{36}$/);
@@ -480,7 +490,17 @@ async function checkWorkspace(instance, engine, width) {
   const checkbox = page.locator('.conversation-plan input');
   const messages = () => posts.filter(path => path === test + '/messages').length;
   try {
+    await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async text => { window.copied = text; } }
+    }));
     await page.goto(web.href);
+    await button('登入').waitFor();
+    assert.equal(await page.locator('[href*="preview"]').count(), 0);
+    const measure = selector => page.locator(selector).evaluateAll(elements => elements.map(el => el.getBoundingClientRect().height));
+    const login = await measure('.login-form select, #login-key, .login-button');
+    assert.deepEqual(login, [44, 44, 44]);
+    await screenshot('login');
+    await button('登入').press('Enter');
     if (width < 600) await button('測試列表').first().click();
     await button('新增測試').first().click();
     await page.waitForSelector('#author-message:focus');
@@ -514,6 +534,14 @@ async function checkWorkspace(instance, engine, width) {
     }
     const start = button('開始製作測試');
     await start.waitFor();
+    if (width < 600) await button('測試列表').first().click();
+    await page.locator('.rail-tag-select select').waitFor({ state: 'attached' });
+    const filters = await measure('.rail-filters .search-label, .rail-filters select, .rail-refresh');
+    assert.deepEqual(filters, [44, 44, 44]);
+    if (width < 600) await button('關閉測試選單').click();
+    assert.equal(await page.locator('.conversation-plan [aria-live="polite"]').count(), 1);
+    assert.equal(await page.locator('.conversation-plan .advanced-info[open]').count(), 0);
+    assert.doesNotMatch(await page.locator('body').innerText(), /Use Case|Module|Stage|Plan|revision|合成預覽/);
     await page.waitForSelector('.conversation-plan button.primary:enabled');
     const heights = await page.locator('.conversation-plan .action-row:first-of-type button').evaluateAll(items => items.map(item => item.getBoundingClientRect().height));
     assert.deepEqual(heights, [44, 44]);
@@ -603,6 +631,7 @@ async function checkWorkspace(instance, engine, width) {
       await query();
       await page.getByText(/無權讀取計畫/).waitFor();
       assert.equal(await checkbox.count(), 0);
+      assert.equal(await page.locator('.conversation-plan .advanced-info').count(), 0);
       deny = false;
       await query();
       await checkbox.check();
@@ -620,8 +649,14 @@ async function checkWorkspace(instance, engine, width) {
     compare = width === 1280;
     await page.reload();
     await checkbox.waitFor();
+    const advanced = page.locator('.conversation-plan .advanced-info');
+    await advanced.locator('summary').first().press('Enter');
+    assert.match(await advanced.innerText(), /Plan .*revision/);
+    await advanced.getByRole('button', { name: '複製問題摘要' }).press('Enter');
+    assert.equal(await page.evaluate(() => window.copied), 'Whippet · 測試步驟完成 1/1 · 驗證結果：通過 · 有報告');
+    await screenshot('advanced');
     if (compare) {
-      await page.getByText('正式版本 r4 與目前草稿 r7 的差異').click();
+      await page.getByText('正式版本 4 與目前草稿版本 7 的差異').click();
       assert.equal(await page.getByRole('link', { name: /正式版本驗證報告/ }).getAttribute('href'), new URL(priorRun.reportUrl, web).href);
       assert.match(await page.locator('.conversation-plan pre.diff').innerText(), /原腳本/);
       await screenshot('versions');
@@ -638,10 +673,15 @@ async function checkWorkspace(instance, engine, width) {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await screenshot('review');
     if (width === 390) {
-      current = { ...current, status: 'stopped', validationRunId: failed.id };
+      current = { ...current, status: 'stopped', validationRunId: failed.id, error: 'Cookie: session=fixture-private' };
       await button('重新整理對話').click();
       await page.locator('.plan-result').getByText(failed.error, { exact: true }).waitFor();
       assert.equal(await button('確認發佈').count(), 0);
+      await advanced.locator('summary').first().press('Enter');
+      await advanced.getByText(/診斷內容已遮蔽/).waitFor();
+      assert.doesNotMatch(await advanced.textContent(), /fixture-private/);
+      await advanced.getByRole('button', { name: '複製問題摘要' }).press('Enter');
+      assert.equal(await page.evaluate(() => window.copied), 'Whippet · 測試步驟完成 1/1 · 驗證結果：失敗 · 有報告');
       await page.locator('.conversation-plan summary').filter({ hasText: '查看差異' }).click();
       assert.equal(await page.getByRole('link', { name: '查看原始報告' }).getAttribute('href'), new URL(failed.reportUrl, web).href);
       assert.equal(await button('請 AI 修正').count(), 0);
@@ -660,7 +700,7 @@ async function checkWorkspace(instance, engine, width) {
       receipt = undefined;
       outcome = 'accepted';
       await button('更多功能').click();
-      await button('Workspace 設定').click();
+      await button('工作區設定').click();
       const workspaceInput = page.locator('#workspace-message');
       await workspaceInput.fill('設定驗測目的');
       await workspaceInput.press('Enter');
@@ -670,8 +710,20 @@ async function checkWorkspace(instance, engine, width) {
       await page.getByText('已取消訊息。').first().waitFor();
       assert.equal(posts.filter(path => path === '/workspaces/' + workspaceId + '/messages').length, 1);
     }
+    if (width === 1280) await page.locator('.test-item').filter({ hasText: useCase.name }).click();
+    await button('執行測試').waitFor();
+    const edit = page.getByRole('tab', { name: '調整測試' });
+    await edit.press('Enter');
+    await page.getByRole('dialog').waitFor();
+    await page.keyboard.press('Escape');
+    assert.equal(await edit.evaluate(el => el === document.activeElement), true);
+    allowed = false;
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await page.getByText(/沒有測試與報告的存取權限/).waitFor();
+    assert.equal(await page.locator('.test-item, .test-view:not(.workspace-view), #author-message, .advanced-info button, .overview-code, .conversation-plan').count(), 0);
+    await screenshot('revoked');
     assert.deepEqual(faults, []);
-    console.log('PASS', tag, instance.version(), heights, posts);
+    console.log('PASS', tag, instance.version(), { login, filters, heights }, posts);
   } catch (error) {
     await screenshot('failure');
     console.error(tag, faults, posts, (await page.locator('body').innerText()).slice(-850));

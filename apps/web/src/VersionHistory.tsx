@@ -51,7 +51,7 @@ export function VersionHistory({ api, apiBase, versions, runs, publishedVersionI
           <button className="button quiet compact" disabled={sessionBusy || activeEditingSession.status === 'discarding'} onClick={onDiscardDraft}>{deletesTest ? '刪除測試…' : '刪除草稿'}</button>
         </div>
       </div>
-      <p className="muted">{activeEditingSession.status === 'discarding' ? '等待本週期任務終止及資源回收。' : editorGuarded ? '切回編輯模式可接續未儲存的內容或進行中的操作。' : `草稿 revision ${knownDraft?.revision ?? activeEditingSession.draftRevision}，尚未發佈。`}</p>
+      <p className="muted">{activeEditingSession.status === 'discarding' ? '等待本週期任務終止及資源回收。' : editorGuarded ? '切回編輯模式可接續未儲存的內容或進行中的操作。' : `草稿版本 ${knownDraft?.revision ?? activeEditingSession.draftRevision}，尚未發佈。`}</p>
     </div> : showDraftControls && activeEditingSession === undefined ? <p className="mode-empty">草稿狀態尚未確認，請重新載入編輯狀態。</p> : null}
     {showVersions && loading ? <Loading text="正在載入版本歷史…" /> : null}
     {error ? <Notice message={error} retry={onRetry} /> : null}
@@ -64,16 +64,16 @@ export function VersionHistory({ api, apiBase, versions, runs, publishedVersionI
         const firstLine = version.description?.trim().split('\n', 1)[0]?.replace(/^#{1,6}\s+|^目的[：:]\s*/, '').replace(/^\*\*(.+)\*\*$/, '$1').trim();
         return <li key={version.id} className={current ? 'current-version' : undefined} data-version-id={version.id}>
           <div className="version-heading">
-            <strong>revision {version.revision}</strong>
+            <strong>版本 {version.revision}</strong>
             {current ? <span className="chip ok">目前版本</span> : null}
             {version.hasCustomReport ? <span className="chip neutral">含客製報告設定</span> : null}
             <time className="muted" dateTime={version.createdAt}>{formatDate(version.createdAt)}</time>
           </div>
           <p className="version-log-title">{firstLine || (version.previousVersionId === null ? '首次發佈' : '發佈測試版本')}</p>
-          {previous ? <p className="version-log-meta">前一版 revision {previous.revision}</p>
+          {previous ? <p className="version-log-meta">前一版 · 版本 {previous.revision}</p>
             : version.previousVersionId === null && firstLine && firstLine !== '首次發佈' ? <p className="version-log-meta">首次發佈</p> : null}
           <div className="version-row-actions">
-            <button className="button secondary compact" aria-label={`檢視版本 revision ${version.revision}`} aria-haspopup="dialog" onClick={() => setViewing(version)}>檢視版本</button>
+            <button className="button secondary compact" aria-label={`檢視版本 ${version.revision}`} aria-haspopup="dialog" onClick={() => setViewing(version)}>檢視版本</button>
             <VersionReport api={api} apiBase={apiBase} runId={version.validationRunId} run={runsById.get(version.validationRunId)} />
           </div>
         </li>;
@@ -101,7 +101,7 @@ function VersionDetailsDialog({ api, apiBase, summary, current, renderRunControl
 
   return <dialog ref={ref} className="version-details-dialog" aria-labelledby="version-details-title" onCancel={(event) => { event.preventDefault(); close(); }}>
     <div className="section-heading version-details-header">
-      <h2 id="version-details-title">版本詳情 · revision {summary.revision}</h2>
+      <h2 id="version-details-title">版本詳情 · 版本 {summary.revision}</h2>
       {current ? <span className="chip ok">目前版本</span> : null}
       <button className="button secondary compact" onClick={close}>關閉</button>
     </div>

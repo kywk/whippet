@@ -1,3 +1,4 @@
+import { diagnostic } from './AdvancedInfo';
 import { ConversationPlan } from './ConversationPlan';
 import { MessageReceipt, ReceiptHistory, receiptPending, useConversationInput } from './ConversationState';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -193,7 +194,7 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
   const blocked = chatBlocked || planHeld;
   const reason = planHeld ? (sideOpen ? '請收合面板，核對最新計畫後再送出。' : '請先核對計畫進度，目前可輸入下一則需求。') : authorActive ? 'AI 正在處理這一輪。可以先輸入下一則，完成後再送出；離開此頁也不會中斷。'
     : draftDirty ? '有未儲存的腳本修改，請先到「腳本」儲存，再送出訊息。'
-      : draftBusy ? '正在處理草稿操作、同步或 revision 衝突，完成後即可送出。'
+      : draftBusy ? '正在處理草稿操作、同步或版本衝突，完成後即可送出。'
         : loadError || syncError ? '對話尚未同步，請先重新整理。'
           : similarTest ? '請先選擇調整既有腳本或繼續新增。' : undefined;
 
@@ -203,8 +204,8 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
     setSentRunId(run.id);
     onConversationChanged();
     setNote(planMode ? undefined : run.authorEngine === 'external'
-      ? `訊息已送出，使用已儲存 revision ${revision}。等待外部 Agent 接單；候選${testKind === 'module' ? ' Module' : '腳本'}仍需獨立正式驗證與人工確認發佈。`
-      : `訊息已送出，使用已儲存 revision ${revision}。`);
+      ? `訊息已送出，使用已儲存的草稿版本 ${revision}。等待外部助手接單；候選${testKind === 'module' ? '共用步驟' : '腳本'}仍需獨立正式驗證與人工確認發佈。`
+      : `訊息已送出，使用已儲存的草稿版本 ${revision}。`);
     setRefreshRevision((value) => value + 1);
   }
 
@@ -233,7 +234,7 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
         return;
       }
       const conflict = cause instanceof ApiError && cause.status === 409;
-      setSubmitError(`${errorMessage(cause)} ${conflict ? '請確認目前已儲存 revision，或等待既有 AI 任務結束；輸入內容已保留。' : '若請求結果不明，請先重新整理對話與執行紀錄，確認是否已保存或排隊，再決定是否重送；輸入內容已保留。'}`);
+      setSubmitError(`${errorMessage(cause)} ${conflict ? '請確認目前已儲存的草稿版本，或等待既有 AI 任務結束；輸入內容已保留。' : '若請求結果不明，請先重新整理對話與執行紀錄，確認是否已保存或排隊，再決定是否重送；輸入內容已保留。'}`);
       setRefreshRevision((value) => value + 1); onRefreshRuns();
     } finally { if (!controller.signal.aborted) setSubmitting(false); submitLock.current = false; }
   }
@@ -293,7 +294,7 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
       setContinuedSources((current) => [...current, partialRun.id]);
       abortLatest();
       onRun(result.run); setSentRunId(result.run.id); onConversationChanged();
-      setNote('Server 已接受繼續請求；後續進度以 Run 狀態為準，尚未完成驗證或發佈。');
+      setNote('已收到繼續製作的要求，尚未完成驗證或發佈。');
       setRefreshRevision((value) => value + 1);
     } catch (cause) {
       if (controller.signal.aborted) return;
@@ -302,7 +303,7 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
       setSubmitError(cause instanceof ApiError && cause.code === 'continuation_budget_exhausted'
         ? '已達續接上限或剩餘額度不足；候選已保留。請重新規劃剩餘工作，不會自動重送或補額。'
         : cause instanceof ApiError && cause.status === 409
-        ? '繼續條件已變更或 Worker 尚未回收。請重新載入並確認草稿；不會自動改用新 revision 重送。'
+        ? '繼續條件已變更或執行資源尚未回收。請重新載入並確認草稿；不會自動改用新版本重送。'
         : `${errorMessage(cause)} 繼續尚未確認成功；端點可能未就緒或結果不明，請重新載入對話與草稿確認。`);
       onRefreshRuns();
     } finally { if (!controller.signal.aborted) setSubmitting(false); submitLock.current = false; }
@@ -320,9 +321,9 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
       onSynchronized(nextDraft); onRefreshRuns();
       if (nextDraft.revision === expectedRevision) {
         setContinueChecked(partialRun.id);
-        setSubmitError('已重新讀取草稿；請檢視內容後明確確認。Worker 回收與 context 仍由 Server 在送出時核對。');
+        setSubmitError('已重新讀取草稿；請檢視內容後明確確認。送出時會再次核對執行資源與對話背景。');
       } else {
-        setSubmitError(`目前草稿 r${nextDraft.revision} 與來源預期 r${expectedRevision ?? '未知'} 不符；不能以新版自動繼續，請重新討論需求。`);
+        setSubmitError(`目前草稿版本 ${nextDraft.revision} 與來源預期版本 ${expectedRevision ?? '未知'} 不符；不能以新版自動繼續，請重新討論需求。`);
       }
     } catch (cause) { if (!controller.signal.aborted && !isAbort(cause)) setSubmitError(errorMessage(cause)); }
     finally { if (!controller.signal.aborted) setSubmitting(false); submitLock.current = false; }
@@ -394,7 +395,7 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
       <span className="chat-bar-spacer" />
       {!planMode ? <button className="button quiet compact" disabled={draftBusy || submitting || synchronizing} onClick={onOpenManual}><ScriptIcon />工程師手動修改</button> : null}
       <button className="rail-icon-button light small" aria-label="重新整理對話" title="重新整理對話" disabled={refreshing || composerGuarded} onClick={refreshConversation}><RefreshIcon /></button>
-      {onToggleSide ? <button className={`button ${sideOpen ? 'quiet' : 'secondary'} compact side-toggle${!sideOpen ? ' is-closed' : ''}`} disabled={planBusy} aria-expanded={Boolean(sideOpen)} title={sideOpen ? '收合右側面板' : '展開右側面板'} onClick={onToggleSide}><PanelIcon />{sideOpen ? '收合面板' : '展開右側欄'}{publishReady ? <span className="tab-dot ok" aria-hidden="true" /> : null}</button> : null}
+      {onToggleSide ? <button className={`button ${sideOpen ? 'quiet' : 'secondary'} compact side-toggle${!sideOpen ? ' is-closed' : ''}`} disabled={planBusy} aria-expanded={Boolean(sideOpen)} title={sideOpen ? '收合右側面板' : '展開右側面板'} onClick={onToggleSide}><PanelIcon />{sideOpen ? '收合面板' : '進階資訊'}{publishReady ? <span className="tab-dot ok" aria-hidden="true" /> : null}</button> : null}
     </div>
     <div className={planMode ? 'qa-body' : 'qa-body-default'}>
     <ChatScroll watch={scrollWatch} label="對話訊息">
@@ -441,18 +442,19 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
       {partialId && partialDetail.error ? <Notice message={partialDetail.error} retry={partialDetail.retry} retryLabel="重新載入部分完成明細" /> : null}
       {partialRun ? <section className="artifact partial-card" aria-label="部分完成與繼續">
         <h3>部分完成 · {partialRun.authorPartial!.reason === 'checkpoint_saved' ? '已保存候選' : '預算耗盡'}</h3>
-        <p>Run <span className="identifier">{partialRun.id}</span> · 預期草稿 revision {expectedRevision ?? '未知'}</p>
+        <details className="advanced-info"><summary>進階資訊</summary>任務編號 {partialRun.id}</details>
+        <p>預期草稿版本 {expectedRevision ?? '未知'}</p>
         <p className="summary-content">下一步：{partialRun.authorPartial!.nextStep}</p>
-        <p>{partialRun.authorPartial!.checkpoint?.moduleHash ? '完整 Module 本體、metadata 與 harness 已通過自我試跑並保存；仍須完成剩餘工作與正式驗證。' : partialRun.authorPartial!.checkpoint ? '保留最後自我試跑通過的候選結果；不等於正式驗證通過。' : '沒有自我試跑通過的 checkpoint；此輪不套用新腳本。'}</p>
-        <p className="inline-hint">繼續前仍由 Server 核對週期、背景與 Worker 回收狀態。此結果不可直接發佈。</p>
-        {!partialMatches ? <p className="blocked-hint">來源 Run 與目前草稿／週期不符，或缺少來源 revision，無法繼續。</p> : null}
+        <p>{partialRun.authorPartial!.checkpoint?.moduleHash ? '共用步驟及相關設定已通過自我試跑並保存；仍須完成剩餘工作與正式驗證。' : partialRun.authorPartial!.checkpoint ? '保留最後自我試跑通過的候選結果；不等於正式驗證通過。' : '沒有自我試跑通過的紀錄；此輪不套用新腳本。'}</p>
+        <p className="inline-hint">繼續前仍會核對草稿、背景與執行資源回收狀態。此結果不可直接發佈。</p>
+        {!partialMatches ? <p className="blocked-hint">原任務與目前草稿／週期不符，或缺少來源版本，無法繼續。</p> : null}
         {partialMatches ? <button className="button primary" disabled={!canContinue} onClick={() => { void continuePartial(); }}>{submitting ? '處理中…' : '繼續'}</button> : null}
         {continueConflict === partialRun.id ? <div className="action-row">
           <button className="button secondary" disabled={submitting || draftDirty || draftBusy} onClick={() => { void reloadPartial(); }}>重新載入草稿與對話</button>
           {continueChecked === partialRun.id && partialMatches ? <button className="button secondary" disabled={blocked} onClick={() => { setContinueConflict(undefined); setContinueChecked(undefined); setSubmitError(undefined); }}>已檢視草稿，允許再次嘗試</button> : null}
         </div> : null}
       </section> : null}
-      {showTrail && !partialId ? <div className="trail-slot" aria-live="polite">
+      {showTrail && !partialId ? <div className="trail-slot">
         <TrailCard trail={trail} title="目前進度" footer={failedStage?.key === 'author' && !trail.running && !activeRun ? undefined : trailFooter} />
         {failedRun ? <RunProblem run={failedRun} /> : null}
         {synchronizing ? <p className="inline-hint" role="status">正在同步對話、草稿與驗證紀錄…</p> : null}
@@ -475,12 +477,12 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
       onEdit={() => document.getElementById('author-message')?.focus()} />}
     <div className="composer-dock">
       <MessageReceipt progress={progress} sending={submitting} />
-      {submitError ? <Notice message={submitError} /> : null}
+      {submitError ? <><Notice message={submitError} /><a href="#author-message">返回測試需求</a></> : null}
       <Composer extraActions={planMode && !messages.length && !similarTest && !content && !submitting ?
         <button className="button quiet compact" type="button" onClick={() => {
           setContent(EXAMPLE);
           document.getElementById('author-message')?.focus();
-        }}>使用範例</button> : null} id="author-message" label="測試需求或修改訊息" value={content} onChange={setContent} onSubmit={() => { void send(); }} placeholder={messages.length ? '與 AI 討論驗證步驟、確認選擇器，或請 AI 排查修正草稿…' : '描述測試流程與預期結果…'} sending={submitting} canSend={!blocked && !similarTest} reason={reason ?? (note && !content ? note : undefined)} helper={planMode ? `草稿 r${draft.revision} · Enter 送出 · Shift+Enter 換行` : `Playwright 驗測對話 · 使用已儲存 revision ${draft.revision} · Enter 送出`} />
+        }}>使用範例</button> : null} id="author-message" label="測試需求或修改訊息" value={content} onChange={setContent} onSubmit={() => { void send(); }} placeholder={messages.length ? '補充操作步驟、預期結果，或說明想調整的內容…' : '描述測試流程與預期結果…'} sending={submitting} canSend={!blocked && !similarTest} reason={reason ?? (note && !content ? note : undefined)} helper={planMode ? `草稿版本 ${draft.revision} · Enter 送出 · Shift+Enter 換行` : `Playwright 驗測對話 · 使用已儲存的草稿版本 ${draft.revision} · Enter 送出`} />
       {publishReady ? <p className="dock-hint">驗證與摘要已就緒；繼續送出訊息若修改草稿，將使目前的驗證與摘要失效。</p> : null}
     </div>
     </div>
@@ -494,7 +496,7 @@ function ScriptChange({ message, loadScript, candidateDisabled, run, onUseCandid
 }) {
   const [requested, setRequested] = useState(false);
   const isCandidate = message.hasProposedScript && message.appliedRevision == null;
-  const title = `腳本變更 · ${message.baseRevision != null ? `revision ${message.baseRevision} → ` : ''}${isCandidate ? '候選（未套用）' : `revision ${message.appliedRevision}`}`;
+  const title = `腳本變更 · ${message.baseRevision != null ? `草稿版本 ${message.baseRevision} → ` : ''}${isCandidate ? '候選（未套用）' : `草稿版本 ${message.appliedRevision}`}`;
   return <section className="artifact script-change" aria-label={title}>
     <header className="artifact-head"><strong>{title}</strong>
       <span className={`chip ${isCandidate ? 'warm' : 'ok'}`}>{isCandidate ? '尚未套用' : '已套用至草稿'}</span></header>
@@ -551,7 +553,7 @@ function ConversationMessage({ avatar, message, latest, loadScript, runs, apiBas
     {hasScript ? <ScriptChange message={message} loadScript={loadScript} candidateDisabled={candidateDisabled} run={run} onUseCandidate={onUseCandidate} /> : null}
     {message.validationRunId ? <section className="artifact validation" aria-label="續接驗證">
       <header className="artifact-head"><strong>續接驗證</strong>{validation ? <RunStatusBadge run={validation} /> : null}</header>
-      <div className="artifact-body">{validation ? <><ReportLink reportUrl={validation.reportUrl} apiBase={apiBase} label="查看續接驗證報告" /><RunProblem run={validation} />{validation.error ? <details className="error-details"><summary>查看技術細節</summary><pre className="run-error">{validation.error}</pre></details> : null}</> : <button className="button quiet compact" onClick={onRefreshRuns}>重新整理驗證紀錄</button>}</div>
+      <div className="artifact-body">{validation ? <><ReportLink reportUrl={validation.reportUrl} apiBase={apiBase} label="查看續接驗證報告" /><RunProblem run={validation} />{validation.error ? <details className="error-details"><summary>查看技術細節</summary><pre className="run-error">{diagnostic(validation.error)}</pre></details> : null}</> : <button className="button quiet compact" onClick={onRefreshRuns}>重新整理驗證紀錄</button>}</div>
       {validationFailed && latest ? <footer className="artifact-foot">
         <span className="foot-note">驗證未通過，可請 AI 依據錯誤訊息試跑排查或回報環境問題。</span>
         <span className="foot-actions"><button className="button secondary compact" disabled={candidateDisabled} onClick={onRequestRepair}>請 AI 排查並修正</button></span>

@@ -74,7 +74,7 @@ export function App({ api, apiBase }: AppProps) {
     api.setAdminToken(adminKeyInput);
     try { setUser(await api.login(identity)); setAdminKeyInput(''); }
     catch (error) {
-      setLoginError(error instanceof ApiError && error.status === 401 ? '管理 gate 已啟用：請輸入正確的管理 key 再登入。' : errorMessage(error));
+      setLoginError(error instanceof ApiError && error.status === 401 ? '請確認管理金鑰後再登入。' : errorMessage(error));
     }
     finally { api.setAdminToken(''); setLoggingIn(false); loginLock.current = false; }
   }
@@ -116,8 +116,7 @@ export function App({ api, apiBase }: AppProps) {
           </section>
           <section className="login-panel" aria-labelledby="login-title">
             <h1 id="login-title">Whippet</h1>
-            <a href="?preview=m10">M10 合成資料預覽</a>
-            <p>用對話建立 Playwright 測試。AI 改稿、真實驗證、你確認發佈，執行與報告都在同一個工作台。</p>
+            <p>用對話建立測試案例，核對測試步驟與驗證結果後，再確認發佈。</p>
             <form className="login-form" onSubmit={(event) => { event.preventDefault(); void login(); }}>
               <div className="settings-field">
                 <label htmlFor="dev-identity">開發身分</label>
@@ -125,14 +124,14 @@ export function App({ api, apiBase }: AppProps) {
                   {DEV_IDENTITIES.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
                 </select>
               </div>
-              <label className="settings-field">管理 key（管理 gate 啟用時必填）
-                <input className="text-input" type="password" value={adminKeyInput} onChange={(event) => setAdminKeyInput(event.target.value)} autoComplete="off" spellCheck={false} disabled={loggingIn || loggingOut} />
+              <label className="settings-field">管理金鑰（環境要求時才需填寫）
+                <input className="text-input" id="login-key" type="password" aria-describedby={loginError ? "login-error" : undefined} value={adminKeyInput} onChange={(event) => setAdminKeyInput(event.target.value)} autoComplete="off" spellCheck={false} disabled={loggingIn || loggingOut} />
               </label>
               <button type="submit" className="button primary login-button" disabled={loggingIn || loggingOut}>
                 {loggingOut ? '登出中…' : loggingIn ? '登入中…' : '登入'}<ArrowRightIcon />
               </button>
             </form>
-            {loginError ? <Notice message={loginError} /> : null}
+            {loginError ? <div id="login-error"><Notice message={loginError} /><a href="#login-key">檢查管理金鑰</a> · <a href="#dev-identity">檢查開發身分</a></div> : null}
             <p className="fine-print">開發身分供開發與驗收使用。</p>
           </section>
         </main>
@@ -211,7 +210,7 @@ function WorkspaceView({ api, apiBase, user, onLogout, onUserUpdated, onSessionC
     if (session.current.id !== user.id) return [];
     if ('error' in list) {
       if (session.current.role !== user.role) {
-        throw new ApiError('全站角色已變更，請重新載入 Workspace 權限。', 'WORKSPACE_ACCESS_CHANGED');
+        throw new ApiError('全站角色已變更，請重新載入工作區權限。', 'WORKSPACE_ACCESS_CHANGED');
       }
       throw list.error;
     }
@@ -230,7 +229,7 @@ function WorkspaceView({ api, apiBase, user, onLogout, onUserUpdated, onSessionC
     window.addEventListener('focus', refresh);
     return () => { clearInterval(timer); window.removeEventListener('focus', refresh); };
   }, [refreshWorkspaces]);
-  const inputs = useRef(new Map<string, string>());
+  const inputs = useRef(new Map<string, Map<string, string>>());
   const [resume] = useState(() => {
     const saved = history.state?.whippet;
     return saved?.userId === user.id ? saved : undefined;
@@ -250,11 +249,26 @@ function WorkspaceView({ api, apiBase, user, onLogout, onUserUpdated, onSessionC
   const allWorkspaces = workspaces.data ?? [];
   const workspace = allWorkspaces.find((item) => item.id === selectedId) ?? allWorkspaces[0];
   const workspaceNotice = workspaces.error ? <Notice retry={workspaces.retry}
-    message={workspace ? `Workspace 清單更新暫時失敗，將自動重試。${workspaces.error}` : workspaces.error} /> : null;
+    message={workspace ? `工作區清單更新暫時失敗，將自動重試。${workspaces.error}` : workspaces.error} /> : null;
   const setupWorkspace = allWorkspaces.find((item) => item.id === setupTarget);
   const canShowSetup = setupTarget === 'create' ? user.permissions.createWorkspace : setupWorkspace?.permissions.manageSettings;
   const canOpenSiteManagement = user.permissions.manageSiteWorkspaces || user.permissions.manageSiteRoles || user.permissions.manageExecutionNodes;
   const canManageTests = workspace?.permissions.manageTests;
+  useEffect(() => {
+    if (!workspaces.data) return;
+    const allowed = new Set(workspaces.data.filter(item => item.permissions.manageTests).map(item => item.id));
+    for (const id of activityCheckpoints.current.keys()) {
+      if (!allowed.has(id)) activityCheckpoints.current.delete(id);
+    }
+    for (const [id, values] of inputs.current) {
+      const item = workspaces.data.find(entry => entry.id === id);
+      if (!item) inputs.current.delete(id);
+      else for (const key of values.keys()) {
+        if (key === item.conversationId ? !item.permissions.manageSettings : !item.permissions.manageTests) values.delete(key);
+      }
+    }
+  }, [workspaces.data, canManageTests]);
+  useEffect(() => { setCompletions([]); }, [workspace?.id, canManageTests]);
   const canManageMembers = workspace?.permissions.manageMembers;
   const surfaceAllowed = {
     overview: true, settings: canShowSetup, members: canManageMembers,
@@ -319,7 +333,7 @@ function WorkspaceView({ api, apiBase, user, onLogout, onUserUpdated, onSessionC
     if (visibleSurface !== 'settings' && !confirmTestNavigation()) return;
     const target = create ? 'create' : workspace?.id;
     const same = target === setupTarget;
-    if (!same && setupDirty.current && !window.confirm('切換設定對話會放棄尚未送出的 Workspace 帳密內容，確定繼續？')) return;
+    if (!same && setupDirty.current && !window.confirm('切換設定對話會放棄尚未送出的工作區帳密內容，確定繼續？')) return;
     if (!same) setSetupTarget(target);
     if (visibleSurface !== 'settings') setupReturnSurface.current = visibleSurface;
     setSurface('settings');
@@ -358,12 +372,12 @@ function WorkspaceView({ api, apiBase, user, onLogout, onUserUpdated, onSessionC
   </main>;
 
   const setupView = canShowSetup ? <div className="workspace-setup-view" hidden={visibleSurface !== 'settings'} data-surface="workspace">
-    <SurfaceBoundary key={setupTarget} loadingText="正在開啟 Workspace 設定…" confirmReload={confirmNavigation}>
+    <SurfaceBoundary key={setupTarget} loadingText="正在開啟工作區設定…" confirmReload={confirmNavigation}>
       <WorkspaceConversation api={api} apiBase={apiBase} active={visibleSurface === 'settings'} workspace={setupWorkspace}
         onReturn={() => setSurface(setupReturnSurface.current)} onDirtyChange={reportSetupGuard} onCreated={createdWorkspace} onWorkspaceUpdated={updateWorkspace} onRefreshList={workspaces.retry} />
     </SurfaceBoundary>
   </div> : null;
-  const membersView = visibleSurface === 'members' && workspace ? <SurfaceBoundary key={workspace.id} loadingText="正在開啟 Workspace 成員管理…" confirmReload={confirmNavigation}>
+  const membersView = visibleSurface === 'members' && workspace ? <SurfaceBoundary key={workspace.id} loadingText="正在開啟工作區成員管理…" confirmReload={confirmNavigation}>
     <WorkspaceMembers api={api} workspace={workspace} userId={user.id} onAccessChanged={workspaces.retry} />
   </SurfaceBoundary> : null;
 
@@ -374,7 +388,7 @@ function WorkspaceView({ api, apiBase, user, onLogout, onUserUpdated, onSessionC
         <RailHead name="工作區" onHome={() => { openSurface('overview'); rail.close(); }}>
           <button type="button" ref={rail.dismiss} className="rail-icon-button small rail-mobile-close" aria-label="關閉選單" onClick={rail.close}><CloseIcon /></button>
         </RailHead>
-        {user.permissions.createWorkspace ? <button type="button" className="button rail-primary" onClick={() => { openSetup(true); rail.close(); }}><PlusIcon />建立 Workspace</button> : null}
+        {user.permissions.createWorkspace ? <button type="button" className="button rail-primary" onClick={() => { openSetup(true); rail.close(); }}><PlusIcon />建立工作區</button> : null}
         <div className="rail-foot">
           <RailTools user={user} onLogout={onLogout} panel={rail.tools}>
             {canOpenSiteManagement ? <div className="rail-tools-section">
@@ -385,22 +399,23 @@ function WorkspaceView({ api, apiBase, user, onLogout, onUserUpdated, onSessionC
       </nav>
       <main id="main" className="main-pane" tabIndex={-1} inert={rail.open}>
         <div className="mobile-bar"><button type="button" ref={rail.trigger} className="button quiet compact" aria-expanded={rail.open} aria-controls="app-rail" onClick={rail.show}><MenuIcon />選單</button><span>{user.name}</span></div>
-        {workspaces.loading ? <Loading text="正在載入 Workspace…" /> : null}
+        {workspaces.loading ? <Loading text="正在載入工作區…" /> : null}
         {workspaceNotice}
         {setupView}
-        {visibleSurface === 'overview' && !workspaces.loading && !workspaces.error ? <EmptyState title="尚無可使用的 Workspace"
-          text={user.permissions.createWorkspace ? '建立 Workspace 後，指定驗測目的與網站範圍。' : '請聯絡 Workspace Admin 加入成員。'}
-          action={user.permissions.createWorkspace ? <button className="button primary" onClick={() => openSetup(true)}>建立 Workspace</button> : undefined} /> : null}
+        {visibleSurface === 'overview' && !workspaces.loading && !workspaces.error ? <EmptyState title="尚無可使用的工作區"
+          text={user.permissions.createWorkspace ? '建立工作區後，指定驗測目的與網站範圍。' : '請聯絡工作區管理員協助加入。'}
+          action={user.permissions.createWorkspace ? <button className="button primary" onClick={() => openSetup(true)}>建立工作區</button> : undefined} /> : null}
       </main>
     </AppFrame>;
   }
-  return <ConversationInputs.Provider value={inputs.current}>
-    <TestBrowser key={workspace.id} api={api} apiBase={apiBase} user={user} onLogout={onLogout}
+  if (!inputs.current.has(workspace.id)) inputs.current.set(workspace.id, new Map());
+  return <ConversationInputs.Provider value={inputs.current.get(workspace.id)!}>
+    <TestBrowser key={`${workspace.id}:${canManageTests}`} api={api} apiBase={apiBase} user={user} onLogout={onLogout}
       workspace={workspace} workspaces={allWorkspaces} overviewTitle={overviewTitle} switchWorkspace={switchWorkspace} openSetup={openSetup} rail={rail}
       surface={visibleSurface} setSurface={setSurface} setupTarget={setupTarget} onDirtyChange={onDirtyChange} confirmNavigation={confirmTestNavigation} confirmReload={confirmNavigation}
       workspaceNotice={workspaceNotice} administration={<>{setupView}{membersView}</>} onOpenSurface={openSurface} onOpenSiteManagement={canOpenSiteManagement ? openSiteManagement : undefined}
       activityCheckpoints={activityCheckpoints.current} onBackgroundCompletion={addCompletions} />
-    <BackgroundNotices completions={completions} onExpire={expireCompletion} />
+    {canManageTests && <BackgroundNotices completions={completions} onExpire={expireCompletion} />}
   </ConversationInputs.Provider>;
 }
 
@@ -438,7 +453,7 @@ function useRailDrawer() {
 
 function RailHead({ name, children, onHome }: { name: string; children: ReactNode; onHome: () => void }) {
   return <div className="rail-head">
-    <button type="button" className="rail-home" aria-label={`${name} · Workspace 首頁`} title={`${name} · Workspace 首頁`} onClick={onHome}>
+    <button type="button" className="rail-home" aria-label={`${name} · 工作區首頁`} title={`${name} · 工作區首頁`} onClick={onHome}>
       <img className="rail-logo" src={whippetIcon} width={24} height={24} alt="" />
       <span>{name}</span>
     </button>
@@ -595,7 +610,7 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, user,
 
   function openSimilarTest(test: Test, content: string) {
     const session = test.activeEditingSession;
-    if (!session || test.workspaceId !== workspace.id) throw new ApiError('相似測試不在目前的 Workspace 或編輯週期。', 'INVALID_RESPONSE');
+    if (!session || test.workspaceId !== workspace.id) throw new ApiError('相似測試不在目前的工作區或編輯週期。', 'INVALID_RESPONSE');
     openCreatedTest(test);
     setSimilarEdit({ testId: test.id, sessionId: session.id, content });
   }
@@ -649,7 +664,7 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, user,
   return (
     <AppFrame className={`app-shell${rail.open ? ' rail-open' : ''}${railCollapsed ? ' rail-collapsed' : ''}`}>
       {rail.open ? <div className="rail-backdrop" aria-hidden="true" onClick={rail.close} /> : null}
-      <nav id="app-rail" className="rail" aria-label="Workspace 與測試" onKeyDown={rail.onKeyDown}>
+      <nav id="app-rail" className="rail" aria-label="工作區與測試" onKeyDown={rail.onKeyDown}>
         <RailHead name={workspace.name} onHome={() => openRailSurface('overview')}>
           <button type="button" className="rail-icon-button small rail-collapse-btn" aria-label="收合左側欄" title="收合左側欄" onClick={() => toggleRailCollapsed(true)}><SidebarIcon /></button>
           <button type="button" ref={rail.dismiss} className="rail-icon-button small rail-mobile-close" aria-label="關閉測試選單" onClick={rail.close}><CloseIcon /></button>
@@ -701,8 +716,8 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, user,
         </> : null}
         <div className="rail-foot">
           <RailTools user={user} onLogout={onLogout} panel={rail.tools}>
-            <div className="rail-tools-section rail-workspace-switch" role="group" aria-label="切換 Workspace">
-              <p>切換 Workspace</p>
+            <div className="rail-tools-section rail-workspace-switch" role="group" aria-label="切換工作區">
+              <p>切換工作區</p>
               <ul>{workspaces.map((item) => <li key={item.id}>
                 <button type="button" className="rail-link wide rail-workspace-option" aria-current={item.id === workspace.id ? 'true' : undefined} title={item.name} onClick={() => switchWorkspace(item.id)}>
                   <span>{item.name}</span>{item.id === workspace.id ? <CheckIcon /> : null}
@@ -710,15 +725,14 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, user,
               </li>)}</ul>
             </div>
             {manageTests ? <div className="rail-tools-section" role="group" aria-label="測試資產">
-              <button type="button" className="rail-link wide" aria-current={surface === 'catalog' ? 'page' : undefined} onClick={() => openRailSurface('catalog')}><BookIcon />Module 模組庫</button>
+              <button type="button" className="rail-link wide" aria-current={surface === 'catalog' ? 'page' : undefined} onClick={() => openRailSurface('catalog')}><BookIcon />共用步驟庫</button>
               <button type="button" className="rail-link wide" aria-current={surface === 'archive' ? 'page' : undefined} onClick={() => openRailSurface('archive')}><ArchiveIcon />已封存測試</button>
-              <a className="rail-link wide rail-tools-text-link" href="?preview=m10" onClick={(event) => { if (!confirmNavigation()) event.preventDefault(); }}>Module / Use Case 合成預覽</a>
             </div> : null}
             {manageSettings || manageMembers || onOpenSiteManagement || user.permissions.createWorkspace ? <div className="rail-tools-section" role="group" aria-label="管理">
-              {manageSettings ? <button type="button" className="rail-link wide" aria-current={surface === 'settings' && setupTarget !== 'create' ? 'page' : undefined} onClick={() => { openSetup(); rail.close(); }}><GearIcon />Workspace 設定</button> : null}
-              {manageMembers ? <button type="button" className="rail-link wide" aria-current={surface === 'members' ? 'page' : undefined} onClick={() => openRailSurface('members')}><UsersIcon />Workspace 成員管理</button> : null}
+              {manageSettings ? <button type="button" className="rail-link wide" aria-current={surface === 'settings' && setupTarget !== 'create' ? 'page' : undefined} onClick={() => { openSetup(); rail.close(); }}><GearIcon />工作區設定</button> : null}
+              {manageMembers ? <button type="button" className="rail-link wide" aria-current={surface === 'members' ? 'page' : undefined} onClick={() => openRailSurface('members')}><UsersIcon />工作區成員管理</button> : null}
               {onOpenSiteManagement ? <button type="button" className="rail-link wide" onClick={onOpenSiteManagement}><UsersIcon />全站管理</button> : null}
-              {user.permissions.createWorkspace ? <button type="button" className="rail-link wide" onClick={() => { openSetup(true); rail.close(); }}><PlusIcon />建立 Workspace</button> : null}
+              {user.permissions.createWorkspace ? <button type="button" className="rail-link wide" onClick={() => { openSetup(true); rail.close(); }}><PlusIcon />建立工作區</button> : null}
             </div> : null}
             {permission === 'default' || permission === 'granted' ? <div className="rail-tools-section">
               {permission === 'default' ? <button type="button" className="rail-link wide" onClick={() => { void enableNotifications(); }}><BellIcon />啟用瀏覽器通知</button>
@@ -735,7 +749,7 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, user,
       <main id="main" className="main-pane" tabIndex={-1} inert={rail.open}>
         <div className="mobile-bar">
           <button type="button" ref={rail.trigger} className="button quiet compact" aria-expanded={rail.open} aria-controls="app-rail" onClick={rail.show}><MenuIcon />測試列表{unread ? <span className="unread-light inline" aria-label={`${unread} 項新結果`} /> : null}</button>
-          <button type="button" className="mobile-workspace" aria-label={`${workspace.name} · Workspace 首頁`} title={workspace.name} onClick={() => openRailSurface('overview')}>{workspace.name}</button>
+          <button type="button" className="mobile-workspace" aria-label={`${workspace.name} · 工作區首頁`} title={workspace.name} onClick={() => openRailSurface('overview')}>{workspace.name}</button>
         </div>
         {railCollapsed && (surface !== 'tests' || !selected) ? (
           <div className="rail-collapsed-bar">
@@ -764,19 +778,19 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, user,
           onSettings={manageSettings ? () => openSetup() : undefined}
           onOpenTest={pick}
         /> : null}
-        {manageTests && surface === 'catalog' ? <SurfaceBoundary loadingText="正在開啟 Module 模組庫…" confirmReload={confirmReload}>
+        {manageTests && surface === 'catalog' ? <SurfaceBoundary loadingText="正在開啟共用步驟庫…" confirmReload={confirmReload}>
           <ModuleCatalog api={api} workspaceId={workspace.id}>
-            <button className="button secondary" disabled={creating} aria-expanded={moduleForm} onClick={() => setModuleForm(value => !value)}>手動建立模組</button>
+            <button className="button secondary" disabled={creating} aria-expanded={moduleForm} onClick={() => setModuleForm(value => !value)}>手動建立共用步驟</button>
             {moduleForm ? <form className="module-create" onSubmit={event => { event.preventDefault(); void createTest('module'); }}>
-              <p>建立真實 Module 草稿，尚未驗證或發佈。</p>
+              <p>建立共用步驟草稿，尚未驗證或發佈。</p>
               <label htmlFor="new-module-slug">slug（不可修改）</label>
               <input id="new-module-slug" required pattern="[a-z][a-z0-9\-]{0,63}" maxLength={64} value={moduleInput.slug} disabled={creating} onChange={event => setModuleInput({ ...moduleInput, slug: event.target.value })} />
               <label htmlFor="new-module-name">名稱</label>
               <input id="new-module-name" required value={moduleInput.name} disabled={creating} onChange={event => setModuleInput({ ...moduleInput, name: event.target.value })} />
               <label htmlFor="new-module-description">說明</label>
               <textarea id="new-module-description" value={moduleInput.description} disabled={creating} onChange={event => setModuleInput({ ...moduleInput, description: event.target.value })} />
-              <p>slug 使用小寫英文字母開頭，可含數字與連字號，Workspace 內不可重複。</p>
-              <button className="button secondary" disabled={creating || !moduleInput.name.trim()} type="submit">{creating ? '建立中…' : '建立 Module 草稿'}</button>
+              <p>slug 使用小寫英文字母開頭，可含數字與連字號，工作區內不可重複。</p>
+              <button className="button secondary" disabled={creating || !moduleInput.name.trim()} type="submit">{creating ? '建立中…' : '建立共用步驟草稿'}</button>
               <button className="button secondary" disabled={creating} type="button" onClick={() => setModuleForm(false)}>取消</button>
             </form> : null}
             {createError ? <Notice message={createError} /> : null}

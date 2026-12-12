@@ -67,7 +67,7 @@ try{for(const [size,width]of [['desktop',1440],['narrow',390]])for(const status 
  });
  const label=`${size}-${status}`;let result={label,status,windowMs:4000};
  try{
- await page.goto(web.href);await page.getByRole('button',{name:'登入',exact:true}).click();if(width<=960)await page.getByRole('button',{name:'測試列表',exact:true}).click();await page.locator('.test-item').first().click();await page.locator('#side-tab-script').waitFor({state:'attached'});await page.getByRole('button',{name:'展開右側欄',exact:true}).click();await page.getByRole('tab',{name:'驗證與發佈',exact:true}).click();const panel=page.locator('.plan-panel');await panel.getByRole('checkbox').check();await panel.getByRole('button',{name:'確認整批發佈',exact:true}).click();
+ await page.goto(web.href);await page.getByRole('button',{name:'登入',exact:true}).click();if(width<=960)await page.getByRole('button',{name:'測試列表',exact:true}).click();await page.locator('.test-item').first().click();await page.locator('#side-tab-script').waitFor({state:'attached'});await page.getByRole('button',{name:'進階資訊',exact:true}).click();await page.getByRole('tab',{name:'驗證與發佈',exact:true}).click();const panel=page.locator('.plan-panel');await panel.getByRole('checkbox').check();await panel.getByRole('button',{name:'確認整批發佈',exact:true}).click();
  await page.waitForTimeout(2000);const targetCalls=()=>calls.filter(c=>c.at>=publishAt&&c.method==='GET'&&[ `/tests/${tid}`,`/tests/${tid}/versions`,`/tests/${tid}/versions/${version.id}`].includes(c.path));const first=targetCalls().length;await page.waitForTimeout(2000);const total=targetCalls().length;result={...result,firstWindowGets:first,secondWindowGets:total-first,totalTargetGets:total,publishPosts:calls.filter(c=>c.path.endsWith('/publish')&&c.method==='POST').length};
  await page.screenshot({path:`${out}/${label}.png`,fullPage:true,animations:'disabled'});await writeFile(`${out}/${label}.txt`,await page.locator('body').innerText());
  assert.equal(result.publishPosts,1);assert.equal(calls.filter(c=>c.method==='POST'&&c.path.endsWith('/editing-session')).length,0);assert.equal(calls.filter(c=>c.method==='POST'&&c.path.endsWith('/summary')).length,0);
@@ -79,11 +79,21 @@ try{for(const [size,width]of [['desktop',1440],['narrow',390]])for(const status 
   await page.getByRole('tab',{name:'概覽',exact:true}).click();
   await page.waitForTimeout(300);
   assert.equal(targetCalls().length,total,'stable general mode must not trigger another fetch');
-  assert.deepEqual(await page.locator('.overview-side > section').evaluateAll(sections=>sections.map(section=>section.getAttribute('aria-labelledby'))),['test-tags-title','published-script-title','versions-title']);
+  const side=page.locator('.overview-side');
+  assert.deepEqual(await side.locator(':scope > :is(section,details) h2').evaluateAll(items=>items.map(item=>item.id)),['test-tags-title','published-script-title','versions-title']);
+  const advanced=side.locator('details.published-script-section');
+  assert.equal(await advanced.evaluate(el=>el.open),false);
+  await advanced.getByText('進階資訊',{exact:true}).press('Enter');
+  const script=advanced.getByRole('textbox',{name:'正式版本腳本（唯讀）'});
+  await script.waitFor();
+  assert.equal(await script.evaluate(el=>el.readOnly),true);
+  assert.equal(await script.inputValue(),version.script);
+  await script.scrollIntoViewIfNeeded();
+  await page.screenshot({path:`${out}/${label}-readonly.png`});
   await page.getByRole('button',{name:'採用 AI 建議標籤 回歸',exact:true}).waitFor();
-  const viewVersion=page.getByRole('button',{name:'檢視版本 revision 2'});
+  const viewVersion=page.getByRole('button',{name:'檢視版本 2'});
   await viewVersion.click();
-  const details=page.getByRole('dialog',{name:'版本詳情 · revision 2'});
+  const details=page.getByRole('dialog',{name:'版本詳情 · 版本 2'});
   await details.getByText('這是第一個已發佈版本。',{exact:true}).waitFor();
   const conversationGets=()=>calls.filter(call=>call.method==='GET'&&call.path===conversationPath).length;
   assert.equal(conversationGets(),0,'version chat is loaded on demand');

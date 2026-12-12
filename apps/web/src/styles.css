@@ -66,7 +66,7 @@ p { line-height: 1.7; }
 }
 .login-panel h1 { font-size: 1.9rem; letter-spacing: -.03em; margin-bottom: 12px; }
 .login-panel > p { color: var(--muted); max-width: 38ch; }
-.login-button { width: 100%; justify-content: space-between; margin-top: 28px; min-height: 46px; }
+.login-button { width: 100%; justify-content: space-between; margin-top: 28px; min-height: 44px; }
 .login-form { display: grid; gap: 14px; margin-block: 20px 4px; }
 .login-panel .login-form .login-button { margin-top: 2px; }
 .login-form select { min-height: 44px; }
@@ -916,3 +916,12 @@ td time { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .module-create .button { margin: 4px 4px 4px 0; }
 .module-create { max-height: 48vh; overflow-y: auto; flex-shrink: 0; }
 .module-create input, .module-create textarea { color: #172348; background: #fff; }
+
+.advanced-info { min-width: 0; font-size: .875rem; overflow-wrap: anywhere; white-space: normal; }
+.advanced-info summary { cursor: pointer; color: var(--blue); font-weight: 600; }
+.advanced-info p { margin-block: 8px; }
+.advanced-info[open] { padding-block: 8px; }
+.advanced-info button { white-space: normal; max-width: 100%; }
+.rail-filters :is(.search-label, .rail-tag-select, .rail-refresh) { height: 44px; box-sizing: border-box; }
+.rail-filters .rail-tag-select { flex-basis: 44px; }
+.login-form :is(.text-input, .login-button) { box-sizing: border-box; height: 44px; }

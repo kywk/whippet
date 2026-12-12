@@ -1,3 +1,4 @@
+import { diagnostic } from './AdvancedInfo';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { ApiError, errorMessage, resolveReportUrl } from './api';
@@ -99,7 +100,7 @@ function DraftForm({ api, apiBase, testId, visible: editorVisible, initial, runs
   const actionLock = useRef(false);
   const actionController = useRef<AbortController | null>(null);
   const [syncRevision, setSyncRevision] = useState(0);
-  const [tab, setTab] = useState<SideTab>('script');
+  const [tab, setTab] = useState<SideTab>(testKind === 'usecase' ? 'script' : 'runs');
   const [sideOpen, setSideOpen] = useState(() => typeof window === 'undefined' ? true : window.innerWidth > 1220);
   const [sideExpanded, setSideExpanded] = useState(false);
   const moduleDirty = testKind === 'module' && JSON.stringify(module) !== JSON.stringify(draft.module ?? emptyModule(testSlug ?? ''));
@@ -340,7 +341,7 @@ function DraftForm({ api, apiBase, testId, visible: editorVisible, initial, runs
         visible={visible} loadRelatedRuns={loadRelatedRuns} onReplaceDraft={onReplaceDraft} onEditSimilarTest={onEditSimilarTest} handoffContent={handoffContent} replacementBusy={discardBusy || sessionRefreshing} />
     </section>
     <aside className="studio-side" aria-label="腳本、驗證與發佈" hidden={!sideOpen}>
-      <div className="side-tabs" role="tablist" aria-label="產物面板">
+      <div className="side-tabs" role="tablist" aria-label="進階資訊">
         {tabs.map(([id, label]) => <button key={id} id={`side-tab-${id}`} role="tab" aria-selected={tab === id} aria-controls={`side-panel-${id}`} tabIndex={tab === id ? 0 : -1} className={tab === id ? 'on' : ''} onClick={() => setTab(id)} onKeyDown={focusTab}>{label}{sideBadge[id]}</button>)}
         <div className="side-tab-actions">
           <button type="button" className="rail-icon-button light small side-icon-btn" aria-label={sideExpanded ? '恢復右側欄預設寬度' : '放大右側欄（方便檢視歷程）'} title={sideExpanded ? '恢復預設寬度' : '放大右側欄（方便檢視歷程）'} aria-pressed={sideExpanded} onClick={() => setSideExpanded((value) => !value)}>
@@ -354,9 +355,9 @@ function DraftForm({ api, apiBase, testId, visible: editorVisible, initial, runs
 
       <div id="side-panel-script" role="tabpanel" aria-labelledby="side-tab-script" className="side-panel" hidden={tab !== 'script'}>
         <dl className="meta-list">
-          <div><dt>revision</dt><dd><span className="mono">{draft.revision}</span> · {dirty ? '有未儲存變更' : '已儲存'}</dd></div>
+          <div><dt>草稿版本</dt><dd><span className="mono">{draft.revision}</span> · {dirty ? '有未儲存變更' : '已儲存'}</dd></div>
           <div><dt>更新</dt><dd>{formatDate(draft.updatedAt)}</dd></div>
-          <div><dt>來源</dt><dd>{scriptOriginLabel(draft.scriptOrigin)}</dd></div>
+          <div><dt>編寫方式</dt><dd>{scriptOriginLabel(draft.scriptOrigin)}</dd></div>
           {draft.workspaceSettings ? <div><dt>設定</dt><dd>版本 {draft.workspaceSettings.revision} · 逾時 {draft.workspaceSettings.timeoutMs.toLocaleString('zh-TW')} 毫秒</dd></div> : null}
         </dl>
         {settingsSyncing ? <p className="inline-hint" role="status">正在同步 Workspace 設定與草稿，暫時不可驗證或發佈。</p> : null}
@@ -394,7 +395,7 @@ function DraftForm({ api, apiBase, testId, visible: editorVisible, initial, runs
             {validation ? <StatusBadge status={validation.status} /> : draft.validationStatus ? <StatusBadge status={draft.validationStatus} /> : <span className="muted">尚未驗證目前 revision</span>}
             <ReportLink reportUrl={draft.reportUrl} apiBase={apiBase} label="查看草稿驗證報告" />
           </div>
-          {validation?.error ? <details className="error-details"><summary>查看驗證錯誤</summary><pre className="run-error">{validation.error}</pre></details> : null}
+          {validation?.error ? <details className="error-details"><summary>查看驗證錯誤</summary><pre className="run-error">{diagnostic(validation.error)}</pre></details> : null}
           {!executionAvailable ? <p className="blocked-hint">此草稿的來源或對應執行能力尚未確認可用，目前不能新增驗證或發佈。仍可離線對話與改稿；摘要完成不代表可發佈。</p> : null}
           <div className="action-row"><button className="button secondary" disabled={Boolean(moduleError) || !executionAvailable || readOnly || Boolean(busy) || settingsSyncing || settingsPending || dirty || conflict || validating || !script.trim()} onClick={() => perform('validate')}>{busy === 'validate' ? '送出中…' : validating ? '驗證進行中' : '驗證此 revision'}</button></div>
           {dirty ? <p className="inline-hint">有未儲存變更，請先到「腳本」儲存；驗證只對應已儲存腳本。</p> : null}

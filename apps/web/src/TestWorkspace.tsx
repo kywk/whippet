@@ -126,7 +126,7 @@ export function TestWorkspace({ testId, api, apiBase, initialEditing, resumeSess
     try {
       const next = await api.getEditingSession(testId, sessionId, controller.signal);
       if (controller.signal.aborted) return undefined;
-      if (next.testId !== testId || next.id !== sessionId) throw new ApiError('測試或編輯週期不符。', 'SESSION_CONFLICT');
+      if (next.testId !== testId || next.id !== sessionId) throw new ApiError('測試或編輯狀態不符。', 'SESSION_CONFLICT');
       if (sequence === sessionSequence.current) {
         setSession((current) => !replace && current && current.id !== sessionId ? current : next);
         setSessionError(undefined);
@@ -149,7 +149,7 @@ export function TestWorkspace({ testId, api, apiBase, initialEditing, resumeSess
       ++sessionSequence.current; setSessionRefreshing(false);
       setSession(next); setEditorMounted(true); setMode('editing'); setLiveSelection(undefined);
       test.retry();
-    } catch (cause) { if (!controller.signal.aborted) { setSessionError(`${errorMessage(cause)} 編輯週期尚未確認，請重新載入狀態後再試。`); test.retry(); } }
+    } catch (cause) { if (!controller.signal.aborted) { setSessionError(`${errorMessage(cause)} 尚未確認草稿狀態，請重新載入狀態後再試。`); test.retry(); } }
     finally { sessionControllers.current.delete(controller); sessionLock.current = false; if (!controller.signal.aborted) setSessionBusy(false); }
   }, [api, testId, test.retry]);
   useEffect(() => {
@@ -203,7 +203,7 @@ export function TestWorkspace({ testId, api, apiBase, initialEditing, resumeSess
       try {
         const next = await readSession(sessionId);
         if (!stopped && next?.status === 'discarding') timer = setTimeout(sync, 2_000);
-      } catch (cause) { if (!stopped) { setSessionError(`無法同步編輯週期，請重新載入。${errorMessage(cause)}`); if (session?.status === 'discarding') timer = setTimeout(sync, 2_000); } }
+      } catch (cause) { if (!stopped) { setSessionError(`無法同步編輯狀態，請重新載入。${errorMessage(cause)}`); if (session?.status === 'discarding') timer = setTimeout(sync, 2_000); } }
     }
     void sync();
     return () => { stopped = true; clearTimeout(timer); };
@@ -288,7 +288,7 @@ export function TestWorkspace({ testId, api, apiBase, initialEditing, resumeSess
           ? '草稿或對話已更新。請關閉視窗並重新整理對話。'
           : `${errorMessage(cause)} 可以重試並接續同一個新測試。`);
       } else {
-        setDiscardError(`${errorMessage(cause)} 草稿未被視為已刪除；若請求已送達，請重新載入週期確認回收狀態。`);
+        setDiscardError(`${errorMessage(cause)} 草稿未被視為已刪除；若請求已送達，請重新載入以確認回收進度。`);
       }
       void refreshSession().catch(() => undefined);
     }
@@ -365,7 +365,7 @@ export function TestWorkspace({ testId, api, apiBase, initialEditing, resumeSess
 
   const statusChips = <>
     <span className={`chip ${publishedId ? 'ok' : 'neutral'}`}>{publishedId ? '已發佈' : test.loading ? '載入中' : !test.data ? '狀態尚未確認' : '尚未發佈'}</span>
-    {activeInfo ? <span className="chip warm">{activeInfo.status === 'discarding' ? (deletesUnpublishedTest ? '正在刪除測試' : '正在放棄草稿') : `目前草稿 r${knownDraft?.revision ?? activeInfo.draftRevision}`}</span> : null}
+    {activeInfo ? <span className="chip warm">{activeInfo.status === 'discarding' ? (deletesUnpublishedTest ? '正在刪除測試' : '正在放棄草稿') : `目前草稿 · 版本 ${knownDraft?.revision ?? activeInfo.draftRevision}`}</span> : null}
     {mode === 'editing' ? tags.map((tag) => <span key={tag} className="chip tag-chip">#{tag}</span>) : null}
   </>;
   const tabBusy = sessionBusy && !session;
@@ -388,7 +388,7 @@ export function TestWorkspace({ testId, api, apiBase, initialEditing, resumeSess
       <div className="mode-tabs" role="tablist" aria-label="檢視">
         <button role="tab" aria-selected={mode === 'general'} className={mode === 'general' ? 'on' : ''} onClick={() => changeMode('general')}>概覽</button>
         <button role="tab" aria-selected={mode === 'editing'} aria-haspopup={publishedId && mode === 'general' && activeInfo?.status !== 'discarding' ? 'dialog' : undefined} className={mode === 'editing' ? 'on' : ''} disabled={sessionBusy || !test.data} onClick={requestEdit}>
-          <ScriptIcon />{tabBusy ? '處理中…' : publishedId ? '調整測試腳本' : '對話編輯'}
+          <ScriptIcon />{tabBusy ? '處理中…' : publishedId ? '調整測試' : '對話編輯'}
           {mode === 'general' && unreadAuthor ? <span className="case-result-bell" role="img" aria-label={`${unreadAuthor}，尚未查看`} title={unreadAuthor}><BellIcon /></span>
             : activeInfo && mode !== 'editing' ? <span className="tab-dot" role="img" aria-label="有進行中的草稿" /> : null}
         </button>
@@ -415,10 +415,10 @@ export function TestWorkspace({ testId, api, apiBase, initialEditing, resumeSess
       />
     </div>
     {editorMounted ? <div className="test-mode editing-mode" hidden={mode !== 'editing'} role="tabpanel" aria-label="測試編輯模式" data-mode="editing">
-      {session ? (session.status === 'discarding' ? <section className="editing-session-status" aria-label="編輯週期狀態"><p role="status">{deletesUnpublishedTest ? '正在刪除測試' : '正在放棄草稿'}，等待任務停止與資源回收。</p>
-        <p className="inline-hint">{session.reclaimPending ? '等待執行節點確認回收，尚未完成放棄。' : '正在確認本週期所有任務已終止。'}待確認任務：{session.pendingRunIds.length}；正式執行不受影響。</p>
-        <div className="action-row"><button className="button quiet compact" disabled={sessionRefreshing} onClick={() => { void refreshSession().catch((cause: unknown) => setSessionError(errorMessage(cause))); }}>重新載入週期</button></div></section> : null)
-        : sessionBusy ? <Loading text="正在開始或接續編輯週期…" /> : <div className="mode-empty"><p>尚未載入編輯週期。請重試開始或接續修改。</p><button className="button secondary" onClick={requestEdit}>開始或接續修改</button></div>}
+      {session ? (session.status === 'discarding' ? <section className="editing-session-status" aria-label="編輯狀態"><p role="status">{deletesUnpublishedTest ? '正在刪除測試' : '正在放棄草稿'}，等待任務停止與資源回收。</p>
+        <p className="inline-hint">{session.reclaimPending ? '等待執行節點確認回收，尚未完成放棄。' : '正在確認本次編輯所有任務已終止。'}待確認任務：{session.pendingRunIds.length}；正式執行不受影響。</p>
+        <div className="action-row"><button className="button quiet compact" disabled={sessionRefreshing} onClick={() => { void refreshSession().catch((cause: unknown) => setSessionError(errorMessage(cause))); }}>重新載入狀態</button></div></section> : null)
+        : sessionBusy ? <Loading text="正在開啟草稿…" /> : <div className="mode-empty"><p>尚未載入草稿，請再試一次。</p><button className="button secondary" onClick={requestEdit}>開始或接續修改</button></div>}
       {session && session.draft && (session.status === 'active' || session.status === 'discarding') ? <SurfaceBoundary key={session.id} loadingText="正在開啟草稿編輯器…" confirmReload={confirmReload}>
         <EditorContext.Provider value={{ session, release: publishedVersion, published }}>
           <DraftEditor api={api} apiBase={apiBase} testId={testId} capabilities={capabilities} session={session} sessionRefreshing={sessionRefreshing} onRefreshSession={refreshSession} runs={editingRuns} onRun={history.addRun} onPublished={published} onDirtyChange={handleEditorGuard} onRefreshRuns={history.editing.refresh} loadRelatedRuns={history.loadRelated} settingsRefresh={settingsRefresh} onDraftChange={setKnownDraft} onDiscard={session.status === 'active' ? () => { void askDiscard(); } : undefined} discardBusy={sessionBusy} onReloadSession={() => { void refreshSession().catch((cause: unknown) => setSessionError(errorMessage(cause))); }} testName={loadedTest.current?.name} testKind={loadedTest.current?.kind} testSlug={loadedTest.current?.slug}

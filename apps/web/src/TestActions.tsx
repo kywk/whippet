@@ -40,6 +40,6 @@ export function CancelRunButton({ api, run, onUpdated }: { api: WhippetApi; run:
     } catch (cause) { if (!request.signal.aborted) setError(`${errorMessage(cause)} 請重新整理紀錄確認取消狀態。`); }
     finally { if (!request.signal.aborted) setBusy(false); lock.current = false; }
   }
-  return <><button className="button secondary compact" disabled={busy || run.status === 'cancelling'} onClick={cancel} aria-label={`取消 Run ${run.id}`}>{busy || run.status === 'cancelling' ? '取消中…' : '取消執行'}</button>
+  return <><button className="button secondary compact" disabled={busy || run.status === 'cancelling'} onClick={cancel} aria-label={`取消執行任務 ${run.id}`}>{busy || run.status === 'cancelling' ? '取消中…' : '取消執行'}</button>
     {error ? <Notice message={error} /> : null}</>;
 }

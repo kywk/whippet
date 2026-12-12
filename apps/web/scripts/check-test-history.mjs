@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? new URL('../../../runtimes/worker/node_modules/playwright/index.mjs', import.meta.url));
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_EXECUTABLE });
+const web = new URL(process.env.WEB_URL ?? 'http://127.0.0.1:5187');
+assert.equal(web.hostname, '127.0.0.1');
 const at = '2026-11-28T00:00:00Z';
 const uuid = (number) => `00000000-0000-4000-8000-${String(number).padStart(12, '0')}`;
 const workspaceId = uuid(1), testId = uuid(2), archivedId = uuid(3), sessionId = uuid(4);
@@ -222,15 +224,15 @@ await page.context().route('**/api/**', async (route) => {
 });
 
 try {
-  await page.goto('http://127.0.0.1:5187/');
+  await page.goto(web.href);
   await page.getByRole('button', { name: '登入', exact: true }).click();
   await page.locator('.test-item').filter({ hasText: test.name }).click();
   await page.getByText('覆寫後的完整說明 26', { exact: true }).waitFor();
   const versionsPath = `/tests/${testId}/versions`;
   assert.deepEqual(calls.filter(({ path }) => path.startsWith(`${versionsPath}/`)).map(({ path }) => path), [`${versionsPath}/${test.publishedVersionId}`]);
   const history = page.locator('.versions-section');
-  await history.getByRole('button', { name: '檢視版本 revision 2', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: '版本詳情 · revision 2' });
+  await history.getByRole('button', { name: '檢視版本 2', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '版本詳情 · 版本 2' });
   await dialog.getByText('覆寫後的完整說明 2').waitFor();
   assert.equal(await dialog.getByText('這是第一個已發佈版本。').count(), 0);
   await dialog.getByRole('button', { name: '重新載入前一版' }).click();
@@ -238,11 +240,11 @@ try {
   assert.match(await dialog.getByLabel('腳本逐行差異').innerText(), /版本 1[\s\S]+版本 2/);
   await dialog.press('Escape');
   await history.getByRole('button', { name: '載入更多版本' }).click();
-  await history.getByRole('button', { name: '檢視版本 revision 1', exact: true }).waitFor();
+  await history.getByRole('button', { name: '檢視版本 1', exact: true }).waitFor();
   assert.equal(await history.locator('li[data-version-id]').count(), 26);
   const report = history.locator(`[data-version-id="${testVersions[24].id}"]`);
   await report.getByRole('button', { name: '載入驗證報告' }).click();
-  assert.equal(await report.getByRole('link', { name: /查看版本驗證報告/ }).getAttribute('href'), 'http://127.0.0.1:5187/fixtures/playwright-report.html');
+  assert.equal(await report.getByRole('link', { name: /查看版本驗證報告/ }).getAttribute('href'), new URL('/fixtures/playwright-report.html', web).href);
 
   const formal = page.locator('section[aria-labelledby="formal-history-title"]');
   const row = (id) => formal.locator(`[data-run-id="${id}"]`);
@@ -261,7 +263,7 @@ try {
   const firstBatch = calls.find(({ query }) => query.get('ids')?.split(',').includes(running.id));
   assert.equal(firstBatch.query.get('ids').split(',').length, 100);
   assert.equal(new URL((await authorBatch).url()).searchParams.get('ids').split(',').length, 2);
-  await row(running.id).getByRole('button', { name: `取消 Run ${running.id}` }).click();
+  await row(running.id).getByRole('button', { name: `取消執行任務 ${running.id}` }).click();
   await row(running.id).getByText('取消中', { exact: true }).waitFor();
   const statusResponse = page.waitForResponse((response) => new URL(response.url()).searchParams.get('ids')?.split(',').includes(running.id));
   delayedStatus.release.resolve();
@@ -303,7 +305,7 @@ try {
   await reportToggle.press('Enter');
   assert.equal(await reportToggle.getAttribute('aria-expanded'), 'true');
   const customLink = row(reportRun.id).getByRole('link', { name: '開啟客製報告（新分頁）' });
-  assert.equal(await customLink.getAttribute('href'), `http://127.0.0.1:5187${reportPath(reportRun.id)}`);
+  assert.equal(await customLink.getAttribute('href'), `${web.origin}${reportPath(reportRun.id)}`);
   assert.equal(await customLink.getAttribute('rel'), 'noopener noreferrer');
   await row(reportRun.id).getByRole('link', { name: '開啟報告（新分頁）' }).waitFor();
 
@@ -338,7 +340,7 @@ try {
   await disabledRow.getByRole('link', { name: '開啟報告（新分頁）' }).waitFor();
   assert.equal(await disabledRow.getByRole('button', { name: '查看客製報告' }).count(), 0);
 
-  await page.getByRole('tab', { name: /調整測試腳本/ }).click();
+  await page.getByRole('tab', { name: /調整測試/ }).click();
   await page.getByRole('button', { name: '繼續調整', exact: true }).click();
   await page.getByRole('list', { name: 'AI 執行與分析步驟' }).getByText('正在讀取目前草稿內容…', { exact: true }).waitFor();
   Object.assign(author, { status: 'succeeded', authorPartialReason: 'budget_exhausted', progressEvents: undefined });
@@ -358,7 +360,7 @@ try {
   await formal.getByRole('button', { name: '載入更多執行紀錄' }).click();
   await row(archivedRuns.at(-1).id).waitFor();
   await history.getByRole('button', { name: '載入更多版本' }).click();
-  await history.getByRole('button', { name: '檢視版本 revision 1', exact: true }).click();
+  await history.getByRole('button', { name: '檢視版本 1', exact: true }).click();
   await page.getByRole('dialog').getByText('這是第一個已發佈版本。').waitFor();
   assert.deepEqual(errors, []);
   console.log('PASS test history: cursor retries, cross-page diff, scoped custom reports and partial artifacts, 100-ID batches, hide/resume, stale reads, draft progress/continuation, archived history.');
