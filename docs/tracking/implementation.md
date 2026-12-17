@@ -19,13 +19,13 @@
 | 批次 | 任務 | 前置 AA | 狀態 | Owner | 成果與實際驗證 |
 | --- | --- | --- | --- | --- | --- |
 | 設計 | AA-00 開工文件 | 無 | 完成 | Codex | 2026-12-17 規格、架構、契約、分工與驗收文件。未執行產品驗收。 |
-| 1 | [AA-01 路由與資料基線](../requirements/agent-access/tickets/aa-01.md) | 無 | 待辦 | — | — |
-| 1 | [AA-02 直連模型與本地驗證](../requirements/agent-access/tickets/aa-02.md) | 01 | 待辦 | — | — |
-| 1 | [AA-03 來源管理與角色指派](../requirements/agent-access/tickets/aa-03.md) | 01 | 待辦 | — | — |
-| 1 | [AA-04 SP6 串接實證](../requirements/agent-access/tickets/aa-04.md) | 無 | 待辦 | — | — |
-| 2 | [AA-05 Bridge 身分與接單服務](../requirements/agent-access/tickets/aa-05.md) | 01、02 | 待辦 | — | — |
-| 2 | [AA-06 常駐轉接器與三種宿主介面](../requirements/agent-access/tickets/aa-06.md) | 05 | 待辦 | — | — |
-| 2 | [AA-07 配對與接單監看](../requirements/agent-access/tickets/aa-07.md) | 03、05 | 待辦 | — | — |
+| 1 | [AA-01 路由與資料基線](../requirements/agent-access/tickets/aa-01.md) | 無 | 完成（待 E2E） | Server 核心（Claude Sonnet 5.5） | 2026-12-17 單一 V1 新增 agent_* 等 18 表、啟動驗單一 V1 與 checksum、移除建區 dev-* 成員種子；agentaccess 兩級授權、預設複製、交易內路由快照、ApplyPolicy、DB 收據。隔離 PG 整合測試通過（agentaccess、assembly 全套）。舊 gateway_* 表留待 AA-14。 |
+| 1 | [AA-02 直連模型與本地驗證](../requirements/agent-access/tickets/aa-02.md) | 01 | 完成（待 E2E） | 受管執行（Claude Sonnet 5.5） | modelchannel 支援 Responses／Chat Completions 與工具、端點核准、Probe；受管 author 准入、本地 Manager 領件、relay 注入金鑰（Worker 無 Key）、撤權取消。httptest 假模型與隔離 PG 整合通過，三引擎各一允許兩拒絕。真實模型未驗。 |
+| 1 | [AA-03 來源管理與角色指派](../requirements/agent-access/tickets/aa-03.md) | 01 | 完成（待 E2E） | 全端管理（Claude Sonnet 5.5） | 全站／工作區來源、政策、指派 API（WithReceipt 冪等、ApplyPolicy、409）與 Web 頁；總指揮統一金鑰封存並接上 probe。httpapi 測試與真實 DB 定向整合通過，web build 通過。瀏覽器實機未驗。 |
+| 1 | [AA-04 SP6 串接實證](../requirements/agent-access/tickets/aa-04.md) | 無 | 部分完成（上游受阻） | Corgi 整合（Claude Sonnet 5.5） | 2026-12-17 Corgi 3d126ef。SDK 103 個子案測試 PASS（上游模擬）、八技能兩需求 Manifest 離線 Validate、真實 Gateway＋隔離 PG 跑 AC06/AC07/SP4。缺口 G1 子案無 GetTask/CancelTask（真實重現）、G2 技能無附件、G3 子案無工具核銷、G4 無可信執行個體映射；T05 未通過。見 [SP6 差異報告](../requirements/agent-access/corgi-sp6-findings.md)。 |
+| 2 | [AA-05 Bridge 身分與接單服務](../requirements/agent-access/tickets/aa-05.md) | 01、02 | 進行中 | Server 接單（Claude Sonnet 5.5，hc aa-05） | — |
+| 2 | [AA-06 常駐轉接器與三種宿主介面](../requirements/agent-access/tickets/aa-06.md) | 05 | 進行中 | Bridge（Claude Sonnet 5.5，hc aa-06） | — |
+| 2 | [AA-07 配對與接單監看](../requirements/agent-access/tickets/aa-07.md) | 03、05 | 進行中（待 AA-05 對齊） | Web 接單（Claude Sonnet 5.5，hc aa-07） | 配對碼、個體清單、狀態區分、撤銷 UI（96be2aa，build 通過），instances API 待對齊。 |
 | 3 | [AA-08 執行環境與站台探測](../requirements/agent-access/tickets/aa-08.md) | 05、06 | 待辦 | — | — |
 | 3 | [AA-09 帳密模式與授權交付](../requirements/agent-access/tickets/aa-09.md) | 08 | 待辦 | — | — |
 | 3 | [AA-10 委派探索與試跑](../requirements/agent-access/tickets/aa-10.md) | 08、09 | 待辦 | — | — |
