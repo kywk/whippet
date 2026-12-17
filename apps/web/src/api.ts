@@ -1170,6 +1170,16 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
         return { configured: d.configured === true, policy: parseExecPolicy(d.policy), eligibility: array(d.eligibility ?? [], parseExecEligibility),
           latestProbe: d.latestProbe == null ? undefined : parseExecProbe(d.latestProbe) };
       },
+      async getCredentials(workspaceId, instanceId, signal) {
+        const d = record(await request(`/workspaces/${id(workspaceId)}/agent-credentials/${id(instanceId)}`, 'GET', signal, undefined, false, 200));
+        return {
+          sites: array(d.sites ?? [], (x) => { const o = record(x); return { accountId: string(o.accountId), name: optionalString(o.name) ?? '', role: optionalString(o.role) ?? '', purpose: optionalString(o.purpose) ?? '',
+            targetOrigin: string(o.targetOrigin), loginOrigin: optionalString(o.loginOrigin) ?? '', verified: o.verified === true }; }),
+          audit: array(d.audit ?? [], (x) => { const o = record(x); return { id: string(o.id), attemptId: optionalString(o.attemptId), accountId: optionalString(o.accountId), origin: optionalString(o.origin),
+            mode: optionalString(o.mode), recipient: optionalString(o.recipient), stage: optionalString(o.stage), outcome: choice(o.outcome, ['issued', 'delivered', 'denied'] as const),
+            reason: optionalString(o.reason), approvedBy: optionalString(o.approvedBy), createdAt: string(o.createdAt) }; }),
+        };
+      },
       async putExecution(workspaceId, instanceId, input, signal) {
         return parseExecPolicy(await request(`/workspaces/${id(workspaceId)}/agent-execution/${id(instanceId)}`, 'PUT', signal, { requestId: agentRequestId(), ...input }, false, 200));
       },

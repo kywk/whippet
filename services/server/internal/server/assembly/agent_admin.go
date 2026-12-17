@@ -24,7 +24,7 @@ func (s *services) withAgentAdmin(api *httpapi.API, prober httpapi.AgentProber) 
 		Admin:   svc,
 		Secrets: agentSecretStore{db: s.DB, vault: func() *workspace.SecretVault { return s.WorkspaceService.SecretVault() }},
 		Prober:  prober,
-	}).WithAgentExecution(svc)
+	}).WithAgentExecution(svc).WithAgentCredentials(credentialsView{svc: svc, ws: func() *workspace.Service { return s.WorkspaceService }})
 }
 
 // modelProber probes direct sources through the approved model channel. Keys

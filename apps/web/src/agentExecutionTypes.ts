@@ -28,7 +28,15 @@ export interface ExecutionInput {
   expectedRevision: number; directory: ExecDirectory; origins: string[]; siteChecks: ExecSiteCheck[]; stages: ExecStage[];
   accounts: ExecAccount[]; requireManagedRecheck: boolean; confirmDirectDisclosure: boolean;
 }
+// 帳號登入模式與交付稽核（AA-09）。不含任何機密值。
+export interface AgentLoginSite { accountId: string; name: string; role: string; purpose: string; targetOrigin: string; loginOrigin: string; verified: boolean }
+export interface CredentialAuditRow {
+  id: string; attemptId?: string; accountId?: string; origin?: string; mode?: string; recipient?: string; stage?: string;
+  outcome: 'issued' | 'delivered' | 'denied'; reason?: string; approvedBy?: string; createdAt: string;
+}
+export interface CredentialsView { sites: AgentLoginSite[]; audit: CredentialAuditRow[] }
 export interface AgentExecutionApi {
+  getCredentials(workspaceId: string, instanceId: string, signal?: AbortSignal): Promise<CredentialsView>;
   getExecution(workspaceId: string, instanceId: string, signal?: AbortSignal): Promise<ExecutionView>;
   putExecution(workspaceId: string, instanceId: string, input: ExecutionInput, signal?: AbortSignal): Promise<ExecPolicy>;
   startProbe(workspaceId: string, instanceId: string, signal?: AbortSignal): Promise<{ probeId: string; expiresAt: string }>;
