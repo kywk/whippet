@@ -1,0 +1,8 @@
+{
+  "error": {
+    "code": "unknown_result",
+    "message": "工具結果不明，請先對帳，勿以新 callId 盲重送",
+    "traceId": "t-1",
+    "retryable": false
+  }
+}

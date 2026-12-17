@@ -273,6 +273,23 @@ func (p *Service[R]) ClaimExternalAuthor(ctx context.Context, token core.AgentTo
 		}
 		return nil, tx.Commit()
 	}
+	// Route-based claim: no Corgi target or Gateway row is required.
+	if routed, rerr := lockNextAgentExternalRun(ctx, tx, token.WorkspaceID); rerr == nil {
+		var raw []byte
+		if err = readScopedAuthorPayload(ctx, tx, routed, token.WorkspaceID).Scan(&raw); err != nil {
+			return nil, core.DBError(err)
+		}
+		task, cerr := p.ClaimExternalRunInTx(ctx, tx, token, requestID, routed, raw)
+		if cerr != nil {
+			return nil, cerr
+		}
+		if task == nil {
+			return nil, tx.Commit()
+		}
+		return task, tx.Commit()
+	} else if !errors.Is(rerr, sql.ErrNoRows) {
+		return nil, rerr
+	}
 	if err = p.gateway.RequireTarget(ctx, tx, token.WorkspaceID, true); err != nil {
 		return nil, err
 	}

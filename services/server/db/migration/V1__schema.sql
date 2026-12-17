@@ -2093,8 +2093,9 @@ CREATE TABLE public.agent_instances (
     last_seen_at timestamp with time zone,
     revoked_at timestamp with time zone,
     created_at timestamp with time zone NOT NULL DEFAULT now(),
-    UNIQUE (source_id, installation_id)
+    CONSTRAINT agent_instances_name CHECK (installation_id <> '')
 );
+CREATE UNIQUE INDEX agent_instances_installation ON public.agent_instances (source_id, installation_id) WHERE revoked_at IS NULL;
 
 CREATE TABLE public.pairing_codes (
     id uuid PRIMARY KEY,
@@ -2106,7 +2107,9 @@ CREATE TABLE public.pairing_codes (
     redeemed_at timestamp with time zone,
     instance_id uuid REFERENCES public.agent_instances(id),
     created_by text,
+    request_id text,
     created_at timestamp with time zone NOT NULL DEFAULT now(),
+    UNIQUE (source_id, request_id),
     CONSTRAINT pairing_codes_redeemed CHECK ((redeemed_at IS NULL) = (instance_id IS NULL))
 );
 
@@ -2196,7 +2199,18 @@ CREATE TABLE public.dispatch_attempts (
     deadline_at timestamp with time zone,
     created_at timestamp with time zone NOT NULL DEFAULT now(),
     closed_at timestamp with time zone,
+    claim_request_id text,
+    cancel_reason text,
+    allowed_tools jsonb NOT NULL DEFAULT '[]'::jsonb,
+    max_tool_calls integer,
+    progress jsonb,
+    remote_task_id text,
+    last_heartbeat_at timestamp with time zone,
+    submit_id text,
+    submit_hash bytea,
+    result jsonb,
     UNIQUE (run_id, generation),
+    UNIQUE (instance_id, claim_request_id),
     CONSTRAINT dispatch_attempts_closed CHECK ((state = 'closed') = (outcome IS NOT NULL))
 );
 CREATE UNIQUE INDEX dispatch_attempts_one_active ON public.dispatch_attempts (run_id) WHERE state <> 'closed';

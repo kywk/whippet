@@ -1,0 +1,17 @@
+{
+  "code": "WHP-7K3M-Q9XD-4HTA-2RVE",
+  "installationId": "inst-3f9c1c0a-bridge-laptop",
+  "version": "0.1.0",
+  "environmentHash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+  "capabilities": {
+    "skills": [
+      "test-author",
+      "workspace-author"
+    ],
+    "playwright": "1.55.0",
+    "browsers": [
+      "chromium"
+    ]
+  },
+  "capacity": 1
+}

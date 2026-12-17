@@ -1,0 +1,15 @@
+{
+  "instanceId": "6f1d6c0e-6a52-4c3a-9d6a-0a8b4cf6b001",
+  "credential": "wbi1.6f1d6c0e-6a52-4c3a-9d6a-0a8b4cf6b001.n3pZ0aQb7hY2mJc5Xk1sV8dLr4TgW6uEoNfIyBt9AqM",
+  "credentialGeneration": 1,
+  "sourceId": "2c0b8d2e-0d8c-4b07-9a53-5b9a2c0d0201",
+  "roles": [
+    "qa-author"
+  ],
+  "workspaceIds": [
+    "7a1b2c3d-0000-4000-8000-0000000000a7"
+  ],
+  "heartbeatSeconds": 30,
+  "leaseSeconds": 90,
+  "serverTime": "2026-12-17T07:00:00Z"
+}
