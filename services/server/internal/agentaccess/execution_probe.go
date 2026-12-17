@@ -565,3 +565,14 @@ func eligibilityError(e Eligibility) error {
 func (s *Service) Eligibility(ctx context.Context, workspaceID, instanceID string, stage Stage) (Eligibility, error) {
 	return EligibilityFor(ctx, s.db, workspaceID, instanceID, stage)
 }
+
+// ClaimProbeGate is the SQL condition bridge claim appends to its candidate
+// query (aliases d = agent_dispatches, p = execution_policies). It mirrors
+// EligibilityFor: newest finished probe passed, same scope and environment,
+// still fresh, and chromium declared. A queued Run without it stays unclaimed.
+const ClaimProbeGate = `AND EXISTS (SELECT 1 FROM agent_instances gi WHERE gi.id=d.instance_id AND gi.revoked_at IS NULL AND gi.environment_hash IS NOT NULL
+   AND gi.capabilities->'browsers' ? 'chromium'
+   AND (SELECT (x.status='passed' AND x.scope_revision=p.scope_revision AND x.environment_hash IS NOT DISTINCT FROM gi.environment_hash
+        AND x.completed_at > now() - interval '12 hours')
+        FROM execution_probes x WHERE x.workspace_id=d.workspace_id AND x.instance_id=d.instance_id AND x.status IN ('passed','failed')
+        ORDER BY x.completed_at DESC, x.created_at DESC LIMIT 1) IS TRUE)`

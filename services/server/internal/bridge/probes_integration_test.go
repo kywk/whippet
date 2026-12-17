@@ -37,6 +37,7 @@ func TestProbeWire(t *testing.T) {
 		}
 		return m
 	}
+	mustExec(t, e.db, `DELETE FROM execution_probes`) // start without the fixture's seeded probes
 	// A gets a policy; B keeps the SQL-seeded one with no probe.
 	for _, ws := range []string{e.ws} {
 		if _, err := e.service.PutExecutionPolicy(e.ctx, wsAdm, ws, e.inst.ID, agentaccess.ExecutionPolicyInput{ExpectedRevision: 3,
@@ -99,3 +100,27 @@ func TestProbeWire(t *testing.T) {
 }
 
 func jsonNum(v any) string { b, _ := json.Marshal(v); return string(b) }
+
+// Same instance: A has a valid probe and can claim; a queued Run in B (probe
+// voided) and a Run after drift stay unclaimed.
+func TestClaimNeedsValidProbe(t *testing.T) {
+	e := setup(t)
+	mustExec(t, e.db, `DELETE FROM execution_probes WHERE workspace_id=$1`, e.ws2) // B has no probe
+	runA, runB := e.queue(e.ws), e.queue(e.ws2)
+	cl := e.claim("claim-a")
+	if cl.Lease == nil || cl.Lease.RunID != runA {
+		t.Fatalf("A must be claimable, B not: %+v (A=%s B=%s)", cl.Lease, runA, runB)
+	}
+	if _, err := e.svc.Release(e.ctx, e.inst, cl.Lease.AttemptID, ReleaseRequest{LeaseID: cl.Lease.LeaseID, Generation: cl.Lease.Generation, Stopped: true, Cleanup: "clean"}); err != nil {
+		t.Fatal(err)
+	}
+	if again := e.claim("claim-b"); again.Lease != nil && again.Lease.RunID == runB {
+		t.Fatal("B must stay unclaimed without a valid probe")
+	}
+	// environment drift on the instance voids A's probe as well
+	mustExec(t, e.db, `UPDATE agent_instances SET environment_hash='sha256:changed' WHERE id=$1`, e.inst.ID)
+	runA2 := e.queue(e.ws)
+	if third := e.claim("claim-c"); third.Lease != nil {
+		t.Fatalf("drifted environment must not claim: run %s lease %+v", runA2, third.Lease)
+	}
+}

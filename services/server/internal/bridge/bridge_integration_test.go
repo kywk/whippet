@@ -84,6 +84,11 @@ func setup(t *testing.T, mut ...func(*Config)) *env {
 	e.inst, e.cred = e.pair(1)
 	e.policy, e.policy2 = core.NewID(), core.NewID()
 	mustExec(t, db, `INSERT INTO execution_policies(id,workspace_id,instance_id,revision,stages,scope_revision) VALUES($1,$2,$3,3,ARRAY['validate','repair'],5),($4,$5,$3,3,ARRAY['validate','repair'],5)`, e.policy, e.ws, e.inst.ID, e.policy2, e.ws2)
+	for _, w := range []string{e.ws, e.ws2} { // delegated claim needs a valid probe (R5)
+		if err := agentaccess.TestSeedValidProbe(ctx, db, w, e.inst.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
 	return e
 }
 
@@ -285,6 +290,9 @@ func TestClaimRejectsOutOfScopeAndExpiredWait(t *testing.T) {
 	e := setup(t, func(c *Config) { c.ClaimWait = 400 * time.Millisecond })
 	other := newWorkspace(t, e.db, "other")
 	mustExec(t, e.db, `INSERT INTO execution_policies(workspace_id,instance_id,revision,stages,id) VALUES($1,$2,3,ARRAY['validate'],$3)`, other, e.inst.ID, core.NewID())
+	if err := agentaccess.TestSeedValidProbe(e.ctx, e.db, other, e.inst.ID); err != nil {
+		t.Fatal(err)
+	}
 	foreign := newRun(t, e.db, other) // dispatch exists but the instance is not paired for this workspace
 	mustExec(t, e.db, `INSERT INTO agent_dispatches(run_id,workspace_id,role,source_id,source_version,source_kind,assignment_revision,execution,stage,instance_id,policy_id,policy_revision,request_digest)
 SELECT $1,$2,'qa-author',$3,1,'external',1,'delegated','validate',$4,id,3,'sha256:'||repeat('a',64) FROM execution_policies WHERE workspace_id=$2`, foreign, other, e.srcID, e.inst.ID)

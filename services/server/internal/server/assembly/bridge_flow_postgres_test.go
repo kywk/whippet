@@ -85,6 +85,9 @@ func (f *bridgeFlow) pairBridge(t *testing.T) (bridge.Instance, string) {
 	if _, err = f.p.DB.ExecContext(f.ctx, `INSERT INTO execution_policies(id,workspace_id,instance_id,revision,stages) VALUES($1,$2,$3,1,ARRAY['explore'])`, core.NewID(), f.ws.ID, in.ID); err != nil {
 		t.Fatal(err)
 	}
+	if err = agentaccess.TestSeedValidProbe(f.ctx, f.p.DB, f.ws.ID, in.ID); err != nil {
+		t.Fatal(err)
+	}
 	return in, res.Credential
 }
 
@@ -122,7 +125,7 @@ func TestBridgeFlowInterviewToSubmit(t *testing.T) {
 	if gw != 0 || f.runState(t, run) != "queued" {
 		t.Fatalf("gateway rows=%d status=%s", gw, f.runState(t, run))
 	}
-	if _, err := f.svc.CheckIn(f.ctx, in, bridge.CheckInRequest{InstanceID: in.ID, Version: "0.1.0", Skills: []string{}, Browsers: []string{}, Capacity: 1}); err != nil {
+	if _, err := f.svc.CheckIn(f.ctx, in, bridge.CheckInRequest{InstanceID: in.ID, Version: "0.1.0", EnvironmentHash: "sha256:seed", Skills: []string{}, Browsers: []string{"chromium"}, Capacity: 1}); err != nil {
 		t.Fatal(err)
 	}
 	cl, err := f.svc.Claim(f.ctx, in, bridge.ClaimRequest{RequestID: "claim-flow-1", AvailableSlots: 1})
