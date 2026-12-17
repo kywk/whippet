@@ -1,5 +1,6 @@
 import type { AgentAdminApi } from './agentTypes';
 import type { ManagerApi } from './managerTypes';
+import type { DelegatedEvidenceApi } from './delegatedEvidenceTypes';
 
 export const SITE_ROLES = ['none', 'site_admin', 'superadmin'] as const;
 export const WORKSPACE_MEMBER_ROLES = ['none', 'qa', 'workspace_admin'] as const;
@@ -804,6 +805,8 @@ export interface WhippetApi {
   getWorkspaceSettings(workspaceId: string, signal?: AbortSignal): Promise<WorkspaceSettingsResponse>;
   updateWorkspaceSettings(workspaceId: string, input: WorkspaceSettingsPatch, signal?: AbortSignal): Promise<WorkspaceSettingsResponse>;
   getRunArtifacts(runId: string, signal?: AbortSignal): Promise<RunArtifact[]>;
+  getRunEvidence?: DelegatedEvidenceApi['getRunEvidence']; // AA-11
+
   startEditingSession(testId: string, signal?: AbortSignal): Promise<EditingSession>;
   getActiveEditingSession(testId: string, signal?: AbortSignal): Promise<EditingSession | null>;
   getEditingSession(testId: string, sessionId: string, signal?: AbortSignal): Promise<EditingSession>;

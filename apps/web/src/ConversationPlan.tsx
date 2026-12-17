@@ -8,6 +8,7 @@ import { useResource } from './hooks';
 import { PlanRecovery, type Recovery } from './PlanRecovery';
 import { batchKey, olderWorkflow, planControls, summaryMatches, batchPublishReady, PLAN_ACTIVE_POLL_MS, PLAN_IDLE_POLL_MS } from './plan';
 import { RunArtifacts } from './RunArtifacts';
+import { DelegatedEvidence } from './DelegatedEvidence';
 import { isActiveRun } from './types';
 import type { Draft, Plan, PlanSummary, Run, Version, WhippetApi } from './types';
 import './conversation-plan.css';
@@ -251,6 +252,7 @@ export function ConversationPlan({ api, apiBase, draft, name, visible, blocked, 
       {!isActiveRun(validation) && <p>未提供逐項結果</p>}
       {validation.error && <p className="blocked-hint">{diagnostic(validation.error)}</p>}
       <RunArtifacts key={validation.id} api={api} apiBase={apiBase} run={validation} />
+      <DelegatedEvidence key={`ev-${validation.id}`} api={api} runId={validation.id} />
     </div>}
     {summary && validation?.status === 'succeeded' && (!related ? <p>摘要已過期。</p> : <>
       <h3>一起發佈的案例與共用步驟</h3>
