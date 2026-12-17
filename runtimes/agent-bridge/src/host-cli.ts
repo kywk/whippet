@@ -62,7 +62,7 @@ export class CliHost implements HostAdapter {
         if (msg.type === 'tool' && typeof msg.id === 'string' && typeof msg.name === 'string') {
           try { send({ type: 'tool_result', id: msg.id, result: await ctx.callTool(msg.name, object(msg.arguments ?? {})) }); }
           catch (error) {
-            if (error instanceof BridgeError && error.code === 'tool_unavailable') return send({ type: 'tool_error', id: msg.id, code: 'tool_unavailable' });
+            if (error instanceof BridgeError && (error.code === 'tool_unavailable' || error.code === 'tool_failed')) return send({ type: 'tool_error', id: msg.id, code: error.code });
             return fail(error instanceof BridgeError ? error.code : 'host_failed'); // budget, unknown_result, lease loss stop the task
           }
           return;

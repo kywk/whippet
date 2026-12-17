@@ -29,6 +29,7 @@ export function bridgeBase(raw: string): string {
 const errorCodes: Record<string, BridgeCode> = {
   unknown_result: 'unknown_result', lease_stale: 'lease_stale', idempotency_conflict: 'idempotency_conflict',
   invalid_identity: 'mcp_unauthorized', grant_revoked: 'mcp_unauthorized', capacity_busy: 'busy', cancel_requested: 'cancel_requested',
+  tool_failed: 'tool_failed', forbidden: 'tool_unavailable', budget_exceeded: 'incomplete_task',
 };
 
 export interface ApiOptions { baseURL: string; fetcher?: typeof fetch; timeoutMs?: number }
@@ -76,7 +77,7 @@ export class BridgeAPI {
     return { instanceId: reply.instanceId, credential: reply.credential, generation: Number.isSafeInteger(reply.credentialGeneration) ? reply.credentialGeneration : 1 };
   }
   async rotate(signal?: AbortSignal): Promise<{ credential: string; generation: number }> {
-    const reply = (await this.post('/rotate', {}, signal)).body;
+    const reply = (await this.post('/rotate', { requestId: randomUUID() }, signal)).body;
     if (typeof reply.credential !== 'string' || !reply.credential || reply.credential.length > 8192 || !/^[\x21-\x7e]+$/.test(reply.credential)) throw new BridgeError('invalid_response');
     return { credential: reply.credential, generation: Number.isSafeInteger(reply.credentialGeneration) ? reply.credentialGeneration : 0 };
   }

@@ -17,3 +17,8 @@ export function detectEnvironment(workerDir: string): EnvironmentInfo {
 export function environmentHash(input: unknown): string {
   return 'sha256:' + createHash('sha256').update(canonical(input)).digest('hex');
 }
+
+/** The one definition used at pair AND at every check-in, so the server never sees a hash flip between them. */
+export function bridgeEnvironmentHash(version: string, env: EnvironmentInfo, hosts: string[]): string {
+  return environmentHash({ v: version, node: process.version, platform: process.platform, arch: process.arch, pw: env.playwright, br: env.browsers, hosts });
+}

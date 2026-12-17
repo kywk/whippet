@@ -22,7 +22,7 @@ export function claimBody(over: { lease?: Record<string, any>; skillId?: string;
   };
 }
 const KEYS: Record<string, string[]> = {
-  '/pair': ['code', 'installationId', 'version', 'environmentHash', 'capabilities', 'capacity'], '/rotate': [],
+  '/pair': ['code', 'installationId', 'version', 'environmentHash', 'capabilities', 'capacity'], '/rotate': ['requestId'],
   '/check-in': ['instanceId', 'version', 'environmentHash', 'skills', 'playwright', 'browsers', 'capacity', 'activeAttempts'],
   '/claim': ['requestId', 'availableSlots'], '/reconcile': ['attempts'],
   heartbeat: ['leaseId', 'generation', 'progress', 'completedSteps', 'remoteTaskId'], tool: ['leaseId', 'generation', 'callId', 'tool', 'arguments'],
@@ -54,7 +54,7 @@ export class FakeServer {
     const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
     if (path === '/pair') return body.code === 'good-code' ? json({ instanceId: 'bridge-1', credential: this.credential, credentialGeneration: 1 }) : json({ error: { code: 'invalid_identity' } }, 401);
     if (headers.Authorization !== `Bearer ${this.credential}`) return json({ error: { code: 'invalid_identity' } }, 401);
-    if (path === '/rotate') { this.rotations++; this.credential = `cred-${this.rotations + 1}`; return json({ credential: this.credential, credentialGeneration: this.rotations + 1 }); }
+    if (path === '/rotate') { if (typeof body?.requestId !== 'string') return json({ error: { code: 'invalid_request' } }, 400); this.rotations++; this.credential = `cred-${this.rotations + 1}`; return json({ credential: this.credential, credentialGeneration: this.rotations + 1 }); }
     if (path === '/check-in') return json({ serverTime: new Date().toISOString(), heartbeatSeconds: 30, leaseSeconds: 90, probes: [], cancel: [] });
     if (path === '/claim') { const c = this.claims.shift(); return c ? json(c) : new Response(null, { status: 204, headers: { 'retry-after': '1' } }); }
     if (path === '/reconcile') return json({ items: this.reconcile(body.attempts) });
