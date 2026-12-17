@@ -137,9 +137,22 @@ func validateConfig(ctx context.Context, q core.QueryDB, kind Kind, workspace bo
 				return errForbidden("endpoint origin is not approved by the site")
 			}
 		}
-	case KindExternal, KindCorgi:
+	case KindExternal:
 		if c.Endpoint != "" || c.Model != "" || c.CredentialRef != "" {
 			return errInvalid("%s source takes no model endpoint settings", kind)
+		}
+	case KindCorgi:
+		// Endpoint is the Corgi Gateway URL and CredentialRef the sealed
+		// Workspace API Key; the parent project goes in Extra.
+		if c.Model != "" || c.Protocol != "" || c.Engine != "" {
+			return errInvalid("corgi source takes no model settings")
+		}
+		if c.Endpoint != "" {
+			u, err := url.Parse(c.Endpoint)
+			loopback := u != nil && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1")
+			if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Scheme != "https" && !(u.Scheme == "http" && loopback)) {
+				return errInvalid("corgi gateway URL must be https without credentials")
+			}
 		}
 	default:
 		return errInvalid("unknown source kind %q", kind)

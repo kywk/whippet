@@ -117,6 +117,10 @@ func Run(cfg Config, log *slog.Logger) error {
 		WriteTimeout: 90 * time.Second, IdleTimeout: 90 * time.Second, MaxHeaderBytes: 32 << 10,
 	}
 	go engine.Run(ctx)
+	if store.Subprojects != nil {
+		defer store.Subprojects.Close()
+		go store.Subprojects.Run(ctx, 30*time.Second)
+	}
 	for i := 0; i < 4; i++ {
 		go func() {
 			for ctx.Err() == nil {

@@ -3,10 +3,12 @@ package assembly
 import (
 	"context"
 	"database/sql"
+	"os"
 	"time"
 
 	"github.com/whippet/whippet/services/server/internal/agentaccess"
 	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/corgi"
 	"github.com/whippet/whippet/services/server/internal/httpapi"
 	"github.com/whippet/whippet/services/server/internal/modelchannel"
 	"github.com/whippet/whippet/services/server/internal/workspace"
@@ -20,6 +22,9 @@ func (s *services) withAgentAdmin(api *httpapi.API, prober httpapi.AgentProber) 
 		return api
 	}
 	svc := agentaccess.NewService(s.DB)
+	skills := os.Getenv("WHIPPET_SKILLS_PATH")
+	s.Subprojects = corgi.NewSubprojects(s.DB, s.corgiKeyOpener, skills)
+	api.WithCorgi(s.Subprojects, skills)
 	return api.WithAgentAdmin(httpapi.AgentAdmin{
 		Admin:   svc,
 		Secrets: agentSecretStore{db: s.DB, vault: func() *workspace.SecretVault { return s.WorkspaceService.SecretVault() }},
@@ -124,4 +129,15 @@ func (a agentSecretStore) AgentSecretConfigured(ctx context.Context, ref string)
 	var ok bool
 	err := a.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM agent_source_secrets WHERE secret_ref=$1 AND revoked_at IS NULL)`, ref).Scan(&ok)
 	return ok, err
+}
+
+// corgiKeyOpener opens the Workspace API Key sealed in agent_source_secrets.
+func (s *services) corgiKeyOpener(ctx context.Context, sourceID, ref string) (string, error) {
+	open := corgi.VaultKeyOpener(s.DB, func() corgi.ModelKeyVault {
+		if v := s.WorkspaceService.SecretVault(); v != nil {
+			return v
+		}
+		return nil
+	}, modelchannel.KeyAAD)
+	return open(ctx, sourceID, ref)
 }
