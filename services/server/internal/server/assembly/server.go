@@ -120,6 +120,7 @@ func Run(cfg Config, log *slog.Logger) error {
 	if store.Subprojects != nil {
 		defer store.Subprojects.Close()
 		go store.Subprojects.Run(ctx, 30*time.Second)
+		go store.runCorgiDispatch(ctx, log)
 	}
 	for i := 0; i < 4; i++ {
 		go func() {

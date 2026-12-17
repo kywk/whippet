@@ -91,13 +91,14 @@ func (p *Service[R]) SaveGatewayAuthor(ctx context.Context, tx *sql.Tx, admissio
 		return p.saveCorgiAuthor(ctx, tx, admission.corgi, runID, workspace, input)
 	}
 	route := *admission.managed
-	if route.Snapshot.SourceKind == agentaccess.KindExternal {
+	if route.Snapshot.SourceKind == agentaccess.KindExternal || route.Snapshot.SourceKind == agentaccess.KindCorgi {
 		// Remote authoring: the Agent pulls the fixed task (MCP task_claim or a
-		// Bridge claim); no Manager harness or model runtime is involved.
+		// Bridge claim), or the Corgi dispatcher sends it to the workspace's
+		// subproject; no Manager harness or model runtime is involved.
 		if input.Budget == nil {
 			return ErrSkillUnavailable
 		}
-		overlay := &GatewayAuthorSnapshot{SourceSHA256: core.ScriptHash(route.Snapshot.SourceID + ":" + core.JSONText(route.Snapshot.SourceVersion) + ":external")}
+		overlay := &GatewayAuthorSnapshot{SourceSHA256: core.ScriptHash(route.Snapshot.SourceID + ":" + core.JSONText(route.Snapshot.SourceVersion) + ":" + string(route.Snapshot.SourceKind))}
 		digest := "sha256:" + core.ScriptHash(runID+":"+core.JSONText(input))
 		return p.managed.Record(ctx, tx, runID, route, digest, overlay)
 	}

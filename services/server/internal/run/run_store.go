@@ -33,7 +33,7 @@ const runAuthorRepliedOnly = `CASE WHEN r.kind='author' AND r.status='succeeded'
 
 const runSummaryColumns = `r.id,r.test_id,r.status,r.created_at,r.started_at,r.finished_at,r.error,` + runReportURL + `,
     r.kind,r.draft_revision,r.version_id,r.editing_session_id,r.workspace_id,` + runAuthorMode + `,
-    r.script_origin,CASE WHEN EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=r.id AND route.capability='whippet.author.external') OR EXISTS(SELECT FROM agent_dispatches ad WHERE ad.run_id=r.id AND ad.source_kind='external') THEN 'external' ELSE 'builtin' END,` + runAuthorRepliedOnly + `,COALESCE((SELECT l.report_url FROM inspection_report_links l WHERE l.run_id=r.id AND l.attempt_id=r.attempt_id),''),
+    r.script_origin,CASE WHEN EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=r.id AND route.capability='whippet.author.external') OR EXISTS(SELECT FROM agent_dispatches ad WHERE ad.run_id=r.id AND ad.source_kind IN ('external','corgi')) THEN 'external' ELSE 'builtin' END,` + runAuthorRepliedOnly + `,COALESCE((SELECT l.report_url FROM inspection_report_links l WHERE l.run_id=r.id AND l.attempt_id=r.attempt_id),''),
     r.custom_report IS NOT NULL,
     r.custom_report IS NOT NULL AND EXISTS(SELECT FROM artifacts a WHERE a.run_id=r.id AND a.attempt_id=r.attempt_id AND a.name='` + CustomReportHTML + `'),
 	` + customReportIndexStatusSQL + `,

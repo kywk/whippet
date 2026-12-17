@@ -75,11 +75,11 @@ func readScopedAuthorPayload(ctx context.Context, q core.QueryDB, run string, wo
 }
 
 func lockWorkspaceExternalRun(ctx context.Context, q core.QueryDB, run string, workspace string) *sql.Row {
-	return q.QueryRowContext(ctx, `SELECT r.status,r.attempt_id,CASE WHEN (EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=r.id AND route.capability='whippet.author.external') OR EXISTS(SELECT FROM agent_dispatches ad WHERE ad.run_id=r.id AND ad.source_kind='external')) THEN 'external' ELSE 'builtin' END,(w.settings->>'revision')::integer,c.context_revision FROM runs r JOIN workspaces w ON w.id=r.workspace_id JOIN conversations c ON c.id=(r.author_payload->>'conversationId')::uuid AND c.workspace_id=w.id AND c.owner_type='workspace' WHERE r.id=$1 AND r.workspace_id=$2 AND r.test_id IS NULL FOR UPDATE OF r`, run, workspace)
+	return q.QueryRowContext(ctx, `SELECT r.status,r.attempt_id,CASE WHEN (EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=r.id AND route.capability='whippet.author.external') OR EXISTS(SELECT FROM agent_dispatches ad WHERE ad.run_id=r.id AND ad.source_kind IN ('external','corgi'))) THEN 'external' ELSE 'builtin' END,(w.settings->>'revision')::integer,c.context_revision FROM runs r JOIN workspaces w ON w.id=r.workspace_id JOIN conversations c ON c.id=(r.author_payload->>'conversationId')::uuid AND c.workspace_id=w.id AND c.owner_type='workspace' WHERE r.id=$1 AND r.workspace_id=$2 AND r.test_id IS NULL FOR UPDATE OF r`, run, workspace)
 }
 
 func lockTestExternalRun(ctx context.Context, q core.QueryDB, run string, workspace string) *sql.Row {
-	return q.QueryRowContext(ctx, `SELECT r.status,r.attempt_id,e.status,e.context_revision,r.script_origin FROM runs r JOIN editing_sessions e ON e.id=r.editing_session_id WHERE r.id=$1 AND r.workspace_id=$2 AND (EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=r.id AND route.capability='whippet.author.external') OR EXISTS(SELECT FROM agent_dispatches ad WHERE ad.run_id=r.id AND ad.source_kind='external')) FOR UPDATE OF r`, run, workspace)
+	return q.QueryRowContext(ctx, `SELECT r.status,r.attempt_id,e.status,e.context_revision,r.script_origin FROM runs r JOIN editing_sessions e ON e.id=r.editing_session_id WHERE r.id=$1 AND r.workspace_id=$2 AND (EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=r.id AND route.capability='whippet.author.external') OR EXISTS(SELECT FROM agent_dispatches ad WHERE ad.run_id=r.id AND ad.source_kind IN ('external','corgi'))) FOR UPDATE OF r`, run, workspace)
 }
 
 func extendClaim(ctx context.Context, q core.Execer, run string, expires time.Time) (sql.Result, error) {
@@ -87,7 +87,7 @@ func extendClaim(ctx context.Context, q core.Execer, run string, expires time.Ti
 }
 
 func readExternalSubmissionSkill(ctx context.Context, q core.QueryDB, run string, workspace string) *sql.Row {
-	return q.QueryRowContext(ctx, `SELECT test_id,author_payload->>'skillId' FROM runs WHERE id=$1 AND workspace_id=$2 AND (EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=runs.id AND route.capability='whippet.author.external') OR EXISTS(SELECT FROM agent_dispatches ad WHERE ad.run_id=runs.id AND ad.source_kind='external')) AND kind='author'`, run, workspace)
+	return q.QueryRowContext(ctx, `SELECT test_id,author_payload->>'skillId' FROM runs WHERE id=$1 AND workspace_id=$2 AND (EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=runs.id AND route.capability='whippet.author.external') OR EXISTS(SELECT FROM agent_dispatches ad WHERE ad.run_id=runs.id AND ad.source_kind IN ('external','corgi'))) AND kind='author'`, run, workspace)
 }
 
 func readExternalAppliedResult(ctx context.Context, q core.QueryDB, run string) *sql.Row {

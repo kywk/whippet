@@ -12,7 +12,7 @@ func readRunTest(ctx context.Context, q core.QueryDB, run string) *sql.Row {
 }
 
 func lockContinuationSource(ctx context.Context, q core.QueryDB, run string) *sql.Row {
-	return q.QueryRowContext(ctx, `SELECT kind,status,editing_session_id,slot_released,author_partial,author_partial_context_revision,author_payload,COALESCE(draft_revision,0),CASE WHEN (EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=runs.id AND route.capability='whippet.author.external') OR EXISTS(SELECT FROM agent_dispatches ad WHERE ad.run_id=runs.id AND ad.source_kind='external')) THEN 'external' ELSE 'builtin' END FROM runs WHERE id=$1 FOR UPDATE`, run)
+	return q.QueryRowContext(ctx, `SELECT kind,status,editing_session_id,slot_released,author_partial,author_partial_context_revision,author_payload,COALESCE(draft_revision,0),CASE WHEN (EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=runs.id AND route.capability='whippet.author.external') OR EXISTS(SELECT FROM agent_dispatches ad WHERE ad.run_id=runs.id AND ad.source_kind IN ('external','corgi'))) THEN 'external' ELSE 'builtin' END FROM runs WHERE id=$1 FOR UPDATE`, run)
 }
 
 func readSessionTest(ctx context.Context, q core.QueryDB, session string) *sql.Row {
