@@ -15,6 +15,8 @@ export interface DaemonOptions {
   secrets?: string[];
   heartbeatMs?: number; rotateMs?: number; idleMs?: number; backoffMs?: number; maxBackoffMs?: number;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+  /** Registration for src/probe: answers check-in probe challenges. */
+  probe?: (probes: unknown[], environmentHash: string, signal?: AbortSignal) => Promise<unknown>;
 }
 export interface AttemptSummary { attemptId: string; outcome: 'submitted' | 'stopped' | 'rejected'; code?: string }
 
@@ -93,6 +95,7 @@ export class BridgeDaemon {
   /** One scheduling step. Returns the attempt summary when work was done. */
   async tick(signal?: AbortSignal): Promise<AttemptSummary | { idle: true; retryAfterMs: number }> {
     const info = await this.o.api.checkIn(this.checkInBody(this.o.journal.open_attempts().map(a => a.lease.attemptId)), signal);
+    await this.o.probe?.(info.probes, this.checkInBody([]).environmentHash, signal);
     if (this.o.rotateMs && Date.now() - this.lastRotate >= this.o.rotateMs) await this.rotate(signal);
     const requestId = this.o.journal.beginClaim(randomUUID());
     const claim = await this.o.api.claim(requestId, 1, signal);

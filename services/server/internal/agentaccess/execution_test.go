@@ -1,6 +1,11 @@
 package agentaccess
 
-import "testing"
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"testing"
+)
 
 func TestValidateRelativePath(t *testing.T) {
 	for _, ok := range []string{"", "shop", "a/b/c", "a b/中文", "a..b/c"} {
@@ -135,5 +140,37 @@ func TestEvaluateProbeRefusals(t *testing.T) {
 		if _, ok := failedChecks(items)[c.want]; !ok {
 			t.Errorf("%s: expected failure %s, got %v", name, c.want, failedChecks(items))
 		}
+	}
+}
+
+// The sample was produced by the TypeScript Bridge against a real Chromium
+// (runtimes/agent-bridge probe tests); the Go side must accept it strictly.
+func TestBridgeProbeSampleDecodesAndPasses(t *testing.T) {
+	raw, err := os.ReadFile("../../../../contracts/samples/agent-bridge/probe-result.request.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var res ProbeResult
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&res); err != nil {
+		t.Fatalf("strict decode: %v", err)
+	}
+	pol := ExecutionPolicy{Directory: Directory{Mode: "existing", RootID: "qa", RelativePath: "shop", Access: "read"}, Origins: []string{"https://shop.example.test"},
+		SiteChecks: []SiteCheck{{Origin: "https://shop.example.test", Marker: "Whippet Shop"}}}
+	if items := EvaluateProbe(pol, res); !itemsPassed(items) {
+		t.Fatalf("sample must pass: %+v", items)
+	}
+	rw := pol
+	rw.Directory.Access = "read_write" // the same facts do not prove a writable directory
+	if itemsPassed(EvaluateProbe(rw, res)) {
+		t.Fatal("read facts must not satisfy a read_write policy")
+	}
+	var ch ProbeChallenge
+	craw, _ := os.ReadFile("../../../../contracts/samples/agent-bridge/probe-challenge.json")
+	d = json.NewDecoder(bytes.NewReader(craw))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&ch); err != nil || ch.Sites[0].Marker == "" {
+		t.Fatalf("challenge sample: %+v %v", ch, err)
 	}
 }

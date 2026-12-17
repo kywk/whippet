@@ -1,0 +1,11 @@
+{
+ "probeId": "6f1c0d2e-1111-4a2b-8c3d-000000000001",
+ "workspaceId": "6f1c0d2e-2222-4a2b-8c3d-000000000002",
+ "challenge": "ccccccccccccccccccccccccccccccccccccccccccc",
+ "expiresAt": "2026-12-17T07:05:00Z",
+ "environmentHash": "sha256:e1",
+ "scopeRevision": 3,
+ "policyRevision": 2,
+ "directory": {"mode": "existing", "rootId": "qa", "relativePath": "shop", "access": "read"},
+ "sites": [{"origin": "https://shop.example.test", "path": "/health", "marker": "Whippet Shop", "loginDependent": false}]
+}

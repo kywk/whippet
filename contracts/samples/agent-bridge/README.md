@@ -45,3 +45,9 @@ credentials、probes、artifacts 端點本批（AA-05）尚未實作，屬後續
 
 ## 冪等
 claim 以 `requestId`、tool 以 `callId`、submit 以 `submitId` 為鍵：同鍵同本文回原結果（`replayed:true`，不重跑副作用），異內容 409 `idempotency_conflict`。遲到（取消／撤銷後）的 submit 回 409 `lease_stale`，不覆蓋取消。
+
+## 執行探測（AA-08）
+
+- `check-in.response.json` 的 `probes[]` 元素形狀見 `probe-challenge.json`：挑戰（不可預測，5 分鐘內有效）綁個體、`environmentHash`、`scopeRevision`；只含已核准的 `rootId`、站台 origin、路徑與標記，無自由命令或 URL。
+- `POST probes/{id}/result` 本文見 `probe-result.request.json`（由 Bridge 對真實 Chromium 產生，僅事實：瀏覽器版本、目錄布林、逐站最終 origin／狀態／標記是否存在；無目錄清單與頁面內容，未知欄位 400）。Server 依政策自行重算結論。
+- 錯誤：挑戰不符 403 `forbidden`（不消耗挑戰）；已使用、逾期、環境或範圍已變更 409 `probe_stale`；他人個體 404。

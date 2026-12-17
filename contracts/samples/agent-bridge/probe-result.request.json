@@ -1,0 +1,36 @@
+{
+ "challenge": "ccccccccccccccccccccccccccccccccccccccccccc",
+ "environmentHash": "sha256:e1",
+ "scopeRevision": 3,
+ "durationMs": 1200,
+ "browser": {
+  "name": "chromium",
+  "version": "156.0.8078.4",
+  "launched": true,
+  "closed": true
+ },
+ "versions": {
+  "bridge": "0.2.0",
+  "playwright": "1.64.1",
+  "node": "v22"
+ },
+ "directory": {
+  "rootRegistered": true,
+  "exists": true,
+  "escaped": false,
+  "readable": true,
+  "writeAttempted": false,
+  "writable": false,
+  "cleaned": false
+ },
+ "sites": [
+  {
+   "origin": "https://shop.example.test",
+   "finalOrigin": "https://shop.example.test",
+   "status": 200,
+   "markerChecked": true,
+   "markerFound": true,
+   "redirectedOut": false
+  }
+ ]
+}

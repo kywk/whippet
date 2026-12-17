@@ -75,3 +75,7 @@ npm start -- run  --config /private/bridge.json
 ### Claude Code / OpenClaw（2026-12-17 本機）
 - Claude Code 2.1.351：可作 CLI 宿主（`claude -p --input-format/--output-format stream-json`，`--mcp-config`、`--allowedTools`）或 MCP 宿主。**未實測**與本 Bridge 的 CLI JSON-lines 協定銜接（需包裝腳本；本批未寫）。
 - OpenClaw：本機未安裝（無 `openclaw`、`~/.openclaw`），**未驗**。
+
+## 執行探測（src/probe）
+
+check-in 回傳的 `probes[]` 由 `src/probe` 處理：實啟並關閉 Chromium 回報版本；依安裝設定 `probeRoots`（`rootId → 絕對路徑`，僅存本機、不送 Server）驗證目錄（唯讀不試寫；讀寫只建專用測試檔並刪除；`..`／連結越界以 realpath 判定）；逐站開啟核准頁（空白 context，只放行同 origin，主框架導向他 origin 即中止並回報 `redirectedOut`）。結果只含事實布林與版本，不含目錄清單或頁面文字。環境摘要與挑戰不符或已逾期時不回應。
