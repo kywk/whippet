@@ -16,6 +16,7 @@ import (
 
 	"github.com/whippet/whippet/services/server/internal/access"
 	"github.com/whippet/whippet/services/server/internal/agentaccess"
+	"github.com/whippet/whippet/services/server/internal/author"
 	"github.com/whippet/whippet/services/server/internal/core"
 	"github.com/whippet/whippet/services/server/internal/corgi"
 	"github.com/whippet/whippet/services/server/internal/modelchannel"
@@ -266,5 +267,53 @@ func TestPostgresManagedRouteMissingIsReported(t *testing.T) {
 	var runs int
 	if err := f.p.DB.QueryRowContext(f.ctx, `SELECT count(*) FROM runs WHERE workspace_id=$1`, f.ws.ID).Scan(&runs); err != nil || runs != 0 {
 		t.Fatalf("runs=%d %v", runs, err)
+	}
+}
+
+// D1 regression: message acceptance and processing need no workspace_gateway_configs
+// row when the route is a managed direct source (workspace and test targets).
+func TestPostgresManagedMessagesWithoutCorgiRows(t *testing.T) {
+	f := newManagedFixture(t)
+	p, ctx := f.p, f.ctx
+	var rows int
+	if err := p.DB.QueryRowContext(ctx, `SELECT count(*) FROM workspace_gateway_configs`).Scan(&rows); err != nil || rows != 0 {
+		t.Fatalf("fixture has %d Corgi config rows: %v", rows, err)
+	}
+	w, err := p.WorkspaceService.Workspace(ctx, f.ws.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant := func(op core.WorkspaceAccess) context.Context {
+		return core.WithWorkspaceGrant(ctx, core.WorkspaceGrant{WorkspaceID: f.ws.ID, Operation: op, Permissions: access.PermissionsForWorkspace(core.SuperAdmin, "")})
+	}
+	receipt, err := p.AuthorService.AcceptMessage(grant(core.ManageSettings), core.NewID(), author.MessageInput{TargetID: f.ws.ID, Content: "請確認合成測試的範圍。", Revision: w.Revision})
+	if err != nil {
+		t.Fatalf("workspace message without Corgi rows: %v", err)
+	}
+	if receipt.RequestID == "" {
+		t.Fatal("no receipt")
+	}
+	item, err := p.TestcaseService.CreateTest(ctx, f.ws.ID, "Managed test", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, _, err := p.TestcaseService.StartEditingSession(ctx, item.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = p.AuthorService.AcceptMessage(grant(core.UseTests), core.NewID(), author.MessageInput{TargetID: item.ID, SessionID: session.ID, Content: "請驗證頁面的標題。", Revision: session.Draft.Revision}); err != nil {
+		t.Fatalf("test message without Corgi rows: %v", err)
+	}
+	for i := 0; i < 4; i++ {
+		if _, err := p.AuthorService.ProcessMessage(ctx); err != nil {
+			t.Fatalf("process: %v", err)
+		}
+	}
+	var dispatches int
+	if err := p.DB.QueryRowContext(ctx, `SELECT count(*) FROM agent_dispatches WHERE workspace_id=$1`, f.ws.ID).Scan(&dispatches); err != nil || dispatches == 0 {
+		t.Fatalf("processing produced no managed dispatch: %d %v", dispatches, err)
+	}
+	if err := p.DB.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM workspace_gateway_configs)+(SELECT count(*) FROM gateway_author_dispatches)`).Scan(&rows); err != nil || rows != 0 {
+		t.Fatalf("Corgi rows appeared: %d %v", rows, err)
 	}
 }

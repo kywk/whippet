@@ -228,10 +228,10 @@ func messageScope(ctx context.Context, tx *sql.Tx, w string) (string, error) {
  FROM gateway_author_dispatches d WHERE d.workspace_id=w.id AND d.corgi_project_id=g.corgi_project_id
  AND d.corgi_workspace_id=g.corgi_workspace_id AND d.last_reason_code='rate_limited'
  AND d.retry_after>now() AND d.settled_at IS NULL),0)
- FROM workspaces w JOIN workspace_gateway_configs g ON g.workspace_id=w.id WHERE w.id=$1
+ FROM workspaces w LEFT JOIN workspace_gateway_configs g ON g.workspace_id=w.id WHERE w.id=$1
  AND (g.key_expires_at IS NULL OR g.key_expires_at>now()) AND (g.last_health_checked_at IS NULL OR g.last_health_checked_at<=now()-interval '1 minute'
  OR COALESCE(g.last_health_error_code,'') NOT IN ('credential_suspended','unauthenticated','project_suspended'))
- FOR SHARE OF g`, w).Scan(&raw, &retry)
+ FOR SHARE OF w`, w).Scan(&raw, &retry)
 	if retry > 0 {
 		return "", MessageRateLimit(retry)
 	}
