@@ -45,6 +45,8 @@ export class BridgeAPI {
   }
   setCredential(credential: string | undefined) { this.credential = credential; }
   get paired() { return !!this.credential; }
+  /** For the registered login components only (they build their own Bearer requests). */
+  currentCredential(): string | undefined { return this.credential; }
 
   private async post(path: string, body: unknown, signal?: AbortSignal, auth = true, method = 'POST', raw?: { bytes: Buffer; type: string }): Promise<{ status: number; body: any; headers: Headers }> {
     if (auth && !this.credential) throw new BridgeError('credential_unavailable');

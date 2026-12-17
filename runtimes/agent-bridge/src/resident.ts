@@ -13,6 +13,7 @@ import { BridgeError, object, strictJSON } from './safety.js';
 import { isMainSkill, type SkillRoutes } from './skills.js';
 import { readPrivate } from './state.js';
 import { createProbeHandler } from './probe/index.js';
+import { createLoginComponents } from './login/index.js';
 
 export const BRIDGE_VERSION = '0.2.0';
 export interface ResidentConfig {
@@ -22,11 +23,13 @@ export interface ResidentConfig {
   probeRoots?: Record<string, string>;
   /** Credential rotation period; default 24h. */
   rotateSeconds?: number;
+  /** Installation declares the model host cannot reach this process (required for agent_tool login). */
+  hostIsolated?: boolean;
 }
 /** The config file is an install-time artifact (0600, owner-only): it is the only place hosts are approved. */
 export function loadConfig(path: string): ResidentConfig {
   const c = object(strictJSON(readPrivate(path, 256 * 1024)));
-  const allowed = ['baseURL', 'credentialFile', 'journalFile', 'routes', 'cli', 'a2a', 'probeRoots', 'rotateSeconds'];
+  const allowed = ['baseURL', 'credentialFile', 'journalFile', 'routes', 'cli', 'a2a', 'probeRoots', 'rotateSeconds', 'hostIsolated'];
   if (Object.keys(c).some(k => !allowed.includes(k)) || typeof c.credentialFile !== 'string' || typeof c.journalFile !== 'string') throw new BridgeError('invalid_input');
   bridgeBase(c.baseURL);
   const routes = object(c.routes);
@@ -57,8 +60,9 @@ export async function startResident(config: ResidentConfig, signal: AbortSignal,
   const journal = new BridgeJournal(config.journalFile); journal.open();
   try {
     const api = new BridgeAPI({ baseURL: config.baseURL, fetcher }, stored.credential);
-    const daemon = new BridgeDaemon({ api, probe: createProbeHandler(api, config.probeRoots ?? {}, workerDir(), BRIDGE_VERSION), journal, routes: config.routes, hosts: buildHosts(config),
+    const login = createLoginComponents({ baseURL: api.base, credential: () => api.currentCredential(), workerDir: workerDir(), stateDir: dirname(config.journalFile), hostIsolated: config.hostIsolated === true });
+    const daemon = new BridgeDaemon({ api, login, probe: createProbeHandler(api, config.probeRoots ?? {}, workerDir(), BRIDGE_VERSION), journal, routes: config.routes, hosts: buildHosts(config),
       instanceId: stored.instanceId, version: BRIDGE_VERSION, env: detectEnvironment(workerDir()), store, stored, secrets: [stored.credential], log: e => process.stdout.write(JSON.stringify({ t: new Date().toISOString(), ...e }) + '\n'), rotateMs: (Number.isSafeInteger(config.rotateSeconds) && config.rotateSeconds! >= 5 ? config.rotateSeconds! : 24 * 3600) * 1000 });
-    await daemon.run(signal);
+    try { await daemon.run(signal); } finally { await login.closeAll().catch(() => undefined); }
   } finally { journal.close(); }
 }

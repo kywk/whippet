@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import { BridgeAPI, FORBIDDEN_ENVELOPE_KEYS, type Claim } from './bridge-api.js';
+import { BridgeAPI, FORBIDDEN_ENVELOPE_KEYS, type Claim, type Lease } from './bridge-api.js';
 import { CredentialStore } from './credentials.js';
 import { BridgeJournal, type AttemptRecord } from './journal.js';
 import { BridgeError, secretGuard } from './safety.js';
@@ -13,6 +13,8 @@ export interface DaemonOptions {
   instanceId: string; version: string; env: EnvironmentInfo;
   store?: CredentialStore; stored?: Parameters<CredentialStore['write']>[0];
   secrets?: string[];
+  /** AA-09 login components: agent_tool login runs here, never via the model-visible tool channel. */
+  login?: { tool: { login(lease: Lease, accountId: string, origin: string, signal?: AbortSignal): Promise<{ ok: boolean; accountId: string; origin: string; reason?: string }> }; closeAttempt(attemptId: string): Promise<void> };
   /** Operator log: fixed event names and codes only; never task content, tokens or model output. */
   log?: (event: Record<string, unknown>) => void;
   heartbeatMs?: number; rotateMs?: number; idleMs?: number; backoffMs?: number; maxBackoffMs?: number;
@@ -151,6 +153,13 @@ export class BridgeDaemon {
         if (typeof name !== 'string' || !claim.allowedTools.includes(name)) throw new BridgeError('tool_unavailable');
         if (++calls > claim.limits.maxToolCalls) throw new BridgeError('incomplete_task');
         this.guard(args);
+        if (name === 'browser_login_account' && this.o.login) {
+          // The credential is used inside this process by the registered login tool; the host only gets the outcome.
+          const keys = Object.keys(args);
+          if (keys.length !== 2 || typeof args.accountId !== 'string' || typeof args.targetOrigin !== 'string') throw new BridgeError('tool_unavailable');
+          try { return await this.o.login.tool.login(lease, args.accountId, args.targetOrigin, signal); }
+          catch (error) { return { ok: false, reason: String((error as { code?: unknown })?.code ?? 'login_failed') }; }
+        }
         const callId = randomUUID();
         try {
           // A lost response is resent with the SAME callId: the server replays the receipt, the side effect runs once.
@@ -186,7 +195,8 @@ export class BridgeDaemon {
       await this.stopAttempt(record(), code === 'cancelled' || code === 'cancel_requested' ? 'cancelled' : 'failed');
       return { attemptId: id, outcome: 'stopped', code };
     } finally {
-      clearInterval(timer); clearTimeout(budgetTimer); controller.abort(); if (inflight) await inflight.catch(() => undefined);
+      clearInterval(timer); clearTimeout(budgetTimer); controller.abort();
+      await this.o.login?.closeAttempt(id).catch(() => undefined); // lease ended / cancelled / revoked: drop held sessions and channels if (inflight) await inflight.catch(() => undefined);
     }
   }
 

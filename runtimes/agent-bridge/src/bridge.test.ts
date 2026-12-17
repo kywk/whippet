@@ -155,3 +155,23 @@ test('a secret reaching host output is refused', async t => {
   const r = await daemon(t, server, host, { secrets: ['the-bridge-secret-value'] }).d.tick();
   assert.deepEqual(r, { attemptId: 'a-1', outcome: 'stopped', code: 'sensitive_data' });
 });
+
+test('login component: browser_login_account runs inside the Bridge, the host sees only the outcome, and the attempt is closed afterwards', async t => {
+  const server = new FakeServer(); server.claims.push(claimBody({ lease: { allowedTools: ['browser_login_account'] } }));
+  const closed: string[] = [], logins: unknown[][] = [];
+  const login = { tool: { login: async (lease: any, accountId: string, origin: string) => { logins.push([lease.attemptId, accountId, origin]); return { ok: true, accountId, origin }; } }, closeAttempt: async (id: string) => { closed.push(id); } };
+  let seen: unknown;
+  const host = new FakeHost(async (_w, ctx) => { seen = await ctx.callTool('browser_login_account', { accountId: 'shop-user', targetOrigin: 'https://shop.example.test' }); return { kind: 'candidate', payload: {} }; });
+  await daemon(t, server, host, { login }).d.tick();
+  assert.deepEqual(seen, { ok: true, accountId: 'shop-user', origin: 'https://shop.example.test' });
+  assert.deepEqual(logins, [['a-1', 'shop-user', 'https://shop.example.test']]);
+  assert.equal(server.calls.filter(c => c.path.endsWith('/tool')).length, 0); // never through the model-visible tool channel
+  assert.deepEqual(closed, ['a-1']);
+  // malformed arguments and login errors never leak detail
+  const s2 = new FakeServer(); s2.claims.push(claimBody({ lease: { allowedTools: ['browser_login_account'] } }));
+  const bad = { tool: { login: async () => { throw Object.assign(new Error('password=hunter2'), { code: 'login_rejected' }); } }, closeAttempt: async () => undefined };
+  let out: unknown;
+  const h2 = new FakeHost(async (_w, ctx) => { out = await ctx.callTool('browser_login_account', { accountId: 'a', targetOrigin: 'https://x.test' }); await assert.rejects(ctx.callTool('browser_login_account', { accountId: 'a' }), { code: 'tool_unavailable' }); return { kind: 'candidate', payload: {} }; });
+  await daemon(t, s2, h2, { login: bad }).d.tick();
+  assert.deepEqual(out, { ok: false, reason: 'login_rejected' });
+});
