@@ -15,7 +15,7 @@ interface Props {
 }
 
 export function PlanRecovery({ plan, controls, api, apiBase, workspace, disabled, validation, submit }: Props) {
-  const { stage, message, resume, retry, revalidate, difference } = controls;
+  const { stage, message, resume, retry, difference } = controls;
   const w = plan.workflow;
   const [source, setSource] = useState<Run>();
   const sourceId = resume ? stage?.authorRunId : stage?.status === 'failed' ? stage.validationRunId : undefined;
@@ -37,7 +37,6 @@ export function PlanRecovery({ plan, controls, api, apiBase, workspace, disabled
   const run = source?.id === sourceId ? source : undefined;
   const evidence = stage ? run : validation;
   const partial = run?.authorPartial;
-  const canRevalidate = revalidate && evidence?.id === w?.runId && evidence?.status === 'cancelled';
   function checkReceipt(next: Plan) {
     if (next.testId !== plan.testId || next.editingSessionId !== plan.editingSessionId || next.id !== plan.id)
       throw new Error('回應與目前計畫不符。');
@@ -58,15 +57,6 @@ export function PlanRecovery({ plan, controls, api, apiBase, workspace, disabled
       {!difference && <><p>{diagnostic(run.error)}</p><ReportLink apiBase={apiBase} reportUrl={run.reportUrl} /></>}
       <RunArtifacts api={api} apiBase={apiBase} run={run} />
     </>}
-    {canRevalidate && api.revalidatePlan && <button className="button primary" disabled={disabled} onClick={() => {
-      if (disabled || !window.confirm('原驗證可能已送出訂單或變更資料。請先核對網站，確認不會重複寫入。確定以相同內容建立新驗證紀錄？')) return;
-      void submit(async signal => {
-        const next = await api.revalidatePlan!(plan, crypto.randomUUID(), signal);
-        if (next.kind !== 'validation' || next.workspaceId !== workspace || next.testId !== (stage ? stage.moduleTestId : plan.testId) ||
-            next.editingSessionId !== evidence.editingSessionId || next.id === w?.runId) throw new Error('新驗證來源不符。');
-        return '原紀錄保留，已受理重新驗證。新任務 ' + next.id;
-      });
-    }}>重新驗證</button>}
     {resume && stage && run?.status === 'succeeded' && partial?.reason === 'checkpoint_saved' &&
       partial.appliedRevision && partial.appliedRevision === stage.draftRevision ? <section>
       <p>已保存候選，僅使用剩餘額度，不重跑前段。{partial.nextStep}</p>

@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 
 const labels = {
   server: 'Server', db: '資料庫', flyway: 'Flyway 基線', storage: '報告儲存', vault: '保管庫',
-  corgi: 'Corgi', provider: '模型供應商', targets: '目標能力', projectKey: 'Project Key',
   manager: 'Manager 連線', capacity: '執行席位', worker: 'Worker', site: '測試站連線',
 };
 const statuses = { healthy: '正常', warning: '警告', blocked: '阻塞', unknown: '未知' };

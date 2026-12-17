@@ -1,5 +1,5 @@
 import { validRepairContent, editableStage } from './plan';
-import { AGENT_RUNTIME_SKILLS, HISTORY_PAGE_SIZE, matchesRunHistoryScope, RUN_STATUSES, RUN_SUMMARY_BATCH_SIZE, SITE_ROLES, WORKSPACE_ARCHIVE_MODES, WORKSPACE_FORMAL_RUN_PAGE_SIZE, WORKSPACE_MANAGEMENT_STATES, WORKSPACE_MEMBER_ROLES, WORKSPACE_TEST_SCOPES, WORKSPACE_VERIFICATION_REASONS } from './types';
+import { HISTORY_PAGE_SIZE, matchesRunHistoryScope, RUN_STATUSES, RUN_SUMMARY_BATCH_SIZE, SITE_ROLES, WORKSPACE_ARCHIVE_MODES, WORKSPACE_FORMAL_RUN_PAGE_SIZE, WORKSPACE_MANAGEMENT_STATES, WORKSPACE_MEMBER_ROLES, WORKSPACE_TEST_SCOPES, WORKSPACE_VERIFICATION_REASONS } from './types';
 import type { ManagedWorkspace, WorkspaceManagement, WorkspacePermissions, WorkspaceSiteLogin, WorkspaceSiteReadiness, WorkspaceSummary } from './types';
 import type { ManagerStatus } from './managerTypes';
 import { AGENT_ROLES } from './agentTypes';
@@ -7,7 +7,7 @@ import type { AgentInstance, AgentInstanceWork, AgentPairing } from './agentBrid
 import { EXEC_STAGES } from './agentExecutionTypes';
 import type { ExecEligibility, ExecPolicy, ExecProbe } from './agentExecutionTypes';
 import type { AgentAssignments, AgentKind, CorgiLink, CorgiParentReport, AgentPolicyView, AgentProbeResult, AgentRole, AgentSource, AgentSourceDraft } from './agentTypes';
-import type { HistoryPage, RunActivity, SimilarTestSuggestion, VersionConversationMessage, VersionSummary, WorkspaceAgentRuntime, WorkspaceMember, WorkspaceNamedRunActivity, WorkspaceRunActivity } from './types';
+import type { HistoryPage, RunActivity, SimilarTestSuggestion, VersionConversationMessage, VersionSummary, WorkspaceMember, WorkspaceNamedRunActivity, WorkspaceRunActivity } from './types';
 import type { ConversationCursor, ConversationPage, ConversationPageMessage } from './types';
 import type { WorkspaceAccountCredentials, WorkspaceProposalCredentialInput, WorkspaceProposalCredentialVersion } from './types';
 import type { CustomReportPreview, CustomReportSettings, DraftCustomReportState } from './types';
@@ -64,28 +64,6 @@ function parseStatus(value: unknown): RunStatus {
 
 function parseAuthorEngine(value: unknown): AuthorEngine {
   return choice(value, ['builtin', 'external'] as const);
-}
-
-function parseWorkspaceAgentRuntime(value: unknown, workspaceId: string): WorkspaceAgentRuntime {
-  const data = record(value);
-  const selection = record(data.selection);
-  const result: WorkspaceAgentRuntime = {
-    workspaceId: string(data.workspaceId), revision: revision(data.revision),
-    selection: {
-      profileId: string(selection.profileId),
-      skillProfiles: Object.fromEntries(Object.entries(record(selection.skillProfiles)).map(([skill, profile]) => [choice(skill, AGENT_RUNTIME_SKILLS), string(profile)])),
-    },
-    profiles: array(data.profiles, (value) => {
-      const profile = record(value);
-      return { id: string(profile.id), engine: choice(profile.engine, ['builtin', 'vercel', 'pi'] as const), provider: string(profile.provider), model: string(profile.model), reasoningEffort: string(profile.reasoningEffort) };
-    }),
-  };
-  if (result.workspaceId !== workspaceId || result.revision < 1 || new Set(result.profiles.map((profile) => profile.id)).size !== result.profiles.length) {
-    throw new ApiError('Runtime 設定所屬 Workspace、revision 或 profile 清單不符。', 'INVALID_RESPONSE');
-  }
-  // A removed profile is still a real saved selection. Let the UI show it as
-  // unavailable instead of silently substituting builtin or rejecting the read.
-  return result;
 }
 
 function parseWorkspaceSnapshot(value: unknown): WorkspaceSettingsSnapshot {
@@ -1365,15 +1343,6 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
       if (plan.id !== planId) throw new ApiError('續接回應所屬 Plan 不符。', 'INVALID_RESPONSE');
       return plan;
     },
-    async revalidatePlan(plan, key, signal) {
-      const w = plan.workflow;
-      if (!w?.actions.includes('revalidate') || !w.runId || !(w.stageId ? w.candidateVersionId : w.bundleHash)) throw new ApiError('請重新確認驗證來源。', 'INVALID_REQUEST');
-      const path = `/plans/${id(plan.id)}${w.stageId ? '/stages/' + id(w.stageId) : ''}/revalidate`;
-      const body = { planRevision: plan.revision, sourceValidationRunId: w.runId, confirmed: true,
-        ...(w.stageId ? { candidateVersionId: w.candidateVersionId } : { bundleHash: w.bundleHash }) };
-      const response = record(await request(path, 'POST', signal, body, true, 202, undefined, undefined, key));
-      return parseRun(response.run);
-    },
     async retryStage(planId, stageId, input, signal) {
       if (!validRepairContent(input.content) || input.confirmed !== true || !Number.isSafeInteger(input.planRevision) || input.planRevision < 1 || !Number.isSafeInteger(input.moduleRevision) || input.moduleRevision < 1 || !Number.isSafeInteger(input.moduleContextRevision) || input.moduleContextRevision < 0) throw new ApiError('修復指示或重試 CAS 格式不符。', 'INVALID_REQUEST');
       const { planRevision, moduleRevision, moduleContextRevision, confirmed, content } = input;
@@ -1696,13 +1665,6 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
         throw new ApiError('測試帳號或所屬 Workspace 不符。', 'WORKSPACE_CONFLICT');
       }
       return workspace;
-    },
-    async getWorkspaceAgentRuntime(workspaceId, signal) {
-      return parseWorkspaceAgentRuntime(await request(`/workspaces/${id(workspaceId)}/agent-runtime`, 'GET', signal, undefined, false, 200), workspaceId);
-    },
-    async updateWorkspaceAgentRuntime(workspaceId, revision, selection, signal) {
-      const { profileId, skillProfiles } = selection;
-      return parseWorkspaceAgentRuntime(await request(`/workspaces/${id(workspaceId)}/agent-runtime`, 'PATCH', signal, { revision, profileId, skillProfiles }, false, 200), workspaceId);
     },
     async createWorkspace(name, signal) { return parseWorkspaceDetail(await request('/workspaces', 'POST', signal, name?.trim() ? { name: name.trim() } : {})); },
     async getWorkspaceConversation(workspaceId, signal) {
