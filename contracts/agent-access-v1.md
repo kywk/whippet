@@ -115,6 +115,14 @@ B 代表 `/api/agent/v1`，只接受外部端主動 HTTPS。初次 POST B/pair �
 - 結果收件、驗證成功、允許發佈是三個狀態。保存 accepted、failed、rejected、stale、requires_recheck 及理由。僅 validate 階段有效成功且滿足複驗政策才可作發佈證據。發佈交易重鎖當前 revision、模組集合、摘要、帳號與範圍版本、證據及使用者授權；任何不同整批拒絕。
 - 結果不明先查原收據。重複 submitId 只回相同收據，已提交後的異內容或不同 submitId 不可改寫。遲到或取消後結果只存稽核，禁止觸發後續驗證或發佈。
 
+### 實作形狀（2026-12-18，AA-11）
+
+- 附件 `PUT B/attempts/{id}/artifacts/{artifactId}?sha256=…&leaseId=…&generation=…`，kind 由 Content-Type 推導，本文為實際位元組。
+- 正式驗證 task 含 `sealedScript`（計畫語法）或 `files`（Playwright bundle）、`executionScope.stage`（validate 或 release_run）及 `c1.<hex>` 格式 challenge。
+- Playwright 預期集合於核發時固定：僅頂層 `test('字面量', …)` 與其體內直線 `expect`／`expect.soft`／`expect.poll` 可獨立比對，id 依序為 `t1..tn`、`a1..ak`。含 describe、only、skip、hooks、迴圈、分支、helper 或測試外 expect 者標 requires_recheck；實際 expect 多於凍結者為 expectation_mismatch。
+- 證據 JSON 的摘要帶 `sha256:` 前綴，資料庫存 64 位 hex。Server 依採認結果寫入 results.json 與 report.html。
+- release_run 證據不是發佈證明，不要求複驗，也不比對草稿 revision。
+
 ## 4. 錯誤處置
 
 沿用 error.code、error.message，增加 traceId、retryable 與可公開的 reason，429 加 Retry-After。下表為 Whippet 端分類，Corgi 原碼另存去識別診斷。
