@@ -116,12 +116,6 @@ ON CONFLICT(workspace_id,user_id) DO UPDATE SET role=EXCLUDED.role WHERE workspa
 	return change.RowsAffected()
 }
 
-func (RoleStore) SeedWorkspaceMemberships(ctx context.Context, tx *sql.Tx, id string) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO workspace_memberships(workspace_id,user_id,role)
-VALUES($1,$2,$3),($1,$4,$5)`, id, DevelopmentWorkspaceAdmin, WorkspaceAdmin, DevelopmentQA, WorkspaceQA)
-	return err
-}
-
 func (RoleStore) ReadSiteRole(ctx context.Context, q core.QueryDB, userID string) (core.SiteRole, error) {
 	var role core.SiteRole
 	err := q.QueryRowContext(ctx, `SELECT site_role FROM platform_users WHERE id=$1`, userID).Scan(&role)

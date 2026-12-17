@@ -1021,6 +1021,7 @@ CREATE TABLE public.workspaces (
     archive_started_at timestamp with time zone,
     archived_at timestamp with time zone,
     login_state jsonb DEFAULT '{}'::jsonb NOT NULL,
+    agent_assignment_revision bigint DEFAULT 0 NOT NULL,
     CONSTRAINT workspace_archive_fields CHECK ((((archive_status = 'active'::text) AND (archive_mode IS NULL) AND (archive_started_at IS NULL) AND (archived_at IS NULL)) OR ((archive_status = 'archiving'::text) AND (archive_mode IS NOT NULL) AND (archive_started_at IS NOT NULL) AND (archived_at IS NULL)) OR ((archive_status = 'archived'::text) AND (archive_mode IS NOT NULL) AND (archive_started_at IS NOT NULL) AND (archived_at IS NOT NULL)))),
     CONSTRAINT workspaces_archive_mode_check CHECK ((archive_mode = ANY (ARRAY['drain'::text, 'cancel'::text]))),
     CONSTRAINT workspaces_archive_status_check CHECK ((archive_status = ANY (ARRAY['active'::text, 'archiving'::text, 'archived'::text]))),
@@ -1983,3 +1984,276 @@ $$;
 
 CREATE TRIGGER bind_validation_worker BEFORE UPDATE OF manager_id,attempt_id,worker_revision ON public.runs
     FOR EACH ROW WHEN (OLD.kind='validation') EXECUTE FUNCTION public.whippet_bind_validation_worker();
+
+-- Agent access (AA): final data shape for sources, routing, execution and evidence.
+CREATE TABLE public.agent_policy (
+    singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+    allowed_origins text[] NOT NULL DEFAULT '{}',
+    allow_workspace_direct boolean NOT NULL DEFAULT true,
+    allow_workspace_external boolean NOT NULL DEFAULT true,
+    revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
+    updated_by text,
+    updated_at timestamp with time zone NOT NULL DEFAULT now()
+);
+INSERT INTO public.agent_policy(singleton) VALUES (true);
+
+CREATE TABLE public.agent_sources (
+    id uuid PRIMARY KEY,
+    scope text NOT NULL CHECK (scope IN ('site','workspace')),
+    owner_workspace_id uuid REFERENCES public.workspaces(id),
+    kind text NOT NULL CHECK (kind IN ('direct','external','corgi')),
+    name text NOT NULL CHECK (name <> ''),
+    enabled boolean NOT NULL DEFAULT true,
+    roles text[] NOT NULL CHECK (roles <@ ARRAY['workspace-setup','qa-author']::text[]),
+    revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
+    current_version integer NOT NULL DEFAULT 1 CHECK (current_version > 0),
+    created_by text,
+    updated_by text,
+    created_at timestamp with time zone NOT NULL DEFAULT now(),
+    updated_at timestamp with time zone NOT NULL DEFAULT now(),
+    CONSTRAINT agent_sources_owner CHECK ((scope = 'site') = (owner_workspace_id IS NULL)),
+    CONSTRAINT agent_sources_corgi_site CHECK (scope = 'site' OR kind <> 'corgi')
+);
+CREATE UNIQUE INDEX agent_sources_one_corgi ON public.agent_sources ((true)) WHERE kind = 'corgi';
+CREATE UNIQUE INDEX agent_sources_name ON public.agent_sources (COALESCE(owner_workspace_id, '00000000-0000-0000-0000-000000000000'::uuid), lower(name));
+CREATE INDEX agent_sources_owner_idx ON public.agent_sources (owner_workspace_id);
+
+CREATE TABLE public.agent_source_versions (
+    source_id uuid NOT NULL REFERENCES public.agent_sources(id),
+    version integer NOT NULL CHECK (version > 0),
+    endpoint text,
+    protocol text CHECK (protocol IS NULL OR protocol IN ('responses','chat_completions')),
+    model text,
+    engine text,
+    credential_ref uuid,
+    policy jsonb NOT NULL DEFAULT '{}'::jsonb,
+    config jsonb NOT NULL DEFAULT '{}'::jsonb,
+    created_by text,
+    created_at timestamp with time zone NOT NULL DEFAULT now(),
+    PRIMARY KEY (source_id, version)
+);
+CREATE TRIGGER immutable_agent_source_versions BEFORE DELETE OR UPDATE ON public.agent_source_versions FOR EACH ROW EXECUTE FUNCTION public.whippet_reject_snapshot_mutation();
+
+-- Secret rotation is recorded apart from versions; versions keep only the reference.
+CREATE TABLE public.agent_source_secrets (
+    secret_ref uuid PRIMARY KEY,
+    source_id uuid NOT NULL REFERENCES public.agent_sources(id),
+    secret_version integer NOT NULL CHECK (secret_version > 0),
+    nonce bytea NOT NULL,
+    ciphertext bytea NOT NULL,
+    revoked_at timestamp with time zone,
+    created_at timestamp with time zone NOT NULL DEFAULT now(),
+    UNIQUE (source_id, secret_version)
+);
+
+CREATE TABLE public.source_grants (
+    source_id uuid NOT NULL REFERENCES public.agent_sources(id),
+    workspace_id uuid NOT NULL REFERENCES public.workspaces(id),
+    role text NOT NULL CHECK (role IN ('workspace-setup','qa-author')),
+    granted_by text,
+    created_at timestamp with time zone NOT NULL DEFAULT now(),
+    PRIMARY KEY (source_id, workspace_id, role)
+);
+CREATE INDEX source_grants_workspace ON public.source_grants (workspace_id, role);
+
+CREATE TABLE public.role_defaults (
+    role text PRIMARY KEY CHECK (role IN ('workspace-setup','qa-author')),
+    source_id uuid NOT NULL REFERENCES public.agent_sources(id),
+    revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
+    updated_by text,
+    updated_at timestamp with time zone NOT NULL DEFAULT now()
+);
+
+-- Workspace-level concurrency token: workspaces.agent_assignment_revision.
+CREATE TABLE public.role_assignments (
+    workspace_id uuid NOT NULL REFERENCES public.workspaces(id),
+    role text NOT NULL CHECK (role IN ('workspace-setup','qa-author')),
+    source_id uuid REFERENCES public.agent_sources(id),
+    state text NOT NULL CHECK (state IN ('assigned','pending_setup','unassigned')),
+    updated_by text,
+    updated_at timestamp with time zone NOT NULL DEFAULT now(),
+    PRIMARY KEY (workspace_id, role),
+    CONSTRAINT role_assignments_state CHECK ((state = 'assigned') = (source_id IS NOT NULL))
+);
+CREATE INDEX role_assignments_source ON public.role_assignments (source_id);
+
+CREATE TABLE public.agent_instances (
+    id uuid PRIMARY KEY,
+    source_id uuid NOT NULL REFERENCES public.agent_sources(id),
+    installation_id text NOT NULL,
+    credential_hash bytea NOT NULL,
+    credential_generation integer NOT NULL DEFAULT 1 CHECK (credential_generation > 0),
+    public_material bytea,
+    roles text[] NOT NULL DEFAULT '{}',
+    workspace_ids uuid[] NOT NULL DEFAULT '{}',
+    version text,
+    environment_hash text,
+    capabilities jsonb NOT NULL DEFAULT '{}'::jsonb,
+    capacity integer CHECK (capacity IS NULL OR capacity > 0),
+    last_seen_at timestamp with time zone,
+    revoked_at timestamp with time zone,
+    created_at timestamp with time zone NOT NULL DEFAULT now(),
+    UNIQUE (source_id, installation_id)
+);
+
+CREATE TABLE public.pairing_codes (
+    id uuid PRIMARY KEY,
+    source_id uuid NOT NULL REFERENCES public.agent_sources(id),
+    code_hash bytea NOT NULL UNIQUE,
+    roles text[] NOT NULL,
+    workspace_ids uuid[] NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    redeemed_at timestamp with time zone,
+    instance_id uuid REFERENCES public.agent_instances(id),
+    created_by text,
+    created_at timestamp with time zone NOT NULL DEFAULT now(),
+    CONSTRAINT pairing_codes_redeemed CHECK ((redeemed_at IS NULL) = (instance_id IS NULL))
+);
+
+CREATE TABLE public.execution_policies (
+    id uuid PRIMARY KEY,
+    workspace_id uuid NOT NULL REFERENCES public.workspaces(id),
+    instance_id uuid NOT NULL REFERENCES public.agent_instances(id),
+    revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
+    directory jsonb NOT NULL DEFAULT '{}'::jsonb,
+    origins text[] NOT NULL DEFAULT '{}',
+    stages text[] NOT NULL DEFAULT '{}' CHECK (stages <@ ARRAY['explore','login_check','script_trial','module_trial','usecase_integration','repair','validate','release_run']::text[]),
+    accounts jsonb NOT NULL DEFAULT '[]'::jsonb,
+    require_managed_recheck boolean NOT NULL DEFAULT false,
+    scope_revision bigint NOT NULL DEFAULT 0,
+    account_revision bigint NOT NULL DEFAULT 0,
+    environment_hash text,
+    updated_by text,
+    updated_at timestamp with time zone NOT NULL DEFAULT now(),
+    UNIQUE (workspace_id, instance_id)
+);
+
+CREATE TABLE public.execution_probes (
+    id uuid PRIMARY KEY,
+    workspace_id uuid NOT NULL REFERENCES public.workspaces(id),
+    instance_id uuid NOT NULL REFERENCES public.agent_instances(id),
+    policy_revision bigint NOT NULL,
+    scope_revision bigint NOT NULL,
+    challenge text NOT NULL,
+    environment_hash text,
+    status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','passed','failed','expired')),
+    result jsonb,
+    expires_at timestamp with time zone NOT NULL,
+    created_at timestamp with time zone NOT NULL DEFAULT now(),
+    completed_at timestamp with time zone
+);
+CREATE INDEX execution_probes_instance ON public.execution_probes (workspace_id, instance_id, created_at DESC);
+
+CREATE TABLE public.corgi_links (
+    workspace_id uuid PRIMARY KEY REFERENCES public.workspaces(id),
+    source_id uuid NOT NULL REFERENCES public.agent_sources(id),
+    parent_project_id text NOT NULL,
+    external_project_id text NOT NULL,
+    create_key uuid NOT NULL,
+    create_payload jsonb NOT NULL,
+    project_id text,
+    status text NOT NULL DEFAULT 'creating' CHECK (status IN ('creating','pending_setup','partial','available','unavailable','paused','archived','no_access')),
+    revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
+    last_checked_at timestamp with time zone,
+    updated_at timestamp with time zone NOT NULL DEFAULT now(),
+    UNIQUE (parent_project_id, external_project_id),
+    UNIQUE (project_id)
+);
+
+CREATE TABLE public.agent_dispatches (
+    run_id uuid PRIMARY KEY REFERENCES public.runs(id),
+    workspace_id uuid NOT NULL REFERENCES public.workspaces(id),
+    role text NOT NULL CHECK (role IN ('workspace-setup','qa-author')),
+    source_id uuid NOT NULL,
+    source_version integer NOT NULL,
+    source_kind text NOT NULL CHECK (source_kind IN ('direct','external','corgi')),
+    assignment_revision bigint NOT NULL,
+    execution text NOT NULL CHECK (execution IN ('managed','delegated')),
+    stage text,
+    instance_id uuid REFERENCES public.agent_instances(id),
+    policy_id uuid REFERENCES public.execution_policies(id),
+    policy_revision bigint,
+    request_digest text NOT NULL CHECK (request_digest ~ '^sha256:[a-f0-9]{64}$'),
+    transport_state text NOT NULL DEFAULT 'pending',
+    remote jsonb NOT NULL DEFAULT '{}'::jsonb,
+    created_at timestamp with time zone NOT NULL DEFAULT now(),
+    FOREIGN KEY (source_id, source_version) REFERENCES public.agent_source_versions(source_id, version),
+    CONSTRAINT agent_dispatches_delegated CHECK ((execution = 'delegated') = (instance_id IS NOT NULL AND policy_id IS NOT NULL AND policy_revision IS NOT NULL))
+);
+CREATE INDEX agent_dispatches_workspace ON public.agent_dispatches (workspace_id, created_at DESC);
+CREATE INDEX agent_dispatches_source ON public.agent_dispatches (source_id);
+CREATE TRIGGER immutable_agent_dispatch_route BEFORE DELETE ON public.agent_dispatches FOR EACH ROW EXECUTE FUNCTION public.whippet_reject_snapshot_mutation();
+
+CREATE TABLE public.dispatch_attempts (
+    attempt_id uuid PRIMARY KEY,
+    run_id uuid NOT NULL REFERENCES public.agent_dispatches(run_id),
+    generation integer NOT NULL CHECK (generation > 0),
+    lease_id uuid NOT NULL,
+    instance_id uuid REFERENCES public.agent_instances(id),
+    state text NOT NULL CHECK (state IN ('queued','leased','running','cancelling','reconciling','collecting','closed')),
+    outcome text CHECK (outcome IN ('succeeded','failed','cancelled','timed_out')),
+    lease_expires_at timestamp with time zone,
+    deadline_at timestamp with time zone,
+    created_at timestamp with time zone NOT NULL DEFAULT now(),
+    closed_at timestamp with time zone,
+    UNIQUE (run_id, generation),
+    CONSTRAINT dispatch_attempts_closed CHECK ((state = 'closed') = (outcome IS NOT NULL))
+);
+CREATE UNIQUE INDEX dispatch_attempts_one_active ON public.dispatch_attempts (run_id) WHERE state <> 'closed';
+
+CREATE TABLE public.delivery_receipts (
+    id uuid PRIMARY KEY,
+    principal_kind text NOT NULL,
+    principal_id text NOT NULL,
+    workspace_id uuid REFERENCES public.workspaces(id),
+    action text NOT NULL,
+    idempotency_key text NOT NULL,
+    request_hash bytea NOT NULL,
+    result_ref jsonb,
+    error_code text,
+    created_at timestamp with time zone NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX delivery_receipts_scope ON public.delivery_receipts (principal_kind, principal_id, COALESCE(workspace_id, '00000000-0000-0000-0000-000000000000'::uuid), action, idempotency_key);
+
+CREATE TABLE public.agent_audit (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    at timestamp with time zone NOT NULL DEFAULT now(),
+    actor_kind text NOT NULL,
+    actor_id text NOT NULL,
+    workspace_id uuid REFERENCES public.workspaces(id),
+    action text NOT NULL,
+    target_type text NOT NULL,
+    target_id text NOT NULL,
+    detail jsonb NOT NULL DEFAULT '{}'::jsonb
+);
+CREATE INDEX agent_audit_workspace ON public.agent_audit (workspace_id, id DESC);
+
+CREATE TABLE public.execution_evidence (
+    id uuid PRIMARY KEY,
+    attempt_id uuid NOT NULL UNIQUE REFERENCES public.dispatch_attempts(attempt_id),
+    run_id uuid NOT NULL REFERENCES public.agent_dispatches(run_id),
+    workspace_id uuid NOT NULL REFERENCES public.workspaces(id),
+    instance_id uuid REFERENCES public.agent_instances(id),
+    stage text NOT NULL,
+    status text NOT NULL CHECK (status IN ('accepted','failed','rejected','stale','requires_recheck')),
+    reason text,
+    script_hash text,
+    bundle_hash text,
+    environment_hash text,
+    manifest jsonb NOT NULL DEFAULT '{}'::jsonb,
+    artifact_hashes jsonb NOT NULL DEFAULT '[]'::jsonb,
+    created_at timestamp with time zone NOT NULL DEFAULT now()
+);
+CREATE INDEX execution_evidence_run ON public.execution_evidence (run_id);
+
+-- Latest model/tool/handshake probe result per source; history lives in agent_audit.
+CREATE TABLE public.agent_source_health (
+    source_id uuid PRIMARY KEY REFERENCES public.agent_sources(id),
+    source_version integer NOT NULL,
+    status text NOT NULL CHECK (status IN ('ok','failed','unknown')),
+    checks jsonb NOT NULL DEFAULT '[]'::jsonb,
+    reason text,
+    trace_id text,
+    checked_at timestamp with time zone NOT NULL DEFAULT now(),
+    checked_by text
+);

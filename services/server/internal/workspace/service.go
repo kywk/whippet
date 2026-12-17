@@ -13,6 +13,14 @@ type Config struct {
 	Secrets               *SecretVault
 	CredentialTLS         bool
 	WorkspaceLoginEnabled bool
+	// AgentDefaults copies the usable site-wide role defaults inside the
+	// workspace-creation transaction. Nil leaves every role unassigned.
+	AgentDefaults AgentDefaults
+}
+
+// AgentDefaults is implemented by internal/agentaccess.
+type AgentDefaults interface {
+	CopyDefaults(ctx context.Context, tx *sql.Tx, workspaceID, actorID string) error
 }
 
 // Roles reads or locks access records on the transaction that owns the
@@ -20,7 +28,6 @@ type Config struct {
 type Roles interface {
 	LockActorSiteRole(context.Context, *sql.Tx, core.Actor) (core.SiteRole, error)
 	RequireSiteManager(context.Context, *sql.Tx, core.Actor) error
-	SeedWorkspaceMemberships(context.Context, *sql.Tx, string) error
 	ReadSiteRole(context.Context, core.QueryDB, string) (core.SiteRole, error)
 	ReadMemberRole(context.Context, core.QueryDB, string, string) (access.MemberRole, error)
 }

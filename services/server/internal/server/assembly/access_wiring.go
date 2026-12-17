@@ -17,7 +17,6 @@ type workspaceRoleStore interface {
 	LockActorSiteRole(context.Context, *sql.Tx, core.Actor) (core.SiteRole, error)
 	RequireSuperAdmin(context.Context, *sql.Tx, core.Actor) error
 	RequireSiteManager(context.Context, *sql.Tx, core.Actor) error
-	SeedWorkspaceMemberships(context.Context, *sql.Tx, string) error
 	ReadSiteRole(context.Context, core.QueryDB, string) (core.SiteRole, error)
 	ReadMemberRole(context.Context, core.QueryDB, string, string) (access.MemberRole, error)
 }

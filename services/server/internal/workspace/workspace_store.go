@@ -240,11 +240,13 @@ func (s *Service) CreateWorkspace(ctx context.Context, name string) (Workspace, 
 	if err = insertDraftWorkspace(ctx, tx, id, name); err != nil {
 		return Workspace{}, err
 	}
-	if err = s.roles.SeedWorkspaceMemberships(ctx, tx, id); err != nil {
-		return Workspace{}, err
-	}
 	if err = insertWorkspaceConversation(ctx, tx, id, conversationID); err != nil {
 		return Workspace{}, err
+	}
+	if s.config.AgentDefaults != nil {
+		if err = s.config.AgentDefaults.CopyDefaults(ctx, tx, id, core.ActorFromContext(ctx).User.ID); err != nil {
+			return Workspace{}, err
+		}
 	}
 	w, proposal, err := ReadCore(ctx, tx, id, false)
 	if err != nil {
