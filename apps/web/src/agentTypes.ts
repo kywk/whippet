@@ -57,7 +57,7 @@ export interface AgentProbeItem { check: string; status: 'ok' | 'failed' | 'unsu
 export interface AgentProbeResult { traceId: string; checkedAt: string; items: AgentProbeItem[] }
 
 /** workspaceId 省略代表全站範圍。 */
-export interface AgentAdminApi {
+export interface AgentAdminApi extends AgentBridgeApi {
   listSources(workspaceId: string | undefined, signal?: AbortSignal): Promise<AgentSource[]>;
   createSource(workspaceId: string | undefined, draft: AgentSourceDraft, signal?: AbortSignal): Promise<AgentSource>;
   updateSource(workspaceId: string | undefined, id: string, expectedRevision: number, patch: Partial<AgentSourceDraft>, signal?: AbortSignal): Promise<AgentSource>;
@@ -66,4 +66,10 @@ export interface AgentAdminApi {
   putPolicy(input: AgentPolicyView, signal?: AbortSignal): Promise<AgentPolicyView>;
   getAssignments(workspaceId: string, signal?: AbortSignal): Promise<AgentAssignments>;
   putAssignments(workspaceId: string, expectedRevision: number, items: { role: AgentRole; sourceId: string | null }[], signal?: AbortSignal): Promise<AgentAssignments>;
+}
+
+export interface AgentBridgeApi {
+  listInstances(workspaceId: string | undefined, sourceId: string, signal?: AbortSignal): Promise<import('./agentBridgeTypes').AgentInstance[]>;
+  createPairing(workspaceId: string | undefined, sourceId: string, input: import('./agentBridgeTypes').AgentPairingRequest, signal?: AbortSignal): Promise<import('./agentBridgeTypes').AgentPairing>;
+  revokeInstance(workspaceId: string | undefined, sourceId: string, instanceId: string, signal?: AbortSignal): Promise<void>;
 }

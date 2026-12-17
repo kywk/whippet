@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, errorMessage } from './api';
 import { AGENT_ROLES, AGENT_ROLE_LABELS } from './agentTypes';
 import type { AgentAdminApi, AgentRole, AgentSource, AgentSourceDraft } from './agentTypes';
+import { AgentInstances } from './AgentInstances';
 import { AgentSourceForm, AgentSourceList, executionLabel, reasonLabel } from './AgentSources';
 import { Loading, Notice } from './components';
 import { useResource } from './hooks';
@@ -96,6 +97,7 @@ export function WorkspaceAgentSources({ api, workspaceId, canManage, active }: P
       {creating ? <AgentSourceForm kinds={['direct', 'external']} busy={busy === 'create'} error={formError} onCancel={() => setCreating(false)} onSubmit={(d) => void create(d)} /> : null}
       <AgentSourceList sources={sources} canManage={owned} kindsFor={(s) => [s.kind]} busyId={busy} onEdit={edit} onToggle={toggle}
         scopeLabel={(s) => s.scope === 'site' ? '全站共用' : '工作區私有'}
+        renderExtra={(s) => s.kind === 'external' && owned(s) ? <AgentInstances api={api} source={s} workspaceId={workspaceId} canManage={canManage} /> : null}
         onProbe={(s) => api.probeSource(workspaceId, s.id, s.kind === 'direct' ? ['model', 'tool'] : ['handshake']).then((r) => { retry(); return r; })} />
     </> : null}
   </section>;

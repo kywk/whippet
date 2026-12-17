@@ -3,6 +3,7 @@ import { AGENT_RUNTIME_SKILLS, HISTORY_PAGE_SIZE, matchesRunHistoryScope, RUN_ST
 import type { ManagedWorkspace, WorkspaceManagement, WorkspacePermissions, WorkspaceSiteLogin, WorkspaceSiteReadiness, WorkspaceSummary } from './types';
 import type { ManagerStatus } from './managerTypes';
 import { AGENT_ROLES } from './agentTypes';
+import type { AgentInstance, AgentInstanceWork, AgentPairing } from './agentBridgeTypes';
 import type { AgentAssignments, AgentKind, AgentPolicyView, AgentProbeResult, AgentRole, AgentSource, AgentSourceDraft } from './agentTypes';
 import type { HistoryPage, RunActivity, SimilarTestSuggestion, VersionConversationMessage, VersionSummary, WorkspaceAgentRuntime, WorkspaceMember, WorkspaceNamedRunActivity, WorkspaceRunActivity } from './types';
 import type { ConversationCursor, ConversationPage, ConversationPageMessage } from './types';
@@ -176,6 +177,41 @@ function parseAgentProbe(value: unknown): AgentProbeResult {
       return { check: string(i.check), status: choice(i.status, ['ok', 'failed', 'unsupported'] as const), reason: optionalString(i.reason), latencyMs: typeof i.latencyMs === 'number' ? i.latencyMs : undefined };
     }),
   };
+}
+function optionalNumber(value: unknown): number | undefined {
+  if (value == null) return undefined;
+  if (typeof value !== 'number' || !Number.isFinite(value)) throw new ApiError('API 數字欄位格式不符。', 'INVALID_RESPONSE');
+  return value;
+}
+function parseAgentPairing(value: unknown): AgentPairing {
+  const data = record(value);
+  return {
+    code: string(data.code), expiresAt: string(data.expiresAt), installCommand: string(data.installCommand),
+    installSteps: data.installSteps == null ? [] : array(data.installSteps, string),
+  };
+}
+function parseAgentWork(value: unknown): AgentInstanceWork {
+  const data = record(value);
+  return {
+    attemptId: string(data.attemptId), runId: optionalString(data.runId), workspaceId: optionalString(data.workspaceId), stage: optionalString(data.stage),
+    phase: choice(data.phase, ['leased', 'running', 'cancelling', 'reconciling', 'collecting', 'closed'] as const),
+    leaseExpiresAt: optionalString(data.leaseExpiresAt), reclaimed: data.reclaimed === true,
+  };
+}
+function parseAgentInstance(value: unknown): AgentInstance {
+  const data = record(value);
+  const caps = data.capabilities == null ? {} : record(data.capabilities);
+  return {
+    id: string(data.id), name: optionalString(data.name), state: choice(data.state, ['pending', 'connected', 'revoked'] as const),
+    version: optionalString(data.version), skills: caps.skills == null ? [] : array(caps.skills, string), playwright: optionalString(caps.playwright),
+    browsers: caps.browsers == null ? [] : array(caps.browsers, string), capacity: optionalNumber(data.capacity) ?? 0,
+    activeAttempts: optionalNumber(data.activeAttempts) ?? 0, generation: optionalNumber(data.generation), heartbeatSeconds: optionalNumber(data.heartbeatSeconds),
+    pairedAt: optionalString(data.pairedAt), lastSeenAt: optionalString(data.lastSeenAt), revokedAt: optionalString(data.revokedAt),
+    work: data.work == null ? [] : array(data.work, parseAgentWork),
+  };
+}
+function agentSourceBase(workspaceId: string | undefined): string {
+  return workspaceId ? `/workspaces/${encodeURIComponent(workspaceId)}/agent-sources` : '/admin/agent-sources';
 }
 function agentRequestId(): string { return crypto.randomUUID(); }
 function agentConfigBody(config: Partial<AgentSourceDraft['config']>) {
@@ -1084,6 +1120,16 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
       async probeSource(workspaceId, sourceId, checks, signal) {
         const base = workspaceId ? `/workspaces/${id(workspaceId)}/agent-sources` : '/admin/agent-sources';
         return parseAgentProbe(await request(`${base}/${id(sourceId)}/probe`, 'POST', signal, { requestId: agentRequestId(), checks }, false, 200));
+      },
+      async listInstances(workspaceId, sourceId, signal) {
+        return items(await request(`${agentSourceBase(workspaceId)}/${id(sourceId)}/instances`, 'GET', signal, undefined, false, 200), parseAgentInstance);
+      },
+      async createPairing(workspaceId, sourceId, input, signal) {
+        return parseAgentPairing(await request(`${agentSourceBase(workspaceId)}/${id(sourceId)}/pairings`, 'POST', signal,
+          { requestId: agentRequestId(), roles: input.roles, workspaceIds: input.workspaceIds }, false, [200, 201]));
+      },
+      async revokeInstance(workspaceId, sourceId, instanceId, signal) {
+        await request(`${agentSourceBase(workspaceId)}/${id(sourceId)}/instances/${id(instanceId)}/revoke`, 'POST', signal, { requestId: agentRequestId() }, false, [200, 202, 204]);
       },
       async getPolicy(signal) { return parseAgentPolicy(await request('/admin/agent-policy', 'GET', signal, undefined, false, 200)); },
       async putPolicy(input, signal) {
