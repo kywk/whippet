@@ -69,6 +69,13 @@ func (m managedAuthor) Resolve(ctx context.Context, tx *sql.Tx, workspaceID stri
 			}
 		}
 		return author.ManagedRoute{Snapshot: snap}, true, nil
+	case agentaccess.KindCorgi:
+		// Corgi runs in the workspace's own subproject. It never has paired
+		// instances, so only a managed snapshot is valid; the Corgi dispatcher sends it.
+		if snap.Execution != agentaccess.ExecutionManaged {
+			return author.ManagedRoute{}, false, author.ErrNoManagedRoute
+		}
+		return author.ManagedRoute{Snapshot: snap}, true, nil
 	case agentaccess.KindDirect:
 		if snap.Execution != agentaccess.ExecutionManaged {
 			return author.ManagedRoute{}, false, author.ErrNoManagedRoute
