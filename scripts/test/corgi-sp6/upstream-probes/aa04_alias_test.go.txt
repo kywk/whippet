@@ -1,0 +1,23 @@
+package integration
+
+import "testing"
+
+// AA-04 probe: requirement "writer" bound to publication alias "alternate" in a child.
+func TestAA04AliasTaskAccess(t *testing.T) {
+	f := newSPExecutionFixture(t)
+	b := f.create(t, "team-b")
+	f.prepare(t, b, "alternate")
+	f.configure(t, b, "writer", "alternate", true)
+	agents := f.state(t, b, "PARTIALLY_AVAILABLE", 1, 1, "writer", "reviewer")
+	pin := agents["writer"]
+	t.Logf("AgentStatus for requirement writer: %+v", pin)
+	id := f.send(t, b, pin, "m-1")
+	for _, a := range []string{"writer", "alternate"} {
+		r, _ := f.caller.request(t.Context(), "GET", b.httpPath(a)+"/tasks/"+id, nil)
+		t.Logf("GET task via /agents/%s -> %d", a, r.status)
+	}
+	for _, a := range []string{"writer", "alternate"} {
+		r, _ := f.caller.request(t.Context(), "POST", b.httpPath(a)+"/tasks/"+id+":cancel", object{})
+		t.Logf("CANCEL task via /agents/%s -> %d %s", a, r.status, string(r.body))
+	}
+}

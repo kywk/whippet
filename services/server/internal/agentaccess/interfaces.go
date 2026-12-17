@@ -3,6 +3,7 @@ package agentaccess
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 )
 
 // Router is what task acceptance (AA-02 and later) uses. Both methods run on
@@ -41,6 +42,15 @@ type Admin interface {
 	ListRoleDefaults(ctx context.Context) ([]RoleDefault, error)
 	// SetRoleDefault with sourceID nil clears the default. Never retroactive.
 	SetRoleDefault(ctx context.Context, actor Actor, role Role, sourceID *string) error
+
+	// ApplyPolicy writes policy flags, defaults and grants in one transaction.
+	ApplyPolicy(ctx context.Context, actor Actor, expectedRevision int64, in PolicyBundle) (Policy, error)
+
+	// WithReceipt is the idempotency wrapper for side-effecting commands.
+	WithReceipt(ctx context.Context, sc ReceiptScope, body []byte, fn func(tx *sql.Tx) (json.RawMessage, error)) (Receipt, error)
+
+	RecordHealth(ctx context.Context, actor Actor, sourceID, status string, checks []ProbeCheck, reason, traceID string) (SourceHealth, error)
+	ReadHealth(ctx context.Context, sourceID string) (SourceHealth, error)
 
 	GetAssignments(ctx context.Context, workspaceID string) (Assignments, error)
 	// SetAssignments applies all inputs atomically; stale expectedRevision is
