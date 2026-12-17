@@ -73,7 +73,7 @@ func (s *services) bridgeService() *bridge.Service {
 	if s.DB == nil {
 		return nil
 	}
-	return bridge.New(bridge.Config{DB: s.DB, Tasks: bridgeTasks{&s.AuthorService}, Tools: bridgeTools{s}, Applier: bridgeApplier{&s.AuthorService},
+	return bridge.New(bridge.Config{DB: s.DB, Tasks: bridge.ScopedTasks{Inner: bridgeTasks{&s.AuthorService}}, Tools: bridgeTools{s}, Applier: bridge.TrialApplier{Inner: bridgeApplier{&s.AuthorService}},
 		Vault: bridgeVault{func() *workspace.Service { return s.WorkspaceService }}})
 }
 

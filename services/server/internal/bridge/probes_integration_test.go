@@ -42,7 +42,7 @@ func TestProbeWire(t *testing.T) {
 	for _, ws := range []string{e.ws} {
 		if _, err := e.service.PutExecutionPolicy(e.ctx, wsAdm, ws, e.inst.ID, agentaccess.ExecutionPolicyInput{ExpectedRevision: 3,
 			Directory: agentaccess.Directory{Mode: "existing", RootID: "qa", RelativePath: "shop", Access: "read"}, Origins: []string{"https://shop.example.test"},
-			SiteChecks: []agentaccess.SiteCheck{{Origin: "https://shop.example.test", Path: "/health", Marker: "Shop"}}, Stages: []agentaccess.Stage{"validate"}}); err != nil {
+			SiteChecks: []agentaccess.SiteCheck{{Origin: "https://shop.example.test", Path: "/health", Marker: "Shop"}}, Stages: []agentaccess.Stage{"script_trial"}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -83,10 +83,10 @@ func TestProbeWire(t *testing.T) {
 	if code != 200 || m["status"] != "passed" {
 		t.Fatalf("pass: %d %v", code, m)
 	}
-	if el, _ := e.service.Eligibility(e.ctx, e.ws, e.inst.ID, "validate"); !el.Eligible {
+	if el, _ := e.service.Eligibility(e.ctx, e.ws, e.inst.ID, "script_trial"); !el.Eligible {
 		t.Fatalf("A eligible: %+v", el)
 	}
-	if el, _ := e.service.Eligibility(e.ctx, e.ws2, e.inst.ID, "validate"); el.Eligible {
+	if el, _ := e.service.Eligibility(e.ctx, e.ws2, e.inst.ID, "script_trial"); el.Eligible {
 		t.Fatalf("B must stay ineligible: %+v", el)
 	}
 	if code, m = post(path, e.cred, result("")); code != 409 || m["error"].(map[string]any)["code"] != "probe_stale" {
@@ -94,7 +94,7 @@ func TestProbeWire(t *testing.T) {
 	}
 	// version drift: a new environment hash voids the passed probe at the next check-in
 	checkIn(e.cred, e.inst.ID, "sha256:e2")
-	if el, _ := e.service.Eligibility(e.ctx, e.ws, e.inst.ID, "validate"); el.Eligible {
+	if el, _ := e.service.Eligibility(e.ctx, e.ws, e.inst.ID, "script_trial"); el.Eligible {
 		t.Fatalf("drift must void the probe: %+v", el)
 	}
 }
