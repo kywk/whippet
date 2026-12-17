@@ -2,14 +2,12 @@ package httpapi
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"sort"
-	"sync"
 	"time"
 
 	"github.com/whippet/whippet/services/server/internal/agentaccess"
@@ -19,11 +17,13 @@ import (
 // agentAdminBodyLimit bounds every agent management body.
 const agentAdminBodyLimit = 32 << 10
 
-// AgentSecretStore turns a write-only secret into a server-side reference.
-// It never returns plaintext. The workspace id (nil for site sources) scopes
-// the reference so another source can not reuse it.
+// AgentSecretStore seals write-only secrets. NewAgentSecretRef reserves the
+// server-side reference a source version will point at; StoreAgentSecret seals
+// the plaintext for that source once it exists. Plaintext is never returned.
 type AgentSecretStore interface {
-	PutAgentSecret(ctx context.Context, workspaceID *string, plaintext string) (ref string, err error)
+	AgentSecretsAvailable() bool
+	NewAgentSecretRef() string
+	StoreAgentSecret(ctx context.Context, sourceID, ref, plaintext string) error
 	AgentSecretConfigured(ctx context.Context, ref string) (bool, error)
 }
 
@@ -54,29 +54,11 @@ type AgentAdmin struct {
 	Prober  AgentProber
 }
 
-type agentAdminState struct {
-	AgentAdmin
-	mu       sync.Mutex
-	receipts map[string]agentReceipt
-	health   map[string]agentHealth
-}
-
-type agentReceipt struct {
-	digest string
-	status int
-	body   []byte
-	at     time.Time
-}
-
-type agentHealth struct {
-	Status    string    `json:"health"`
-	Reason    string    `json:"reason,omitempty"`
-	CheckedAt time.Time `json:"checkedAt"`
-}
+type agentAdminState struct{ AgentAdmin }
 
 // WithAgentAdmin enables agent source management. Call once before Handler.
 func (a *API) WithAgentAdmin(deps AgentAdmin) *API {
-	a.agentAdmin = &agentAdminState{AgentAdmin: deps, receipts: map[string]agentReceipt{}, health: map[string]agentHealth{}}
+	a.agentAdmin = &agentAdminState{AgentAdmin: deps}
 	return a
 }
 
@@ -154,49 +136,46 @@ func (a *API) agentRefresh(ctx context.Context) {
 	}
 }
 
-// replay runs apply once per (actor, scope, action, requestId). The same body
-// replays the stored response; a different body is idempotency_conflict.
-func (s *agentAdminState) replay(w http.ResponseWriter, key string, raw []byte, apply func() (int, any, error)) (int, bool, error) {
-	sum := sha256.Sum256(raw)
-	digest := hex.EncodeToString(sum[:])
-	s.mu.Lock()
-	for k, v := range s.receipts {
-		if time.Since(v.at) > 24*time.Hour {
-			delete(s.receipts, k)
-		}
+// replay runs apply at most once per (actor, workspace, action, requestId) using
+// delivery_receipts. The same body replays the stored response; a different
+// body is idempotency_conflict. A failed apply stores nothing. The stored body
+// never contains one-time secrets.
+func (a *API) replay(w http.ResponseWriter, r *http.Request, workspace, action, target, requestID string, raw []byte, apply func() (int, any, error)) error {
+	// The workspace goes into the action key, not ReceiptScope.WorkspaceID: that
+	// column is a foreign key, and its row lock would block SetAssignments'
+	// FOR UPDATE on the same workspace from inside the receipt transaction.
+	if workspace != "" {
+		action += "@" + workspace
 	}
-	if rc, ok := s.receipts[key]; ok {
-		s.mu.Unlock()
-		if rc.digest != digest {
-			return 0, true, &agentaccess.Error{Code: "idempotency_conflict", Status: http.StatusConflict, Reason: "requestId 已用於不同內容"}
-		}
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.Header().Set("Idempotent-Replay", "true")
-		w.WriteHeader(rc.status)
-		_, _ = w.Write(rc.body)
-		return rc.status, true, nil
+	if target != "" {
+		action += ":" + target
 	}
-	s.mu.Unlock()
-	status, body, err := apply()
+	scope := agentaccess.ReceiptScope{PrincipalKind: "user", PrincipalID: core.ActorFromContext(r.Context()).User.ID, WorkspaceID: nil, Action: action, RequestID: requestID}
+	rc, err := a.agentAdmin.Admin.WithReceipt(r.Context(), scope, raw, func(*sql.Tx) (json.RawMessage, error) {
+		status, body, err := apply()
+		if err != nil {
+			return nil, err
+		}
+		enc, err := json.Marshal(map[string]any{"status": status, "body": body})
+		return enc, err
+	})
 	if err != nil {
-		return 0, false, err
+		return err
 	}
-	enc, _ := json.Marshal(body)
-	enc = append(enc, '\n')
-	s.mu.Lock()
-	if len(s.receipts) > 4096 {
-		s.receipts = map[string]agentReceipt{}
+	var stored struct {
+		Status int             `json:"status"`
+		Body   json.RawMessage `json:"body"`
 	}
-	s.receipts[key] = agentReceipt{digest: digest, status: status, body: enc, at: time.Now()}
-	s.mu.Unlock()
+	if err := json.Unmarshal(rc.Result, &stored); err != nil || stored.Status == 0 {
+		return &agentaccess.Error{Code: "unknown_result", Status: http.StatusConflict, Reason: "收據內容無法重播"}
+	}
+	if rc.Replayed {
+		w.Header().Set("Idempotent-Replay", "true")
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	_, _ = w.Write(enc)
-	return status, false, nil
-}
-
-func receiptKey(r *http.Request, workspace, action, target, requestID string) string {
-	return core.ActorFromContext(r.Context()).User.ID + "|" + workspace + "|" + action + "|" + target + "|" + requestID
+	w.WriteHeader(stored.Status)
+	_, _ = w.Write(append(stored.Body, '\n'))
+	return nil
 }
 
 // ---- source views ----------------------------------------------------
@@ -272,21 +251,14 @@ func (s *agentAdminState) view(ctx context.Context, src agentaccess.Source) agen
 	default:
 		v.Configured = true
 	}
-	s.mu.Lock()
-	if h, ok := s.health[src.ID+"#"+itoa(src.Version)]; ok {
+	if h, err := s.Admin.ReadHealth(ctx, src.ID); err == nil && h.Status != "unknown" && h.SourceVersion == src.Version {
 		t := h.CheckedAt
 		v.Health, v.CheckedAt = h.Status, &t
 		if h.Reason != "" {
 			v.Reason = h.Reason
 		}
 	}
-	s.mu.Unlock()
 	return v
-}
-
-func itoa(n int) string {
-	b, _ := json.Marshal(n)
-	return string(b)
 }
 
 func parseRoles(in []string) ([]agentaccess.Role, error) {
@@ -306,33 +278,32 @@ func parseRoles(in []string) ([]agentaccess.Role, error) {
 	return out, nil
 }
 
-// buildConfig maps the write shape to the service shape. previous carries the
-// existing credential reference on updates.
-func (s *agentAdminState) buildConfig(ctx context.Context, in agentConfigIn, workspaceID *string, previousRef string, creating bool) (agentaccess.SourceConfig, error) {
-	cfg := agentaccess.SourceConfig{
+// buildConfig maps the write shape to the service shape. previousRef carries
+// the existing credential reference on updates. When a secret is supplied it
+// reserves a fresh reference and returns the plaintext to seal after the
+// source version exists (agent_source_secrets references the source).
+func (s *agentAdminState) buildConfig(in agentConfigIn, previousRef string, creating bool) (cfg agentaccess.SourceConfig, ref, plaintext string, err error) {
+	cfg = agentaccess.SourceConfig{
 		Endpoint: in.BaseURL, Protocol: in.Protocol, Model: in.Model, Engine: in.Engine,
 		Policy: in.Budget, Extra: in.Config, CredentialRef: previousRef,
 	}
-	secret := in.RotateSecret
+	plaintext = in.RotateSecret
 	if creating {
-		secret = in.Secret
+		plaintext = in.Secret
 		if in.RotateSecret != "" {
-			return cfg, core.ErrInvalid
+			return cfg, "", "", core.ErrInvalid
 		}
 	} else if in.Secret != "" {
-		return cfg, core.ErrInvalid
+		return cfg, "", "", core.ErrInvalid
 	}
-	if secret != "" {
-		if s.Secrets == nil {
-			return cfg, &agentaccess.Error{Code: "not_configured", Status: http.StatusServiceUnavailable, Reason: "秘密儲存尚未啟用"}
+	if plaintext != "" {
+		if s.Secrets == nil || !s.Secrets.AgentSecretsAvailable() {
+			return cfg, "", "", &agentaccess.Error{Code: "not_configured", Status: http.StatusServiceUnavailable, Reason: "秘密儲存尚未啟用"}
 		}
-		ref, err := s.Secrets.PutAgentSecret(ctx, workspaceID, secret)
-		if err != nil {
-			return cfg, err
-		}
+		ref = s.Secrets.NewAgentSecretRef()
 		cfg.CredentialRef = ref
 	}
-	return cfg, nil
+	return cfg, ref, plaintext, nil
 }
 
 // ---- sources ---------------------------------------------------------
@@ -453,9 +424,8 @@ func (a *API) agentCreateSource(site bool) http.HandlerFunc {
 			return
 		}
 		ws, wsID := a.agentScope(r, site)
-		key := receiptKey(r, wsID, "create-source", "", body.RequestID)
-		_, _, err = a.agentAdmin.replay(w, key, raw, func() (int, any, error) {
-			cfg, err := a.agentAdmin.buildConfig(r.Context(), body.Config, ws, "", true)
+		err = a.replay(w, r, wsID, "create-source", "", body.RequestID, raw, func() (int, any, error) {
+			cfg, ref, plaintext, err := a.agentAdmin.buildConfig(body.Config, "", true)
 			if err != nil {
 				return 0, nil, err
 			}
@@ -464,6 +434,11 @@ func (a *API) agentCreateSource(site bool) http.HandlerFunc {
 			})
 			if err != nil {
 				return 0, nil, err
+			}
+			if plaintext != "" {
+				if err := a.agentAdmin.Secrets.StoreAgentSecret(r.Context(), src.ID, ref, plaintext); err != nil {
+					return 0, nil, err
+				}
 			}
 			return http.StatusCreated, a.agentAdmin.view(r.Context(), src), nil
 		})
@@ -509,23 +484,24 @@ func (a *API) agentUpdateSource(site bool) http.HandlerFunc {
 			a.fail(w, errManagementTransport)
 			return
 		}
-		key := receiptKey(r, wsID, "update-source", src.ID, body.RequestID)
-		_, _, err = a.agentAdmin.replay(w, key, raw, func() (int, any, error) {
+		err = a.replay(w, r, wsID, "update-source", src.ID, body.RequestID, raw, func() (int, any, error) {
 			in := agentaccess.UpdateSourceInput{ExpectedRevision: *body.ExpectedRevision, Name: body.Name, Enabled: body.Enabled, Roles: roles}
+			var ref, plaintext string
 			if body.Config != nil {
-				var owner *string
-				if !site {
-					owner = &wsID
-				}
-				cfg, err := a.agentAdmin.buildConfig(r.Context(), *body.Config, owner, src.Config.CredentialRef, false)
+				cfg, newRef, plain, err := a.agentAdmin.buildConfig(*body.Config, src.Config.CredentialRef, false)
 				if err != nil {
 					return 0, nil, err
 				}
-				in.Config = &cfg
+				in.Config, ref, plaintext = &cfg, newRef, plain
 			}
 			updated, err := a.agentAdmin.Admin.UpdateSource(r.Context(), agentActor(r, !site), src.ID, in)
 			if err != nil {
 				return 0, nil, err
+			}
+			if plaintext != "" {
+				if err := a.agentAdmin.Secrets.StoreAgentSecret(r.Context(), src.ID, ref, plaintext); err != nil {
+					return 0, nil, err
+				}
 			}
 			if body.Enabled != nil && !*body.Enabled || roles != nil {
 				a.agentRefresh(r.Context())
@@ -587,9 +563,14 @@ func (a *API) agentProbe(site bool) http.HandlerFunc {
 				break
 			}
 		}
-		a.agentAdmin.mu.Lock()
-		a.agentAdmin.health[src.ID+"#"+itoa(src.Version)] = agentHealth{Status: status, Reason: reason, CheckedAt: result.CheckedAt}
-		a.agentAdmin.mu.Unlock()
+		checkRows := make([]agentaccess.ProbeCheck, 0, len(result.Items))
+		for _, it := range result.Items {
+			checkRows = append(checkRows, agentaccess.ProbeCheck{Name: it.Check, Status: it.Status, Detail: it.Reason})
+		}
+		if _, err := a.agentAdmin.Admin.RecordHealth(r.Context(), agentActor(r, !site), src.ID, status, checkRows, reason, result.TraceID); err != nil {
+			a.failAgent(w, err)
+			return
+		}
 		writeJSON(w, http.StatusOK, result)
 	}
 }
@@ -708,25 +689,17 @@ func (a *API) agentPutPolicy(w http.ResponseWriter, r *http.Request) {
 	}
 	admin := a.agentAdmin.Admin
 	actor := agentActor(r, false)
-	key := receiptKey(r, "", "put-policy", "", body.RequestID)
-	_, _, err = a.agentAdmin.replay(w, key, raw, func() (int, any, error) {
+	err = a.replay(w, r, "", "put-policy", "", body.RequestID, raw, func() (int, any, error) {
 		origins := body.AllowedOrigins
 		if origins == nil {
 			origins = []string{}
 		}
-		if _, err := admin.UpdatePolicy(r.Context(), actor, *body.ExpectedRevision, agentaccess.Policy{
-			AllowedOrigins: origins, AllowWorkspaceDirect: body.AllowWorkspaceDirect, AllowWorkspaceExternal: body.AllowWorkspaceExternal,
-		}); err != nil {
-			return 0, nil, err
+		bundle := agentaccess.PolicyBundle{
+			Policy:   agentaccess.Policy{AllowedOrigins: origins, AllowWorkspaceDirect: body.AllowWorkspaceDirect, AllowWorkspaceExternal: body.AllowWorkspaceExternal},
+			Defaults: map[agentaccess.Role]*string{},
 		}
-		for _, role := range agentaccess.Roles {
-			id, present := body.Defaults[string(role)]
-			if !present {
-				continue
-			}
-			if err := admin.SetRoleDefault(r.Context(), actor, role, id); err != nil {
-				return 0, nil, err
-			}
+		for role, id := range body.Defaults {
+			bundle.Defaults[agentaccess.Role(role)] = id
 		}
 		revoked := false
 		for _, g := range body.Grants {
@@ -751,10 +724,11 @@ func (a *API) agentPutPolicy(w http.ResponseWriter, r *http.Request) {
 				touched[id] = true
 			}
 			for id := range touched {
-				if err := admin.SetGrants(r.Context(), actor, g.SourceID, id, want[id]); err != nil {
-					return 0, nil, err
-				}
+				bundle.Grants = append(bundle.Grants, agentaccess.GrantSet{SourceID: g.SourceID, WorkspaceID: id, Roles: want[id]})
 			}
+		}
+		if _, err := admin.ApplyPolicy(r.Context(), actor, *body.ExpectedRevision, bundle); err != nil {
+			return 0, nil, err
 		}
 		if revoked {
 			a.agentRefresh(r.Context()) // active work re-checks its grant now
@@ -814,8 +788,7 @@ func (a *API) agentPutAssignments(w http.ResponseWriter, r *http.Request) {
 		inputs = append(inputs, agentaccess.AssignmentInput{Role: role, SourceID: it.SourceID})
 	}
 	_, wsID := a.agentScope(r, false)
-	key := receiptKey(r, wsID, "put-assignments", "", body.RequestID)
-	_, _, err = a.agentAdmin.replay(w, key, raw, func() (int, any, error) {
+	err = a.replay(w, r, wsID, "put-assignments", "", body.RequestID, raw, func() (int, any, error) {
 		view, err := a.agentAdmin.Admin.SetAssignments(r.Context(), agentActor(r, true), wsID, *body.ExpectedRevision, inputs)
 		if err != nil {
 			return 0, nil, err

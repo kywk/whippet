@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -37,6 +38,13 @@ type fakeAdmin struct {
 	nextID      int
 	lastCfg     agentaccess.SourceConfig
 	lastCreated agentaccess.CreateSourceInput
+	receipts    map[string]fakeReceipt
+	health      map[string]agentaccess.SourceHealth
+}
+
+type fakeReceipt struct {
+	body   []byte
+	result json.RawMessage
 }
 
 func newFake() *fakeAdmin {
@@ -149,6 +157,56 @@ func (f *fakeAdmin) SetRoleDefault(_ context.Context, _ agentaccess.Actor, r age
 	return nil
 }
 
+func (f *fakeAdmin) ApplyPolicy(ctx context.Context, actor agentaccess.Actor, exp int64, in agentaccess.PolicyBundle) (agentaccess.Policy, error) {
+	p, err := f.UpdatePolicy(ctx, actor, exp, in.Policy)
+	if err != nil {
+		return p, err
+	}
+	for r, id := range in.Defaults {
+		_ = f.SetRoleDefault(ctx, actor, r, id)
+	}
+	for _, g := range in.Grants {
+		_ = f.SetGrants(ctx, actor, g.SourceID, g.WorkspaceID, g.Roles)
+	}
+	return p, nil
+}
+
+// WithReceipt is an in-memory stand-in; the real one is delivery_receipts.
+func (f *fakeAdmin) WithReceipt(_ context.Context, sc agentaccess.ReceiptScope, body []byte, fn func(*sql.Tx) (json.RawMessage, error)) (agentaccess.Receipt, error) {
+	if f.receipts == nil {
+		f.receipts = map[string]fakeReceipt{}
+	}
+	key := sc.PrincipalID + "|" + sc.Action + "|" + sc.RequestID
+	if r, ok := f.receipts[key]; ok {
+		if string(r.body) != string(body) {
+			return agentaccess.Receipt{}, &agentaccess.Error{Code: "idempotency_conflict", Status: 409}
+		}
+		return agentaccess.Receipt{Result: r.result, Replayed: true}, nil
+	}
+	res, err := fn(nil)
+	if err != nil {
+		return agentaccess.Receipt{}, err
+	}
+	f.receipts[key] = fakeReceipt{body: body, result: res}
+	return agentaccess.Receipt{Result: res}, nil
+}
+
+func (f *fakeAdmin) RecordHealth(_ context.Context, _ agentaccess.Actor, id, status string, checks []agentaccess.ProbeCheck, reason, trace string) (agentaccess.SourceHealth, error) {
+	if f.health == nil {
+		f.health = map[string]agentaccess.SourceHealth{}
+	}
+	h := agentaccess.SourceHealth{SourceID: id, SourceVersion: f.sources[id].Version, Status: status, Checks: checks, Reason: reason, TraceID: trace, CheckedAt: time.Now()}
+	f.health[id] = h
+	return h, nil
+}
+
+func (f *fakeAdmin) ReadHealth(_ context.Context, id string) (agentaccess.SourceHealth, error) {
+	if h, ok := f.health[id]; ok {
+		return h, nil
+	}
+	return agentaccess.SourceHealth{SourceID: id, Status: "unknown"}, nil
+}
+
 func (f *fakeAdmin) GetAssignments(_ context.Context, ws string) (agentaccess.Assignments, error) {
 	out := agentaccess.Assignments{Revision: f.rev[ws]}
 	for _, role := range agentaccess.Roles {
@@ -185,9 +243,13 @@ func (f *fakeAdmin) SetAssignments(ctx context.Context, _ agentaccess.Actor, ws 
 
 type fakeSecrets struct{ puts []string }
 
-func (s *fakeSecrets) PutAgentSecret(_ context.Context, _ *string, plain string) (string, error) {
+func (s *fakeSecrets) AgentSecretsAvailable() bool { return true }
+func (s *fakeSecrets) NewAgentSecretRef() string {
+	return "secret-ref-" + string(rune('1'+len(s.puts)))
+}
+func (s *fakeSecrets) StoreAgentSecret(_ context.Context, _, _ string, plain string) error {
 	s.puts = append(s.puts, plain)
-	return "secret-ref-" + string(rune('0'+len(s.puts))), nil
+	return nil
 }
 func (s *fakeSecrets) AgentSecretConfigured(context.Context, string) (bool, error) { return true, nil }
 
