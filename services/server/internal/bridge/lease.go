@@ -120,6 +120,15 @@ func markCancelling(ctx context.Context, tx *sql.Tx, a attempt, reason string) e
 	return err
 }
 
+// runCancelled reports a user or system cancel of the Run behind the attempt.
+func runCancelled(ctx context.Context, tx *sql.Tx, a attempt) (bool, error) {
+	var st string
+	if err := tx.QueryRowContext(ctx, `SELECT status FROM runs WHERE id=$1`, a.RunID).Scan(&st); err != nil {
+		return false, err
+	}
+	return st == "cancelling" || st == "cancelled", nil
+}
+
 // requireLive validates triple, state and authority for calls that act on a
 // running lease. A failed authority check commits the cancellation (so the
 // Bridge is told to stop) and returns grant_revoked.
@@ -128,6 +137,17 @@ func requireLive(ctx context.Context, tx *sql.Tx, a attempt, leaseID string, gen
 		return errStale()
 	}
 	if !a.active() || !a.Live || !a.BeforeDeadline {
+		return errStale()
+	}
+	if gone, err := runCancelled(ctx, tx, a); err != nil {
+		return err
+	} else if gone {
+		if err := markCancelling(ctx, tx, a, "run_cancelled"); err != nil {
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
 		return errStale()
 	}
 	ok, err := authorized(ctx, tx, a)
@@ -230,11 +250,17 @@ func (s *Service) CheckIn(ctx context.Context, in Instance, req CheckInRequest) 
 			if err != nil {
 				return CheckInResult{}, err
 			}
+			reason := "grant_revoked"
+			if gone, gerr := runCancelled(ctx, tx, a); gerr != nil {
+				return CheckInResult{}, gerr
+			} else if gone {
+				ok, reason = false, "run_cancelled"
+			}
 			if !ok {
-				if err = markCancelling(ctx, tx, a, "grant_revoked"); err != nil {
+				if err = markCancelling(ctx, tx, a, reason); err != nil {
 					return CheckInResult{}, err
 				}
-				a.State, a.CancelReason = "cancelling", sql.NullString{String: "grant_revoked", Valid: true}
+				a.State, a.CancelReason = "cancelling", sql.NullString{String: reason, Valid: true}
 			}
 		}
 		if a.State == "cancelling" {
@@ -326,7 +352,7 @@ func (s *Service) Claim(ctx context.Context, in Instance, req ClaimRequest) (Cla
   AND s.enabled AND d.role = ANY(s.roles)
   AND ((s.scope='workspace' AND s.owner_workspace_id=d.workspace_id AND (SELECT allow_workspace_external FROM agent_policy LIMIT 1) IS NOT FALSE)
     OR (s.scope='site' AND EXISTS(SELECT 1 FROM source_grants g WHERE g.source_id=s.id AND g.workspace_id=d.workspace_id AND g.role=d.role)))
-  AND r.created_at > now() - make_interval(secs => $4)
+  AND r.created_at > now() - make_interval(secs => LEAST($4::float8, COALESCE((r.author_payload#>>'{budget,maxDurationMS}')::float8/1000.0, $4::float8)))
   AND NOT EXISTS (SELECT 1 FROM dispatch_attempts a WHERE a.run_id=d.run_id AND a.state<>'closed')
  ORDER BY r.queue_seq FOR UPDATE OF r SKIP LOCKED LIMIT 1`, in.ID, pq.Array(workspaces), pq.Array(roles), s.ClaimWait.Seconds()).
 		Scan(&runID, &ws, &role, &stage, &source, &policyID, &policyRev, &scopeRev, &envHash)
@@ -458,6 +484,19 @@ func (s *Service) Heartbeat(ctx context.Context, in Instance, attemptID string, 
 	}
 	if a.State == "cancelling" {
 		return HeartbeatResult{ExpiresAt: a.Expires.Time.UTC(), DeadlineAt: a.Deadline.Time.UTC(), CancelRequested: true, ServerTime: time.Now().UTC()}, nil
+	}
+	if a.active() && a.Live {
+		if gone, gerr := runCancelled(ctx, tx, a); gerr != nil {
+			return HeartbeatResult{}, gerr
+		} else if gone {
+			if err = markCancelling(ctx, tx, a, "run_cancelled"); err != nil {
+				return HeartbeatResult{}, err
+			}
+			if err = tx.Commit(); err != nil {
+				return HeartbeatResult{}, err
+			}
+			return HeartbeatResult{ExpiresAt: a.Expires.Time.UTC(), DeadlineAt: a.Deadline.Time.UTC(), CancelRequested: true, ServerTime: time.Now().UTC()}, nil
+		}
 	}
 	if err = requireLive(ctx, tx, a, req.LeaseID, req.Generation); err != nil {
 		return HeartbeatResult{}, err
@@ -616,6 +655,11 @@ func (s *Service) Reconcile(ctx context.Context, in Instance, req ReconcileReque
 			if err != nil {
 				return ReconcileResult{}, err
 			}
+			if gone, gerr := runCancelled(ctx, tx, a); gerr != nil {
+				return ReconcileResult{}, gerr
+			} else if gone {
+				ok = false
+			}
 			if ok {
 				item.Action = "continue"
 			} else {
@@ -687,7 +731,12 @@ func (s *Service) sweepTx(ctx context.Context, tx *sql.Tx, instance string) erro
 			return err
 		}
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE runs r SET status='timed_out',finished_at=now(),error='no Bridge claimed the task in time'
- FROM agent_dispatches d WHERE d.run_id=r.id AND d.execution='delegated' AND r.status='queued' AND r.created_at<=now()-make_interval(secs=>$1) AND ($2::uuid IS NULL OR d.instance_id=$2::uuid)`, s.ClaimWait.Seconds(), scope)
+	// Unclaimed external work (Bridge-bound or MCP-pulled) fails after the wait
+	// limit or its own budget, whichever is shorter, with a user-readable reason.
+	_, err = tx.ExecContext(ctx, `UPDATE runs r SET status='timed_out',finished_at=now(),cancellation_reason='agent_unclaimed',
+ error='外部 Agent 未在時限內領取這項工作，已自動結束；可稍後重試或檢查 Agent 是否在線。'
+ FROM agent_dispatches d WHERE d.run_id=r.id AND d.source_kind='external' AND r.status='queued'
+ AND r.created_at<=now()-make_interval(secs=>LEAST($1::float8, COALESCE((r.author_payload#>>'{budget,maxDurationMS}')::float8/1000.0, $1::float8)))
+ AND ($2::uuid IS NULL OR d.instance_id=$2::uuid)`, s.ClaimWait.Seconds(), scope)
 	return err
 }

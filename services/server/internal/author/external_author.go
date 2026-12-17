@@ -526,9 +526,13 @@ func externalOutputHash(data []byte) ([32]byte, error) {
 }
 
 func (p *Service[R]) ValidateExternalAuthorSubmission(ctx context.Context, token core.AgentToken, runID string, raw []byte) (string, error) {
+	return p.validateExternalSubmission(ctx, token.WorkspaceID, runID, raw)
+}
+
+func (p *Service[R]) validateExternalSubmission(ctx context.Context, workspaceID, runID string, raw []byte) (string, error) {
 	var testID sql.NullString
 	var skillID string
-	err := readExternalSubmissionSkill(ctx, p.store.db, runID, token.WorkspaceID).Scan(&testID, &skillID)
+	err := readExternalSubmissionSkill(ctx, p.store.db, runID, workspaceID).Scan(&testID, &skillID)
 	if err != nil {
 		return "", core.DBError(err)
 	}
@@ -542,7 +546,7 @@ func (p *Service[R]) ValidateExternalAuthorSubmission(ctx context.Context, token
 		_, err = DecodeExternalSummaryOutput(raw)
 	case "module-authoring", "usecase-planner":
 		var inputRaw []byte
-		if err = readScopedAuthorPayload(ctx, p.store.db, runID, token.WorkspaceID).Scan(&inputRaw); err != nil {
+		if err = readScopedAuthorPayload(ctx, p.store.db, runID, workspaceID).Scan(&inputRaw); err != nil {
 			break
 		}
 		var input AuthorInput

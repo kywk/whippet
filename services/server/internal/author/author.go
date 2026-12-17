@@ -138,6 +138,15 @@ func (p *Service[R]) CompleteAuthorWith(ctx context.Context, testID, runID, atte
 		return err
 	}
 	defer tx.Rollback()
+	if err = p.CompleteAuthorInTx(ctx, tx, testID, runID, attemptID, incoming, lock, externalOutput, finish); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (p *Service[R]) CompleteAuthorInTx(ctx context.Context, tx *sql.Tx, testID, runID, attemptID string, incoming CompletionResult,
+	lock func(*sql.Tx) (string, error), externalOutput []byte, finish func(*sql.Tx) error) error {
+	var err error
 	if _, err = p.tests.LockEditingTest(ctx, tx, testID, testcase.ExistingWorkspaceWork); err != nil {
 		return err
 	}
@@ -356,5 +365,5 @@ func (p *Service[R]) CompleteAuthorWith(ctx context.Context, testID, runID, atte
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }

@@ -14,7 +14,8 @@ import (
 // run by a Manager. The caller may still use another route kind.
 var ErrNoManagedRoute = errors.New("no managed route")
 
-// ManagedRoute is a resolved direct source executed by a Manager Worker.
+// ManagedRoute is a resolved direct source executed by a Manager Worker, or an
+// external source whose Agent pulls the task (instance-bound when delegated).
 type ManagedRoute struct {
 	Snapshot agentaccess.RouteSnapshot
 	// Engine is the harness engine (builtin, vercel or pi) of the source version.
@@ -89,10 +90,20 @@ func (p *Service[R]) SaveGatewayAuthor(ctx context.Context, tx *sql.Tx, admissio
 	if admission.managed == nil {
 		return p.saveCorgiAuthor(ctx, tx, admission.corgi, runID, workspace, input)
 	}
+	route := *admission.managed
+	if route.Snapshot.SourceKind == agentaccess.KindExternal {
+		// Remote authoring: the Agent pulls the fixed task (MCP task_claim or a
+		// Bridge claim); no Manager harness or model runtime is involved.
+		if input.Budget == nil {
+			return ErrSkillUnavailable
+		}
+		overlay := &GatewayAuthorSnapshot{SourceSHA256: core.ScriptHash(route.Snapshot.SourceID + ":" + core.JSONText(route.Snapshot.SourceVersion) + ":external")}
+		digest := "sha256:" + core.ScriptHash(runID+":"+core.JSONText(input))
+		return p.managed.Record(ctx, tx, runID, route, digest, overlay)
+	}
 	if input.Budget == nil || !ValidAuthorRuntime(input.Runtime) {
 		return ErrSkillUnavailable
 	}
-	route := *admission.managed
 	if route.Engine != "builtin" && route.Engine != "vercel" && route.Engine != "pi" {
 		return ErrSkillUnavailable
 	}

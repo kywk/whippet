@@ -194,46 +194,9 @@ func (s *Service) executeExternalTool(ctx context.Context, token core.AgentToken
 			s.deps.Runtime.Wake()
 		}
 		return author.ExternalToolReceipt{Value: raw}
-	case "read_draft":
-		task, err := s.deps.Author.ReadExternalTask(ctx, c)
-		if err != nil {
-			return author.ExternalToolReceipt{Error: "tool_unavailable"}
-		}
-		raw, _ := json.Marshal(map[string]any{"script": task.ContextBundle.Script, "baseRevision": task.ContextBundle.Author.BaseRevision})
-		return author.ExternalToolReceipt{Value: raw}
-	case "read_author_snapshot":
-		task, err := s.deps.Author.ReadExternalTask(ctx, c)
-		if err != nil {
-			return author.ExternalToolReceipt{Error: "tool_unavailable"}
-		}
-		page, err := author.ReadAuthorSnapshot(task.ContextBundle.Script, task.ContextBundle.Author, canonical)
-		if err != nil {
-			return author.ExternalToolReceipt{Error: "tool_unavailable"}
-		}
-		raw, _ := json.Marshal(page)
-		return author.ExternalToolReceipt{Value: raw}
-	case "read_validation_report":
-		task, err := s.deps.Author.ReadExternalTask(ctx, c)
-		if err != nil {
-			return author.ExternalToolReceipt{Error: "tool_unavailable"}
-		}
-		var value any = map[string]any{"status": "none"}
-		if task.ContextBundle.Author.Validation != nil {
-			value = task.ContextBundle.Author.Validation
-		}
-		raw, _ := json.Marshal(value)
-		return author.ExternalToolReceipt{Value: raw}
-	case "read_conversation_history":
-		cursor, err := author.HarnessCursor(canonical)
-		if err != nil {
-			return author.ExternalToolReceipt{Error: "tool_unavailable"}
-		}
-		page, err := s.deps.Author.ExternalConversationHistory(ctx, c, cursor)
-		if err != nil {
-			return author.ExternalToolReceipt{Error: "tool_unavailable"}
-		}
-		raw, _ := json.Marshal(map[string]any{"items": page.Items, "nextCursor": page.NextCursor})
-		return author.ExternalToolReceipt{Value: raw}
+	case "read_draft", "read_author_snapshot", "read_validation_report", "read_conversation_history":
+		receipt, _ := s.deps.Author.ExternalReadTool(ctx, c, tool.Name, canonical)
+		return receipt
 	case "browser_navigate", "browser_snapshot", "browser_click", "browser_fill", "browser_login", core.BrowserLoginAccountTool:
 		if s.deps.Runtime == nil {
 			return author.ExternalToolReceipt{Error: "tool_unavailable"}
