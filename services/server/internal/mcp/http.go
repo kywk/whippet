@@ -159,7 +159,18 @@ func (config HTTPConfig) originAllowed(r *http.Request) bool {
 	return len(origins) == 0 || (len(origins) == 1 && config.PublicOrigin != "" && origins[0] == config.PublicOrigin)
 }
 
+// seatAuthKey marks a call made for a Bridge attempt. Its Token is a hidden seat
+// Token, so the recheck is "still not revoked" rather than a bearer lookup.
+type seatAuthKey struct{}
+
 func (s *Service) recheckAgent(ctx context.Context) (core.AgentToken, error) {
+	if seat, ok := ctx.Value(seatAuthKey{}).(core.AgentToken); ok {
+		var live bool
+		if err := s.store.db.QueryRowContext(ctx, `SELECT revoked_at IS NULL FROM agent_tokens WHERE id=$1 AND workspace_id=$2 AND seat`, seat.ID, seat.WorkspaceID).Scan(&live); err != nil || !live {
+			return core.AgentToken{}, core.ErrNotFound
+		}
+		return seat, nil
+	}
 	auth, ok := ctx.Value(agentAuthContextKey{}).(agentAuthContext)
 	if !ok {
 		return core.AgentToken{}, core.ErrNotFound

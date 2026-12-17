@@ -225,6 +225,7 @@ CREATE TABLE public.agent_tokens (
     revoked_at timestamp with time zone,
     last_used_at timestamp with time zone,
     claim_paused boolean DEFAULT false NOT NULL,
+    seat boolean DEFAULT false NOT NULL,
     CONSTRAINT agent_tokens_name_check CHECK (((char_length(name) >= 1) AND (char_length(name) <= 100)))
 );
 

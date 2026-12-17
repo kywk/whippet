@@ -112,7 +112,23 @@ func authorized(ctx context.Context, tx *sql.Tx, a attempt) (bool, error) {
 
 // markCancelling turns an active/reconciling attempt into cancelling and
 // records the cause. The Run follows so nothing keeps it alive.
+// releaseSeat ends the mirrored claim, the hidden seat Token and any browser
+// lease a Bridge attempt opened, so the Manager seat is reclaimed with the attempt.
+func releaseSeat(ctx context.Context, tx *sql.Tx, runID, claimState string) error {
+	if _, err := tx.ExecContext(ctx, `WITH c AS (
+ UPDATE external_author_claims SET state=CASE WHEN state='active' THEN $2::text ELSE state END
+ WHERE run_id=$1 RETURNING token_id)
+ UPDATE agent_tokens SET revoked_at=now() WHERE id IN (SELECT token_id FROM c) AND seat AND revoked_at IS NULL`, runID, claimState); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE agent_browser_leases SET state='closing' WHERE author_run_id=$1 AND NOT reclaimed AND state IN ('opening','ready')`, runID)
+	return err
+}
+
 func markCancelling(ctx context.Context, tx *sql.Tx, a attempt, reason string) error {
+	if err := releaseSeat(ctx, tx, a.RunID, "cancelled"); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `UPDATE dispatch_attempts SET state='cancelling',cancel_reason=COALESCE(cancel_reason,$2) WHERE attempt_id=$1 AND state IN ('leased','running','reconciling')`, a.ID, reason); err != nil {
 		return err
 	}
@@ -372,6 +388,16 @@ func (s *Service) Claim(ctx context.Context, in Instance, req ClaimRequest) (Cla
 	}
 	attemptID, leaseID := core.NewID(), core.NewID()
 	info := ClaimInfo{RunID: runID, AttemptID: attemptID, LeaseID: leaseID, WorkspaceID: ws, InstanceID: in.ID, Role: role, Stage: stage}
+	if adm, ok := s.Tasks.(Admitter); ok {
+		if err = adm.Admit(ctx, tx, info); errors.Is(err, ErrRejected) {
+			if err = tx.Commit(); err != nil {
+				return ClaimResult{}, err
+			}
+			return ClaimResult{RetryAfter: s.HeartbeatEvery / 2}, nil
+		} else if err != nil {
+			return ClaimResult{}, err
+		}
+	}
 	info.DeadlineAt = now.Add(MaxDeadline)
 	info.ExpiresAt = now.Add(s.LeaseTTL)
 	var gen int
@@ -580,6 +606,15 @@ func closeAttempt(ctx context.Context, tx *sql.Tx, a attempt, outcome, runStatus
 	if n, _ := res.RowsAffected(); n == 0 {
 		return nil
 	}
+	seat := "cancelled"
+	if outcome == "succeeded" {
+		seat = "submitted"
+	} else if outcome == "timed_out" {
+		seat = "timed_out"
+	}
+	if err = releaseSeat(ctx, tx, a.RunID, seat); err != nil {
+		return err
+	}
 	if _, err = tx.ExecContext(ctx, `UPDATE runs SET status=$2,finished_at=now(),error=CASE WHEN $2='failed' THEN $3 ELSE error END WHERE id=$1 AND status IN ('running','cancelling','collecting')`, a.RunID, runStatus, why); err != nil {
 		return err
 	}
@@ -738,5 +773,22 @@ func (s *Service) sweepTx(ctx context.Context, tx *sql.Tx, instance string) erro
  FROM agent_dispatches d WHERE d.run_id=r.id AND d.source_kind='external' AND r.status='queued'
  AND r.created_at<=now()-make_interval(secs=>LEAST($1::float8, COALESCE((r.author_payload#>>'{budget,maxDurationMS}')::float8/1000.0, $1::float8)))
  AND ($2::uuid IS NULL OR d.instance_id=$2::uuid)`, s.ClaimWait.Seconds(), scope)
+	if err != nil {
+		return err
+	}
+	// Seat leases of finished, cancelled or closed work are reclaimed even when
+	// the Bridge never reports back (offline, revoked, hard deadline).
+	if _, err = tx.ExecContext(ctx, `UPDATE agent_browser_leases l SET state='closing'
+ FROM agent_tokens t, runs r
+ WHERE t.id=l.token_id AND t.seat AND r.id=l.author_run_id AND NOT l.reclaimed AND l.state IN ('opening','ready')
+ AND (r.status<>'running' OR EXISTS(SELECT FROM external_author_claims c JOIN dispatch_attempts da ON da.attempt_id=c.attempt_id WHERE c.run_id=r.id AND da.state='closed'))`); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE external_author_claims c SET state='timed_out' FROM agent_tokens t, dispatch_attempts da
+ WHERE t.id=c.token_id AND t.seat AND da.attempt_id=c.attempt_id AND da.state='closed' AND c.state='active'`); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE agent_tokens t SET revoked_at=now() WHERE t.seat AND t.revoked_at IS NULL
+ AND EXISTS(SELECT FROM external_author_claims c WHERE c.token_id=t.id AND c.state<>'active')`)
 	return err
 }

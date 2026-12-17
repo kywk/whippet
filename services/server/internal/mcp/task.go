@@ -137,17 +137,28 @@ func (s *Service) callExternalTool(ctx context.Context, token core.AgentToken, o
 	if err != nil {
 		return mcpToolError()
 	}
-	c, prior, replay, err := s.deps.Author.ReserveExternalToolCall(ctx, token, runID, attemptID, leaseID, callID, name, canonical, registry)
-	if err != nil {
+	receipt, ok := s.runExternalToolCall(ctx, token, runID, attemptID, leaseID, callID, name, canonical, nested, registry, outer.Limits.MaxOutputBytes)
+	if !ok {
 		return mcpToolDenial(name)
 	}
+	return externalToolMCPResult(receipt, name, outer.Limits.MaxOutputBytes)
+}
+
+// runExternalToolCall is the one reservation, execution and completion path for
+// claim-scoped tools. MCP task_tool_call and Bridge tool calls (through a seat
+// claim) both use it. ok=false means the reservation was refused.
+func (s *Service) runExternalToolCall(ctx context.Context, token core.AgentToken, runID, attemptID, leaseID, callID, name string, canonical []byte, nested toolregistry.ToolDefinition, registry *toolregistry.ToolRegistry, outerLimit int) (author.ExternalToolReceipt, bool) {
+	c, prior, replay, err := s.deps.Author.ReserveExternalToolCall(ctx, token, runID, attemptID, leaseID, callID, name, canonical, registry)
+	if err != nil {
+		return author.ExternalToolReceipt{}, false
+	}
 	if replay {
-		return externalToolMCPResult(prior, name, outer.Limits.MaxOutputBytes)
+		return prior, true
 	}
 	toolCtx, cancel := context.WithTimeout(ctx, time.Duration(nested.Limits.TimeoutMS)*time.Millisecond)
 	defer cancel()
 	receipt := s.executeExternalTool(toolCtx, token, c, nested, callID, canonical)
-	if len(receipt.Value) > outer.Limits.MaxOutputBytes || len(receipt.Value) > nested.Limits.MaxOutputBytes {
+	if len(receipt.Value) > outerLimit || len(receipt.Value) > nested.Limits.MaxOutputBytes {
 		receipt = author.ExternalToolReceipt{Error: "tool_unavailable"}
 	}
 	cleanupCtx, done := context.WithTimeout(context.Background(), 3*time.Second)
@@ -155,7 +166,30 @@ func (s *Service) callExternalTool(ctx context.Context, token core.AgentToken, o
 		receipt = author.ExternalToolReceipt{Error: "unknown_result"}
 	}
 	done()
-	return externalToolMCPResult(receipt, name, outer.Limits.MaxOutputBytes)
+	return receipt, true
+}
+
+// ExecuteExternalTool serves one claim-scoped tool for a Bridge attempt whose
+// seat claim already exists. The result is the shared receipt.
+func (s *Service) ExecuteExternalTool(ctx context.Context, token core.AgentToken, runID, attemptID, leaseID, callID, name string, args []byte) author.ExternalToolReceipt {
+	ctx = context.WithValue(ctx, seatAuthKey{}, token)
+	registry, err := toolregistry.Load()
+	if err != nil {
+		return author.ExternalToolReceipt{Error: "tool_unavailable"}
+	}
+	nested, ok := registry.Tool(name)
+	if !ok {
+		return author.ExternalToolReceipt{Error: "tool_unavailable"}
+	}
+	canonical, err := toolregistry.ValidateArguments(nested, args)
+	if err != nil {
+		return author.ExternalToolReceipt{Error: "tool_unavailable"}
+	}
+	receipt, ok := s.runExternalToolCall(ctx, token, runID, attemptID, leaseID, callID, name, canonical, nested, registry, nested.Limits.MaxOutputBytes)
+	if !ok {
+		return author.ExternalToolReceipt{Error: "tool_unavailable"}
+	}
+	return receipt
 }
 
 func externalToolMCPResult(receipt author.ExternalToolReceipt, name string, limit int) *sdk.CallToolResult {

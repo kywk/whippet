@@ -334,6 +334,11 @@ WHERE instance_id=$1 AND state IN ('leased','running','reconciling') RETURNING r
 		if _, err = tx.ExecContext(ctx, `UPDATE runs SET status='cancelling',cancellation_reason=COALESCE(cancellation_reason,'instance_revoked') WHERE id=ANY($1::uuid[]) AND status='running'`, pq.Array(runs)); err != nil {
 			return RevokeResult{}, err
 		}
+		for _, r := range runs {
+			if err = releaseSeat(ctx, tx, r, "revoked"); err != nil {
+				return RevokeResult{}, err
+			}
+		}
 	}
 	if err = audit(ctx, tx, "user", actor.ID, workspace, "bridge.instance_revoked", "instance", id, map[string]any{"requestId": requestID, "cancelled": len(runs)}); err != nil {
 		return RevokeResult{}, err

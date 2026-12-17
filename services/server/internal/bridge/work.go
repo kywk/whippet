@@ -143,7 +143,7 @@ func (s *Service) Tool(ctx context.Context, in Instance, attemptID string, req T
 	}
 	execCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), toolTimeout)
 	defer cancel()
-	value, execErr := s.Tools.Execute(execCtx, a.lease(), req.Tool, args)
+	value, execErr := s.Tools.Execute(execCtx, a.lease(), req.CallID, req.Tool, args)
 	rc := toolReceipt{State: "done", Result: value}
 	switch {
 	case execErr != nil && errors.Is(execErr, ErrUnknownResult):

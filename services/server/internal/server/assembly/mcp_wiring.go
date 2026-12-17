@@ -24,7 +24,9 @@ func newMCPService(p *services, engine *server.Engine) *mcp.Service {
 	if engine != nil {
 		deps.Runtime = engine
 	}
-	return mcp.NewService(p.DB, deps)
+	svc := mcp.NewService(p.DB, deps)
+	p.externalTools = svc
+	return svc
 }
 
 type mcpWorkspaces struct{ *workspace.Service }

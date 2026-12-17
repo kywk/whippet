@@ -6,7 +6,11 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"github.com/whippet/whippet/services/server/internal/node"
+	"io"
+	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/whippet/whippet/services/server/internal/access"
 	"github.com/whippet/whippet/services/server/internal/agentaccess"
@@ -45,8 +49,10 @@ func newBridgeFlow(t *testing.T) *bridgeFlow {
 			t.Fatal(err)
 		}
 	}
-	if _, err := p.DB.ExecContext(ctx, `INSERT INTO role_assignments(workspace_id,role,source_id,state) VALUES($1,'workspace-setup',$2,'assigned') ON CONFLICT (workspace_id,role) DO UPDATE SET source_id=$2,state='assigned'`, ws.ID, src.ID); err != nil {
-		t.Fatal(err)
+	for _, role := range []string{"workspace-setup", "qa-author"} {
+		if _, err := p.DB.ExecContext(ctx, `INSERT INTO role_assignments(workspace_id,role,source_id,state) VALUES($1,$2,$3,'assigned') ON CONFLICT (workspace_id,role) DO UPDATE SET source_id=$3,state='assigned'`, ws.ID, role, src.ID); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return &bridgeFlow{p: p, ctx: ctx, ws: ws, src: src.ID, svc: p.bridgeService(), super: super}
 }
@@ -70,7 +76,7 @@ func (f *bridgeFlow) interview(t *testing.T, text string) string {
 
 func (f *bridgeFlow) pairBridge(t *testing.T) (bridge.Instance, string) {
 	t.Helper()
-	pr, err := f.svc.CreatePairing(f.ctx, f.super, f.src, "", "https://w.test", bridge.PairingRequest{RequestID: "rq-" + core.NewID(), Roles: []string{"workspace-setup"}, WorkspaceIDs: []string{f.ws.ID}})
+	pr, err := f.svc.CreatePairing(f.ctx, f.super, f.src, "", "https://w.test", bridge.PairingRequest{RequestID: "rq-" + core.NewID(), Roles: []string{"workspace-setup", "qa-author"}, WorkspaceIDs: []string{f.ws.ID}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +88,7 @@ func (f *bridgeFlow) pairBridge(t *testing.T) (bridge.Instance, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = f.p.DB.ExecContext(f.ctx, `INSERT INTO execution_policies(id,workspace_id,instance_id,revision,stages) VALUES($1,$2,$3,1,ARRAY['explore'])`, core.NewID(), f.ws.ID, in.ID); err != nil {
+	if _, err = f.p.DB.ExecContext(f.ctx, `INSERT INTO execution_policies(id,workspace_id,instance_id,revision,stages) VALUES($1,$2,$3,1,ARRAY['explore','script_trial','validate','repair'])`, core.NewID(), f.ws.ID, in.ID); err != nil {
 		t.Fatal(err)
 	}
 	return in, res.Credential
@@ -260,5 +266,240 @@ func TestBridgeFlowUnclaimedTimesOut(t *testing.T) {
 	f.p.DB.QueryRowContext(f.ctx, `SELECT status,error FROM runs WHERE id=$1`, run).Scan(&st, &msg)
 	if st != "timed_out" || msg == "" {
 		t.Fatalf("%s %q", st, msg)
+	}
+}
+
+type seatFlow struct {
+	*bridgeFlow
+	engine  interface{ Tick(context.Context) error }
+	peer    *browserTestPeer
+	in      bridge.Instance
+	lease   *bridge.Lease
+	run     string
+	session string
+	call    bridge.ToolRequest
+}
+
+// openSeat drives one Bridge browser call end to end against a fake Manager:
+// the first call leases a Manager seat, then the Manager replies.
+func openSeat(t *testing.T) *seatFlow {
+	t.Helper()
+	f := newBridgeFlow(t)
+	p, ctx := f.p, f.ctx
+	config := workspacedomain.WorkspaceConfig{Name: "Bridge flow", Targets: []workspacedomain.WorkspaceOrigin{{Name: "synthetic", Origin: "https://bridge.invalid"}}, Dependencies: []workspacedomain.WorkspaceOrigin{}, ExcludedOrigins: []string{}, LoginRoles: []workspacedomain.WorkspaceRole{}, TimeoutMS: 15000}
+	if _, err := p.DB.ExecContext(ctx, `UPDATE workspaces SET lifecycle='active',scope_status='confirmed',authorization_revision=1,canonical_config=$2 WHERE id=$1`, f.ws.ID, core.JSONText(config)); err != nil {
+		t.Fatal(err)
+	}
+	if err := configureTestAuthorTarget(t, p, ctx, f.ws.ID, "builtin"); err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	engine := newFixtureEngine(p, log)
+	peer := &browserTestPeer{messages: make(chan core.Envelope, 32)}
+	runFixtureBrowserLeases(t, ctx, p, "bridge-seat-mgr", engine)
+	session, err := engine.AttachAuthenticatedManager(node.WithPrincipal(ctx, node.Principal{DeploymentToken: true}), "bridge-seat-mgr", peer, core.ManagerHello{Capacity: 1, GatewayAuthor: true}, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { engine.Detach(session) })
+	if err = engine.Handle(ctx, session, core.NewEnvelope("heartbeat", "bridge-seat-mgr", "", "", map[string]any{"active": []any{}, "sessions": []any{}})); err != nil {
+		t.Fatal(err)
+	}
+	nextBrowserMessage(t, peer, "heartbeat_ack")
+	newMCPService(p, engine) // wires the shared claim-scoped tool core
+
+	in, _ := f.pairBridge(t)
+	run := f.interview(t, "請確認設定範圍。")
+	cl, err := f.svc.Claim(ctx, in, bridge.ClaimRequest{RequestID: "claim-seat", AvailableSlots: 1})
+	if err != nil || cl.Lease == nil {
+		t.Fatalf("%+v %v", cl, err)
+	}
+	l := cl.Lease
+	hasBrowser := false
+	for _, tool := range l.AllowedTools {
+		hasBrowser = hasBrowser || tool == "browser_snapshot"
+	}
+	if !hasBrowser {
+		t.Fatalf("lease lacks browser tools: %v", l.AllowedTools)
+	}
+	call := bridge.ToolRequest{LeaseID: l.LeaseID, Generation: l.Generation, CallID: "seat-call-1", Tool: "browser_snapshot", Arguments: json.RawMessage(`{}`)}
+	done := make(chan error, 1)
+	go func() { _, err := f.svc.Tool(ctx, in, l.AttemptID, call); done <- err }()
+	var open core.Envelope
+	select {
+	case open = <-peer.messages:
+	case err := <-done:
+		t.Fatalf("tool ended before opening a seat: %v", err)
+	case <-time.After(3 * time.Second):
+		t.Fatal("no session.open")
+	}
+	var op struct {
+		SessionID string `json:"sessionId"`
+		LeaseID   string `json:"leaseId"`
+	}
+	if json.Unmarshal(open.Payload, &op) != nil || !core.ValidID(op.SessionID) {
+		t.Fatal("open carried no lease")
+	}
+	if err = engine.Handle(ctx, session, core.NewEnvelope("session.ready", "bridge-seat-mgr", "", "", map[string]string{"sessionId": op.SessionID, "leaseId": op.LeaseID})); err != nil {
+		t.Fatal(err)
+	}
+	callWire := nextBrowserMessage(t, peer, "session.call")
+	var cp struct {
+		CallID string `json:"callId"`
+	}
+	json.Unmarshal(callWire.Payload, &cp)
+	if err = engine.Handle(ctx, session, core.NewEnvelope("session.reply", "bridge-seat-mgr", "", "", map[string]any{"sessionId": op.SessionID, "leaseId": op.LeaseID, "callId": cp.CallID, "result": map[string]any{"snapshot": "synthetic"}})); err != nil {
+		t.Fatal(err)
+	}
+	if err = <-done; err != nil {
+		t.Fatalf("browser tool: %v", err)
+	}
+	return &seatFlow{bridgeFlow: f, engine: engine, peer: peer, in: in, lease: l, run: run, session: op.SessionID, call: call}
+}
+
+// seatReclaimed asserts the seat lease is closing, its hidden Token revoked and
+// the Manager told to close it.
+func (f *seatFlow) seatReclaimed(t *testing.T) {
+	t.Helper()
+	var state string
+	f.p.DB.QueryRowContext(f.ctx, `SELECT state FROM agent_browser_leases WHERE session_id=$1`, f.session).Scan(&state)
+	var revoked bool
+	f.p.DB.QueryRowContext(f.ctx, `SELECT revoked_at IS NOT NULL FROM agent_tokens WHERE seat AND workspace_id=$1`, f.ws.ID).Scan(&revoked)
+	if state != "closing" || !revoked {
+		t.Fatalf("seat state=%s revoked=%v", state, revoked)
+	}
+	if err := f.engine.Tick(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.After(2 * time.Second)
+	for closed := false; !closed; {
+		select {
+		case m := <-f.peer.messages:
+			closed = m.Type == "session.close"
+		case <-deadline:
+			t.Fatal("Manager was never told to close the seat")
+		}
+	}
+}
+
+// Browser tools from a Bridge lease go through the same managed browser lease
+// MCP uses: a Manager seat is leased on first use and calls dedupe on the callId.
+func TestBridgeFlowBrowserSeat(t *testing.T) {
+	f := openSeat(t)
+	p, ctx := f.p, f.ctx
+	if _, err := f.svc.Tool(ctx, f.in, f.lease.AttemptID, f.call); err != nil {
+		t.Fatal(err) // resend replays the receipt
+	}
+	select {
+	case m := <-f.peer.messages:
+		t.Fatalf("resend reached the Manager: %s", m.Type)
+	default:
+	}
+	var leases, seatTokens, listed int
+	p.DB.QueryRowContext(ctx, `SELECT count(*) FROM agent_browser_leases WHERE author_run_id=$1`, f.run).Scan(&leases)
+	p.DB.QueryRowContext(ctx, `SELECT count(*) FROM agent_tokens WHERE seat AND workspace_id=$1`, f.ws.ID).Scan(&seatTokens)
+	if toks, err := p.AccessService.AgentTokens(ctx, f.ws.ID); err == nil {
+		listed = len(toks)
+	}
+	if leases != 1 || seatTokens != 1 || listed != 0 {
+		t.Fatalf("leases=%d seat tokens=%d listed=%d", leases, seatTokens, listed)
+	}
+}
+
+// Cancel, revoke and lease expiry each give the Manager seat back; none waits
+// for the 30 minute browser deadline.
+func TestBridgeFlowSeatReclaimedOnCancel(t *testing.T) {
+	f := openSeat(t)
+	if _, err := f.p.RunService.Cancel(f.ctx, f.run); err != nil {
+		t.Fatal(err)
+	}
+	if hb, err := f.svc.Heartbeat(f.ctx, f.in, f.lease.AttemptID, bridge.HeartbeatRequest{LeaseID: f.lease.LeaseID, Generation: f.lease.Generation}); err != nil || !hb.CancelRequested {
+		t.Fatalf("%+v %v", hb, err)
+	}
+	f.seatReclaimed(t)
+	next := f.call
+	next.CallID = "seat-call-2"
+	if _, err := f.svc.Tool(f.ctx, f.in, f.lease.AttemptID, next); err == nil {
+		t.Fatal("tool call accepted after cancel")
+	}
+}
+
+func TestBridgeFlowSeatReclaimedOnRevoke(t *testing.T) {
+	f := openSeat(t)
+	if _, err := f.svc.Revoke(f.ctx, f.super, f.src, "", f.in.ID, "rv-seat-1"); err != nil {
+		t.Fatal(err)
+	}
+	f.seatReclaimed(t)
+}
+
+func TestBridgeFlowSeatReclaimedOnExpiry(t *testing.T) {
+	f := openSeat(t)
+	if _, err := f.p.DB.ExecContext(f.ctx, `UPDATE dispatch_attempts SET lease_expires_at=now()-interval '1 second',deadline_at=now()-interval '1 second' WHERE attempt_id=$1`, f.lease.AttemptID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.Sweep(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.seatReclaimed(t)
+	if st := f.runState(t, f.run); st != "timed_out" {
+		t.Fatalf("run %s", st)
+	}
+}
+
+// test-author through a Bridge lease: interview -> candidate script submitted ->
+// the draft revision advances through the shared completion path.
+func TestBridgeFlowTestAuthorUpdatesDraft(t *testing.T) {
+	f := newBridgeFlow(t)
+	p, ctx := f.p, f.ctx
+	test, err := p.TestcaseService.CreateTest(ctx, f.ws.ID, "bridge draft", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess, _, err := p.TestcaseService.StartEditingSession(ctx, test.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := p.TestcaseService.SaveDraft(ctx, test.ID, sess.ID, sess.Draft.Revision, "// old script")
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, _ := f.pairBridge(t)
+	sub, err := p.AuthorService.CreateAuthor(ctx, test.ID, sess.ID, "請把標題檢查寫進腳本。", d.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kind, exec string
+	if err = p.DB.QueryRowContext(ctx, `SELECT source_kind,execution FROM agent_dispatches WHERE run_id=$1`, sub.Run.ID).Scan(&kind, &exec); err != nil || kind != "external" || exec != "delegated" {
+		t.Fatalf("route %s %s %v", kind, exec, err)
+	}
+	cl, err := f.svc.Claim(ctx, in, bridge.ClaimRequest{RequestID: "claim-draft", AvailableSlots: 1})
+	if err != nil || cl.Lease == nil || cl.Lease.RunID != sub.Run.ID {
+		t.Fatalf("%+v %v", cl, err)
+	}
+	l := cl.Lease
+	out := json.RawMessage(`{"message":"已加入標題檢查。","script":"// new script\nawait page.title();","requestValidation":false}`)
+	res, err := f.svc.Submit(ctx, in, l.AttemptID, bridge.SubmitRequest{SubmitID: "sub-draft-1", LeaseID: l.LeaseID, Generation: l.Generation, Kind: "candidate", Output: out})
+	if err != nil || res.State != "accepted" {
+		t.Fatalf("%+v %v", res, err)
+	}
+	var script string
+	var revision int
+	if err = p.DB.QueryRowContext(ctx, `SELECT r.script,d.current_revision FROM drafts d JOIN draft_revisions r ON r.test_id=d.test_id AND r.revision=d.current_revision WHERE d.test_id=$1`, test.ID).Scan(&script, &revision); err != nil {
+		t.Fatal(err)
+	}
+	if revision <= d.Revision || script != "// new script\nawait page.title();" {
+		t.Fatalf("draft revision %d (was %d) script %q", revision, d.Revision, script)
+	}
+	if st := f.runState(t, sub.Run.ID); st != "succeeded" {
+		t.Fatalf("run %s", st)
+	}
+	// Re-submitting the same candidate does not move the draft again.
+	if again, err := f.svc.Submit(ctx, in, l.AttemptID, bridge.SubmitRequest{SubmitID: "sub-draft-1", LeaseID: l.LeaseID, Generation: l.Generation, Kind: "candidate", Output: out}); err != nil || !again.Replayed {
+		t.Fatalf("%+v %v", again, err)
+	}
+	var after int
+	p.DB.QueryRowContext(ctx, `SELECT current_revision FROM drafts WHERE test_id=$1`, test.ID).Scan(&after)
+	if after != revision {
+		t.Fatalf("replay moved the draft: %d -> %d", revision, after)
 	}
 }
