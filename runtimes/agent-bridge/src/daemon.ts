@@ -108,7 +108,7 @@ export class BridgeDaemon {
   async runAttempt(claim: Claim, heartbeatSeconds: number, outer?: AbortSignal): Promise<AttemptSummary> {
     const { lease } = claim, id = lease.attemptId, journal = this.o.journal, api = this.o.api;
     let route;
-    const formal = claim.stage === 'validate'; // formal validation is collected by the Bridge itself, not routed to a host
+    const formal = claim.stage === 'validate' && !!this.o.evidence; // formal validation is collected by the Bridge itself, not routed to a host
     try {
       if (claim.instanceId !== this.o.instanceId) throw new BridgeError('host_rejected');
       route = formal ? undefined : routeSkill(this.o.routes, claim.role, claim.skillId);
@@ -123,9 +123,9 @@ export class BridgeDaemon {
     journal.recordClaim({ lease, runId: claim.runId, skillId: claim.skillId, host: hostKey, phase: 'claimed', deadlineAt: claim.deadlineAt });
     const record = () => journal.data.attempts[id]!;
     const deadline = Date.parse(claim.deadlineAt), expires = Date.parse(claim.expiresAt);
-    if ((formal ? !this.o.evidence : !host) || expires <= Date.now() || expires > deadline || deadline <= Date.now()) {
+    if (!host && !formal || expires <= Date.now() || expires > deadline || deadline <= Date.now()) {
       await this.stopAttempt(record(), 'rejected', outer);
-      return { attemptId: id, outcome: 'rejected', code: (formal ? this.o.evidence : host) ? 'lease_lost' : 'host_rejected' };
+      return { attemptId: id, outcome: 'rejected', code: host || formal ? 'lease_lost' : 'host_rejected' };
     }
     journal.update(id, { phase: 'running' });
     const controller = new AbortController();
