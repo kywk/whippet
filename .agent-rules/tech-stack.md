@@ -1,5 +1,7 @@
 # 技術堆疊
 
+> Agent 多來源改版的模型管理、執行位置及 V1 checksum 依[架構設計](../docs/architecture/agent-access.md)。
+
 [主規範](../AGENTS.md)
 
 - Server 與 Manager：Go。Server 採單一模組化服務；Manager 獨立部署。

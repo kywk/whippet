@@ -2,6 +2,43 @@
 
 需求與技術邊界見 [MVP 規格](../requirements/mvp.md) 與 [架構設計](../architecture/design.md)。
 
+## Agent 接入與委派執行
+
+[規格](../requirements/agent-access/spec.md) · [架構圖](../architecture/agent-access.md) · [目標契約](../../contracts/agent-access-v1.md) · [任務卡](../requirements/agent-access/tickets/README.md) · [驗收](../requirements/agent-access/acceptance.md) · [開工](../requirements/agent-access/pm-prompt.md) · [分工](delegation.md#agent-接入與委派執行)
+
+2026-12-17 設計基準為 Whippet 9f455f7 與 Corgi 3d126ef。Q1–Q20 已確認。Go 1.27.4 上游 SDK 與 admin 測試通過，含 18 個子案測試。兩項需求、八份主文通過離線 Validate。尚無 Whippet 新路徑、真實 Gateway、模型或外部宿主整合結果。
+
+| 批次 | 交付門檻 |
+| --- | --- |
+| 1 獨立部署 | AA-01 至 03 在無 Corgi 下建工作區、直連撰稿並驗證。AA-04 另交上游介面實證或逐項缺口，獨立路徑可先交付 |
+| 2 外部接單 | AA-05 至 07 從外部主動連入，完成配對、受管瀏覽器接單、取消與重連 |
+| 3 委派試跑 | AA-08 至 10 在 Agent 主機檢查環境與站台，授權取得測試帳號，完成逐站登入與試跑 |
+| 4 正式驗證及 Corgi | AA-11 獨立驗收。AA-12、13 交付兩工作區不同子案、核准派工及證據，缺上游能力時分列受阻 |
+| 5 候選版本 | AA-14、15 移除舊路徑，兩種部署、所有入口及拒絕情境完成實測後交接 |
+
+| 批次 | 任務 | 前置 AA | 狀態 | Owner | 成果與實際驗證 |
+| --- | --- | --- | --- | --- | --- |
+| 設計 | AA-00 開工文件 | 無 | 完成 | Codex | 2026-12-17 規格、架構、契約、分工與驗收文件。未執行產品驗收。 |
+| 1 | [AA-01 路由與資料基線](../requirements/agent-access/tickets/aa-01.md) | 無 | 待辦 | — | — |
+| 1 | [AA-02 直連模型與本地驗證](../requirements/agent-access/tickets/aa-02.md) | 01 | 待辦 | — | — |
+| 1 | [AA-03 來源管理與角色指派](../requirements/agent-access/tickets/aa-03.md) | 01 | 待辦 | — | — |
+| 1 | [AA-04 SP6 串接實證](../requirements/agent-access/tickets/aa-04.md) | 無 | 待辦 | — | — |
+| 2 | [AA-05 Bridge 身分與接單服務](../requirements/agent-access/tickets/aa-05.md) | 01、02 | 待辦 | — | — |
+| 2 | [AA-06 常駐轉接器與三種宿主介面](../requirements/agent-access/tickets/aa-06.md) | 05 | 待辦 | — | — |
+| 2 | [AA-07 配對與接單監看](../requirements/agent-access/tickets/aa-07.md) | 03、05 | 待辦 | — | — |
+| 3 | [AA-08 執行環境與站台探測](../requirements/agent-access/tickets/aa-08.md) | 05、06 | 待辦 | — | — |
+| 3 | [AA-09 帳密模式與授權交付](../requirements/agent-access/tickets/aa-09.md) | 08 | 待辦 | — | — |
+| 3 | [AA-10 委派探索與試跑](../requirements/agent-access/tickets/aa-10.md) | 08、09 | 待辦 | — | — |
+| 4 | [AA-11 正式證據與發佈門檻](../requirements/agent-access/tickets/aa-11.md) | 10 | 待辦 | — | — |
+| 4 | [AA-12 母案與子案管理](../requirements/agent-access/tickets/aa-12.md) | 01、03、04 | 待辦 | — | — |
+| 4 | [AA-13 Corgi 派工與節點](../requirements/agent-access/tickets/aa-13.md) | 11、12 | 待辦 | — | — |
+| 5 | [AA-14 移除舊派工與部署整合](../requirements/agent-access/tickets/aa-14.md) | 07、11、13 | 待辦 | — | — |
+| 5 | [AA-15 全入口驗收與交接](../requirements/agent-access/tickets/aa-15.md) | 14 | 待辦 | — | — |
+
+## Corgi 消費端 SDK 遷移
+
+舊 CS-00 為 2026-12-13 的設計紀錄。原 CS-01 至 CS-08 已由上方 AA 計畫取代，不再依舊卡派工。[原規格](../requirements/corgi-consumer-sdk/spec.md)保留供差異查核。
+
 ## QA 測試流程與執行可靠性
 
 [隔離驗收交接（2026-12-12）](handoff/2026-12-12-qa-workflow.md)整理版本、證據和回退方式。從 W1-06 真實基準接續，放行判定見本節任務表。

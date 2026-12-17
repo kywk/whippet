@@ -1,5 +1,7 @@
 # Whippet 平台契約 v1
 
+> 本檔記錄現行介面。新版 Agent 與正式證據另見[目標契約](agent-access-v1.md)。
+
 HTTP 使用 /api，MCP 使用 Streamable HTTP /mcp，Manager WSS 使用 protocolVersion 1。JSON 欄位採 camelCase，識別碼為字串，時間採 RFC 3339。HTTP 錯誤格式為 `{error:{code,message}}`。每次操作重新核對角色、Workspace 及資源歸屬。
 
 ## 開發登入

@@ -2,6 +2,34 @@
 
 依任務編號查詢負責角色與寫入範圍。各任務進度與驗收結果統一記錄於 [實作計畫](implementation.md)。
 
+## Agent 接入與委派執行
+
+[規格](../requirements/agent-access/spec.md) · [架構圖](../architecture/agent-access.md) · [目標契約](../../contracts/agent-access-v1.md) · [任務卡](../requirements/agent-access/tickets/README.md) · [驗收](../requirements/agent-access/acceptance.md) · [開工](../requirements/agent-access/pm-prompt.md) · [進度](implementation.md#agent-接入與委派執行)
+
+總指揮管理跨模組契約、共用檔案與整合。一人一檔，開始前在進度表填具名 owner，重疊路徑先列實際檔名。V1 由 AA-01 統一收斂，後批的資料差異交同一 owner 處理。Web 共用 api.ts、types.ts 與路由由 AA-03 依序交 AA-07、08、09、11、12。Bridge 核心由 AA-06 統整，探測、登入、執行及證據各用獨立模組。共用組裝檔交總指揮。AA-11 和 AA-12 可並行，AA-13 於兩者後整合。
+
+| 任務 | 專責 | 寫入範圍 |
+| --- | --- | --- |
+| [AA-01 路由與資料基線](../requirements/agent-access/tickets/aa-01.md) | Server 核心 | db/migration/V1__schema.sql、db/schema.go、internal/agentaccess、workspace 建立交易 |
+| [AA-02 直連模型與本地驗證](../requirements/agent-access/tickets/aa-02.md) | 受管執行 | internal/author、run、browser、manager、worker/src/author 與模型通道 |
+| [AA-03 來源管理與角色指派](../requirements/agent-access/tickets/aa-03.md) | 全端管理 | agent 管理 HTTP、apps/web/src 的全站與工作區頁、API 型別 |
+| [AA-04 SP6 串接實證](../requirements/agent-access/tickets/aa-04.md) | Corgi 整合 | 隔離 SDK fixture、Corgi 差異報告。不得改動共用 Gateway |
+| [AA-05 Bridge 身分與接單服務](../requirements/agent-access/tickets/aa-05.md) | Server 接單 | internal/mcp、author/external*、Bridge HTTP、agentaccess 租約 |
+| [AA-06 常駐轉接器與三種宿主介面](../requirements/agent-access/tickets/aa-06.md) | Bridge | runtimes/agent-bridge、skills/whippet-worker |
+| [AA-07 配對與接單監看](../requirements/agent-access/tickets/aa-07.md) | Web 接單 | apps/web/src 的配對、節點清單、任務狀態頁 |
+| [AA-08 執行環境與站台探測](../requirements/agent-access/tickets/aa-08.md) | 執行資格 | agentaccess 探測、Bridge 探測模組、工作區目錄與站台設定 |
+| [AA-09 帳密模式與授權交付](../requirements/agent-access/tickets/aa-09.md) | 登入與機密 | workspace 測試帳號、憑證交付 API、Bridge 登入元件與帳號設定頁 |
+| [AA-10 委派探索與試跑](../requirements/agent-access/tickets/aa-10.md) | Playwright 執行 | Bridge 執行器、Worker 共用收集器、run 與工作區階段政策 |
+| [AA-11 正式證據與發佈門檻](../requirements/agent-access/tickets/aa-11.md) | 驗證與報告 | run 證據收件、附件、testcase、plan、Bridge 報告收集與 QA 結果頁 |
+| [AA-12 母案與子案管理](../requirements/agent-access/tickets/aa-12.md) | Corgi 管理 | services/server/go.mod、go.sum、internal/corgi 連線與建立、全站母案及子案 UI、建置設定 |
+| [AA-13 Corgi 派工與節點](../requirements/agent-access/tickets/aa-13.md) | Corgi 執行 | internal/corgi 派工回條與節點、agentgateway、server/assembly/corgi* |
+| [AA-14 移除舊派工與部署整合](../requirements/agent-access/tickets/aa-14.md) | 整合與維運 | deploy、建置腳本、舊 client、部署及現行契約入口 |
+| [AA-15 全入口驗收與交接](../requirements/agent-access/tickets/aa-15.md) | 整合 QA | scripts/test、隔離驗收與 docs/tracking/handoff |
+
+## Corgi 消費端 SDK 遷移
+
+舊 CS-00 為 2026-12-13 的設計紀錄。原 CS-01 至 CS-08 已由上方 AA 計畫取代，不再依舊卡派工。[原規格](../requirements/corgi-consumer-sdk/spec.md)保留供差異查核。
+
 ## QA 測試流程與執行可靠性
 
 [規格](../requirements/qa-workflow/spec.md) · [系統設計](../architecture/qa-workflow.md) · [任務卡](../requirements/qa-workflow/tickets/README.md) · [驗收](../requirements/qa-workflow/acceptance.md) · [開工交接](../requirements/qa-workflow/pm-prompt.md) · [進度](implementation.md#qa-測試流程與執行可靠性)

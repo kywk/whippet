@@ -1,5 +1,7 @@
 # Whippet 架構與協定
 
+[Agent 接入與委派執行架構](agent-access.md)為三種來源與 Corgi SP6 的目標設計。下方執行邊界及[單軌架構](agent-gateway.md)記錄改版前現況。
+
 下一階段的[QA 測試流程設計](qa-workflow.md)說明待實作的非同步訊息、對帳與安全復原。上線介面以現行契約為準。
 
 ## 執行邊界

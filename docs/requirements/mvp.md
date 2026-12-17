@@ -1,5 +1,7 @@
 # Whippet MVP 規格
 
+> Agent 接入、執行位置、模型金鑰與驗證採認依[新版規格](agent-access/spec.md)。下表保留改版前基線。
+
 狀態：需求基線已確認；本文件細節為可直接實作的預設。各階段實作與驗收以 docs/tracking/implementation.md 為準。
 
 ## 目標
