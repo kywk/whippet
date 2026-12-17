@@ -1,0 +1,69 @@
+package assembly
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"time"
+
+	"github.com/whippet/whippet/services/server/internal/author"
+	"github.com/whippet/whippet/services/server/internal/bridge"
+	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/httpapi"
+	"github.com/whippet/whippet/services/server/internal/run"
+)
+
+// bridgeTasks builds the Bridge task snapshot from the same fixed author
+// payload MCP task_claim uses, so both entrances hand out identical tasks.
+type bridgeTasks struct{ authoring **author.Service[run.Run] }
+
+func (b bridgeTasks) Load(ctx context.Context, tx *sql.Tx, c bridge.ClaimInfo) (bridge.Task, error) {
+	var raw []byte
+	if err := tx.QueryRowContext(ctx, `SELECT author_payload FROM runs WHERE id=$1 AND workspace_id=$2`, c.RunID, c.WorkspaceID).Scan(&raw); err != nil {
+		return bridge.Task{}, core.DBError(err)
+	}
+	var input author.AuthorInput
+	if json.Unmarshal(raw, &input) != nil || input.Budget == nil {
+		return bridge.Task{}, core.ErrInvalid
+	}
+	tools := author.ExternalTools(input)
+	claim := author.ExternalClaim{RunID: c.RunID, AttemptID: c.AttemptID, LeaseID: c.LeaseID, WorkspaceID: c.WorkspaceID, State: "active", ExpiresAt: c.ExpiresAt, DeadlineAt: c.DeadlineAt,
+		ContextRevision: input.ContextRevision, AllowedTools: tools}
+	task, err := (*b.authoring).ExternalTask(ctx, tx, claim)
+	if err != nil {
+		return bridge.Task{}, err
+	}
+	payload, err := json.Marshal(task)
+	if err != nil {
+		return bridge.Task{}, err
+	}
+	allowed := make([]string, 0, len(task.ContextBundle.Author.AllowedTools))
+	allowed = append(allowed, task.ContextBundle.Author.AllowedTools...)
+	return bridge.Task{Payload: payload, AllowedTools: allowed, MaxToolCalls: input.Budget.MaxToolCalls,
+		MaxDuration: time.Duration(input.Budget.MaxDurationMS) * time.Millisecond, Revision: input.ContextRevision, Challenge: core.NewID()}, nil
+}
+
+// withBridge mounts the Bridge wire and pairing management. Tool execution and
+// candidate application are ports that stay nil here: tool and submit answer
+// not_configured until an adapter for the author completion path is supplied.
+func (s *services) bridgeService() *bridge.Service {
+	if s.DB == nil {
+		return nil
+	}
+	return bridge.New(bridge.Config{DB: s.DB, Tasks: bridgeTasks{&s.AuthorService}})
+}
+
+// sweepBridge advances overdue Bridge leases (reconciling, timed_out, unclaimed).
+func (s *services) sweepBridge(ctx context.Context) error {
+	if svc := s.bridgeService(); svc != nil {
+		return svc.Sweep(ctx)
+	}
+	return nil
+}
+
+func (s *services) withAgentBridge(api *httpapi.API) *httpapi.API {
+	if svc := s.bridgeService(); svc != nil {
+		return api.WithAgentBridge(svc)
+	}
+	return api
+}

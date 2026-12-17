@@ -53,7 +53,7 @@ func (s *services) engine(log *slog.Logger) *server.Engine {
 			for _, step := range []func(context.Context) error{
 				s.BrowserService.ExpireBrowserLeases, s.AuthorService.ExpireExternalClaims,
 				s.Nodes.FinalizeManagers, s.WorkspaceService.FinalizeArchives,
-				s.TestcaseService.FinalizeDiscardingSessions, s.cancelRevokedManaged,
+				s.TestcaseService.FinalizeDiscardingSessions, s.cancelRevokedManaged, s.sweepBridge,
 			} {
 				if err := step(ctx); err != nil {
 					return err
