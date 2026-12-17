@@ -19,7 +19,7 @@ export interface AgentSource {
   revision: number;
   version: number;
   updatedAt: string;
-  config: { baseURL?: string; protocol?: AgentProtocol; model?: string; engine?: string; credentialConfigured: boolean };
+  config: { baseURL?: string; protocol?: AgentProtocol; model?: string; engine?: string; project?: string; accessClient?: string; credentialConfigured: boolean };
   configured: boolean;
   health: AgentHealth;
   reason?: string;
@@ -31,7 +31,7 @@ export interface AgentSourceDraft {
   kind: AgentKind;
   enabled: boolean;
   roles: AgentRole[];
-  config: { baseURL: string; protocol: AgentProtocol; model: string; engine: string; secret?: string; rotateSecret?: string };
+  config: { baseURL: string; protocol: AgentProtocol; model: string; engine: string; project?: string; accessClient?: string; secret?: string; rotateSecret?: string };
 }
 
 export interface AgentGrantWorkspace { workspaceId: string; roles: AgentRole[] }
@@ -66,7 +66,26 @@ export interface AgentAdminApi extends AgentBridgeApi {
   getPolicy(signal?: AbortSignal): Promise<AgentPolicyView>;
   putPolicy(input: AgentPolicyView, signal?: AbortSignal): Promise<AgentPolicyView>;
   getAssignments(workspaceId: string, signal?: AbortSignal): Promise<AgentAssignments>;
-  putAssignments(workspaceId: string, expectedRevision: number, items: { role: AgentRole; sourceId: string | null }[], signal?: AbortSignal): Promise<AgentAssignments>;
+  /** 首次選用 Corgi 時回 202，帶 linkId；此時只寫入建立意圖，尚未呼叫 Corgi。 */
+  putAssignments(workspaceId: string, expectedRevision: number, items: { role: AgentRole; sourceId: string | null }[], signal?: AbortSignal): Promise<AgentAssignments & { linkId?: string }>;
+  getCorgiLink(workspaceId: string, signal?: AbortSignal): Promise<CorgiLink | null>;
+  reconcileCorgiLink(workspaceId: string, signal?: AbortSignal): Promise<CorgiLink>;
+  /** 母案：validate 離線檢查 Manifest；plan 與 Gateway 握手比對；register 補送缺件（不代為核准）。 */
+  corgiParent(sourceId: string, action: 'validate' | 'plan' | 'register', signal?: AbortSignal): Promise<CorgiParentReport>;
+}
+
+export type CorgiLinkStatus = 'creating' | 'pending_setup' | 'partial' | 'available' | 'unavailable' | 'paused' | 'archived' | 'no_access';
+export interface CorgiRequirement { name: string; available: boolean; reason?: string; pendingApproval?: boolean }
+export interface CorgiLink {
+  linkId: string; workspaceId: string; sourceId: string; externalProjectId: string; projectId?: string;
+  status: CorgiLinkStatus; revision: number; lastCheckedAt?: string; reason?: string; traceId?: string; retryAt?: string;
+  configured: number; available: number; total: number; requirements: CorgiRequirement[];
+}
+export interface CorgiParentCheck { check: string; status: 'ok' | 'failed' | 'pending' | 'skipped'; reason?: string; detail?: string }
+export interface CorgiParentReport {
+  operation: 'validate' | 'plan' | 'register'; ok: boolean; manifestHash?: string; traceId?: string; checkedAt: string;
+  accessClient?: string; projectId?: string; registrationId?: string; checks: CorgiParentCheck[];
+  items?: { Kind: string; Name: string; Status: string; ActionRequired: string }[];
 }
 
 export interface AgentBridgeApi extends AgentExecutionApi {

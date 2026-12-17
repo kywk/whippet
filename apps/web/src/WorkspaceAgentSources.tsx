@@ -3,6 +3,7 @@ import { ApiError, errorMessage } from './api';
 import { AGENT_ROLES, AGENT_ROLE_LABELS } from './agentTypes';
 import type { AgentAdminApi, AgentRole, AgentSource, AgentSourceDraft } from './agentTypes';
 import { AgentInstances } from './AgentInstances';
+import { WorkspaceCorgiLink } from './CorgiLink';
 import { AgentSourceForm, AgentSourceList, executionLabel, reasonLabel } from './AgentSources';
 import { Loading, Notice } from './components';
 import { useResource } from './hooks';
@@ -46,7 +47,7 @@ export function WorkspaceAgentSources({ api, workspaceId, canManage, active }: P
 
   async function save() {
     const items = AGENT_ROLES.filter((role) => role in draft).map((role) => ({ role, sourceId: draft[role] ?? null }));
-    const err = await run('assign', async () => { await api.putAssignments(workspaceId, assignments.revision, items); setNotice('指派已儲存。'); });
+    const err = await run('assign', async () => { const saved = await api.putAssignments(workspaceId, assignments.revision, items); setNotice(saved.linkId ? '指派已儲存；已登記 Corgi 子案建立請求，系統會在背景建立，狀態見下方「Corgi 子案」。' : '指派已儲存。'); });
     if (err && err !== CONFLICT_TEXT) setNotice(err);
   }
   async function create(d: AgentSourceDraft) {
@@ -89,6 +90,8 @@ export function WorkspaceAgentSources({ api, workspaceId, canManage, active }: P
       <button type="button" className="button secondary" disabled={Boolean(busy)} onClick={retry}>重新載入</button>
       {dirty ? <span className="muted" role="status">有未儲存的變更（基於版本 {assignments.revision}）</span> : null}
     </div> : null}
+
+    <WorkspaceCorgiLink api={api} workspaceId={workspaceId} canManage={canManage} active={active} refreshKey={assignments.revision} />
 
     {canManage ? <>
       <h3>此工作區的私有來源</h3>

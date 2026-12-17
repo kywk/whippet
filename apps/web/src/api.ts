@@ -6,7 +6,7 @@ import { AGENT_ROLES } from './agentTypes';
 import type { AgentInstance, AgentInstanceWork, AgentPairing } from './agentBridgeTypes';
 import { EXEC_STAGES } from './agentExecutionTypes';
 import type { ExecEligibility, ExecPolicy, ExecProbe } from './agentExecutionTypes';
-import type { AgentAssignments, AgentKind, AgentPolicyView, AgentProbeResult, AgentRole, AgentSource, AgentSourceDraft } from './agentTypes';
+import type { AgentAssignments, AgentKind, CorgiLink, CorgiParentReport, AgentPolicyView, AgentProbeResult, AgentRole, AgentSource, AgentSourceDraft } from './agentTypes';
 import type { HistoryPage, RunActivity, SimilarTestSuggestion, VersionConversationMessage, VersionSummary, WorkspaceAgentRuntime, WorkspaceMember, WorkspaceNamedRunActivity, WorkspaceRunActivity } from './types';
 import type { ConversationCursor, ConversationPage, ConversationPageMessage } from './types';
 import type { WorkspaceAccountCredentials, WorkspaceProposalCredentialInput, WorkspaceProposalCredentialVersion } from './types';
@@ -133,6 +133,7 @@ function parseAgentSource(value: unknown): AgentSource {
     config: {
       baseURL: optionalString(config.baseURL), model: optionalString(config.model), engine: optionalString(config.engine),
       protocol: protocol === undefined ? undefined : choice(protocol, ['responses', 'chat_completions'] as const),
+      project: optionalString(record(config.config ?? {}).project), accessClient: optionalString(record(config.config ?? {}).accessClient),
       credentialConfigured: bool(config.credentialConfigured),
     },
     configured: bool(data.configured), health: choice(data.health, ['unchecked', 'ok', 'failed'] as const),
@@ -167,6 +168,32 @@ function parseAgentAssignments(value: unknown): AgentAssignments {
         sourceKind: a.sourceKind === undefined ? undefined : choice(a.sourceKind, ['direct', 'external', 'corgi'] as const),
         usable: bool(a.usable), reason: optionalString(a.reason),
       };
+    }),
+  };
+}
+const CORGI_STATUSES = ['creating', 'pending_setup', 'partial', 'available', 'unavailable', 'paused', 'archived', 'no_access'] as const;
+function parseCorgiLink(value: unknown): CorgiLink {
+  const d = record(value);
+  return {
+    linkId: string(d.linkId), workspaceId: string(d.workspaceId), sourceId: string(d.sourceId), externalProjectId: string(d.externalProjectId),
+    projectId: optionalString(d.projectId), status: choice(d.status, CORGI_STATUSES), revision: revision(d.revision),
+    lastCheckedAt: optionalString(d.lastCheckedAt), reason: optionalString(d.reason), traceId: optionalString(d.traceId), retryAt: optionalString(d.retryAt),
+    configured: optionalNumber(d.configured) ?? 0, available: optionalNumber(d.available) ?? 0, total: optionalNumber(d.total) ?? 0,
+    requirements: array(d.requirements ?? [], (item) => {
+      const r = record(item);
+      return { name: string(r.name), available: bool(r.available), reason: optionalString(r.reason), pendingApproval: r.pendingApproval === true };
+    }),
+  };
+}
+function parseCorgiReport(value: unknown): CorgiParentReport {
+  const d = record(value);
+  return {
+    operation: choice(d.operation, ['validate', 'plan', 'register'] as const), ok: bool(d.ok), manifestHash: optionalString(d.manifestHash),
+    traceId: optionalString(d.traceId), checkedAt: string(d.checkedAt), accessClient: optionalString(d.accessClient), projectId: optionalString(d.projectId),
+    registrationId: optionalString(d.registrationId),
+    checks: array(d.checks ?? [], (item) => {
+      const c = record(item);
+      return { check: string(c.check), status: choice(c.status, ['ok', 'failed', 'pending', 'skipped'] as const), reason: optionalString(c.reason), detail: optionalString(c.detail) };
     }),
   };
 }
@@ -249,8 +276,11 @@ function agentSourceBase(workspaceId: string | undefined): string {
 }
 function agentRequestId(): string { return crypto.randomUUID(); }
 function agentConfigBody(config: Partial<AgentSourceDraft['config']>) {
-  const { baseURL, protocol, model, engine, secret, rotateSecret } = config;
-  return { baseURL, protocol, model, engine, ...(secret ? { secret } : {}), ...(rotateSecret ? { rotateSecret } : {}) };
+  const { baseURL, protocol, model, engine, secret, rotateSecret, project, accessClient } = config;
+  const secrets = { ...(secret ? { secret } : {}), ...(rotateSecret ? { rotateSecret } : {}) };
+  // Corgi 母案：位址是 Gateway URL，專案與 Access Client 放 config；不送模型欄位。
+  if (project !== undefined) return { baseURL, config: { project, ...(accessClient ? { accessClient } : {}) }, ...secrets };
+  return { baseURL, protocol, model, engine, ...secrets };
 }
 
 function parseUser(value: unknown): DevUser {
@@ -1202,8 +1232,20 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
         return parseAgentAssignments(await request(`/workspaces/${id(workspaceId)}/agent-assignments`, 'GET', signal, undefined, false, 200));
       },
       async putAssignments(workspaceId, expectedRevision, list, signal) {
-        return parseAgentAssignments(await request(`/workspaces/${id(workspaceId)}/agent-assignments`, 'PUT', signal,
-          { requestId: agentRequestId(), expectedRevision, assignments: list }, false, 200));
+        const raw = await request(`/workspaces/${id(workspaceId)}/agent-assignments`, 'PUT', signal,
+          { requestId: agentRequestId(), expectedRevision, assignments: list }, false, [200, 202]);
+        return { ...parseAgentAssignments(raw), linkId: optionalString(record(raw).linkId) };
+      },
+      async getCorgiLink(workspaceId, signal) {
+        const d = record(await request(`/workspaces/${id(workspaceId)}/corgi-link`, 'GET', signal, undefined, false, 200));
+        return d.link == null ? null : parseCorgiLink(d.link);
+      },
+      async reconcileCorgiLink(workspaceId, signal) {
+        const d = record(await request(`/workspaces/${id(workspaceId)}/corgi-link/reconcile`, 'POST', signal, { requestId: agentRequestId() }, false, 200));
+        return parseCorgiLink(d.link);
+      },
+      async corgiParent(sourceId, action, signal) {
+        return parseCorgiReport(await request(`/admin/agent-sources/${id(sourceId)}/register`, 'POST', signal, { requestId: agentRequestId(), action }, false, 200));
       },
     },
     managers: {

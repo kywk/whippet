@@ -3,6 +3,7 @@ import { ApiError, errorMessage } from './api';
 import { AGENT_ROLES, AGENT_ROLE_LABELS } from './agentTypes';
 import type { AgentAdminApi, AgentPolicyView, AgentRole, AgentSource, AgentSourceDraft } from './agentTypes';
 import { AgentInstances } from './AgentInstances';
+import { CorgiParentPanel } from './CorgiParent';
 import { AgentSourceForm, AgentSourceList } from './AgentSources';
 import { Loading, Notice } from './components';
 import { useResource } from './hooks';
@@ -90,10 +91,10 @@ export function SiteAgentSources({ api, workspaces, canManage }: Props) {
 
     <div className="agent-section">
       <h2>全站來源</h2>
-      {creating && canManage ? <AgentSourceForm kinds={['direct', 'external']} busy={busy === 'create'} error={formError} onCancel={() => setCreating(false)} onSubmit={(d) => void create(d)} /> : null}
+      {creating && canManage ? <AgentSourceForm kinds={['direct', 'external', 'corgi']} busy={busy === 'create'} error={formError} onCancel={() => setCreating(false)} onSubmit={(d) => void create(d)} /> : null}
       <AgentSourceList sources={sources} canManage={() => canManage} kindsFor={(s) => [s.kind]} busyId={busy} onEdit={edit} onToggle={toggle}
-        renderExtra={(s) => s.kind === 'external' ? <AgentInstances api={api} source={s} workspaces={workspaces.map((w) => ({ id: w.id, name: w.name }))} canManage={canManage} /> : null}
-        onProbe={(s) => api.probeSource(undefined, s.id, s.kind === 'direct' ? ['model', 'tool'] : ['handshake']).then((r) => { retry(); return r; })} />
+        renderExtra={(s) => s.kind === 'external' ? <AgentInstances api={api} source={s} workspaces={workspaces.map((w) => ({ id: w.id, name: w.name }))} canManage={canManage} /> : s.kind === 'corgi' ? <CorgiParentPanel api={api} source={s} canManage={canManage} /> : null}
+        onProbe={(s) => api.probeSource(undefined, s.id, s.kind === 'direct' ? ['model', 'tool'] : s.kind === 'corgi' ? [] : ['handshake']).then((r) => { retry(); return r; })} />
     </div>
 
     <div className="agent-section">

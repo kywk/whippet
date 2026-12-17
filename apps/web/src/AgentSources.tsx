@@ -8,7 +8,7 @@ import { Notice, formatDate } from './components';
 
 export const healthText = { unchecked: '尚未測試', ok: '測試通過', failed: '測試失敗' } as const;
 export const reasonText: Record<string, string> = {
-  not_configured: '待設定：缺少位址、模型或金鑰',
+  not_configured: '待設定：缺少位址、模型、母案或金鑰',
   grant_revoked: '授權已撤回，此角色目前無法使用',
   forbidden: '無權使用此來源',
   disabled: '來源已停用',
@@ -24,7 +24,7 @@ export function executionLabel(kind?: AgentKind) {
 
 const emptyDraft = (kind: AgentKind): AgentSourceDraft => ({
   name: '', kind, enabled: true, roles: [...AGENT_ROLES],
-  config: { baseURL: '', protocol: 'responses', model: '', engine: 'builtin', secret: '' },
+  config: { baseURL: '', protocol: 'responses', model: '', engine: 'builtin', secret: '', ...(kind === 'corgi' ? { project: '', accessClient: '' } : {}) },
 });
 
 interface FormProps {
@@ -40,13 +40,16 @@ export function AgentSourceForm({ kinds, source, busy, error, onSubmit, onCancel
   const uid = useId();
   const [draft, setDraft] = useState<AgentSourceDraft>(() => source ? {
     name: source.name, kind: source.kind, enabled: source.enabled, roles: source.roles,
-    config: { baseURL: source.config.baseURL ?? '', protocol: source.config.protocol ?? 'responses', model: source.config.model ?? '', engine: source.config.engine ?? '', rotateSecret: '' },
+    config: { baseURL: source.config.baseURL ?? '', protocol: source.config.protocol ?? 'responses', model: source.config.model ?? '', engine: source.config.engine ?? '', rotateSecret: '',
+      ...(source.kind === 'corgi' ? { project: source.config.project ?? '', accessClient: source.config.accessClient ?? '' } : {}) },
   } : emptyDraft(kinds[0] ?? 'direct'));
   const direct = draft.kind === 'direct';
+  const corgi = draft.kind === 'corgi';
   const set = (patch: Partial<AgentSourceDraft>) => setDraft((d) => ({ ...d, ...patch }));
   const setConfig = (patch: Partial<AgentSourceDraft['config']>) => setDraft((d) => ({ ...d, config: { ...d.config, ...patch } }));
   const toggleRole = (role: AgentRole) => set({ roles: draft.roles.includes(role) ? draft.roles.filter((r) => r !== role) : [...draft.roles, role] });
-  const valid = draft.name.trim() !== '' && draft.roles.length > 0 && (!direct || (draft.config.baseURL.trim() !== '' && draft.config.model.trim() !== '' && (source ? true : Boolean(draft.config.secret))));
+  const valid = draft.name.trim() !== '' && draft.roles.length > 0 && (!direct || (draft.config.baseURL.trim() !== '' && draft.config.model.trim() !== '' && (source ? true : Boolean(draft.config.secret))))
+    && (!corgi || (draft.config.baseURL.trim() !== '' && (draft.config.project ?? '').trim() !== '' && (source ? true : Boolean(draft.config.secret))));
   function submit(event: FormEvent) {
     event.preventDefault();
     if (busy || !valid) return;
@@ -80,6 +83,19 @@ export function AgentSourceForm({ kinds, source, busy, error, onSubmit, onCancel
         : <label className="settings-field" htmlFor={`${uid}-secret`}>API 金鑰
           <input id={`${uid}-secret`} className="text-input" type="password" autoComplete="new-password" required value={draft.config.secret ?? ''} onChange={(e) => setConfig({ secret: e.target.value })} />
           <span className="hint">金鑰只寫入，不會再顯示。</span></label>}
+    </> : corgi ? <>
+      <div className="row">
+        <label className="settings-field" htmlFor={`${uid}-gw`}>Corgi Gateway 位址
+          <input id={`${uid}-gw`} className="text-input" type="url" inputMode="url" value={draft.config.baseURL} placeholder="https://corgi.example.com" required onChange={(e) => setConfig({ baseURL: e.target.value })} /></label>
+        <label className="settings-field" htmlFor={`${uid}-proj`}>母案（專案代稱或 prj_ ID）
+          <input id={`${uid}-proj`} className="text-input" value={draft.config.project ?? ''} required onChange={(e) => setConfig({ project: e.target.value.trim() })} /></label>
+      </div>
+      <label className="settings-field" htmlFor={`${uid}-ac`}>預期 Access Client（選填，ac_…；填了才會比對握手結果）
+        <input id={`${uid}-ac`} className="text-input" value={draft.config.accessClient ?? ''} onChange={(e) => setConfig({ accessClient: e.target.value.trim() })} /></label>
+      <label className="settings-field" htmlFor={`${uid}-key`}>{source ? 'Workspace API Key 輪替（留空沿用現有）' : 'Workspace API Key'}
+        <input id={`${uid}-key`} className="text-input" type="password" autoComplete="new-password" required={!source}
+          value={(source ? draft.config.rotateSecret : draft.config.secret) ?? ''} onChange={(e) => setConfig(source ? { rotateSecret: e.target.value } : { secret: e.target.value })} />
+        <span className="hint">{source ? `目前${source.config.credentialConfigured ? '已設定金鑰' : '尚未設定金鑰'}；` : ''}金鑰只寫入，不會再顯示。母案改變 Gateway、專案或 Access Client 時，若已有工作區子案映射會被拒絕並列出影響清單。</span></label>
     </> : <p className="hint">外部 Agent 需配對後才能領件。這裡只登記來源與可服務的角色；建立後在來源卡片簽發一次性配對碼。</p>}
     <fieldset><legend>可服務的角色</legend>
       {AGENT_ROLES.map((role) => <label key={role} className="agent-check"><input type="checkbox" checked={draft.roles.includes(role)} onChange={() => toggleRole(role)} />{AGENT_ROLE_LABELS[role]}</label>)}
@@ -132,7 +148,8 @@ export function AgentSourceList({ sources, canManage, kindsFor, busyId, onEdit, 
           <div><dt>模型</dt><dd>{source.config.model ?? '—'}{source.config.protocol ? `（${source.config.protocol}）` : ''}</dd></div>
           <div><dt>引擎</dt><dd>{source.config.engine || '—'}</dd></div>
           <div><dt>位址</dt><dd>{source.config.baseURL ?? '—'}</dd></div>
-          <div><dt>金鑰</dt><dd>{source.kind === 'direct' ? source.config.credentialConfigured ? '已設定（不顯示）' : '未設定' : '—'}</dd></div>
+          {source.kind === 'corgi' ? <div><dt>母案</dt><dd>{source.config.project ?? '—'}</dd></div> : null}
+          <div><dt>金鑰</dt><dd>{source.kind === 'direct' || source.kind === 'corgi' ? source.config.credentialConfigured ? '已設定（不顯示）' : '未設定' : '—'}</dd></div>
           <div><dt>角色</dt><dd>{source.roles.map((r) => AGENT_ROLE_LABELS[r]).join('、') || '—'}</dd></div>
           <div><dt>版本</dt><dd>v{source.version} · rev {source.revision} · {formatDate(source.updatedAt)}</dd></div>
           <div><dt>健康</dt><dd className={source.health === 'failed' ? 'agent-status-bad' : undefined}>{healthText[source.health]}{source.reason ? `（${reasonLabel(source.reason)}）` : ''}</dd></div>
