@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import type { ReactNode } from 'react';
 import type { FormEvent } from 'react';
 import { errorMessage } from './api';
 import { AGENT_KIND_LABELS, AGENT_ROLES, AGENT_ROLE_LABELS } from './agentTypes';
@@ -79,7 +80,7 @@ export function AgentSourceForm({ kinds, source, busy, error, onSubmit, onCancel
         : <label className="settings-field" htmlFor={`${uid}-secret`}>API 金鑰
           <input id={`${uid}-secret`} className="text-input" type="password" autoComplete="new-password" required value={draft.config.secret ?? ''} onChange={(e) => setConfig({ secret: e.target.value })} />
           <span className="hint">金鑰只寫入，不會再顯示。</span></label>}
-    </> : <p className="hint">外部 Agent 需配對後才能領件；配對與安裝指令由後續的 Bridge 流程提供。這裡只登記來源與可服務的角色。</p>}
+    </> : <p className="hint">外部 Agent 需配對後才能領件。這裡只登記來源與可服務的角色；建立後在來源卡片簽發一次性配對碼。</p>}
     <fieldset><legend>可服務的角色</legend>
       {AGENT_ROLES.map((role) => <label key={role} className="agent-check"><input type="checkbox" checked={draft.roles.includes(role)} onChange={() => toggleRole(role)} />{AGENT_ROLE_LABELS[role]}</label>)}
     </fieldset>
@@ -101,9 +102,11 @@ interface ListProps {
   onToggle: (source: AgentSource) => void;
   onProbe: (source: AgentSource) => Promise<AgentProbeResult>;
   scopeLabel?: (source: AgentSource) => string;
+  /** 來源卡片底部的擴充區（外部 Agent 的配對與個體）。 */
+  renderExtra?: (source: AgentSource) => ReactNode;
 }
 
-export function AgentSourceList({ sources, canManage, kindsFor, busyId, onEdit, onToggle, onProbe, scopeLabel }: ListProps) {
+export function AgentSourceList({ sources, canManage, kindsFor, busyId, onEdit, onToggle, onProbe, scopeLabel, renderExtra }: ListProps) {
   const [editing, setEditing] = useState<string>();
   const [editError, setEditError] = useState<string>();
   const [probe, setProbe] = useState<Record<string, { pending?: boolean; result?: AgentProbeResult; error?: string }>>({});
@@ -150,6 +153,7 @@ export function AgentSourceList({ sources, canManage, kindsFor, busyId, onEdit, 
         {manage && editing === source.id ? <AgentSourceForm kinds={kindsFor(source)} source={source} busy={busyId === source.id} error={editError}
           onCancel={() => setEditing(undefined)}
           onSubmit={(draft) => { void onEdit(source, draft).then((err) => { setEditError(err); if (!err) setEditing(undefined); }); }} /> : null}
+        {renderExtra?.(source)}
       </li>;
     })}
   </ul>;
