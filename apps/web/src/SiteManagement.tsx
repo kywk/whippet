@@ -12,6 +12,7 @@ import type { DevUser, ManagedWorkspaceApi, WhippetApi, WorkspaceDetail, Workspa
 import brandIcon from './assets/whippet-icon.png';
 import { AdminHealth } from './AdminHealth';
 import { ManagerList } from './ManagerList';
+import { SiteAgentSources } from './SiteAgentSources';
 import './access.css';
 
 interface Props {
@@ -39,7 +40,8 @@ export function SiteManagement({ api, user, route, workspaces, onNavigate, onLog
   const { manageSiteWorkspaces: workspaceAccess, manageSiteRoles: rolesAccess, manageExecutionNodes: aiAccess } = user.permissions;
   const adminApi = api.adminWorkspaces;
   const aiRoute = { page: 'managers' } as const;
-  const allowed = (route.page === 'managers') ? aiAccess : route.page === 'roles' ? rolesAccess : workspaceAccess && (route.page !== 'create' || user.permissions.createWorkspace);
+  const agentsRoute = { page: 'agents' } as const;
+  const allowed = (route.page === 'managers') ? aiAccess : route.page === 'agents' ? workspaceAccess : route.page === 'roles' ? rolesAccess : workspaceAccess && (route.page !== 'create' || user.permissions.createWorkspace);
   let content: ReactNode;
 
   if (!allowed) {
@@ -49,6 +51,8 @@ export function SiteManagement({ api, user, route, workspaces, onNavigate, onLog
     </section>;
   } else if (route.page === 'managers') {
     content = api.managers ? <><ManagerList api={api.managers} workspaces={workspaces.data ?? []} onAccessChanged={onAccessChanged} /><AdminHealth /></> : <Notice message="無法載入受管 Manager。" />;
+  } else if (route.page === 'agents') {
+    content = api.agents ? <SiteAgentSources api={api.agents} workspaces={workspaces.data ?? []} canManage={aiAccess} /> : <Notice message="無法載入 Agent 來源。" />;
   } else if (route.page === 'roles') {
     content = <SiteUsers api={api} user={user} onAccessChanged={onAccessChanged} />;
   } else if (route.page === 'create') {
@@ -77,8 +81,8 @@ export function SiteManagement({ api, user, route, workspaces, onNavigate, onLog
     content = <SiteWorkspaceList api={adminApi} canCreate={user.permissions.createWorkspace} onNavigate={onNavigate} />;
   }
 
-  const workspaceSection = route.page !== 'roles' && route.page !== 'managers';
-  const sectionLabel = workspaceSection ? 'Workspace 管理' : route.page === 'roles' ? '全站角色' : '受管 Manager';
+  const workspaceSection = route.page !== 'roles' && route.page !== 'managers' && route.page !== 'agents';
+  const sectionLabel = workspaceSection ? 'Workspace 管理' : route.page === 'roles' ? '全站角色' : route.page === 'agents' ? 'Agent 來源' : '受管 Manager';
   return <div className="admin-shell">
     <aside className="admin-sidebar">
       <div className="admin-brand"><img src={brandIcon} alt="" width="38" height="38" /><div><strong>Whippet</strong><span>全站管理</span></div></div>
@@ -87,6 +91,8 @@ export function SiteManagement({ api, user, route, workspaces, onNavigate, onLog
           onClick={(event) => followLink(event, () => onNavigate(workspaceListRoute))}><PanelIcon />Workspace 管理</a>}
         {rolesAccess && <a href={siteManagementHref(rolesRoute)} aria-current={route.page === 'roles' ? 'page' : undefined}
           onClick={(event) => followLink(event, () => onNavigate(rolesRoute))}><UsersIcon />全站角色</a>}
+        {workspaceAccess && <a href={siteManagementHref(agentsRoute)} aria-current={route.page === 'agents' ? 'page' : undefined}
+          onClick={(event) => followLink(event, () => onNavigate(agentsRoute))}><GearIcon />Agent 來源</a>}
         {aiAccess && <a href={siteManagementHref(aiRoute)} aria-current={(route.page === 'managers') ? 'location' : undefined}
           onClick={(event) => followLink(event, () => onNavigate(aiRoute))}><GearIcon />受管 Manager</a>}
       </nav>
