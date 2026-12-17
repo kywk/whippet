@@ -233,7 +233,7 @@ func (s *Service) executeExternalTool(ctx context.Context, token core.AgentToken
 		return receipt
 	case "browser_navigate", "browser_snapshot", "browser_click", "browser_fill", "browser_login", core.BrowserLoginAccountTool:
 		if s.deps.Runtime == nil {
-			return author.ExternalToolReceipt{Error: "tool_unavailable"}
+			return author.ExternalToolReceipt{Error: "tool_unavailable", Reason: "browser_unavailable"}
 		}
 		var lease browser.BrowserLease
 		var err error
@@ -247,7 +247,8 @@ func (s *Service) executeExternalTool(ctx context.Context, token core.AgentToken
 			}
 			manager, epoch, ready := s.deps.Browser.WorkspaceBrowserEndpoint(ctx, c.WorkspaceID)
 			if !ready {
-				return author.ExternalToolReceipt{Error: "busy", Retryable: true}
+				// No online browser-capable Manager with a free seat for this Workspace.
+				return author.ExternalToolReceipt{Error: "busy", Reason: "browser_unavailable", Retryable: true}
 			}
 			registry, e := toolregistry.Load()
 			if e != nil {

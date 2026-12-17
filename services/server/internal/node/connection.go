@@ -85,6 +85,16 @@ func (s *Service) Connection(id string) Connection {
 	return Connection{}
 }
 
+// Connections lists the Managers currently published, online or not.
+func (s *Service) Connections() []Connection {
+	var out []Connection
+	s.connections.Range(func(_, v any) bool {
+		out = append(out, v.(Connection))
+		return true
+	})
+	return out
+}
+
 func (s *Service) PublishHeartbeat(conn Connection) {
 	s.connections.Store(conn.ManagerID, conn)
 }

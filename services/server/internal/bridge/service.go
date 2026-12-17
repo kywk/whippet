@@ -66,6 +66,12 @@ type Admitter interface {
 	Admit(ctx context.Context, tx *sql.Tx, c ClaimInfo) error
 }
 
+// ToolError is a tool failure with a stable code the Bridge can act on
+// (busy, browser_unavailable, tool_unavailable, ...), instead of tool_failed.
+type ToolError struct{ Code string }
+
+func (e *ToolError) Error() string { return "bridge tool: " + e.Code }
+
 // ErrUnknownResult marks a tool executor failure whose side effect may have happened.
 var ErrUnknownResult = errors.New("bridge: unknown result")
 
@@ -81,10 +87,12 @@ type Applier interface {
 }
 
 type Config struct {
-	DB             *sql.DB
-	Tasks          TaskLoader
-	Tools          ToolExecutor
-	Applier        Applier
+	DB      *sql.DB
+	Tasks   TaskLoader
+	Tools   ToolExecutor
+	Applier Applier
+	// Vault resolves delegated account logins (AA-09); nil disables delivery.
+	Vault          CredentialVault
 	HeartbeatEvery time.Duration
 	LeaseTTL       time.Duration
 	ClaimWait      time.Duration

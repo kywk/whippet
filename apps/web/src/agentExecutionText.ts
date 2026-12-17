@@ -27,3 +27,13 @@ export const CHECK_TEXT: Record<string, string> = {
   directory_write: '目錄寫入', directory_clean: '測試檔回收', site: '站台',
 };
 export const reasonText = (code?: string) => (code && REASON_TEXT[code]) || (code ? `未通過（${code}）` : '');
+
+export const CREDENTIAL_REASON_TEXT: Record<string, string> = {
+  recipient_mismatch: '收件端與核准的模式不符', mode_not_deliverable: '此帳號為受管登入，不交付給個體', disclosure_missing: '尚未核准直接揭露',
+  account_not_delegated: '帳號或站台不在委派範圍', account_not_in_task: '帳號不在此任務授權內', approver_revoked: '核准人已不具權限',
+  login_origin_not_approved: '登入入口不在核准站台內', credential_unavailable: '尚無有效的登入成功紀錄', credential_changed: '憑證或設定版本已變更',
+  grant_used: '交付許可已使用', grant_expired: '交付許可已逾期', grant_mismatch: '交付許可與租約或帳號不符', grant_unknown: '交付許可不存在',
+  delivery_limit: '已達本次嘗試的交付上限', not_delegated: '此任務未委派', stage_not_delegated: '此階段未委派', policy_missing: '尚無執行政策',
+  lease_stale: '租約已失效', grant_revoked: '授權已撤銷',
+};
+export const CREDENTIAL_OUTCOME_TEXT = { issued: '已核發許可', delivered: '已交付', denied: '已拒絕' } as const;

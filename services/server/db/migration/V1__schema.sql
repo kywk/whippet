@@ -2217,6 +2217,53 @@ CREATE TABLE public.dispatch_attempts (
 );
 CREATE UNIQUE INDEX dispatch_attempts_one_active ON public.dispatch_attempts (run_id) WHERE state <> 'closed';
 
+-- AA-09: one-time credential delivery permits and a secret-free audit trail.
+CREATE TABLE public.credential_grants (
+    id uuid PRIMARY KEY,
+    workspace_id uuid NOT NULL REFERENCES public.workspaces(id),
+    instance_id uuid NOT NULL REFERENCES public.agent_instances(id),
+    attempt_id uuid NOT NULL REFERENCES public.dispatch_attempts(attempt_id),
+    lease_id uuid NOT NULL,
+    generation integer NOT NULL CHECK (generation > 0),
+    account_id text NOT NULL,
+    origin text NOT NULL,
+    login_origin text NOT NULL,
+    mode text NOT NULL CHECK (mode IN ('agent_tool','agent_direct')),
+    recipient text NOT NULL CHECK (recipient IN ('login_tool','agent_private_channel')),
+    stage text NOT NULL,
+    policy_revision bigint NOT NULL,
+    account_revision bigint NOT NULL,
+    login_config_version text NOT NULL,
+    secret_ref uuid NOT NULL,
+    secret_version integer NOT NULL CHECK (secret_version > 0),
+    approved_by text NOT NULL,
+    state text NOT NULL DEFAULT 'issued' CHECK (state IN ('issued','used','expired','revoked')),
+    issued_at timestamp with time zone NOT NULL DEFAULT now(),
+    expires_at timestamp with time zone NOT NULL,
+    used_at timestamp with time zone,
+    CONSTRAINT credential_grants_used CHECK ((state = 'used') = (used_at IS NOT NULL))
+);
+CREATE UNIQUE INDEX credential_grants_one_open ON public.credential_grants (attempt_id, account_id, origin) WHERE state = 'issued';
+CREATE INDEX credential_grants_attempt ON public.credential_grants (attempt_id, account_id, origin);
+
+CREATE TABLE public.credential_audit (
+    id uuid PRIMARY KEY,
+    workspace_id uuid NOT NULL REFERENCES public.workspaces(id),
+    instance_id uuid NOT NULL REFERENCES public.agent_instances(id),
+    attempt_id uuid,
+    grant_id uuid,
+    account_id text NOT NULL DEFAULT '',
+    origin text NOT NULL DEFAULT '',
+    mode text NOT NULL DEFAULT '',
+    recipient text NOT NULL DEFAULT '',
+    stage text NOT NULL DEFAULT '',
+    outcome text NOT NULL CHECK (outcome IN ('issued','delivered','denied')),
+    reason text NOT NULL DEFAULT '',
+    approved_by text NOT NULL DEFAULT '',
+    created_at timestamp with time zone NOT NULL DEFAULT now()
+);
+CREATE INDEX credential_audit_workspace ON public.credential_audit (workspace_id, instance_id, created_at DESC);
+
 CREATE TABLE public.delivery_receipts (
     id uuid PRIMARY KEY,
     principal_kind text NOT NULL,
