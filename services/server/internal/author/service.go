@@ -113,10 +113,12 @@ type EditingService interface {
 }
 
 type Dependencies[R RunReference] struct {
-	Tests         EditingService
-	Runs          RunStore[R]
-	Workspaces    WorkspaceService
-	Gateway       Gateway
+	Tests      EditingService
+	Runs       RunStore[R]
+	Workspaces WorkspaceService
+	Gateway    Gateway
+	// Managed is optional; nil keeps every route on Gateway.
+	Managed       ManagedAuthor
 	Tokens        TokenStore
 	Plans         PlanService
 	Reports       ReportService
@@ -134,6 +136,7 @@ type Service[R RunReference] struct {
 	runs          RunStore[R]
 	workspaces    WorkspaceService
 	gateway       Gateway
+	managed       ManagedAuthor
 	tokens        TokenStore
 	plans         PlanService
 	reports       ReportService
@@ -145,7 +148,7 @@ type Service[R RunReference] struct {
 
 func NewService[R RunReference](db *sql.DB, deps Dependencies[R]) *Service[R] {
 	return &Service[R]{
-		messageActor: deps.MessageActor, tests: deps.Tests, store: store{db}, runs: deps.Runs, workspaces: deps.Workspaces, gateway: deps.Gateway,
+		messageActor: deps.MessageActor, tests: deps.Tests, store: store{db}, runs: deps.Runs, workspaces: deps.Workspaces, gateway: deps.Gateway, managed: deps.Managed,
 		tokens: deps.Tokens, plans: deps.Plans, reports: deps.Reports, authorIntent: deps.AuthorIntent, newTestReview: deps.NewTestReview, browser: deps.Browser,
 	}
 }

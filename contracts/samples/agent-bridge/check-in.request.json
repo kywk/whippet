@@ -1,0 +1,15 @@
+{
+  "instanceId": "6f1d6c0e-6a52-4c3a-9d6a-0a8b4cf6b001",
+  "version": "0.1.0",
+  "environmentHash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+  "skills": [
+    "test-author",
+    "workspace-author"
+  ],
+  "playwright": "1.55.0",
+  "browsers": [
+    "chromium"
+  ],
+  "capacity": 1,
+  "activeAttempts": []
+}

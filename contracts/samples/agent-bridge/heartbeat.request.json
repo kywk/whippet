@@ -1,0 +1,13 @@
+{
+  "leaseId": "11111111-0000-4000-8000-000000000001",
+  "generation": 1,
+  "progress": {
+    "phase": "running",
+    "message": "exploring"
+  },
+  "completedSteps": [
+    "navigate",
+    "snapshot"
+  ],
+  "remoteTaskId": "a2a-task-42"
+}

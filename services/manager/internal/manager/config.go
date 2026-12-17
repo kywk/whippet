@@ -22,6 +22,9 @@ type Config struct {
 	WorkDir       string
 	MaxWorkers    int
 	GatewayAuthor bool
+	// ManagedAuthor lets this Manager claim author attempts whose model is a
+	// direct source relayed by the Server. It needs no Corgi service or key.
+	ManagedAuthor bool
 }
 
 func LoadConfig() (Config, error) {
@@ -63,6 +66,13 @@ func LoadConfig() (Config, error) {
 		cfg.GatewayAuthor = true
 	default:
 		return cfg, errors.New("WHIPPET_AGENT_GATEWAY_AUTHOR must be true or false")
+	}
+	switch os.Getenv("WHIPPET_MANAGED_AUTHOR") {
+	case "", "false":
+	case "true":
+		cfg.ManagedAuthor = true
+	default:
+		return cfg, errors.New("WHIPPET_MANAGED_AUTHOR must be true or false")
 	}
 	if cfg.WorkDir == "" {
 		cfg.WorkDir = "./work"

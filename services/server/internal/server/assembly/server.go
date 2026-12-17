@@ -73,6 +73,7 @@ func Run(cfg Config, log *slog.Logger) error {
 		Secrets: vault, CredentialTLS: cfg.TLSConfig != nil, WorkspaceLoginEnabled: cfg.WorkspaceLoginEnabled,
 		AgentDefaults: agentaccess.NewService(db),
 	})
+	store.WithManagedModel(agentaccess.NewService(db), vault)
 	store.WithPlan().WithAuthor()
 	store.WithBrowser()
 	startupCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

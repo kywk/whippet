@@ -1,0 +1,48 @@
+{
+  "items": [
+    {
+      "id": "6f1d6c0e-6a52-4c3a-9d6a-0a8b4cf6b001",
+      "name": "inst-3f9c1c0a-bridge-laptop",
+      "state": "connected",
+      "version": "0.1.0",
+      "capabilities": {
+        "skills": [
+          "qa-author"
+        ],
+        "playwright": "1.55.0",
+        "browsers": [
+          "chromium"
+        ]
+      },
+      "capacity": 1,
+      "activeAttempts": 1,
+      "generation": 1,
+      "heartbeatSeconds": 30,
+      "pairedAt": "2026-12-17T07:00:00Z",
+      "lastSeenAt": "2026-12-17T07:00:30Z",
+      "work": [
+        {
+          "attemptId": "9b9b9b9b-0000-4000-8000-000000000009",
+          "runId": "8e5f0a11-0000-4000-8000-000000000008",
+          "workspaceId": "7a1b2c3d-0000-4000-8000-0000000000a7",
+          "stage": "validate",
+          "phase": "running",
+          "leaseExpiresAt": "2026-12-17T07:02:00Z",
+          "reclaimed": false
+        }
+      ]
+    },
+    {
+      "id": "f1f1f1f1-0000-4000-8000-0000000000f1",
+      "name": "等待配對",
+      "state": "pending",
+      "capabilities": {
+        "skills": [],
+        "browsers": []
+      },
+      "capacity": 0,
+      "activeAttempts": 0,
+      "work": []
+    }
+  ]
+}

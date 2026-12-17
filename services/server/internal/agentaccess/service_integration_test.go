@@ -332,6 +332,8 @@ func TestRouteSnapshotDispatchIdempotencyAndDelegation(t *testing.T) {
 	}
 	_, err = s.ResolveRoute(ctx, x3, RouteRequest{WorkspaceID: a, Role: RoleQAAuthor, Stage: "explore", InstanceID: inst})
 	wantCode(t, err, "grant_revoked")
+	x2.Rollback()
+	x3.Rollback() // the route share-locks the instance row until the task transaction ends
 	mustExec(t, db, `UPDATE agent_instances SET revoked_at=now() WHERE id=$1`, inst)
 	x4 := tx(t, db, ctx)
 	_, err = s.ResolveRoute(ctx, x4, RouteRequest{WorkspaceID: a, Role: RoleQAAuthor, Stage: "validate", InstanceID: inst})
@@ -346,11 +348,12 @@ func TestApplyPolicyIsAtomic(t *testing.T) {
 	good := PolicyBundle{Policy: Policy{AllowWorkspaceDirect: true}, Defaults: map[Role]*string{RoleQAAuthor: &src.ID},
 		Grants: []GrantSet{{SourceID: src.ID, WorkspaceID: ws, Roles: []Role{RoleQAAuthor}}}}
 	bad := good
+	bad.Policy.AllowWorkspaceDirect = false // schema default is true
 	bad.Grants = append([]GrantSet{}, good.Grants...)
 	bad.Grants = append(bad.Grants, GrantSet{SourceID: src.ID, WorkspaceID: core.NewID(), Roles: []Role{RoleQAAuthor}}) // unknown workspace
 	_, err := s.ApplyPolicy(ctx, super, 1, bad)
 	wantCode(t, err, "not_found")
-	if p, _ := s.GetPolicy(ctx); p.Revision != 1 || p.AllowWorkspaceDirect {
+	if p, _ := s.GetPolicy(ctx); p.Revision != 1 || !p.AllowWorkspaceDirect {
 		t.Fatalf("partial write survived: %+v", p)
 	}
 	if d, _ := s.ListRoleDefaults(ctx); len(d) != 0 {
