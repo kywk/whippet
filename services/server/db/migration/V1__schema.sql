@@ -2245,3 +2245,15 @@ CREATE TABLE public.execution_evidence (
     created_at timestamp with time zone NOT NULL DEFAULT now()
 );
 CREATE INDEX execution_evidence_run ON public.execution_evidence (run_id);
+
+-- Latest model/tool/handshake probe result per source; history lives in agent_audit.
+CREATE TABLE public.agent_source_health (
+    source_id uuid PRIMARY KEY REFERENCES public.agent_sources(id),
+    source_version integer NOT NULL,
+    status text NOT NULL CHECK (status IN ('ok','failed','unknown')),
+    checks jsonb NOT NULL DEFAULT '[]'::jsonb,
+    reason text,
+    trace_id text,
+    checked_at timestamp with time zone NOT NULL DEFAULT now(),
+    checked_by text
+);
