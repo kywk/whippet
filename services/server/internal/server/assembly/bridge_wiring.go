@@ -11,6 +11,7 @@ import (
 	"github.com/whippet/whippet/services/server/internal/core"
 	"github.com/whippet/whippet/services/server/internal/httpapi"
 	"github.com/whippet/whippet/services/server/internal/run"
+	"github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 // bridgeTasks builds the Bridge task snapshot from the same fixed author
@@ -50,7 +51,8 @@ func (s *services) bridgeService() *bridge.Service {
 	if s.DB == nil {
 		return nil
 	}
-	return bridge.New(bridge.Config{DB: s.DB, Tasks: bridgeTasks{&s.AuthorService}, Tools: bridgeTools{&s.AuthorService}, Applier: bridgeApplier{&s.AuthorService}})
+	return bridge.New(bridge.Config{DB: s.DB, Tasks: bridgeTasks{&s.AuthorService}, Tools: bridgeTools{&s.AuthorService}, Applier: bridgeApplier{&s.AuthorService},
+		Vault: bridgeVault{func() *workspace.Service { return s.WorkspaceService }}})
 }
 
 // sweepBridge advances overdue Bridge leases (reconciling, timed_out, unclaimed).

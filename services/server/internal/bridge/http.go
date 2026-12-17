@@ -55,6 +55,7 @@ func (s *Service) Handler() http.Handler {
 	mux.Handle("POST /api/agent/v1/attempts/{id}/release", auth(s.hRelease))
 	mux.Handle("POST /api/agent/v1/reconcile", auth(s.hReconcile))
 	mux.Handle("POST /api/agent/v1/probes/{id}/result", auth(s.hProbeResult))
+	s.registerCredentialRoutes(mux, auth)
 	mux.HandleFunc("/api/agent/v1/", func(w http.ResponseWriter, _ *http.Request) {
 		writeErr(w, bErr(http.StatusNotFound, "not_found", "route not found"))
 	})

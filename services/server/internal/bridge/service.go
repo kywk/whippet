@@ -71,10 +71,12 @@ type Applier interface {
 }
 
 type Config struct {
-	DB             *sql.DB
-	Tasks          TaskLoader
-	Tools          ToolExecutor
-	Applier        Applier
+	DB      *sql.DB
+	Tasks   TaskLoader
+	Tools   ToolExecutor
+	Applier Applier
+	// Vault resolves delegated account logins (AA-09); nil disables delivery.
+	Vault          CredentialVault
 	HeartbeatEvery time.Duration
 	LeaseTTL       time.Duration
 	ClaimWait      time.Duration
