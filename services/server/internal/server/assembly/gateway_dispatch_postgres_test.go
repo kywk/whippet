@@ -381,8 +381,17 @@ func TestGatewayValidationSnapshotsBrowserAgent(t *testing.T) {
 		}
 		return run
 	}
-	if _, err := (testcaseHTTP{p.TestcaseService}).ValidateDraft(userCtx, test.ID, session.ID, draft.Revision); !errors.Is(err, corgi.ErrUnavailable) {
-		t.Fatalf("browser validation without Corgi settings: got %v, want gateway_unavailable", err)
+	// Without Corgi settings validation stays local: queued for a Manager, no Corgi dispatch.
+	local, err := (testcaseHTTP{p.TestcaseService}).ValidateDraft(userCtx, test.ID, session.ID, draft.Revision)
+	if err != nil {
+		t.Fatalf("browser validation without Corgi settings: %v", err)
+	}
+	var dispatches int
+	if err := p.DB.QueryRowContext(ctx, `SELECT count(*) FROM gateway_author_dispatches WHERE run_id=$1`, local.ID).Scan(&dispatches); err != nil || dispatches != 0 {
+		t.Fatalf("local validation created %d Corgi dispatches: %v", dispatches, err)
+	}
+	if _, err := p.DB.ExecContext(ctx, `UPDATE runs SET status='cancelled',finished_at=now() WHERE id=$1`, local.ID); err != nil {
+		t.Fatal(err)
 	}
 	gatewayFixtureVault(t, p)
 	if _, err := p.changeGatewayRoute(ctx, actor, w.ID, gatewayFixtureRoute("fixture", "consumer", "", "", browser)); err != nil {

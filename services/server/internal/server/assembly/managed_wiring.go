@@ -25,7 +25,9 @@ func (p *services) WithManagedModel(router agentaccess.Router, vault *workspace.
 	}
 	p.AgentRouter = router
 	if vault != nil {
-		p.ManagedRelay = &modelchannel.Relay{Store: modelchannel.PGStore{DB: p.DB, Keys: vault, ToolLimits: p.managedLimits}}
+		store := modelchannel.PGStore{DB: p.DB, Keys: vault, ToolLimits: p.managedLimits}
+		p.ManagedStore = &store
+		p.ManagedRelay = &modelchannel.Relay{Store: store}
 	}
 	return p
 }
@@ -103,4 +105,17 @@ func (p *services) managedWorker() interface {
 		return nil
 	}
 	return p.ManagedRelay
+}
+
+// cancelRevokedManaged stops managed Runs after their source is revoked,
+// disabled or its grant removed. It is a no-op while the relay is disabled.
+func (p *services) cancelRevokedManaged(ctx context.Context) error {
+	if p.ManagedStore == nil {
+		return nil
+	}
+	ids, err := p.ManagedStore.CancelRevoked(ctx)
+	if err == nil && len(ids) > 0 {
+		err = p.PlanService.ProgressWork(ctx, ids, nil)
+	}
+	return err
 }

@@ -35,6 +35,7 @@ type services struct {
 	Corgi             *corgi.Service
 	AgentRouter       agentaccess.Router
 	ManagedRelay      *modelchannel.Relay
+	ManagedStore      *modelchannel.PGStore
 	Nodes             *node.Service
 	customReports     *customreport.Service
 
@@ -52,7 +53,7 @@ func (s *services) engine(log *slog.Logger) *server.Engine {
 			for _, step := range []func(context.Context) error{
 				s.BrowserService.ExpireBrowserLeases, s.AuthorService.ExpireExternalClaims,
 				s.Nodes.FinalizeManagers, s.WorkspaceService.FinalizeArchives,
-				s.TestcaseService.FinalizeDiscardingSessions,
+				s.TestcaseService.FinalizeDiscardingSessions, s.cancelRevokedManaged,
 			} {
 				if err := step(ctx); err != nil {
 					return err

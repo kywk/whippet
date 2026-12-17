@@ -125,3 +125,33 @@ func SourceConfig(ctx context.Context, db *sql.DB, sourceID string, version int)
 	err := db.QueryRowContext(ctx, `SELECT to_jsonb(v)-'credential_ref' FROM agent_source_versions v WHERE source_id=$1 AND version=$2`, sourceID, version).Scan(&raw)
 	return raw, err
 }
+
+// CancelRevoked cancels managed direct Runs whose source was disabled, lost
+// its role, or lost its workspace grant. A queued Run is cancelled at once;
+// an attempt that is already running moves to cancelling so the Manager
+// stops it and reclaims the seat. It returns the affected Run ids.
+func (s PGStore) CancelRevoked(ctx context.Context) ([]string, error) {
+	rows, err := s.DB.QueryContext(ctx, `UPDATE runs r SET cancellation_reason='source_revoked',
+ status=CASE WHEN r.status='queued' THEN 'cancelled' ELSE 'cancelling' END,
+ finished_at=CASE WHEN r.status='queued' THEN now() ELSE r.finished_at END
+ FROM agent_dispatches d JOIN agent_sources a ON a.id=d.source_id
+ WHERE d.run_id=r.id AND d.source_kind='direct' AND d.execution='managed'
+ AND r.status IN ('queued','dispatched','running','collecting')
+ AND NOT (a.enabled AND d.role = ANY(a.roles)
+   AND ((a.scope='workspace' AND a.owner_workspace_id=r.workspace_id)
+     OR (a.scope='site' AND EXISTS(SELECT FROM source_grants g WHERE g.source_id=a.id AND g.workspace_id=r.workspace_id AND g.role=d.role))))
+ RETURNING r.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}

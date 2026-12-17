@@ -107,7 +107,8 @@ func newManagedFixture(t *testing.T) *managedFixture {
 	router := &fakeRouter{snapshot: agentaccess.RouteSnapshot{SourceID: source, SourceVersion: 1, SourceKind: agentaccess.KindDirect, Execution: agentaccess.ExecutionManaged, AssignmentRevision: 1}}
 	p.AgentRouter = router
 	p.WithAuthor()
-	p.ManagedRelay = &modelchannel.Relay{Store: modelchannel.PGStore{DB: p.DB, Keys: vault, ToolLimits: p.managedLimits}}
+	store := modelchannel.PGStore{DB: p.DB, Keys: vault, ToolLimits: p.managedLimits}
+	p.ManagedStore, p.ManagedRelay = &store, &modelchannel.Relay{Store: store}
 	return &managedFixture{p: p, ctx: ctx, ws: ws, source: source, provider: provider, hits: &hits, router: router}
 }
 
@@ -227,10 +228,17 @@ func TestPostgresManagedDirectAuthorWithoutCorgi(t *testing.T) {
 		t.Fatalf("revoked grant still served: %v hits=%d", err, *f.hits)
 	}
 
-	// Cancelling without reclaim keeps the seat; a failed result never becomes success.
-	if _, err := p.RunService.Cancel(ctx, a.ID); err != nil {
+	// The sweeper cancels the in-flight Run of the revoked grant (and only it).
+	if err := p.cancelRevokedManaged(ctx); err != nil {
 		t.Fatal(err)
 	}
+	var live, other string
+	_ = p.DB.QueryRowContext(ctx, `SELECT status FROM runs WHERE id=$1`, a.ID).Scan(&live)
+	_ = p.DB.QueryRowContext(ctx, `SELECT status FROM runs WHERE id<>$1 AND kind='author'`, a.ID).Scan(&other)
+	if live != "cancelling" || other != "queued" {
+		t.Fatalf("revoked run=%s untouched run=%s", live, other)
+	}
+	// Cancelling without reclaim keeps the seat; a failed result never becomes success.
 	if b, err := p.managerWork().Claim(ctx, "managed-manager", 1); err != nil || b != nil {
 		t.Fatalf("cancelling attempt released its seat early: %v %v", b, err)
 	}
