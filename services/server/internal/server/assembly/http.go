@@ -72,9 +72,9 @@ func (s *services) httpDependencies(engine *server.Engine) httpapi.Dependencies 
 func (s *services) httpAPI(artifacts run.ArtifactStorage, engine *server.Engine, token string, log *slog.Logger) *httpapi.API {
 	deps := s.httpDependencies(engine)
 	if engine == nil {
-		return s.withAgentAdmin(httpapi.New(deps, artifacts, nil, token, log), nil)
+		return s.withAgentAdmin(httpapi.New(deps, artifacts, nil, token, log), s.agentProber())
 	}
-	return s.withAgentAdmin(httpapi.New(deps, artifacts, engine, token, log), nil)
+	return s.withAgentAdmin(httpapi.New(deps, artifacts, engine, token, log), s.agentProber())
 }
 
 type testcaseHTTP struct{ *testcase.Service }
