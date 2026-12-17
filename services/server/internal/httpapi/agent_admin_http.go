@@ -12,6 +12,7 @@ import (
 
 	"github.com/whippet/whippet/services/server/internal/agentaccess"
 	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/corgi"
 )
 
 // agentAdminBodyLimit bounds every agent management body.
@@ -245,6 +246,12 @@ func (s *agentAdminState) view(ctx context.Context, src agentaccess.Source) agen
 	switch src.Kind {
 	case agentaccess.KindDirect:
 		v.Configured = src.Config.Endpoint != "" && src.Config.Model != "" && secretSet
+		if !v.Configured {
+			v.Reason = "not_configured"
+		}
+	case agentaccess.KindCorgi:
+		extra, _ := corgi.ParseParentExtra(src.Config.Extra)
+		v.Configured = src.Config.Endpoint != "" && extra.Project != "" && secretSet
 		if !v.Configured {
 			v.Reason = "not_configured"
 		}
@@ -493,6 +500,11 @@ func (a *API) agentUpdateSource(site bool) http.HandlerFunc {
 					return 0, nil, err
 				}
 				in.Config, ref, plaintext = &cfg, newRef, plain
+			}
+			if in.Config != nil {
+				if err := a.corgiSourceChangeGuard(r.Context(), src, *in.Config); err != nil {
+					return 0, nil, err
+				}
 			}
 			updated, err := a.agentAdmin.Admin.UpdateSource(r.Context(), agentActor(r, !site), src.ID, in)
 			if err != nil {
@@ -794,6 +806,16 @@ func (a *API) agentPutAssignments(w http.ResponseWriter, r *http.Request) {
 			return 0, nil, err
 		}
 		a.agentRefresh(r.Context())
+		if a.corgiAdmin != nil {
+			// Only the intent is written here; Corgi is called in the background.
+			link, created, err := a.corgiAdmin.RecordIntent(r.Context(), wsID)
+			switch {
+			case err == nil && created:
+				return http.StatusAccepted, map[string]any{"revision": view.Revision, "assignments": view.Assignments, "linkId": link.LinkID}, nil
+			case err != nil && !errors.Is(err, corgi.ErrNoCorgiAssignment):
+				return 0, nil, err
+			}
+		}
 		return http.StatusOK, view, nil
 	})
 	if err != nil {

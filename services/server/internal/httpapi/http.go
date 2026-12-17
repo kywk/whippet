@@ -62,6 +62,8 @@ type API struct {
 	agentBridge      AgentBridge
 	agentExecution   AgentExecution
 	agentCredentials AgentCredentials
+	corgiAdmin       CorgiAdmin
+	corgiSkills      string
 	sessionViewer    http.Handler
 	sessionMedia     http.Handler
 }
@@ -128,6 +130,7 @@ func (a *API) Handler(managerConnect http.Handler) http.Handler {
 	mux.Handle("/mcp", boundedRequest(a.mcpHandler()))
 	a.registerManagementRoutes(mux)
 	a.registerAgentAdminRoutes(mux)
+	a.registerCorgiRoutes(mux)
 	a.registerAgentBridgeRoutes(mux)
 	a.registerAgentExecutionRoutes(mux)
 	a.registerAgentCredentialRoutes(mux)

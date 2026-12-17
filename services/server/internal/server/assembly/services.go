@@ -35,6 +35,7 @@ type services struct {
 	RunService        *run.Service
 	AssignmentService *run.AssignmentService
 	Corgi             *corgi.Service
+	Subprojects       *corgi.Subprojects // SP6 parent/subproject manager (AA-12)
 	AgentRouter       agentaccess.Router
 	ManagedRelay      *modelchannel.Relay
 	ManagedStore      *modelchannel.PGStore
