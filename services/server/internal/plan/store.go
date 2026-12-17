@@ -429,3 +429,16 @@ func settledValidationScope(ctx context.Context, tx *sql.Tx, id string, revision
         FROM runs r JOIN gateway_author_dispatches g ON g.run_id=r.id WHERE r.id=$1`, id, revision, offline).Scan(&valid)
 	return valid, err
 }
+
+// delegatedValidationSettled reports whether the Run was an Agent-delegated formal validation and, if so, whether
+// it ended succeeded and released for the same authorization the Use Case is published under.
+func delegatedValidationSettled(ctx context.Context, tx *sql.Tx, id string, revision int64, offline bool) (delegated, ok bool, err error) {
+	err = tx.QueryRowContext(ctx, `SELECT true, r.kind='validation' AND r.status='succeeded' AND r.slot_released AND r.scope_proposal_id IS NULL AND
+ r.authorization_revision IS NOT DISTINCT FROM CASE WHEN $3 AND r.script_origin='manual' THEN NULL ELSE $2::bigint END
+ AND EXISTS(SELECT 1 FROM validation_jobs j WHERE j.run_id=r.id AND j.consumed_at IS NOT NULL)
+ FROM runs r WHERE r.id=$1 AND EXISTS(SELECT 1 FROM agent_dispatches d WHERE d.run_id=r.id AND d.execution='delegated')`, id, revision, offline).Scan(&delegated, &ok)
+	if err == sql.ErrNoRows {
+		return false, false, nil
+	}
+	return delegated, ok, err
+}

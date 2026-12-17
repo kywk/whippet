@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/whippet/whippet/services/server/internal/agentaccess"
 	"io"
 	"net/http"
 	"regexp"
@@ -124,7 +125,7 @@ func (s *Service) PutArtifact(ctx context.Context, in Instance, attemptID, artif
 	if err != nil {
 		return ArtifactReceipt{}, err
 	}
-	if a.Stage != "validate" {
+	if !agentaccess.FormalStage(agentaccess.Stage(a.Stage)) {
 		return ArtifactReceipt{}, trialInvalid("只有正式驗證階段可上傳證據附件")
 	}
 	if err = requireLive(ctx, tx, a, m.LeaseID, m.Generation); err != nil {

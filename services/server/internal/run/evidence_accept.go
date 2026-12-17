@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/whippet/whippet/services/server/internal/agentaccess"
 	"html"
 	"sort"
 	"strings"
@@ -123,7 +124,7 @@ func (a EvidenceAcceptor) Accept(ctx context.Context, tx *sql.Tx, l bridge.Lease
 	}
 	reported := doc.Status
 	var recheckRun sql.NullString
-	if status == EvidenceAccepted && j.requireRecheck || status == EvidenceAccepted && !j.independent {
+	if l.Stage == "validate" && status == EvidenceAccepted && (j.requireRecheck || !j.independent) {
 		status = EvidenceRequiresRecheck
 		if j.requireRecheck {
 			reason = "managed_recheck_required"
@@ -151,9 +152,9 @@ func (a EvidenceAcceptor) Accept(ctx context.Context, tx *sql.Tx, l bridge.Lease
 		challenge = doc.Challenge
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO execution_evidence(id,attempt_id,run_id,workspace_id,instance_id,stage,status,reason,script_hash,bundle_hash,environment_hash,manifest,artifact_hashes,revision,challenge,scope_revision,policy_revision,account_revision,reported_status,reason_code,recheck_run_id)
- VALUES($1,$2,$3,$4,$5,'validate',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
+ VALUES($1,$2,$3,$4,$5,$21,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
 `,
-		core.NewID(), l.AttemptID, l.RunID, l.WorkspaceID, l.InstanceID, status, reason, j.script, j.bundle, nullable(j.env), string(manifest), string(hashes), j.revision, challenge, j.scope, j.policy, j.account, nullable(reported), reason, recheckRun); err != nil {
+		core.NewID(), l.AttemptID, l.RunID, l.WorkspaceID, l.InstanceID, status, reason, j.script, j.bundle, nullable(j.env), string(manifest), string(hashes), j.revision, challenge, j.scope, j.policy, j.account, nullable(reported), reason, recheckRun, l.Stage); err != nil {
 		return bridge.EvidenceOutcome{}, err
 	}
 	if err = settleRun(ctx, tx, l.RunID, status, reason); err != nil {
@@ -184,7 +185,7 @@ func sanitizeManifest(raw json.RawMessage) []byte {
 // judge returns the verdict for a decoded document. Order matters only for the reason reported.
 func (a EvidenceAcceptor) judge(ctx context.Context, tx *sql.Tx, l bridge.Lease, j jobRow, d evidenceDoc) (string, string) {
 	rej := func(r string) (string, string) { return EvidenceRejected, r }
-	if d.Stage != "validate" || l.Stage != "validate" {
+	if d.Stage != l.Stage || !agentaccess.FormalStage(agentaccess.Stage(l.Stage)) {
 		return rej("stage_mismatch")
 	}
 	if d.RunID != l.RunID || d.WorkspaceID != l.WorkspaceID || d.InstanceID != l.InstanceID {
@@ -208,10 +209,12 @@ func (a EvidenceAcceptor) judge(ctx context.Context, tx *sql.Tx, l bridge.Lease,
 		return rej("version_mismatch")
 	}
 	// What Whippet froze at issue must still be what is current: revision, scope, policy, environment, instance.
-	var curRev sql.NullInt64
-	_ = tx.QueryRowContext(ctx, `SELECT current_revision FROM drafts WHERE test_id=$1`, j.testID).Scan(&curRev)
-	if curRev.Valid && int(curRev.Int64) != j.revision {
-		return EvidenceStale, "revision_superseded"
+	if l.Stage == "validate" {
+		var curRev sql.NullInt64
+		_ = tx.QueryRowContext(ctx, `SELECT current_revision FROM drafts WHERE test_id=$1`, j.testID).Scan(&curRev)
+		if curRev.Valid && int(curRev.Int64) != j.revision {
+			return EvidenceStale, "revision_superseded"
+		}
 	}
 	var scope, policy, account int64
 	var env sql.NullString
@@ -446,7 +449,20 @@ func (a EvidenceAcceptor) release(ctx context.Context, tx *sql.Tx, l bridge.Leas
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO artifacts(run_id,name,attempt_id,storage_key,size_bytes,sha256) VALUES($1,'report.html',$2,$3,$4,$5)
+	if _, err = tx.ExecContext(ctx, `INSERT INTO artifacts(run_id,name,attempt_id,storage_key,size_bytes,sha256) VALUES($1,'report.html',$2,$3,$4,$5)
+ ON CONFLICT (run_id,name) DO NOTHING`, l.RunID, l.AttemptID, saved.StorageKey, saved.Size, saved.SHA256); err != nil {
+		return err
+	}
+	// The same statistics shape the managed path stores, derived here from the verified tests, so the acceptance
+	// summary and the history views read a delegated result exactly like a managed one.
+	start, _ := time.Parse(time.RFC3339, d.StartedAt)
+	end, _ := time.Parse(time.RFC3339, d.EndedAt)
+	stats, _ := json.Marshal(map[string]any{"stats": map[string]any{"expected": len(d.Tests), "unexpected": 0, "flaky": 0, "skipped": 0, "duration": end.Sub(start).Milliseconds()}, "errors": []any{}})
+	saved, err = a.Reports.Save(l.RunID, l.AttemptID, "results.json", bytes.NewReader(stats))
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO artifacts(run_id,name,attempt_id,storage_key,size_bytes,sha256) VALUES($1,'results.json',$2,$3,$4,$5)
  ON CONFLICT (run_id,name) DO NOTHING`, l.RunID, l.AttemptID, saved.StorageKey, saved.Size, saved.SHA256)
 	return err
 }

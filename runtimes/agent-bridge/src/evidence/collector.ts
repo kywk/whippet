@@ -75,7 +75,7 @@ export function createEvidenceCollector(o: CollectorOptions): EvidenceCollector 
         ctx.guard(report);
         await ctx.uploadArtifact('report', bytes, 'application/json');
         const evidence: EvidenceDocument = {
-          workspaceId: claim.workspaceId, runId: task.runId, instanceId: claim.instanceId, stage: 'validate', revision: task.revision,
+          workspaceId: claim.workspaceId, runId: task.runId, instanceId: claim.instanceId, stage: task.executionScope.stage, revision: task.revision,
           bundleHash: report.bundleHash, scriptHash: report.scriptHash, environmentHash: task.environmentHash,
           scopeRevision: scope.scopeRevision, policyRevision: scope.policyRevision, challenge: task.challenge,
           playwright: o.playwrightVersion(), browser: 'chromium', browserVersion, startedAt, endedAt: new Date(now()).toISOString(),

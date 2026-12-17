@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/whippet/whippet/services/server/internal/agentaccess"
 	"net/http"
 	"time"
 
@@ -293,7 +294,7 @@ func (s *Service) Submit(ctx context.Context, in Instance, attemptID string, req
 	var verdict EvidenceOutcome
 	switch {
 	case req.Kind == "evidence":
-		if a.Stage != "validate" {
+		if !agentaccess.FormalStage(agentaccess.Stage(a.Stage)) {
 			return SubmitResult{}, trialInvalid("只有正式驗證階段可提交 evidence")
 		}
 		if s.Evidence == nil {
@@ -302,7 +303,7 @@ func (s *Service) Submit(ctx context.Context, in Instance, attemptID string, req
 		if verdict, err = s.Evidence.Accept(ctx, tx, a.lease(), req.SubmitID, body); err != nil {
 			return SubmitResult{}, err
 		}
-	case a.Stage == "validate":
+	case agentaccess.FormalStage(agentaccess.Stage(a.Stage)):
 		return SubmitResult{}, trialInvalid("正式驗證階段只接受 evidence，候選稿與文字回覆無效")
 	case s.Applier == nil:
 		return SubmitResult{}, bErr(http.StatusConflict, "not_configured", "結果套用器尚未接線")
@@ -326,6 +327,12 @@ func (s *Service) Submit(ctx context.Context, in Instance, attemptID string, req
 	default:
 		outcome, state = "failed", "rejected"
 	}
+	settled := runState != "running" && runState != "collecting"
+	if settled {
+		if err = s.refreshPlans(ctx, tx, []string{a.RunID}); err != nil {
+			return SubmitResult{}, err
+		}
+	}
 	res := SubmitResult{ReceiptID: core.NewID(), State: state, RunID: a.RunID, EvidenceStatus: verdict.Status, Reason: verdict.Reason}
 	stored, _ := json.Marshal(res)
 	if _, err = tx.ExecContext(ctx, `UPDATE dispatch_attempts SET state='closed',outcome=$5,closed_at=now(),submit_id=$2,submit_hash=$3,result=$4 WHERE attempt_id=$1`, a.ID, req.SubmitID, sum[:], string(stored), outcome); err != nil {
@@ -340,6 +347,9 @@ func (s *Service) Submit(ctx context.Context, in Instance, attemptID string, req
 	}
 	if err = tx.Commit(); err != nil {
 		return SubmitResult{}, err
+	}
+	if settled && s.Progress != nil {
+		_ = s.Progress(ctx, []string{a.RunID})
 	}
 	return res, nil
 }

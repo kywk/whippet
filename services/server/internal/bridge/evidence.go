@@ -34,7 +34,7 @@ type EvidenceSink interface {
 type ValidationTasks struct{ Inner TaskLoader }
 
 func (v ValidationTasks) Admit(ctx context.Context, tx *sql.Tx, c ClaimInfo) error {
-	if c.Stage == "validate" {
+	if agentaccess.FormalStage(agentaccess.Stage(c.Stage)) {
 		return nil
 	}
 	if a, ok := v.Inner.(Admitter); ok {
@@ -65,10 +65,10 @@ type validationTask struct {
 }
 
 func (v ValidationTasks) Load(ctx context.Context, tx *sql.Tx, c ClaimInfo) (Task, error) {
-	if c.Stage != "validate" {
+	if !agentaccess.FormalStage(agentaccess.Stage(c.Stage)) {
 		return v.Inner.Load(ctx, tx, c)
 	}
-	t := validationTask{Kind: "validation", RunID: c.RunID, Scope: executionScope{Stage: "validate"}}
+	t := validationTask{Kind: "validation", RunID: c.RunID, Scope: executionScope{Stage: c.Stage}}
 	var files, expected []byte
 	var consumed sql.NullTime
 	var origins []string
@@ -94,5 +94,3 @@ func (v ValidationTasks) Load(ctx context.Context, tx *sql.Tx, c ClaimInfo) (Tas
 	return Task{Payload: payload, Revision: int64(t.Revision), Challenge: t.Challenge,
 		MaxDuration: time.Duration(t.TimeoutMS)*time.Millisecond + 30*time.Second}, nil
 }
-
-var _ = agentaccess.Stage("")

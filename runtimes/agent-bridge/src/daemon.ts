@@ -108,7 +108,7 @@ export class BridgeDaemon {
   async runAttempt(claim: Claim, heartbeatSeconds: number, outer?: AbortSignal): Promise<AttemptSummary> {
     const { lease } = claim, id = lease.attemptId, journal = this.o.journal, api = this.o.api;
     let route;
-    const formal = claim.stage === 'validate' && !!this.o.evidence; // formal validation is collected by the Bridge itself, not routed to a host
+    const formal = (claim.stage === 'validate' || claim.stage === 'release_run') && !!this.o.evidence; // formal validation is collected by the Bridge itself, not routed to a host
     try {
       if (claim.instanceId !== this.o.instanceId) throw new BridgeError('host_rejected');
       route = formal ? undefined : routeSkill(this.o.routes, claim.role, claim.skillId);
@@ -159,6 +159,7 @@ export class BridgeDaemon {
       await beat();
       const outcome = formal ? await this.o.evidence!.collect(claim, ctx, signal) : await host!.run({ claim, skill: route!.skill, auxiliary: auxiliaryFor(route!.skill), signal }, ctx);
       signal.throwIfAborted();
+      clearInterval(timer); // no heartbeat may race the submit: once it commits the lease is no longer live
       if (inflight) await inflight;
       signal.throwIfAborted();
       journal.prepareSubmit(id, { submitId: randomUUID(), kind: outcome.kind, payload: outcome.payload });

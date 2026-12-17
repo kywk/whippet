@@ -10,6 +10,7 @@ import (
 	"github.com/whippet/whippet/services/server/internal/bridge"
 	"github.com/whippet/whippet/services/server/internal/core"
 	"github.com/whippet/whippet/services/server/internal/httpapi"
+	"github.com/whippet/whippet/services/server/internal/plan"
 	"github.com/whippet/whippet/services/server/internal/run"
 	"github.com/whippet/whippet/services/server/internal/workspace"
 )
@@ -75,7 +76,14 @@ func (s *services) bridgeService() *bridge.Service {
 	}
 	return bridge.New(bridge.Config{DB: s.DB, Tasks: bridge.ValidationTasks{Inner: bridge.ScopedTasks{Inner: bridgeTasks{&s.AuthorService}}}, Tools: bridgeTools{s}, Applier: bridge.TrialApplier{Inner: bridgeApplier{&s.AuthorService}},
 		Evidence: run.EvidenceAcceptor{Reports: s.Artifacts},
-		Vault:    bridgeVault{func() *workspace.Service { return s.WorkspaceService }}})
+		Plans:    planRefresher{&s.PlanService},
+		Progress: func(ctx context.Context, runIDs []string) error {
+			if s.PlanService == nil {
+				return nil
+			}
+			return s.PlanService.ProgressWork(ctx, runIDs, nil)
+		},
+		Vault: bridgeVault{func() *workspace.Service { return s.WorkspaceService }}})
 }
 
 // sweepBridge advances overdue Bridge leases (reconciling, timed_out, unclaimed).
@@ -91,4 +99,15 @@ func (s *services) withAgentBridge(api *httpapi.API) *httpapi.API {
 		return api.WithAgentBridge(svc)
 	}
 	return api
+}
+
+// planRefresher gives the Bridge service the plan service's validation-outcome hook. The plan service is
+// assembled after the Bridge, so it is read at call time.
+type planRefresher struct{ plans **plan.Service }
+
+func (r planRefresher) RefreshOutcomesInTx(ctx context.Context, tx *sql.Tx, testID string) error {
+	if *r.plans == nil {
+		return nil
+	}
+	return (*r.plans).RefreshOutcomesInTx(ctx, tx, testID)
 }
