@@ -7,6 +7,7 @@ import { instanceStatus, phaseText, redispatchText, statusText } from './agentBr
 import { Notice, formatDate } from './components';
 import { useResource } from './hooks';
 import { AgentExecution } from './AgentExecution';
+import { AgentAccountModes } from './AgentAccountModes';
 
 const REFRESH_MS = 15_000;
 
@@ -112,6 +113,7 @@ function InstanceCard({ api, workspaceId, instance, now, canManage, onRevoke }: 
       </ul>}
     </div>
     {workspaceId && instance.state === 'connected' ? <AgentExecution api={api} workspaceId={workspaceId} instanceId={instance.id} instanceName={title} canManage={canManage} /> : null}
+    {workspaceId && instance.state === 'connected' ? <AgentAccountModes api={api} workspaceId={workspaceId} instanceId={instance.id} instanceName={title} canManage={canManage} /> : null}
     {canManage && instance.state !== 'revoked' ? <div className="action-row">
       <button type="button" className="button danger-button" onClick={onRevoke} aria-label={`撤銷個體（${title}）`}>撤銷</button>
     </div> : null}

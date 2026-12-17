@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useState } from 'react';
 import { ApiError, errorMessage } from './api';
 import { EXEC_STAGES, EXEC_STAGE_LABELS } from './agentExecutionTypes';
-import type { AgentExecutionApi, ExecAccount, ExecCredentialMode, ExecDirectory, ExecProbe, ExecStage, ExecutionView } from './agentExecutionTypes';
+import type { AgentExecutionApi, ExecDirectory, ExecProbe, ExecStage, ExecutionView } from './agentExecutionTypes';
 import { CHECK_TEXT, reasonText } from './agentExecutionText';
 import { Notice, formatDate } from './components';
 import { useResource } from './hooks';
@@ -9,7 +9,6 @@ import { useResource } from './hooks';
 interface Props { api: AgentExecutionApi; workspaceId: string; instanceId: string; instanceName: string; canManage: boolean }
 
 const PROBE_STATUS: Record<ExecProbe['status'], string> = { pending: '等待個體執行', passed: '已通過', failed: '未通過', expired: '已作廢或逾期' };
-const MODE_TEXT: Record<ExecCredentialMode, string> = { managed: '受管登入（Whippet 代登入）', agent_tool: '登入元件（agent_tool）', agent_direct: 'Agent 直接取用（agent_direct）' };
 
 /** 「執行環境」：政策、逐階段資格、最近一次檢查結果。檢查只會看到事實，不顯示目錄清單或頁面內容。 */
 export function AgentExecution({ api, workspaceId, instanceId, instanceName, canManage }: Props) {
@@ -91,14 +90,11 @@ function PolicyForm({ api, workspaceId, instanceId, view, onSaved, onDirty }: { 
   const [origins, setOrigins] = useState(p.origins.join('\n'));
   const [checks, setChecks] = useState<Record<string, { path: string; marker: string }>>(() => Object.fromEntries(p.siteChecks.map((c) => [c.origin, { path: c.path ?? '', marker: c.marker ?? '' }])));
   const [stages, setStages] = useState<ExecStage[]>(p.stages);
-  const [accounts, setAccounts] = useState<ExecAccount[]>(p.accounts);
   const [recheck, setRecheck] = useState(p.requireManagedRecheck);
-  const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const originList = origins.split('\n').map((s) => s.trim()).filter(Boolean);
-  const needsDisclosure = accounts.some((a) => a.credentialMode === 'agent_direct' && !a.disclosure);
-  const valid = stages.length > 0 && (dir.mode === 'isolated' || (dir.rootId ?? '') !== '') && (!needsDisclosure || confirm);
+  const valid = stages.length > 0 && (dir.mode === 'isolated' || (dir.rootId ?? '') !== '');
   const toggle = (s: ExecStage) => { setStages((x) => x.includes(s) ? x.filter((y) => y !== s) : [...x, s]); onDirty(true); };
   const touch = <T,>(set: (v: T) => void) => (v: T) => { set(v); onDirty(true); };
 
@@ -108,7 +104,7 @@ function PolicyForm({ api, workspaceId, instanceId, view, onSaved, onDirty }: { 
       const saved = await api.putExecution(workspaceId, instanceId, {
         expectedRevision: p.revision, directory: dir.mode === 'isolated' ? { mode: 'isolated', access: 'read_write' } : { mode: 'existing', rootId: dir.rootId, relativePath: dir.relativePath || undefined, access: dir.access },
         origins: originList, siteChecks: originList.filter((o) => checks[o]?.path || checks[o]?.marker).map((o) => ({ origin: o, path: checks[o]?.path || undefined, marker: checks[o]?.marker || undefined })),
-        stages, accounts: accounts.map(({ accountId, origin, credentialMode }) => ({ accountId, origin, credentialMode })), requireManagedRecheck: recheck, confirmDirectDisclosure: confirm,
+        stages, accounts: p.accounts.map(({ accountId, origin, credentialMode }) => ({ accountId, origin, credentialMode })), requireManagedRecheck: recheck, confirmDirectDisclosure: false, // 帳號模式由「帳號登入模式」面板維護（AA-09）
       });
       onDirty(false); onSaved(saved.scopeRevision !== p.scopeRevision);
     } catch (cause) {
@@ -142,21 +138,10 @@ function PolicyForm({ api, workspaceId, instanceId, view, onSaved, onDirty }: { 
       <fieldset><legend>委派階段（未勾選者不會委派）</legend>
         {EXEC_STAGES.map((s) => <label key={s} className="agent-check"><input type="checkbox" checked={stages.includes(s)} onChange={() => toggle(s)} />{EXEC_STAGE_LABELS[s]}</label>)}
       </fieldset>
-      <fieldset><legend>帳號與登入模式</legend>
-        {accounts.map((a, i) => <div className="row" key={i}>
-          <label className="settings-field">帳號 ID<input className="text-input" value={a.accountId} onChange={(e) => { setAccounts(accounts.map((x, j) => j === i ? { ...x, accountId: e.target.value.trim() } : x)); onDirty(true); }} /></label>
-          <label className="settings-field">站台<select className="text-input" value={a.origin} onChange={(e) => { setAccounts(accounts.map((x, j) => j === i ? { ...x, origin: e.target.value } : x)); onDirty(true); }}>{originList.map((o) => <option key={o}>{o}</option>)}</select></label>
-          <label className="settings-field">模式<select className="text-input" value={a.credentialMode} onChange={(e) => { setAccounts(accounts.map((x, j) => j === i ? { accountId: x.accountId, origin: x.origin, credentialMode: e.target.value as ExecCredentialMode } : x)); onDirty(true); }}>{(Object.keys(MODE_TEXT) as ExecCredentialMode[]).map((m) => <option key={m} value={m}>{MODE_TEXT[m]}</option>)}</select></label>
-          <button type="button" className="button secondary" onClick={() => { setAccounts(accounts.filter((_, j) => j !== i)); onDirty(true); }} aria-label={`移除帳號 ${a.accountId || i + 1}`}>移除</button>
-          {a.disclosure ? <span className="hint">已由 {a.disclosure.approvedBy} 於 {formatDate(a.disclosure.approvedAt)} 核准直接揭露。</span> : null}
-        </div>)}
-        <button type="button" className="button secondary" disabled={originList.length === 0} onClick={() => { setAccounts([...accounts, { accountId: '', origin: originList[0]!, credentialMode: 'managed' }]); onDirty(true); }}>新增帳號</button>
-      </fieldset>
-      {accounts.some((a) => a.credentialMode === 'agent_direct') ? <label className="agent-check agent-status-bad"><input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} />我確認 agent_direct 會把登入欄位交給此指定個體，並記錄核准人、環境與時間。</label> : null}
       <label className="agent-check"><input type="checkbox" checked={recheck} onChange={(e) => touch(setRecheck)(e.target.checked)} />正式驗證須強制受管複驗</label>
       {error ? <div role="alert"><Notice message={error} /></div> : null}
       <div className="action-row"><button type="submit" className="button primary" disabled={!valid || busy}>{busy ? '儲存中…' : '儲存政策'}</button>
-        {!valid ? <span className="muted">請選至少一個階段、填寫根目錄代號{needsDisclosure ? '並勾選揭露確認' : ''}。</span> : null}</div>
+        {!valid ? <span className="muted">請選至少一個階段並填寫根目錄代號。</span> : null}</div>
     </form>
   </details>;
 }
