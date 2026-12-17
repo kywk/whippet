@@ -67,7 +67,7 @@ func trialInvalid(reason string) error {
 }
 
 func (a TrialApplier) Apply(ctx context.Context, tx *sql.Tx, l Lease, submitID string, output json.RawMessage) (json.RawMessage, error) {
-	if !agentaccess.StageOpen(agentaccess.Stage(l.Stage)) {
+	if !agentaccess.TrialStage(agentaccess.Stage(l.Stage)) {
 		return a.Inner.Apply(ctx, tx, l, submitID, output)
 	}
 	var top map[string]json.RawMessage

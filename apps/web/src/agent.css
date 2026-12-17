@@ -41,3 +41,8 @@
 .agent-exec-policy summary { cursor: pointer; font-size: .84rem; font-weight: 600; }
 .agent-probe-result { font-size: .84rem; display: grid; gap: 4px; min-width: 0; }
 .agent-grid caption { text-align: left; padding: 0 0 4px; }
+
+/* AA-11: delegated formal evidence */
+.delegated-evidence { margin-top: .5rem; padding: .5rem .75rem; border-left: 3px solid var(--border, #c8ccd0); }
+.delegated-evidence h4 { margin: 0 0 .25rem; }
+.delegated-evidence ul { margin: .25rem 0; padding-left: 1.25rem; }

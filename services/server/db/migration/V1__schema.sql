@@ -826,7 +826,7 @@ CREATE TABLE public.runs (
     CONSTRAINT runs_check1 CHECK ((slot_released OR (attempt_id IS NOT NULL))),
     CONSTRAINT runs_kind_snapshot_check CHECK ((((test_id IS NOT NULL) AND (((kind = 'run'::text) AND (version_id IS NOT NULL) AND (draft_revision IS NULL) AND (author_payload IS NULL)) OR ((kind = 'validation'::text) AND (version_id IS NULL) AND (draft_revision IS NOT NULL) AND (script_hash IS NOT NULL) AND (author_payload IS NULL)) OR ((kind = 'author'::text) AND (version_id IS NULL) AND (draft_revision IS NOT NULL) AND (script_hash IS NOT NULL) AND (author_payload IS NOT NULL)))) OR ((test_id IS NULL) AND (kind = 'author'::text) AND (version_id IS NULL) AND (draft_revision IS NULL) AND (editing_session_id IS NULL) AND (author_payload IS NOT NULL) AND ((author_payload ->> 'skillId'::text) = 'workspace-author'::text) AND ((author_payload ->> 'skillVersion'::text) = '1'::text)) OR ((test_id IS NULL) AND (kind = 'workspace_login_verification'::text) AND (version_id IS NULL) AND (draft_revision IS NULL) AND (editing_session_id IS NULL) AND (author_payload IS NULL) AND (script_snapshot = ''::text) AND (script_origin = 'manual'::text) AND (scope_proposal_id IS NOT NULL) AND (files_snapshot IS NULL) AND (bundle_hash IS NULL) AND (bundle_metadata IS NULL)))),
     CONSTRAINT runs_login_verification_fields CHECK ((((kind = 'workspace_login_verification'::text) AND (login_verification IS NOT NULL) AND (login_request_id IS NOT NULL)) OR ((kind <> 'workspace_login_verification'::text) AND (login_verification IS NULL) AND (login_request_id IS NULL) AND (login_requested_by IS NULL) AND (NOT login_requested_bootstrap) AND (login_result_receipt IS NULL) AND (login_attempt_deadline IS NULL)))),
-    CONSTRAINT runs_manager_id_attempt_id_check CHECK ((((manager_id IS NULL) AND (attempt_id IS NULL)) OR ((manager_id IS NOT NULL) AND (attempt_id IS NOT NULL)) OR ((manager_id IS NULL) AND (attempt_id IS NOT NULL) AND (kind = 'author'::text)))),
+    CONSTRAINT runs_manager_id_attempt_id_check CHECK ((((manager_id IS NULL) AND (attempt_id IS NULL)) OR ((manager_id IS NOT NULL) AND (attempt_id IS NOT NULL)) OR ((manager_id IS NULL) AND (attempt_id IS NOT NULL) AND (kind = ANY (ARRAY['author'::text, 'validation'::text]))))),
     CONSTRAINT runs_resolved_role_ids_check CHECK ((cardinality(resolved_role_ids) <= 10)),
     CONSTRAINT runs_script_origin_check CHECK ((script_origin = ANY (ARRAY['ai'::text, 'manual'::text]))),
     CONSTRAINT runs_status_check CHECK ((status = ANY (ARRAY['queued'::text, 'dispatched'::text, 'running'::text, 'collecting'::text, 'succeeded'::text, 'failed'::text, 'cancelling'::text, 'cancelled'::text, 'timed_out'::text, 'interrupted'::text]))),
@@ -2305,9 +2305,61 @@ CREATE TABLE public.execution_evidence (
     environment_hash text,
     manifest jsonb NOT NULL DEFAULT '{}'::jsonb,
     artifact_hashes jsonb NOT NULL DEFAULT '[]'::jsonb,
-    created_at timestamp with time zone NOT NULL DEFAULT now()
+    created_at timestamp with time zone NOT NULL DEFAULT now(),
+    -- AA-11: binding facts, reported vs frozen outcome and the managed recheck.
+    revision integer,
+    challenge text,
+    scope_revision bigint,
+    policy_revision bigint,
+    account_revision bigint,
+    reported_status text,
+    reason_code text,
+    recheck_run_id uuid REFERENCES public.runs(id),
+    invalidated_at timestamp with time zone,
+    invalidated_reason text
 );
 CREATE INDEX execution_evidence_run ON public.execution_evidence (run_id);
+CREATE UNIQUE INDEX execution_evidence_challenge ON public.execution_evidence (challenge) WHERE challenge IS NOT NULL;
+
+-- AA-11: the formal validation job frozen before the delegated run starts. Expected tests and required
+-- assertions are fixed here by Whippet; the Bridge cannot choose what counts. challenge is single use.
+CREATE TABLE public.validation_jobs (
+    run_id uuid PRIMARY KEY REFERENCES public.agent_dispatches(run_id),
+    workspace_id uuid NOT NULL REFERENCES public.workspaces(id),
+    instance_id uuid NOT NULL REFERENCES public.agent_instances(id),
+    test_id uuid NOT NULL REFERENCES public.tests(id),
+    revision integer NOT NULL,
+    bundle_hash text NOT NULL,
+    script_hash text NOT NULL,
+    script_kind text NOT NULL CHECK (script_kind IN ('plan','playwright')),
+    expected_tests jsonb NOT NULL DEFAULT '[]'::jsonb,
+    independent boolean NOT NULL DEFAULT false,
+    challenge text NOT NULL UNIQUE,
+    environment_hash text,
+    scope_revision bigint NOT NULL,
+    policy_revision bigint NOT NULL,
+    account_revision bigint NOT NULL,
+    require_recheck boolean NOT NULL DEFAULT false,
+    consumed_at timestamp with time zone,
+    created_at timestamp with time zone NOT NULL DEFAULT now()
+);
+
+-- AA-11: attachments of a formal attempt. Bytes land quarantined; only integrity-checked report and
+-- screenshots are released for authorised reads. Trace and video stay quarantined.
+CREATE TABLE public.evidence_artifacts (
+    attempt_id uuid NOT NULL REFERENCES public.dispatch_attempts(attempt_id),
+    artifact_id text NOT NULL CHECK (artifact_id ~ '^[A-Za-z0-9._-]{1,64}$'),
+    run_id uuid NOT NULL REFERENCES public.agent_dispatches(run_id),
+    workspace_id uuid NOT NULL REFERENCES public.workspaces(id),
+    kind text NOT NULL CHECK (kind IN ('report','screenshot','trace','video')),
+    content_type text NOT NULL,
+    sha256 text NOT NULL CHECK (sha256 ~ '^sha256:[a-f0-9]{64}$'),
+    size_bytes bigint NOT NULL CHECK (size_bytes > 0),
+    content bytea NOT NULL,
+    state text NOT NULL DEFAULT 'quarantined' CHECK (state IN ('quarantined','released','rejected')),
+    created_at timestamp with time zone NOT NULL DEFAULT now(),
+    PRIMARY KEY (attempt_id, artifact_id)
+);
 
 -- Latest model/tool/handshake probe result per source; history lives in agent_audit.
 CREATE TABLE public.agent_source_health (

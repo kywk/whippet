@@ -1518,6 +1518,20 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
       const suffix = workspaceId === undefined ? '' : `?${new URLSearchParams({ workspaceId })}`;
       return parseRun(await request(`/runs/${id(runId)}${suffix}`, 'GET', signal));
     },
+    // AA-11 (independent block): formal evidence of a delegated validation run.
+    async getRunEvidence(runId, signal) {
+      const d = record(await request(`/runs/${id(runId)}/evidence`, 'GET', signal));
+      const ev = d.evidence == null ? undefined : record(d.evidence);
+      const test = (x: unknown) => { const o = record(x); return { id: string(o.id), status: string(o.status), assertions: array(o.assertions ?? [], (a) => { const p = record(a); return { id: string(p.id), status: string(p.status) }; }) }; };
+      return {
+        runId: string(d.runId), delegated: d.delegated === true,
+        evidence: ev ? { status: choice(ev.status, ['accepted', 'failed', 'rejected', 'stale', 'requires_recheck'] as const), reason: optionalString(ev.reason) ?? '', reportedStatus: optionalString(ev.reportedStatus) ?? '',
+          revision: Number(ev.revision), instanceId: string(ev.instanceId), invalidated: optionalString(ev.invalidated) ?? '', createdAt: string(ev.createdAt), tests: array(ev.tests ?? [], test) } : undefined,
+        recheck: d.recheck == null ? undefined : { runId: string(record(d.recheck).runId), status: string(record(d.recheck).status) },
+        artifacts: array(d.artifacts ?? [], (x) => { const o = record(x); return { id: string(o.id), kind: string(o.kind), bytes: Number(o.bytes), state: string(o.state) }; }),
+        evidenceAllowsPublish: d.evidenceAllowsPublish === true, blockedReason: optionalString(d.blockedReason) ?? '',
+      };
+    },
     async getRunArtifacts(runId, signal) {
       return items(await request(`/runs/${id(runId)}/artifacts`, 'GET', signal), parseRunArtifact);
     },

@@ -41,6 +41,16 @@ func (r testcaseRuns) CancelEditingRuns(ctx context.Context, tx *sql.Tx, id stri
 }
 
 func (p *services) admitTestcaseValidation(ctx context.Context, tx *sql.Tx, workspace string, source testcase.ValidationSource) (func(string) error, error) {
+	// A workspace whose QA instance lists validate in its execution policy delegates formal validation:
+	// the Run is sealed into a validation job for that instance and never reaches a Manager (AA-11).
+	if p.AgentRouter != nil {
+		dv := run.DelegatedValidation{Router: p.AgentRouter}
+		if instance, ok, err := dv.Pick(ctx, tx, workspace); err != nil {
+			return nil, err
+		} else if ok {
+			return func(id string) error { return dv.Issue(ctx, tx, id, instance) }, nil
+		}
+	}
 	admission, err := p.managedValidation(ctx, tx, workspace, validationSource{authorRunID: source.AuthorRunID, planID: source.PlanID})
 	if err != nil || admission == nil {
 		return nil, err

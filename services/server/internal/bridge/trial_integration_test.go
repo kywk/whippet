@@ -64,15 +64,17 @@ func TestTrialClaimCarriesFrozenScopeAndClosedStagesAreNotClaimable(t *testing.T
 	e := trialEnv(t)
 	closed := e.queueStage(e.ws, "validate")
 	if r := e.claim("claim-closed-1"); r.Lease != nil {
-		t.Fatal("validate is not open in this batch: it must not be claimed")
+		t.Fatal("an author run in the validate stage must not be claimed")
 	}
 	if runStatus(t, e.db, closed) != "queued" {
 		t.Fatal("run changed")
 	}
-	for _, st := range []agentaccess.Stage{"validate", "release_run"} {
-		if el, _ := e.service.Eligibility(e.ctx, e.ws, e.inst.ID, st); el.Eligible || !hasReason(el.Reasons, agentaccess.ReasonStageNotOpen) {
-			t.Fatalf("%s: %+v", st, el)
-		}
+	// AA-11 opens validate (formal evidence); release_run stays closed. An author Run can never occupy the validate stage.
+	if el, _ := e.service.Eligibility(e.ctx, e.ws, e.inst.ID, "release_run"); el.Eligible || !hasReason(el.Reasons, agentaccess.ReasonStageNotOpen) {
+		t.Fatalf("release_run: %+v", el)
+	}
+	if el, _ := e.service.Eligibility(e.ctx, e.ws, e.inst.ID, "validate"); !el.Eligible {
+		t.Fatalf("validate: %+v", el)
 	}
 	if el, _ := e.service.Eligibility(e.ctx, e.ws, e.inst.ID, "script_trial"); !el.Eligible {
 		t.Fatalf("open stage must be eligible: %+v", el)
@@ -267,7 +269,7 @@ func TestNoImplicitReassignment(t *testing.T) {
 }
 
 func TestRevokingTheStageStopsEveryTrialStage(t *testing.T) {
-	for _, st := range agentaccess.OpenStages {
+	for _, st := range agentaccess.TrialStages {
 		t.Run(string(st), func(t *testing.T) {
 			e := trialEnv(t)
 			e.queueStage(e.ws, string(st))

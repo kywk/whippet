@@ -69,6 +69,7 @@ func (s *store) QueuedLocalRun(ctx context.Context, tx *sql.Tx, workspaces pq.St
         WHERE r.status='queued' AND r.workspace_id=ANY($1::uuid[])
         AND (r.kind IN ('run','workspace_login_verification','validation') OR (r.kind='author' AND $4 AND `+managedDirectSQL+`))
         AND NOT EXISTS(SELECT FROM gateway_author_dispatches g WHERE g.run_id=r.id)
+        AND NOT EXISTS(SELECT FROM agent_dispatches dd WHERE dd.run_id=r.id AND dd.execution='delegated')
         AND (r.kind<>'workspace_login_verification' OR $2)
 		AND (r.custom_report IS NULL OR $3)
         ORDER BY r.queue_seq FOR UPDATE OF r SKIP LOCKED LIMIT 1`, workspaces, workspaceLogin, customReport, managedAuthor)
