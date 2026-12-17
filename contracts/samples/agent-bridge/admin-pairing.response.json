@@ -1,0 +1,11 @@
+{
+  "id": "f1f1f1f1-0000-4000-8000-0000000000f1",
+  "code": "WHP-7K3M-Q9XD-4HTA-2RVE",
+  "expiresAt": "2026-12-17T07:10:00Z",
+  "installCommand": "whippet-bridge pair --server https://whippet.example.test",
+  "installSteps": [
+    "在 Bridge 主機執行安裝指令",
+    "依提示貼上一次性碼（不要放進命令列）",
+    "碼 10 分鐘內有效且只能兌換一次"
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "submitId": "s-1",
+  "leaseId": "11111111-0000-4000-8000-000000000001",
+  "generation": 1,
+  "kind": "evidence",
+  "evidence": {
+    "workspaceId": "7a1b2c3d-0000-4000-8000-0000000000a7",
+    "runId": "8e5f0a11-0000-4000-8000-000000000008",
+    "instanceId": "6f1d6c0e-6a52-4c3a-9d6a-0a8b4cf6b001",
+    "stage": "validate",
+    "revision": 17,
+    "bundleHash": "sha256:cd",
+    "scriptHash": "sha256:ef",
+    "environmentHash": "sha256:ab",
+    "scopeRevision": 5,
+    "policyRevision": 3,
+    "challenge": "nonce-1",
+    "playwright": "1.55.0",
+    "browser": "chromium",
+    "browserVersion": "140",
+    "startedAt": "2026-12-17T07:00:10Z",
+    "endedAt": "2026-12-17T07:00:40Z",
+    "status": "passed",
+    "tests": [
+      {
+        "id": "cart",
+        "status": "passed",
+        "assertions": [
+          {
+            "id": "total",
+            "status": "passed"
+          }
+        ]
+      }
+    ],
+    "artifacts": [
+      {
+        "id": "report",
+        "kind": "report",
+        "sha256": "sha256:aa",
+        "bytes": 1224
+      }
+    ]
+  }
+}

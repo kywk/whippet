@@ -20,14 +20,14 @@ export const workspaceMemberRoleNames: Record<WorkspaceMemberRole, string> = {
   none: '未加入',
 };
 
-export type SiteManagementRoute = { page: 'workspaces' | 'create' | 'roles' | 'managers' }
+export type SiteManagementRoute = { page: 'workspaces' | 'create' | 'roles' | 'managers' | 'agents' }
   | { page: 'workspace' | 'members'; workspaceId: string };
 
 export function readSiteManagementRoute(): SiteManagementRoute | undefined {
   const params = new URLSearchParams(window.location.search);
   const page = params.get('admin');
   if (page === 'workspace' || page === 'members') return { page, workspaceId: params.get('workspace') ?? '' };
-  if (page === 'workspaces' || page === 'create' || page === 'roles' || page === 'managers') return { page };
+  if (page === 'workspaces' || page === 'create' || page === 'roles' || page === 'managers' || page === 'agents') return { page };
 }
 
 export function siteManagementHref(route?: SiteManagementRoute): string {

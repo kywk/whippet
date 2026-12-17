@@ -80,7 +80,7 @@ func (w dispatchWork) Complete(ctx context.Context, id, runID, attempt string, r
 
 // DispatchFor binds a Run assignment to its Manager wire payload.
 func DispatchFor(a run.Assignment) node.Dispatch {
-	return node.Dispatch{RunID: a.ID, AttemptID: a.AttemptID, CustomReport: a.CustomReport != nil, Gateway: a.Gateway, Payload: dispatchPayload(a)}
+	return node.Dispatch{RunID: a.ID, AttemptID: a.AttemptID, CustomReport: a.CustomReport != nil, Gateway: a.Gateway, Managed: a.Managed, Payload: dispatchPayload(a)}
 }
 
 func dispatchPayload(a run.Assignment) any {
@@ -95,6 +95,7 @@ func dispatchPayload(a run.Assignment) any {
 	}
 	return struct {
 		Gateway          bool                              `json:"agentGateway,omitempty"`
+		Managed          bool                              `json:"managedModel,omitempty"`
 		ScriptOrigin     string                            `json:"scriptOrigin"`
 		WorkspaceID      string                            `json:"workspaceId"`
 		TestID           *string                           `json:"testId"`
@@ -111,7 +112,7 @@ func dispatchPayload(a run.Assignment) any {
 		CustomReport      *run.CustomReportSettings          `json:"customReport,omitempty"`
 		VersionID         *string                            `json:"versionId,omitempty"`
 		Revision          *int                               `json:"revision,omitempty"`
-	}{a.Gateway, a.ScriptOrigin, a.WorkspaceID, a.TestID, a.WorkspaceContext, taskKind, a.Script, a.Files, a.ModuleABI, a.Retest, a.TimeoutMS, a.Author, a.LoginVerification, a.CustomReport, versionID, revision}
+	}{a.Gateway || a.Managed, a.Managed, a.ScriptOrigin, a.WorkspaceID, a.TestID, a.WorkspaceContext, taskKind, a.Script, a.Files, a.ModuleABI, a.Retest, a.TimeoutMS, a.Author, a.LoginVerification, a.CustomReport, versionID, revision}
 }
 
 func (e *Engine) ManagerAuthorIntentGates() (author.AuthorIntentGate, author.NewTestReviewGate) {

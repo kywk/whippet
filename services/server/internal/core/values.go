@@ -88,6 +88,7 @@ type ManagerHello struct {
 	Capacity                  int             `json:"capacity"`
 	AuthorIntent              bool            `json:"authorIntent"`
 	GatewayAuthor             bool            `json:"agentGateway"`
+	ManagedAuthor             bool            `json:"managedAuthor"`
 	CustomReportSchemaVersion int             `json:"customReportSchemaVersion"`
 	Admin                     json.RawMessage `json:"admin"`
 }

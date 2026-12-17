@@ -55,6 +55,7 @@ func (s *services) httpDependencies(engine *server.Engine) httpapi.Dependencies 
 		ConversationPages:   s.AuthorService,
 		CorgiRoutes:         s.Corgi,
 		CorgiWorker:         corgiWorkerHTTP{s.Corgi},
+		ManagedWorker:       s.managedWorker(),
 		ArchivedTests:       s.TestcaseService,
 		Catalog:             s.TestcaseService,
 		Inspection:          s.RunService,
@@ -71,9 +72,9 @@ func (s *services) httpDependencies(engine *server.Engine) httpapi.Dependencies 
 func (s *services) httpAPI(artifacts run.ArtifactStorage, engine *server.Engine, token string, log *slog.Logger) *httpapi.API {
 	deps := s.httpDependencies(engine)
 	if engine == nil {
-		return httpapi.New(deps, artifacts, nil, token, log)
+		return s.withAgentAdmin(httpapi.New(deps, artifacts, nil, token, log), s.agentProber())
 	}
-	return httpapi.New(deps, artifacts, engine, token, log)
+	return s.withAgentAdmin(httpapi.New(deps, artifacts, engine, token, log), s.agentProber())
 }
 
 type testcaseHTTP struct{ *testcase.Service }

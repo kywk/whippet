@@ -190,7 +190,11 @@ func (p *Service[R]) AcceptMessage(ctx context.Context, key string, in MessageIn
 		}
 		in.ContextRevision = s.ContextRevision
 	}
-	if _, err = p.gateway.AdmitAuthor(ctx, tx, k.workspace, ""); err != nil {
+	preflightSkill := "test-author"
+	if kind == "workspace" {
+		preflightSkill = "workspace-author"
+	}
+	if _, err = p.admitAuthor(ctx, tx, k.workspace, "", preflightSkill); err != nil {
 		return empty, err
 	}
 	scope, err := messageScope(ctx, tx, k.workspace)

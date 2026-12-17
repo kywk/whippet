@@ -41,7 +41,7 @@ func (r testcaseRuns) CancelEditingRuns(ctx context.Context, tx *sql.Tx, id stri
 }
 
 func (p *services) admitTestcaseValidation(ctx context.Context, tx *sql.Tx, workspace string, source testcase.ValidationSource) (func(string) error, error) {
-	admission, err := p.gatewayValidationAdmission(ctx, tx, workspace, validationSource{authorRunID: source.AuthorRunID, planID: source.PlanID})
+	admission, err := p.managedValidation(ctx, tx, workspace, validationSource{authorRunID: source.AuthorRunID, planID: source.PlanID})
 	if err != nil || admission == nil {
 		return nil, err
 	}

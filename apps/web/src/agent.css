@@ -1,0 +1,25 @@
+.agent-section { margin: 20px 0; padding: 16px; border: 1px solid var(--line); border-radius: 8px; display: grid; gap: 12px; min-width: 0; }
+.agent-section h2, .agent-section h3 { margin: 0; font-size: 1rem; }
+.agent-section .hint { margin: 0; color: var(--muted, #667); font-size: .82rem; line-height: 1.6; }
+.agent-source-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.agent-source-list > li { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; min-width: 0; }
+.agent-source-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.agent-source-head strong { overflow-wrap: anywhere; }
+.agent-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px 16px; margin: 0; font-size: .82rem; }
+.agent-facts dt { color: var(--muted, #667); }
+.agent-facts dd { margin: 0; overflow-wrap: anywhere; }
+.agent-form { display: grid; gap: 12px; }
+.agent-form .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.agent-form fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.agent-form legend { font-size: .82rem; font-weight: 600; margin-bottom: 4px; padding: 0; }
+.agent-check { display: inline-flex; align-items: center; gap: 6px; font-size: .86rem; }
+.agent-grid { width: 100%; border-collapse: collapse; font-size: .84rem; }
+.agent-grid th, .agent-grid td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.agent-grid-scroll { overflow-x: auto; }
+.agent-role-card { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.agent-role-card .layers { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 6px 16px; font-size: .82rem; margin: 0; }
+.agent-role-card .layers dt { color: var(--muted, #667); }
+.agent-role-card .layers dd { margin: 0; overflow-wrap: anywhere; }
+.agent-status-bad { color: var(--bad); }
+.agent-probe { margin: 0; padding-left: 18px; font-size: .82rem; }
+@media (max-width: 640px) { .agent-section { padding: 12px; } }

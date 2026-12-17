@@ -1,0 +1,8 @@
+{
+  "error": {
+    "code": "lease_stale",
+    "message": "租約已逾期、被取代或已撤銷",
+    "traceId": "t-2",
+    "retryable": false
+  }
+}
