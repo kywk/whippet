@@ -29,6 +29,7 @@ export function bridgeBase(raw: string): string {
 const errorCodes: Record<string, BridgeCode> = {
   unknown_result: 'unknown_result', lease_stale: 'lease_stale', idempotency_conflict: 'idempotency_conflict',
   invalid_identity: 'mcp_unauthorized', grant_revoked: 'mcp_unauthorized', capacity_busy: 'busy', cancel_requested: 'cancel_requested',
+  tool_failed: 'tool_failed', browser_unavailable: 'tool_failed', tool_unavailable: 'tool_unavailable', forbidden: 'tool_unavailable', budget_exceeded: 'incomplete_task',
 };
 
 export interface ApiOptions { baseURL: string; fetcher?: typeof fetch; timeoutMs?: number }
@@ -44,6 +45,8 @@ export class BridgeAPI {
   }
   setCredential(credential: string | undefined) { this.credential = credential; }
   get paired() { return !!this.credential; }
+  /** For the registered login components only (they build their own Bearer requests). */
+  currentCredential(): string | undefined { return this.credential; }
 
   private async post(path: string, body: unknown, signal?: AbortSignal, auth = true, method = 'POST', raw?: { bytes: Buffer; type: string }): Promise<{ status: number; body: any; headers: Headers }> {
     if (auth && !this.credential) throw new BridgeError('credential_unavailable');
@@ -76,7 +79,7 @@ export class BridgeAPI {
     return { instanceId: reply.instanceId, credential: reply.credential, generation: Number.isSafeInteger(reply.credentialGeneration) ? reply.credentialGeneration : 1 };
   }
   async rotate(signal?: AbortSignal): Promise<{ credential: string; generation: number }> {
-    const reply = (await this.post('/rotate', {}, signal)).body;
+    const reply = (await this.post('/rotate', { requestId: randomUUID() }, signal)).body;
     if (typeof reply.credential !== 'string' || !reply.credential || reply.credential.length > 8192 || !/^[\x21-\x7e]+$/.test(reply.credential)) throw new BridgeError('invalid_response');
     return { credential: reply.credential, generation: Number.isSafeInteger(reply.credentialGeneration) ? reply.credentialGeneration : 0 };
   }
