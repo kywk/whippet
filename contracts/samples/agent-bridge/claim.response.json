@@ -1,0 +1,41 @@
+{
+  "lease": {
+    "workspaceId": "7a1b2c3d-0000-4000-8000-0000000000a7",
+    "runId": "8e5f0a11-0000-4000-8000-000000000008",
+    "attemptId": "9b9b9b9b-0000-4000-8000-000000000009",
+    "leaseId": "11111111-0000-4000-8000-000000000001",
+    "generation": 1,
+    "instanceId": "6f1d6c0e-6a52-4c3a-9d6a-0a8b4cf6b001",
+    "expiresAt": "2026-12-17T07:01:30Z",
+    "deadlineAt": "2026-12-17T07:10:00Z",
+    "role": "qa-author",
+    "stage": "validate",
+    "execution": "delegated",
+    "policyRevision": 3,
+    "scopeRevision": 5,
+    "environmentHash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+    "revision": 17,
+    "challenge": "nonce-1",
+    "allowedTools": [
+      "read_draft",
+      "read_author_snapshot",
+      "browser_navigate"
+    ],
+    "accountRefs": []
+  },
+  "task": {
+    "runId": "8e5f0a11-0000-4000-8000-000000000008",
+    "testId": "5d5d5d5d-0000-4000-8000-000000000005",
+    "attemptId": "9b9b9b9b-0000-4000-8000-000000000009",
+    "leaseId": "11111111-0000-4000-8000-000000000001",
+    "state": "active",
+    "expiresAt": "2026-12-17T07:01:30Z",
+    "deadlineAt": "2026-12-17T07:10:00Z",
+    "contextBundle": {
+      "author": {},
+      "toolDefinitions": [],
+      "script": "",
+      "instructions": "（與 MCP task_claim 相同的固定任務快照）"
+    }
+  }
+}
