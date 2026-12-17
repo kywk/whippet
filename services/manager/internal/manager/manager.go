@@ -58,8 +58,8 @@ func New(cfg Config) (*Manager, error) {
 	if cfg.MaxWorkers < 1 || cfg.MaxWorkers > 64 {
 		return nil, errors.New("MAX_WORKERS must be between 1 and 64")
 	}
-	if cfg.GatewayAuthor && !strings.HasPrefix(cfg.ServerURL, "https://") {
-		return nil, errors.New("WHIPPET_AGENT_GATEWAY_AUTHOR requires HTTPS SERVER_URL")
+	if (cfg.GatewayAuthor || cfg.ManagedAuthor) && !strings.HasPrefix(cfg.ServerURL, "https://") {
+		return nil, errors.New("WHIPPET_AGENT_GATEWAY_AUTHOR and WHIPPET_MANAGED_AUTHOR require HTTPS SERVER_URL")
 	}
 	tlsConfig, err := serverTLSConfig(cfg)
 	if err != nil {
@@ -353,11 +353,12 @@ func (m *Manager) requestHeartbeat() {
 func (m *Manager) hello() Envelope {
 	return message(m.cfg.ManagerID, "hello", "", "", struct {
 		GatewayAuthor             bool               `json:"agentGateway,omitempty"`
+		ManagedAuthor             bool               `json:"managedAuthor,omitempty"`
 		Capacity                  int                `json:"capacity"`
 		Admin                     *adminCapabilities `json:"admin,omitempty"`
 		AuthorIntent              bool               `json:"authorIntent,omitempty"`
 		CustomReportSchemaVersion int                `json:"customReportSchemaVersion,omitempty"`
-	}{m.cfg.GatewayAuthor, m.cfg.MaxWorkers, m.admin, m.intent != nil, m.customReportSchemaVersion})
+	}{m.cfg.GatewayAuthor, m.cfg.ManagedAuthor, m.cfg.MaxWorkers, m.admin, m.intent != nil, m.customReportSchemaVersion})
 }
 
 func (m *Manager) heartbeatMessage() Envelope {
@@ -398,7 +399,10 @@ func (m *Manager) accept(ctx context.Context, env Envelope) error {
 	if err := validDispatch(dispatch); err != nil {
 		return err
 	}
-	if dispatch.Gateway && !m.cfg.GatewayAuthor {
+	if dispatch.Managed && (!m.cfg.ManagedAuthor || !dispatch.Gateway || dispatch.Kind != "author") {
+		return errCapability
+	}
+	if dispatch.Gateway && !dispatch.Managed && !m.cfg.GatewayAuthor {
 		return errCapability
 	}
 	m.mu.Lock()
