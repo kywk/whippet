@@ -57,7 +57,23 @@ func (m managedAuthor) Resolve(ctx context.Context, tx *sql.Tx, workspaceID stri
 		}
 		return author.ManagedRoute{}, false, err
 	}
-	if snap.SourceKind != agentaccess.KindDirect || snap.Execution != agentaccess.ExecutionManaged {
+	switch snap.SourceKind {
+	case agentaccess.KindExternal:
+		// Prefer a paired Bridge individual with an execution policy for this
+		// stage (delegated); otherwise the Agent pulls through MCP task_claim.
+		if snap.Stage != "" {
+			if delegated, ok, derr := m.delegate(ctx, tx, workspaceID, role, stage, snap); derr != nil {
+				return author.ManagedRoute{}, false, derr
+			} else if ok {
+				snap = delegated
+			}
+		}
+		return author.ManagedRoute{Snapshot: snap}, true, nil
+	case agentaccess.KindDirect:
+		if snap.Execution != agentaccess.ExecutionManaged {
+			return author.ManagedRoute{}, false, author.ErrNoManagedRoute
+		}
+	default:
 		return author.ManagedRoute{}, false, author.ErrNoManagedRoute
 	}
 	var engine sql.NullString
@@ -65,6 +81,39 @@ func (m managedAuthor) Resolve(ctx context.Context, tx *sql.Tx, workspaceID stri
 		return author.ManagedRoute{}, false, core.DBError(err)
 	}
 	return author.ManagedRoute{Snapshot: snap, Engine: engine.String}, true, nil
+}
+
+// delegate picks the least busy recently seen instance of the source that the
+// workspace, role and stage policy all allow. ok=false leaves the MCP-pull route.
+func (m managedAuthor) delegate(ctx context.Context, tx *sql.Tx, workspaceID string, role agentaccess.Role, stage agentaccess.Stage, base agentaccess.RouteSnapshot) (agentaccess.RouteSnapshot, bool, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT i.id FROM agent_instances i JOIN execution_policies p ON p.instance_id=i.id AND p.workspace_id=$2::uuid
+ WHERE i.source_id=$1::uuid AND i.revoked_at IS NULL AND $3::text = ANY(p.stages)
+ ORDER BY (i.last_seen_at IS NOT NULL AND i.last_seen_at > now()-interval '2 minutes') DESC,
+  (SELECT count(*) FROM dispatch_attempts a WHERE a.instance_id=i.id AND a.state<>'closed') + (SELECT count(*) FROM agent_dispatches d JOIN runs r ON r.id=d.run_id WHERE d.instance_id=i.id AND r.status='queued'),
+  i.last_seen_at DESC NULLS LAST LIMIT 8`, base.SourceID, workspaceID, string(stage))
+	if err != nil {
+		return base, false, err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err = rows.Scan(&id); err != nil {
+			rows.Close()
+			return base, false, err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	for _, id := range ids {
+		snap, err := m.router.ResolveRoute(ctx, tx, agentaccess.RouteRequest{WorkspaceID: workspaceID, Role: role, Stage: stage, InstanceID: id})
+		if err == nil {
+			return snap, true, nil
+		}
+		if c := agentaccess.CodeOf(err); c != "grant_revoked" && c != "not_configured" && c != "not_found" {
+			return base, false, err
+		}
+	}
+	return base, false, nil
 }
 
 func (m managedAuthor) Record(ctx context.Context, tx *sql.Tx, runID string, route author.ManagedRoute, digest string, overlay *author.GatewayAuthorSnapshot) error {

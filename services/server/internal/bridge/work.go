@@ -281,9 +281,24 @@ func (s *Service) Submit(ctx context.Context, in Instance, attemptID string, req
 	if _, err = s.Applier.Apply(ctx, tx, a.lease(), req.SubmitID, body); err != nil {
 		return SubmitResult{}, err
 	}
-	res := SubmitResult{ReceiptID: core.NewID(), State: "accepted", RunID: a.RunID}
+	// The applier settles the Run; the attempt follows what it decided.
+	var runState string
+	if err = tx.QueryRowContext(ctx, `SELECT status FROM runs WHERE id=$1`, a.RunID).Scan(&runState); err != nil {
+		return SubmitResult{}, err
+	}
+	outcome, state := "succeeded", "accepted"
+	switch runState {
+	case "succeeded", "running", "collecting":
+	case "cancelled", "cancelling":
+		outcome, state = "cancelled", "rejected"
+	case "timed_out":
+		outcome, state = "timed_out", "rejected"
+	default:
+		outcome, state = "failed", "rejected"
+	}
+	res := SubmitResult{ReceiptID: core.NewID(), State: state, RunID: a.RunID}
 	stored, _ := json.Marshal(res)
-	if _, err = tx.ExecContext(ctx, `UPDATE dispatch_attempts SET state='closed',outcome='succeeded',closed_at=now(),submit_id=$2,submit_hash=$3,result=$4 WHERE attempt_id=$1`, a.ID, req.SubmitID, sum[:], string(stored)); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE dispatch_attempts SET state='closed',outcome=$5,closed_at=now(),submit_id=$2,submit_hash=$3,result=$4 WHERE attempt_id=$1`, a.ID, req.SubmitID, sum[:], string(stored), outcome); err != nil {
 		return SubmitResult{}, err
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO delivery_receipts(id,principal_kind,principal_id,action,idempotency_key,request_hash,result_ref) VALUES($1,$2,$3,$4,$5,$6,$7)`,

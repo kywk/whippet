@@ -97,6 +97,7 @@ type authorTasks interface {
 	CompleteExternalToolCall(context.Context, string, string, author.ExternalToolReceipt) error
 	HarnessPlatformExternal(context.Context, core.AgentToken, author.ExternalClaim, author.HarnessToolRequest, *toolregistry.ToolRegistry) (any, error)
 	ExternalConversationHistory(context.Context, author.ExternalClaim, *string) (author.HistoryPage, error)
+	ExternalReadTool(context.Context, author.ExternalClaim, string, []byte) (author.ExternalToolReceipt, bool)
 }
 
 type browserLeases interface {

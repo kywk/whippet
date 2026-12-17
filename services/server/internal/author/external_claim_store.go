@@ -155,6 +155,7 @@ func lockNextAgentExternalRun(ctx context.Context, q core.QueryDB, workspace str
  AND ((s.scope='workspace' AND s.owner_workspace_id=r.workspace_id AND (SELECT allow_workspace_external FROM agent_policy LIMIT 1) IS NOT FALSE)
    OR (s.scope='site' AND EXISTS(SELECT FROM source_grants g WHERE g.source_id=s.id AND g.workspace_id=r.workspace_id AND g.role=d.role)))
  AND NOT EXISTS(SELECT FROM gateway_author_dispatches g WHERE g.run_id=r.id)
+ AND r.created_at > now()-make_interval(secs=>LEAST(300::float8, COALESCE((r.author_payload#>>'{budget,maxDurationMS}')::float8/1000.0, 300::float8)))
  AND r.author_payload->>'skillId' IN ('test-author','acceptance-summary','module-authoring','usecase-planner','workspace-author')
  ORDER BY r.queue_seq FOR UPDATE OF r SKIP LOCKED LIMIT 1`, workspace).Scan(&runID)
 	return runID, err
