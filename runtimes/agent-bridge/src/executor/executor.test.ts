@@ -34,7 +34,7 @@ function setup(t: TestContext, origins: string[], opts: { stage?: string; baseli
   const journal = new BridgeJournal(join(dir, 'journal.json')); journal.open(); t.after(() => journal.close());
   const api = new BridgeAPI({ baseURL: BASE, fetcher: server.fetcher }, server.credential);
   let daemon!: BridgeDaemon;
-  const executor: ExecutorOptions = { roots: { qa: root }, launcher: pw?.launcher, seats: opts.seats ?? new SeatPool(1), currentEnvironmentHash: () => daemon.checkInBody([]).environmentHash };
+  const executor: ExecutorOptions = { workerDir: workerDir(), roots: { qa: root }, launcher: pw?.launcher, seats: opts.seats ?? new SeatPool(1), currentEnvironmentHash: () => daemon.checkInBody([]).environmentHash };
   const seen: { browser: boolean }[] = [];
   const inner: HostAdapter = { kind: 'cli', id: 'fake', cancel: async () => undefined,
     run: async (w, c) => { seen.push({ browser: !!c.browser }); return (opts.hostFn ?? (async () => ({ kind: 'candidate', payload: { message: 'ok', requestValidation: false } })))(w, c); } };
@@ -173,4 +173,16 @@ test('same plan, two paths: one local batch (delegated) vs one platform tool cal
   assert.deepEqual(a.assertions.map((x: any) => [x.id, x.fingerprint, x.status]), b.assertions.map((x: any) => [x.id, x.fingerprint, x.status]));
   assert.equal(a.counters.platformBrowserToolCalls, 0); assert.equal(toolCalls(local.server).length, 0);
   assert.equal(b.counters.platformBrowserToolCalls, steps.length); assert.equal(toolCalls(stepwise.server).length, steps.length);
+});
+
+test('a script trial can run a real Playwright script locally; the trial report records its tests and expects and stays unpublishable', { skip, timeout: 60000 }, async t => {
+  const s = await shop(t);
+  const script = `import { test, expect } from '@playwright/test';\ntest('shop heading', async ({ page }) => { await page.goto('/'); await expect(page.locator('#t')).toHaveText('Shop'); await expect(page.locator('#out')).toHaveText('x', { timeout: 500 }); });`;
+  const x = setup(t, [s.origin], { hostFn: async (_w, c) => { const r: any = await c.browser!.runScript!({ script }); assert.equal(r.status, 'failed'); return { kind: 'candidate', payload: { message: 'ok', requestValidation: false } }; } });
+  assert.deepEqual(await x.daemon.tick(), { attemptId: 'a-1', outcome: 'submitted' });
+  const trial = submitted(x.server).candidate?.trial ?? submitted(x.server).trial ?? JSON.parse(JSON.stringify(submitted(x.server))).output?.trial;
+  assert.ok(trial, JSON.stringify(submitted(x.server)).slice(0, 300));
+  assert.equal(trial.publishable, false); assert.equal(trial.status, 'failed'); assert.equal(trial.browser.closed, true); assert.ok(trial.browser.version);
+  assert.deepEqual(trial.assertions.map((a: any) => [a.id, a.status]), [['t1.a1', 'passed'], ['t1.a2', 'failed']]);
+  assert.equal(trial.steps.length, 1); assert.equal(trial.counters.planBatches, 1);
 });

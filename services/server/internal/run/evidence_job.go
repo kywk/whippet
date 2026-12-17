@@ -50,8 +50,9 @@ func (d DelegatedValidation) Issue(ctx context.Context, tx *sql.Tx, runID, insta
 	var ws, testID, kind, status, script, scriptHash string
 	var revision int
 	var bundle, manager sql.NullString
-	err := tx.QueryRowContext(ctx, `SELECT workspace_id,test_id,kind,status,draft_revision,script_snapshot,COALESCE(script_hash,''),bundle_hash,manager_id FROM runs WHERE id=$1 FOR UPDATE`, runID).
-		Scan(&ws, &testID, &kind, &status, &revision, &script, &scriptHash, &bundle, &manager)
+	var filesJSON []byte
+	err := tx.QueryRowContext(ctx, `SELECT workspace_id,test_id,kind,status,draft_revision,script_snapshot,COALESCE(script_hash,''),bundle_hash,manager_id,files_snapshot FROM runs WHERE id=$1 FOR UPDATE`, runID).
+		Scan(&ws, &testID, &kind, &status, &revision, &script, &scriptHash, &bundle, &manager, &filesJSON)
 	if err != nil {
 		return core.DBError(err)
 	}
@@ -80,7 +81,7 @@ func (d DelegatedValidation) Issue(ctx context.Context, tx *sql.Tx, runID, insta
 		Scan(&scopeRev, &policyRev, &accountRev, &env, &recheck); err != nil {
 		return core.DBError(err)
 	}
-	scriptKind, tests, independent := DeriveExpected(script)
+	scriptKind, tests, independent := DeriveExpected(script, filesJSON)
 	raw, _ := json.Marshal(tests)
 	challenge, err := newChallenge()
 	if err != nil {
@@ -111,7 +112,7 @@ func newChallenge() (string, error) {
 // ({"steps":[...]}) has an independently derivable answer: one test "main" whose required
 // assertions are the ids of its expect steps. Any other script (a Playwright bundle) cannot be
 // compared by Whippet itself, so no expectation is invented and the evidence needs a managed recheck.
-func DeriveExpected(script string) (kind string, tests []ExpectedTest, independent bool) {
+func DeriveExpected(script string, filesJSON []byte) (kind string, tests []ExpectedTest, independent bool) {
 	var plan struct {
 		Steps []struct {
 			Op string `json:"op"`
@@ -120,6 +121,21 @@ func DeriveExpected(script string) (kind string, tests []ExpectedTest, independe
 	}
 	t := strings.TrimSpace(script)
 	if !strings.HasPrefix(t, "{") || json.Unmarshal([]byte(t), &plan) != nil || len(plan.Steps) == 0 {
+		var files []struct{ Path, Content string }
+		var others []string
+		if len(filesJSON) > 0 && string(filesJSON) != "null" {
+			if json.Unmarshal(filesJSON, &files) != nil {
+				return "playwright", []ExpectedTest{}, false
+			}
+			for _, f := range files {
+				if f.Path != "tests/test.spec.ts" {
+					others = append(others, f.Content)
+				}
+			}
+		}
+		if tests, ok := derivePlaywright(script, others); ok {
+			return "playwright", tests, true
+		}
 		return "playwright", []ExpectedTest{}, false
 	}
 	var ids []string

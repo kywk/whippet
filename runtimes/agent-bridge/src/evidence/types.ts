@@ -2,7 +2,7 @@
 export interface ExpectedTest { id: string; assertions: string[] }
 export interface ValidationTask {
   kind: 'validation'; runId: string; testId: string; revision: number;
-  scriptKind: 'plan' | 'playwright'; script: string; bundleHash: string; scriptHash: string;
+  scriptKind: 'plan' | 'playwright'; script: string; files?: { path: string; content: string; origin: 'manual' | 'ai' }[]; bundleHash: string; scriptHash: string;
   expectedTests: ExpectedTest[]; independent: boolean; challenge: string; environmentHash: string; timeoutMs: number;
   executionScope: {
     stage: 'validate'; origins: string[]; scopeRevision: number; policyRevision: number;

@@ -20,10 +20,12 @@ export function validationTaskFromClaim(claim: Claim, currentEnvironmentHash: st
   if (typeof task.challenge !== 'string' || task.challenge !== lease.challenge || !task.challenge) throw new EvidenceError('task_invalid');
   if (task.runId !== claim.runId || !Number.isSafeInteger(task.revision) || task.revision < 1 || typeof task.sealedScript !== 'string' || !hex.test(task.bundleHash) || !hex.test(task.scriptHash)) throw new EvidenceError('task_invalid');
   if (!Array.isArray(task.expectedTests) || task.expectedTests.some((t: any) => !id.test(t?.id) || !Array.isArray(t.assertions) || t.assertions.some((a: unknown) => typeof a !== 'string' || !id.test(a)))) throw new EvidenceError('task_invalid');
-  if (task.files !== null && task.files !== undefined) throw new EvidenceError('script_unsupported'); // a multi-file bundle cannot be run by the plan executor
+  const files = task.files === null || task.files === undefined ? undefined : task.files;
+  if (files !== undefined && (!Array.isArray(files) || files.some((f: any) => typeof f?.path !== 'string' || typeof f?.content !== 'string' || !['manual', 'ai'].includes(f?.origin)))) throw new EvidenceError('task_invalid');
+  if (files !== undefined && task.scriptKind !== 'playwright') throw new EvidenceError('script_unsupported'); // a plan has no companion files
   return {
     kind: 'validation', runId: task.runId, testId: String(task.testId), revision: task.revision,
-    scriptKind: task.scriptKind === 'plan' ? 'plan' : 'playwright', script: task.sealedScript, bundleHash: task.bundleHash, scriptHash: task.scriptHash,
+    scriptKind: task.scriptKind === 'plan' ? 'plan' : 'playwright', script: task.sealedScript, ...(files ? { files } : {}), bundleHash: task.bundleHash, scriptHash: task.scriptHash,
     expectedTests: task.expectedTests, independent: task.independent === true, challenge: task.challenge, environmentHash: lease.environmentHash,
     timeoutMs: Number.isSafeInteger(task.timeoutMs) ? task.timeoutMs : 60_000,
     executionScope: { stage: 'validate', origins, scopeRevision: s.scopeRevision, policyRevision: s.policyRevision, directory: { mode: s.directory.mode, rootId: s.directory.rootId, relativePath: s.directory.relativePath, access: s.directory.access } },

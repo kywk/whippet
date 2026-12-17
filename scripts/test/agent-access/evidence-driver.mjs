@@ -26,7 +26,7 @@ try {
   let daemon;
   const executor = createExecutorOptions({ qa: input.rootDir }, workerDir(), () => daemon.checkInBody([]).environmentHash, new SeatPool(1));
   daemon = new BridgeDaemon({ api, journal, routes: {}, hosts: [], instanceId: input.instanceId, version: '0.2.0', env, heartbeatMs: 200,
-    evidence: createEvidenceCollector({ executor, playwrightVersion: () => env.playwright ?? '' }) });
+    evidence: createEvidenceCollector({ executor, workerDir: workerDir(), playwrightVersion: () => env.playwright ?? '' }) });
   if (input.action === 'environment') out({ environmentHash: daemon.checkInBody([]).environmentHash, browsers: env.browsers.map(b => b.name), playwright: env.playwright });
   else out({ result: await daemon.tick(), seatsBusy: executor.seats.busy });
 } catch (e) {

@@ -20,7 +20,7 @@ export function withLocalExecution(inner: HostAdapter, o: ExecutorOptions): Host
       try { exec = TrialExecution.open(work.claim, o, work.signal); } catch (e) { return fail(e); }
       const wrapped: HostContext = { ...ctx,
         callTool: (name, args) => { exec.notePlatformTool(name); return ctx.callTool(name, args); },
-        browser: { run: async plan => { try { const r = await exec.run(plan); ctx.progress(`batch ${r.batch}: ${r.status}`); return r; } catch (e) { return fail(e); } } } };
+        browser: { runScript: async script => { try { const r = await exec.runScript(script); ctx.progress(`script batch ${r.batch}: ${r.status}`); return r; } catch (e) { return fail(e); } }, run: async plan => { try { const r = await exec.run(plan); ctx.progress(`batch ${r.batch}: ${r.status}`); return r; } catch (e) { return fail(e); } } } };
       try {
         const out = await inner.run(work, wrapped);
         work.signal.throwIfAborted();

@@ -58,7 +58,7 @@ export async function startResident(config: ResidentConfig, signal: AbortSignal,
   try {
     const api = new BridgeAPI({ baseURL: config.baseURL, fetcher }, stored.credential);
     const executor = createExecutorOptions(config.probeRoots ?? {}, workerDir(), () => daemon.checkInBody([]).environmentHash);
-    const daemon: BridgeDaemon = new BridgeDaemon({ api, probe: createProbeHandler(api, config.probeRoots ?? {}, workerDir(), BRIDGE_VERSION), journal, evidence: createEvidenceCollector({ executor, playwrightVersion: () => detectEnvironment(workerDir()).playwright ?? '' }), routes: config.routes, hosts: buildHosts(config).map(h => withLocalExecution(h, executor)),
+    const daemon: BridgeDaemon = new BridgeDaemon({ api, probe: createProbeHandler(api, config.probeRoots ?? {}, workerDir(), BRIDGE_VERSION), journal, evidence: createEvidenceCollector({ executor, workerDir: workerDir(), playwrightVersion: () => detectEnvironment(workerDir()).playwright ?? '' }), routes: config.routes, hosts: buildHosts(config).map(h => withLocalExecution(h, executor)),
       instanceId: stored.instanceId, version: BRIDGE_VERSION, env: detectEnvironment(workerDir()), store, stored, secrets: [stored.credential], rotateMs: 24 * 3600 * 1000 });
     await daemon.run(signal);
   } finally { journal.close(); }
