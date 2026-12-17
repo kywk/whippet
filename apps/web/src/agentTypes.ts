@@ -1,3 +1,4 @@
+import type { AgentExecutionApi } from './agentExecutionTypes';
 // Agent 來源管理（AA-03）。引擎＝模型迴圈 profile；來源＝誰提供模型／Agent；執行位置＝managed 或 delegated。
 export const AGENT_ROLES = ['workspace-setup', 'qa-author'] as const;
 export type AgentRole = typeof AGENT_ROLES[number];
@@ -68,7 +69,7 @@ export interface AgentAdminApi extends AgentBridgeApi {
   putAssignments(workspaceId: string, expectedRevision: number, items: { role: AgentRole; sourceId: string | null }[], signal?: AbortSignal): Promise<AgentAssignments>;
 }
 
-export interface AgentBridgeApi {
+export interface AgentBridgeApi extends AgentExecutionApi {
   listInstances(workspaceId: string | undefined, sourceId: string, signal?: AbortSignal): Promise<import('./agentBridgeTypes').AgentInstance[]>;
   createPairing(workspaceId: string | undefined, sourceId: string, input: import('./agentBridgeTypes').AgentPairingRequest, signal?: AbortSignal): Promise<import('./agentBridgeTypes').AgentPairing>;
   revokeInstance(workspaceId: string | undefined, sourceId: string, instanceId: string, signal?: AbortSignal): Promise<void>;

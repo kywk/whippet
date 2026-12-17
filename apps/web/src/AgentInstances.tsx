@@ -6,6 +6,7 @@ import type { AgentInstance, AgentPairing } from './agentBridgeTypes';
 import { instanceStatus, phaseText, redispatchText, statusText } from './agentBridgeStatus';
 import { Notice, formatDate } from './components';
 import { useResource } from './hooks';
+import { AgentExecution } from './AgentExecution';
 
 const REFRESH_MS = 15_000;
 
@@ -67,7 +68,7 @@ export function AgentInstances({ api, source, workspaceId, workspaces, canManage
     </div>
     {data && list.length === 0 ? <p className="muted">尚無配對個體。簽發一次性碼並在外部主機執行安裝指令後，個體會出現在這裡。</p> : null}
     <ul className="agent-instance-list">
-      {list.map((instance) => <InstanceCard key={instance.id} instance={instance} now={now} canManage={canManage} onRevoke={() => { setRevoking(instance); setRevokeError(undefined); }} />)}
+      {list.map((instance) => <InstanceCard key={instance.id} api={api} workspaceId={workspaceId} instance={instance} now={now} canManage={canManage} onRevoke={() => { setRevoking(instance); setRevokeError(undefined); }} />)}
     </ul>
     <details className="agent-rotation">
       <summary>憑證輪替與失聯處理</summary>
@@ -77,7 +78,7 @@ export function AgentInstances({ api, source, workspaceId, workspaces, canManage
   </section>;
 }
 
-function InstanceCard({ instance, now, canManage, onRevoke }: { instance: AgentInstance; now: number; canManage: boolean; onRevoke: () => void }) {
+function InstanceCard({ api, workspaceId, instance, now, canManage, onRevoke }: { api: AgentBridgeApi; workspaceId?: string; instance: AgentInstance; now: number; canManage: boolean; onRevoke: () => void }) {
   const status = instanceStatus(instance, now);
   const text = statusText[status];
   const title = instance.name ?? instance.id;
@@ -110,6 +111,7 @@ function InstanceCard({ instance, now, canManage, onRevoke }: { instance: AgentI
         </li>)}
       </ul>}
     </div>
+    {workspaceId && instance.state === 'connected' ? <AgentExecution api={api} workspaceId={workspaceId} instanceId={instance.id} instanceName={title} canManage={canManage} /> : null}
     {canManage && instance.state !== 'revoked' ? <div className="action-row">
       <button type="button" className="button danger-button" onClick={onRevoke} aria-label={`撤銷個體（${title}）`}>撤銷</button>
     </div> : null}
