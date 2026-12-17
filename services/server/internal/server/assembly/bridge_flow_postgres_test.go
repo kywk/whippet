@@ -36,6 +36,12 @@ func newBridgeFlow(t *testing.T) *bridgeFlow {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return bridgeFlowOn(t, p, ctx, ws)
+}
+
+// bridgeFlowOn attaches an external Bridge source (qa-author, workspace-setup) to an existing workspace.
+func bridgeFlowOn(t *testing.T, p *services, ctx context.Context, ws workspacedomain.Workspace) *bridgeFlow {
+	t.Helper()
 	router := agentaccess.NewService(p.DB)
 	p.AgentRouter = router
 	p.WithAuthor()
