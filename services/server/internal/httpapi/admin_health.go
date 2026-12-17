@@ -5,8 +5,6 @@ import (
 	"net/http"
 	"sync"
 	"time"
-
-	"github.com/whippet/whippet/services/server/internal/core"
 )
 
 // HealthProbe reads existing evidence only. Zero time means no observation.
@@ -34,10 +32,6 @@ var healthCatalog = []struct {
 	{"flyway", "核對基線版本與 checksum", []string{"AI", "Run"}},
 	{"storage", "核對報告掛載與可讀性", []string{"Report"}},
 	{"vault", "核對保管庫與主金鑰版本", []string{"Secrets"}},
-	{"corgi", "檢查受管節點連線", []string{"AI"}},
-	{"provider", "檢查 Outbound Provider 連線與授權", []string{"AI"}},
-	{"targets", "核對已發布的撰稿與瀏覽器能力", []string{"AI"}},
-	{"projectKey", "核對到期時間並安排輪替", []string{"AI"}},
 	{"manager", "確認 Manager 連線與指派", []string{"AI", "Run"}},
 	{"capacity", "核對可用席位與回收狀態", []string{"AI", "Run"}},
 	{"worker", "核對 Worker 映像與啟動紀錄", []string{"AI", "Run"}},
@@ -63,19 +57,6 @@ func classifyHealth(index int, obs HealthObservation, now time.Time) healthItem 
 	return item
 }
 
-func keyHealth(expiry *time.Time, now time.Time) HealthObservation {
-	if expiry == nil {
-		return HealthObservation{}
-	}
-	code := "ok"
-	if !expiry.After(now) {
-		code = "expired"
-	} else if expiry.Sub(now) <= 14*24*time.Hour {
-		code = "expiring"
-	}
-	return HealthObservation{code, now}
-}
-
 // RegisterAdminHealth binds a fixed Lab scope. No request field selects a tenant.
 func (a *API) RegisterAdminHealth(mux *http.ServeMux, workspace, manager string, evidence map[string]HealthProbe) {
 	probes := map[string]HealthProbe{
@@ -87,18 +68,6 @@ func (a *API) RegisterAdminHealth(mux *http.ServeMux, workspace, manager string,
 				return HealthObservation{"unavailable", time.Now()}
 			}
 			return HealthObservation{"ok", time.Now()}
-		}
-	}
-	if a.services.CorgiRoutes != nil && core.ValidID(workspace) {
-		probes["projectKey"] = func(ctx context.Context) HealthObservation {
-			route, err := a.services.CorgiRoutes.ReadRoute(ctx, workspace)
-			if err != nil {
-				return HealthObservation{}
-			}
-			if !route.KeyConfigured {
-				return HealthObservation{"unavailable", time.Now()}
-			}
-			return keyHealth(route.KeyExpiresAt, time.Now())
 		}
 	}
 	if a.services.Nodes != nil && manager != "" {

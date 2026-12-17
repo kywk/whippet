@@ -62,7 +62,7 @@ func parseNodeHeartbeat(raw json.RawMessage, capacity int) (nodeHeartbeat, error
 
 type Connection struct {
 	CustomReportSchemaVersion int
-	GatewayAuthor             bool
+	ManagedBrowser            bool
 	ManagedAuthor             bool
 	ManagerID                 string
 	Epoch                     string

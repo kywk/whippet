@@ -72,9 +72,7 @@ func TestUseCaseAuthoringAndPublication(t *testing.T) {
 	if err = p.DB.QueryRowContext(ctx, `SELECT (settings->>'revision')::integer FROM workspaces WHERE id=$1`, item.WorkspaceID).Scan(&revision); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = p.AuthorService.SetAgentRuntime(ctx, item.WorkspaceID, revision, author.RuntimeSelection{ProfileID: "vercel", SkillProfiles: map[string]string{}}); err != nil {
-		t.Fatal(err)
-	}
+	setFixtureEngine(t, p, ctx, item.WorkspaceID, "vercel")
 	artifactDir := filepath.Join(out, "artifacts")
 	files, err := rundomain.NewLocalArtifacts(artifactDir)
 	if err != nil {

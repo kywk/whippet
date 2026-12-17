@@ -11,10 +11,8 @@ import (
 	"net/url"
 	"os"
 	"strconv"
-	"strings"
 	"time"
 
-	"github.com/whippet/whippet/services/server/internal/corgi"
 	rundomain "github.com/whippet/whippet/services/server/internal/run"
 	"github.com/whippet/whippet/services/server/internal/server/assembly"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
@@ -128,17 +126,10 @@ func run(log *slog.Logger) error {
 	if err != nil || n < 1 || n > 65535 {
 		return errors.New("PORT must be 1..65535")
 	}
-	var gatewayModels []string
-	if raw := os.Getenv("WHIPPET_AGENT_GATEWAY_MODEL_IDS"); raw != "" {
-		for _, id := range strings.Split(raw, ",") {
-			gatewayModels = append(gatewayModels, strings.TrimSpace(id))
-		}
-	}
 	return assembly.Run(assembly.Config{
 		DatabaseURL:           databaseURL,
 		HealthWorkspace:       os.Getenv("WHIPPET_HEALTH_WORKSPACE_ID"),
-		HealthProvider:        os.Getenv("WHIPPET_HEALTH_PROVIDER_ID"),
-		HealthReader:          os.Getenv("WHIPPET_HEALTH_PROVIDER_TOKEN"),
+		HealthManager:         os.Getenv("WHIPPET_HEALTH_MANAGER_ID"),
 		ManagerToken:          token,
 		AdminToken:            adminToken,
 		PublicOrigin:          publicOrigin,
@@ -151,12 +142,6 @@ func run(log *slog.Logger) error {
 		WorkspaceLoginEnabled: os.Getenv("WHIPPET_WORKSPACE_LOGIN_ENABLED") == "true",
 		InspectionConfig:      inspectionConfig,
 		ICEServers:            iceServers,
-		AgentGateway: corgi.AgentGatewayConfig{
-			URL: os.Getenv("WHIPPET_AGENT_GATEWAY_URL"), NodeID: os.Getenv("WHIPPET_AGENT_GATEWAY_NODE_ID"),
-			NodeToken: os.Getenv("WHIPPET_AGENT_GATEWAY_NODE_TOKEN"), ManagerID: os.Getenv("WHIPPET_AGENT_GATEWAY_MANAGER_ID"), ModelIDs: gatewayModels,
-			ExternalNodeID: os.Getenv("WHIPPET_AGENT_GATEWAY_EXTERNAL_NODE_ID"), ExternalNodeToken: os.Getenv("WHIPPET_AGENT_GATEWAY_EXTERNAL_NODE_TOKEN"),
-			ExternalProviderID: os.Getenv("WHIPPET_AGENT_GATEWAY_EXTERNAL_PROVIDER_ID"), ExternalModelID: os.Getenv("WHIPPET_AGENT_GATEWAY_EXTERNAL_MODEL_ID"),
-		},
 		LoadSecretVault: func() (*workspacedomain.SecretVault, error) {
 			return loadSecretVault(os.Getenv("WHIPPET_SECRET_MASTER_KEY"), os.Getenv("WHIPPET_SECRET_MASTER_KEY_FILE"), defaultSecretMasterKeyFile)
 		},

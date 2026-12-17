@@ -11,7 +11,6 @@ import (
 
 	"github.com/whippet/whippet/services/server/internal/author"
 	"github.com/whippet/whippet/services/server/internal/core"
-	"github.com/whippet/whippet/services/server/internal/corgi"
 	"github.com/whippet/whippet/services/server/internal/testcase"
 	"github.com/whippet/whippet/services/server/internal/workspace"
 )
@@ -72,7 +71,7 @@ func (p *Service) advancePlanInTx(ctx context.Context, tx *sql.Tx, plan *Plan, d
 				if e := rollbackStageDispatch(ctx, tx); e != nil {
 					return e
 				}
-				if errors.Is(err, corgi.ErrUnavailable) {
+				if errors.Is(err, core.ErrAgentUnavailable) {
 					return err
 				}
 				stage.Status = "failed"
@@ -191,7 +190,7 @@ func (p *Service) advancePlanInTx(ctx context.Context, tx *sql.Tx, plan *Plan, d
 		if e := rollbackComposition(ctx, tx); e != nil {
 			return e
 		}
-		if errors.Is(err, corgi.ErrUnavailable) {
+		if errors.Is(err, core.ErrAgentUnavailable) {
 			return err
 		}
 		return stop("Compose scope, candidate or validation binding unavailable")

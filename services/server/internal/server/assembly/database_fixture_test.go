@@ -132,12 +132,12 @@ func WorkspaceTestDB(t *testing.T) (*services, context.Context) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	store := (&services{DB: db, AuthorIntent: allowFixtureAuthorIntent}).WithRun(nil).WithTestcase()
+	store := (&services{DB: db, AgentRouter: &fixtureRouter{}, AuthorIntent: allowFixtureAuthorIntent}).WithRun(nil).WithTestcase()
 	audits := audit.Store{}
 	store.WithAccess(access.NewService(db, accessWorkspace{}, accessRevocations{&store.BrowserService, &store.AuthorService}, audits), access.RoleStore{}, access.TokenStateStore{}, audits)
 	store.Nodes = newFixtureNodeService(store)
 	store.WithWorkspace(workspacedomain.Config{AgentDefaults: agentaccess.NewService(db)})
-	return store.WithCorgi().WithBrowser().WithPlan().WithAuthor(), ctx
+	return store.WithBrowser().WithPlan().WithAuthor(), ctx
 }
 
 func newFixtureNodeService(store *services) *node.Service {

@@ -91,10 +91,8 @@ func TestCorgiRouteIsAcceptedAndQueuedForTheDispatcher(t *testing.T) {
 	if err := f.p.DB.QueryRowContext(f.ctx, `SELECT source_kind,execution,instance_id::text FROM agent_dispatches WHERE run_id=$1`, run).Scan(&kind, &exec, &inst); err != nil {
 		t.Fatal(err)
 	}
-	var gw int
-	f.p.DB.QueryRowContext(f.ctx, `SELECT count(*) FROM gateway_author_dispatches`).Scan(&gw)
-	if kind != "corgi" || exec != "managed" || inst.Valid || gw != 0 || f.runState(t, run) != "queued" {
-		t.Fatalf("route %s %s %v gateway rows=%d status=%s", kind, exec, inst, gw, f.runState(t, run))
+	if kind != "corgi" || exec != "managed" || inst.Valid || f.runState(t, run) != "queued" {
+		t.Fatalf("route %s %s %v status=%s", kind, exec, inst, f.runState(t, run))
 	}
 	// Real task snapshot: it carries Whippet tools, which Corgi cannot honour (G3). Refused, nothing sent.
 	sends := 0

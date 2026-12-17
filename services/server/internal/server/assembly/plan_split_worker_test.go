@@ -17,9 +17,7 @@ func TestStageSplitRealWorkerBudget(t *testing.T) {
 	for _, engine := range []string{"builtin", "vercel"} {
 		t.Run(engine, func(t *testing.T) {
 			p, ctx, item, _, plan, request := splitFixture(t)
-			if _, err := p.AuthorService.SetAgentRuntime(ctx, item.WorkspaceID, 1, author.RuntimeSelection{ProfileID: engine, SkillProfiles: map[string]string{}}); err != nil {
-				t.Fatal(err)
-			}
+			setFixtureEngine(t, p, ctx, item.WorkspaceID, engine)
 			plan, err := p.PlanService.SplitPlanStage(ctx, plan.ID, "work", request)
 			if err != nil {
 				t.Fatal(err)

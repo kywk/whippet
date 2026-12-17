@@ -7,7 +7,6 @@ import (
 
 	"github.com/whippet/whippet/services/server/internal/agentaccess"
 	"github.com/whippet/whippet/services/server/internal/core"
-	"github.com/whippet/whippet/services/server/internal/corgi"
 )
 
 // ErrNoManagedRoute means the workspace role is not served by a direct source
@@ -33,7 +32,6 @@ type ManagedAuthor interface {
 
 // Admission is the outcome of route admission for one author Run.
 type Admission struct {
-	corgi   *corgi.Admission
 	managed *ManagedRoute
 }
 
@@ -56,9 +54,9 @@ func roleStage(skill string) (agentaccess.Role, agentaccess.Stage) {
 	}
 }
 
-// admitAuthor resolves the managed route first. Corgi is consulted only when
-// no managed route exists, and its absence never hides a clearer route error.
-func (p *Service[R]) admitAuthor(ctx context.Context, tx *sql.Tx, workspace, actor, skill string) (*Admission, error) {
+// admitAuthor resolves the route of the role. No route is core.ErrAgentUnavailable,
+// unless the resolver gave a clearer reason.
+func (p *Service[R]) admitAuthor(ctx context.Context, tx *sql.Tx, workspace, skill string) (*Admission, error) {
 	var routeErr error
 	if p.managed != nil {
 		role, stage := roleStage(skill)
@@ -72,23 +70,16 @@ func (p *Service[R]) admitAuthor(ctx context.Context, tx *sql.Tx, workspace, act
 			routeErr = err
 		}
 	}
-	admission, err := p.gateway.AdmitAuthor(ctx, tx, workspace, actor)
-	if err != nil {
-		if routeErr != nil && errors.Is(err, corgi.ErrUnavailable) {
-			return nil, routeErr
-		}
-		return nil, err
+	if routeErr != nil {
+		return nil, routeErr
 	}
-	return &Admission{corgi: admission}, nil
+	return nil, core.ErrAgentUnavailable
 }
 
 // SaveGatewayAuthor persists the route of a freshly inserted author Run.
 func (p *Service[R]) SaveGatewayAuthor(ctx context.Context, tx *sql.Tx, admission *Admission, runID, workspace string, input AuthorInput) error {
-	if admission == nil {
-		return corgi.ErrUnavailable
-	}
-	if admission.managed == nil {
-		return p.saveCorgiAuthor(ctx, tx, admission.corgi, runID, workspace, input)
+	if admission == nil || admission.managed == nil {
+		return core.ErrAgentUnavailable
 	}
 	route := *admission.managed
 	if route.Snapshot.SourceKind == agentaccess.KindExternal || route.Snapshot.SourceKind == agentaccess.KindCorgi {
@@ -110,7 +101,7 @@ func (p *Service[R]) SaveGatewayAuthor(ctx context.Context, tx *sql.Tx, admissio
 	}
 	overlay := &GatewayAuthorSnapshot{
 		SourceSHA256: core.ScriptHash(route.Snapshot.SourceID + ":" + core.JSONText(route.Snapshot.SourceVersion) + ":" + route.Engine),
-		CompanyAgent: &corgi.CompanyAuthorSettings{ID: route.Snapshot.SourceID, Harness: route.Engine},
+		CompanyAgent: &CompanyAuthorSettings{ID: route.Snapshot.SourceID, Harness: route.Engine},
 	}
 	digest := "sha256:" + core.ScriptHash(runID+":"+core.JSONText(input))
 	return p.managed.Record(ctx, tx, runID, route, digest, overlay)

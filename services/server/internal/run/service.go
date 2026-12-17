@@ -33,7 +33,6 @@ type CancelHooks interface {
 }
 
 type CompletionHooks interface {
-	StageGatewayWorkerResult(context.Context, string, string, string, Result) (bool, error)
 	CompleteAuthor(context.Context, string, string, string, string, Result) error
 	CompleteWorkspaceAuthor(context.Context, string, string, string, string, Result) error
 	CompleteWorkspaceLogin(context.Context, string, string, string, string, Result) error

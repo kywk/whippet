@@ -131,15 +131,6 @@ func (p *Service) workflow(ctx context.Context, tx *sql.Tx, s testcase.EditingSe
 				w.Reason = "snapshot_mismatch"
 				return w.set("blocked")
 			}
-			if pl != nil && state.Reason == "lease_expired" && state.Kind == "validation" {
-				if w.Stage == "" {
-					w.Bundle = state.Bundle
-				}
-				r := Revalidation{PlanRevision: pl.Revision, Source: w.Run, Candidate: w.Candidate, Bundle: w.Bundle, Confirmed: true}
-				if _, e = p.target(ctx, tx, pl, d, s, w.Stage, r, false); e == nil {
-					return w.set("blocked", "revalidate")
-				}
-			}
 			return w.set("blocked")
 		}
 		if state.Status == "failed" || state.Status == "timed_out" {

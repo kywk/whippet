@@ -213,19 +213,12 @@ func (p *Service[R]) ConversationHistory(ctx context.Context, manager, run, atte
 	if assigned == nil || *assigned != manager || currentAttempt == nil || *currentAttempt != attempt || released || (status != "dispatched" && status != "running") {
 		return page, ErrHistoryUnavailable
 	}
-	dispatch, err := p.gateway.Callback(ctx, tx, run, attempt, manager)
-	if err != nil {
-		return page, err
-	}
 	var priorHash string
 	var priorResult []byte
 	err = readHistoryReceipt(ctx, tx, run, attempt, request.CallID).Scan(&priorHash, &priorResult)
 	if err == nil {
 		if priorHash != core.ScriptHash(string(request.Arguments)) {
 			return page, core.ErrConflict
-		}
-		if err = p.gateway.AuthorizeTool(ctx, tx, dispatch, request.CallID, request.Name, priorHash, true); err != nil {
-			return page, err
 		}
 		if err = json.Unmarshal(priorResult, &page); err != nil {
 			return page, err
@@ -241,9 +234,6 @@ func (p *Service[R]) ConversationHistory(ctx context.Context, manager, run, atte
 	}
 	if count >= 4 || count+other >= input.Budget.MaxToolCalls {
 		return page, ErrHistoryUnavailable
-	}
-	if err := p.gateway.AuthorizeTool(ctx, tx, dispatch, request.CallID, request.Name, core.ScriptHash(string(request.Arguments)), false); err != nil {
-		return page, err
 	}
 	// Bound database reads as well as response size. Clamp only the extraction
 	// position; historyFragments still rejects an offset beyond the real length.

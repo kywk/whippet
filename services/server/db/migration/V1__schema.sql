@@ -426,85 +426,6 @@ CREATE TABLE public.external_author_tool_calls (
     CONSTRAINT external_author_tool_calls_state_check CHECK ((state = ANY (ARRAY['sent'::text, 'pending'::text, 'replied'::text, 'unknown'::text])))
 );
 
-CREATE TABLE public.gateway_author_dispatches (
-    capability text NOT NULL CHECK (capability IN ('whippet.author', 'whippet.author.external', 'whippet.browser.verify')),
-    run_id uuid NOT NULL,
-    workspace_id uuid NOT NULL,
-    project_id text NOT NULL,
-    actor_id text,
-    submission jsonb NOT NULL,
-    checked_at timestamp with time zone DEFAULT now() NOT NULL,
-    submission_attempts integer NOT NULL DEFAULT 0,
-    submission_blocked_key integer,
-    submit_started boolean DEFAULT false NOT NULL,
-    task_id text,
-    gateway_attempt_id text,
-    lease_version bigint,
-    node_id text,
-    remote_cancelling boolean DEFAULT false NOT NULL,
-    worker_result text,
-    settled_at timestamp with time zone,
-    actor_token_id uuid,
-    assignment_model_id text,
-    worker_result_payload jsonb,
-    rejected_capability text,
-    author_snapshot jsonb,
-    corgi_workspace_id text NOT NULL,
-    corgi_project_id text NOT NULL,
-    target_type text DEFAULT 'agent'::text NOT NULL,
-    target_id text NOT NULL,
-    assigned_agent_id text,
-    last_gateway_status text,
-    last_reason_code text,
-    retry_after timestamp with time zone,
-    CONSTRAINT gateway_author_dispatches_check CHECK (((gateway_attempt_id IS NULL) = (lease_version IS NULL))),
-    CONSTRAINT gateway_author_dispatches_check1 CHECK (((gateway_attempt_id IS NULL) = (node_id IS NULL))),
-    CONSTRAINT gateway_author_dispatches_check2 CHECK (((gateway_attempt_id IS NULL) OR (task_id IS NOT NULL))),
-    CONSTRAINT gateway_author_dispatches_check3 CHECK (((worker_result IS NULL) OR (gateway_attempt_id IS NOT NULL))),
-    CONSTRAINT gateway_author_dispatches_check4 CHECK (((actor_id IS NOT NULL) <> (actor_token_id IS NOT NULL))),
-    CONSTRAINT gateway_author_dispatches_lease_version_check CHECK ((lease_version > 0)),
-    CONSTRAINT gateway_author_dispatches_worker_result_check CHECK ((worker_result = ANY (ARRAY['succeeded'::text, 'failed'::text, 'timed_out'::text, 'cancelled'::text])))
-);
-
-CREATE TABLE public.gateway_browser_reservations (
-    session_id uuid NOT NULL,
-    project_id text NOT NULL,
-    node_id text NOT NULL,
-    acquire_started boolean DEFAULT false NOT NULL,
-    checked_at timestamp with time zone DEFAULT now() NOT NULL,
-    lease_id text,
-    lease_version bigint,
-    expires_at timestamp with time zone,
-    settled_at timestamp with time zone,
-    corgi_workspace_id text NOT NULL,
-    corgi_project_id text NOT NULL,
-    retry_after timestamp with time zone,
-    CONSTRAINT gateway_browser_reservations_check CHECK (((lease_id IS NULL) = (lease_version IS NULL))),
-    CONSTRAINT gateway_browser_reservations_check1 CHECK (((lease_id IS NULL) = (expires_at IS NULL))),
-    CONSTRAINT gateway_browser_reservations_lease_version_check CHECK ((lease_version > 0))
-);
-
-CREATE TABLE public.gateway_external_candidates (
-    run_id uuid NOT NULL,
-    submit_id uuid NOT NULL,
-    output_hash bytea NOT NULL,
-    output jsonb NOT NULL
-);
-
-CREATE TABLE public.gateway_external_requests (
-    run_id uuid NOT NULL,
-    token_id uuid NOT NULL,
-    request_id uuid NOT NULL,
-    claim_receipt_request_id uuid
-);
-
-CREATE TABLE public.gateway_tool_calls (
-    run_id uuid NOT NULL,
-    call_id uuid NOT NULL,
-    tool_id text NOT NULL,
-    argument_digest text NOT NULL
-);
-
 CREATE TABLE public.harness_history_calls (
     run_id uuid NOT NULL,
     attempt_id uuid NOT NULL,
@@ -737,7 +658,6 @@ CREATE TABLE public.plans (
     error text,
     script_origin text NOT NULL,
     through_stage_id text,
-    gateway_actor_id text,
     CONSTRAINT plans_base_revision_check CHECK ((base_revision > 0)),
     CONSTRAINT plans_context_revision_check CHECK ((context_revision >= 0)),
     CONSTRAINT plans_revision_check CHECK ((revision > 0)),
@@ -934,31 +854,6 @@ CREATE TABLE public.version_dependencies (
     CONSTRAINT version_dependencies_check CHECK ((version_id <> module_version_id))
 );
 
-CREATE TABLE public.workspace_gateway_configs (
-    workspace_id uuid NOT NULL,
-    corgi_workspace_id text NOT NULL,
-    corgi_project_id text NOT NULL,
-    key_version integer DEFAULT 1 NOT NULL,
-    key_nonce bytea NOT NULL,
-    key_ciphertext bytea NOT NULL,
-    key_expires_at timestamp with time zone,
-    author_target_type text,
-    author_target_id text,
-    external_target_type text,
-    external_target_id text,
-    browser_target_type text,
-    browser_target_id text,
-    last_health_error_code text,
-    last_health_checked_at timestamp with time zone,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT workspace_gateway_configs_check CHECK ((((author_target_type IS NULL) = (author_target_id IS NULL)) AND ((author_target_type IS NULL) OR ((author_target_type = ANY (ARRAY['agent'::text, 'group'::text])) AND (author_target_id <> ''::text))))),
-    CONSTRAINT workspace_gateway_configs_check1 CHECK ((((external_target_type IS NULL) = (external_target_id IS NULL)) AND ((external_target_type IS NULL) OR ((external_target_type = ANY (ARRAY['agent'::text, 'group'::text])) AND (external_target_id <> ''::text))))),
-    CONSTRAINT workspace_gateway_configs_check2 CHECK ((((browser_target_type IS NULL) = (browser_target_id IS NULL)) AND ((browser_target_type IS NULL) OR ((browser_target_type = ANY (ARRAY['agent'::text, 'group'::text])) AND (browser_target_id <> ''::text))))),
-    CONSTRAINT workspace_gateway_configs_corgi_project_id_check CHECK ((corgi_project_id ~ '^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$'::text)),
-    CONSTRAINT workspace_gateway_configs_corgi_workspace_id_check CHECK ((corgi_workspace_id ~ '^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$'::text)),
-    CONSTRAINT workspace_gateway_configs_key_version_check CHECK ((key_version > 0))
-);
-
 CREATE TABLE public.workspace_memberships (
     workspace_id uuid NOT NULL,
     user_id text NOT NULL,
@@ -1014,7 +909,6 @@ CREATE TABLE public.workspaces (
     authorization_revision bigint DEFAULT 0 NOT NULL,
     scope_status text DEFAULT 'unconfirmed'::text NOT NULL,
     current_proposal_id uuid,
-    agent_runtime jsonb DEFAULT '{"profileId": "builtin", "skillProfiles": {}}'::jsonb NOT NULL,
     management_name text,
     management_revision integer DEFAULT 1 NOT NULL,
     archive_status text DEFAULT 'active'::text NOT NULL,
@@ -1134,36 +1028,6 @@ ALTER TABLE ONLY public.external_author_claims
 
 ALTER TABLE ONLY public.external_author_tool_calls
     ADD CONSTRAINT external_author_tool_calls_pkey PRIMARY KEY (run_id, call_id);
-
-ALTER TABLE ONLY public.gateway_author_dispatches
-    ADD CONSTRAINT gateway_author_dispatches_gateway_attempt_id_key UNIQUE (gateway_attempt_id);
-
-ALTER TABLE ONLY public.gateway_author_dispatches
-    ADD CONSTRAINT gateway_author_dispatches_pkey PRIMARY KEY (run_id);
-
-ALTER TABLE ONLY public.gateway_author_dispatches
-    ADD CONSTRAINT gateway_author_dispatches_task_id_key UNIQUE (task_id);
-
-ALTER TABLE ONLY public.gateway_browser_reservations
-    ADD CONSTRAINT gateway_browser_reservations_lease_id_key UNIQUE (lease_id);
-
-ALTER TABLE ONLY public.gateway_browser_reservations
-    ADD CONSTRAINT gateway_browser_reservations_pkey PRIMARY KEY (session_id);
-
-ALTER TABLE ONLY public.gateway_external_candidates
-    ADD CONSTRAINT gateway_external_candidates_pkey PRIMARY KEY (run_id);
-
-ALTER TABLE ONLY public.gateway_external_requests
-    ADD CONSTRAINT gateway_external_requests_pkey PRIMARY KEY (run_id);
-
-ALTER TABLE ONLY public.gateway_external_requests
-    ADD CONSTRAINT gateway_external_requests_token_id_claim_receipt_request_id_key UNIQUE (token_id, claim_receipt_request_id);
-
-ALTER TABLE ONLY public.gateway_external_requests
-    ADD CONSTRAINT gateway_external_requests_token_id_request_id_key UNIQUE (token_id, request_id);
-
-ALTER TABLE ONLY public.gateway_tool_calls
-    ADD CONSTRAINT gateway_tool_calls_pkey PRIMARY KEY (run_id, call_id);
 
 ALTER TABLE ONLY public.harness_history_calls
     ADD CONSTRAINT harness_history_calls_pkey PRIMARY KEY (run_id, attempt_id, call_id);
@@ -1324,9 +1188,6 @@ ALTER TABLE ONLY public.tests
 ALTER TABLE ONLY public.version_dependencies
     ADD CONSTRAINT version_dependencies_pkey PRIMARY KEY (version_id, module_version_id);
 
-ALTER TABLE ONLY public.workspace_gateway_configs
-    ADD CONSTRAINT workspace_gateway_configs_pkey PRIMARY KEY (workspace_id);
-
 ALTER TABLE ONLY public.workspace_memberships
     ADD CONSTRAINT workspace_memberships_pkey PRIMARY KEY (workspace_id, user_id);
 
@@ -1375,10 +1236,6 @@ CREATE UNIQUE INDEX editing_sessions_open_idx ON public.editing_sessions USING b
 CREATE UNIQUE INDEX external_author_claims_one_active_token ON public.external_author_claims USING btree (token_id) WHERE (state = 'active'::text);
 
 CREATE INDEX external_author_claims_workspace_active_idx ON public.external_author_claims USING btree (workspace_id) WHERE (state = 'active'::text);
-
-CREATE INDEX gateway_author_pending ON public.gateway_author_dispatches USING btree (workspace_id, run_id) WHERE (settled_at IS NULL);
-
-CREATE INDEX gateway_browser_pending ON public.gateway_browser_reservations USING btree (session_id) WHERE (settled_at IS NULL);
 
 CREATE INDEX inspection_terminal_feed ON public.inspection_runs USING btree (workspace_id, environment, project_slug, terminal_seq) WHERE (terminal_seq IS NOT NULL);
 
@@ -1647,33 +1504,6 @@ ALTER TABLE ONLY public.external_author_claims
 ALTER TABLE ONLY public.external_author_tool_calls
     ADD CONSTRAINT external_author_tool_calls_run_id_fkey FOREIGN KEY (run_id) REFERENCES public.external_author_claims(run_id);
 
-ALTER TABLE ONLY public.gateway_author_dispatches
-    ADD CONSTRAINT gateway_author_dispatches_actor_id_fkey FOREIGN KEY (actor_id) REFERENCES public.platform_users(id);
-
-ALTER TABLE ONLY public.gateway_author_dispatches
-    ADD CONSTRAINT gateway_author_dispatches_actor_token_id_fkey FOREIGN KEY (actor_token_id) REFERENCES public.agent_tokens(id);
-
-ALTER TABLE ONLY public.gateway_author_dispatches
-    ADD CONSTRAINT gateway_author_dispatches_run_id_fkey FOREIGN KEY (run_id) REFERENCES public.runs(id);
-
-ALTER TABLE ONLY public.gateway_author_dispatches
-    ADD CONSTRAINT gateway_author_dispatches_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES public.workspaces(id);
-
-ALTER TABLE ONLY public.gateway_browser_reservations
-    ADD CONSTRAINT gateway_browser_reservations_session_id_fkey FOREIGN KEY (session_id) REFERENCES public.agent_browser_leases(session_id);
-
-ALTER TABLE ONLY public.gateway_external_candidates
-    ADD CONSTRAINT gateway_external_candidates_run_id_fkey FOREIGN KEY (run_id) REFERENCES public.gateway_external_requests(run_id);
-
-ALTER TABLE ONLY public.gateway_external_requests
-    ADD CONSTRAINT gateway_external_requests_run_id_fkey FOREIGN KEY (run_id) REFERENCES public.gateway_author_dispatches(run_id);
-
-ALTER TABLE ONLY public.gateway_external_requests
-    ADD CONSTRAINT gateway_external_requests_token_id_fkey FOREIGN KEY (token_id) REFERENCES public.agent_tokens(id);
-
-ALTER TABLE ONLY public.gateway_tool_calls
-    ADD CONSTRAINT gateway_tool_calls_run_id_fkey FOREIGN KEY (run_id) REFERENCES public.gateway_author_dispatches(run_id);
-
 ALTER TABLE ONLY public.harness_history_calls
     ADD CONSTRAINT harness_history_calls_run_id_fkey FOREIGN KEY (run_id) REFERENCES public.runs(id);
 
@@ -1801,9 +1631,6 @@ ALTER TABLE ONLY public.plans
     ADD CONSTRAINT plans_editing_session_id_test_id_fkey FOREIGN KEY (editing_session_id, test_id) REFERENCES public.editing_sessions(id, test_id);
 
 ALTER TABLE ONLY public.plans
-    ADD CONSTRAINT plans_gateway_actor_id_fkey FOREIGN KEY (gateway_actor_id) REFERENCES public.platform_users(id);
-
-ALTER TABLE ONLY public.plans
     ADD CONSTRAINT plans_test_id_fkey FOREIGN KEY (test_id) REFERENCES public.tests(id);
 
 ALTER TABLE ONLY public.plans
@@ -1871,9 +1698,6 @@ ALTER TABLE ONLY public.version_dependencies
 
 ALTER TABLE ONLY public.test_versions
     ADD CONSTRAINT versions_validation_run_fk FOREIGN KEY (validation_run_id, test_id) REFERENCES public.runs(id, test_id);
-
-ALTER TABLE ONLY public.workspace_gateway_configs
-    ADD CONSTRAINT workspace_gateway_configs_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES public.workspaces(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY public.workspace_memberships
     ADD CONSTRAINT workspace_memberships_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.platform_users(id);

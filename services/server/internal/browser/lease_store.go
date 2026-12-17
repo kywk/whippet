@@ -57,7 +57,7 @@ func readExternalBrowserScope(ctx context.Context, q core.QueryDB, workspace, to
  FROM external_author_claims c JOIN runs r ON r.id=c.run_id AND r.attempt_id=c.attempt_id AND r.workspace_id=c.workspace_id
  WHERE c.run_id=$1 AND c.token_id=$2 AND c.workspace_id=$3 AND ($4::uuid IS NULL OR c.browser_session_id=$4)
  AND c.state='active' AND c.expires_at>now() AND c.deadline_at>now()
- AND r.author_intent_checked AND r.status='running' AND (EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=r.id AND route.capability='whippet.author.external') OR EXISTS(SELECT FROM agent_dispatches ad WHERE ad.run_id=r.id AND ad.source_kind='external'))`, runID, tokenID, workspace, sessionID).Scan(&raw, &proposalID)
+ AND r.author_intent_checked AND r.status='running' AND EXISTS(SELECT FROM agent_dispatches ad WHERE ad.run_id=r.id AND ad.source_kind='external')`, runID, tokenID, workspace, sessionID).Scan(&raw, &proposalID)
 	return raw, proposalID, err
 }
 
@@ -108,8 +108,7 @@ func markBrowserCloseSent(ctx context.Context, q core.Execer, sessionID string) 
 
 func markBrowserReady(ctx context.Context, q core.Execer, managerID, epoch, sessionID, leaseID string) error {
 	_, err := q.ExecContext(ctx, `UPDATE agent_browser_leases SET state='ready' WHERE session_id=$1 AND lease_id=$2
-		AND manager_id=$3 AND manager_epoch=$4 AND state='opening' AND NOT reclaimed AND deadline_at>now()
-		AND NOT EXISTS(SELECT FROM gateway_browser_reservations WHERE session_id=$1 AND (lease_id IS NULL OR expires_at<=now() OR settled_at IS NOT NULL))`, sessionID, leaseID, managerID, epoch)
+		AND manager_id=$3 AND manager_epoch=$4 AND state='opening' AND NOT reclaimed AND deadline_at>now()`, sessionID, leaseID, managerID, epoch)
 	return err
 }
 

@@ -72,21 +72,13 @@ type reportApproval interface {
 	ReadSession(context.Context, core.QueryDB, testcase.DraftState) (customreport.SessionState, error)
 }
 
-type externalGateway interface {
-	ExternalClaimPending(context.Context, core.QueryDB, string) (bool, error)
-	ReserveExternal(context.Context, core.Execer, string, string, string) error
-	HasActiveExternalReservation(context.Context, core.QueryDB, string, string) (bool, error)
-	ExternalRunAuthorizationRevision(context.Context, core.QueryDB, string, string) (int64, error)
-}
-
 type authorTasks interface {
 	StartExternalAuthor(context.Context, *sql.Tx, testcase.DraftState, testcase.EditingSession, string) (string, error)
 	HasActiveExternalClaim(context.Context, core.QueryDB, string) (bool, error)
 	ReadScopedExternalClaim(context.Context, core.QueryDB, string, string, string) (author.ExternalClaim, error)
-	RenewExternalClaim(context.Context, core.QueryDB, author.ExternalClaim) error
 	ExternalTask(context.Context, core.QueryDB, author.ExternalClaim) (author.ExternalTask, error)
 	ReadExternalTask(context.Context, author.ExternalClaim) (author.ExternalTask, error)
-	ClaimExternalGateway(context.Context, core.AgentToken, string, string) (*author.ExternalTask, error)
+	ClaimInteractiveExternalRun(context.Context, *sql.Tx, core.AgentToken, string, string) (*author.ExternalTask, error)
 	ExpireExternalClaims(context.Context) error
 	ClaimExternalAuthor(context.Context, core.AgentToken, string) (*author.ExternalTask, error)
 	HeartbeatExternalAuthor(context.Context, core.AgentToken, string, string, string) (map[string]any, error)
@@ -103,7 +95,6 @@ type authorTasks interface {
 type browserLeases interface {
 	BrowserLeaseByRequest(context.Context, string, string) (browser.BrowserLease, error)
 	BrowserLeaseBySession(context.Context, string) (browser.BrowserLease, error)
-	RequireBrowserTarget(context.Context, string) error
 	WorkspaceBrowserEndpoint(context.Context, string) (string, string, bool)
 	OpenBrowserLease(context.Context, core.AgentToken, string, string, string, browser.RegistryPin, workspace.Workspace) (browser.BrowserLease, bool, error)
 	OpenExternalBrowserLease(context.Context, core.AgentToken, browser.ClaimKey, string, string, browser.RegistryPin) (browser.BrowserLease, bool, error)
@@ -111,7 +102,6 @@ type browserLeases interface {
 	CloseBrowserLease(context.Context, core.AgentToken, string, string) (browser.BrowserLease, error)
 	MarkBrowserLeaseReclaimPending(context.Context, string) error
 	WithTestAccounts(context.Context, browser.BrowserLease) (browser.BrowserLease, error)
-	RenewBrowser(context.Context, browser.BrowserLease) error
 	ReserveBrowserCall(context.Context, core.AgentToken, browser.BrowserLease, string, string, []byte, *string) (bool, error)
 	UnknownBrowserCall(context.Context, string, string) error
 }
@@ -134,7 +124,6 @@ type Dependencies struct {
 	Plans      plans
 	Runs       validationRuns
 	Reports    reportApproval
-	Gateway    externalGateway
 	Author     authorTasks
 	Browser    browserLeases
 	Runtime    browserRuntime

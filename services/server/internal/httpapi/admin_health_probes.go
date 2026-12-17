@@ -2,17 +2,13 @@ package httpapi
 
 import (
 	"context"
-	"encoding/json"
 	"io"
-	"net/http"
-	"net/url"
 	"os"
 	"time"
 )
 
-// LabHealthProbes uses the configured server trust roots and read-only Corgi
-// credentials. Do not pass the node or Project Key as the provider reader.
-func LabHealthProbes(reportRoot, gateway, reader, provider string, transport http.RoundTripper) map[string]HealthProbe {
+// LabHealthProbes reports what only the Server can observe locally: the report storage.
+func LabHealthProbes(reportRoot string) map[string]HealthProbe {
 	probes := map[string]HealthProbe{}
 	if reportRoot != "" {
 		probes["storage"] = func(context.Context) HealthObservation {
@@ -25,50 +21,6 @@ func LabHealthProbes(reportRoot, gateway, reader, provider string, transport htt
 				return HealthObservation{"unavailable", time.Now()}
 			}
 			return HealthObservation{"ok", time.Now()}
-		}
-	}
-	u, err := url.Parse(gateway)
-	if err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil && u.RawQuery == "" && u.Fragment == "" && reader != "" && provider != "" {
-		client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-		probes["provider"] = func(ctx context.Context) HealthObservation {
-			req, err := http.NewRequestWithContext(ctx, "GET", u.JoinPath("v1/admin/providers").String(), nil)
-			if err != nil {
-				return HealthObservation{}
-			}
-			req.Header.Set("Authorization", "Bearer "+reader)
-			resp, err := client.Do(req)
-			if err != nil {
-				return HealthObservation{}
-			}
-			defer resp.Body.Close()
-			var catalog struct {
-				Providers []struct {
-					ID        string `json:"id"`
-					Enabled   bool   `json:"enabled"`
-					Available bool   `json:"available"`
-					Mode      string `json:"connection_mode"`
-					State     string `json:"connection_state"`
-				} `json:"providers"`
-			}
-			if resp.StatusCode != 200 || json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&catalog) != nil {
-				return HealthObservation{}
-			}
-			for _, p := range catalog.Providers {
-				if p.ID != provider || p.Mode != "outbound" {
-					continue
-				}
-				if p.State == "disconnected" {
-					return HealthObservation{"offline", time.Now()}
-				}
-				if p.State != "connected" {
-					return HealthObservation{}
-				}
-				if !p.Enabled || !p.Available {
-					return HealthObservation{"unavailable", time.Now()}
-				}
-				return HealthObservation{"ok", time.Now()}
-			}
-			return HealthObservation{}
 		}
 	}
 	return probes

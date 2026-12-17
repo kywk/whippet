@@ -187,7 +187,7 @@ func TestM7EditingLifecycle(t *testing.T) {
 		t.Fatal("old context summary published")
 	}
 	a = h.claim(edit.Run.ID)
-	if a.Author.SkillID != "test-author" || a.Author.ContextRevision != 1 || !a.Gateway || author.HasBrowserTools(a.Author) || !containsHistoryTool(a.Author.AllowedTools) || a.Author.History == nil {
+	if a.Author.SkillID != "test-author" || a.Author.ContextRevision != 1 || !a.Managed || author.HasBrowserTools(a.Author) || !containsHistoryTool(a.Author.AllowedTools) || a.Author.History == nil {
 		t.Fatalf("wrong edit input: %+v", a.Author)
 	}
 	h.upload(a, "author.json", `{"message":"已理解新目的","requestValidation":false,"conversationSummary":"新目的與原檢查保持不變"}`)
@@ -275,9 +275,6 @@ func TestM7EditingLifecycle(t *testing.T) {
 	if _, err = p.RunService.Cancel(ctx, edit.Run.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := fixtureCorgiController(p, false).reconcile(ctx, edit.Run.ID); err != nil {
-		t.Fatal(err)
-	}
 	done, err := p.TestcaseService.DiscardEditingSession(ctx, testID, next.ID, next.Draft.Revision)
 	if err != nil || done.Status != "discarded" || done.TestDeleted {
 		t.Fatalf("queued discard: %+v %v", done, err)
@@ -319,11 +316,8 @@ func TestM7EditingLifecycle(t *testing.T) {
 	if err = p.TestcaseService.FinalizeDiscardingSessions(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err = settleFixtureResult(ctx, p, a.ID, "cancelled"); err != nil {
-		t.Fatal(err)
-	}
 	h.release()
-	restarted := (&services{DB: p.DB}).WithRun(files).WithTestcase().WithWorkspace(workspacedomain.Config{}).WithCorgi().WithPlan().WithAuthor()
+	restarted := (&services{DB: p.DB}).WithRun(files).WithTestcase().WithWorkspace(workspacedomain.Config{}).WithPlan().WithAuthor()
 	if err = restarted.TestcaseService.FinalizeDiscardingSessions(ctx); err != nil {
 		t.Fatal(err)
 	}

@@ -46,11 +46,10 @@ func (p store) AssignmentScopes(ctx context.Context, managerID string) ([]Assign
 // by a Manager. Only that route may be claimed by a Manager for authoring.
 const managedDirectSQL = `EXISTS(SELECT FROM agent_dispatches md WHERE md.run_id=r.id AND md.source_kind='direct' AND md.execution='managed')`
 
-const assignmentPayloadSelect = `SELECT r.id,r.status,r.attempt_id,r.script_snapshot,r.timeout_ms,r.acknowledged_at IS NOT NULL,r.kind,COALESCE(r.author_payload::text,''),r.workspace_settings,r.workspace_id,r.test_id,r.workspace_context,r.script_origin,r.authorization_revision,r.scope_proposal_id,r.files_snapshot,r.bundle_hash,r.bundle_metadata,w.archive_status,g.run_id IS NOT NULL,COALESCE(g.author_snapshot,(SELECT ad.remote->'authorSnapshot' FROM agent_dispatches ad WHERE ad.run_id=r.id)),
+const assignmentPayloadSelect = `SELECT r.id,r.status,r.attempt_id,r.script_snapshot,r.timeout_ms,r.acknowledged_at IS NOT NULL,r.kind,COALESCE(r.author_payload::text,''),r.workspace_settings,r.workspace_id,r.test_id,r.workspace_context,r.script_origin,r.authorization_revision,r.scope_proposal_id,r.files_snapshot,r.bundle_hash,r.bundle_metadata,w.archive_status,(SELECT ad.remote->'authorSnapshot' FROM agent_dispatches ad WHERE ad.run_id=r.id),
  r.version_id,r.draft_revision,r.custom_report,
  ` + managedDirectSQL + `
         FROM runs r JOIN workspaces w ON w.id=r.workspace_id
-        LEFT JOIN gateway_author_dispatches g ON g.run_id=r.id AND g.workspace_id=r.workspace_id
         WHERE r.manager_id=$1 AND NOT r.slot_released`
 
 func (p store) DispatchRow(ctx context.Context, managerID string, state node.AssignmentState) core.Scanner {
@@ -68,7 +67,6 @@ func (s *store) QueuedLocalRun(ctx context.Context, tx *sql.Tx, workspaces pq.St
         FROM runs r
         WHERE r.status='queued' AND r.workspace_id=ANY($1::uuid[])
         AND (r.kind IN ('run','workspace_login_verification','validation') OR (r.kind='author' AND $4 AND `+managedDirectSQL+`))
-        AND NOT EXISTS(SELECT FROM gateway_author_dispatches g WHERE g.run_id=r.id)
         AND NOT EXISTS(SELECT FROM agent_dispatches dd WHERE dd.run_id=r.id AND dd.execution='delegated')
         AND (r.kind<>'workspace_login_verification' OR $2)
 		AND (r.custom_report IS NULL OR $3)

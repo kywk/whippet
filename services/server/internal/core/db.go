@@ -7,11 +7,13 @@ import (
 )
 
 var (
-	ErrNotFound           = errors.New("resource not found")
-	ErrConflict           = errors.New("state conflict")
-	ErrInvalid            = errors.New("invalid input")
-	ErrForbidden          = errors.New("權限不足")
-	ErrSkillUnavailable   = errors.New("skill_unavailable")
+	ErrNotFound         = errors.New("resource not found")
+	ErrConflict         = errors.New("state conflict")
+	ErrInvalid          = errors.New("invalid input")
+	ErrForbidden        = errors.New("權限不足")
+	ErrSkillUnavailable = errors.New("skill_unavailable")
+	// ErrAgentUnavailable: no Agent route can take the work now (wire code gateway_unavailable).
+	ErrAgentUnavailable   = errors.New("agent unavailable")
 	ErrHistoryUnavailable = errors.New("history_unavailable")
 )
 

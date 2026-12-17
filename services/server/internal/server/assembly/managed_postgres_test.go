@@ -18,7 +18,6 @@ import (
 	"github.com/whippet/whippet/services/server/internal/agentaccess"
 	"github.com/whippet/whippet/services/server/internal/author"
 	"github.com/whippet/whippet/services/server/internal/core"
-	"github.com/whippet/whippet/services/server/internal/corgi"
 	"github.com/whippet/whippet/services/server/internal/modelchannel"
 	managernode "github.com/whippet/whippet/services/server/internal/node"
 	rundomain "github.com/whippet/whippet/services/server/internal/run"
@@ -157,17 +156,14 @@ func (f *managedFixture) interview(t *testing.T, ws workspacedomain.Workspace, t
 func TestPostgresManagedDirectAuthorWithoutCorgi(t *testing.T) {
 	f := newManagedFixture(t)
 	p, ctx := f.p, f.ctx
-	if p.Corgi.Configured() {
-		t.Fatal("fixture must not configure Corgi")
-	}
 	run := f.interview(t, f.ws, "請確認合成測試的範圍。")
-	var corgiRows, managedRows int
+	var managedRows int
 	var overlay string
-	if err := p.DB.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM gateway_author_dispatches), count(*), coalesce(max(remote->'authorSnapshot'->'companyAgent'->>'harness'),'') FROM agent_dispatches WHERE run_id=$1`, run.ID).Scan(&corgiRows, &managedRows, &overlay); err != nil {
+	if err := p.DB.QueryRowContext(ctx, `SELECT count(*), coalesce(max(remote->'authorSnapshot'->'companyAgent'->>'harness'),'') FROM agent_dispatches WHERE run_id=$1`, run.ID).Scan(&managedRows, &overlay); err != nil {
 		t.Fatal(err)
 	}
-	if corgiRows != 0 || managedRows != 1 || overlay != "builtin" {
-		t.Fatalf("corgi=%d managed=%d harness=%q", corgiRows, managedRows, overlay)
+	if managedRows != 1 || overlay != "builtin" {
+		t.Fatalf("managed=%d harness=%q", managedRows, overlay)
 	}
 
 	// A Manager that does not advertise managedAuthor never claims it.
@@ -195,9 +191,9 @@ func TestPostgresManagedDirectAuthorWithoutCorgi(t *testing.T) {
 		_ = p.DB.QueryRowContext(ctx, `SELECT status,coalesce(error,'') FROM runs WHERE id=$1`, run.ID).Scan(&status, &reason)
 		t.Fatalf("managed manager did not claim: %v (run %s %s)", err, status, reason)
 	}
-	if !a.Managed || a.Gateway || a.Author == nil || a.Author.CompanyAgent == nil || a.Author.CompanyAgent.Harness != "builtin" ||
+	if !a.Managed || a.Author == nil || a.Author.CompanyAgent == nil || a.Author.CompanyAgent.Harness != "builtin" ||
 		a.Author.Runtime == nil || a.Author.Runtime.Engine != "builtin" {
-		t.Fatalf("assignment: managed=%v gateway=%v", a.Managed, a.Gateway)
+		t.Fatalf("assignment: managed=%v", a.Managed)
 	}
 	wire := core.JSONText(server.DispatchFor(*a).Payload)
 	if !strings.Contains(wire, `"agentGateway":true`) || !strings.Contains(wire, `"managedModel":true`) || strings.Contains(wire, "sk-managed-test") {
@@ -261,7 +257,7 @@ func TestPostgresManagedRouteMissingIsReported(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = f.p.AuthorService.CreateWorkspaceAuthor(f.ctx, f.ws.ID, "請確認合成測試的範圍。", w.Revision, 0)
-	if agentaccess.CodeOf(err) != "not_configured" || errors.Is(err, corgi.ErrUnavailable) {
+	if agentaccess.CodeOf(err) != "not_configured" || errors.Is(err, core.ErrAgentUnavailable) {
 		t.Fatalf("error = %v", err)
 	}
 	var runs int
@@ -270,15 +266,11 @@ func TestPostgresManagedRouteMissingIsReported(t *testing.T) {
 	}
 }
 
-// D1 regression: message acceptance and processing need no workspace_gateway_configs
-// row when the route is a managed direct source (workspace and test targets).
+// D1 regression: message acceptance and processing need only the managed route
+// of a direct source (workspace and test targets).
 func TestPostgresManagedMessagesWithoutCorgiRows(t *testing.T) {
 	f := newManagedFixture(t)
 	p, ctx := f.p, f.ctx
-	var rows int
-	if err := p.DB.QueryRowContext(ctx, `SELECT count(*) FROM workspace_gateway_configs`).Scan(&rows); err != nil || rows != 0 {
-		t.Fatalf("fixture has %d Corgi config rows: %v", rows, err)
-	}
 	w, err := p.WorkspaceService.Workspace(ctx, f.ws.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -312,8 +304,5 @@ func TestPostgresManagedMessagesWithoutCorgiRows(t *testing.T) {
 	var dispatches int
 	if err := p.DB.QueryRowContext(ctx, `SELECT count(*) FROM agent_dispatches WHERE workspace_id=$1`, f.ws.ID).Scan(&dispatches); err != nil || dispatches == 0 {
 		t.Fatalf("processing produced no managed dispatch: %d %v", dispatches, err)
-	}
-	if err := p.DB.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM workspace_gateway_configs)+(SELECT count(*) FROM gateway_author_dispatches)`).Scan(&rows); err != nil || rows != 0 {
-		t.Fatalf("Corgi rows appeared: %d %v", rows, err)
 	}
 }

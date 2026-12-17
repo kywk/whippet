@@ -10,261 +10,17 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
-	"slices"
 	"strings"
-	"sync"
 	"testing"
-	"time"
 
 	"github.com/whippet/whippet/services/server/internal/access"
-	"github.com/whippet/whippet/services/server/internal/agentgateway"
 	"github.com/whippet/whippet/services/server/internal/author"
 	"github.com/whippet/whippet/services/server/internal/core"
-	"github.com/whippet/whippet/services/server/internal/corgi"
 	"github.com/whippet/whippet/services/server/internal/node"
 	rundomain "github.com/whippet/whippet/services/server/internal/run"
 	"github.com/whippet/whippet/services/server/internal/toolregistry"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
-
-func TestGatewayExternalClaimRecoversReservationWithNewRequestID(t *testing.T) {
-	for _, crash := range []string{"after_reservation", "after_remote_claim", "after_heartbeat_recovery"} {
-		t.Run(crash, func(t *testing.T) {
-			p, ctx := workspaceTestDB(t)
-			ctx = withActor(ctx, platformActor{user: access.PresentUser(access.DevelopmentAdmin, "Super Admin", core.SuperAdmin)})
-
-			const project, node, taskID = "whippet-fixture", "external", "task-external-fixture"
-			assignment := agentgateway.Assignment{
-				ModelRoute: "external", ExpiresAt: time.Now().Add(time.Minute),
-				Lease: agentgateway.Lease{AttemptID: "attempt-external-fixture", Version: 1}, TaskID: taskID, ProjectID: project,
-			}
-			customized := crash == "after_heartbeat_recovery"
-			if customized {
-				assignment.Harness = "Use the synthetic QA workflow."
-				assignment.DomainInstructions = "Use fixture terminology."
-				assignment.Skills = []string{"test-author", "playwright-authoring", "usecase-healer"}
-				assignment.Tools = []string{"read_draft", "catalog_get"}
-			}
-			var mu sync.Mutex
-			var claimKeys []string
-			var grant agentgateway.ToolGrant
-			submits := 0
-			gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				mu.Lock()
-				defer mu.Unlock()
-				var inventory []agentgateway.Assignment
-				if len(claimKeys) > 1 || len(claimKeys) > 0 && crash != "after_remote_claim" {
-					inventory = []agentgateway.Assignment{assignment}
-				}
-				if gatewayFixtureSession(t, w, r, node, "worker", "external", inventory, nil) {
-					return
-				}
-				switch r.Method + " " + r.URL.Path {
-				case "GET /v1/targets":
-					gatewayFixtureTargets(w, fixtureExternalAgent)
-				case "POST /v1/tasks":
-					var in agentgateway.Submission
-					if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-						t.Error(err)
-						w.WriteHeader(http.StatusBadRequest)
-						return
-					}
-					submits++
-					assignment.WorkspaceID, assignment.AgentID, assignment.Capability, assignment.Input = fixtureCorgiWorkspace, in.Target.ID, corgi.ExternalCapability, in.Input
-					assignment.UserID = r.Header.Get("X-Gateway-User-ID")
-					writeJSON(w, http.StatusAccepted, map[string]string{"task_id": taskID})
-				case "POST /v1/nodes/" + node + "/claim":
-					var in map[string]string
-					if json.NewDecoder(r.Body).Decode(&in) != nil || in["task_id"] != taskID {
-						t.Error("expected a directed claim for the reserved task")
-						w.WriteHeader(http.StatusBadRequest)
-						return
-					}
-					claimKeys = append(claimKeys, in["request_id"])
-					if crash != "after_reservation" && len(claimKeys) == 1 {
-						w.WriteHeader(http.StatusBadGateway)
-						return
-					}
-					writeJSON(w, http.StatusOK, map[string]any{"assignment": assignment})
-				case "POST /v1/nodes/" + node + "/attempts/attempt-external-fixture/tool-grants":
-					var in struct {
-						ToolID string `json:"tool_id"`
-					}
-					if json.NewDecoder(r.Body).Decode(&in) != nil || in.ToolID != "read_draft" {
-						t.Error("the company approval and Whippet tool policy were not intersected")
-					}
-					grant = agentgateway.ToolGrant{ID: "grant-fixture", ProjectID: project, WorkspaceID: assignment.WorkspaceID, UserID: assignment.UserID,
-						TaskID: taskID, AttemptID: assignment.AttemptID, ToolID: in.ToolID, ExpiresAt: time.Now().Add(time.Minute)}
-					writeJSON(w, http.StatusOK, grant)
-				case "POST /v1/tool-grants/grant-fixture/consume":
-					writeJSON(w, http.StatusOK, grant)
-				default:
-					t.Errorf("unexpected Gateway path %s %s", r.Method, r.URL.Path)
-					w.WriteHeader(http.StatusNotFound)
-				}
-			}))
-			t.Cleanup(gateway.Close)
-			config := corgi.AgentGatewayConfig{
-				URL: gateway.URL, NodeID: "managed", NodeToken: "managed-fixture",
-				ManagerID: "managed", ModelIDs: []string{"test-model"}, ExternalNodeID: node, ExternalNodeToken: "external-fixture", ExternalProviderID: "fixture-provider", ExternalModelID: "fixture-external-model",
-			}
-			if err := p.Corgi.Configure(config); err != nil {
-				t.Fatal(err)
-			}
-			var run rundomain.Run
-			if customized {
-				workspace, userCtx := gatewayFixtureAuthorWorkspace(t, p, ctx, "external")
-				item, err := p.TestcaseService.CreateTest(ctx, workspace.ID, "Company test", "")
-				if err != nil {
-					t.Fatal(err)
-				}
-				session, _, err := p.TestcaseService.StartEditingSession(ctx, item.ID)
-				if err != nil {
-					t.Fatal(err)
-				}
-				submission, err := p.AuthorService.CreateAuthor(userCtx, item.ID, session.ID, "請驗證合成測試頁的標題。", session.Draft.Revision)
-				if err != nil {
-					t.Fatal(err)
-				}
-				run = submission.Run
-			} else {
-				run = queueGatewayFixtureAuthor(t, p, ctx, "external")
-			}
-			token, secret, err := p.AccessService.CreateAgentToken(ctx, run.WorkspaceID, "external agent")
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, otherSecret, err := p.AccessService.CreateAgentToken(ctx, run.WorkspaceID, "other agent")
-			if err != nil {
-				t.Fatal(err)
-			}
-			call := func(store *services, bearer, tool string, args any, wantError bool) json.RawMessage {
-				t.Helper()
-				log := slog.New(slog.NewTextHandler(io.Discard, nil))
-				handler := newFixtureAPI(store, nil, nil, core.NewID(), log).WithAdminAccess(core.NewID(), "https://whippet.test").Handler(nil)
-				body := core.JSONText(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-					"params": map[string]any{"name": tool, "arguments": args}})
-				req := httptest.NewRequest(http.MethodPost, "https://whippet.test/mcp", strings.NewReader(body))
-				req.Header.Set("Content-Type", "application/json")
-				req.Header.Set("Accept", "application/json, text/event-stream")
-				req.Header.Set("Authorization", "Bearer "+bearer)
-				out := httptest.NewRecorder()
-				handler.ServeHTTP(out, req)
-				var response struct {
-					Result *struct {
-						IsError bool            `json:"isError"`
-						Data    json.RawMessage `json:"structuredContent"`
-					} `json:"result"`
-				}
-				if out.Code != http.StatusOK || json.Unmarshal(out.Body.Bytes(), &response) != nil || response.Result == nil || response.Result.IsError != wantError {
-					t.Fatalf("unexpected MCP %s response: HTTP %d %s", tool, out.Code, out.Body)
-				}
-				return response.Result.Data
-			}
-			claim := func(store *services, bearer, requestID string, wantError bool) *author.ExternalTask {
-				t.Helper()
-				raw := call(store, bearer, "task_claim", map[string]string{"requestId": requestID}, wantError)
-				var data struct{ Task *author.ExternalTask }
-				if !wantError && json.Unmarshal(raw, &data) != nil {
-					t.Fatal("invalid claim result")
-				}
-				return data.Task
-			}
-
-			originalID := core.NewID()
-			if crash != "after_reservation" {
-				claim(p, secret, originalID, true)
-			} else {
-				// Stop at the transaction boundary before Whippet can call Gateway.
-				tx, err := p.DB.BeginTx(ctx, nil)
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer tx.Rollback()
-				if err := corgi.ReserveExternal(ctx, tx, run.ID, token.ID, originalID); err != nil {
-					t.Fatal(err)
-				}
-				if err := tx.Commit(); err != nil {
-					t.Fatal(err)
-				}
-			}
-			restarted := (&services{DB: p.DB, Nodes: newFixtureNodeService(p), AuthorIntent: p.AuthorIntent}).WithRun(nil).WithTestcase().WithAccess(p.AccessService, p.accessRoles, p.accessTokens, p.accessAudits).WithWorkspace(workspacedomain.Config{Secrets: p.WorkspaceService.SecretVault()}).WithCorgi().WithBrowser().WithPlan().WithAuthor()
-			if err := restarted.Corgi.Configure(config); err != nil {
-				t.Fatal(err)
-			}
-			if err := restarted.AuthorService.RecoverExternalClaims(ctx); err != nil {
-				t.Fatal(err)
-			}
-			startGatewayFixtureSession(t, restarted, ctx, true)
-			if crash == "after_heartbeat_recovery" {
-				waitGatewayFixture(t, func() bool {
-					current, err := p.RunService.Run(ctx, run.ID)
-					return err == nil && current.Status == "running"
-				})
-			}
-			if claim(restarted, otherSecret, originalID, false) != nil {
-				t.Fatal("another token recovered the reservation")
-			}
-			retryID := core.NewID()
-			task := claim(restarted, secret, retryID, false)
-			if task == nil || task.RunID != run.ID || task.AttemptID == "" || task.LeaseID == "" || task.State != "active" {
-				t.Fatal("fresh request ID did not recover the reserved task")
-			}
-			for _, requestID := range []string{originalID, retryID} {
-				if replay := claim(restarted, secret, requestID, false); replay == nil || replay.RunID != task.RunID || replay.AttemptID != task.AttemptID ||
-					replay.LeaseID != task.LeaseID || !reflect.DeepEqual(replay.ContextBundle, task.ContextBundle) {
-					t.Fatal("claim replay returned a different Run, attempt, lease or snapshot")
-				}
-			}
-			claim(restarted, secret, core.NewID(), true)
-			if customized {
-				bundle := task.ContextBundle
-				pins, company := bundle.Author.Skills, bundle.Author.CompanyAgent
-				if company == nil || company.ID != fixtureExternalAgent || company.Harness != assignment.Harness || company.DomainInstructions != assignment.DomainInstructions ||
-					len(pins) != 3 || pins[2].ID != "usecase-healer" || core.ScriptHash(bundle.SkillContents["usecase-healer"].Main) != pins[2].SHA256 ||
-					bundle.Author.SkillFiles != nil || !slices.Equal(bundle.Author.AllowedTools, []string{"read_draft"}) || len(bundle.ToolDefinitions) != 1 {
-					t.Fatal("MCP did not return the effective company snapshot and tool subset")
-				}
-				args := map[string]any{"runId": task.RunID, "attemptId": task.AttemptID, "leaseId": task.LeaseID}
-				call(restarted, secret, "task_heartbeat", args, false)
-				call(restarted, otherSecret, "task_heartbeat", args, true)
-				args["callId"], args["name"], args["arguments"] = core.NewID(), "read_draft", map[string]any{}
-				call(restarted, secret, "task_tool_call", args, false)
-				args["callId"], args["name"] = core.NewID(), "read_author_snapshot"
-				call(restarted, secret, "task_tool_call", args, true)
-				mu.Lock()
-				assignment.DomainInstructions = "Unexpected changed source."
-				mu.Unlock()
-				waitGatewayFixture(t, func() bool {
-					current, err := p.RunService.Run(ctx, run.ID)
-					return err == nil && current.Status == "cancelling" && current.Error == "gateway_assignment_changed"
-				})
-				claim(restarted, secret, retryID, true)
-			} else if task.ContextBundle.Author.CompanyAgent != nil || task.ContextBundle.SkillContents != nil {
-				t.Fatal("legacy assignment unexpectedly has company settings")
-			}
-			var localClaims int
-			if err := p.DB.QueryRowContext(ctx, `SELECT count(*) FROM external_author_claims WHERE token_id=$1`, token.ID).Scan(&localClaims); err != nil || localClaims != 1 {
-				t.Fatalf("want one local claim, got %d (%v)", localClaims, err)
-			}
-			mu.Lock()
-			defer mu.Unlock()
-			wantCalls := 1
-			if crash == "after_remote_claim" {
-				wantCalls++
-			}
-			if submits != 1 || len(claimKeys) != wantCalls {
-				t.Fatalf("unexpected Gateway submissions/claims: %d/%d", submits, len(claimKeys))
-			}
-			wantKey := core.ScriptHash(token.ID + "\n" + originalID + "\n" + taskID)
-			for _, key := range claimKeys {
-				if key != wantKey {
-					t.Fatal("Gateway claim changed the reserved request key")
-				}
-			}
-		})
-	}
-}
 
 func TestM11ExternalSummaryTagSuggestions(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
@@ -427,9 +183,6 @@ func TestM11ExternalAuthorClaimAndImmutableSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err = p.AuthorService.ExpireExternalClaims(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := fixtureCorgiController(p, false).reconcile(ctx, task.RunID); err != nil {
 		t.Fatal(err)
 	}
 	run, err := p.RunService.Run(ctx, task.RunID)
@@ -642,7 +395,7 @@ func TestM11ExternalBrowserBusyRetrySameCallIDMCP(t *testing.T) {
 		t.Fatalf("undispatched busy was not pending: %s %v", state, err)
 	}
 	peer := &browserTestPeer{messages: make(chan core.Envelope, 16)}
-	manager, err := engine.AttachAuthenticatedManager(node.WithPrincipal(ctx, node.Principal{DeploymentToken: true}), "m11-task-browser", peer, core.ManagerHello{Capacity: 1, GatewayAuthor: true}, nil, true)
+	manager, err := engine.AttachAuthenticatedManager(node.WithPrincipal(ctx, node.Principal{DeploymentToken: true}), "m11-task-browser", peer, core.ManagerHello{Capacity: 1, ManagedBrowser: true}, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}

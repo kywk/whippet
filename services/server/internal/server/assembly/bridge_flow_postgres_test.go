@@ -132,10 +132,8 @@ func TestBridgeFlowInterviewToSubmit(t *testing.T) {
 	if kind != "external" || exec != "delegated" || inst != in.ID {
 		t.Fatalf("route %s %s %s", kind, exec, inst)
 	}
-	var gw int
-	f.p.DB.QueryRowContext(f.ctx, `SELECT count(*) FROM gateway_author_dispatches`).Scan(&gw)
-	if gw != 0 || f.runState(t, run) != "queued" {
-		t.Fatalf("gateway rows=%d status=%s", gw, f.runState(t, run))
+	if f.runState(t, run) != "queued" {
+		t.Fatalf("status=%s", f.runState(t, run))
 	}
 	if _, err := f.svc.CheckIn(f.ctx, in, bridge.CheckInRequest{InstanceID: in.ID, Version: "0.1.0", EnvironmentHash: "sha256:seed", Skills: []string{}, Browsers: []string{"chromium"}, Capacity: 1}); err != nil {
 		t.Fatal(err)
@@ -240,11 +238,6 @@ func TestBridgeFlowMCPPullSameCompletion(t *testing.T) {
 	if err != nil || task == nil || task.RunID != run {
 		t.Fatalf("%+v %v", task, err)
 	}
-	var gw int
-	f.p.DB.QueryRowContext(f.ctx, `SELECT count(*) FROM gateway_author_dispatches`).Scan(&gw)
-	if gw != 0 {
-		t.Fatal("MCP claim created Gateway rows")
-	}
 	submit := core.NewID()
 	if _, err = f.p.AuthorService.SubmitExternalAuthor(f.ctx, token, task.RunID, task.AttemptID, task.LeaseID, submit, []byte(`{"message":"範圍已確認。"}`)); err != nil {
 		t.Fatal(err)
@@ -304,8 +297,6 @@ func openSeat(t *testing.T, corgi ...bool) *seatFlow {
 		if err := configureTestAuthorTarget(t, p, ctx, f.ws.ID, "builtin"); err != nil {
 			t.Fatal(err)
 		}
-	} else if p.Corgi.Configured() {
-		t.Fatal("fixture must run without Corgi")
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	engine := newFixtureEngine(p, log)
@@ -313,7 +304,7 @@ func openSeat(t *testing.T, corgi ...bool) *seatFlow {
 	if withCorgi {
 		runFixtureBrowserLeases(t, ctx, p, "bridge-seat-mgr", engine)
 	}
-	session, err := engine.AttachAuthenticatedManager(node.WithPrincipal(ctx, node.Principal{DeploymentToken: true}), "bridge-seat-mgr", peer, core.ManagerHello{Capacity: 1, GatewayAuthor: true}, nil, true)
+	session, err := engine.AttachAuthenticatedManager(node.WithPrincipal(ctx, node.Principal{DeploymentToken: true}), "bridge-seat-mgr", peer, core.ManagerHello{Capacity: 1, ManagedBrowser: true}, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -470,10 +461,8 @@ func TestBridgeFlowBrowserSeatWithoutCorgi(t *testing.T) {
 	p, ctx := f.p, f.ctx
 	var leases int
 	p.DB.QueryRowContext(ctx, `SELECT count(*) FROM agent_browser_leases WHERE author_run_id=$1 AND manager_id='bridge-seat-mgr'`, f.run).Scan(&leases)
-	var gw int
-	p.DB.QueryRowContext(ctx, `SELECT count(*) FROM gateway_author_dispatches`).Scan(&gw)
-	if leases != 1 || gw != 0 {
-		t.Fatalf("leases=%d gateway rows=%d", leases, gw)
+	if leases != 1 {
+		t.Fatalf("leases=%d", leases)
 	}
 	// Cancelling still gives the seat back without Corgi.
 	if _, err := p.RunService.Cancel(ctx, f.run); err != nil {
@@ -493,9 +482,6 @@ func TestBridgeFlowBrowserUnavailableHasExplicitCode(t *testing.T) {
 	config := workspacedomain.WorkspaceConfig{Name: "Bridge flow", Targets: []workspacedomain.WorkspaceOrigin{{Name: "synthetic", Origin: "https://bridge.invalid"}}, Dependencies: []workspacedomain.WorkspaceOrigin{}, ExcludedOrigins: []string{}, LoginRoles: []workspacedomain.WorkspaceRole{}, TimeoutMS: 15000}
 	if _, err := p.DB.ExecContext(ctx, `UPDATE workspaces SET lifecycle='active',scope_status='confirmed',authorization_revision=1,canonical_config=$2 WHERE id=$1`, f.ws.ID, core.JSONText(config)); err != nil {
 		t.Fatal(err)
-	}
-	if p.Corgi.Configured() {
-		t.Fatal("fixture must run without Corgi")
 	}
 	newMCPService(p, newFixtureEngine(p, slog.New(slog.NewTextHandler(io.Discard, nil))))
 	in, _ := f.pairBridge(t)

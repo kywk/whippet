@@ -77,11 +77,8 @@ func TestM9HistoryRealHandlerCancelledFixture(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if r, err := p.RunService.Cancel(ctx, submitted.Run.ID); err != nil || r.Status != "cancelling" {
+		if r, err := p.RunService.Cancel(ctx, submitted.Run.ID); err != nil || r.Status != "cancelled" {
 			t.Fatal("queued fixture cancellation", err)
-		}
-		if err := fixtureCorgiController(p, false).reconcile(ctx, submitted.Run.ID); err != nil {
-			t.Fatal(err)
 		}
 	}
 	submitted, err := p.AuthorService.CreateAuthor(ctx, test.ID, s.ID, "read the earliest decision", s.Draft.Revision)
