@@ -365,7 +365,7 @@ func (s *Service) Claim(ctx context.Context, in Instance, req ClaimRequest) (Cla
  FROM agent_dispatches d JOIN runs r ON r.id=d.run_id
  JOIN execution_policies p ON p.id=d.policy_id
  JOIN agent_sources s ON s.id=d.source_id
- WHERE d.execution='delegated' AND d.instance_id=$1 AND r.status='queued' AND r.kind='author'
+ WHERE d.execution='delegated' AND d.instance_id=$1 AND r.status='queued' AND ((r.kind='author' AND d.stage<>'validate') OR (r.kind='validation' AND d.stage='validate'))
   AND p.revision=d.policy_revision AND d.stage = ANY(p.stages)
   AND d.workspace_id::text = ANY($2) AND d.role = ANY($3)
   AND s.enabled AND d.role = ANY(s.roles)
@@ -413,7 +413,7 @@ VALUES($1,$2,$3,$4,$5,'leased',$6,$7,$8,now())`, attemptID, runID, gen, leaseID,
 		return ClaimResult{}, err
 	}
 	// runs.attempt_id may only be set without a manager for author Runs; the loader reads it.
-	if _, err = tx.ExecContext(ctx, `UPDATE runs SET status='running',started_at=now(),attempt_id=CASE WHEN kind='author' THEN $2::uuid ELSE attempt_id END WHERE id=$1 AND status='queued'`, runID, attemptID); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE runs SET status='running',started_at=now(),attempt_id=CASE WHEN kind IN ('author','validation') THEN $2::uuid ELSE attempt_id END WHERE id=$1 AND status='queued'`, runID, attemptID); err != nil {
 		return ClaimResult{}, err
 	}
 	task, err := s.Tasks.Load(ctx, tx, info)

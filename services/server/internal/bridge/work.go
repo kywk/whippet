@@ -209,6 +209,9 @@ type SubmitResult struct {
 	State     string `json:"state"`
 	RunID     string `json:"runId"`
 	Replayed  bool   `json:"replayed"`
+	// EvidenceStatus and Reason are set for kind=evidence (accepted, failed, rejected, stale, requires_recheck).
+	EvidenceStatus string `json:"evidenceStatus,omitempty"`
+	Reason         string `json:"reason,omitempty"`
 }
 
 var forbiddenCandidateKeys = []string{"validated", "proof", "selfTest", "selfTestPassed", "partial"}
@@ -240,7 +243,14 @@ func (s *Service) Submit(ctx context.Context, in Instance, attemptID string, req
 		}
 		body = c
 	case "evidence":
-		return SubmitResult{}, bErr(http.StatusConflict, "not_configured", "正式證據收件尚未啟用")
+		if len(req.Output) > 0 {
+			return SubmitResult{}, errInvalid("evidence 不得帶 output")
+		}
+		c, err := canonicalJSON(req.Evidence)
+		if err != nil || len(c) < 2 || c[0] != '{' {
+			return SubmitResult{}, errInvalid("evidence 須為 JSON 物件")
+		}
+		body = c
 	default:
 		return SubmitResult{}, errInvalid("kind 須為 candidate 或 evidence")
 	}
@@ -280,11 +290,26 @@ func (s *Service) Submit(ctx context.Context, in Instance, attemptID string, req
 	if err = requireLive(ctx, tx, a, req.LeaseID, req.Generation); err != nil {
 		return SubmitResult{}, err
 	}
-	if s.Applier == nil {
+	var verdict EvidenceOutcome
+	switch {
+	case req.Kind == "evidence":
+		if a.Stage != "validate" {
+			return SubmitResult{}, trialInvalid("只有正式驗證階段可提交 evidence")
+		}
+		if s.Evidence == nil {
+			return SubmitResult{}, bErr(http.StatusConflict, "not_configured", "正式證據收件尚未啟用")
+		}
+		if verdict, err = s.Evidence.Accept(ctx, tx, a.lease(), req.SubmitID, body); err != nil {
+			return SubmitResult{}, err
+		}
+	case a.Stage == "validate":
+		return SubmitResult{}, trialInvalid("正式驗證階段只接受 evidence，候選稿與文字回覆無效")
+	case s.Applier == nil:
 		return SubmitResult{}, bErr(http.StatusConflict, "not_configured", "結果套用器尚未接線")
-	}
-	if _, err = s.Applier.Apply(ctx, tx, a.lease(), req.SubmitID, body); err != nil {
-		return SubmitResult{}, err
+	default:
+		if _, err = s.Applier.Apply(ctx, tx, a.lease(), req.SubmitID, body); err != nil {
+			return SubmitResult{}, err
+		}
 	}
 	// The applier settles the Run; the attempt follows what it decided.
 	var runState string
@@ -301,7 +326,7 @@ func (s *Service) Submit(ctx context.Context, in Instance, attemptID string, req
 	default:
 		outcome, state = "failed", "rejected"
 	}
-	res := SubmitResult{ReceiptID: core.NewID(), State: state, RunID: a.RunID}
+	res := SubmitResult{ReceiptID: core.NewID(), State: state, RunID: a.RunID, EvidenceStatus: verdict.Status, Reason: verdict.Reason}
 	stored, _ := json.Marshal(res)
 	if _, err = tx.ExecContext(ctx, `UPDATE dispatch_attempts SET state='closed',outcome=$5,closed_at=now(),submit_id=$2,submit_hash=$3,result=$4 WHERE attempt_id=$1`, a.ID, req.SubmitID, sum[:], string(stored), outcome); err != nil {
 		return SubmitResult{}, err

@@ -516,7 +516,8 @@ func TestSubmitReplayConflictAndForbiddenFields(t *testing.T) {
 	_, err := sub("sub-bad-1", `{"script":"x","validated":true}`)
 	wantCode(t, err, "invalid_request")
 	_, err = e.svc.Submit(e.ctx, e.inst, l.AttemptID, SubmitRequest{SubmitID: "sub-ev-1", LeaseID: l.LeaseID, Generation: 1, Kind: "evidence", Evidence: json.RawMessage(`{}`)})
-	wantCode(t, err, "not_configured")
+	// AA-11: evidence is only accepted from a validate-stage lease; an author-stage lease may not claim standing it lacks.
+	wantCode(t, err, "evidence_invalid")
 	r, err := sub("sub-ok-1", `{"script":"x","message":"m"}`)
 	if err != nil || r.State != "accepted" || r.Replayed {
 		t.Fatalf("%+v %v", r, err)

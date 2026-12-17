@@ -46,24 +46,25 @@ type HealthConfig struct {
 }
 
 type API struct {
-	Health           HealthConfig
-	services         Dependencies
-	artifacts        run.ArtifactStorage
-	engine           transport
-	token            string
-	adminToken       string
-	publicOrigin     string
-	adminSessions    *access.Sessions
-	inspections      *run.InspectionConfig
-	log              *slog.Logger
-	liveViewer       http.Handler
-	liveMedia        http.Handler
-	agentAdmin       *agentAdminState
-	agentBridge      AgentBridge
-	agentExecution   AgentExecution
-	agentCredentials AgentCredentials
-	sessionViewer    http.Handler
-	sessionMedia     http.Handler
+	Health            HealthConfig
+	services          Dependencies
+	artifacts         run.ArtifactStorage
+	engine            transport
+	token             string
+	adminToken        string
+	publicOrigin      string
+	adminSessions     *access.Sessions
+	inspections       *run.InspectionConfig
+	log               *slog.Logger
+	liveViewer        http.Handler
+	liveMedia         http.Handler
+	agentAdmin        *agentAdminState
+	agentBridge       AgentBridge
+	agentExecution    AgentExecution
+	delegatedEvidence DelegatedEvidence
+	agentCredentials  AgentCredentials
+	sessionViewer     http.Handler
+	sessionMedia      http.Handler
 }
 
 func New(deps Dependencies, artifacts run.ArtifactStorage, engine transport, token string, log *slog.Logger) *API {
@@ -130,6 +131,7 @@ func (a *API) Handler(managerConnect http.Handler) http.Handler {
 	a.registerAgentAdminRoutes(mux)
 	a.registerAgentBridgeRoutes(mux)
 	a.registerAgentExecutionRoutes(mux)
+	a.registerDelegatedEvidenceRoutes(mux)
 	a.registerAgentCredentialRoutes(mux)
 	site("GET /api/admin/workspaces/{id}/agent-gateway", manageExecutionNodes, a.gatewayRouting)
 	site("PUT /api/admin/workspaces/{id}/agent-gateway", manageExecutionNodes, a.gatewayRouting)

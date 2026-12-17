@@ -88,7 +88,7 @@ type executionScope struct {
 
 func (s ScopedTasks) Load(ctx context.Context, tx *sql.Tx, c ClaimInfo) (Task, error) {
 	t, err := s.Inner.Load(ctx, tx, c)
-	if err != nil || !agentaccess.StageOpen(agentaccess.Stage(c.Stage)) {
+	if err != nil || !agentaccess.TrialStage(agentaccess.Stage(c.Stage)) {
 		return t, err
 	}
 	sc := executionScope{Stage: c.Stage}

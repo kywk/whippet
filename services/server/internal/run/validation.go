@@ -42,5 +42,9 @@ func (p *Service) ReadValidationProof(ctx context.Context, tx *sql.Tx, d testcas
 	if err == nil {
 		err = workspace.LoadRunRoles(ctx, tx, v.ID)
 	}
+	if err == nil {
+		// A validation executed by a delegated Bridge is publishable only on accepted evidence (AA-11).
+		err = p.checkDelegatedEvidence(ctx, tx, d, v, lock)
+	}
 	return v, err
 }

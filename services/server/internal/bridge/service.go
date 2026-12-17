@@ -91,6 +91,8 @@ type Config struct {
 	Tasks   TaskLoader
 	Tools   ToolExecutor
 	Applier Applier
+	// Evidence accepts kind=evidence submissions of the validate stage (AA-11); nil keeps them closed.
+	Evidence EvidenceSink
 	// Vault resolves delegated account logins (AA-09); nil disables delivery.
 	Vault          CredentialVault
 	HeartbeatEvery time.Duration
