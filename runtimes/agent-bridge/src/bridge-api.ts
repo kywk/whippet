@@ -10,7 +10,7 @@ export interface Claim {
   allowedTools: string[]; limits: { maxToolCalls: number; maxDurationMs: number };
   input: Record<string, unknown>; raw: Record<string, any>;
 }
-export interface CheckIn { serverTime?: string; heartbeatSeconds: number; cancel: string[] }
+export interface CheckIn { serverTime?: string; heartbeatSeconds: number; cancel: string[]; probes: unknown[] }
 export interface Heartbeat { expiresAt: string; cancelRequested: boolean }
 export interface ToolReply { result: unknown }
 export interface Receipt { receiptId: string; state: string; runId?: string }
@@ -86,8 +86,10 @@ export class BridgeAPI {
     if (!Number.isSafeInteger(seconds) || seconds < 1 || seconds > 30) throw new BridgeError('invalid_response');
     const cancel = reply.cancel ?? [];
     if (!Array.isArray(cancel) || !cancel.every((x: any) => x && typeof x.attemptId === 'string')) throw new BridgeError('invalid_response');
-    return { serverTime: reply.serverTime, heartbeatSeconds: seconds, cancel: cancel.map((x: any) => x.attemptId) };
+    return { serverTime: reply.serverTime, heartbeatSeconds: seconds, cancel: cancel.map((x: any) => x.attemptId), probes: Array.isArray(reply.probes) ? reply.probes : [] };
   }
+  /** Registration for src/probe: B/probes/{id}/result. */
+  async probeResult(probeId: string, body: unknown, signal?: AbortSignal): Promise<void> { await this.post(`/probes/${enc(probeId)}/result`, body, signal); }
   async claim(requestId: string, seats: number, signal?: AbortSignal): Promise<Claim | { retryAfterSeconds: number }> {
     const r = await this.post('/claim', { requestId, availableSlots: seats }, signal);
     if (r.status === 204) return { retryAfterSeconds: Math.min(300, Math.max(1, Number(r.headers.get('retry-after')) || 5)) };

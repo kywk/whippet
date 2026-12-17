@@ -35,3 +35,9 @@
 .agent-secret { padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
 .agent-steps { margin: 0; padding-left: 20px; font-size: .84rem; }
 .agent-rotation summary { cursor: pointer; font-size: .84rem; }
+.agent-exec { display: grid; gap: 10px; padding-top: 8px; border-top: 1px dashed var(--line); min-width: 0; }
+.agent-exec h5 { margin: 0; font-size: .88rem; }
+.agent-exec .hint { margin: 0; color: var(--muted, #667); font-size: .8rem; line-height: 1.6; }
+.agent-exec-policy summary { cursor: pointer; font-size: .84rem; font-weight: 600; }
+.agent-probe-result { font-size: .84rem; display: grid; gap: 4px; min-width: 0; }
+.agent-grid caption { text-align: left; padding: 0 0 4px; }

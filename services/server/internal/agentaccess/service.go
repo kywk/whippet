@@ -813,6 +813,12 @@ func (s *Service) ResolveRoute(ctx context.Context, tx *sql.Tx, req RouteRequest
 	if !containsStr(stages, string(req.Stage)) {
 		return RouteSnapshot{}, errGrantRevoked("stage %s is not delegated to this instance", req.Stage)
 	}
+	// R5: delegation needs a still valid probe on top of assignment, stage and capability.
+	if el, err := EligibilityFor(ctx, tx, req.WorkspaceID, req.InstanceID, req.Stage); err != nil {
+		return RouteSnapshot{}, err
+	} else if !el.Eligible {
+		return RouteSnapshot{}, eligibilityError(el)
+	}
 	snap.Execution, snap.InstanceID, snap.PolicyID, snap.PolicyRevision = ExecutionDelegated, req.InstanceID, pid, prev
 	return snap, nil
 }

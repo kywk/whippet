@@ -12,16 +12,19 @@ import { BridgeJournal } from './journal.js';
 import { BridgeError, object, strictJSON } from './safety.js';
 import { isMainSkill, type SkillRoutes } from './skills.js';
 import { readPrivate } from './state.js';
+import { createProbeHandler } from './probe/index.js';
 
 export const BRIDGE_VERSION = '0.2.0';
 export interface ResidentConfig {
   baseURL: string; credentialFile: string; journalFile: string;
   routes: SkillRoutes; cli?: CliHostConfig[]; a2a?: A2AHostConfig[];
+  /** Install-time registry for execution probes: rootId -> absolute directory. Never sent to the server. */
+  probeRoots?: Record<string, string>;
 }
 /** The config file is an install-time artifact (0600, owner-only): it is the only place hosts are approved. */
 export function loadConfig(path: string): ResidentConfig {
   const c = object(strictJSON(readPrivate(path, 256 * 1024)));
-  const allowed = ['baseURL', 'credentialFile', 'journalFile', 'routes', 'cli', 'a2a'];
+  const allowed = ['baseURL', 'credentialFile', 'journalFile', 'routes', 'cli', 'a2a', 'probeRoots'];
   if (Object.keys(c).some(k => !allowed.includes(k)) || typeof c.credentialFile !== 'string' || typeof c.journalFile !== 'string') throw new BridgeError('invalid_input');
   bridgeBase(c.baseURL);
   const routes = object(c.routes);
@@ -51,7 +54,8 @@ export async function startResident(config: ResidentConfig, signal: AbortSignal,
   if (!stored || stored.baseURL !== bridgeBase(config.baseURL)) throw new BridgeError('credential_unavailable');
   const journal = new BridgeJournal(config.journalFile); journal.open();
   try {
-    const daemon = new BridgeDaemon({ api: new BridgeAPI({ baseURL: config.baseURL, fetcher }, stored.credential), journal, routes: config.routes, hosts: buildHosts(config),
+    const api = new BridgeAPI({ baseURL: config.baseURL, fetcher }, stored.credential);
+    const daemon = new BridgeDaemon({ api, probe: createProbeHandler(api, config.probeRoots ?? {}, workerDir(), BRIDGE_VERSION), journal, routes: config.routes, hosts: buildHosts(config),
       instanceId: stored.instanceId, version: BRIDGE_VERSION, env: detectEnvironment(workerDir()), store, stored, secrets: [stored.credential], rotateMs: 24 * 3600 * 1000 });
     await daemon.run(signal);
   } finally { journal.close(); }

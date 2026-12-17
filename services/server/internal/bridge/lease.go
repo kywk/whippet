@@ -226,6 +226,9 @@ func (s *Service) CheckIn(ctx context.Context, in Instance, req CheckInRequest) 
 		return CheckInResult{}, err
 	}
 	out := CheckInResult{HeartbeatSeconds: int(s.HeartbeatEvery / time.Second), LeaseSeconds: int(s.LeaseTTL / time.Second), ClaimWaitSeconds: int(s.ClaimWait / time.Second), Probes: []any{}, Cancel: []CancelOrder{}}
+	if out.Probes, err = s.pendingProbes(ctx, tx, in.ID); err != nil {
+		return CheckInResult{}, err
+	}
 	rows, err := tx.QueryContext(ctx, `SELECT attempt_id FROM dispatch_attempts WHERE instance_id=$1 AND state NOT IN ('closed')`, in.ID)
 	if err != nil {
 		return CheckInResult{}, err
@@ -354,6 +357,7 @@ func (s *Service) Claim(ctx context.Context, in Instance, req ClaimRequest) (Cla
     OR (s.scope='site' AND EXISTS(SELECT 1 FROM source_grants g WHERE g.source_id=s.id AND g.workspace_id=d.workspace_id AND g.role=d.role)))
   AND r.created_at > now() - make_interval(secs => LEAST($4::float8, COALESCE((r.author_payload#>>'{budget,maxDurationMS}')::float8/1000.0, $4::float8)))
   AND NOT EXISTS (SELECT 1 FROM dispatch_attempts a WHERE a.run_id=d.run_id AND a.state<>'closed')
+  `+agentaccess.ClaimProbeGate+`
  ORDER BY r.queue_seq FOR UPDATE OF r SKIP LOCKED LIMIT 1`, in.ID, pq.Array(workspaces), pq.Array(roles), s.ClaimWait.Seconds()).
 		Scan(&runID, &ws, &role, &stage, &source, &policyID, &policyRev, &scopeRev, &envHash)
 	if errors.Is(err, sql.ErrNoRows) {
