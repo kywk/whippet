@@ -325,6 +325,13 @@ func TestRouteSnapshotDispatchIdempotencyAndDelegation(t *testing.T) {
 	inst, pol := core.NewID(), core.NewID()
 	mustExec(t, db, `INSERT INTO agent_instances(id,source_id,installation_id,credential_hash,roles,workspace_ids) VALUES($1,$2,'i1','\x01',ARRAY['qa-author'],ARRAY[$3]::uuid[])`, inst, src.ID, a)
 	mustExec(t, db, `INSERT INTO execution_policies(id,workspace_id,instance_id,revision,stages) VALUES($1,$2,$3,3,ARRAY['validate'])`, pol, a, inst)
+	x3a := tx(t, db, ctx)
+	_, err = s.ResolveRoute(ctx, x3a, RouteRequest{WorkspaceID: a, Role: RoleQAAuthor, Stage: "validate", InstanceID: inst})
+	wantCode(t, err, "not_configured") // no valid probe: delegation refused, no automatic switch
+	x3a.Rollback()
+	if err := TestSeedValidProbe(ctx, db, a, inst); err != nil {
+		t.Fatal(err)
+	}
 	x3 := tx(t, db, ctx)
 	snap, err = s.ResolveRoute(ctx, x3, RouteRequest{WorkspaceID: a, Role: RoleQAAuthor, Stage: "validate", InstanceID: inst})
 	if err != nil || snap.Execution != ExecutionDelegated || snap.PolicyRevision != 3 || snap.PolicyID != pol {

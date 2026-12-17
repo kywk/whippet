@@ -19,11 +19,12 @@ func (s *services) withAgentAdmin(api *httpapi.API, prober httpapi.AgentProber) 
 	if s.DB == nil {
 		return api
 	}
+	svc := agentaccess.NewService(s.DB)
 	return api.WithAgentAdmin(httpapi.AgentAdmin{
-		Admin:   agentaccess.NewService(s.DB),
+		Admin:   svc,
 		Secrets: agentSecretStore{db: s.DB, vault: func() *workspace.SecretVault { return s.WorkspaceService.SecretVault() }},
 		Prober:  prober,
-	})
+	}).WithAgentExecution(svc)
 }
 
 // modelProber probes direct sources through the approved model channel. Keys

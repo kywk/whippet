@@ -206,6 +206,9 @@ func (s *Service) CheckIn(ctx context.Context, in Instance, req CheckInRequest) 
 		return CheckInResult{}, err
 	}
 	out := CheckInResult{HeartbeatSeconds: int(s.HeartbeatEvery / time.Second), LeaseSeconds: int(s.LeaseTTL / time.Second), ClaimWaitSeconds: int(s.ClaimWait / time.Second), Probes: []any{}, Cancel: []CancelOrder{}}
+	if out.Probes, err = s.pendingProbes(ctx, tx, in.ID); err != nil {
+		return CheckInResult{}, err
+	}
 	rows, err := tx.QueryContext(ctx, `SELECT attempt_id FROM dispatch_attempts WHERE instance_id=$1 AND state NOT IN ('closed')`, in.ID)
 	if err != nil {
 		return CheckInResult{}, err

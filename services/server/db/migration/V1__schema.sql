@@ -2120,6 +2120,7 @@ CREATE TABLE public.execution_policies (
     revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
     directory jsonb NOT NULL DEFAULT '{}'::jsonb,
     origins text[] NOT NULL DEFAULT '{}',
+    site_checks jsonb NOT NULL DEFAULT '[]'::jsonb,
     stages text[] NOT NULL DEFAULT '{}' CHECK (stages <@ ARRAY['explore','login_check','script_trial','module_trial','usecase_integration','repair','validate','release_run']::text[]),
     accounts jsonb NOT NULL DEFAULT '[]'::jsonb,
     require_managed_recheck boolean NOT NULL DEFAULT false,
