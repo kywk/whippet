@@ -97,7 +97,7 @@ func (p *Service[R]) EnqueueAuthorSnapshot(ctx context.Context, tx *sql.Tx, d te
 	if len(bindings) > 0 {
 		binding = bindings[0]
 	}
-	admission, err := p.gateway.AdmitAuthor(ctx, tx, workspace, binding.GatewayActor)
+	admission, err := p.admitAuthor(ctx, tx, workspace, binding.GatewayActor, input.SkillID)
 	if err != nil {
 		return zero[R](), err
 	}

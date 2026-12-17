@@ -6,10 +6,12 @@ import (
 	"log/slog"
 
 	"github.com/whippet/whippet/services/server/internal/access"
+	"github.com/whippet/whippet/services/server/internal/agentaccess"
 	"github.com/whippet/whippet/services/server/internal/author"
 	"github.com/whippet/whippet/services/server/internal/browser"
 	"github.com/whippet/whippet/services/server/internal/corgi"
 	"github.com/whippet/whippet/services/server/internal/customreport"
+	"github.com/whippet/whippet/services/server/internal/modelchannel"
 	"github.com/whippet/whippet/services/server/internal/node"
 	"github.com/whippet/whippet/services/server/internal/plan"
 	"github.com/whippet/whippet/services/server/internal/run"
@@ -31,6 +33,8 @@ type services struct {
 	RunService        *run.Service
 	AssignmentService *run.AssignmentService
 	Corgi             *corgi.Service
+	AgentRouter       agentaccess.Router
+	ManagedRelay      *modelchannel.Relay
 	Nodes             *node.Service
 	customReports     *customreport.Service
 

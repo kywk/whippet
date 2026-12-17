@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/whippet/whippet/services/server/internal/agentaccess"
 	"log/slog"
 	"net"
 	"net/http"
@@ -45,6 +46,9 @@ type Config struct {
 	ICEServers            []run.ICEServer
 	AgentGateway          corgi.AgentGatewayConfig
 	LoadSecretVault       func() (*workspace.SecretVault, error)
+	// NewAgentRouter builds the AA-01 route resolver. Nil keeps the legacy
+	// Corgi-only admission; set it to enable direct managed sources.
+	NewAgentRouter func(*sql.DB) agentaccess.Router
 }
 
 func Run(cfg Config, log *slog.Logger) error {
@@ -71,6 +75,9 @@ func Run(cfg Config, log *slog.Logger) error {
 	store.WithWorkspace(workspace.Config{
 		Secrets: vault, CredentialTLS: cfg.TLSConfig != nil, WorkspaceLoginEnabled: cfg.WorkspaceLoginEnabled,
 	})
+	if cfg.NewAgentRouter != nil {
+		store.WithManagedModel(cfg.NewAgentRouter(db), vault)
+	}
 	store.WithPlan().WithAuthor()
 	store.WithBrowser()
 	startupCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

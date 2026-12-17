@@ -90,6 +90,7 @@ type Dependencies struct {
 	ConversationPages   conversationPageStore
 	CorgiRoutes         corgiRoutes
 	CorgiWorker         corgiWorker
+	ManagedWorker       managedWorker
 	ArchivedTests       testArchiveStore
 	Catalog             platformStore
 	ManagementAudits    managementAuditAppender

@@ -266,7 +266,7 @@ func (p *Service[R]) createAuthorInTxForRuntime(ctx context.Context, tx *sql.Tx,
 	}
 	// Reject missing routes before invoking the Manager's intent provider.
 	// EnqueueAuthorSnapshot checks admission again when it creates the Run.
-	if _, err = p.gateway.AdmitAuthor(ctx, tx, session.WorkspaceID, ""); err != nil {
+	if _, err = p.admitAuthor(ctx, tx, session.WorkspaceID, "", input.SkillID); err != nil {
 		return AuthorSubmission[R]{}, err
 	}
 	// Interactive MCP requests claim a Run immediately. Similar-case decisions belong to the Web conversation.
