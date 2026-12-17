@@ -5,7 +5,7 @@ import { CredentialStore } from './credentials.js';
 import { BridgeJournal, type AttemptRecord } from './journal.js';
 import { BridgeError, secretGuard } from './safety.js';
 import { auxiliaryFor, routeSkill, type SkillRoutes } from './skills.js';
-import type { HostAdapter, HostContext } from './host-types.js';
+import type { HostAdapter, HostContext, HostOutcome } from './host-types.js';
 import { environmentHash, type EnvironmentInfo } from './environment.js';
 
 export interface DaemonOptions {
@@ -17,6 +17,8 @@ export interface DaemonOptions {
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   /** Registration for src/probe: answers check-in probe challenges. */
   probe?: (probes: unknown[], environmentHash: string, signal?: AbortSignal) => Promise<unknown>;
+  /** Registration for src/evidence: the Bridge's own collector for the formal validate stage (never a host). */
+  evidence?: { collect(claim: Claim, ctx: HostContext, signal: AbortSignal): Promise<HostOutcome> };
 }
 export interface AttemptSummary { attemptId: string; outcome: 'submitted' | 'stopped' | 'rejected'; code?: string }
 
@@ -106,23 +108,24 @@ export class BridgeDaemon {
   async runAttempt(claim: Claim, heartbeatSeconds: number, outer?: AbortSignal): Promise<AttemptSummary> {
     const { lease } = claim, id = lease.attemptId, journal = this.o.journal, api = this.o.api;
     let route;
+    const formal = claim.stage === 'validate'; // formal validation is collected by the Bridge itself, not routed to a host
     try {
       if (claim.instanceId !== this.o.instanceId) throw new BridgeError('host_rejected');
-      route = routeSkill(this.o.routes, claim.role, claim.skillId);
+      route = formal ? undefined : routeSkill(this.o.routes, claim.role, claim.skillId);
     } catch (error) {
       const code = error instanceof BridgeError ? error.code : 'host_rejected';
       journal.recordClaim({ lease, runId: claim.runId, skillId: claim.skillId, host: 'none', phase: 'claimed', deadlineAt: claim.deadlineAt });
       await this.stopAttempt(journal.data.attempts[id]!, 'rejected', outer);
       return { attemptId: id, outcome: 'rejected', code };
     }
-    const host = route.host === 'mcp' ? undefined : this.hostMap.get(`${route.host}:${route.target}`);
-    const hostKey = `${route.host}:${route.target}`;
+    const host = !route ? undefined : route.host === 'mcp' ? undefined : this.hostMap.get(`${route.host}:${route.target}`);
+    const hostKey = route ? `${route.host}:${route.target}` : 'evidence:collector';
     journal.recordClaim({ lease, runId: claim.runId, skillId: claim.skillId, host: hostKey, phase: 'claimed', deadlineAt: claim.deadlineAt });
     const record = () => journal.data.attempts[id]!;
     const deadline = Date.parse(claim.deadlineAt), expires = Date.parse(claim.expiresAt);
-    if (!host || expires <= Date.now() || expires > deadline || deadline <= Date.now()) {
+    if ((formal ? !this.o.evidence : !host) || expires <= Date.now() || expires > deadline || deadline <= Date.now()) {
       await this.stopAttempt(record(), 'rejected', outer);
-      return { attemptId: id, outcome: 'rejected', code: host ? 'lease_lost' : 'host_rejected' };
+      return { attemptId: id, outcome: 'rejected', code: (formal ? this.o.evidence : host) ? 'lease_lost' : 'host_rejected' };
     }
     journal.update(id, { phase: 'running' });
     const controller = new AbortController();
@@ -154,7 +157,7 @@ export class BridgeDaemon {
     };
     try {
       await beat();
-      const outcome = await host.run({ claim, skill: route.skill, auxiliary: auxiliaryFor(route.skill), signal }, ctx);
+      const outcome = formal ? await this.o.evidence!.collect(claim, ctx, signal) : await host!.run({ claim, skill: route!.skill, auxiliary: auxiliaryFor(route!.skill), signal }, ctx);
       signal.throwIfAborted();
       if (inflight) await inflight;
       signal.throwIfAborted();
