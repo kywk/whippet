@@ -52,6 +52,10 @@ export class PrivateState {
       } finally { this.owner = undefined; }
     }
   }
+  readAny(maximum = 13 * 1024 * 1024): Record<string, any> | undefined {
+    try { lstatSync(this.path); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return; throw new BridgeError('state_unavailable'); }
+    return object(strictJSON(readPrivate(this.path, maximum)));
+  }
   read(): Journal | undefined {
     try { lstatSync(this.path); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return; throw new BridgeError('state_unavailable'); }
     const value = object(strictJSON(readPrivate(this.path, 13 * 1024 * 1024)));
@@ -61,7 +65,9 @@ export class PrivateState {
     if (value.phase === 'submitting' && (!value.submit || !uuid(value.submit.submitId) || !value.task || !['runId', 'attemptId', 'leaseId'].every(key => value.submit[key] === value.task[key]))) throw new BridgeError('state_unavailable');
     return value as Journal;
   }
-  write(value: Journal) {
+  write(value: Journal) { this.writeAny(value); }
+  /** Atomic fsynced 0600 write for any JSON document sharing this lock (bridge journal, credential store). */
+  writeAny(value: unknown) {
     if (!this.owner) throw new BridgeError('state_unavailable');
     const temporary = this.path + '.' + randomUUID();
     const fd = openSync(temporary, 'wx', 0o600);

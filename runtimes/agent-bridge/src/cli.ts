@@ -2,12 +2,30 @@ import { pathToFileURL } from 'node:url';
 import { readAIConfig } from '../../worker/dist/ai/config.js';
 import { runOnce } from './client.js';
 import { BridgeError } from './safety.js';
+import { loadConfig, pair, startResident } from './resident.js';
+
+async function resident(args: string[]): Promise<number> {
+  const controller = new AbortController();
+  process.once('SIGINT', () => controller.abort()); process.once('SIGTERM', () => controller.abort());
+  try {
+    const flags = new Map<string, string>();
+    for (let i = 1; i < args.length; i += 2) { if (!args[i]?.startsWith('--') || !args[i + 1] || flags.has(args[i]!)) throw new BridgeError('invalid_input'); flags.set(args[i]!, args[i + 1]!); }
+    const config = loadConfig(flags.get('--config') ?? '');
+    if (args[0] === 'pair') { process.stdout.write(JSON.stringify({ state: 'paired', instanceId: await pair(config, flags.get('--code-file') ?? '') }) + '\n'); return 0; }
+    await startResident(config, controller.signal);
+    return 0;
+  } catch (error) {
+    process.stdout.write(JSON.stringify({ state: 'stopped', code: error instanceof BridgeError ? error.code : 'worker_failed' }) + '\n');
+    return controller.signal.aborted ? 130 : 1;
+  }
+}
 
 export async function main(args = process.argv.slice(2)): Promise<number> {
   if (args.length === 1 && args[0] === '--help') {
-    process.stdout.write('Usage: npm start -- --mcp-url <HTTPS-or-loopback/mcp> --token-file <private-file> --state-file <private-journal> [--engine vercel|pi]\nOne test-author task per invocation. The default engine is Vercel.\n');
+    process.stdout.write('Usage: npm start -- pair --config <private.json> --code-file <private-file> | run --config <private.json>   (resident Bridge)\n       npm start -- --mcp-url <HTTPS-or-loopback/mcp> --token-file <private-file> --state-file <private-journal> [--engine vercel|pi]\nOne test-author task per invocation. The default engine is Vercel.\n');
     return 0;
   }
+  if (args[0] === 'pair' || args[0] === 'run') return resident(args);
   const controller = new AbortController();
   const cancel = () => controller.abort();
   process.once('SIGINT', cancel); process.once('SIGTERM', cancel);

@@ -50,3 +50,28 @@ GOTOOLCHAIN=go1.23.12 go test -tags=integration,m12reference ./internal/server/a
 ```
 
 定向測試以合成模型回應驗證真MCP接單、凍結原稿8KiB頁面、候選套用及回應遺失後的冪等恢復，沒有付費provider呼叫。這不是Docker／LiveView／登入／正式驗證或真模型驗收。本MVP僅支援普通test-author及Whippet目前stateless JSON Streamable HTTP；Module、Planner、Workspace與摘要skill會明確停止，沒有通用SSE／多Server routing或自動重領。M12.Z再做授權範圍內的完整驗收。
+
+## 常駐 Bridge（AA-06）
+
+以主動 HTTPS 連 `B=/api/agent/v1`（Wire 樣本：`contracts/samples/agent-bridge/`），不開入站埠。單任務（capacity 1）。
+
+```sh
+# 安裝時：0600 設定檔登記主 Skill→宿主對照與可用宿主（任務資料不能增減）
+npm start -- pair --config /private/bridge.json --code-file /private/pair-code   # 一次性碼只從檔案讀取
+npm start -- run  --config /private/bridge.json
+```
+
+設定檔 `{baseURL, credentialFile, journalFile, routes:{<主Skill>:{host:cli|a2a|mcp,target}}, cli:[{id,executable(絕對),args(樣板，僅 {skill}/{attemptId}),cwd?,inheritEnv?}], a2a:[{id,baseURL,cardSha256,credentialFile?}]}`。
+
+- 憑證：0600 檔（目錄 0700），`wbi1.…` Bearer；每 24h 且閒置時輪替，新世代先落盤再使用；輪替回應遺失需重新配對。尚無 OS Keychain 後端。
+- Journal：每次狀態變更先 fsync 再送出（claim requestId、attempt/lease、遠端 task/pid、未送達的 submit 本文）。重啟只做「同內容重送 submit」與 `B/reconcile`，絕不重跑宿主工作；中斷中的 attempt 取消遠端並 release。
+- 取消：heartbeat `cancelRequested`、租約失效、硬期限或 SIGTERM → 中止宿主、取消遠端、release，不提交。
+- 工具：僅 lease `allowedTools`；上限取 `author.budget.maxToolCalls`（缺則 10）；每次新 callId；`unknown_result` 立即停止不重試。
+- 五個主 Skill：workspace-author（role workspace-setup）、usecase-planner / test-author / module-authoring / acceptance-summary（role qa-author）；輔助技能（playwright-authoring、catalog-reuse、usecase-healer…）只隨主 Skill 附帶。claim 的路由欄位含 command/argv/endpoint/url/agentCard/env 等一律拒絕。
+- **MCP**：`McpIntake` 沿用上面的單次 `runOnce`（工作區 Agent Token，僅 test-author）；不使用 Bridge 憑證。
+- **A2A**：`cardSha256` 釘選核准的 Agent Card，RPC 位址須同源；`message/send`→輪詢 `tasks/get`→終態 artifact（data part=結果、file bytes=附件，拒絕 URL 附件）；`input-required` 取消並拒絕。
+- **CLI**：`spawn(executable, argv, {shell:false})`，環境只含 `inheritEnv`；以 stdin/stdout JSON lines 傳結構化工作與工具代理；輸出大小與逾時有限。
+
+### Claude Code / OpenClaw（2026-12-17 本機）
+- Claude Code 2.1.351：可作 CLI 宿主（`claude -p --input-format/--output-format stream-json`，`--mcp-config`、`--allowedTools`）或 MCP 宿主。**未實測**與本 Bridge 的 CLI JSON-lines 協定銜接（需包裝腳本；本批未寫）。
+- OpenClaw：本機未安裝（無 `openclaw`、`~/.openclaw`），**未驗**。
