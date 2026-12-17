@@ -19,6 +19,7 @@ import (
 	serverdb "github.com/whippet/whippet/services/server/db"
 	"github.com/whippet/whippet/services/server/internal/access"
 	"github.com/whippet/whippet/services/server/internal/access/audit"
+	"github.com/whippet/whippet/services/server/internal/agentaccess"
 	"github.com/whippet/whippet/services/server/internal/corgi"
 	"github.com/whippet/whippet/services/server/internal/gateway"
 	"github.com/whippet/whippet/services/server/internal/node"
@@ -70,6 +71,7 @@ func Run(cfg Config, log *slog.Logger) error {
 	}
 	store.WithWorkspace(workspace.Config{
 		Secrets: vault, CredentialTLS: cfg.TLSConfig != nil, WorkspaceLoginEnabled: cfg.WorkspaceLoginEnabled,
+		AgentDefaults: agentaccess.NewService(db),
 	})
 	store.WithPlan().WithAuthor()
 	store.WithBrowser()

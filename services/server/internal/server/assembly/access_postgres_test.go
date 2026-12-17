@@ -92,6 +92,11 @@ func TestPlatformRolesPostgres(t *testing.T) {
 	if err := json.Unmarshal(created.Body.Bytes(), &workspace); err != nil || workspace.Permissions == nil || !workspace.Permissions.ManageWorkspaceAdmins || workspace.Permissions.ManageAgentTokens {
 		t.Fatalf("Workspace creation or Site Admin permissions incorrect: %s", created.Body)
 	}
+	// Creation adds no implicit member; the fixture grants the roles explicitly.
+	if _, err := p.DB.ExecContext(ctx, `INSERT INTO workspace_memberships(workspace_id,user_id,role) VALUES($1,$2,'workspace_admin'),($1,$3,'qa')`,
+		workspace.ID, access.DevelopmentWorkspaceAdmin, access.DevelopmentQA); err != nil {
+		t.Fatal(err)
+	}
 	createdPath := "/api/workspaces/" + workspace.ID
 	check(call("GET", createdPath, "", "", qa), 200)
 	check(call("GET", createdPath+"/conversation", "", "", workspaceAdminCookie), 200)

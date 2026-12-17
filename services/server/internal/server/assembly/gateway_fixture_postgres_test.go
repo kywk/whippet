@@ -250,6 +250,11 @@ func managedAuthorTestWorkspace(t *testing.T, ctx context.Context, p *services, 
 	if err != nil {
 		return w, err
 	}
+	// Fixture identities: creation adds no implicit member.
+	if _, err := p.DB.ExecContext(ctx, `INSERT INTO workspace_memberships(workspace_id,user_id,role) VALUES($1,$2,'workspace_admin'),($1,$3,'qa')`,
+		w.ID, access.DevelopmentWorkspaceAdmin, access.DevelopmentQA); err != nil {
+		return w, err
+	}
 	return w, configureTestAuthorTarget(t, p, ctx, w.ID, "builtin")
 }
 
