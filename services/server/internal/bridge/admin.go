@@ -311,8 +311,22 @@ func (s *Service) Revoke(ctx context.Context, actor agentaccess.Actor, sourceID,
 			return RevokeResult{}, err
 		}
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE runs SET status='cancelled',finished_at=now(),cancellation_reason='instance_revoked'
-WHERE status='queued' AND id IN (SELECT run_id FROM agent_dispatches WHERE instance_id=$1 AND execution='delegated')`, id); err != nil {
+	queued, err := tx.QueryContext(ctx, `UPDATE runs SET status='cancelled',finished_at=now(),cancellation_reason='instance_revoked'
+WHERE status='queued' AND id IN (SELECT run_id FROM agent_dispatches WHERE instance_id=$1 AND execution='delegated') RETURNING id`, id)
+	if err != nil {
+		return RevokeResult{}, err
+	}
+	var cancelledQueued []string
+	for queued.Next() {
+		var r string
+		if err = queued.Scan(&r); err != nil {
+			queued.Close()
+			return RevokeResult{}, err
+		}
+		cancelledQueued = append(cancelledQueued, r)
+	}
+	queued.Close()
+	if err = s.refreshPlans(ctx, tx, cancelledQueued); err != nil {
 		return RevokeResult{}, err
 	}
 	rows, err := tx.QueryContext(ctx, `UPDATE dispatch_attempts SET state='cancelling',cancel_reason=COALESCE(cancel_reason,'instance_revoked')

@@ -43,7 +43,11 @@ type evEnv struct {
 
 func newEvEnv(t *testing.T, recheck bool) *evEnv {
 	t.Helper()
-	f := newBridgeFlow(t)
+	return newEvEnvOn(t, newBridgeFlow(t), recheck)
+}
+
+func newEvEnvOn(t *testing.T, f *bridgeFlow, recheck bool) *evEnv {
+	t.Helper()
 	files, err := rundomain.NewLocalArtifacts(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -109,6 +113,8 @@ func (e *evEnv) issue(rev int) string {
 type evJob struct {
 	run, attempt, lease, challenge string
 	revision                       int
+	expected                       []rundomain.ExpectedTest
+	bundle, script                 string
 }
 
 func (e *evEnv) claim() evJob {
@@ -126,10 +132,11 @@ func (e *evEnv) claim() evJob {
 		BundleHash, ScriptHash      string
 		Script                      string
 	}
-	if err = json.Unmarshal(cl.Task, &task); err != nil || task.Kind != "validation" || task.Challenge == "" || cl.Lease.Challenge != task.Challenge || cl.Lease.Stage != "validate" {
+	if err = json.Unmarshal(cl.Task, &task); err != nil || task.Kind != "validation" || task.Challenge == "" || cl.Lease.Challenge != task.Challenge || (cl.Lease.Stage != "validate" && cl.Lease.Stage != "release_run") {
 		e.t.Fatalf("task %s %v", cl.Task, err)
 	}
-	return evJob{run: cl.Lease.RunID, attempt: cl.Lease.AttemptID, lease: cl.Lease.LeaseID, challenge: task.Challenge, revision: task.Revision}
+	return evJob{run: cl.Lease.RunID, attempt: cl.Lease.AttemptID, lease: cl.Lease.LeaseID, challenge: task.Challenge, revision: task.Revision,
+		expected: task.ExpectedTests, bundle: task.BundleHash, script: task.ScriptHash}
 }
 
 func sha(b []byte) string { s := sha256.Sum256(b); return "sha256:" + hex.EncodeToString(s[:]) }
@@ -137,11 +144,22 @@ func sha(b []byte) string { s := sha256.Sum256(b); return "sha256:" + hex.Encode
 type evDoc map[string]any
 
 func (e *evEnv) doc(j evJob) evDoc {
-	tests := []any{map[string]any{"id": "main", "status": "passed", "assertions": []any{
-		map[string]any{"id": "title", "status": "passed"}, map[string]any{"id": "total", "status": "passed"}}}}
+	// Every test and required assertion Whippet froze for the job, all passed.
+	tests := []any{}
+	if len(j.expected) == 0 {
+		// a script Whippet cannot compare on its own: the Agent reports the tests Playwright really ran
+		j.expected = []rundomain.ExpectedTest{{ID: "t1", Assertions: []string{"a1"}}}
+	}
+	for _, t := range j.expected {
+		as := []any{}
+		for _, a := range t.Assertions {
+			as = append(as, map[string]any{"id": a, "status": "passed"})
+		}
+		tests = append(tests, map[string]any{"id": t.ID, "status": "passed", "assertions": as})
+	}
 	return evDoc{
 		"workspaceId": e.f.ws.ID, "runId": j.run, "instanceId": e.in.ID, "stage": "validate", "revision": j.revision,
-		"bundleHash": "sha256:" + e.hash, "scriptHash": "sha256:" + e.hash, "environmentHash": "sha256:seed", "scopeRevision": 5, "policyRevision": 1,
+		"bundleHash": "sha256:" + j.bundle, "scriptHash": "sha256:" + j.script, "environmentHash": "sha256:seed", "scopeRevision": 5, "policyRevision": 1,
 		"challenge": j.challenge, "playwright": "1.55.0", "browser": "chromium", "browserVersion": "140",
 		"startedAt": nowMinus(20), "endedAt": nowMinus(1), "status": "passed", "tests": tests, "artifacts": []any{},
 	}
@@ -638,4 +656,21 @@ func TestEvidenceViewShowsAdoptionAndRecheck(t *testing.T) {
 	if strings.Contains(string(raw), j.challenge) {
 		t.Fatal("the single-use challenge must never be shown")
 	}
+}
+
+// passRecheck completes the managed recheck Run of an evidence the way a Manager would (same bundle, saved report).
+func (e *evEnv) passRecheck(evidenceRun string) {
+	e.t.Helper()
+	var recheck string
+	if err := e.f.p.DB.QueryRowContext(e.ctx, `SELECT recheck_run_id FROM execution_evidence WHERE run_id=$1`, evidenceRun).Scan(&recheck); err != nil {
+		e.t.Fatal(err)
+	}
+	e.sql(`INSERT INTO managers(id,worker_revision) VALUES($1,NULL) ON CONFLICT DO NOTHING`, "mgr-recheck")
+	att := core.NewID()
+	e.sql(`UPDATE runs SET status='succeeded',manager_id='mgr-recheck',attempt_id=$2,slot_released=true WHERE id=$1`, recheck, att)
+	saved, err := e.files.Save(recheck, att, "report.html", strings.NewReader("<html>recheck</html>"))
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	e.sql(`INSERT INTO artifacts(run_id,name,attempt_id,storage_key,size_bytes,sha256) VALUES($1,'report.html',$2,$3,$4,$5)`, recheck, att, saved.StorageKey, saved.Size, saved.SHA256)
 }

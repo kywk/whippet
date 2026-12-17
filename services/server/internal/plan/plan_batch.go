@@ -173,6 +173,16 @@ func (p *Service) validationSettled(ctx context.Context, tx *sql.Tx, d testcase.
 		return core.ErrConflict
 	}
 	id := *d.ValidationRunID
+	// A validation delegated to an Agent has no gateway dispatch or Worker task: its settlement is the accepted
+	// evidence (the publication gate re-reads that in BatchEvidence) on a succeeded, released Run.
+	if delegated, ok, err := delegatedValidationSettled(ctx, tx, id, w.AuthorizationRevision, workspace.OfflineManualExecution("manual", d.WorkspaceContext)); err != nil {
+		return err
+	} else if delegated {
+		if !ok {
+			return core.ErrConflict
+		}
+		return nil
+	}
 	valid, err := settledValidationScope(ctx, tx, id, w.AuthorizationRevision, workspace.OfflineManualExecution("manual", d.WorkspaceContext))
 	if err != nil {
 		return err

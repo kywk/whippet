@@ -365,7 +365,7 @@ func (s *Service) Claim(ctx context.Context, in Instance, req ClaimRequest) (Cla
  FROM agent_dispatches d JOIN runs r ON r.id=d.run_id
  JOIN execution_policies p ON p.id=d.policy_id
  JOIN agent_sources s ON s.id=d.source_id
- WHERE d.execution='delegated' AND d.instance_id=$1 AND r.status='queued' AND ((r.kind='author' AND d.stage<>'validate') OR (r.kind='validation' AND d.stage='validate'))
+ WHERE d.execution='delegated' AND d.instance_id=$1 AND r.status='queued' AND ((r.kind='author' AND d.stage NOT IN ('validate','release_run')) OR (r.kind='validation' AND d.stage='validate') OR (r.kind='run' AND d.stage='release_run'))
   AND p.revision=d.policy_revision AND d.stage = ANY(p.stages)
   AND d.workspace_id::text = ANY($2) AND d.role = ANY($3)
   AND s.enabled AND d.role = ANY(s.roles)
@@ -413,7 +413,7 @@ VALUES($1,$2,$3,$4,$5,'leased',$6,$7,$8,now())`, attemptID, runID, gen, leaseID,
 		return ClaimResult{}, err
 	}
 	// runs.attempt_id may only be set without a manager for author Runs; the loader reads it.
-	if _, err = tx.ExecContext(ctx, `UPDATE runs SET status='running',started_at=now(),attempt_id=CASE WHEN kind IN ('author','validation') THEN $2::uuid ELSE attempt_id END WHERE id=$1 AND status='queued'`, runID, attemptID); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE runs SET status='running',started_at=now(),attempt_id=CASE WHEN kind IN ('author','validation','run') THEN $2::uuid ELSE attempt_id END WHERE id=$1 AND status='queued'`, runID, attemptID); err != nil {
 		return ClaimResult{}, err
 	}
 	task, err := s.Tasks.Load(ctx, tx, info)
@@ -594,6 +594,9 @@ func (s *Service) Release(ctx context.Context, in Instance, attemptID string, re
 	if err = closeAttempt(ctx, tx, a, outcome, runStatus, "released:"+req.Cleanup); err != nil {
 		return ReleaseResult{}, err
 	}
+	if err = s.refreshPlans(ctx, tx, []string{a.RunID}); err != nil {
+		return ReleaseResult{}, err
+	}
 	if err = tx.Commit(); err != nil {
 		return ReleaseResult{}, err
 	}
@@ -767,6 +770,9 @@ func (s *Service) sweepTx(ctx context.Context, tx *sql.Tx, instance string) erro
 	if len(runs) > 0 {
 		if _, err = tx.ExecContext(ctx, `UPDATE runs SET status=CASE WHEN status='cancelling' THEN 'cancelled' ELSE 'timed_out' END,finished_at=now(),error=CASE WHEN status='cancelling' THEN error ELSE 'bridge attempt exceeded its deadline' END
  WHERE id=ANY($1::uuid[]) AND status IN ('running','cancelling','collecting')`, pq.Array(runs)); err != nil {
+			return err
+		}
+		if err = s.refreshPlans(ctx, tx, runs); err != nil {
 			return err
 		}
 	}

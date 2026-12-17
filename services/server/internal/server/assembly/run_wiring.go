@@ -21,6 +21,17 @@ func (p *services) WithRun(artifacts run.ArtifactStorage) *services {
 	cancel := runCancellation{&p.accessAudits}
 	complete := runCompletion{&p.Corgi, &p.AuthorService, &p.WorkspaceService, &p.PlanService}
 	p.RunService = run.NewService(p.DB, artifacts, runTestcases{&p.TestcaseService}, runWorkspaces{&p.WorkspaceService}, cancel, complete, author.ValidateModuleArguments)
+	p.RunService.WithReleaseDelegation(func(ctx context.Context, tx *sql.Tx, workspaceID, runID string) error {
+		if p.AgentRouter == nil {
+			return nil
+		}
+		dv := run.DelegatedValidation{Router: p.AgentRouter}
+		instance, ok, err := dv.PickStage(ctx, tx, workspaceID, "release_run")
+		if err != nil || !ok {
+			return err
+		}
+		return dv.Issue(ctx, tx, runID, instance)
+	})
 	p.withCustomReport()
 	return p
 }

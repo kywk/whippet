@@ -69,9 +69,15 @@ func TestTrialClaimCarriesFrozenScopeAndClosedStagesAreNotClaimable(t *testing.T
 	if runStatus(t, e.db, closed) != "queued" {
 		t.Fatal("run changed")
 	}
-	// AA-11 opens validate (formal evidence); release_run stays closed. An author Run can never occupy the validate stage.
-	if el, _ := e.service.Eligibility(e.ctx, e.ws, e.inst.ID, "release_run"); el.Eligible || !hasReason(el.Reasons, agentaccess.ReasonStageNotOpen) {
+	// AA-11 opens validate and release_run (formal evidence). An author Run can occupy neither stage.
+	if el, _ := e.service.Eligibility(e.ctx, e.ws, e.inst.ID, "release_run"); !el.Eligible || hasReason(el.Reasons, agentaccess.ReasonStageNotOpen) {
 		t.Fatalf("release_run: %+v", el)
+	}
+	if _, err := e.db.Exec(`UPDATE agent_dispatches SET stage='release_run' WHERE run_id=$1`, closed); err != nil {
+		t.Fatal(err)
+	}
+	if r := e.claim("claim-closed-2"); r.Lease != nil || runStatus(t, e.db, closed) != "queued" {
+		t.Fatal("an author run in the release_run stage must not be claimed")
 	}
 	if el, _ := e.service.Eligibility(e.ctx, e.ws, e.inst.ID, "validate"); !el.Eligible {
 		t.Fatalf("validate: %+v", el)

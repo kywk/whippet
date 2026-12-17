@@ -2,10 +2,10 @@
 export interface ExpectedTest { id: string; assertions: string[] }
 export interface ValidationTask {
   kind: 'validation'; runId: string; testId: string; revision: number;
-  scriptKind: 'plan' | 'playwright'; script: string; bundleHash: string; scriptHash: string;
+  scriptKind: 'plan' | 'playwright'; script: string; files?: { path: string; content: string; origin: 'manual' | 'ai' }[]; bundleHash: string; scriptHash: string;
   expectedTests: ExpectedTest[]; independent: boolean; challenge: string; environmentHash: string; timeoutMs: number;
   executionScope: {
-    stage: 'validate'; origins: string[]; scopeRevision: number; policyRevision: number;
+    stage: 'validate' | 'release_run'; origins: string[]; scopeRevision: number; policyRevision: number;
     directory: { mode: 'existing' | 'isolated'; rootId?: string; relativePath?: string; access: 'read' | 'read_write' };
   };
 }
@@ -15,7 +15,7 @@ export class EvidenceError extends Error { constructor(readonly code: EvidenceCo
 export interface EvidenceTest { id: string; status: 'passed' | 'failed' | 'skipped'; assertions: { id: string; status: 'passed' | 'failed' | 'skipped' }[] }
 export interface EvidenceArtifact { id: string; kind: 'report'; sha256: string; bytes: number }
 export interface EvidenceDocument {
-  workspaceId: string; runId: string; instanceId: string; stage: 'validate'; revision: number;
+  workspaceId: string; runId: string; instanceId: string; stage: 'validate' | 'release_run'; revision: number;
   bundleHash: string; scriptHash: string; environmentHash: string; scopeRevision: number; policyRevision: number; challenge: string;
   playwright: string; browser: 'chromium'; browserVersion: string; startedAt: string; endedAt: string;
   status: 'passed' | 'failed'; tests: EvidenceTest[]; artifacts: EvidenceArtifact[];

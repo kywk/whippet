@@ -66,7 +66,7 @@ func (p *Service) EvidenceView(ctx context.Context, runID string) (EvidenceView,
 	if err = core.AuthorizeWorkspace(ctx, ws); err != nil {
 		return out, err
 	}
-	if kind != "validation" {
+	if kind != "validation" && kind != "run" {
 		return out, core.ErrNotFound
 	}
 	if out.Delegated, err = runIsDelegated(ctx, tx, runID); err != nil || !out.Delegated {

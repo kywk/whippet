@@ -307,3 +307,77 @@ func TestCrossStackReplayedEvidenceOfAnEarlierJobIsRefused(t *testing.T) {
 		t.Fatal("older revision result must be invalidated")
 	}
 }
+
+const (
+	csPWPass = `import { test, expect } from '@playwright/test';
+test('shop total', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#t')).toBeVisible();
+  await expect(page.getByRole('heading')).toHaveText('x');
+});`
+	csPWFail = `import { test, expect } from '@playwright/test';
+test('shop total', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#t')).toBeVisible();
+  await expect(page.getByRole('heading')).toHaveText('nope', { timeout: 800 });
+});`
+)
+
+// A real Playwright TS script is run by the real Bridge with the worker's runner; Whippet fixed the test and
+// the number of expect() calls from the source before the run, so no managed recheck is needed.
+func TestCrossStackRealPlaywrightScriptIsAcceptedWithoutRecheck(t *testing.T) {
+	c := newCSStack(t, csPWPass)
+	var kind string
+	run := c.issue(1)
+	c.f.p.DB.QueryRowContext(c.ctx, `SELECT script_kind FROM validation_jobs WHERE run_id=$1`, run).Scan(&kind)
+	if kind != "playwright" {
+		t.Fatal(kind)
+	}
+	c.runBridge()
+	if st, reason := c.evidenceRow(run); st != "accepted" {
+		t.Fatalf("%s/%s", st, reason)
+	}
+	if c.canPublish(run, 1) != nil || c.runStatus(run) != "succeeded" {
+		t.Fatal("an accepted Playwright run publishes without any second test")
+	}
+	var recheck int
+	c.f.p.DB.QueryRowContext(c.ctx, `SELECT count(*) FROM runs WHERE kind='validation'`).Scan(&recheck)
+	if recheck != 1 {
+		t.Fatalf("no recheck run is expected: %d", recheck)
+	}
+}
+
+func TestCrossStackRealPlaywrightFailureAndTamper(t *testing.T) {
+	c := newCSStack(t, csPWFail)
+	run := c.issue(1)
+	c.runBridge()
+	if st, reason := c.evidenceRow(run); st != "failed" || reason != "tests_failed" {
+		t.Fatalf("%s/%s", st, reason)
+	}
+	// the same failure reported as a pass on the wire is caught against the attached report
+	c2 := newCSStack(t, csPWFail)
+	c2.tamper = func(r *http.Request, body []byte) ([]byte, *http.Response) {
+		if !strings.HasSuffix(r.URL.Path, "/submit") {
+			return nil, nil
+		}
+		var m map[string]any
+		json.Unmarshal(body, &m)
+		ev := m["evidence"].(map[string]any)
+		ev["status"] = "passed"
+		tst := ev["tests"].([]any)[0].(map[string]any)
+		tst["status"] = "passed"
+		for _, a := range tst["assertions"].([]any) {
+			a.(map[string]any)["status"] = "passed"
+		}
+		b, _ := json.Marshal(m)
+		return b, nil
+	}
+	run2 := c2.issue(1)
+	c2.runBridge()
+	if st, reason := c2.evidenceRow(run2); st != "rejected" || reason != "report_mismatch" {
+		t.Fatalf("%s/%s", st, reason)
+	}
+	if c2.canPublish(run2, 1) == nil {
+		t.Fatal("forged pass must not publish")
+	}
+}

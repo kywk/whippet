@@ -93,6 +93,11 @@ type Config struct {
 	Applier Applier
 	// Evidence accepts kind=evidence submissions of the validate stage (AA-11); nil keeps them closed.
 	Evidence EvidenceSink
+	// Plans receives the same completion hook the managed path runs when a validation Run ends (plan progress).
+	Plans PlanRefresher
+	// Progress runs after the commit that ended a validation Run (plan stage and Compose progress), like the
+	// managed path does after a Manager releases the slot. It is best effort: plan recovery picks up what it misses.
+	Progress func(ctx context.Context, runIDs []string) error
 	// Vault resolves delegated account logins (AA-09); nil disables delivery.
 	Vault          CredentialVault
 	HeartbeatEvery time.Duration

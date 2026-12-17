@@ -22,6 +22,7 @@ import { installModuleABI, validModuleABI, type ModuleABI } from './module-abi.j
 import { startTestHarness, type TestHarness } from "./test-harness.js";
 import { deploymentObservation, validateRetestTarget, watchDeployment, type RetestTarget } from "./deployment-retest.js";
 import { boundedRead, mediaEnvironment } from "./live/files.js";
+import { writePlaywrightTask } from "./playwright-task.js";
 
 interface Input {
   workspaceId?:string;testId?:string|null;workspaceContext?:WorkspaceContext|null;scriptOrigin:'ai'|'manual';
@@ -116,74 +117,11 @@ function forwardLine(line: string): void {
 }
 
 async function execute(input: Input, taskDir: string, harness: TestHarness, customReport?: CustomReport): Promise<WorkerResult> {
-  const packageDir = dirname(require.resolve("@playwright/test/package.json"));
-  // Keep the generated spec isolated while making its @playwright/test import
-  // resolvable. /work is a bind mount, outside the image's node_modules tree.
-  await symlink(resolve(packageDir, "../.."), join(taskDir, "node_modules"), "dir");
-  await writeFile(join(taskDir, "package.json"), '{"type":"commonjs"}\n', "utf8");
-  if (input.files) await writeRunFiles(taskDir, input.files);
-  else await writeFile(join(taskDir, "run.spec.ts"), input.script, "utf8");
-  if (input.moduleAbi) await installModuleABI(taskDir, input.moduleAbi);
-  if (input.files && harness.networkIsolated) {
-    for (const directory of ["tests", "lib"]) {
-      const root = join(taskDir, directory);
-      for (const file of await readdir(root).catch(error => {
-        if (error.code === "ENOENT") return [];
-        throw error;
-      })) await harness.grantAccess(join(root, file));
-    }
-  }
-  const bridgePath = join(taskDir, "live-fixture.cjs");
-  await writeFile(bridgePath, fixtureBridge(new URL("./live/observer.js", import.meta.url).href, {
-    scopeURL: new URL("./author/scope.js", import.meta.url).href,
-    scope: input.workspaceContext?.config ?? unconfirmedBrowserScope(),
-    privacyURL: new URL("./login/privacy.js", import.meta.url).href,
-    jpegOnly: harness.networkIsolated,
-  }), "utf8");
-  const loginShim=join(taskDir,'login.cjs');await writeFile(loginShim,`const helper=()=>import(${JSON.stringify(new URL('./login/helper.js',import.meta.url).href)});\nexports.loginAs=async(...args)=>(await helper()).loginAs(...args);\nexports.loginAsAccount=async(...args)=>(await helper()).loginAsAccount(...args);\n`,'utf8');
-  const reportShim = join(taskDir, "report.cjs");
   const reportSocket = join(dirname(taskDir), "report.sock");
-  await writeFile(reportShim, input.customReport ? `
-const step = import(${JSON.stringify(new URL("./custom-report-capture.js", import.meta.url).href)})
-  .then(api => api.createReportStep(${JSON.stringify(reportSocket)}, ${JSON.stringify(input.customReport)})).catch(() => undefined);
-exports.reportStep = async (page, id, action) => {
-  const run = await step;
-  return run ? run(page, id, action) : action();
-};
-` : disabledReportStepModule, "utf8");
-  const tsconfigPath = join(taskDir, "tsconfig.json");
-  await writeFile(tsconfigPath, JSON.stringify({ compilerOptions: { baseUrl: taskDir, paths: { "@playwright/test": [bridgePath],"whippet/login":[loginShim],"whippet/report":[reportShim], ...(input.files ? { "@lib/*": ["lib/*"] } : {}) } } }), "utf8");
-  const summaryPath = join(taskDir, "runtime-summary.json");
-  const htmlDir = join(taskDir, "html");
-  const resultsPath = join(taskDir, "results.json");
-  const playwrightOutput = join(taskDir, "test-results");
-  const reporterPath = fileURLToPath(new URL("./reporter.js", import.meta.url));
-  const baseURL = input.workspaceContext?.config?.defaultTestUrl;
-  const config = {
-    tsconfig: tsconfigPath,
-    testDir: taskDir,
-    testMatch: input.files ? "tests/test.spec.ts" : "run.spec.ts",
-    outputDir: playwrightOutput,
-    workers: 1,
-    fullyParallel: false,
-    retries: 0,
-    forbidOnly: true,
-    timeout: input.timeoutMs,
-    globalTimeout: input.timeoutMs,
-    reporter: [
-      [reporterPath, { summaryPath, retest: !!input.retest }],
-      ["html", { outputFolder: htmlDir, open: "never", attachmentsBaseURL: "data/", noCopyPrompt: true }],
-      ["json", { outputFile: resultsPath }],
-    ],
-    projects: [{ name: "chromium", use: {
-      browserName: "chromium", headless: true, proxy: harness.proxy,
-      ...(process.env.WHIPPET_BROWSER_EXECUTABLE_PATH ? { launchOptions: { executablePath: process.env.WHIPPET_BROWSER_EXECUTABLE_PATH } } : {}),
-      trace: "retain-on-failure", screenshot: "only-on-failure", video: "off",
-      ...(baseURL ? { baseURL } : {}),
-    } }],
-  };
-  const configPath = join(taskDir, "playwright.config.cjs");
-  await writeFile(configPath, `module.exports = ${JSON.stringify(config, null, 2)};\n`, "utf8");
+  const { packageDir, configPath, summaryPath, htmlDir, resultsPath, playwrightOutput } = await writePlaywrightTask({
+    taskDir, input, scope: input.workspaceContext?.config ?? unconfirmedBrowserScope(), networkIsolated: harness.networkIsolated,
+    proxy: harness.proxy, grantAccess: harness.grantAccess, reportSocket,
+  });
   const closeReport = await customReport?.listen(reportSocket, harness.grantAccess);
   let launchError: string | undefined;
   let watchdogExpired = false;

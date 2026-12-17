@@ -8,12 +8,14 @@ import { LocalBrowserSession } from '../executor/session.js';
 import type { ExecutorOptions } from '../executor/trial.js';
 import { ExecutorError, type ExecutionScope, type Plan } from '../executor/types.js';
 import { validationTaskFromClaim } from './task.js';
+import { closeBrowser, launchBrowser } from '../probe/chromium.js';
+import { runPlaywrightBundle } from './playwright-run.js';
 import { EvidenceError, type EvidenceDocument, type EvidenceTest, type ReportDocument, type ValidationTask } from './types.js';
 
 const sha = (b: Buffer | string) => 'sha256:' + createHash('sha256').update(b).digest('hex');
 const refuse = (e: unknown): never => { throw e instanceof BridgeError ? e : (e instanceof EvidenceError || e instanceof ExecutorError) ? new BridgeError('host_rejected') : e; };
 
-export interface CollectorOptions { executor: ExecutorOptions; playwrightVersion: () => string; now?: () => number }
+export interface CollectorOptions { executor: ExecutorOptions; playwrightVersion: () => string; workerDir?: string; now?: () => number }
 export interface EvidenceCollector { collect(claim: Claim, ctx: HostContext, signal: AbortSignal): Promise<HostOutcome> }
 
 /**
@@ -25,15 +27,18 @@ export interface EvidenceCollector { collect(claim: Claim, ctx: HostContext, sig
 export function createEvidenceCollector(o: CollectorOptions): EvidenceCollector {
   return {
     async collect(claim, ctx, signal) {
-      let task: ValidationTask, plan: Plan;
+      let task: ValidationTask, plan: Plan | undefined;
       try {
         task = validationTaskFromClaim(claim, o.executor.currentEnvironmentHash());
-        if (task.scriptKind !== 'plan') throw new EvidenceError('script_unsupported');
-        if (sha(task.script) !== 'sha256:' + task.scriptHash || task.bundleHash !== task.scriptHash) throw new EvidenceError('script_integrity');
-        plan = parsePlan(JSON.parse(task.script));
-        const planned = plan.steps.filter(isAssertion).map(s => (s as { id: string }).id).sort().join(',');
-        const wanted = task.expectedTests.flatMap(t => t.assertions).sort().join(',');
-        if (!task.independent || task.expectedTests.length !== 1 || planned !== wanted) throw new EvidenceError('expectation_mismatch');
+        if (sha(task.script) !== 'sha256:' + task.scriptHash) throw new EvidenceError('script_integrity');
+        if (!task.independent || !task.expectedTests.length) throw new EvidenceError('expectation_mismatch');
+        if (task.scriptKind === 'plan') {
+          if (task.bundleHash !== task.scriptHash) throw new EvidenceError('script_integrity');
+          plan = parsePlan(JSON.parse(task.script));
+          const planned = plan.steps.filter(isAssertion).map(s => (s as { id: string }).id).sort().join(',');
+          const wanted = task.expectedTests.flatMap(t => t.assertions).sort().join(',');
+          if (task.expectedTests.length !== 1 || planned !== wanted) throw new EvidenceError('expectation_mismatch');
+        } else if (!o.workerDir) throw new EvidenceError('script_unsupported');
       } catch (e) { return refuse(e); }
       const now = o.now ?? Date.now;
       const deadlineAt = Math.min(Date.parse(claim.deadlineAt), now() + task.timeoutMs);
@@ -47,23 +52,33 @@ export function createEvidenceCollector(o: CollectorOptions): EvidenceCollector 
       const startedAt = new Date(now()).toISOString();
       try {
         ctx.progress('validation: running sealed script');
-        const batch = await session.runBatch(plan).catch(e => { if (e instanceof ExecutorError && e.code === 'browser_unavailable') throw e; throw e; });
-        await session.close();
-        const ran = new Map(session.assertions.map(a => [a.id, a.status]));
-        const required = task.expectedTests[0]!;
-        const assertions = required.assertions.map(id => ({ id, status: (ran.get(id) ?? 'skipped') as 'passed' | 'failed' | 'skipped' }));
-        const testStatus: EvidenceTest['status'] = batch.status === 'passed' && assertions.every(a => a.status === 'passed') ? 'passed' : 'failed';
-        const tests: EvidenceTest[] = [{ id: required.id, status: testStatus, assertions }];
+        let tests: EvidenceTest[], browserVersion: string;
+        if (plan) {
+          const batch = await session.runBatch(plan);
+          await session.close();
+          const ran = new Map(session.assertions.map(a => [a.id, a.status]));
+          const required = task.expectedTests[0]!;
+          const assertions = required.assertions.map(id => ({ id, status: (ran.get(id) ?? 'skipped') as 'passed' | 'failed' | 'skipped' }));
+          tests = [{ id: required.id, status: batch.status === 'passed' && assertions.every(a => a.status === 'passed') ? 'passed' : 'failed', assertions }];
+          if (!session.facts.closed || !session.facts.version) throw new EvidenceError('browser_unavailable');
+          browserVersion = session.facts.version;
+        } else {
+          tests = (await runPlaywrightBundle(task, o.workerDir!, signal, deadlineAt)).tests;
+          const probe = await launchBrowser(o.executor.launcher);
+          await closeBrowser(probe.browser, probe.facts);
+          if (!probe.facts.version || !probe.facts.closed) throw new EvidenceError('browser_unavailable');
+          browserVersion = probe.facts.version;
+        }
+        const testStatus: EvidenceTest['status'] = tests.every(t => t.status === 'passed') ? 'passed' : 'failed';
         const report: ReportDocument = { schema: 1, runId: task.runId, challenge: task.challenge, bundleHash: 'sha256:' + task.bundleHash, scriptHash: 'sha256:' + task.scriptHash, tests };
         const bytes = Buffer.from(JSON.stringify(report));
         ctx.guard(report);
         await ctx.uploadArtifact('report', bytes, 'application/json');
-        if (!session.facts.closed || !session.facts.version) throw new EvidenceError('browser_unavailable');
         const evidence: EvidenceDocument = {
-          workspaceId: claim.workspaceId, runId: task.runId, instanceId: claim.instanceId, stage: 'validate', revision: task.revision,
+          workspaceId: claim.workspaceId, runId: task.runId, instanceId: claim.instanceId, stage: task.executionScope.stage, revision: task.revision,
           bundleHash: report.bundleHash, scriptHash: report.scriptHash, environmentHash: task.environmentHash,
           scopeRevision: scope.scopeRevision, policyRevision: scope.policyRevision, challenge: task.challenge,
-          playwright: o.playwrightVersion(), browser: 'chromium', browserVersion: session.facts.version, startedAt, endedAt: new Date(now()).toISOString(),
+          playwright: o.playwrightVersion(), browser: 'chromium', browserVersion, startedAt, endedAt: new Date(now()).toISOString(),
           status: testStatus === 'passed' ? 'passed' : 'failed', tests, artifacts: [{ id: 'report', kind: 'report', sha256: sha(bytes), bytes: bytes.length }],
         };
         ctx.guard(evidence);
