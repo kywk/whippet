@@ -17,6 +17,28 @@ import (
 // payload MCP task_claim uses, so both entrances hand out identical tasks.
 type bridgeTasks struct{ authoring **author.Service[run.Run] }
 
+// Admit runs the author intent policy before the lease (as MCP task_claim does),
+// rejecting the Run on a violation and marking it checked so browser scope
+// lookups accept it.
+func (b bridgeTasks) Admit(ctx context.Context, tx *sql.Tx, c bridge.ClaimInfo) error {
+	var raw []byte
+	if err := tx.QueryRowContext(ctx, `SELECT author_payload FROM runs WHERE id=$1 AND workspace_id=$2`, c.RunID, c.WorkspaceID).Scan(&raw); err != nil {
+		return core.DBError(err)
+	}
+	var input author.AuthorInput
+	if json.Unmarshal(raw, &input) != nil {
+		return core.ErrInvalid
+	}
+	allowed, err := (*b.authoring).CheckQueuedAuthorIntent(author.IntentContext(ctx, tx, c.WorkspaceID), tx, c.RunID, &input)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return bridge.ErrRejected
+	}
+	return nil
+}
+
 func (b bridgeTasks) Load(ctx context.Context, tx *sql.Tx, c bridge.ClaimInfo) (bridge.Task, error) {
 	var raw []byte
 	if err := tx.QueryRowContext(ctx, `SELECT author_payload FROM runs WHERE id=$1 AND workspace_id=$2`, c.RunID, c.WorkspaceID).Scan(&raw); err != nil {
@@ -26,7 +48,7 @@ func (b bridgeTasks) Load(ctx context.Context, tx *sql.Tx, c bridge.ClaimInfo) (
 	if json.Unmarshal(raw, &input) != nil || input.Budget == nil {
 		return bridge.Task{}, core.ErrInvalid
 	}
-	tools := bridgeToolNames(author.ExternalTools(input))
+	tools := author.ExternalTools(input)
 	claim := author.ExternalClaim{RunID: c.RunID, AttemptID: c.AttemptID, LeaseID: c.LeaseID, WorkspaceID: c.WorkspaceID, State: "active", ExpiresAt: c.ExpiresAt, DeadlineAt: c.DeadlineAt,
 		ContextRevision: input.ContextRevision, AllowedTools: tools}
 	task, err := (*b.authoring).ExternalTask(ctx, tx, claim)
@@ -50,7 +72,7 @@ func (s *services) bridgeService() *bridge.Service {
 	if s.DB == nil {
 		return nil
 	}
-	return bridge.New(bridge.Config{DB: s.DB, Tasks: bridgeTasks{&s.AuthorService}, Tools: bridgeTools{&s.AuthorService}, Applier: bridgeApplier{&s.AuthorService}})
+	return bridge.New(bridge.Config{DB: s.DB, Tasks: bridgeTasks{&s.AuthorService}, Tools: bridgeTools{s}, Applier: bridgeApplier{&s.AuthorService}})
 }
 
 // sweepBridge advances overdue Bridge leases (reconciling, timed_out, unclaimed).

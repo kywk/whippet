@@ -56,13 +56,23 @@ type TaskLoader interface {
 	Load(ctx context.Context, tx *sql.Tx, c ClaimInfo) (Task, error)
 }
 
+// ErrRejected is returned by an Admitter that refused a queued Run and already
+// recorded the refusal on it; the claim then commits and offers no work.
+var ErrRejected = errors.New("bridge: run rejected before lease")
+
+// Admitter is an optional TaskLoader capability: it applies the author intent
+// policy to a queued Run before the lease starts (same gate as MCP task_claim).
+type Admitter interface {
+	Admit(ctx context.Context, tx *sql.Tx, c ClaimInfo) error
+}
+
 // ErrUnknownResult marks a tool executor failure whose side effect may have happened.
 var ErrUnknownResult = errors.New("bridge: unknown result")
 
 // ToolExecutor runs one approved tool call. It is called at most once per
 // (attempt, callId); an error wrapping ErrUnknownResult leaves the receipt unknown.
 type ToolExecutor interface {
-	Execute(ctx context.Context, l Lease, tool string, args json.RawMessage) (json.RawMessage, error)
+	Execute(ctx context.Context, l Lease, callID, tool string, args json.RawMessage) (json.RawMessage, error)
 }
 
 // Applier applies a submitted candidate inside the submit transaction.

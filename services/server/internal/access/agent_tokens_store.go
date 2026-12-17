@@ -36,7 +36,7 @@ func (s store) listAgentTokens(ctx context.Context, workspace string) ([]core.Ag
 	if !exists {
 		return nil, core.ErrNotFound
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT `+agentTokenColumns+` FROM agent_tokens WHERE workspace_id=$1 ORDER BY created_at DESC,id DESC`, workspace)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+agentTokenColumns+` FROM agent_tokens WHERE workspace_id=$1 AND NOT seat ORDER BY created_at DESC,id DESC`, workspace)
 	if err != nil {
 		return nil, err
 	}

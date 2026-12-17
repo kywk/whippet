@@ -3,6 +3,7 @@ package assembly
 import (
 	"context"
 	"database/sql"
+	"github.com/whippet/whippet/services/server/internal/mcp"
 	"log/slog"
 
 	"github.com/whippet/whippet/services/server/internal/access"
@@ -28,6 +29,7 @@ type services struct {
 	WorkspaceService  *workspace.Service
 	TestcaseService   *testcase.Service
 	AuthorService     *author.Service[run.Run]
+	externalTools     *mcp.Service // claim-scoped tool core shared with Bridge
 	PlanService       *plan.Service
 	BrowserService    *browser.Service
 	RunService        *run.Service

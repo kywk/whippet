@@ -30,7 +30,7 @@ type countTools struct {
 	unknown atomic.Bool
 }
 
-func (c *countTools) Execute(_ context.Context, _ Lease, tool string, _ json.RawMessage) (json.RawMessage, error) {
+func (c *countTools) Execute(_ context.Context, _ Lease, _, tool string, _ json.RawMessage) (json.RawMessage, error) {
 	c.calls.Add(1)
 	if c.unknown.Load() {
 		return nil, ErrUnknownResult
