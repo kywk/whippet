@@ -79,3 +79,18 @@ npm start -- run  --config /private/bridge.json
 ## 執行探測（src/probe）
 
 check-in 回傳的 `probes[]` 由 `src/probe` 處理：實啟並關閉 Chromium 回報版本；依安裝設定 `probeRoots`（`rootId → 絕對路徑`，僅存本機、不送 Server）驗證目錄（唯讀不試寫；讀寫只建專用測試檔並刪除；`..`／連結越界以 realpath 判定）；逐站開啟核准頁（空白 context，只放行同 origin，主框架導向他 origin 即中止並回報 `redirectedOut`）。結果只含事實布林與版本，不含目錄清單或頁面文字。環境摘要與挑戰不符或已逾期時不回應。
+
+## Agent 主機安裝（AA-14b）
+
+Bridge 只需主動連出 HTTPS 到 Whippet Server，不開入站埠，不需要 Docker 或 Whippet 原始碼樹。
+
+1. **打包（建置機，乾淨 checkout）**：`sh runtimes/agent-bridge/scripts/pack.sh [輸出目錄]` 會 `npm ci`、建置、跑 Bridge 測試，產出 `whippet-agent-bridge-<rev>.tar.gz` 與 `.sha256`。壓縮檔內含 `runtimes/worker`（dist、skills、僅 production 依賴）與 `runtimes/agent-bridge/dist`，保持 Bridge 相對匯入的目錄結構。傳到 Agent 主機後先核對 SHA-256，再解開。
+2. **前置**：Node 22.12+；Chromium（探測與受管登入／證據要用）：`npx --prefix runtimes/worker playwright install chromium`（離線環境預載瀏覽器並設 `PLAYWRIGHT_BROWSERS_PATH`；Linux 另需 `playwright install-deps` 對應的系統套件）。
+3. **私有目錄**：建立 0700 目錄（例 `/var/lib/whippet-bridge/`，擁有者為專用服務帳號），其下放設定檔、憑證檔、journal；檔案一律 0600。
+4. **受控根目錄**：在設定檔 `probeRoots` 以 `rootId → 絕對路徑` 登記允許 Agent 讀寫的目錄（僅存本機，不送 Server）。唯讀目錄不試寫；越界連結以 realpath 判定拒絕。
+5. **宿主設定**：設定檔 `routes` 把主 Skill 對到 `cli`、`a2a` 或 `mcp`。CLI 登記絕對路徑 executable 與參數樣板；A2A 釘選 `cardSha256`；MCP 使用工作區 Agent Token（`--token-file`）。任務資料不能增減宿主（見上一節）。
+6. **配對**：管理者在 Web 簽發一次性配對碼；寫入檔案 `umask 077; printf '%s' "$CODE" > /var/lib/whippet-bridge/pair-code`，執行 `node dist/cli.js pair --config /var/lib/whippet-bridge/bridge.json --code-file /var/lib/whippet-bridge/pair-code`，完成後刪除碼檔。成功後憑證檔（`credentialFile`）為 0600 `wbi1.…`；每 24h 閒置時自動輪替。遺失憑證或疑似外洩：Server 端撤銷個體並重新配對。
+7. **常駐**：`node dist/cli.js run --config …`，建議以 systemd／launchd 單一實例執行（同一 journal 有互斥鎖），`Restart=on-failure`；SIGTERM 會取消宿主工作並 release。範例 unit 要點：`User=whippet-bridge`、`UMask=0077`、`NoNewPrivileges=yes`、`ProtectSystem=strict`、`ReadWritePaths=` 僅私有目錄與受控根目錄。
+8. **驗收**：Web「Agent 來源」顯示個體上線並完成環境探測（瀏覽器版本、目錄、核准站台）；憑證檔權限不是 0600、目錄不是 0700 時程式拒絕啟動。
+
+升版＝重新打包並替換整個 `runtimes/` 目錄；journal 與憑證檔保留。
