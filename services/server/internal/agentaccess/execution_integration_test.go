@@ -31,7 +31,7 @@ VALUES($1,$2,'i1','\x01',ARRAY['qa-author'],ARRAY[$3,$4]::uuid[],'sha256:env1','
 
 func (e *execEnv) policy(ws string, rev int64, mut ...func(*ExecutionPolicyInput)) (ExecutionPolicy, error) {
 	in := ExecutionPolicyInput{ExpectedRevision: rev, Directory: Directory{Mode: "existing", RootID: "qa", RelativePath: "shop", Access: "read"},
-		Origins: []string{"https://shop.example.test"}, Stages: []Stage{"validate", "explore"}}
+		Origins: []string{"https://shop.example.test"}, Stages: []Stage{"script_trial", "explore"}}
 	for _, m := range mut {
 		m(&in)
 	}
@@ -65,7 +65,7 @@ func (e *execEnv) issue(ws string) (ProbeChallenge, ProbeView) {
 
 func (e *execEnv) elig(ws string) Eligibility {
 	e.t.Helper()
-	el, err := e.s.Eligibility(e.ctx, ws, e.inst, "validate")
+	el, err := e.s.Eligibility(e.ctx, ws, e.inst, "script_trial")
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestExecutionPolicyWriteRules(t *testing.T) {
 		t.Fatalf("stale revision: %v", err)
 	}
 	// stages only: revision moves, scope (and therefore probes) stay
-	p, err = e.policy(e.a, 1, func(i *ExecutionPolicyInput) { i.Stages = []Stage{"validate"} })
+	p, err = e.policy(e.a, 1, func(i *ExecutionPolicyInput) { i.Stages = []Stage{"script_trial"} })
 	if err != nil || p.Revision != 2 || p.ScopeRevision != 1 {
 		t.Fatalf("stage edit: %+v %v", p, err)
 	}
@@ -114,7 +114,7 @@ func TestExecutionPolicyWriteRules(t *testing.T) {
 	}
 	// instance not paired to this workspace / unknown workspace
 	other := newWorkspace(t, e.db, "C")
-	if _, err = e.s.PutExecutionPolicy(e.ctx, wsAdm, other, e.inst, ExecutionPolicyInput{Directory: Directory{Mode: "isolated", Access: "read_write"}, Stages: []Stage{"validate"}}); CodeOf(err) != "not_found" {
+	if _, err = e.s.PutExecutionPolicy(e.ctx, wsAdm, other, e.inst, ExecutionPolicyInput{Directory: Directory{Mode: "isolated", Access: "read_write"}, Stages: []Stage{"script_trial"}}); CodeOf(err) != "not_found" {
 		t.Fatalf("instance outside workspace: %v", err)
 	}
 	// agent_direct needs explicit disclosure and records who/when/environment
@@ -207,7 +207,7 @@ func TestProbeLifecycleAndEligibility(t *testing.T) {
 	if r, err := SubmitProbeResult(e.ctx, e.db, e.inst, view.ID, e.passingResult(ch)); err != nil || r.Status != "passed" {
 		t.Fatalf("%+v %v", r, err)
 	}
-	if _, err = e.policy(e.a, 2, func(i *ExecutionPolicyInput) { i.Directory.RelativePath = "other"; i.Stages = []Stage{"validate"} }); err != nil || !e.elig(e.a).Eligible {
+	if _, err = e.policy(e.a, 2, func(i *ExecutionPolicyInput) { i.Directory.RelativePath = "other"; i.Stages = []Stage{"script_trial"} }); err != nil || !e.elig(e.a).Eligible {
 		t.Fatalf("stage edit must not void the probe: %v", err)
 	}
 

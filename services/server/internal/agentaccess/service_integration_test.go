@@ -324,16 +324,16 @@ func TestRouteSnapshotDispatchIdempotencyAndDelegation(t *testing.T) {
 
 	inst, pol := core.NewID(), core.NewID()
 	mustExec(t, db, `INSERT INTO agent_instances(id,source_id,installation_id,credential_hash,roles,workspace_ids) VALUES($1,$2,'i1','\x01',ARRAY['qa-author'],ARRAY[$3]::uuid[])`, inst, src.ID, a)
-	mustExec(t, db, `INSERT INTO execution_policies(id,workspace_id,instance_id,revision,stages) VALUES($1,$2,$3,3,ARRAY['validate'])`, pol, a, inst)
+	mustExec(t, db, `INSERT INTO execution_policies(id,workspace_id,instance_id,revision,stages) VALUES($1,$2,$3,3,ARRAY['script_trial'])`, pol, a, inst)
 	x3a := tx(t, db, ctx)
-	_, err = s.ResolveRoute(ctx, x3a, RouteRequest{WorkspaceID: a, Role: RoleQAAuthor, Stage: "validate", InstanceID: inst})
+	_, err = s.ResolveRoute(ctx, x3a, RouteRequest{WorkspaceID: a, Role: RoleQAAuthor, Stage: "script_trial", InstanceID: inst})
 	wantCode(t, err, "not_configured") // no valid probe: delegation refused, no automatic switch
 	x3a.Rollback()
 	if err := TestSeedValidProbe(ctx, db, a, inst); err != nil {
 		t.Fatal(err)
 	}
 	x3 := tx(t, db, ctx)
-	snap, err = s.ResolveRoute(ctx, x3, RouteRequest{WorkspaceID: a, Role: RoleQAAuthor, Stage: "validate", InstanceID: inst})
+	snap, err = s.ResolveRoute(ctx, x3, RouteRequest{WorkspaceID: a, Role: RoleQAAuthor, Stage: "script_trial", InstanceID: inst})
 	if err != nil || snap.Execution != ExecutionDelegated || snap.PolicyRevision != 3 || snap.PolicyID != pol {
 		t.Fatalf("%+v %v", snap, err)
 	}
@@ -343,7 +343,7 @@ func TestRouteSnapshotDispatchIdempotencyAndDelegation(t *testing.T) {
 	x3.Rollback() // the route share-locks the instance row until the task transaction ends
 	mustExec(t, db, `UPDATE agent_instances SET revoked_at=now() WHERE id=$1`, inst)
 	x4 := tx(t, db, ctx)
-	_, err = s.ResolveRoute(ctx, x4, RouteRequest{WorkspaceID: a, Role: RoleQAAuthor, Stage: "validate", InstanceID: inst})
+	_, err = s.ResolveRoute(ctx, x4, RouteRequest{WorkspaceID: a, Role: RoleQAAuthor, Stage: "script_trial", InstanceID: inst})
 	wantCode(t, err, "grant_revoked")
 }
 

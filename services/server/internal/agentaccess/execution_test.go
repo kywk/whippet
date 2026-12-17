@@ -23,7 +23,7 @@ func TestValidateRelativePath(t *testing.T) {
 func TestDirectoryAndInputValidation(t *testing.T) {
 	base := func() ExecutionPolicyInput {
 		return ExecutionPolicyInput{Directory: Directory{Mode: "existing", RootID: "qa", RelativePath: "shop", Access: "read"}, Origins: []string{"https://Shop.Example.test"},
-			Stages: []Stage{"validate", "explore"}}
+			Stages: []Stage{"script_trial", "explore"}}
 	}
 	in := base()
 	if err := in.normalize(); err != nil || in.Origins[0] != "https://shop.example.test" || in.Stages[0] != "explore" {

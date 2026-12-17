@@ -67,6 +67,10 @@ export class CliHost implements HostAdapter {
           }
           return;
         }
+        if (msg.type === 'browser' && typeof msg.id === 'string' && ctx.browser) {
+          try { return send({ type: 'browser_result', id: msg.id, result: await ctx.browser.run(msg.plan) }); }
+          catch (error) { if (error instanceof BridgeError && error.code === 'host_rejected') return fail('host_rejected'); return send({ type: 'tool_error', id: msg.id, code: error instanceof BridgeError ? error.code : 'tool_unavailable' }); }
+        }
         if (msg.type === 'result' && (msg.kind === 'candidate' || msg.kind === 'evidence')) {
           try { ctx.guard(msg.payload); } catch { return fail('sensitive_data'); }
           const payload = object(msg.payload); stop(); return finish(() => resolve({ kind: msg.kind, payload }));

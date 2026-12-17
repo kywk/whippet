@@ -11,6 +11,8 @@ export interface HostContext {
   remote(ref: RemoteRef): void;
   uploadArtifact(artifactId: string, bytes: Buffer, mimeType: string): Promise<void>;
   progress(step: string): void;
+  /** Present only on delegated trial stages (src/executor): runs a whole plan locally in one call. */
+  browser?: { run(plan: unknown): Promise<unknown> };
   /** Throws sensitive_data when a value contains a Bridge/host secret. */
   guard(value: unknown): void;
 }

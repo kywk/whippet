@@ -515,6 +515,9 @@ func EligibilityFor(ctx context.Context, q rowQuerier, workspaceID, instanceID s
 	if !containsStr(stages, string(stage)) {
 		e.Reasons = append(e.Reasons, "stage_not_delegated")
 	}
+	if !StageOpen(stage) {
+		e.Reasons = append(e.Reasons, ReasonStageNotOpen)
+	}
 	var c struct {
 		Browsers []string `json:"browsers"`
 	}
@@ -570,7 +573,7 @@ func (s *Service) Eligibility(ctx context.Context, workspaceID, instanceID strin
 // query (aliases d = agent_dispatches, p = execution_policies). It mirrors
 // EligibilityFor: newest finished probe passed, same scope and environment,
 // still fresh, and chromium declared. A queued Run without it stays unclaimed.
-const ClaimProbeGate = `AND EXISTS (SELECT 1 FROM agent_instances gi WHERE gi.id=d.instance_id AND gi.revoked_at IS NULL AND gi.environment_hash IS NOT NULL
+const ClaimProbeGate = ` AND d.stage IN ` + openStagesSQL + ` AND EXISTS (SELECT 1 FROM agent_instances gi WHERE gi.id=d.instance_id AND gi.revoked_at IS NULL AND gi.environment_hash IS NOT NULL
    AND gi.capabilities->'browsers' ? 'chromium'
    AND (SELECT (x.status='passed' AND x.scope_revision=p.scope_revision AND x.environment_hash IS NOT DISTINCT FROM gi.environment_hash
         AND x.completed_at > now() - interval '12 hours')
