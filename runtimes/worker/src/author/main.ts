@@ -13,6 +13,7 @@ import { hasHistory, HistoryClient } from "./history.js";
 import { parseUniqueJSON } from "../strict-json.js";
 import { GatewayAuthorTransport } from "./gateway-transport.js";
 import { isCustomReportTool } from "./custom-report.js";
+import { assertManagedRoute } from "./managed-route.js";
 
 const workDir = resolve(process.env.WHIPPET_WORK_DIR ?? "/work");
 const outputDir = join(workDir, "output");
@@ -44,13 +45,12 @@ async function main(): Promise<void> {
     try { decoded = parseUniqueJSON(new TextDecoder("utf-8", { fatal: true }).decode(raw)); }
     catch { throw new AuthorError("invalid_input"); }
     const input = validateAuthorInput(decoded);
-    if (!agentGateway || !input.agentGateway || input.modelCredential || !input.author.runtime ||
-        input.author.runtime.engine !== input.author.companyAgent?.harness) throw new AuthorError("security_unavailable");
+    const runtime = assertManagedRoute(input, agentGateway);
     if(input.workspaceId)credentials=new CredentialClient(input);
     if (moduleAuthor(input) || plannerAuthor(input) || input.author.allowedTools?.some(isCustomReportTool)) harness = new HarnessClient(input);
     if(hasHistory(input))history=new HistoryClient(input);
     gateway = new GatewayAuthorTransport(input.attemptId);
-    const config = managedModelConfig(input.author.runtime, "whippet-gateway-transport");
+    const config = managedModelConfig(runtime, "whippet-gateway-transport");
     if (authorNeedsBrowser(input)) browser = explorationBrowser(process.env,{scope:input.workspaceContext?.config??unconfirmedBrowserScope(),workspaceContext:input.workspaceContext,credentials,defaultTestUrl:input.workspaceContext?.config?.defaultTestUrl,timeoutMs:input.workspaceContext?.config?.timeoutMs});
     const output = await runAuthor(input, config, browser, {
       signal: stop.signal,

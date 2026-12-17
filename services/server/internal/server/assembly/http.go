@@ -55,6 +55,7 @@ func (s *services) httpDependencies(engine *server.Engine) httpapi.Dependencies 
 		ConversationPages:   s.AuthorService,
 		CorgiRoutes:         s.Corgi,
 		CorgiWorker:         corgiWorkerHTTP{s.Corgi},
+		ManagedWorker:       s.managedWorker(),
 		ArchivedTests:       s.TestcaseService,
 		Catalog:             s.TestcaseService,
 		Inspection:          s.RunService,

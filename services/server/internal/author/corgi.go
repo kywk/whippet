@@ -9,7 +9,7 @@ import (
 	"github.com/whippet/whippet/services/server/internal/corgi"
 )
 
-func (p *Service[R]) SaveGatewayAuthor(ctx context.Context, tx *sql.Tx, admission *corgi.Admission, runID, workspace string, input AuthorInput) error {
+func (p *Service[R]) saveCorgiAuthor(ctx context.Context, tx *sql.Tx, admission *corgi.Admission, runID, workspace string, input AuthorInput) error {
 	if admission == nil {
 		return corgi.ErrUnavailable
 	}

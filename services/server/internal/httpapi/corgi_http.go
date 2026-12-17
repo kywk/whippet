@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"unicode/utf8"
 
 	"github.com/whippet/whippet/services/server/internal/core"
 	"github.com/whippet/whippet/services/server/internal/corgi"
+	"github.com/whippet/whippet/services/server/internal/modelchannel"
 	nodedomain "github.com/whippet/whippet/services/server/internal/node"
 )
 
@@ -63,7 +65,9 @@ func (a *API) gatewayRouting(w http.ResponseWriter, r *http.Request) {
 func (a *API) gatewayWorkerCall(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	gateway := a.services.CorgiWorker
-	if gateway == nil || gateway.ManagerID() == "" || r.TLS == nil || a.engine == nil {
+	managed := a.services.ManagedWorker
+	corgiReady := gateway != nil && gateway.ManagerID() != ""
+	if !corgiReady && managed == nil || r.TLS == nil || a.engine == nil {
 		a.fail(w, core.ErrNotFound)
 		return
 	}
@@ -75,7 +79,7 @@ func (a *API) gatewayWorkerCall(w http.ResponseWriter, r *http.Request) {
 	}
 	node := nodedomain.PrincipalFromContext(r.Context())
 	manager, epoch, ready := a.engine.ReadyManager(node.ID)
-	if !ready || manager != gateway.ManagerID() || node.ID != manager {
+	if !ready || node.ID != manager || !corgiReady && managed == nil || corgiReady && manager != gateway.ManagerID() && managed == nil {
 		a.fail(w, core.ErrNotFound)
 		return
 	}
@@ -92,6 +96,27 @@ func (a *API) gatewayWorkerCall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	if managed != nil {
+		// Direct sources are served here; any other attempt is not ours.
+		result, err := callManagedWorker(ctx, managed, manager, run, attempt, operation, body)
+		if err == nil {
+			if current, currentEpoch, ready := a.engine.ReadyManager(node.ID); !ready || current != manager || currentEpoch != epoch || managed.Check(ctx, manager, run, attempt) != nil {
+				a.fail(w, core.ErrNotFound)
+				return
+			}
+			writeJSON(w, http.StatusOK, result)
+			return
+		}
+		if !errors.Is(err, modelchannel.ErrNoAttempt) {
+			a.log.Warn("managed model call failed", "run", run, "reason", managedFailureReason(err))
+			a.fail(w, core.ErrHistoryUnavailable)
+			return
+		}
+		if !corgiReady || manager != gateway.ManagerID() {
+			a.fail(w, core.ErrNotFound)
+			return
+		}
+	}
 	result, err := gateway.CallWorker(ctx, run, attempt, manager, operation, body)
 	if err != nil {
 		a.fail(w, err)
@@ -106,4 +131,34 @@ func (a *API) gatewayWorkerCall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
+}
+
+// managedWorker serves model and tool-grant calls of direct-source attempts.
+type managedWorker interface {
+	Model(ctx context.Context, manager, run, attempt, requestID string, request json.RawMessage) (json.RawMessage, error)
+	ToolGrant(ctx context.Context, manager, run, attempt, requestID, name, digest string) (json.RawMessage, error)
+	Check(ctx context.Context, manager, run, attempt string) error
+}
+
+func callManagedWorker(ctx context.Context, m managedWorker, manager, run, attempt, operation string, body corgi.WorkerRequest) (json.RawMessage, error) {
+	if operation == "model" {
+		if body.Name != "" || body.Digest != "" || len(body.Request) == 0 {
+			return nil, &modelchannel.Error{Kind: modelchannel.KindInvalidRequest}
+		}
+		return m.Model(ctx, manager, run, attempt, body.RequestID, body.Request)
+	}
+	if len(body.Request) != 0 {
+		return nil, &modelchannel.Error{Kind: modelchannel.KindInvalidRequest}
+	}
+	return m.ToolGrant(ctx, manager, run, attempt, body.RequestID, body.Name, body.Digest)
+}
+
+// managedFailureReason is a log-safe classification; it never includes upstream data.
+func managedFailureReason(err error) string {
+	switch {
+	case errors.Is(err, modelchannel.ErrBudget):
+		return "budget"
+	default:
+		return string(modelchannel.KindOf(err))
+	}
 }
