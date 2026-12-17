@@ -33,7 +33,7 @@ func (b bridgeTools) Execute(ctx context.Context, l bridge.Lease, callID, tool s
 	}
 	token, err := authoring.BridgeSeat(ctx, l.WorkspaceID, l.RunID, l.AttemptID, l.LeaseID, l.DeadlineAt, l.AllowedTools)
 	if err != nil {
-		return nil, err
+		return nil, &bridge.ToolError{Code: "tool_unavailable"}
 	}
 	return receiptValue(b.s.externalTools.ExecuteExternalTool(ctx, token, l.RunID, l.AttemptID, l.LeaseID, bridgeCallID(l.AttemptID, callID), tool, args), true)
 }
@@ -45,7 +45,11 @@ func receiptValue(receipt author.ExternalToolReceipt, handled bool) (json.RawMes
 	case receipt.Error == "unknown_result":
 		return nil, bridge.ErrUnknownResult
 	case receipt.Error != "":
-		return nil, errors.New(receipt.Error)
+		code := receipt.Error
+		if receipt.Reason != "" {
+			code = receipt.Reason
+		}
+		return nil, &bridge.ToolError{Code: code}
 	}
 	return receipt.Value, nil
 }

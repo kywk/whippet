@@ -41,6 +41,7 @@ type nodeCapacity interface {
 	DispatchState(context.Context, core.QueryDB, string, bool) (node.DispatchState, error)
 	Occupancy(context.Context, core.QueryDB, string) (int, error)
 	Connection(string) node.Connection
+	Connections() []node.Connection
 }
 
 type corgiBrowser interface {
@@ -121,16 +122,42 @@ func (p *Service) RenewBrowser(ctx context.Context, lease BrowserLease) error {
 	return p.corgi.RenewBrowser(ctx, lease.SessionID, lease.WorkspaceID, lease.TokenID)
 }
 
+// WorkspaceBrowserEndpoint picks the Manager that serves a Workspace's managed
+// browser. A configured Corgi node pins one Manager; without Corgi any online,
+// browser-capable local Manager that the Workspace may use and that has a free
+// seat qualifies, preferring the one with the most free seats.
 func (p *Service) WorkspaceBrowserEndpoint(ctx context.Context, workspace string) (string, string, bool) {
-	if !p.corgi.Configured() {
+	if p.corgi.Configured() {
+		manager, err := p.nodes.DispatchState(ctx, p.db, p.corgi.ManagerID(), false)
+		if err != nil || !manager.Allows(workspace) {
+			return "", "", false
+		}
+		conn := p.nodes.Connection(manager.ID)
+		return manager.ID, conn.Epoch, conn.GatewayAuthor && conn.Online(time.Now())
+	}
+	var best node.Connection
+	bestFree := 0
+	for _, conn := range p.nodes.Connections() {
+		if !conn.GatewayAuthor || !conn.Online(time.Now()) {
+			continue
+		}
+		state, err := p.nodes.DispatchState(ctx, p.db, conn.ManagerID, false)
+		if err != nil || !state.Allows(workspace) {
+			continue
+		}
+		occupied, err := p.nodes.Occupancy(ctx, p.db, conn.ManagerID)
+		if err != nil {
+			continue
+		}
+		free := conn.Available(state.Capacity, occupied)
+		if free > bestFree || (free == bestFree && free > 0 && conn.ManagerID < best.ManagerID) {
+			best, bestFree = conn, free
+		}
+	}
+	if bestFree == 0 {
 		return "", "", false
 	}
-	manager, err := p.nodes.DispatchState(ctx, p.db, p.corgi.ManagerID(), false)
-	if err != nil || !manager.Allows(workspace) {
-		return "", "", false
-	}
-	conn := p.nodes.Connection(manager.ID)
-	return manager.ID, conn.Epoch, conn.GatewayAuthor && conn.Online(time.Now())
+	return best.ManagerID, best.Epoch, true
 }
 
 func (p *Service) CheckWorkspace(ctx context.Context, workspace string) error {

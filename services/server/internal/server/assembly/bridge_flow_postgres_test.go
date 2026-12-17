@@ -285,21 +285,28 @@ type seatFlow struct {
 
 // openSeat drives one Bridge browser call end to end against a fake Manager:
 // the first call leases a Manager seat, then the Manager replies.
-func openSeat(t *testing.T) *seatFlow {
+func openSeat(t *testing.T, corgi ...bool) *seatFlow {
 	t.Helper()
+	withCorgi := len(corgi) == 0 || corgi[0]
 	f := newBridgeFlow(t)
 	p, ctx := f.p, f.ctx
 	config := workspacedomain.WorkspaceConfig{Name: "Bridge flow", Targets: []workspacedomain.WorkspaceOrigin{{Name: "synthetic", Origin: "https://bridge.invalid"}}, Dependencies: []workspacedomain.WorkspaceOrigin{}, ExcludedOrigins: []string{}, LoginRoles: []workspacedomain.WorkspaceRole{}, TimeoutMS: 15000}
 	if _, err := p.DB.ExecContext(ctx, `UPDATE workspaces SET lifecycle='active',scope_status='confirmed',authorization_revision=1,canonical_config=$2 WHERE id=$1`, f.ws.ID, core.JSONText(config)); err != nil {
 		t.Fatal(err)
 	}
-	if err := configureTestAuthorTarget(t, p, ctx, f.ws.ID, "builtin"); err != nil {
-		t.Fatal(err)
+	if withCorgi {
+		if err := configureTestAuthorTarget(t, p, ctx, f.ws.ID, "builtin"); err != nil {
+			t.Fatal(err)
+		}
+	} else if p.Corgi.Configured() {
+		t.Fatal("fixture must run without Corgi")
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	engine := newFixtureEngine(p, log)
 	peer := &browserTestPeer{messages: make(chan core.Envelope, 32)}
-	runFixtureBrowserLeases(t, ctx, p, "bridge-seat-mgr", engine)
+	if withCorgi {
+		runFixtureBrowserLeases(t, ctx, p, "bridge-seat-mgr", engine)
+	}
 	session, err := engine.AttachAuthenticatedManager(node.WithPrincipal(ctx, node.Principal{DeploymentToken: true}), "bridge-seat-mgr", peer, core.ManagerHello{Capacity: 1, GatewayAuthor: true}, nil, true)
 	if err != nil {
 		t.Fatal(err)
@@ -446,6 +453,60 @@ func TestBridgeFlowSeatReclaimedOnExpiry(t *testing.T) {
 	f.seatReclaimed(t)
 	if st := f.runState(t, f.run); st != "timed_out" {
 		t.Fatalf("run %s", st)
+	}
+}
+
+// Without any Corgi configuration the managed browser still works: the seat
+// comes from the local Manager and the Workspace grant, and every refusal has an
+// explicit code.
+func TestBridgeFlowBrowserSeatWithoutCorgi(t *testing.T) {
+	f := openSeat(t, false)
+	p, ctx := f.p, f.ctx
+	var leases int
+	p.DB.QueryRowContext(ctx, `SELECT count(*) FROM agent_browser_leases WHERE author_run_id=$1 AND manager_id='bridge-seat-mgr'`, f.run).Scan(&leases)
+	var gw int
+	p.DB.QueryRowContext(ctx, `SELECT count(*) FROM gateway_author_dispatches`).Scan(&gw)
+	if leases != 1 || gw != 0 {
+		t.Fatalf("leases=%d gateway rows=%d", leases, gw)
+	}
+	// Cancelling still gives the seat back without Corgi.
+	if _, err := p.RunService.Cancel(ctx, f.run); err != nil {
+		t.Fatal(err)
+	}
+	if hb, err := f.svc.Heartbeat(ctx, f.in, f.lease.AttemptID, bridge.HeartbeatRequest{LeaseID: f.lease.LeaseID, Generation: f.lease.Generation}); err != nil || !hb.CancelRequested {
+		t.Fatalf("%+v %v", hb, err)
+	}
+	f.seatReclaimed(t)
+}
+
+// With no browser-capable Manager online the Bridge gets an explicit,
+// retryable code instead of an opaque tool_failed.
+func TestBridgeFlowBrowserUnavailableHasExplicitCode(t *testing.T) {
+	f := newBridgeFlow(t)
+	p, ctx := f.p, f.ctx
+	config := workspacedomain.WorkspaceConfig{Name: "Bridge flow", Targets: []workspacedomain.WorkspaceOrigin{{Name: "synthetic", Origin: "https://bridge.invalid"}}, Dependencies: []workspacedomain.WorkspaceOrigin{}, ExcludedOrigins: []string{}, LoginRoles: []workspacedomain.WorkspaceRole{}, TimeoutMS: 15000}
+	if _, err := p.DB.ExecContext(ctx, `UPDATE workspaces SET lifecycle='active',scope_status='confirmed',authorization_revision=1,canonical_config=$2 WHERE id=$1`, f.ws.ID, core.JSONText(config)); err != nil {
+		t.Fatal(err)
+	}
+	if p.Corgi.Configured() {
+		t.Fatal("fixture must run without Corgi")
+	}
+	newMCPService(p, newFixtureEngine(p, slog.New(slog.NewTextHandler(io.Discard, nil))))
+	in, _ := f.pairBridge(t)
+	f.interview(t, "請確認設定範圍。")
+	cl, err := f.svc.Claim(ctx, in, bridge.ClaimRequest{RequestID: "claim-nomgr", AvailableSlots: 1})
+	if err != nil || cl.Lease == nil {
+		t.Fatalf("%+v %v", cl, err)
+	}
+	l := cl.Lease
+	_, err = f.svc.Tool(ctx, in, l.AttemptID, bridge.ToolRequest{LeaseID: l.LeaseID, Generation: l.Generation, CallID: "nomgr-1", Tool: "browser_snapshot", Arguments: json.RawMessage(`{}`)})
+	if agentaccess.CodeOf(err) != "browser_unavailable" {
+		t.Fatalf("want browser_unavailable, got %v", err)
+	}
+	var seats int
+	p.DB.QueryRowContext(ctx, `SELECT count(*) FROM agent_browser_leases WHERE author_run_id=$1`, l.RunID).Scan(&seats)
+	if seats != 0 {
+		t.Fatalf("a refused call left %d leases", seats)
 	}
 }
 
