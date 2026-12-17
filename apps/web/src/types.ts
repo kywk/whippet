@@ -1,3 +1,4 @@
+import type { AgentAdminApi } from './agentTypes';
 import type { ManagerApi } from './managerTypes';
 
 export const SITE_ROLES = ['none', 'site_admin', 'superadmin'] as const;
@@ -770,6 +771,7 @@ export interface WhippetApi {
   listWorkspaces(signal?: AbortSignal): Promise<WorkspaceDetail[]>;
   adminWorkspaces: ManagedWorkspaceApi;
   managers?: ManagerApi;
+  agents?: AgentAdminApi;
   draftCustomReport: DraftCustomReportApi;
   listTests(workspaceId: string, signal?: AbortSignal): Promise<Test[]>;
   listArchivedTests(workspaceId: string, signal?: AbortSignal): Promise<Test[]>;

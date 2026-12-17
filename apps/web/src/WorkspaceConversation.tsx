@@ -14,6 +14,7 @@ import { WorkspaceCredentials } from './WorkspaceCredentials';
 import { WorkspaceTestAccountSettings } from './WorkspaceTestAccounts';
 import { WorkspaceAgentAccess } from './WorkspaceAgentAccess';
 import { WorkspaceAgentRuntime } from './WorkspaceAgentRuntime';
+import { WorkspaceAgentSources } from './WorkspaceAgentSources';
 import { WorkspaceBrowserSessions } from './WorkspaceBrowserSessions';
 import { isActiveRun } from './types';
 import { ArrowRightIcon, CloseIcon, EyeIcon, PanelIcon, RefreshIcon } from './icons';
@@ -334,6 +335,7 @@ function WorkspaceInterview({ api, apiBase, workspace, active, onReturn, onDirty
           <WorkspaceSettings workspace={current} />
           {active ? <WorkspaceTestAccountSettings api={api} workspace={current} blocked={!fresh || refreshing || mutating} onUpdated={accountUpdated}
             onGuardChange={reportAccountGuard} onRefresh={refresh} /> : null}
+          {api.agents ? <WorkspaceAgentSources api={api.agents} workspaceId={workspace.id} canManage={workspace.permissions.manageSettings} active={active && sideTab === 'settings'} /> : null}
           <WorkspaceAgentRuntime api={api} workspaceId={workspace.id} workspaceRevision={current.revision} active={active && sideTab === 'settings'} blocked={!fresh || refreshing || sending || proposalBusy || credentialGuard.busy || accountGuard.busy} onRefresh={refresh} onGuardChange={reportRuntimeGuard} />
           {workspace.permissions.manageAgentTokens ? <WorkspaceAgentAccess api={api} workspaceId={workspace.id} active={active && sideTab === 'settings'} /> : null}
           <WorkspaceBrowserSessions api={api} apiBase={apiBase} workspaceId={workspace.id} active={active && sideTab === 'settings'} />

@@ -2,6 +2,8 @@ import { validRepairContent, editableStage } from './plan';
 import { AGENT_RUNTIME_SKILLS, HISTORY_PAGE_SIZE, matchesRunHistoryScope, RUN_STATUSES, RUN_SUMMARY_BATCH_SIZE, SITE_ROLES, WORKSPACE_ARCHIVE_MODES, WORKSPACE_FORMAL_RUN_PAGE_SIZE, WORKSPACE_MANAGEMENT_STATES, WORKSPACE_MEMBER_ROLES, WORKSPACE_TEST_SCOPES, WORKSPACE_VERIFICATION_REASONS } from './types';
 import type { ManagedWorkspace, WorkspaceManagement, WorkspacePermissions, WorkspaceSiteLogin, WorkspaceSiteReadiness, WorkspaceSummary } from './types';
 import type { ManagerStatus } from './managerTypes';
+import { AGENT_ROLES } from './agentTypes';
+import type { AgentAssignments, AgentKind, AgentPolicyView, AgentProbeResult, AgentRole, AgentSource, AgentSourceDraft } from './agentTypes';
 import type { HistoryPage, RunActivity, SimilarTestSuggestion, VersionConversationMessage, VersionSummary, WorkspaceAgentRuntime, WorkspaceMember, WorkspaceNamedRunActivity, WorkspaceRunActivity } from './types';
 import type { ConversationCursor, ConversationPage, ConversationPageMessage } from './types';
 import type { WorkspaceAccountCredentials, WorkspaceProposalCredentialInput, WorkspaceProposalCredentialVersion } from './types';
@@ -114,6 +116,71 @@ function array<T>(value: unknown, parse: (item: unknown) => T): T[] {
 function choice<T extends string>(value: unknown, choices: readonly T[]): T {
   if (typeof value !== 'string' || !choices.includes(value as T)) throw new ApiError('API 狀態欄位格式不符。', 'INVALID_RESPONSE');
   return value as T;
+}
+
+function parseAgentRole(value: unknown): AgentRole { return choice(value, AGENT_ROLES); }
+function parseAgentSource(value: unknown): AgentSource {
+  const data = record(value);
+  const config = record(data.config);
+  const protocol = optionalString(config.protocol);
+  return {
+    id: string(data.id), scope: choice(data.scope, ['site', 'workspace'] as const), ownerWorkspaceId: optionalString(data.ownerWorkspaceId),
+    kind: choice(data.kind, ['direct', 'external', 'corgi'] as const) as AgentKind, name: string(data.name), enabled: bool(data.enabled),
+    roles: array(data.roles, parseAgentRole), revision: revision(data.revision), version: revision(data.version), updatedAt: string(data.updatedAt),
+    config: {
+      baseURL: optionalString(config.baseURL), model: optionalString(config.model), engine: optionalString(config.engine),
+      protocol: protocol === undefined ? undefined : choice(protocol, ['responses', 'chat_completions'] as const),
+      credentialConfigured: bool(config.credentialConfigured),
+    },
+    configured: bool(data.configured), health: choice(data.health, ['unchecked', 'ok', 'failed'] as const),
+    reason: optionalString(data.reason), checkedAt: optionalString(data.checkedAt),
+  };
+}
+function parseAgentPolicy(value: unknown): AgentPolicyView {
+  const data = record(value);
+  const policy = record(data.policy);
+  const defaults = record(data.defaults);
+  return {
+    policy: {
+      allowedOrigins: array(policy.allowedOrigins ?? [], string), allowWorkspaceDirect: bool(policy.allowWorkspaceDirect),
+      allowWorkspaceExternal: bool(policy.allowWorkspaceExternal), revision: revision(policy.revision),
+    },
+    defaults: { 'workspace-setup': nullableString(defaults['workspace-setup'] ?? null), 'qa-author': nullableString(defaults['qa-author'] ?? null) },
+    grants: array(data.grants ?? [], (item) => {
+      const g = record(item);
+      return { sourceId: string(g.sourceId), workspaces: array(g.workspaces ?? [], (w) => { const x = record(w); return { workspaceId: string(x.workspaceId), roles: array(x.roles, parseAgentRole) }; }) };
+    }),
+  };
+}
+function parseAgentAssignments(value: unknown): AgentAssignments {
+  const data = record(value);
+  return {
+    revision: revision(data.revision),
+    assignments: array(data.assignments, (item) => {
+      const a = record(item);
+      return {
+        role: parseAgentRole(a.role), state: choice(a.state, ['assigned', 'pending_setup', 'unassigned'] as const), sourceId: optionalString(a.sourceId),
+        sourceVersion: typeof a.sourceVersion === 'number' ? a.sourceVersion : undefined, sourceName: optionalString(a.sourceName),
+        sourceKind: a.sourceKind === undefined ? undefined : choice(a.sourceKind, ['direct', 'external', 'corgi'] as const),
+        usable: bool(a.usable), reason: optionalString(a.reason),
+      };
+    }),
+  };
+}
+function parseAgentProbe(value: unknown): AgentProbeResult {
+  const data = record(value);
+  return {
+    traceId: string(data.traceId), checkedAt: string(data.checkedAt),
+    items: array(data.items ?? [], (item) => {
+      const i = record(item);
+      return { check: string(i.check), status: choice(i.status, ['ok', 'failed', 'unsupported'] as const), reason: optionalString(i.reason), latencyMs: typeof i.latencyMs === 'number' ? i.latencyMs : undefined };
+    }),
+  };
+}
+function agentRequestId(): string { return crypto.randomUUID(); }
+function agentConfigBody(config: Partial<AgentSourceDraft['config']>) {
+  const { baseURL, protocol, model, engine, secret, rotateSecret } = config;
+  return { baseURL, protocol, model, engine, ...(secret ? { secret } : {}), ...(rotateSecret ? { rotateSecret } : {}) };
 }
 
 function parseUser(value: unknown): DevUser {
@@ -994,6 +1061,45 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
       const controller = new AbortController();
       listeners.set(target, { notify, controller });
       return () => { controller.abort(); listeners.delete(target); };
+    },
+    agents: {
+      async listSources(workspaceId, signal) {
+        const base = workspaceId ? `/workspaces/${id(workspaceId)}/agent-sources` : '/admin/agent-sources';
+        return items(await request(base, 'GET', signal, undefined, false, 200), parseAgentSource);
+      },
+      async createSource(workspaceId, draft, signal) {
+        const base = workspaceId ? `/workspaces/${id(workspaceId)}/agent-sources` : '/admin/agent-sources';
+        const { name, kind, enabled, roles, config } = draft;
+        return parseAgentSource(await request(base, 'POST', signal, { requestId: agentRequestId(), name, kind, enabled, roles, config: agentConfigBody(config) }, false, 201));
+      },
+      async updateSource(workspaceId, sourceId, expectedRevision, patch, signal) {
+        const base = workspaceId ? `/workspaces/${id(workspaceId)}/agent-sources` : '/admin/agent-sources';
+        const body: Record<string, unknown> = { requestId: agentRequestId(), expectedRevision };
+        if (patch.name !== undefined) body.name = patch.name;
+        if (patch.enabled !== undefined) body.enabled = patch.enabled;
+        if (patch.roles !== undefined) body.roles = patch.roles;
+        if (patch.config) body.config = agentConfigBody(patch.config);
+        return parseAgentSource(await request(`${base}/${id(sourceId)}`, 'PUT', signal, body, false, 200));
+      },
+      async probeSource(workspaceId, sourceId, checks, signal) {
+        const base = workspaceId ? `/workspaces/${id(workspaceId)}/agent-sources` : '/admin/agent-sources';
+        return parseAgentProbe(await request(`${base}/${id(sourceId)}/probe`, 'POST', signal, { requestId: agentRequestId(), checks }, false, 200));
+      },
+      async getPolicy(signal) { return parseAgentPolicy(await request('/admin/agent-policy', 'GET', signal, undefined, false, 200)); },
+      async putPolicy(input, signal) {
+        const { policy, defaults, grants } = input;
+        return parseAgentPolicy(await request('/admin/agent-policy', 'PUT', signal, {
+          requestId: agentRequestId(), expectedRevision: policy.revision, allowedOrigins: policy.allowedOrigins,
+          allowWorkspaceDirect: policy.allowWorkspaceDirect, allowWorkspaceExternal: policy.allowWorkspaceExternal, defaults, grants,
+        }, false, 200));
+      },
+      async getAssignments(workspaceId, signal) {
+        return parseAgentAssignments(await request(`/workspaces/${id(workspaceId)}/agent-assignments`, 'GET', signal, undefined, false, 200));
+      },
+      async putAssignments(workspaceId, expectedRevision, list, signal) {
+        return parseAgentAssignments(await request(`/workspaces/${id(workspaceId)}/agent-assignments`, 'PUT', signal,
+          { requestId: agentRequestId(), expectedRevision, assignments: list }, false, 200));
+      },
     },
     managers: {
       async listResources(after, signal) {
