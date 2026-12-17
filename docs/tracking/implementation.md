@@ -10,7 +10,7 @@
 
 | 批次 | 交付門檻 |
 | --- | --- |
-| 1 獨立部署 | AA-01 至 03 在無 Corgi 下建工作區、直連撰稿並驗證。AA-04 另交上游介面實證或逐項缺口，獨立路徑可先交付 |
+| 1 獨立部署 | AA-01 至 03 在無 Corgi 下建工作區、直連撰稿並驗證。AA-04 另交上游介面實證或逐項缺口，獨立路徑可先交付。**2026-12-17 已達門檻**：`scripts/test/agent-access/run.sh` 22/22（模擬模型、真實 Server／Manager／Worker／Chromium／PG），D1 已修；真實模型與 Web 瀏覽器實機未驗 |
 | 2 外部接單 | AA-05 至 07 從外部主動連入，完成配對、受管瀏覽器接單、取消與重連 |
 | 3 委派試跑 | AA-08 至 10 在 Agent 主機檢查環境與站台，授權取得測試帳號，完成逐站登入與試跑 |
 | 4 正式驗證及 Corgi | AA-11 獨立驗收。AA-12、13 交付兩工作區不同子案、核准派工及證據，缺上游能力時分列受阻 |
@@ -19,9 +19,9 @@
 | 批次 | 任務 | 前置 AA | 狀態 | Owner | 成果與實際驗證 |
 | --- | --- | --- | --- | --- | --- |
 | 設計 | AA-00 開工文件 | 無 | 完成 | Codex | 2026-12-17 規格、架構、契約、分工與驗收文件。未執行產品驗收。 |
-| 1 | [AA-01 路由與資料基線](../requirements/agent-access/tickets/aa-01.md) | 無 | 完成（待 E2E） | Server 核心（Claude Sonnet 5.5） | 2026-12-17 單一 V1 新增 agent_* 等 18 表、啟動驗單一 V1 與 checksum、移除建區 dev-* 成員種子；agentaccess 兩級授權、預設複製、交易內路由快照、ApplyPolicy、DB 收據。隔離 PG 整合測試通過（agentaccess、assembly 全套）。舊 gateway_* 表留待 AA-14。 |
-| 1 | [AA-02 直連模型與本地驗證](../requirements/agent-access/tickets/aa-02.md) | 01 | 完成（待 E2E） | 受管執行（Claude Sonnet 5.5） | modelchannel 支援 Responses／Chat Completions 與工具、端點核准、Probe；受管 author 准入、本地 Manager 領件、relay 注入金鑰（Worker 無 Key）、撤權取消。httptest 假模型與隔離 PG 整合通過，三引擎各一允許兩拒絕。真實模型未驗。 |
-| 1 | [AA-03 來源管理與角色指派](../requirements/agent-access/tickets/aa-03.md) | 01 | 完成（待 E2E） | 全端管理（Claude Sonnet 5.5） | 全站／工作區來源、政策、指派 API（WithReceipt 冪等、ApplyPolicy、409）與 Web 頁；總指揮統一金鑰封存並接上 probe。httpapi 測試與真實 DB 定向整合通過，web build 通過。瀏覽器實機未驗。 |
+| 1 | [AA-01 路由與資料基線](../requirements/agent-access/tickets/aa-01.md) | 無 | 完成 | Server 核心（Claude Sonnet 5.5） | 2026-12-17 單一 V1 新增 agent_* 等 18 表、啟動驗單一 V1 與 checksum、移除建區 dev-* 成員種子；agentaccess 兩級授權、預設複製、交易內路由快照、ApplyPolicy、DB 收據。隔離 PG 整合測試通過（agentaccess、assembly 全套）。舊 gateway_* 表留待 AA-14。 |
+| 1 | [AA-02 直連模型與本地驗證](../requirements/agent-access/tickets/aa-02.md) | 01 | 完成 | 受管執行（Claude Sonnet 5.5） | modelchannel 支援 Responses／Chat Completions 與工具、端點核准、Probe；受管 author 准入、本地 Manager 領件、relay 注入金鑰（Worker 無 Key）、撤權取消。httptest 假模型與隔離 PG 整合通過，三引擎各一允許兩拒絕。真實模型未驗。 |
+| 1 | [AA-03 來源管理與角色指派](../requirements/agent-access/tickets/aa-03.md) | 01 | 完成 | 全端管理（Claude Sonnet 5.5） | 全站／工作區來源、政策、指派 API（WithReceipt 冪等、ApplyPolicy、409）與 Web 頁；總指揮統一金鑰封存並接上 probe。httpapi 測試與真實 DB 定向整合通過，web build 通過。瀏覽器實機未驗。 |
 | 1 | [AA-04 SP6 串接實證](../requirements/agent-access/tickets/aa-04.md) | 無 | 部分完成（上游受阻） | Corgi 整合（Claude Sonnet 5.5） | 2026-12-17 Corgi 3d126ef。SDK 103 個子案測試 PASS（上游模擬）、八技能兩需求 Manifest 離線 Validate、真實 Gateway＋隔離 PG 跑 AC06/AC07/SP4。缺口 G1 子案無 GetTask/CancelTask（真實重現）、G2 技能無附件、G3 子案無工具核銷、G4 無可信執行個體映射；T05 未通過。見 [SP6 差異報告](../requirements/agent-access/corgi-sp6-findings.md)。 |
 | 2 | [AA-05 Bridge 身分與接單服務](../requirements/agent-access/tickets/aa-05.md) | 01、02 | 進行中 | Server 接單（Claude Sonnet 5.5，hc aa-05） | — |
 | 2 | [AA-06 常駐轉接器與三種宿主介面](../requirements/agent-access/tickets/aa-06.md) | 05 | 進行中 | Bridge（Claude Sonnet 5.5，hc aa-06） | — |
