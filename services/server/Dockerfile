@@ -1,5 +1,6 @@
 FROM golang:1.23.12-bookworm AS build
 WORKDIR /src
+COPY third_party/corgi-sdk-go/ /third_party/corgi-sdk-go/
 COPY services/server/go.mod services/server/go.sum ./
 RUN go mod download
 COPY services/server/ .
