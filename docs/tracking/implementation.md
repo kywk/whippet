@@ -23,15 +23,15 @@
 | 1 | [AA-02 直連模型與本地驗證](../requirements/agent-access/tickets/aa-02.md) | 01 | 完成 | 受管執行（Claude Sonnet 5.5） | modelchannel 支援 Responses／Chat Completions 與工具、端點核准、Probe；受管 author 准入、本地 Manager 領件、relay 注入金鑰（Worker 無 Key）、撤權取消。httptest 假模型與隔離 PG 整合通過，三引擎各一允許兩拒絕。真實模型未驗。 |
 | 1 | [AA-03 來源管理與角色指派](../requirements/agent-access/tickets/aa-03.md) | 01 | 完成 | 全端管理（Claude Sonnet 5.5） | 全站／工作區來源、政策、指派 API（WithReceipt 冪等、ApplyPolicy、409）與 Web 頁；總指揮統一金鑰封存並接上 probe。httpapi 測試與真實 DB 定向整合通過，web build 通過。瀏覽器實機未驗。 |
 | 1 | [AA-04 SP6 串接實證](../requirements/agent-access/tickets/aa-04.md) | 無 | 部分完成（上游受阻） | Corgi 整合（Claude Sonnet 5.5） | 2026-12-17 Corgi 3d126ef。SDK 103 個子案測試 PASS（上游模擬）、八技能兩需求 Manifest 離線 Validate、真實 Gateway＋隔離 PG 跑 AC06/AC07/SP4。缺口 G1 子案無 GetTask/CancelTask（真實重現）、G2 技能無附件、G3 子案無工具核銷、G4 無可信執行個體映射；T05 未通過。見 [SP6 差異報告](../requirements/agent-access/corgi-sp6-findings.md)。 |
-| 2 | [AA-05 Bridge 身分與接單服務](../requirements/agent-access/tickets/aa-05.md) | 01、02 | 進行中 | Server 接單（Claude Sonnet 5.5，hc aa-05） | — |
-| 2 | [AA-06 常駐轉接器與三種宿主介面](../requirements/agent-access/tickets/aa-06.md) | 05 | 進行中 | Bridge（Claude Sonnet 5.5，hc aa-06） | — |
-| 2 | [AA-07 配對與接單監看](../requirements/agent-access/tickets/aa-07.md) | 03、05 | 進行中（待 AA-05 對齊） | Web 接單（Claude Sonnet 5.5，hc aa-07） | 配對碼、個體清單、狀態區分、撤銷 UI（96be2aa，build 通過），instances API 待對齊。 |
-| 3 | [AA-08 執行環境與站台探測](../requirements/agent-access/tickets/aa-08.md) | 05、06 | 待辦 | — | — |
-| 3 | [AA-09 帳密模式與授權交付](../requirements/agent-access/tickets/aa-09.md) | 08 | 待辦 | — | — |
-| 3 | [AA-10 委派探索與試跑](../requirements/agent-access/tickets/aa-10.md) | 08、09 | 待辦 | — | — |
-| 4 | [AA-11 正式證據與發佈門檻](../requirements/agent-access/tickets/aa-11.md) | 10 | 待辦 | — | — |
-| 4 | [AA-12 母案與子案管理](../requirements/agent-access/tickets/aa-12.md) | 01、03、04 | 待辦 | — | — |
-| 4 | [AA-13 Corgi 派工與節點](../requirements/agent-access/tickets/aa-13.md) | 11、12 | 待辦 | — | — |
+| 2 | [AA-05 Bridge 身分與接單服務](../requirements/agent-access/tickets/aa-05.md) | 01、02 | 完成（待 QA-W2） | Server 接單（Claude Sonnet 5.5） | B/* 配對（一次性碼、限速、並發一次）、輪替、check-in、claim、租約三元組、心跳、tool／submit 收據、release、reconcile、撤銷；MCP 接單與 Bridge 共用候選稿套用與唯讀工具核心；external 來源受理與未領件逾時；外部撰稿租用受管瀏覽器席位（不綁 Corgi，缺陷#1 已修）。隔離 PG -race 與 assembly 全套通過。MCP 收據仍用 external_author_tool_calls（理由見 AA-05 報告）。 |
+| 2 | [AA-06 常駐轉接器與三種宿主介面](../requirements/agent-access/tickets/aa-06.md) | 05 | 進行中（QA-W2） | Bridge（Claude Sonnet 5.5，hc aa-06） | 常駐 Bridge、journal、MCP／A2A／CLI 三介面、登入元件接線；Bridge 測試通過。真實堆疊端到端進行中。Claude Code 2.1.351 可用，OpenClaw 未安裝。 |
+| 2 | [AA-07 配對與接單監看](../requirements/agent-access/tickets/aa-07.md) | 03、05 | 完成（待 QA-W2） | Web 接單（Claude Sonnet 5.5） | 配對碼一次性顯示、個體清單與狀態、撤銷確認，欄位與 Server 一致；web build 通過，瀏覽器實機未驗。 |
+| 3 | [AA-08 執行環境與站台探測](../requirements/agent-access/tickets/aa-08.md) | 05、06 | 完成 | 執行資格（Claude Sonnet 5.5） | 執行政策、探測挑戰、Bridge 真實 Chromium 目錄與站台檢查、ResolveRoute 與 Claim 探測閘門、檢查結果頁；隔離 PG 與 Bridge 41 項測試通過。Web 未實機。 |
+| 3 | [AA-09 帳密模式與授權交付](../requirements/agent-access/tickets/aa-09.md) | 08 | 完成 | 登入與機密（Claude Sonnet 5.5） | managed／agent_tool／agent_direct 三模式、兩段式一次性交付、稽核、帳號模式頁；真實 PG＋Chromium 跨堆疊 T10 通過。 |
+| 3 | [AA-10 委派探索與試跑](../requirements/agent-access/tickets/aa-10.md) | 08、09 | 完成 | Playwright 執行（Claude Sonnet 5.5） | 六階段委派試跑、本地批次執行器、範圍／取消／席位、試跑無發佈資格、repair 不降斷言；真實 PG 與 Chromium 測試通過。 |
+| 4 | [AA-11 正式證據與發佈門檻](../requirements/agent-access/tickets/aa-11.md) | 10 | 進行中（AA-11b） | 驗證與報告（Claude Sonnet 5.5，hc aa-11） | validate 委派、正式證據收件、隔離附件、受管複驗、發佈門檻已併入；補真實 Playwright bundle 委派執行、completion hooks、release_run、完整發佈交易端到端中。 |
+| 4 | [AA-12 母案與子案管理](../requirements/agent-access/tickets/aa-12.md) | 01、03、04 | 完成（部分上游受阻） | Corgi 管理（Claude Sonnet 5.5） | Corgi SDK 以 vendor 固定 3d126ef；母案診斷／註冊、子案建立意圖 202→背景建立→精查對帳、批次狀態、Open／Close、Corgi 管理 UI；真實 Gateway＋隔離 PG 驗 T14 管理面。register 成功路徑與子案可用化未驗。 |
+| 4 | [AA-13 Corgi 派工與節點](../requirements/agent-access/tickets/aa-13.md) | 11、12 | 完成（上游受阻） | Corgi 執行（Claude Sonnet 5.5） | 子案 Invoke、回條、取消意圖、重放；真實 Gateway＋隔離 PG 驗 T15。查詢／取消／終態讀回受 G1，工具 G3、帳密與節點 G4 明確拒絕。 |
 | 5 | [AA-14 移除舊派工與部署整合](../requirements/agent-access/tickets/aa-14.md) | 07、11、13 | 待辦 | — | — |
 | 5 | [AA-15 全入口驗收與交接](../requirements/agent-access/tickets/aa-15.md) | 14 | 待辦 | — | — |
 
