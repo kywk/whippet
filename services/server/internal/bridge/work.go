@@ -104,7 +104,7 @@ func (s *Service) Tool(ctx context.Context, in Instance, attemptID string, req T
 		case "done":
 			return ToolResult{CallID: req.CallID, Status: "ok", Result: rc.Result, ReceiptID: rid, Replayed: true}, nil
 		case "failed":
-			return ToolResult{}, bErr(http.StatusUnprocessableEntity, rc.Code, "工具執行失敗")
+			return ToolResult{}, toolFailure(rc.Code)
 		}
 		return ToolResult{}, errUnknown()
 	}
@@ -151,7 +151,12 @@ func (s *Service) Tool(ctx context.Context, in Instance, attemptID string, req T
 		_, _ = s.DB.ExecContext(context.WithoutCancel(ctx), `UPDATE delivery_receipts SET result_ref=$2,error_code='unknown_result' WHERE id=$1`, rid, core.JSONText(rc))
 		return ToolResult{}, errUnknown()
 	case execErr != nil:
-		rc = toolReceipt{State: "failed", Code: "tool_failed"}
+		var te *ToolError
+		if errors.As(execErr, &te) {
+			rc = toolReceipt{State: "failed", Code: te.Code}
+		} else {
+			rc = toolReceipt{State: "failed", Code: "tool_failed"}
+		}
 	case len(value) > toolResultMax || (len(value) > 0 && !json.Valid(value)):
 		rc = toolReceipt{State: "failed", Code: "tool_failed"}
 	}
@@ -161,7 +166,7 @@ func (s *Service) Tool(ctx context.Context, in Instance, attemptID string, req T
 		return ToolResult{}, errUnknown()
 	}
 	if rc.State == "failed" {
-		return ToolResult{}, bErr(http.StatusUnprocessableEntity, rc.Code, "工具執行失敗")
+		return ToolResult{}, toolFailure(rc.Code)
 	}
 	return ToolResult{CallID: req.CallID, Status: "ok", Result: value, ReceiptID: rid}, nil
 }
@@ -321,4 +326,18 @@ func hexOf(b []byte) string {
 		out = append(out, d[v>>4], d[v&15])
 	}
 	return string(out)
+}
+
+// toolFailure maps a stored tool failure code to its HTTP error. Capacity and
+// availability problems are 503 so a Bridge can back off and retry with a new callId.
+func toolFailure(code string) error {
+	switch code {
+	case "busy":
+		return bErr(http.StatusServiceUnavailable, code, "受管瀏覽器席位忙碌，請稍後以新的 callId 重試")
+	case "browser_unavailable":
+		return bErr(http.StatusServiceUnavailable, code, "目前沒有可用的受管瀏覽器（無在線 Manager 或無空席位）")
+	case "tool_unavailable":
+		return bErr(http.StatusUnprocessableEntity, code, "工具目前不可用（範圍、授權或工作區狀態不允許）")
+	}
+	return bErr(http.StatusUnprocessableEntity, code, "工具執行失敗")
 }

@@ -13,9 +13,12 @@ import (
 )
 
 type ExternalToolReceipt struct {
-	Value     json.RawMessage `json:"value,omitempty"`
-	Error     string          `json:"error,omitempty"`
-	Retryable bool            `json:"-"`
+	Value json.RawMessage `json:"value,omitempty"`
+	Error string          `json:"error,omitempty"`
+	// Reason refines Error for surfaces that can show more than MCP's fixed
+	// codes (Bridge): e.g. busy + browser_unavailable (no ready Manager seat).
+	Reason    string `json:"reason,omitempty"`
+	Retryable bool   `json:"-"`
 }
 
 func externalToolCallState(receipt ExternalToolReceipt) string {
