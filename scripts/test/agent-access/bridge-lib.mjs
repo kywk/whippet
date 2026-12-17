@@ -98,3 +98,27 @@ export function sockets(pid) {
 }
 export const listeners = pid => { const r = spawnSync('lsof', ['-a', '-p', String(pid), '-iTCP', '-sTCP:LISTEN', '-nP'], { encoding: 'utf8' }); return r.stdout.split('\n').slice(1).filter(Boolean); };
 export function connections(pid) { const r = spawnSync('lsof', ['-a', '-p', String(pid), '-iTCP', '-sTCP:ESTABLISHED', '-nP'], { encoding: 'utf8' }); return r.stdout.split('\n').slice(1).filter(Boolean).map(l => l.split(/\s+/).slice(-2, -1)[0] || l); }
+
+/** Restart the stack's Manager with browser seats enabled (WHIPPET_AGENT_GATEWAY_AUTHOR=true) — same env as stack.mjs otherwise. */
+import { spawnLogged, LOCAL } from './lib.mjs';
+export async function restartManagerWithBrowserSeats() {
+  const s = readState();
+  try { process.kill(s.pids.manager, 'SIGTERM'); } catch {}
+  await sleep(2500);
+  const work = join(s.dir, 'work');
+  const env = { PATH: process.env.PATH, HOME: process.env.HOME, SERVER_URL: s.serverOrigin, SERVER_CA_FILE: s.ca, MANAGER_TOKEN: s.secrets.manager, MANAGER_ID: 'aa-qa-w1-manager',
+    WORKER_IMAGE: 'aa-qa-worker:w1', WORK_DIR: work, MAX_WORKERS: '2', WHIPPET_MANAGED_AUTHOR: 'true', WHIPPET_AGENT_GATEWAY_AUTHOR: 'true',
+    WHIPPET_TOOL_REGISTRY_PATH: join(REPO, 'contracts/tools/registry.json'),
+    WHIPPET_AUTHOR_INTENT_BASE_URL: `https://127.0.0.1:${s.ports.fakeHttps}/intent/v1`, WHIPPET_AUTHOR_INTENT_MODEL: 'fake-intent', WHIPPET_AUTHOR_INTENT_API_KEY: s.secrets.intentKey, WHIPPET_AUTHOR_INTENT_CA_FILE: s.ca };
+  const m = spawnLogged('manager2', join(LOCAL, 'bin/whippet-manager'), [], env);
+  s.pids.manager = m.pid; writeState(s);
+  await until(async () => /manager connected/.test(readFileSync(join(LOCAL, 'logs/server.log'), 'utf8').split('\n').filter(l => l.includes('manager connected')).slice(-1)[0] || '') && Date.now() > 0, 'manager reconnect', 30000);
+  await sleep(3000);
+}
+
+/** Every established TCP peer of the given pids, "pid -> local->remote". */
+export function peersOf(pids) {
+  const out = [];
+  for (const pid of pids) { const r = spawnSync('lsof', ['-a', '-p', String(pid), '-iTCP', '-nP', '-F', 'n'], { encoding: 'utf8' }); for (const l of r.stdout.split('\n')) if (l.startsWith('n')) out.push({ pid, conn: l.slice(1) }); }
+  return out;
+}

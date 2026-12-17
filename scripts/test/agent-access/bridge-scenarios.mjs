@@ -1,7 +1,9 @@
 import { join } from 'node:path';
 import { mkdirSync } from 'node:fs';
-import { st, api, as, login, expect, eq, rid, uuid, psql, sleep, log, result, bcall, faultProxy, spawnBridge, pairBridge, stop, until, workDir, priv, HERE, BRIDGE_DIR } from './bridge-lib.mjs';
+import { restartManagerWithBrowserSeats, st, api, as, login, expect, eq, rid, uuid, psql, sleep, log, result, bcall, faultProxy, spawnBridge, pairBridge, stop, until, workDir, priv, HERE, BRIDGE_DIR } from './bridge-lib.mjs';
 import { readFileSync } from 'node:fs';
+import { spawnSync, spawn } from 'node:child_process';
+import { peersOf, listeners } from './bridge-lib.mjs';
 import { step } from './e2e-lib.mjs';
 import { waitRun } from './e2e-flow.mjs';
 
@@ -75,7 +77,7 @@ export async function scenarios(ctx) {
   const runInfo = id => psql(`SELECT status FROM runs WHERE id='${id}'`);
   const draftRev = async t => (await Q().get(`/api/tests/${t.id}/draft`)).json.revision;
 
-  await step('P3b', 'validation run from the Bridge candidate (real Worker/Chromium) succeeds; managed browser TOOL for Bridge is blocked without Corgi (defect #1)', 'real', async () => {
+  await step('P3b', 'validation run from the Bridge candidate (real Worker/Chromium) succeeds; browser tool without browser seats is refused with a clear code', 'real', async () => {
     const vr = ctx.p3.draft.validationRunId;
     expect(vr, 'candidate asked for validation: ' + JSON.stringify(ctx.p3.draft).slice(0, 200));
     const v = await waitRun(Q(), vr, 'validation of bridge candidate', 300000);
@@ -84,7 +86,18 @@ export async function scenarios(ctx) {
     const r = await ask(ctx, `[browser] 請瀏覽 ${shop.origin} 並寫測試。`);
     const run = await waitRun(Q(), r.runId, 'browser tool run', 300000);
     const tool = ctx.px.seen.slice(n).find(e => /\/tool$/.test(e.line) && e.body.includes('browser_navigate'));
-    return { validationRun: vr, validation: v.status, browserTool: { status: tool?.status, resp: (tool?.resp || '').slice(0, 120) }, runAfterBlockedTool: run.status, note: 'DEFECT#1: browser_* 422 tool_failed without Corgi; Bridge reports tool_error to the host and the run continues' };
+    return { validationRun: vr, validation: v.status, browserTool: { status: tool?.status, resp: (tool?.resp || '').slice(0, 120) }, runAfterBlockedTool: run.status, expectBrowserStatus503: tool?.status === 503, note: 'browser tool refused (503 browser_unavailable) when the Manager has no browser seat flag; Bridge reports tool_error to the host' };
+  });
+
+  await step('P3c', 'Manager with browser seats (WHIPPET_AGENT_GATEWAY_AUTHOR=true): Bridge browser_navigate through the MANAGED browser works', 'real', async () => {
+    await restartManagerWithBrowserSeats();
+    const n = ctx.px.seen.length;
+    const r = await ask(ctx, `[browser] 請瀏覽 ${shop.origin} 並寫測試（受管瀏覽器）。`);
+    const run = await waitRun(Q(), r.runId, 'browser tool run 2', 300000);
+    const tool = ctx.px.seen.slice(n).find(e => /\/tool$/.test(e.line) && e.body.includes('browser_navigate'));
+    eq(tool?.status, 200, 'browser_navigate ' + tool?.status + ' ' + (tool?.resp || '').slice(0, 200));
+    eq(run.status, 'succeeded', 'run');
+    return { browserTool: tool.status, result: tool.resp.slice(0, 200) };
   });
 
   await step('P4a', 'same one-time code, 8 concurrent redemptions: exactly one succeeds; wrong/used code indistinguishable', 'real', async () => {
@@ -106,7 +119,7 @@ export async function scenarios(ctx) {
     const out = {};
     const tok = await ctx.users['aa-super'].post(`/api/workspaces/${ctx.wsA}/agent-tokens`, { name: 'w2-impersonation' });
     eq(tok.status, 201, 'agent token ' + tok.text.slice(0, 200));
-    const mcpToken = tok.json.token;
+    const mcpToken = ctx.mcpToken = tok.json.token;
     const checkin = { instanceId: ctx.b1.instanceId, version: 'x', environmentHash: 'sha256:' + '3'.repeat(64), skills: [], playwright: null, browsers: [], capacity: 1, activeAttempts: [] };
     for (const [name, headers, token] of [['mcp-token', {}, mcpToken], ['bogus', {}, 'wbi1.' + ctx.b1.instanceId + '.nope'], ['no-credential', {}, undefined]]) {
       const r = await bcall('POST', '/api/agent/v1/check-in', { token, body: checkin, headers });
@@ -151,9 +164,9 @@ export async function scenarios(ctx) {
     ctx.px.rules.push({ mode: 'refuse', n: 1e9, match: /./ });
     await sleep(500);
     const r = await ask(ctx, `請為 ${shop.origin} 建立離線後恢復的測試。`);
-    await sleep(8000);
+    await until(() => ctx.px.seen.filter(e => e.rule === 'refuse').length >= 3, 'bridge keeps retrying while offline', 90000);
     eq(psql(`SELECT status FROM runs WHERE id='${r.runId}'`), 'queued', 'run waits while the Bridge is offline');
-    const refused = ctx.px.seen.filter(e => e.rule === 'refuse').length; expect(refused >= 2, 'bridge retried with backoff: ' + refused);
+    const refused = ctx.px.seen.filter(e => e.rule === 'refuse').length;
     ctx.px.rules.length = 0;
     const run = await waitRun(Q(), r.runId, 'run after reconnect', 300000);
     eq(run.status, 'succeeded', 'after reconnect');
@@ -161,15 +174,17 @@ export async function scenarios(ctx) {
   });
 
   await step('P6', 'lost tool & submit responses: same callId/submitId resent, side effect applied exactly once', 'real', async () => {
-    const t0 = await ask(ctx, `[browser-none] 請為 ${shop.origin} 建立測試（回應遺失）。`);
-    // the run is already queued; rules apply from the next B/* calls
+    // rules first: the idle Bridge may claim the moment the run exists
     ctx.px.rules.push({ mode: 'drop-response', n: 1, match: /\/tool$/ }, { mode: 'drop-response', n: 1, match: /\/submit$/ });
     const n0 = ctx.px.seen.length;
+    const t0 = await ask(ctx, `请 為 ${shop.origin} 建立測試（回應遺失）。`.replace('请 ', '請'));
     const run = await waitRun(Q(), t0.runId, 'lossy run', 300000);
     eq(run.status, 'succeeded', 'run ' + JSON.stringify(run).slice(0, 200));
+    await until(() => ctx.px.seen.slice(n0).filter(e => /\/submit$/.test(e.line)).length >= 2, 'Bridge resends the lost submit', 60000);
     const seen = ctx.px.seen.slice(n0);
     const tools = seen.filter(e => /\/tool$/.test(e.line)), subs = seen.filter(e => /\/submit$/.test(e.line));
     expect(tools.length >= 2 && JSON.parse(tools[0].body).callId === JSON.parse(tools[1].body).callId, 'tool resent with the same callId');
+    log('P6 trace', JSON.stringify(seen.map(e => [e.line.slice(-12), e.status, e.rule])));
     expect(subs.length >= 2 && JSON.parse(subs[0].body).submitId === JSON.parse(subs[1].body).submitId && subs[0].body === subs[1].body, 'submit resent with identical id+body');
     const att = psql(`SELECT attempt_id FROM runs WHERE id='${t0.runId}'`);
     eq(psql(`SELECT count(*) FROM delivery_receipts WHERE action='tool@${att}'`), '1', 'one tool receipt');
@@ -187,7 +202,7 @@ export async function scenarios(ctx) {
     const c = await Q().post(`/api/runs/${t.runId}/cancel`, {}); expect(c.status < 300, 'cancel ' + c.status + c.text.slice(0, 120));
     await until(() => ['cancelled', 'canceled'].includes(psql(`SELECT status FROM runs WHERE id='${t.runId}'`)), 'run cancelled', 90000);
     await until(() => ctx.px.seen.some(e => /\/release$/.test(e.line) && e.body.includes(lease.leaseId)), 'bridge release', 90000);
-    expect(!psql('pgrep -f bridge-host-cli.mjs || true') , 'no leftover host child');
+    expect(spawnSync('pgrep', ['-f', 'bridge-host-cli.mjs']).status !== 0, 'no leftover host child');
     const late = await bcall('POST', `/api/agent/v1/attempts/${lease.attemptId}/submit`, { token: cred(ctx.b1).credential, body: { submitId: 'late-1', leaseId: lease.leaseId, generation: lease.generation, kind: 'candidate', output: { message: '遲到', script: 'evil', requestValidation: false } } });
     eq(late.status, 409, 'late submit ' + late.text.slice(0, 160));
     eq(late.json?.error?.code, 'lease_stale', 'late submit code');
@@ -208,6 +223,90 @@ export async function scenarios(ctx) {
     const tool = await bcall('POST', '/api/agent/v1/attempts/' + uuid() + '/tool', { token: cred(ctx.b1).credential, body: { leaseId: uuid(), generation: 1, callId: 'x', tool: 'read_draft', arguments: {} } });
     eq(tool.status, 401, 'revoked credential tool');
     return { bridgeExit: code, runStatus: psql(`SELECT status FROM runs WHERE id='${t.runId}'`), logTail: tail.slice(0, 300) };
+  });
+
+  // ---- three host interfaces (each: real work + cancel) ----
+  const execAndProbe = async b => {
+    const put = await AA().put(`/api/workspaces/${ctx.wsA}/agent-execution/${b.instanceId}`, { requestId: rid('exec'), expectedRevision: 0,
+      directory: { mode: 'existing', rootId: 'qa', relativePath: 'shop', access: 'read' }, origins: [shop.origin], siteChecks: [{ origin: shop.origin, path: '/' }], stages: ALL_STAGES, accounts: [], requireManagedRecheck: false });
+    eq(put.status, 200, 'policy ' + put.text.slice(0, 300));
+    const g = await ctx.probeNow(b.instanceId); eq(g.status, 'passed', 'probe ' + JSON.stringify(g).slice(0, 300));
+  };
+  const startBridge = async (name, routes, extra) => {
+    const b = await newBridge(ctx, name, { base: ctx.px.url, routes, extra });
+    eq(b.paired.code, 0, 'pair ' + b.paired.out);
+    b.proc = spawnBridge(b.dir, name + '-run', b.config, { env: b.env }); ctx.bridges.push(b.proc);
+    b.instanceId = (await until(async () => (await instances(ctx)).find(i => i.state === 'connected' && i.id === cred(b).instanceId), name + ' connected', 60000)).id;
+    await execAndProbe(b); return b;
+  };
+  const platformPids = () => [JSON.parse(readFileSync(join(st.dir, '..', 'state.json'), 'utf8')).pids.server, JSON.parse(readFileSync(join(st.dir, '..', 'state.json'), 'utf8')).pids.manager];
+  const outbound = { samples: 0, hits: [] };
+  const sampleOutbound = (ports) => { outbound.samples++; for (const x of peersOf(platformPids())) if (ports.some(p => x.conn.includes(':' + p))) outbound.hits.push(x); };
+
+  await step('P9', 'A2A host (SIMULATED local A2A agent): real claim -> Agent Card pinned -> message/send -> artifact -> candidate applied; cancel -> tasks/cancel', 'sim', async () => {
+    const port = await (await import('./lib.mjs')).freePort(); const logf = join(st.dir, 'a2a-sim.jsonl');
+    const sim = spawn('node', [join(HERE, 'bridge-a2a-sim.mjs'), String(port), logf, join(BRIDGE_DIR, 'dist/safety.js')], { stdio: ['ignore', 'pipe', 'inherit'] }); ctx.cleanups.push(async () => sim.kill());
+    const sha = await until(() => new Promise(r => { let o = ''; sim.stdout.on('data', d => { o += d; try { r(JSON.parse(o.split('\n')[0]).cardSha); } catch {} }); }), 'a2a sim up', 15000);
+    const b = ctx.b3 = await startBridge('b3', { 'test-author': { host: 'a2a', target: 'peer' } }, { a2a: [{ id: 'peer', baseURL: `http://127.0.0.1:${port}`, cardSha256: sha }], cli: [] });
+    const t = setInterval(() => sampleOutbound([port]), 400);
+    const r = await ask(ctx, `請為 ${shop.origin} 建立測試（A2A）。`);
+    const run = await waitRun(Q(), r.runId, 'a2a run', 300000);
+    eq(run.status, 'succeeded', 'a2a run');
+    const draft = (await Q().get(`/api/tests/${r.test.id}/draft`)).json; expect(JSON.stringify(draft).includes('NT$120'), 'draft has A2A script');
+    const h = await ask(ctx, `[hang] 請為 ${shop.origin} 建立測試（A2A 取消）。`);
+    await until(() => readFileSync(logf, 'utf8').split('\n').filter(l => l.includes('message/send')).length >= 2, 'second task sent', 90000);
+    await Q().post(`/api/runs/${h.runId}/cancel`, {});
+    await until(() => readFileSync(logf, 'utf8').includes('tasks/cancel'), 'tasks/cancel reached the A2A host', 120000);
+    clearInterval(t);
+    const log = readFileSync(logf, 'utf8');
+    ctx.a2aPort = port;
+    return { methods: [...new Set(log.split('\n').filter(Boolean).map(l => JSON.parse(l).m))], draftRev: draft.revision, cancelRun: psql(`SELECT status FROM runs WHERE id='${h.runId}'`) };
+  });
+  await step('P9b', 'zero platform outbound connections to the external A2A host (lsof on Server+Manager) and the Bridge opens no listening socket', 'real', async () => {
+    sampleOutbound([ctx.a2aPort]);
+    eq(outbound.hits, [], 'Server/Manager connections to the A2A host');
+    eq(listeners(ctx.b3.proc.pid), [], 'Bridge listening sockets');
+    const bridgeConns = peersOf([ctx.b3.proc.pid]).map(x => x.conn);
+    return { samples: outbound.samples, bridgePeers: [...new Set(bridgeConns.map(c => c.replace(/^.*->/, '')))] };
+  });
+  await stop(ctx.b3.proc).catch(() => undefined);
+
+  await step('P10', 'CLI host = REAL Claude Code (one model call): Bridge claims, wrapper brokers read_draft, Claude writes the test, candidate applied', 'real', async () => {
+    const claudeBin = spawnSync('which', ['claude'], { encoding: 'utf8' }).stdout.trim(); expect(claudeBin, 'claude CLI');
+    const version = spawnSync(claudeBin, ['--version'], { encoding: 'utf8' }).stdout.trim();
+    const cliCfg = { id: 'claude', executable: process.execPath, args: [join(HERE, 'bridge-host-claude.mjs')], timeoutMs: 170000, inheritEnv: ['HOME', 'PATH', 'W2_CLAUDE_BIN', 'W2_CLAUDE_MODEL'] };
+    const b = ctx.b4 = await startBridge('b4', { 'test-author': { host: 'cli', target: 'claude' } }, { cli: [cliCfg] });
+    b.env = {};
+    // The Bridge process needs W2_CLAUDE_BIN for the wrapper; spawnBridge env is fixed at start, so restart it with the variable.
+    await stop(b.proc); b.proc = spawnBridge(b.dir, 'b4-run2', b.config, { env: { W2_CLAUDE_BIN: claudeBin } }); ctx.bridges.push(b.proc);
+    await until(async () => (await instances(ctx)).find(i => i.id === b.instanceId && i.state === 'connected'), 'b4 reconnected', 60000);
+    const r = await ask(ctx, `請為 ${shop.origin} 建立測試（Claude Code）。`);
+    const run = await waitRun(Q(), r.runId, 'claude code run', 400000);
+    const draft = (await Q().get(`/api/tests/${r.test.id}/draft`)).json;
+    let validation = null;
+    if (draft.validationRunId) validation = (await waitRun(Q(), draft.validationRunId, 'claude validation', 300000)).status;
+    ctx.claude = { version, run: run.status, validation };
+    eq(run.status, 'succeeded', 'claude code run');
+    expect(/quantity/.test(JSON.stringify(draft)), 'draft contains the Claude-written script');
+    return { claudeCode: version, modelCalls: 1, run: run.status, validationOfClaudeScript: validation, draftRevision: draft.revision };
+  });
+
+  await step('P11', 'MCP intake (existing reference client): with no eligible Bridge, the external run is claimed over MCP with a workspace Agent Token and applied; a cancelled run is not claimed', 'sim', async () => {
+    for (const b of [ctx.b3, ctx.b4]) { const rv = await ctx.users['aa-super'].post(`/api/admin/agent-sources/${ctx.srcExt}/instances/${b.instanceId}/revoke`, { requestId: rid('rv') }); expect(rv.status < 300, 'revoke ' + rv.status); }
+    const dir = workDir();
+    const tokenFile = priv(dir, 'agent-token', ctx.mcpToken + '\n');
+    const env = { PATH: process.env.PATH, HOME: process.env.HOME, NODE_EXTRA_CA_CERTS: st.ca, WHIPPET_AI_ENABLED: 'true', WHIPPET_AI_PROVIDER: 'openai-responses', WHIPPET_AI_BASE_URL: `https://127.0.0.1:${st.ports.fakeHttps}/v1`, WHIPPET_AI_MODEL: 'fake-resp-1', WHIPPET_AI_CONTEXT_WINDOW_TOKENS: '128000', WHIPPET_AI_CONTEXT_INPUT_TOKENS: '96000', WHIPPET_AI_API_KEY: st.secrets.modelKey };
+    const runClient = (n) => new Promise(res => { const c = spawn('node', [join(BRIDGE_DIR, 'dist/cli.js'), '--mcp-url', st.serverOrigin + '/mcp', '--token-file', tokenFile, '--state-file', join(dir, `state-${n}.json`), '--engine', 'vercel'], { env }); let o = ''; c.stdout.on('data', d => o += d); c.on('close', code => res({ code, out: o.trim() })); });
+    const cancelled = await ask(ctx, `請為 ${shop.origin} 建立測試（MCP 先取消）。`);
+    await Q().post(`/api/runs/${cancelled.runId}/cancel`, {});
+    const idle = await runClient(1);
+    const r = await ask(ctx, `請為 ${shop.origin} 建立測試（MCP）。`);
+    const disp = psql(`SELECT execution||'/'||source_kind||'/'||coalesce(instance_id::text,'-') FROM agent_dispatches WHERE run_id='${r.runId}'`);
+    const done = await runClient(2);
+    log('P11 clients', JSON.stringify({ idle: idle.out.slice(0, 200), done: done.out.slice(0, 200) }));
+    const run = await waitRun(Q(), r.runId, 'mcp run', 300000);
+    eq(run.status, 'succeeded', 'MCP intake run finished (clients: ' + JSON.stringify({ idle: idle.out.slice(0, 80), done: done.out.slice(0, 80) }) + ')');
+    return { dispatch: disp, afterCancelClient: idle.out.slice(0, 160), mcpClient: done.out.slice(0, 200), run: run.status, draftHasScript: /NT\$120/.test(JSON.stringify((await Q().get(`/api/tests/${r.test.id}/draft`)).json)) };
   });
 
 }

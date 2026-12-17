@@ -29,7 +29,7 @@ export function bridgeBase(raw: string): string {
 const errorCodes: Record<string, BridgeCode> = {
   unknown_result: 'unknown_result', lease_stale: 'lease_stale', idempotency_conflict: 'idempotency_conflict',
   invalid_identity: 'mcp_unauthorized', grant_revoked: 'mcp_unauthorized', capacity_busy: 'busy', cancel_requested: 'cancel_requested',
-  tool_failed: 'tool_failed', forbidden: 'tool_unavailable', budget_exceeded: 'incomplete_task',
+  tool_failed: 'tool_failed', browser_unavailable: 'tool_failed', tool_unavailable: 'tool_unavailable', forbidden: 'tool_unavailable', budget_exceeded: 'incomplete_task',
 };
 
 export interface ApiOptions { baseURL: string; fetcher?: typeof fetch; timeoutMs?: number }
