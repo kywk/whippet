@@ -14,7 +14,7 @@
 | 2 外部接單 | AA-05 至 07 從外部主動連入，完成配對、受管瀏覽器接單、取消與重連。**2026-12-18 已達門檻**：QA-W2 真實堆疊（Bridge E2E 18 項，含真實 Claude Code CLI 一次與 MCP 接單嚴格斷言）；A2A 宿主為模擬，Web 實機未驗 |
 | 3 委派試跑 | AA-08 至 10 在 Agent 主機檢查環境與站台，授權取得測試帳號，完成逐站登入與試跑。**2026-12-18 已達門檻**（隔離 PG＋真實 Chromium；agent_tool 登入跨堆疊端到端交 AA-15） |
 | 4 正式驗證及 Corgi | AA-11 獨立驗收。AA-12、13 交付兩工作區不同子案、核准派工及證據，缺上游能力時分列受阻。**2026-12-18 已達門檻**：AA-11 完成；AA-12／13 以真實 Gateway 驗管理與派工，G1／G3／G4 受阻項明確拒絕 |
-| 5 候選版本 | AA-14、15 移除舊路徑，兩種部署、所有入口及拒絕情境完成實測後交接 |
+| 5 候選版本 | AA-14、15 移除舊路徑，兩種部署、所有入口及拒絕情境完成實測後交接。**2026-12-18 未完全達門檻**：舊路徑已移除、獨立部署實測通過、交接文件完成；全入口矩陣與混合部署仍待補測，Corgi 上游 G1–G4 受阻 |
 
 | 批次 | 任務 | 前置 AA | 狀態 | Owner | 成果與實際驗證 |
 | --- | --- | --- | --- | --- | --- |
@@ -33,7 +33,7 @@
 | 4 | [AA-12 母案與子案管理](../requirements/agent-access/tickets/aa-12.md) | 01、03、04 | 完成（部分上游受阻） | Corgi 管理（Claude Sonnet 5.5） | Corgi SDK 以 vendor 固定 3d126ef；母案診斷／註冊、子案建立意圖 202→背景建立→精查對帳、批次狀態、Open／Close、Corgi 管理 UI；真實 Gateway＋隔離 PG 驗 T14 管理面。register 成功路徑與子案可用化未驗。 |
 | 4 | [AA-13 Corgi 派工與節點](../requirements/agent-access/tickets/aa-13.md) | 11、12 | 完成（上游受阻） | Corgi 執行（Claude Sonnet 5.5） | 子案 Invoke、回條、取消意圖、重放；真實 Gateway＋隔離 PG 驗 T15。查詢／取消／終態讀回受 G1，工具 G3、帳密與節點 G4 明確拒絕。 |
 | 5 | [AA-14 移除舊派工與部署整合](../requirements/agent-access/tickets/aa-14.md) | 07、11、13 | 完成 | 清理與部署（Claude Sonnet 5.5，14a／14b） | 移除 Corgi 單軌 Gateway、六張 gateway_* 表與兩個舊欄位、舊 Workspace runtime UI；Manager 旗標改 WHIPPET_MANAGED_AUTHOR／WHIPPET_MANAGED_BROWSER（hello managedBrowser）；Corgi 部署變數全改選用；四映像乾淨建置、Bridge 打包與安裝文件、停派回收恢復演練 10/10、獨立部署 smoke 通過；P11 MCP 接單根因為測試腳本，已修並嚴格通過。全套 verify 綠。Linux 主機與混合部署未驗。 |
-| 5 | [AA-15 全入口驗收與交接](../requirements/agent-access/tickets/aa-15.md) | 14 | 進行中 | 整合 QA（Claude Sonnet 5.5，hc aa-15） | T01–T16 與 Harness 橫向驗收、交接文件。 |
+| 5 | [AA-15 全入口驗收與交接](../requirements/agent-access/tickets/aa-15.md) | 14 | 部分完成 | 整合 QA（Claude Sonnet 5.5） | 2026-12-18 `scripts/test/agent-access/acceptance.sh` 串接重跑：run.sh 22/22、bridge-run 全過（MCP 接單嚴格斷言、真實 Claude Code 一次）、部署演練 10/10、定向整合測試。逐案結果與缺口見[交接文件](handoff/2026-12-18-agent-access.md)。未驗：全入口 Harness 橫向矩陣、agent_tool 登入端到端、Plan 批次含新 Module 整批發佈、T16 Linux／跨主機／WebRTC／窄畫面；真實模型端點未提供。T05／T14／T15 受 Corgi G1–G4 阻擋。 |
 
 ## Corgi 消費端 SDK 遷移
 
