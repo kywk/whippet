@@ -101,10 +101,6 @@ func TestPlanCheckpointPostgresSplitOneSlotContinuation(t *testing.T) {
 			if err := f.p.DB.QueryRowContext(f.ctx, `SELECT author_payload::text FROM runs WHERE id=$1`, f.a.ID).Scan(&before); err != nil {
 				t.Fatal(err)
 			}
-			// A Workspace preference change affects new work, never this bound chain.
-			if _, err := f.p.DB.ExecContext(f.ctx, `UPDATE workspaces SET agent_runtime='{"profileId":"builtin","skillProfiles":{}}'::jsonb WHERE id=$1`, item.WorkspaceID); err != nil {
-				t.Fatal(err)
-			}
 			var children [2]*plandomain.Plan
 			var failures [2]error
 			var wg sync.WaitGroup

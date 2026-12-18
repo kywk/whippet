@@ -33,7 +33,7 @@ Harness 橫向（builtin/Vercel/Pi/MCP 互動/MCP 接單/A2A/CLI 各正常＋五
 ## 證據位置
 `scripts/test/agent-access/.local/last/`（result.json、fake-model-trace.jsonl、bridge 輸出；gitignore，不入版控）。原始輸出：本輪 scratchpad 內 run1/run2/run3.log。
 
-## 剩餘缺口與責任人（建議，需 t2ky 確認）
+## 剩餘缺口與責任人（建議）
 1. 全入口矩陣與 Plan 批次（新 Module）整批發佈、agent_tool 登入端到端：補測試腳本（QA 後續批）。
 2. T05/T14/T15：Corgi G1–G4 為 Corgi 上游（SP6）。
 3. T16 Linux／跨主機／WebRTC／窄畫面／鍵盤：真人與自動化分列，另排。

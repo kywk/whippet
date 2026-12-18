@@ -144,6 +144,6 @@ class Database:
               AND NOT EXISTS(SELECT FROM public.runs WHERE NOT slot_released OR status NOT IN
                   ('succeeded','failed','cancelled','timed_out','interrupted'))
               AND NOT EXISTS(SELECT FROM public.agent_browser_leases WHERE state<>'closed')
-              AND NOT EXISTS(SELECT FROM public.gateway_author_dispatches WHERE settled_at IS NULL)
-              AND NOT EXISTS(SELECT FROM public.gateway_browser_reservations WHERE settled_at IS NULL)
+              AND NOT EXISTS(SELECT FROM public.dispatch_attempts WHERE state<>'closed')
+              AND NOT EXISTS(SELECT FROM public.external_author_claims WHERE state='active')
         """) == "t", "shared, active or foreign data")
