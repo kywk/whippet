@@ -172,6 +172,7 @@ fmt.Println(task.ID, task.Status.State, task.Output)
 
 - `SendMessage` 呼叫 `POST /v1/projects/{projectId}/messages:send`。只接受一個文字或 JSON 物件 Part，不接受 A2A configuration、metadata 或附件。SDK 帶入正式專案 ID、需求名稱、配給 ID 與版本，有 Manifest 時附摘要。回應的 `taskId`、`contextId`、`status`、`output` 分別對應 `Task.ID`、`ContextID`、`Status.State`、`Output`。
 - `StreamMessage` 呼叫同專案的 `messages:stream`。每個 SSE data 都從 `stream.Event().Task` 讀取，迴圈結束檢查 `stream.Err()` 並關閉串流。`SendAndWait` 讀到串流結束並回傳最後一個 Task。斷線不自動重送。
+- 專案模式用 `agent.GetTask(ctx, task.ID)`（read）及 `agent.CancelTask(ctx, task.ID)`（cancel）依原需求名讀取原生 Task。取消只送一次，回 `cancelling` 時按需輪詢，重複取消維持終態。403 檢查現權，404 `task_not_found` 核對專案、身分和需求名稱。保留 `SDKError.TraceID`。獨立 A2A 仍使用對方的任務路徑。
 - `ResumeInput` 產生新的 messageId。也可以在兩種送件的 `Message` 同時指定原 `TaskID` 與 `ContextID`。SDK 在同一連線、同一專案記住未完成任務的配給，換版後續行仍帶原摘要和配給版本，找不到原任務、證據過期或原版失效時拒絕續行。跨連線不保留。Gateway 每次重新驗權。
 - 未指定 `MessageID` 時自動產生 UUID。一般送件暫時失敗預設最多重試三次，固定內容、身分與版本，取標頭和正文的較長等待時間。可設 `RetryPolicy: &corgi.RetryPolicy{DisableRetries: true}`。版本衝突或撤銷不換版重送。以 `errors.As` 讀取 `*corgi.SDKError`，HTTP 失敗也可用 `corgi.IsAPIError`。
 

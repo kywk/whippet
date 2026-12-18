@@ -4,7 +4,7 @@
 
 ## Agent 接入與委派執行
 
-2026-12-18 [SP85 子案改接](../requirements/agent-access/corgi.md#sp85-執行與對帳)（GPT-6）離線實作完成。隔離 Gateway 驗證子案重啟查回、取消與跨案拒絕，兩角色零工具成果以替身驗證寫回。上游 1d935d6 的子案查詢 404、409 缺少 traceId，改用 d120f17 複驗兩項均通過，缺值改判失敗。實機配給及模型驗收留給 SP88。以下 AA 紀錄沿用各批當時基準。
+2026-12-18 [SP85 子案改接](../requirements/agent-access/corgi.md#sp85-執行與對帳)（GPT-6）離線實作完成。隔離 Gateway 驗證子案重啟查回、取消與跨案拒絕，兩角色零工具成果以替身驗證寫回。上游 1d935d6 的子案查詢 404、409 缺少 traceId，改用 d120f17 複驗兩項均通過，缺值改判失敗。內附 Go SDK 與整合測試基準同步至 b5e5892。實機配給及模型驗收留給 SP88。以下 AA 紀錄沿用各批當時基準。
 
 [規格](../requirements/agent-access/spec.md) · [架構圖](../architecture/agent-access.md) · [目標契約](../../contracts/agent-access-v1.md) · [任務卡](../requirements/agent-access/tickets/README.md) · [驗收](../requirements/agent-access/acceptance.md) · [開工](../requirements/agent-access/pm-prompt.md) · [分工](delegation.md#agent-接入與委派執行)
 

@@ -2,7 +2,7 @@
 
 [規格 R4](spec.md) · [AA-04](tickets/aa-04.md) · [AA-12](tickets/aa-12.md) · [AA-13](tickets/aa-13.md)
 
-以 Corgi d120f17 為查核基準。上游路徑相對於 ~/workspace/corgi，先讀 docs/guides/subproject-consumer.md、docs/guides/consumer-integration.md、sdks/go/README.md、contracts/http-v1.md。若 SHA 變動，重比介面與測例，不能假定公共模組已發布。
+以 Corgi b5e5892 為查核基準。一般專案與子案共用依原需求名查詢及取消的 SDK 實作，惠比特仍限定由原子案執行。上游路徑相對於 ~/workspace/corgi，先讀 docs/guides/subproject-consumer.md、docs/guides/consumer-integration.md、sdks/go/README.md、contracts/http-v1.md。若 SHA 變動，重比介面與測例，不能假定公共模組已發布。
 
 ## 管理及執行流程
 

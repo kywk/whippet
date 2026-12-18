@@ -27,7 +27,7 @@ import (
 	"github.com/whippet/whippet/services/server/internal/workspace"
 )
 
-const upstreamSHA = "d120f17aff3916794017d53540158c48af059ab9"
+const upstreamSHA = "b5e589206adc78173f2f227b5edf787e0675e167"
 
 var (
 	templateName string

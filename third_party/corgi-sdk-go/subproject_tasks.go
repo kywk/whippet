@@ -89,12 +89,18 @@ func (h *Subproject) taskRequest(ctx context.Context, name, id, suffix string, i
 		return nil, err
 	}
 	co := applyCallOptions(opts)
-	if !agentName.MatchString(name) || !messageIDPattern.MatchString(id) || !validNativeOptions(co) {
-		return nil, h.wrap(configError("invalid_request", "invalid task selector or options"), name)
-	}
 	co.connection = h.client.c
 	client := h.client.c.client
-	endpoint := client.baseURL + "/v1/projects/" + url.PathEscape(h.id) + "/requirements/" + name + "/tasks/" + url.PathEscape(id) + suffix
+	base := client.baseURL + "/v1/projects/" + url.PathEscape(h.id)
+	raw, err := client.requirementRequest(ctx, base, name, id, suffix, input, co)
+	return raw, h.wrap(err, name)
+}
+
+func (client *Client) requirementRequest(ctx context.Context, base, name, id, suffix string, input any, co callOptions) ([]byte, error) {
+	if !agentName.MatchString(name) || !messageIDPattern.MatchString(id) || !validNativeOptions(co) {
+		return nil, configError("invalid_request", "invalid task selector or options")
+	}
+	endpoint := base + "/requirements/" + name + "/tasks/" + url.PathEscape(id) + suffix
 	headers := http.Header{"Accept": {MediaTypeJSON}}
 	method := http.MethodGet
 	var body []byte
@@ -102,14 +108,14 @@ func (h *Subproject) taskRequest(ctx context.Context, name, id, suffix string, i
 		var err error
 		body, err = json.Marshal(input)
 		if err != nil {
-			return nil, h.wrap(configError("invalid_request", "invalid task payload"), name)
+			return nil, configError("invalid_request", "invalid task payload")
 		}
 		method = http.MethodPost
 		headers.Set("Content-Type", MediaTypeJSON)
 	}
 	raw, _, err := client.doBuffered(ctx, method, endpoint, body, headers, false, co)
 	if err != nil {
-		return nil, h.wrap(nativeError(ctx, err), name)
+		return nil, nativeError(ctx, err)
 	}
 	return raw, nil
 }

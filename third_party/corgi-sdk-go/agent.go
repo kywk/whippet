@@ -265,8 +265,22 @@ func (a *AgentClient) StreamMessage(ctx context.Context, req SendMessageRequest,
 	return a.client.doStream(ctx, http.MethodPost, httpBase+"/message:stream", payload, headers, a.options(opts))
 }
 
-// GetTask fetches a task by ID from GET <httpBase>/tasks/{id}.
+func (a *AgentClient) requirementTask(ctx context.Context, id, suffix string, body any, opts []CallOption) (*Task, error) {
+	if err := a.project.guardExisting(); err != nil {
+		return nil, err
+	}
+	raw, err := a.client.requirementRequest(ctx, a.project.base(), a.alias, id, suffix, body, a.existingOptions(opts))
+	if err != nil {
+		return nil, err
+	}
+	return decodeNativeTask(raw, id, "")
+}
+
+// GetTask reads the accepted requirement task or an independent A2A task.
 func (a *AgentClient) GetTask(ctx context.Context, taskID string, opts ...CallOption) (*Task, error) {
+	if a.project != nil {
+		return a.requirementTask(ctx, taskID, "", nil, opts)
+	}
 	if !validSegment(taskID) {
 		return nil, fmt.Errorf("corgi: taskID is required")
 	}
@@ -370,8 +384,11 @@ func (a *AgentClient) ResumeInput(ctx context.Context, taskID, contextID string,
 	}, opts...)
 }
 
-// CancelTask requests cancellation of a task via POST <httpBase>/tasks/{id}:cancel with body {}.
+// CancelTask requests cancellation once and returns the current task.
 func (a *AgentClient) CancelTask(ctx context.Context, taskID string, opts ...CallOption) (*Task, error) {
+	if a.project != nil {
+		return a.requirementTask(ctx, taskID, ":cancel", struct{}{}, opts)
+	}
 	if !validSegment(taskID) {
 		return nil, fmt.Errorf("corgi: taskID is required")
 	}
