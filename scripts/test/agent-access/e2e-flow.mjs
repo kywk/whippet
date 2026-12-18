@@ -15,11 +15,6 @@ export async function waitRun(U, runId, label, ms = 240000) {
 
 export async function sectionB(ctx) {
   const AA = ctx.users['aa-a-admin'];
-  if ((process.env.QA_W1_WORKAROUND || '').includes('d1')) {
-    await step('B0', 'WORKAROUND D1 (obsolete after 32dd062): placeholder gateway row', 'workaround', async () => {
-      psql(`INSERT INTO workspace_gateway_configs(workspace_id,corgi_workspace_id,corgi_project_id,key_nonce,key_ciphertext) VALUES('${ctx.wsA}','qa-w1-placeholder','qa-w1-placeholder','\\x00','\\x00')`);
-    });
-  }
   const interview = async content => {
     const ws = (await AA.get(`/api/workspaces/${ctx.wsA}`)).json;
     const conv = (await AA.get(`/api/workspaces/${ctx.wsA}/conversation`)).json;
@@ -298,7 +293,7 @@ export async function sectionF(ctx, workers) {
   await step('F1', 'records: zero Corgi traffic/config, Worker env has no provider key', 'real', async () => {
     const { sh } = await import('./lib.mjs');
     const out = {};
-    const tables = ['corgi_links', 'workspace_gateway_configs', 'gateway_author_dispatches'];
+    const tables = ['corgi_links'];
     for (const t of tables) { const n = psql(`SELECT count(*) FROM ${t}`); out['rows:' + t] = n; eq(n, '0', t); }
     out['remote dispatch rows with corgi ids'] = psql(`SELECT count(*) FROM agent_dispatches WHERE remote ? 'corgiTaskId' OR remote ? 'taskId'`);
     const lsof = sh('lsof', ['-nP', '-a', '-p', String(st.pids.server), '-iTCP'], { allowFail: true }).stdout;

@@ -45,6 +45,8 @@ export function decide(t, state) {
     const has = name => calls(t).some(c => c.function.name === name);
     if (!site) return { turn: 'ta-ask', text: J({ message: '請提供要測的站台網址。', conversationSummary: '待提供站台。' }) };
     if (!has('browser_navigate') && t.tools.some(x => x.name === 'browser_navigate')) return { turn: 'ta-nav', toolCalls: [{ name: 'browser_navigate', arguments: { url: site + '/' } }] };
+    // The external MCP reference client is not offered update_draft: it submits the script in the final author.json instead.
+    if (!t.tools.some(x => x.name === 'update_draft') && !has('update_draft')) return { turn: 'ta-external-final', text: J({ message: '已建立腳本：加入兩罐柳橙氣泡飲並檢查數量為 2、合計 NT$120。', script: spec(site, '晴日小舖：兩罐柳橙氣泡飲合計 NT$120'), requestValidation: false, conversationSummary: '建立兩罐合計 NT$120 的購物車測試。' }) };
     if (!has('update_draft')) return { turn: 'ta-draft', toolCalls: [{ name: 'update_draft', arguments: { script: spec(site, '晴日小舖：兩罐柳橙氣泡飲合計 NT$120'), message: '已建立腳本：加入兩罐柳橙氣泡飲並檢查數量為 2、合計 NT$120。' } }] };
     if (!has('request_validation') && t.tools.some(x => x.name === 'request_validation')) return { turn: 'ta-validate', toolCalls: [{ name: 'request_validation', arguments: {} }] };
     return { turn: 'ta-final', text: J({ message: '腳本已儲存並自我測試，已排入正式驗證。', conversationSummary: '建立兩罐合計 NT$120 的購物車測試。' }) };
