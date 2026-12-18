@@ -23,12 +23,7 @@ import (
 	"github.com/whippet/whippet/services/server/internal/workspace"
 )
 
-// AA-13 integration. The Gateway is the real Corgi 3d126ef with its real Worker
-// node protocol and an isolated PostgreSQL (testdata/upstream/whippet_dispatch_harness_test.go.txt,
-// injected with go test -overlay). What the tests do NOT have: a Whippet author
-// pipeline behind the loader/applier (fakes stand in) and any way to read or
-// cancel a Corgi task from Whippet (G1) — those assertions say "blocked".
-
+// Real local Gateway and PostgreSQL. Assembly tests cover the author pipeline.
 type dispatchInfo struct {
 	upstreamInfo
 	OtherToken string `json:"otherToken"`
@@ -401,7 +396,7 @@ func TestT15DifferentSubprojectsDifferentAgents(t *testing.T) {
 	same := corgisdk.SendMessageRequest{Message: corgisdk.Message{MessageID: "same-message", Role: corgisdk.RoleUser, Parts: []corgisdk.Part{corgisdk.NewDataPart(map[string]any{"note_id": "welcome"})}}}
 	ids := map[string]string{}
 	for _, c := range [][2]string{{wsA, a}, {wsB, b}} {
-		lease, err := x.disp.Runtime.Acquire(x.ctx, c[0])
+		lease, err := x.disp.Runtime.Acquire(x.ctx, c[0], map[string]Progress{a: va.Progress, b: vb.Progress}[c[1]])
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -424,21 +419,41 @@ func TestT15DifferentSubprojectsDifferentAgents(t *testing.T) {
 			t.Fatalf("replay created a second task: %s %+v", child, c)
 		}
 	}
-	// G1 live: only the publication alias reads the task. Whippet has no alias and does not guess one.
-	var r struct{ Status int }
-	x.ctl(t, "/task", map[string]any{"child": b, "alias": "writer", "task": vb.Progress.TaskID}, &r)
-	if r.Status != 404 {
-		t.Fatalf("by requirement name: %d", r.Status)
+	// A fresh manager has no alias or runtime binding cache.
+	m := x.manager()
+	defer m.Close()
+	d := x.newDispatcher(m)
+	q := must(t)(d.Query(x.ctx, runB))
+	if q.Progress.TaskID != vb.Progress.TaskID || q.Progress.Reason != "" || q.Progress.Phase != PhaseAccepted {
+		t.Fatalf("restart read: %s %s", q.Progress.Phase, q.Progress.Reason)
 	}
-	x.ctl(t, "/task", map[string]any{"child": b, "alias": "alternate", "task": vb.Progress.TaskID}, &r)
-	if r.Status != 200 {
-		t.Fatalf("by alias: %d", r.Status)
+	// A valid task ID cannot be read under the other child.
+	crossLease, err := d.Runtime.Acquire(x.ctx, wsB, vb.Progress)
+	if err != nil {
+		t.Fatal(err)
 	}
-	// Real Worker finishes the task; Whippet cannot read it back (G1) and says so.
+	_, err = crossLease.Snapshot(x.ctx, va.Progress, false)
+	crossLease.Release()
+	f := classifySend(err)
+	if f.HTTPStatus != 404 || f.Reason != "task_not_found" {
+		t.Fatalf("cross-child read: %d %s", f.HTTPStatus, f.Reason)
+	}
+	checkGatewayTrace(t, "cross-child", f.TraceID)
+	// Exercise the full consumer path when a Gateway supplies the contracted trace.
+	path := "GET /v1/projects/" + b + "/requirements/writer/tasks/" + vb.Progress.TaskID
+	x.proxy.set(path, &fault{status: 403, code: "task_action_denied", left: 1})
+	denied := must(t)(d.Query(x.ctx, runB))
+	if denied.State != "reconciling" || denied.Progress.TraceID != "trace_fixture" || denied.Progress.Reason != "task_action_denied" || denied.Progress.HTTPStatus != 403 {
+		t.Fatal("denied read lost its cause or trace")
+	}
+	// Fixture returns a summary, which is not a Whippet draft.
 	x.ctl(t, "/finish", map[string]any{"child": a, "task": va.Progress.TaskID}, nil)
-	q, err := x.disp.Query(x.ctx, runA)
-	if err != nil || q.Blocked == nil || q.Blocked.Gap != GapG1 || q.Blocked.Reason != ReasonTaskQueryBlocked || q.State == "closed" {
-		t.Fatalf("query must be blocked, not guessed: %+v %v", q, err)
+	if err := d.Tick(x.ctx); err != nil {
+		t.Fatal(err)
+	}
+	q = must(t)(d.Query(x.ctx, runA))
+	if q.Progress.NativeState != "completed" || q.Progress.Reason != ReasonOutputInvalid || q.Outcome != "failed" {
+		t.Fatalf("business validation: %s %s %s", q.Progress.NativeState, q.Progress.Reason, q.Outcome)
 	}
 	// Dispatching the same Run again returns the same attempt and does not send.
 	before := x.sends(a)
@@ -446,6 +461,17 @@ func TestT15DifferentSubprojectsDifferentAgents(t *testing.T) {
 	if err != nil || again.AttemptID != va.AttemptID || x.sends(a) != before {
 		t.Fatalf("re-dispatch: %+v %v sends %d→%d", again, err, before, x.sends(a))
 	}
+}
+
+// The pinned Gateway omits traceId on child task errors. Keep that upstream
+// contract check distinct from consumer handling of a supplied trace.
+func checkGatewayTrace(t *testing.T, name, trace string) {
+	t.Helper()
+	t.Run(name+"-gateway-trace", func(t *testing.T) {
+		if trace == "" {
+			t.Skip("Corgi 1d935d6 omits traceId on child task errors")
+		}
+	})
 }
 
 // Binding refresh: a requirement moved to another publication is picked up by
@@ -462,8 +488,9 @@ func TestT15BindingRefresh(t *testing.T) {
 		t.Fatalf("binding not refreshed: %+v → %+v", f, s)
 	}
 	stored := must(t)(x.disp.Query(x.ctx, first.RunID))
-	if stored.Progress.BindingRevision != f.BindingRevision {
-		t.Fatal("accepted task lost its original binding")
+	checkGatewayTrace(t, "binding-change", stored.Progress.TraceID)
+	if stored.Progress.BindingRevision != f.BindingRevision || stored.Progress.HTTPStatus != 409 || stored.Progress.Reason != "task_binding_changed" || stored.State != "reconciling" {
+		t.Fatalf("rebinding: %s %d %s trace=%t", stored.State, stored.Progress.HTTPStatus, stored.Progress.Reason, stored.Progress.TraceID != "")
 	}
 }
 
@@ -511,7 +538,7 @@ func TestT15BudgetAndPrice(t *testing.T) {
 
 // ---- unknown result, 429, restart ------------------------------------------------
 
-func TestUnknownResultReplaysSameMessage(t *testing.T) {
+func TestUnknownResultRequiresReconciliation(t *testing.T) {
 	x := newDenv(t)
 	ws, child := x.ready(t, "lost")
 	run := x.run(t, ws, agentaccess.RoleQAAuthor)
@@ -527,39 +554,16 @@ func TestUnknownResultReplaysSameMessage(t *testing.T) {
 	if q, _ := x.disp.Query(x.ctx, run); q.Blocked == nil || q.Blocked.Gap != GapG1 {
 		t.Fatalf("query: %+v", q)
 	}
-	// "Restart": a second manager and dispatcher replay with the stored messageId.
-	m2 := x.manager()
-	defer m2.Close()
-	d2 := x.newDispatcher(m2)
+	m := x.manager()
+	defer m.Close()
+	d := x.newDispatcher(m)
 	time.Sleep(20 * time.Millisecond)
-	if err := d2.ResumeStale(x.ctx); err != nil {
+	if err := d.ResumeStale(x.ctx); err != nil {
 		t.Fatal(err)
 	}
-	after := must(t)(d2.Query(x.ctx, run))
-	if after.Progress.Phase != PhaseAccepted || after.Progress.MessageID != v.Progress.MessageID || after.Progress.TaskID == "" {
-		t.Fatalf("replay: %+v", after)
-	}
-	if c := x.counts(t, child); c.Tasks != 1 || c.Dispatches != 1 {
-		t.Fatalf("replay must not create a second task: %+v", c)
-	}
-	if x.sends(child) != 2 {
-		t.Fatalf("sends=%d", x.sends(child))
-	}
-	// Binding moved after an unknown result: never resend under the new binding.
-	x.ctl(t, "/finish", map[string]any{"child": child, "task": after.Progress.TaskID}, nil) // free the worker slot
-	x.finishRun(t, run)
-	run2 := x.run(t, ws, agentaccess.RoleQAAuthor)
-	x.proxy.set(x.sendPath(child), &fault{drop: true, left: 1})
-	v2 := must(t)(x.disp.Dispatch(x.ctx, run2))
-	x.ctl(t, "/rebind", map[string]any{"child": child, "name": "writer", "alias": "alternate"}, nil)
-	time.Sleep(20 * time.Millisecond)
-	sent := x.sends(child)
-	if err := x.disp.ResumeStale(x.ctx); err != nil {
-		t.Fatal(err)
-	}
-	r := must(t)(x.disp.Query(x.ctx, run2))
-	if r.Progress.Phase != PhaseReconciling || r.Progress.Reason != ReasonBindingChanged || r.Progress.Gap != GapG1 || r.State != "reconciling" || x.sends(child) != sent {
-		t.Fatalf("binding moved: %+v (sends %d→%d) first=%+v", r, sent, x.sends(child), v2.Progress)
+	q := must(t)(d.Query(x.ctx, run))
+	if q.State != "reconciling" || q.Progress.MessageID != v.Progress.MessageID || x.sends(child) != 1 {
+		t.Fatal("exposed send was not held for reconciliation")
 	}
 }
 
@@ -667,14 +671,6 @@ func TestRefusalsNeverSend(t *testing.T) {
 		x.ctl(t, "/toggle", map[string]any{"child": mainChild, "alias": "", "enabled": false}, nil)
 		wantRefused(t, x, run, mainChild, ReasonUnavailable, "")
 	})
-	t.Run("evidence and credential paths", func(t *testing.T) {
-		for _, err := range []error{RefuseEvidence(), RefuseCredentials()} {
-			b, ok := IsBlocked(err)
-			if !ok || b.Gap != GapG4 {
-				t.Fatalf("%v", err)
-			}
-		}
-	})
 	if n, m := x.auditCount(t, "corgi.dispatch_refused"), x.auditCount(t, "corgi.attempt_closed"); n < 4 || m < 3 {
 		t.Fatalf("refusals must be audited: refused=%d closed=%d", n, m)
 	}
@@ -711,28 +707,14 @@ func TestCancel(t *testing.T) {
 			t.Fatalf("send after intent: %+v %v sends=%d", v2, err, x.sends(child))
 		}
 	})
-	t.Run("after Corgi accepted it (G1)", func(t *testing.T) {
+	t.Run("queued remote cancellation", func(t *testing.T) {
 		run := x.run(t, ws, agentaccess.RoleQAAuthor)
 		v := must(t)(x.disp.Dispatch(x.ctx, run))
-		c, err := x.disp.Cancel(x.ctx, run, "user")
-		if err != nil || c.Blocked == nil || c.Blocked.Gap != GapG1 || c.Blocked.Reason != ReasonCancelBlocked || c.State != "cancelling" || c.Progress.CancelIntent != "user" {
-			t.Fatalf("cancel: %+v %v", c, err)
-		}
-		if s, _ := x.runState(t, run); s != "cancelling" {
-			t.Fatalf("run %s", s)
-		}
-		// The worker still finishes the remote task; a later result never overrides the cancel.
-		x.ctl(t, "/finish", map[string]any{"child": child, "task": v.Progress.TaskID}, nil)
-		mustExec(t, x.db, `UPDATE dispatch_attempts SET deadline_at=now()-interval '1 second' WHERE run_id=$1`, run)
-		if err := x.disp.Tick(x.ctx); err != nil {
-			t.Fatal(err)
-		}
-		q := must(t)(x.disp.Query(x.ctx, run))
-		if q.State != "closed" || q.Outcome != "cancelled" {
-			t.Fatalf("after deadline: %+v", q)
-		}
-		if s, _ := x.runState(t, run); s != "cancelled" {
-			t.Fatalf("run %s", s)
+		for i := 0; i < 2; i++ {
+			c := must(t)(x.disp.Cancel(x.ctx, run, "user"))
+			if c.Progress.TaskID != v.Progress.TaskID || c.Progress.NativeState != "canceled" || c.Outcome != "cancelled" || x.sends(child) != 1 {
+				t.Fatalf("cancel %d: %s %s %s", i, c.Progress.NativeState, c.Progress.Reason, c.Outcome)
+			}
 		}
 	})
 	t.Run("cancel before any attempt", func(t *testing.T) {
@@ -747,7 +729,7 @@ func TestCancel(t *testing.T) {
 	})
 }
 
-// ---- collection, synthetic: the real Gateway cannot be read back (G1) ------------------
+// ---- collection, synthetic terminal states ------------------
 
 func TestCollectWithSyntheticTerminalTask(t *testing.T) {
 	x := newDenv(t)

@@ -16,12 +16,9 @@ import (
 // Dispatcher sends author Runs routed to the Corgi source to the workspace's
 // own subproject (AA-13). One Run has at most one open attempt; the attempt row
 // holds the stable messageId, the frozen input and the progress record, written
-// before the request goes out so a restart replays the same message and never
-// invents a second one.
+// before the request goes out. After exposure, only a task lookup is safe.
 //
-// What Corgi cannot serve yet stays blocked (see Gap*): no GetTask/CancelTask
-// path (G1), no tool consumption (G3), no executor identity (G4). Nothing here
-// derives a publication alias, calls HTTP by hand or fakes a grant.
+// Existing tasks use only their frozen child, source version and requirement.
 type Dispatcher struct {
 	DB      *sql.DB
 	Runtime DispatchRuntime
@@ -54,11 +51,12 @@ type DispatchLease interface {
 	// returns an error wrapping ErrSubprojectUnavailable.
 	Binding(ctx context.Context, requirement string) (Binding, error)
 	Invoke(ctx context.Context, requirement string, req corgisdk.SendMessageRequest) (*corgisdk.Task, error)
+	Snapshot(ctx context.Context, p Progress, cancel bool) (*corgisdk.Task, error)
 	Release()
 }
 
 type DispatchRuntime interface {
-	Acquire(ctx context.Context, workspaceID string) (DispatchLease, error)
+	Acquire(ctx context.Context, workspaceID string, p Progress) (DispatchLease, error)
 }
 
 // RunRef identifies the attempt for the task loader and the result applier.
@@ -99,21 +97,53 @@ type subprojectRuntime struct{ m *Subprojects }
 // NewDispatchRuntime adapts the AA-12 subproject manager.
 func NewDispatchRuntime(m *Subprojects) DispatchRuntime { return subprojectRuntime{m} }
 
-func (r subprojectRuntime) Acquire(ctx context.Context, ws string) (DispatchLease, error) {
-	l, err := r.m.Acquire(ctx, ws)
+func (r subprojectRuntime) Acquire(ctx context.Context, ws string, p Progress) (DispatchLease, error) {
+	link, err := r.m.links.Read(ctx, r.m.db, ws)
 	if err != nil {
 		return nil, err
 	}
-	return sdkLease{l}, nil
+	if p.SourceVersion <= 0 || p.ProjectID == "" || link.SourceID != p.SourceID || link.CreateKey != p.LinkID || link.ProjectID != p.ProjectID || link.ExternalProjectID != p.ExternalProjectID || p.ExternalProjectID != ExternalProjectID(ws) {
+		return nil, errPrincipal
+	}
+	if p.TaskID == "" && link.Status != LinkPartial && link.Status != LinkAvailable {
+		return nil, ErrSubprojectUnavailable
+	}
+	sc, _, err := r.m.clientForVersion(ctx, p.SourceID, p.SourceVersion)
+	if err != nil {
+		return nil, err
+	}
+	sub, err := sc.Open(ctx, p.ExternalProjectID)
+	if err != nil {
+		return nil, err
+	}
+	detail, err := sub.Status(ctx)
+	if err != nil || detail.ID != p.ProjectID {
+		sub.Close()
+		if err != nil {
+			return nil, err
+		}
+		return nil, errPrincipal
+	}
+	return sdkLease{sub, detail}, nil
 }
 
-type sdkLease struct{ *SubprojectLease }
+var errPrincipal = errors.New(ReasonPrincipal)
+
+type sdkLease struct {
+	sub    *corgisdk.Subproject
+	detail *corgisdk.SubprojectDetail
+}
+
+func (l sdkLease) Release() { l.sub.Close() }
+func (l sdkLease) Snapshot(ctx context.Context, p Progress, cancel bool) (*corgisdk.Task, error) {
+	if cancel {
+		return l.sub.CancelTask(ctx, p.Requirement, p.TaskID)
+	}
+	return l.sub.GetTask(ctx, p.Requirement, p.TaskID)
+}
 
 func (l sdkLease) Binding(ctx context.Context, name string) (Binding, error) {
-	d, err := l.Subproject().Status(ctx)
-	if err != nil {
-		return Binding{}, err
-	}
+	d := l.detail
 	switch d.Status {
 	case "UNAVAILABLE", "SUSPENDED", "ARCHIVED", "PENDING_CONFIGURATION":
 		return Binding{}, &UnavailableError{Reason: d.Status}
@@ -130,7 +160,7 @@ func (l sdkLease) Binding(ctx context.Context, name string) (Binding, error) {
 }
 
 func (l sdkLease) Invoke(ctx context.Context, name string, req corgisdk.SendMessageRequest) (*corgisdk.Task, error) {
-	return l.Subproject().Invoke(ctx, name, req)
+	return l.sub.Invoke(ctx, name, req)
 }
 
 // AttemptView is what queries return.
@@ -177,7 +207,12 @@ func (d *Dispatcher) input(role, stage string, payload json.RawMessage) any {
 	if d.BuildInput != nil {
 		return d.BuildInput(role, stage, payload)
 	}
-	return map[string]any{"task": role + "/" + stage, "context": payload}
+	key := "candidate"
+	if role == "workspace-setup" {
+		key = "proposal"
+	}
+	instruction := fmt.Sprintf("%s/%s. Use only the supplied snapshot. No tools or MCP calls. Return one JSON object with the sole key %q containing the complete Whippet submission object, including message.", role, stage, key)
+	return map[string]any{"task": instruction, "context": payload}
 }
 
 // ---- storage ----------------------------------------------------------------
@@ -384,8 +419,8 @@ func (d *Dispatcher) authority(ctx context.Context, tx *sql.Tx, ws, role, source
 		return &refusal{ReasonAssignmentChanged, ""}, nil
 	}
 	var ok bool
-	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM agent_sources s WHERE s.id=$1 AND s.kind='corgi' AND s.enabled AND s.scope='site' AND $2=ANY(s.roles)
- AND EXISTS(SELECT 1 FROM source_grants g WHERE g.source_id=s.id AND g.workspace_id=$3 AND g.role=$2))`, source, role, ws).Scan(&ok); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM agent_sources s WHERE s.id=$1 AND s.kind='corgi' AND s.current_version=$4 AND s.enabled AND s.scope='site' AND $2=ANY(s.roles)
+ AND EXISTS(SELECT 1 FROM source_grants g WHERE g.source_id=s.id AND g.workspace_id=$3 AND g.role=$2))`, source, role, ws, p.SourceVersion).Scan(&ok); err != nil {
 		return nil, err
 	}
 	if !ok {
@@ -400,6 +435,9 @@ func (d *Dispatcher) authority(ctx context.Context, tx *sql.Tx, ws, role, source
 		return nil, err
 	}
 	if linkSource != source {
+		return &refusal{ReasonPrincipal, ""}, nil
+	}
+	if p.ProjectID != "" && (p.ProjectID != project || p.LinkID != key || p.ExternalProjectID != external) {
 		return &refusal{ReasonPrincipal, ""}, nil
 	}
 	p.ProjectID, p.ExternalProjectID, p.LinkID = project, external, key
@@ -435,7 +473,9 @@ func (d *Dispatcher) settle(ctx context.Context, attemptID string, outcome, why 
 	}
 	if a.P.CancelIntent != "" {
 		outcome = "cancelled"
-		a.P.Phase = PhaseCancelled
+		if !a.P.Phase.Terminal() {
+			a.P.Phase = PhaseCancelled
+		}
 	}
 	if err = saveProgress(ctx, tx, a.ID, a.P); err != nil {
 		return AttemptView{}, err
@@ -497,7 +537,7 @@ func (d *Dispatcher) Tick(ctx context.Context) error {
 	// Cancel requests and revoked authority reach attempts that are already open.
 	stops, err := d.ids(ctx, `SELECT a.run_id||'|'||CASE WHEN r.cancel_requested OR r.status='cancelling' THEN 'run_cancelled' ELSE 'grant_revoked' END
  FROM dispatch_attempts a JOIN agent_dispatches d ON d.run_id=a.run_id AND d.source_kind='corgi' JOIN runs r ON r.id=a.run_id
- WHERE a.state<>'closed' AND (a.progress#>>'{corgi,cancelIntent}') IS NULL AND (r.cancel_requested OR r.status='cancelling' OR NOT EXISTS(
+ WHERE a.state<>'closed' AND a.progress#>>'{corgi,phase}'<>'reconciling' AND (a.progress#>>'{corgi,cancelIntent}') IS NULL AND (r.cancel_requested OR r.status='cancelling' OR NOT EXISTS(
   SELECT 1 FROM role_assignments ra JOIN agent_sources s ON s.id=ra.source_id AND s.id=d.source_id
   WHERE ra.workspace_id=d.workspace_id AND ra.role=d.role AND ra.state='assigned' AND s.enabled AND d.role=ANY(s.roles)
    AND EXISTS(SELECT 1 FROM source_grants g WHERE g.source_id=s.id AND g.workspace_id=d.workspace_id AND g.role=d.role))) LIMIT 20`)
@@ -514,6 +554,16 @@ func (d *Dispatcher) Tick(ctx context.Context) error {
 	errs = append(errs, err)
 	for _, id := range runs {
 		_, err := d.Dispatch(ctx, id)
+		errs = append(errs, err)
+	}
+	pending, err := d.ids(ctx, `SELECT a.run_id FROM dispatch_attempts a JOIN agent_dispatches d ON d.run_id=a.run_id AND d.source_kind='corgi'
+ WHERE a.state IN ('running','cancelling') AND a.remote_task_id IS NOT NULL
+ AND COALESCE(a.progress#>>'{corgi,phase}','') <> 'reconciling'
+ AND COALESCE((a.progress#>>'{corgi,retryAt}')::timestamptz,now())<=now()
+ ORDER BY a.last_heartbeat_at LIMIT 20`)
+	errs = append(errs, err)
+	for _, id := range pending {
+		_, err := d.Query(ctx, id)
 		errs = append(errs, err)
 	}
 	errs = append(errs, d.ResumeStale(ctx))
@@ -563,7 +613,7 @@ func (d *Dispatcher) ResumeStale(ctx context.Context) error {
 		if a.P.RetryAt != nil && d.now().Before(*a.P.RetryAt) {
 			continue
 		}
-		res, err := d.DB.ExecContext(ctx, `UPDATE dispatch_attempts SET last_heartbeat_at=now() WHERE attempt_id=$1 AND state<>'closed' AND (last_heartbeat_at IS NULL OR last_heartbeat_at < now() - make_interval(secs => $2))`,
+		res, err := d.DB.ExecContext(ctx, `UPDATE dispatch_attempts SET last_heartbeat_at=now() WHERE attempt_id=$1 AND remote_task_id IS NULL AND state='leased' AND (last_heartbeat_at IS NULL OR last_heartbeat_at < now() - make_interval(secs => $2))`,
 			a.ID, d.resumeAfter().Seconds())
 		if err != nil {
 			errs = append(errs, err)
@@ -572,7 +622,11 @@ func (d *Dispatcher) ResumeStale(ctx context.Context) error {
 		if n, _ := res.RowsAffected(); n != 1 {
 			continue
 		}
-		_, err = d.send(ctx, a)
+		if a.P.Exposed {
+			_, err = d.settleUnknown(ctx, a, firstNonEmpty(a.P.Reason, "unknown_result"), GapG1, a.P.HTTPStatus, a.P.TraceID)
+		} else {
+			_, err = d.send(ctx, a)
+		}
 		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
@@ -580,7 +634,7 @@ func (d *Dispatcher) ResumeStale(ctx context.Context) error {
 
 func (d *Dispatcher) send(ctx context.Context, a attemptRow) (AttemptView, error) {
 	p := a.P
-	lease, err := d.Runtime.Acquire(ctx, a.Workspace)
+	lease, err := d.Runtime.Acquire(ctx, a.Workspace, p)
 	if err != nil {
 		return d.cannotSend(ctx, a, err)
 	}
@@ -627,7 +681,10 @@ func (d *Dispatcher) cannotSend(ctx context.Context, a attemptRow, err error) (A
 	if a.P.Exposed {
 		return d.settleUnknown(ctx, a, reason, GapG1, 0, "")
 	}
-	return d.settle(ctx, a.ID, "failed", reason, func(p *Progress) { p.Phase, p.Reason = PhaseRefused, reason })
+	f := classifySend(err)
+	return d.settle(ctx, a.ID, "failed", reason, func(p *Progress) {
+		p.Phase, p.Reason, p.TraceID, p.HTTPStatus = PhaseRefused, reason, f.TraceID, f.HTTPStatus
+	})
 }
 
 // markSending stores the binding and the intent to send before the request
@@ -646,13 +703,22 @@ func (d *Dispatcher) markSending(ctx context.Context, a attemptRow, b Binding) (
 	if err = tx.QueryRowContext(ctx, `SELECT status FROM runs WHERE id=$1`, cur.RunID).Scan(&run); err != nil {
 		return AttemptView{}, false, err
 	}
-	if cur.State == "closed" || cur.P.CancelIntent != "" || run != "running" {
+	if cur.State == "closed" || cur.P.Exposed || cur.P.CancelIntent != "" || run != "running" {
 		tx.Rollback()
 		if cur.State != "closed" && cur.P.CancelIntent != "" && !cur.P.Exposed {
 			v, err := d.settle(ctx, cur.ID, "cancelled", cur.P.CancelIntent, nil)
 			return v, false, err
 		}
 		return cur.view(), false, nil
+	}
+	why, err := d.authority(ctx, tx, cur.Workspace, cur.Role, cur.P.SourceID, &cur.P)
+	if err != nil {
+		return AttemptView{}, false, err
+	}
+	if why != nil {
+		tx.Rollback()
+		v, err := d.cannotSend(ctx, cur, errPrincipal)
+		return v, false, err
 	}
 	cur.P.BindingID, cur.P.BindingRevision = b.ID, b.Revision
 	cur.P.Phase, cur.P.Exposed, cur.P.RetryAt = PhaseSending, true, nil
@@ -687,8 +753,7 @@ func (d *Dispatcher) sendFailed(ctx context.Context, a attemptRow, f sendFailure
 }
 
 // settleUnknown records a send whose outcome cannot be established. The attempt
-// stays open as unknown_result (replayable with the same messageId and binding)
-// or reconciling (needs a task lookup Corgi does not offer).
+// stays open for reconciliation. A message ID alone cannot identify a task.
 func (d *Dispatcher) settleUnknown(ctx context.Context, a attemptRow, reason, gap string, status int, trace string) (AttemptView, error) {
 	return d.update(ctx, a.ID, func(p *Progress) {
 		p.Phase, p.Reason, p.Gap, p.HTTPStatus, p.TraceID, p.Exposed = PhaseUnknown, reason, gap, status, trace, true
@@ -715,6 +780,12 @@ func (d *Dispatcher) update(ctx context.Context, attemptID string, fn func(*Prog
 	state := a.State
 	if a.P.Phase == PhaseReconciling {
 		state = "reconciling"
+		if _, err = tx.ExecContext(ctx, `UPDATE runs SET error=$2 WHERE id=$1 AND status IN ('running','cancelling')`, a.RunID, a.P.Reason); err != nil {
+			return AttemptView{}, err
+		}
+		if err = recordAudit(ctx, tx, a.Workspace, "corgi.reconciliation_required", a.ID, map[string]any{"taskId": a.P.TaskID, "reason": a.P.Reason, "traceId": a.P.TraceID, "status": a.P.HTTPStatus}); err != nil {
+			return AttemptView{}, err
+		}
 	}
 	if a.P.CancelIntent != "" {
 		state = "cancelling"
@@ -749,7 +820,18 @@ func (d *Dispatcher) accepted(ctx context.Context, a attemptRow, task *corgisdk.
 		return cur.view(), nil
 	}
 	p := &cur.P
-	p.TaskID, p.ContextID, p.NativeState, p.A2AState, p.Phase, p.Reason, p.RetryAt = task.ID, task.ContextID, native, a2a, phase, "", nil
+	if p.TaskID != "" && (p.TaskID != task.ID || p.ContextID != "" && task.ContextID != "" && p.ContextID != task.ContextID) {
+		return cur.view(), errPrincipal
+	}
+	if p.Phase.Terminal() && phase != p.Phase {
+		return cur.view(), nil
+	}
+	first := p.TaskID == ""
+	p.HTTPStatus, p.TraceID, p.Gap = 0, "", ""
+	if receipt := task.ExecutionReceipt; receipt != nil {
+		p.Executor.NodeID, p.Executor.AttemptID, p.Executor.ResultDigest = receipt.NodeID, receipt.AttemptID, receipt.ResultDigest
+	}
+	p.TaskID, p.ContextID, p.NativeState, p.A2AState, p.Phase, p.Reason, p.RetryAt = task.ID, firstNonEmpty(task.ContextID, p.ContextID), native, a2a, phase, "", nil
 	state := "running"
 	if p.CancelIntent != "" {
 		state = "cancelling"
@@ -757,15 +839,19 @@ func (d *Dispatcher) accepted(ctx context.Context, a attemptRow, task *corgisdk.
 	if _, err = tx.ExecContext(ctx, `UPDATE dispatch_attempts SET state=$2 WHERE attempt_id=$1`, cur.ID, state); err != nil {
 		return AttemptView{}, err
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE agent_dispatches SET transport_state='sent',remote=remote||jsonb_build_object('corgi',jsonb_build_object('taskId',$2::text,'contextId',$3::text,'messageId',$4::text,'projectId',$5::text)) WHERE run_id=$1`,
-		cur.RunID, p.TaskID, p.ContextID, p.MessageID, p.ProjectID); err != nil {
-		return AttemptView{}, err
+	if first {
+		if _, err = tx.ExecContext(ctx, `UPDATE agent_dispatches SET transport_state='sent',remote=remote||jsonb_build_object('corgi',jsonb_build_object('taskId',$2::text,'contextId',$3::text,'messageId',$4::text,'projectId',$5::text)) WHERE run_id=$1`,
+			cur.RunID, p.TaskID, p.ContextID, p.MessageID, p.ProjectID); err != nil {
+			return AttemptView{}, err
+		}
 	}
 	if err = saveProgress(ctx, tx, cur.ID, *p); err != nil {
 		return AttemptView{}, err
 	}
-	if err = recordAudit(ctx, tx, cur.Workspace, "corgi.task_accepted", cur.ID, map[string]any{"runId": cur.RunID, "taskId": p.TaskID, "contextId": p.ContextID, "phase": string(phase), "bindingId": p.BindingID, "bindingRevision": p.BindingRevision}); err != nil {
-		return AttemptView{}, err
+	if first {
+		if err = recordAudit(ctx, tx, cur.Workspace, "corgi.task_accepted", cur.ID, map[string]any{"runId": cur.RunID, "taskId": p.TaskID, "contextId": p.ContextID, "phase": string(phase), "bindingId": p.BindingID, "bindingRevision": p.BindingRevision}); err != nil {
+			return AttemptView{}, err
+		}
 	}
 	if err = tx.Commit(); err != nil {
 		return AttemptView{}, err
@@ -790,7 +876,7 @@ func (d *Dispatcher) collect(ctx context.Context, a attemptRow, output any) (Att
 	default:
 		return d.settle(ctx, a.ID, "failed", "corgi_"+string(a.P.Phase), nil)
 	}
-	candidate, err := candidateOf(output)
+	candidate, err := candidateOf(a.Role, output)
 	if err != nil {
 		return d.settle(ctx, a.ID, "failed", ReasonOutputInvalid, func(p *Progress) { p.Phase, p.Reason = PhaseFailed, ReasonOutputInvalid })
 	}
@@ -805,6 +891,18 @@ func (d *Dispatcher) collect(ctx context.Context, a attemptRow, output any) (Att
 	}
 	if cur.State == "closed" {
 		return cur.view(), nil
+	}
+	why, err := d.authority(ctx, tx, cur.Workspace, cur.Role, cur.P.SourceID, &cur.P)
+	if err != nil {
+		return AttemptView{}, err
+	}
+	if why != nil || cur.P.CancelIntent != "" {
+		tx.Rollback()
+		reason := cur.P.CancelIntent
+		if why != nil {
+			reason = why.reason
+		}
+		return d.settle(ctx, cur.ID, "failed", reason, func(p *Progress) { p.Reason = reason })
 	}
 	if d.Applier == nil {
 		// No consumer wired: keep the output with the attempt, do not claim success.
@@ -854,51 +952,72 @@ func (d *Dispatcher) collect(ctx context.Context, a attemptRow, output any) (Att
 
 // candidateOf extracts the single object a requirement returns:
 // {"proposal": {...}} (workspace-setup) or {"candidate": {...}} (qa-author).
-func candidateOf(output any) (json.RawMessage, error) {
+func candidateOf(role string, output any) (json.RawMessage, error) {
 	m, ok := output.(map[string]any)
-	if !ok {
-		return nil, errors.New("output is not an object")
+	key := "candidate"
+	if role == "workspace-setup" {
+		key = "proposal"
+	} else if role != "qa-author" {
+		return nil, errors.New("unknown author role")
 	}
-	var found json.RawMessage
-	for _, key := range []string{"proposal", "candidate"} {
-		v, has := m[key]
-		if !has {
-			continue
-		}
-		obj, isObj := v.(map[string]any)
-		if !isObj || found != nil {
-			return nil, errors.New("output must hold exactly one object")
-		}
-		found, _ = json.Marshal(obj)
+	v, valid := m[key].(map[string]any)
+	if !ok || len(m) != 1 || !valid || v == nil {
+		return nil, errors.New("invalid role output")
 	}
-	if found == nil {
-		return nil, errors.New("output holds neither proposal nor candidate")
-	}
-	return found, nil
+	return json.Marshal(v)
 }
 
 // ---- query and cancel ---------------------------------------------------------
 
-// Query returns what Whippet knows about the Run's Corgi task. A task that is
-// still open on Corgi cannot be read back: the consumer API has no GetTask for a
-// subproject whose requirement name differs from its publication alias (G1), and
-// Whippet does not guess the alias. The stored state is returned with Blocked set.
+// Query resumes a known task without invoking the requirement again.
 func (d *Dispatcher) Query(ctx context.Context, runID string) (AttemptView, error) {
 	a, err := d.latest(ctx, d.DB, runID, false)
 	if err != nil {
 		return AttemptView{RunID: runID}, err
 	}
-	v := a.view()
-	if a.State != "closed" && (a.P.TaskID != "" || a.P.Exposed) {
-		v.Blocked = &BlockedError{Gap: GapG1, Reason: ReasonTaskQueryBlocked}
+	if a.State == "closed" || a.State == "collecting" || a.P.Phase == PhaseReconciling && a.P.TaskID != "" {
+		return a.view(), nil
 	}
-	return v, nil
+	return d.observe(ctx, a)
 }
 
-// Cancel records the intent first. An attempt that was never sent is cancelled
-// outright and will not be sent. One that may be on Corgi cannot be cancelled
-// there (G1): the intent is kept, late results are discarded and the attempt
-// closes as cancelled at the deadline, with Blocked telling the caller.
+func (d *Dispatcher) observe(ctx context.Context, a attemptRow) (AttemptView, error) {
+	p := a.P
+	if p.TaskID == "" {
+		v := a.view()
+		if p.Exposed {
+			v.Blocked = &BlockedError{Gap: GapG1, Reason: ReasonTaskQueryBlocked}
+		}
+		return v, nil
+	}
+	lease, err := d.Runtime.Acquire(ctx, a.Workspace, p)
+	if err == nil {
+		defer lease.Release()
+		task, e := lease.Snapshot(ctx, p, p.CancelIntent != "" && p.NativeState != "cancelling" && !p.Phase.Terminal())
+		if e == nil {
+			return d.accepted(ctx, a, task)
+		}
+		err = e
+	}
+	f := classifySend(err)
+	if errors.Is(err, errPrincipal) {
+		f.Kind, f.Reason = sendRejected, ReasonPrincipal
+	}
+	return d.update(ctx, a.ID, func(q *Progress) {
+		if q.Phase.Terminal() {
+			return
+		}
+		q.Reason, q.TraceID, q.HTTPStatus = f.Reason, f.TraceID, f.HTTPStatus
+		if f.Kind == sendRejected || f.Kind == sendNotSent {
+			q.Phase = PhaseReconciling
+			return
+		}
+		at := d.now().Add(max(time.Second, f.RetryAfter))
+		q.RetryAt = &at
+	})
+}
+
+// Cancel persists intent before contacting the Gateway.
 func (d *Dispatcher) Cancel(ctx context.Context, runID, reason string) (AttemptView, error) {
 	if reason == "" {
 		reason = "cancelled"
@@ -925,7 +1044,7 @@ func (d *Dispatcher) Cancel(ctx context.Context, runID, reason string) (AttemptV
 	if err != nil {
 		return AttemptView{}, err
 	}
-	if a.State == "closed" {
+	if a.State == "closed" || a.P.Phase == PhaseReconciling && a.P.TaskID != "" {
 		return a.view(), nil
 	}
 	a.P.CancelIntent = reason
@@ -955,16 +1074,14 @@ func (d *Dispatcher) Cancel(ctx context.Context, runID, reason string) (AttemptV
 	if _, err = tx.ExecContext(ctx, `UPDATE runs SET status='cancelling',cancellation_reason=COALESCE(cancellation_reason,$2) WHERE id=$1 AND status IN ('running','collecting')`, runID, reason); err != nil {
 		return AttemptView{}, err
 	}
-	if err = recordAudit(ctx, tx, a.Workspace, "corgi.cancel_blocked", a.ID, map[string]any{"runId": runID, "taskId": a.P.TaskID, "gap": GapG1}); err != nil {
+	if err = recordAudit(ctx, tx, a.Workspace, "corgi.cancel_requested", a.ID, map[string]any{"runId": runID, "taskId": a.P.TaskID}); err != nil {
 		return AttemptView{}, err
 	}
 	if err = tx.Commit(); err != nil {
 		return AttemptView{}, err
 	}
 	a.State = "cancelling"
-	v := a.view()
-	v.Blocked = &BlockedError{Gap: GapG1, Reason: ReasonCancelBlocked}
-	return v, nil
+	return d.observe(ctx, a)
 }
 
 // RefuseCredentials and RefuseEvidence are the answers for the paths Corgi
@@ -978,6 +1095,8 @@ func RefuseEvidence() error    { return &BlockedError{Gap: GapG4, Reason: Reason
 func refusalReason(err error) (string, bool) {
 	var u *UnavailableError
 	switch {
+	case errors.Is(err, errPrincipal):
+		return ReasonPrincipal, true
 	case errors.As(err, &u):
 		return ReasonUnavailable + ":" + u.Reason, true
 	case errors.Is(err, ErrSubprojectUnavailable), errors.Is(err, ErrNoCorgiAssignment), errors.Is(err, core.ErrNotFound):

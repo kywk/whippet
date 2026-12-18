@@ -162,6 +162,8 @@ func TestLostCreateResponseThenRestart(t *testing.T) {
 	if e.upstreamCount(t, ws) != 1 {
 		t.Fatal("the Gateway should hold exactly the one child it created")
 	}
+	// Simulate a crash before even the first response could be recorded.
+	mustExec(t, e.db, `UPDATE corgi_links SET create_payload=jsonb_set(create_payload,'{runtime}','{"claimUntil":"2000-01-01T00:00:00Z"}'::jsonb) WHERE workspace_id=$1`, ws)
 	m1.Close() // restart
 	e.proxy.set("POST create", nil)
 	e.proxy.set("GET list", nil)
@@ -253,6 +255,10 @@ func TestUpstreamFailuresDoNotRebuildAndOtherSourceStaysUsable(t *testing.T) {
 		t.Fatal("429 retried before Retry-After")
 	}
 
+	if _, err := m.Reconcile(e.ctx, ws); err != nil || e.proxy.count("POST create") != sent {
+		t.Fatal("manual reconcile ignored Retry-After")
+	}
+	mustExec(t, e.db, `UPDATE corgi_links SET create_payload=create_payload #- '{runtime,retryAt}' WHERE workspace_id=$1`, ws)
 	for _, c := range []struct {
 		status int
 		want   string

@@ -27,7 +27,7 @@ import (
 	"github.com/whippet/whippet/services/server/internal/workspace"
 )
 
-const upstreamSHA = "3d126ef94f05a9e18ce0260680d043cb88a2e59a"
+const upstreamSHA = "1d935d6fb2187b30b5cab8071ae766ac029d00c8"
 
 var (
 	templateName string
@@ -228,6 +228,7 @@ func startUpstream(t *testing.T) upstreamInfo {
 // ---- fault-injecting proxy ---------------------------------------------------
 
 type fault struct {
+	code       string
 	status     int
 	retryAfter string
 	drop       bool // forward to the real Gateway, then cut the connection
@@ -284,7 +285,8 @@ func newFaultProxy(t *testing.T, target string) *faultProxy {
 			}
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(f.status)
-			fmt.Fprintf(w, `{"error":{"code":"fault_%d","message":"injected"}}`, f.status)
+			code := firstNonEmpty(f.code, fmt.Sprintf("fault_%d", f.status))
+			fmt.Fprintf(w, `{"error":{"code":%q,"message":"injected","traceId":"trace_fixture"}}`, code)
 			return
 		}
 		req, _ := http.NewRequestWithContext(r.Context(), r.Method, target+r.URL.RequestURI(), strings.NewReader(string(body)))

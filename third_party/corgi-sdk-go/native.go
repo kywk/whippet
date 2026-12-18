@@ -14,6 +14,7 @@ import (
 var messageIDPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$`)
 
 type nativeMessage struct {
+	ConsumerTools   []ConsumerTool `json:"consumerTools,omitempty"`
 	view            *projection
 	subproject      bool
 	Name            string          `json:"name"`
@@ -78,13 +79,18 @@ func (m *nativeMessage) guard(p *Project) error {
 func (a *AgentClient) nativeRequest(req SendMessageRequest, opts []CallOption) (callOptions, []byte, error) {
 	co := a.options(opts)
 	invalid := configError("invalid_request", "expected a single user text or object and valid message, task and context IDs")
-	if !agentName.MatchString(a.alias) || co.tokenProvider != nil {
+	if !agentName.MatchString(a.alias) {
 		return co, nil, invalid
 	}
-	for _, key := range []string{"Authorization", "Content-Type", "Accept", "A2A-Version"} {
-		if _, ok := co.headers[http.CanonicalHeaderKey(key)]; ok {
-			return co, nil, invalid
+	if !validNativeOptions(co) {
+		return co, nil, invalid
+	}
+	seen := make(map[string]bool)
+	for _, tool := range req.ConsumerTools {
+		if strings.TrimSpace(tool.Name) == "" || seen[tool.Name] || tool.Execution != "consumer" {
+			return co, nil, configError("invalid_request", "expected unique consumer tools")
 		}
+		seen[tool.Name] = true
 	}
 	prepared, err := prepareSendRequest(req)
 	if err != nil {
@@ -121,7 +127,7 @@ func (a *AgentClient) nativeRequest(req SendMessageRequest, opts []CallOption) (
 		view = pin.view
 		st.BindingID, st.BindingRevision, st.ManifestHash = pin.bindingID, pin.revision, view.declaration.manifest.ManifestHash
 	}
-	m := &nativeMessage{view: view, subproject: p.result != nil && p.result.ParentProjectID != nil,
+	m := &nativeMessage{ConsumerTools: req.ConsumerTools, view: view, subproject: p.result != nil && p.result.ParentProjectID != nil,
 		Name: a.alias, BindingID: st.BindingID, BindingRevision: st.BindingRevision,
 		ManifestHash: st.ManifestHash, MessageID: msg.MessageID,
 		ContextID: msg.ContextID, TaskID: msg.TaskID, Input: raw,
@@ -136,21 +142,46 @@ func invalidTask() error {
 	return &SDKError{Category: "ExecutionError", Code: "invalid_response", Message: "invalid native task"}
 }
 
-// A stream must stay on the task and context established by its first event.
-func (m *nativeMessage) decode(p *Project, raw []byte) (*Task, error) {
+func validNativeOptions(co callOptions) bool {
+	for _, key := range []string{"Authorization", "Content-Type", "Accept", "A2A-Version"} {
+		if _, ok := co.headers[http.CanonicalHeaderKey(key)]; ok {
+			return false
+		}
+	}
+	return co.tokenProvider == nil
+}
+
+func decodeNativeTask(raw []byte, taskID, contextID string) (*Task, error) {
 	var out struct {
 		TaskID, ContextID string
 		Status            TaskState
 		Output            any
+		ExecutionReceipt  *ExecutionReceipt
+		ToolCall          *ToolCall
 	}
 	if json.Unmarshal(raw, &out) != nil || !messageIDPattern.MatchString(out.TaskID) || !messageIDPattern.MatchString(out.ContextID) || out.Status == "" ||
-		m.TaskID != "" && out.TaskID != m.TaskID || m.ContextID != "" && out.ContextID != m.ContextID {
+		taskID != "" && out.TaskID != taskID || contextID != "" && out.ContextID != contextID {
 		return nil, invalidTask()
 	}
 	switch out.Output.(type) {
 	case nil, string, map[string]any:
 	default:
 		return nil, invalidTask()
+	}
+	if r := out.ExecutionReceipt; r != nil && !r.validFor(out.TaskID) {
+		return nil, invalidTask()
+	}
+	if call := out.ToolCall; call != nil && (out.Status != "input_required" || call.ToolCallID == "" || call.Name == "" || call.Arguments == nil) {
+		return nil, invalidTask()
+	}
+	return &Task{ID: out.TaskID, ContextID: out.ContextID, Status: TaskStatus{State: out.Status}, Output: out.Output, ExecutionReceipt: out.ExecutionReceipt, ToolCall: out.ToolCall}, nil
+}
+
+// A stream must stay on the task and context established by its first event.
+func (m *nativeMessage) decode(p *Project, raw []byte) (*Task, error) {
+	out, err := decodeNativeTask(raw, m.TaskID, m.ContextID)
+	if err != nil {
+		return nil, err
 	}
 	pin := taskPin{m.view, m.Name, m.BindingID, out.ContextID, m.BindingRevision}
 	p.c.mu.Lock()
@@ -159,19 +190,19 @@ func (m *nativeMessage) decode(p *Project, raw []byte) (*Task, error) {
 	if p.ctx.Err() != nil {
 		return nil, context.Canceled
 	}
-	if prior, ok := p.tasks[out.TaskID]; ok && prior != pin {
+	if prior, ok := p.tasks[out.ID]; ok && prior != pin {
 		return nil, versionConflict()
 	}
-	m.TaskID, m.ContextID = out.TaskID, out.ContextID
-	if out.Status.IsTerminal() || slices.Contains([]string{"completed", "failed", "canceled", "rejected"}, strings.ToLower(string(out.Status))) {
-		delete(p.tasks, out.TaskID)
+	m.TaskID, m.ContextID = out.ID, out.ContextID
+	if out.Status.State.IsTerminal() {
+		delete(p.tasks, out.ID)
 	} else if st := p.targets[m.Name]; !m.subproject || st.BindingID == m.BindingID && st.BindingRevision == m.BindingRevision {
 		if p.tasks == nil {
 			p.tasks = make(map[string]taskPin)
 		}
-		p.tasks[out.TaskID] = pin
+		p.tasks[out.ID] = pin
 	}
-	return &Task{ID: out.TaskID, ContextID: out.ContextID, Status: TaskStatus{State: out.Status}, Output: out.Output}, nil
+	return out, nil
 }
 
 func nativeError(ctx context.Context, err error) error {

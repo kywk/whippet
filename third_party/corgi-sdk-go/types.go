@@ -31,18 +31,18 @@ const (
 
 // IsInProgress reports whether the task is still queued or running and should be polled.
 func (s TaskState) IsInProgress() bool {
-	return s == TaskStateSubmitted || s == TaskStateWorking
+	return s == TaskStateSubmitted || s == TaskStateWorking || s == "queued" || s == "working" || s == "cancelling"
 }
 
 // IsInterrupted reports whether the task is paused waiting for user input or authorization.
 func (s TaskState) IsInterrupted() bool {
-	return s == TaskStateInputRequired || s == TaskStateAuthRequired
+	return s == TaskStateInputRequired || s == TaskStateAuthRequired || s == "input_required" || s == "auth_required"
 }
 
 // IsTerminal reports whether the task has reached a final state.
 func (s TaskState) IsTerminal() bool {
 	switch s {
-	case TaskStateCompleted, TaskStateFailed, TaskStateCanceled, TaskStateRejected:
+	case TaskStateCompleted, TaskStateFailed, TaskStateCanceled, TaskStateRejected, "completed", "failed", "canceled", "rejected":
 		return true
 	default:
 		return false
@@ -98,6 +98,7 @@ type AgentSkill struct {
 
 // SendMessageRequest is the payload for POST /message:send and POST /message:stream.
 type SendMessageRequest struct {
+	ConsumerTools []ConsumerTool     `json:"-"` // Only sent by native messages:send and messages:stream.
 	Message       Message            `json:"message"`
 	Configuration *SendMessageConfig `json:"configuration,omitempty"`
 	Metadata      map[string]any     `json:"metadata,omitempty"`
@@ -144,13 +145,15 @@ func NewTextPart(text string) Part {
 // Task exposes native taskId, status and output as ID, Status.State and Output.
 // Independent A2A tasks use the standard task fields.
 type Task struct {
-	Output    any            `json:"output,omitempty"`
-	ID        string         `json:"id"`
-	ContextID string         `json:"contextId,omitempty"`
-	Status    TaskStatus     `json:"status"`
-	Artifacts []Artifact     `json:"artifacts,omitempty"`
-	History   []Message      `json:"history,omitempty"`
-	Metadata  map[string]any `json:"metadata,omitempty"`
+	ExecutionReceipt *ExecutionReceipt `json:"executionReceipt,omitempty"`
+	ToolCall         *ToolCall         `json:"toolCall,omitempty"`
+	Output           any               `json:"output,omitempty"`
+	ID               string            `json:"id"`
+	ContextID        string            `json:"contextId,omitempty"`
+	Status           TaskStatus        `json:"status"`
+	Artifacts        []Artifact        `json:"artifacts,omitempty"`
+	History          []Message         `json:"history,omitempty"`
+	Metadata         map[string]any    `json:"metadata,omitempty"`
 }
 
 // TaskStatus captures the current state, optional message, and update timestamp of a Task.

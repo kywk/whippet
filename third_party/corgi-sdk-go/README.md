@@ -250,11 +250,34 @@ for _, agent := range snapshot.Agents {
 - 送件使用握手與心跳取得的配給。管理員變更後可用 `child.Refresh(ctx)` 主動更新，與進行中的心跳合併。同一連線同一正式 ID 共用排程，預設約 10 秒一次。304 不延長證據。最後一個參照關閉即停止追蹤，伺服器設定保留。取消 `NewSubprojectClient` 的 context 可一併停止全部子案。
 - 送件仍會重新驗權。子案送件不自動重試，也不改送母案。未配給時 `SDKError.Code` 為 `agent_not_configured`，保留 `ExternalProjectID`、`AgentName` 和 `Retryable=false`。`HTTPStatus` 在本地拒絕時為 0，Gateway 拒絕未配給時為 409。401 會讓同一連線的所有專案失效。
 
-移轉待決期間仍可使用原配給。接受後沿用原 Key、外部 ID 及已開啟的 `child`，依序呼叫 `child.Refresh(ctx)` 和 `child.Status(ctx)`。待配置時停止送件，當地重配啟用後再刷新，確認需求可用才以 `Invoke` 送新件。移回來源也須重配。舊任務依原主體和目前讀權查詢，勿沿用舊對話或訂閱。詳見 [SP4 範例](../../examples/subproject/go/README.md#sp4-跨工作區往返)。
+移轉待決期間仍可使用原配給。接受後沿用原 Key、外部 ID 及已開啟的 `child`，依序呼叫 `child.Refresh(ctx)` 和 `child.Status(ctx)`。待配置時停止送件，當地重配啟用後再刷新，確認需求可用才以 `Invoke` 送新件。移回來源也須重配。SP5 的 A2A 歷史查詢依原主體和目前讀權判定，勿沿用舊對話或訂閱。詳見 [SP4 範例](../../examples/subproject/go/README.md#sp4-跨工作區往返)。
 
 舊查詢晚到可能回 `stale_snapshot`，失效的心跳可能回 `context.Canceled`。仍需要狀態且呼叫端尚未取消時可重新查詢。明拒與撤權優先，輪替時關閉舊參照並以新 Key 建立 Client。
 
 整合測試另設 `CORGI_SP2_LIVE=1`。範例建立原外部 ID 及加上 `-B` 的兩案，印出 `SP2_CREATED`。測試端為兩案各自啟用 writer 後輸入 `ENABLED`。範例檢查 reviewer 未配置、兩案各送一次 writer，印出 `SP2_SENT` 與任務 ID。輸入 `CLOSE` 釋放心跳，看到 `SP2_CLOSED` 後輸入 `EXIT`。
+
+### SP7 以需求名讀回任務
+
+保存母案、外部 ID、需求名與 taskId。程序重啟後用原主體建立 Client 並重新 Open。以下操作均接受選填的 `...corgi.CallOption`，每次呼叫只送一次，不需要記憶體中的配給或接新件的資格。
+
+```go
+child, err := children.Open(ctx, externalID)
+if err != nil { return err }
+defer child.Close()
+task, err := child.GetTask(ctx, "writer", taskID)
+if err != nil { return err }
+if r := task.ExecutionReceipt; r != nil {
+    valid, err := child.VerifyReceipt(ctx, "writer", task.ID, *r)
+    if err != nil { return err }
+    if !valid || r.ResultDigest != expectedDigest { return errors.New("結果未通過查核") }
+}
+```
+
+- `Invoke` 回當下快照，可能直接 completed。用 `task.Status.State.IsInProgress()` 判斷 queued、working、cancelling，按需以 GetTask 輪詢。具 read 才能取得可內嵌的 Output 與可選的 ExecutionReceipt。缺回條時不能採認為節點執行證據。上例的 expectedDigest 為預期結果的小寫十六進位 SHA-256。查核失敗會回 403 `receipt_invalid` 或 410 `receipt_expired`。
+- `child.CancelTask(ctx, "writer", taskID)` 需 cancel，重複取消已終態任務會回原狀態。錯名、跨案或他人任務回 404 `task_not_found`。403 `project_inaccessible` 或 `task_action_denied` 請查現權。409 `task_project_transferred` 或 `task_binding_changed` 表示移轉或配給變更，停止輪詢，不改送新目標。從 `SDKError` 讀取 HTTPStatus、Code 與 TraceID。
+- `Invoke` 和 `InvokeStream` 預設不宣告工具。可在 SendMessageRequest 設 `ConsumerTools: []corgi.ConsumerTool{{Name: "lookup", Execution: "consumer"}}`。串流用完請 Close。input_required 且 ToolCall 非空時，消費端自行核對 Name 與 Arguments、驗權、去重、執行及稽核。僅使用受管帳密，不在任務中傳秘密。
+- 具 resume 權才能以 `child.SubmitToolResult(ctx, "writer", task.ID, corgi.ToolResult{ToolCallID: task.ToolCall.ToolCallID, MessageID: messageID, Status: "completed", Output: result})` 回填。失敗填 failed。完全相同的重送回原結果，衝突回 409 `tool_result_conflict`，未核准回 403 `tool_not_allowed`。回填不能證明節點執行。
+- `child.GetTaskResources(ctx, "writer", taskID)` 需 read。將 Skills 的 Name、Version、ManifestSHA256、Loaded 與 Files 各 Path、SHA256 對照管理端核准的套件。409 `resource_load_unverified` 或 `resource_digest_mismatch` 時不可採認。Manifest 維持單正文。
 
 ## 獨立標準 A2A
 

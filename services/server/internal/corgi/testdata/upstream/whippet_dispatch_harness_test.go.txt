@@ -82,15 +82,6 @@ func TestWhippetDispatchHarness(t *testing.T) {
 	handle("/counts", func(m map[string]any) any {
 		return f.counts(t, f.child(str(m, "child")))
 	})
-	// 直接以發布別名讀回任務（管理端視角，Whippet 不使用）。
-	handle("/task", func(m map[string]any) any {
-		p := f.child(str(m, "child"))
-		r, err := f.caller.request(t.Context(), "GET", p.httpPath(str(m, "alias"))+"/tasks/"+str(m, "task"), nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return map[string]any{"status": r.status}
-	})
 	// 任務預算：scope=child|workspace|parent，mode=hard|shadow，limit 為 minor 單位。
 	handle("/budget", func(m map[string]any) any {
 		subject := str(m, "subject")

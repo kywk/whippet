@@ -2,8 +2,6 @@ package sp6
 
 import (
 	"os"
-	"reflect"
-	"sort"
 	"strings"
 	"testing"
 
@@ -80,27 +78,6 @@ func TestManifestRejects(t *testing.T) {
 		}
 		if err == nil {
 			t.Errorf("%s: expected rejection", name)
-		}
-	}
-}
-
-// 缺口證據（編譯期反射）：Subproject 沒有任務查詢／取消，AgentStatus 與 Task 不含發布別名。
-// 任何一項在上游補齊時此測試會失敗，提示 AA-12/13 改用正式能力。
-func TestGapSubprojectSurface(t *testing.T) {
-	var methods []string
-	pt := reflect.TypeOf(&corgi.Subproject{})
-	for i := 0; i < pt.NumMethod(); i++ {
-		methods = append(methods, pt.Method(i).Name)
-	}
-	sort.Strings(methods)
-	want := []string{"Close", "Invoke", "Refresh", "Status"}
-	if !reflect.DeepEqual(methods, want) {
-		t.Fatalf("Subproject surface changed: %v (baseline %v)", methods, want)
-	}
-	has := func(v any, field string) bool { _, ok := reflect.TypeOf(v).FieldByName(field); return ok }
-	for _, f := range []string{"Alias", "PublicationID", "AgentID", "NodeID", "InstanceID"} {
-		if has(corgi.AgentStatus{}, f) || has(corgi.Task{}, f) {
-			t.Errorf("upstream now exposes %s; revisit gap G1/G4", f)
 		}
 	}
 }

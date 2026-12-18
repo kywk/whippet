@@ -42,6 +42,10 @@ func (b bridgeTasks) Admit(ctx context.Context, tx *sql.Tx, c bridge.ClaimInfo) 
 }
 
 func (b bridgeTasks) Load(ctx context.Context, tx *sql.Tx, c bridge.ClaimInfo) (bridge.Task, error) {
+	return b.snapshot(ctx, tx, c, true)
+}
+
+func (b bridgeTasks) snapshot(ctx context.Context, tx *sql.Tx, c bridge.ClaimInfo, withTools bool) (bridge.Task, error) {
 	var raw []byte
 	if err := tx.QueryRowContext(ctx, `SELECT author_payload FROM runs WHERE id=$1 AND workspace_id=$2`, c.RunID, c.WorkspaceID).Scan(&raw); err != nil {
 		return bridge.Task{}, core.DBError(err)
@@ -50,7 +54,10 @@ func (b bridgeTasks) Load(ctx context.Context, tx *sql.Tx, c bridge.ClaimInfo) (
 	if json.Unmarshal(raw, &input) != nil || input.Budget == nil {
 		return bridge.Task{}, core.ErrInvalid
 	}
-	tools := author.ExternalTools(input)
+	var tools []string
+	if withTools {
+		tools = author.ExternalTools(input)
+	}
 	claim := author.ExternalClaim{RunID: c.RunID, AttemptID: c.AttemptID, LeaseID: c.LeaseID, WorkspaceID: c.WorkspaceID, State: "active", ExpiresAt: c.ExpiresAt, DeadlineAt: c.DeadlineAt,
 		ContextRevision: input.ContextRevision, AllowedTools: tools}
 	task, err := (*b.authoring).ExternalTask(ctx, tx, claim)

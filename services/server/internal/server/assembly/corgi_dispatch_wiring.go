@@ -29,7 +29,8 @@ func (c corgiTasks) Load(ctx context.Context, tx *sql.Tx, ref corgi.RunRef) (cor
 	} else if err != nil {
 		return corgi.Task{}, err
 	}
-	t, err := c.inner.Load(ctx, tx, info)
+	// SP8 draft mode offers no tool definitions or execution grants.
+	t, err := c.inner.snapshot(ctx, tx, info, false)
 	if err != nil {
 		return corgi.Task{}, err
 	}

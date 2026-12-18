@@ -5,5 +5,5 @@
     CORGI_SRC=~/workspace/corgi scripts/test/corgi-sp6/run.sh
 
 - manifest.go：由 runtimes/worker/skills 產生 whippet 命名空間的兩個需求與八份技能（references 內嵌並核對 sha256）。
-- sp6_test.go：離線 Validate、反例，與 Subproject 能力面反射護欄（上游補齊時會失敗，提示改用正式能力）。
+- sp6_test.go：離線 Validate 與反例。子案查詢及取消由 services/server/internal/corgi 整合測試以實際 SDK 呼叫驗證。
 - upstream-probes/：複製到 Corgi 原始碼拷貝（非原 checkout）執行的真實 Gateway 探針，見 docs/requirements/agent-access/corgi-sp6-findings.md。

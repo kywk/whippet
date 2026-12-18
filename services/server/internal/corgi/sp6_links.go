@@ -122,8 +122,11 @@ VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT (workspace_id) DO NOTHING`, workspaceID, s
 // Claim takes a short lease so only one instance works a link at a time.
 func (s linkStore) Claim(ctx context.Context, workspaceID string, lease time.Duration) (Link, bool, error) {
 	until := time.Now().UTC().Add(lease).Format(time.RFC3339Nano)
-	row := s.db.QueryRowContext(ctx, `UPDATE corgi_links SET create_payload=jsonb_set(create_payload,'{runtime,claimUntil}',to_jsonb($2::text),true)
-WHERE workspace_id=$1 AND (create_payload#>>'{runtime,claimUntil}' IS NULL OR (create_payload#>>'{runtime,claimUntil}')::timestamptz < now())
+	row := s.db.QueryRowContext(ctx, `UPDATE corgi_links SET create_payload=jsonb_set(
+ CASE WHEN create_payload#>>'{runtime,claimUntil}' IS NULL THEN create_payload
+ ELSE jsonb_set(create_payload,'{runtime,lastError}','"unknown_result"'::jsonb) END,
+ '{runtime,claimUntil}',to_jsonb($2::text),true)
+WHERE workspace_id=$1 AND project_id IS NULL AND (create_payload#>>'{runtime,claimUntil}' IS NULL OR (create_payload#>>'{runtime,claimUntil}')::timestamptz < now())
 RETURNING `+linkCols, workspaceID, until)
 	l, err := scanLink(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -142,7 +145,7 @@ func (s linkStore) Save(ctx context.Context, l Link, status string, projectID st
  create_payload=jsonb_set(create_payload,'{runtime}',$4::jsonb,true),
  revision=revision+CASE WHEN status<>$2 OR (project_id IS NULL AND $3<>'') THEN 1 ELSE 0 END,
  last_checked_at=now(),updated_at=now()
-WHERE workspace_id=$1`, l.WorkspaceID, status, projectID, string(rtJSON))
+WHERE workspace_id=$1 AND (create_payload#>>'{runtime,claimUntil}')::timestamptz IS NOT DISTINCT FROM $5::timestamptz`, l.WorkspaceID, status, projectID, string(rtJSON), l.Runtime.ClaimUntil)
 	if err != nil {
 		return err
 	}

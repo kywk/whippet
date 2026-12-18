@@ -21,7 +21,7 @@ import (
 
 type stubRuntime struct{ sends *int }
 
-func (r stubRuntime) Acquire(context.Context, string) (corgi.DispatchLease, error) {
+func (r stubRuntime) Acquire(context.Context, string, corgi.Progress) (corgi.DispatchLease, error) {
 	return stubLease{r.sends}, nil
 }
 
@@ -30,21 +30,18 @@ type stubLease struct{ sends *int }
 func (stubLease) Binding(context.Context, string) (corgi.Binding, error) {
 	return corgi.Binding{ID: "bind_stub", Revision: 1}, nil
 }
-func (l stubLease) Invoke(context.Context, string, corgisdk.SendMessageRequest) (*corgisdk.Task, error) {
+func (l stubLease) Invoke(_ context.Context, name string, _ corgisdk.SendMessageRequest) (*corgisdk.Task, error) {
 	*l.sends++
+	if name == "qa-author" {
+		return &corgisdk.Task{ID: "task-draft", ContextID: "ctx-draft", Status: corgisdk.TaskStatus{State: "completed"}, Output: map[string]any{"candidate": map[string]any{"message": "已加入標題檢查。", "script": "await page.title();", "requestValidation": false}}}, nil
+	}
 	return &corgisdk.Task{ID: "task-stub", ContextID: "ctx-stub", Status: corgisdk.TaskStatus{State: "completed"},
-		Output: map[string]any{"candidate": map[string]any{"message": "範圍已確認。"}}}, nil
+		Output: map[string]any{"proposal": map[string]any{"message": "範圍已確認。"}}}, nil
 }
 func (stubLease) Release() {}
 
-// noTools keeps the real snapshot but drops the tool list, standing in for a
-// task that needs no Whippet tool (the real loader always lists tools → G3).
-type noTools struct{ inner corgi.TaskLoader }
-
-func (n noTools) Load(ctx context.Context, tx *sql.Tx, ref corgi.RunRef) (corgi.Task, error) {
-	t, err := n.inner.Load(ctx, tx, ref)
-	t.AllowedTools = nil
-	return t, err
+func (stubLease) Snapshot(context.Context, corgi.Progress, bool) (*corgisdk.Task, error) {
+	panic("unexpected task lookup")
 }
 
 func newCorgiFlow(t *testing.T) (*bridgeFlow, string) {
@@ -84,7 +81,7 @@ func newCorgiFlow(t *testing.T) (*bridgeFlow, string) {
 }
 
 func TestCorgiRouteIsAcceptedAndQueuedForTheDispatcher(t *testing.T) {
-	f, src := newCorgiFlow(t)
+	f, _ := newCorgiFlow(t)
 	run := f.interview(t, "請確認設定範圍。")
 	var kind, exec string
 	var inst sql.NullString
@@ -94,29 +91,10 @@ func TestCorgiRouteIsAcceptedAndQueuedForTheDispatcher(t *testing.T) {
 	if kind != "corgi" || exec != "managed" || inst.Valid || f.runState(t, run) != "queued" {
 		t.Fatalf("route %s %s %v status=%s", kind, exec, inst, f.runState(t, run))
 	}
-	// Real task snapshot: it carries Whippet tools, which Corgi cannot honour (G3). Refused, nothing sent.
 	sends := 0
 	d := f.p.corgiDispatcher()
 	d.Runtime = stubRuntime{&sends}
-	v, err := d.Dispatch(f.ctx, run)
-	if err != nil || v.State != "closed" || v.Outcome != "failed" || v.Progress.Reason != corgi.ReasonToolsBlocked || v.Progress.Gap != corgi.GapG3 || sends != 0 {
-		t.Fatalf("%+v %v sends=%d", v, err, sends)
-	}
-	var runErr string
-	f.p.DB.QueryRowContext(f.ctx, `SELECT error FROM runs WHERE id=$1`, run).Scan(&runErr)
-	if f.runState(t, run) != "failed" || runErr != corgi.ReasonToolsBlocked {
-		t.Fatalf("run %s %q", f.runState(t, run), runErr)
-	}
-	_ = src
-}
 
-func TestCorgiCompletedCandidateIsAppliedOnce(t *testing.T) {
-	f, _ := newCorgiFlow(t)
-	run := f.interview(t, "請確認設定範圍。")
-	sends := 0
-	d := f.p.corgiDispatcher()
-	d.Runtime = stubRuntime{&sends}
-	d.Tasks = noTools{d.Tasks}
 	v, err := d.Dispatch(f.ctx, run)
 	if err != nil || v.State != "closed" || v.Outcome != "succeeded" || sends != 1 || v.Progress.TaskID != "task-stub" || v.Progress.NativeState != "completed" {
 		t.Fatalf("%+v %v sends=%d", v, err, sends)
@@ -128,6 +106,34 @@ func TestCorgiCompletedCandidateIsAppliedOnce(t *testing.T) {
 	again, err := d.Dispatch(f.ctx, run)
 	if err != nil || again.AttemptID != v.AttemptID || sends != 1 || f.assistantMessages(t) != 1 {
 		t.Fatalf("%+v %v sends=%d messages=%d", again, err, sends, f.assistantMessages(t))
+	}
+}
+
+func TestCorgiQADraft(t *testing.T) {
+	f, _ := newCorgiFlow(t)
+	p, ctx := f.p, f.ctx
+	test, err := p.TestcaseService.CreateTest(ctx, f.ws.ID, "corgi draft", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess, _, err := p.TestcaseService.StartEditingSession(ctx, test.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub, err := p.AuthorService.CreateAuthor(ctx, test.ID, sess.ID, "請把標題檢查寫進腳本。", sess.Draft.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := p.corgiDispatcher()
+	sends := 0
+	d.Runtime = stubRuntime{&sends}
+	if err = d.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var script string
+	err = p.DB.QueryRowContext(ctx, `SELECT r.script FROM drafts d JOIN draft_revisions r ON r.test_id=d.test_id AND r.revision=d.current_revision WHERE d.test_id=$1`, test.ID).Scan(&script)
+	if err != nil || script != "await page.title();" || sends != 1 || f.runState(t, sub.Run.ID) != "succeeded" {
+		t.Fatalf("QA draft: %v sends=%d state=%s", err, sends, f.runState(t, sub.Run.ID))
 	}
 }
 

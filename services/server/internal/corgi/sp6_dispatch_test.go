@@ -10,7 +10,7 @@ import (
 )
 
 func TestTaskStateVocabulariesStayApart(t *testing.T) {
-	for state, want := range map[string]Phase{"working": PhaseAccepted, "completed": PhaseCompleted, "failed": PhaseFailed, "canceled": PhaseCancelled, "rejected": PhaseRejected, "input_required": PhaseInputRequired} {
+	for state, want := range map[string]Phase{"cancelling": PhaseAccepted, "working": PhaseAccepted, "completed": PhaseCompleted, "failed": PhaseFailed, "canceled": PhaseCancelled, "rejected": PhaseRejected, "input_required": PhaseInputRequired} {
 		native, a2a, got := taskPhase(state)
 		if got != want || native != state || a2a != "" {
 			t.Errorf("native %s → %s/%s/%s", state, native, a2a, got)
@@ -50,11 +50,12 @@ func TestClassifySend(t *testing.T) {
 		{"budget", api(409, "task_budget_exhausted", 0), sendRejected, ReasonBudget, "trace_x", false, 0},
 		{"price", api(403, "task_price_unavailable", 0), sendRejected, ReasonPrice, "trace_x", false, 0},
 		{"rate limit", api(429, "rate_limited", 3*time.Second), sendRetry, "rate_limited", "trace_x", true, 3 * time.Second},
-		{"server error", api(503, "transport_error", 0), sendUnknown, "unknown_result", "trace_x", true, 0},
-		{"transport", &corgisdk.SDKError{Code: "transport_error"}, sendUnknown, "unknown_result", "", true, 0},
-		{"plain network error", fmt.Errorf("connection reset"), sendUnknown, "unknown_result", "", true, 0},
+		{"server error", api(503, "transport_error", 0), sendUnknown, "unknown_result", "trace_x", false, 0},
+		{"transport", &corgisdk.SDKError{Code: "transport_error"}, sendUnknown, "unknown_result", "", false, 0},
+		{"plain network error", fmt.Errorf("connection reset"), sendUnknown, "unknown_result", "", false, 0},
 		{"binding moved before sending", &corgisdk.SDKError{Code: "version_conflict"}, sendNotSent, ReasonBindingChanged, "", false, 0},
 		{"unassigned before sending", &corgisdk.SDKError{Code: "unassigned"}, sendNotSent, ReasonUnavailable, "", false, 0},
+		{"action denied", api(403, "task_action_denied", 0), sendRejected, "task_action_denied", "trace_x", false, 0},
 		{"other 4xx", api(403, "permission_denied", 0), sendRejected, ReasonRejected, "trace_x", false, 0},
 		{"conflict", api(409, "revision_conflict", 0), sendRejected, ReasonRejected, "trace_x", false, 0},
 	}
@@ -63,7 +64,7 @@ func TestClassifySend(t *testing.T) {
 		if f.Kind != c.kind || f.Reason != c.reason || f.TraceID != c.trace || f.RetryAfter != c.retryFor {
 			t.Errorf("%s: %+v", c.name, f)
 		}
-		if resend := f.Kind == sendRetry || f.Kind == sendUnknown; resend != c.resend {
+		if resend := f.Kind == sendRetry; resend != c.resend {
 			t.Errorf("%s: resend=%v", c.name, resend)
 		}
 	}
@@ -71,14 +72,14 @@ func TestClassifySend(t *testing.T) {
 
 func TestCandidateOf(t *testing.T) {
 	ok := map[string]any{"candidate": map[string]any{"a": 1}}
-	if raw, err := candidateOf(ok); err != nil || string(raw) != `{"a":1}` {
+	if raw, err := candidateOf("qa-author", ok); err != nil || string(raw) != `{"a":1}` {
 		t.Fatalf("%s %v", raw, err)
 	}
-	if raw, err := candidateOf(map[string]any{"proposal": map[string]any{"b": 2}}); err != nil || string(raw) != `{"b":2}` {
+	if raw, err := candidateOf("workspace-setup", map[string]any{"proposal": map[string]any{"b": 2}}); err != nil || string(raw) != `{"b":2}` {
 		t.Fatalf("%s %v", raw, err)
 	}
-	for name, out := range map[string]any{"nil": nil, "string": "text", "none": map[string]any{"x": 1}, "both": map[string]any{"candidate": map[string]any{}, "proposal": map[string]any{}}, "not object": map[string]any{"candidate": "x"}} {
-		if _, err := candidateOf(out); err == nil {
+	for name, out := range map[string]any{"nil": nil, "string": "text", "wrong role": map[string]any{"proposal": map[string]any{}}, "none": map[string]any{"x": 1}, "both": map[string]any{"candidate": map[string]any{}, "proposal": map[string]any{}}, "not object": map[string]any{"candidate": "x"}} {
+		if _, err := candidateOf("qa-author", out); err == nil {
 			t.Errorf("%s accepted", name)
 		}
 	}

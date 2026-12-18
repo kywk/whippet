@@ -4,6 +4,8 @@
 
 ## Agent 接入與委派執行
 
+2026-12-18 [SP85 子案改接](../requirements/agent-access/corgi.md#sp85-執行與對帳)（GPT-6）離線實作完成。隔離 Gateway 驗證子案重啟查回、取消與跨案拒絕，兩角色零工具成果以替身驗證寫回。上游 1d935d6 的子案查詢 404、409 未附 traceId，兩項追蹤驗收受阻，待上游補齊後複驗。實機配給及模型驗收留給 SP88。以下 AA 紀錄沿用各批當時基準。
+
 [規格](../requirements/agent-access/spec.md) · [架構圖](../architecture/agent-access.md) · [目標契約](../../contracts/agent-access-v1.md) · [任務卡](../requirements/agent-access/tickets/README.md) · [驗收](../requirements/agent-access/acceptance.md) · [開工](../requirements/agent-access/pm-prompt.md) · [分工](delegation.md#agent-接入與委派執行)
 
 2026-12-17 設計基準為 Whippet 9f455f7 與 Corgi 3d126ef。Q1–Q20 已確認。Go 1.27.4 上游 SDK 與 admin 測試通過，含 18 個子案測試。兩項需求、八份主文通過離線 Validate。尚無 Whippet 新路徑、真實 Gateway、模型或外部宿主整合結果。

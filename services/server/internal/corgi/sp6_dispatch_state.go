@@ -17,7 +17,7 @@ import (
 // Gaps recorded in AA-04 (corgi-sp6-findings §6). A path blocked by a gap
 // answers with BlockedError and never falls back to a guessed route.
 const (
-	GapG1 = "G1" // Subproject has no GetTask/CancelTask and no requirement→alias mapping
+	GapG1 = "G1" // unknown send with no task ID
 	GapG3 = "G3" // no tool consumption / resource lease path for subproject tasks
 	GapG4 = "G4" // no verifiable executing-instance mapping or secret channel
 )
@@ -26,7 +26,6 @@ const (
 // and the query view, never raw upstream text.
 const (
 	ReasonTaskQueryBlocked   = "corgi_task_query_blocked"
-	ReasonCancelBlocked      = "corgi_cancel_blocked"
 	ReasonToolsBlocked       = "corgi_tools_unavailable"
 	ReasonCredentialsBlocked = "corgi_credentials_unavailable"
 	ReasonEvidenceBlocked    = "corgi_evidence_unavailable"
@@ -89,11 +88,13 @@ func (p Phase) Terminal() bool {
 	return false
 }
 
-// Executor is the executing-instance evidence. G4: Corgi's consumer API does
-// not say which node ran the task, so it is never marked verified.
+// Executor records unverified receipt metadata only. It grants no authority.
 type Executor struct {
-	Verified bool   `json:"verified"`
-	Gap      string `json:"gap,omitempty"`
+	NodeID       string `json:"nodeId,omitempty"`
+	AttemptID    string `json:"attemptId,omitempty"`
+	ResultDigest string `json:"resultDigest,omitempty"`
+	Verified     bool   `json:"verified"`
+	Gap          string `json:"gap,omitempty"`
 }
 
 // Progress is stored under {"corgi": ...} in dispatch_attempts.progress.
@@ -132,7 +133,7 @@ type Progress struct {
 // (messages:send), which is lower case ("working", "completed", ...).
 func NativePhase(state string) (Phase, bool) {
 	switch strings.ToLower(strings.TrimSpace(state)) {
-	case "submitted", "queued", "pending", "working", "running", "dispatched":
+	case "cancelling", "submitted", "queued", "pending", "working", "running", "dispatched":
 		return PhaseAccepted, true
 	case "input_required", "input-required":
 		return PhaseInputRequired, true
@@ -232,6 +233,8 @@ func classifySend(err error) sendFailure {
 		}
 	}
 	switch {
+	case code == "task_action_denied" || code == "task_not_found" || code == "task_binding_changed" || code == "task_project_transferred" || code == "project_inaccessible":
+		f.Kind, f.Reason = sendRejected, code
 	case code == ReasonBudget:
 		f.Kind, f.Reason = sendRejected, ReasonBudget
 	case code == ReasonPrice:

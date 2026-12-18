@@ -93,9 +93,16 @@ func (m *Subprojects) Settings(ctx context.Context, sourceID string) (ParentSett
 }
 
 func (m *Subprojects) client(ctx context.Context, sourceID string) (*corgisdk.SubprojectClient, ParentSettings, error) {
+	return m.clientForVersion(ctx, sourceID, 0)
+}
+
+func (m *Subprojects) clientForVersion(ctx context.Context, sourceID string, version int) (*corgisdk.SubprojectClient, ParentSettings, error) {
 	s, err := m.Settings(ctx, sourceID)
 	if err != nil {
 		return nil, s, err
+	}
+	if version != 0 && s.Version != version {
+		return nil, s, errPrincipal
 	}
 	if !s.Configured() {
 		return nil, s, fmt.Errorf("%w: corgi source not configured", core.ErrConflict)
@@ -130,7 +137,9 @@ func (m *Subprojects) assignedSource(ctx context.Context, workspaceID string) (s
 	err = m.db.QueryRowContext(ctx, `SELECT s.id,v.config FROM role_assignments a
 JOIN agent_sources s ON s.id=a.source_id AND s.kind='corgi' AND s.enabled
 JOIN agent_source_versions v ON v.source_id=s.id AND v.version=s.current_version
-WHERE a.workspace_id=$1 AND a.state='assigned' ORDER BY a.role LIMIT 1`, workspaceID).Scan(&sourceID, &extra)
+WHERE a.workspace_id=$1 AND a.state='assigned' AND a.role=ANY(s.roles)
+ AND EXISTS(SELECT 1 FROM source_grants g WHERE g.workspace_id=a.workspace_id AND g.source_id=s.id AND g.role=a.role)
+ AND EXISTS(SELECT 1 FROM workspaces w WHERE w.id=a.workspace_id AND w.archive_status='active') ORDER BY a.role LIMIT 1`, workspaceID).Scan(&sourceID, &extra)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", "", ErrNoCorgiAssignment
 	}
@@ -241,8 +250,14 @@ func (m *Subprojects) createOne(ctx context.Context, workspaceID string) error {
 	if err != nil || !ok {
 		return err
 	}
-	if l.ProjectID != "" {
-		return m.links.Save(ctx, l, l.Status, "", l.Runtime)
+	source, parent, err := m.assignedSource(ctx, workspaceID)
+	if err != nil && !errors.Is(err, ErrNoCorgiAssignment) {
+		return err
+	}
+	if source != l.SourceID || parent != l.ParentProjectID {
+		rt := l.Runtime
+		rt.LastError = ReasonAssignmentChanged
+		return m.links.Save(ctx, l, LinkNoAccess, "", rt)
 	}
 	sc, _, err := m.client(ctx, l.SourceID)
 	rt := l.Runtime
@@ -254,9 +269,20 @@ func (m *Subprojects) createOne(ctx context.Context, workspaceID string) error {
 		rt.RetryAt = &at
 		return m.links.Save(ctx, l, LinkCreating, "", rt)
 	}
-	if rt.Attempts > 0 { // an earlier try may have succeeded without a response
+	if rt.Attempts > 0 || rt.LastError == "unknown_result" {
 		if found, ferr := sc.Subproject(ctx, l.ExternalProjectID); ferr == nil {
 			return m.adopt(ctx, l, found, rt)
+		} else if rt.LastError == "unknown_result" {
+			// A lost response or expired lease does not prove the child is absent.
+			u := classify(ferr)
+			rt.TraceID = u.trace
+			if u.status == 403 || u.status == 404 {
+				return m.links.Save(ctx, l, LinkNoAccess, "", rt)
+			}
+			rt.Attempts++
+			at := time.Now().UTC().Add(max(u.retryAfter, backoff(rt.Attempts)))
+			rt.RetryAt = &at
+			return m.links.Save(ctx, l, LinkCreating, "", rt)
 		}
 	}
 	created, err := sc.CreateSubproject(ctx, corgisdk.CreateSubprojectRequest{
@@ -300,6 +326,10 @@ func (m *Subprojects) createOne(ctx context.Context, workspaceID string) error {
 }
 
 func (m *Subprojects) adopt(ctx context.Context, l Link, s *corgisdk.SubprojectSummary, rt LinkRuntime) error {
+	if s.ExternalProjectID != l.ExternalProjectID || s.Name != l.Name {
+		rt.LastError = "create_conflict"
+		return m.links.Save(ctx, l, LinkUnavailable, "", rt)
+	}
 	status, err := mapCorgiStatus(s.Status)
 	if err != nil {
 		rt.LastError = "invalid_status"
@@ -335,10 +365,8 @@ func (m *Subprojects) Reconcile(ctx context.Context, workspaceID string) (Link, 
 	}
 	if l.ProjectID == "" {
 		// A manual retry (also after 403/404/409) reuses the original key.
-		rt := l.Runtime
-		rt.RetryAt = nil
-		if err := m.links.Save(ctx, l, LinkCreating, "", rt); err != nil {
-			return l, err
+		if l.Runtime.LastError == "rate_limited" && l.Runtime.RetryAt != nil && time.Now().Before(*l.Runtime.RetryAt) {
+			return l, nil
 		}
 		if err := m.createOne(ctx, workspaceID); err != nil {
 			return l, err
