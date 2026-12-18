@@ -8,7 +8,6 @@ import (
 	"errors"
 
 	"github.com/whippet/whippet/services/server/internal/core"
-	"github.com/whippet/whippet/services/server/internal/corgi"
 	"github.com/whippet/whippet/services/server/internal/testcase"
 	"github.com/whippet/whippet/services/server/internal/toolregistry"
 )
@@ -104,13 +103,6 @@ func (p *Service[R]) harnessPlatform(ctx context.Context, run, attempt string, r
 	if !validAuthority || currentAttempt.String != attempt || (token == nil && released) || (status != "running" && status != "dispatched") {
 		return nil, ErrHistoryUnavailable
 	}
-	var dispatch *corgi.Dispatch
-	if token == nil {
-		dispatch, err = p.gateway.Callback(ctx, tx, run, attempt, manager)
-		if err != nil {
-			return nil, err
-		}
-	}
 	// Plan-owned Module runs cannot outlive or escape their exact Stage binding.
 	if input.Platform != nil && input.Platform.PlanID != nil {
 		if err := p.plans.CheckBinding(ctx, tx, input, test, session, run); err != nil {
@@ -150,9 +142,6 @@ func (p *Service[R]) harnessPlatform(ctx context.Context, run, attempt string, r
 		if priorHash != hash || (token == nil && !authorized()) {
 			return nil, ErrHistoryUnavailable
 		}
-		if err := p.gateway.AuthorizeTool(ctx, tx, dispatch, request.CallID, request.Name, core.ScriptHash(string(canonical)), true); err != nil {
-			return nil, err
-		}
 		return result, tx.Commit()
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
@@ -164,9 +153,6 @@ func (p *Service[R]) harnessPlatform(ctx context.Context, run, attempt string, r
 	}
 	if calls >= input.Budget.MaxToolCalls {
 		return nil, ErrHistoryUnavailable
-	}
-	if err := p.gateway.AuthorizeTool(ctx, tx, dispatch, request.CallID, request.Name, core.ScriptHash(string(canonical)), false); err != nil {
-		return nil, err
 	}
 	var output any
 	switch request.Name {

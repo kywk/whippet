@@ -151,7 +151,7 @@ func (p *Service) Cancel(ctx context.Context, id string) (Run, error) {
 		return Run{}, err
 	}
 	defer tx.Rollback()
-	workspaceID, kind, gateway, err := readCancellation(ctx, tx, id)
+	workspaceID, kind, err := readCancellation(ctx, tx, id)
 	if err != nil {
 		return Run{}, core.DBError(err)
 	}
@@ -168,7 +168,7 @@ func (p *Service) Cancel(ctx context.Context, id string) (Run, error) {
 	if err := p.cancel.CancelExternalClaim(ctx, tx, id); err != nil {
 		return Run{}, err
 	}
-	changed, err := cancelRun(ctx, tx, id, gateway)
+	changed, err := cancelRun(ctx, tx, id)
 	if err != nil {
 		return Run{}, err
 	}

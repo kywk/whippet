@@ -138,12 +138,6 @@ func (s *Service) interactiveAuthorStart(ctx context.Context, token core.AgentTo
 	if active {
 		return nil, core.ErrConflict
 	}
-	if pending, err := s.deps.Gateway.ExternalClaimPending(ctx, tx, token.ID); err != nil || pending {
-		if err != nil {
-			return nil, err
-		}
-		return nil, core.ErrConflict
-	}
 	if session.WorkspaceID != token.WorkspaceID || d.ScriptOrigin != "ai" || args.Revision != d.Revision || args.ContextRevision != session.ContextRevision {
 		return nil, core.ErrConflict
 	}
@@ -167,10 +161,11 @@ func (s *Service) interactiveAuthorStart(ctx context.Context, token core.AgentTo
 	if err != nil {
 		return nil, err
 	}
-	if err := s.deps.Gateway.ReserveExternal(ctx, tx, runID, token.ID, args.RequestID); err != nil {
+	task, err := s.deps.Author.ClaimInteractiveExternalRun(ctx, tx, token, args.RequestID, runID)
+	if err != nil {
 		return nil, err
 	}
-	result := pendingInteractiveAuthor{runID}
+	result := map[string]any{"task": task}
 	authorizationRevision, err := s.deps.Workspaces.AuthorizationRevision(ctx, tx, token.WorkspaceID)
 	if err != nil {
 		return nil, err
@@ -181,18 +176,9 @@ func (s *Service) interactiveAuthorStart(ctx context.Context, token core.AgentTo
 	return s.finishInteractiveAuthorStart(ctx, tx, token, args.RequestID, result)
 }
 
-type pendingInteractiveAuthor struct{ run string }
-
 func (s *Service) finishInteractiveAuthorStart(ctx context.Context, tx *sql.Tx, token core.AgentToken, request string, result any) (any, error) {
 	if err := tx.Commit(); err != nil {
 		return nil, err
-	}
-	if pending, ok := result.(pendingInteractiveAuthor); ok {
-		task, err := s.deps.Author.ClaimExternalGateway(ctx, token, request, pending.run)
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{"task": task}, nil
 	}
 	return result, nil
 }
@@ -208,7 +194,7 @@ func (s *Service) replayInteractiveAuthorStart(ctx context.Context, tx *sql.Tx, 
 	if err := s.deps.Workspaces.RequireConfirmedScope(ctx, tx, token.WorkspaceID); err != nil {
 		return nil, err
 	}
-	currentRevision, err := s.deps.Gateway.ExternalRunAuthorizationRevision(ctx, tx, saved.RunID, token.WorkspaceID)
+	currentRevision, err := author.ExternalRunAuthorizationRevision(ctx, tx, saved.RunID, token.WorkspaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -216,22 +202,8 @@ func (s *Service) replayInteractiveAuthorStart(ctx context.Context, tx *sql.Tx, 
 		return nil, core.ErrConflict
 	}
 	c, err := s.deps.Author.ReadScopedExternalClaim(ctx, tx, saved.RunID, token.ID, token.WorkspaceID)
-	if errors.Is(err, core.ErrNotFound) {
-		exists, err := s.deps.Gateway.HasActiveExternalReservation(ctx, tx, saved.RunID, token.ID)
-		if err != nil {
-			return nil, err
-		}
-		if exists {
-			return pendingInteractiveAuthor{saved.RunID}, nil
-		}
-	}
 	if err != nil {
 		return nil, err
-	}
-	if c.State == "active" {
-		if err = s.deps.Author.RenewExternalClaim(ctx, tx, c); err != nil {
-			return nil, err
-		}
 	}
 	task, err := s.deps.Author.ExternalTask(ctx, tx, c)
 	if err != nil {

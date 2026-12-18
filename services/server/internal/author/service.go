@@ -5,7 +5,6 @@ import (
 	"database/sql"
 
 	"github.com/whippet/whippet/services/server/internal/core"
-	"github.com/whippet/whippet/services/server/internal/corgi"
 	"github.com/whippet/whippet/services/server/internal/testcase"
 	"github.com/whippet/whippet/services/server/internal/workspace"
 )
@@ -46,27 +45,6 @@ type WorkspaceService interface {
 	ReadyForWorkspaceLogin() bool
 	CredentialTransportProtected() bool
 	HasSecretVault() bool
-}
-
-type Gateway interface {
-	RecordExternalClaimReceipt(context.Context, core.Execer, string, string, string) error
-	ExternalClaimPending(context.Context, core.QueryDB, string) (bool, error)
-	ReserveExternal(context.Context, core.Execer, string, string, string) error
-	HasUnreportedExternalClaim(context.Context, core.QueryDB, string, string) (bool, error)
-	FindExternalReservation(context.Context, core.QueryDB, string, string, string) (string, string, error)
-	LockNextExternalRun(context.Context, core.QueryDB, string, string) (string, error)
-	HasDispatch(context.Context, core.QueryDB, string, string) (bool, error)
-	CheckDispatchActor(context.Context, core.QueryDB, string) error
-	AdmitAuthor(context.Context, *sql.Tx, string, string) (*corgi.Admission, error)
-	SaveDispatch(context.Context, *sql.Tx, corgi.Admission, string, string) error
-	Callback(context.Context, core.QueryDB, string, string, string) (*corgi.Dispatch, error)
-	AuthorizeTool(context.Context, *sql.Tx, *corgi.Dispatch, string, string, string, bool) error
-	RequireTarget(context.Context, core.QueryDB, string, bool) error
-	ClaimExternal(context.Context, core.AgentToken, string, string) (bool, error)
-	ExternalAuthority(context.Context, core.QueryDB, corgi.ExternalClaim, corgi.ToolPolicy) (*corgi.Dispatch, error)
-	RenewExternal(context.Context, *corgi.Dispatch) error
-	StageExternal(context.Context, core.AgentToken, string, string, string, string, []byte, [32]byte) error
-	FinishExternalInTx(context.Context, *sql.Tx, string) error
 }
 
 type TokenStore interface {
@@ -116,7 +94,6 @@ type Dependencies[R RunReference] struct {
 	Tests      EditingService
 	Runs       RunStore[R]
 	Workspaces WorkspaceService
-	Gateway    Gateway
 	// Managed is optional; nil keeps every route on Gateway.
 	Managed       ManagedAuthor
 	Tokens        TokenStore
@@ -135,7 +112,6 @@ type Service[R RunReference] struct {
 	store         store
 	runs          RunStore[R]
 	workspaces    WorkspaceService
-	gateway       Gateway
 	managed       ManagedAuthor
 	tokens        TokenStore
 	plans         PlanService
@@ -148,7 +124,7 @@ type Service[R RunReference] struct {
 
 func NewService[R RunReference](db *sql.DB, deps Dependencies[R]) *Service[R] {
 	return &Service[R]{
-		messageActor: deps.MessageActor, tests: deps.Tests, store: store{db}, runs: deps.Runs, workspaces: deps.Workspaces, gateway: deps.Gateway, managed: deps.Managed,
+		messageActor: deps.MessageActor, tests: deps.Tests, store: store{db}, runs: deps.Runs, workspaces: deps.Workspaces, managed: deps.Managed,
 		tokens: deps.Tokens, plans: deps.Plans, reports: deps.Reports, authorIntent: deps.AuthorIntent, newTestReview: deps.NewTestReview, browser: deps.Browser,
 	}
 }
@@ -161,7 +137,6 @@ type CompletionResult struct {
 type EnqueueBinding struct {
 	AuthorizationRevision *int64
 	ScopeProposalID       *string
-	GatewayActor          string
 	ChainBudget           *ChainBudget
 }
 

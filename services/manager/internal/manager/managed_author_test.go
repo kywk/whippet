@@ -26,7 +26,7 @@ func managedDispatch(t *testing.T) Dispatch {
 // Managed authoring needs neither Corgi nor the legacy gateway switch.
 func TestManagedAuthorRunsWithoutCorgi(t *testing.T) {
 	m, docker, ctx := lifecycleManager(t, 1)
-	m.cfg.ManagedAuthor, m.cfg.GatewayAuthor = true, false
+	m.cfg.ManagedAuthor, m.cfg.ManagedBrowser = true, false
 	d := managedDispatch(t)
 	env := message("manager-test", "dispatch", newID(), newID(), d)
 	docker.add(env)
@@ -102,11 +102,47 @@ func TestManagedAuthorConfigEnv(t *testing.T) {
 	t.Setenv("WORKER_IMAGE", "img")
 	t.Setenv("WHIPPET_MANAGED_AUTHOR", "true")
 	cfg, err := LoadConfig()
-	if err != nil || !cfg.ManagedAuthor || cfg.GatewayAuthor {
+	if err != nil || !cfg.ManagedAuthor || cfg.ManagedBrowser {
 		t.Fatalf("%+v %v", cfg, err)
 	}
 	t.Setenv("WHIPPET_MANAGED_AUTHOR", "yes")
 	if _, err := LoadConfig(); err == nil {
 		t.Fatal("invalid value accepted")
+	}
+}
+
+// WHIPPET_MANAGED_BROWSER is independent of WHIPPET_MANAGED_AUTHOR and the old
+// Corgi-named switch no longer has any effect.
+func TestManagedBrowserFlagIsIndependent(t *testing.T) {
+	t.Setenv("SERVER_URL", "https://server.test")
+	t.Setenv("MANAGER_TOKEN", "t")
+	t.Setenv("MANAGER_ID", "m")
+	t.Setenv("WORKER_IMAGE", "img")
+	t.Setenv("WHIPPET_MANAGED_BROWSER", "true")
+	t.Setenv("WHIPPET_AGENT_GATEWAY_AUTHOR", "true")
+	cfg, err := LoadConfig()
+	if err != nil || !cfg.ManagedBrowser || cfg.ManagedAuthor {
+		t.Fatalf("%+v %v", cfg, err)
+	}
+	m, _, _ := lifecycleManager(t, 1)
+	m.cfg.ManagedBrowser = true
+	var hello map[string]any
+	if json.Unmarshal(m.hello().Payload, &hello) != nil || hello["managedBrowser"] != true || hello["agentGateway"] != nil || hello["managedAuthor"] != nil {
+		t.Fatalf("hello %v", hello)
+	}
+	t.Setenv("WHIPPET_MANAGED_BROWSER", "yes")
+	if _, err := LoadConfig(); err == nil {
+		t.Fatal("invalid value accepted")
+	}
+}
+
+// A relayed (agentGateway) dispatch that is not a managed author has no source any more.
+func TestGatewayDispatchWithoutManagedIsRefused(t *testing.T) {
+	m, _, ctx := lifecycleManager(t, 1)
+	m.cfg.ManagedAuthor = true
+	d := m7Dispatch(t, false)
+	d.Gateway = true
+	if err := m.accept(ctx, message("manager-test", "dispatch", newID(), newID(), d)); err == nil {
+		t.Fatal("relay dispatch without managed accepted")
 	}
 }

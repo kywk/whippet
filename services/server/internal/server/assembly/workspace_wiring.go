@@ -7,28 +7,22 @@ import (
 	"github.com/whippet/whippet/services/server/internal/author"
 	"github.com/whippet/whippet/services/server/internal/browser"
 	"github.com/whippet/whippet/services/server/internal/core"
-	"github.com/whippet/whippet/services/server/internal/corgi"
 	"github.com/whippet/whippet/services/server/internal/plan"
 	"github.com/whippet/whippet/services/server/internal/run"
 	"github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 func (p *services) WithWorkspace(config workspace.Config) *services {
-	p.WorkspaceService = workspace.NewService(p.DB, config, p.accessRoles, p.accessAudits, workspaceRunAccess{&p.RunService, &p.Corgi}, p.TestcaseService, workspace.NewWorkService(run.WorkspaceRunStore{}, author.ClaimCancellationStore{}, browser.LifecycleStore{}, workspacePlanWork{&p.PlanService}))
+	p.WorkspaceService = workspace.NewService(p.DB, config, p.accessRoles, p.accessAudits, workspaceRunAccess{&p.RunService}, p.TestcaseService, workspace.NewWorkService(run.WorkspaceRunStore{}, author.ClaimCancellationStore{}, browser.LifecycleStore{}, workspacePlanWork{&p.PlanService}))
 	return p
 }
 
 type workspaceRunAccess struct {
-	runs    **run.Service
-	gateway **corgi.Service
+	runs **run.Service
 }
 
 func (p workspaceRunAccess) LockWorkspaceRunAttempt(ctx context.Context, tx *sql.Tx, manager, runID, attempt string) (string, error) {
 	return run.LockAttempt(ctx, tx, manager, runID, attempt)
-}
-
-func (p workspaceRunAccess) CheckWorkspaceCredentialAuthority(ctx context.Context, tx *sql.Tx, run, attempt, manager string) error {
-	return (*p.gateway).CheckCredential(ctx, tx, run, attempt, manager)
 }
 
 // workspacePlanWork resolves the Plan callback after its service is wired.

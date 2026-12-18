@@ -10,7 +10,6 @@ import (
 	"github.com/whippet/whippet/services/server/internal/author"
 	"github.com/whippet/whippet/services/server/internal/browser"
 	"github.com/whippet/whippet/services/server/internal/core"
-	"github.com/whippet/whippet/services/server/internal/corgi"
 	"github.com/whippet/whippet/services/server/internal/toolregistry"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
@@ -82,9 +81,6 @@ func (s *Service) callMCPTask(ctx context.Context, tool toolregistry.ToolDefinit
 			// A committed identical retry must remain readable after the claim turned terminal.
 			result, e := s.deps.Author.SubmitExternalAuthor(ctx, token, args.RunID, args.AttemptID, args.LeaseID, args.SubmitID, args.Output)
 			if e != nil {
-				if errors.Is(e, corgi.ErrExternalPending) {
-					return mcpBrowserError("busy")
-				}
 				return mcpToolError()
 			}
 			return mcpBrowserResult(result, tool.Limits.MaxOutputBytes)
@@ -107,9 +103,6 @@ func (s *Service) callMCPTask(ctx context.Context, tool toolregistry.ToolDefinit
 		}
 		result, err := s.deps.Author.SubmitExternalAuthor(ctx, token, args.RunID, args.AttemptID, args.LeaseID, args.SubmitID, args.Output)
 		if err != nil {
-			if errors.Is(err, corgi.ErrExternalPending) {
-				return mcpBrowserError("busy")
-			}
 			return mcpToolError()
 		}
 		if s.deps.Runtime != nil {

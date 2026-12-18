@@ -8,7 +8,6 @@ import (
 	"crypto/sha1"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -98,7 +97,7 @@ func newCR2Fixture(t *testing.T) cr2Fixture {
 	t.Cleanup(engine.Close)
 	node := node.WithPrincipal(ctx, node.Principal{DeploymentToken: true})
 	session, err := engine.AttachAuthenticatedManager(node, cr2ManagerID, peer, core.ManagerHello{
-		Capacity: 8, GatewayAuthor: true, CustomReportSchemaVersion: 1,
+		Capacity: 8, ManagedAuthor: true, ManagedBrowser: true, CustomReportSchemaVersion: 1,
 	}, nil, true)
 	cr2Must(t, err)
 	cr2Must(t, engine.Handle(ctx, session, core.NewEnvelope("heartbeat", cr2ManagerID, "", "", map[string]any{"active": []core.ActiveAttempt{}})))
@@ -161,12 +160,6 @@ func (f cr2Fixture) proposal(t *testing.T, state customreport.SessionState, sett
 
 func (f cr2Fixture) dispatch(t *testing.T, runID string) core.Envelope {
 	t.Helper()
-	var routed bool
-	cr2Must(t, f.store.DB.QueryRowContext(f.ctx, `SELECT EXISTS(SELECT FROM gateway_author_dispatches WHERE run_id=$1)`, runID).Scan(&routed))
-	if routed {
-		_, err := claimFixtureAssignment(f.ctx, f.store, cr2ManagerID, 8)
-		cr2Must(t, err)
-	}
 	cr2Must(t, f.engine.Tick(f.ctx))
 	for _, frame := range f.peer.messages {
 		if frame.RunID == runID && frame.Type == "dispatch" {
@@ -194,12 +187,6 @@ func (f cr2Fixture) succeed(t *testing.T, frame core.Envelope) {
 func (f cr2Fixture) finish(t *testing.T, frame core.Envelope) {
 	t.Helper()
 	cr2Must(t, f.engine.Handle(f.ctx, f.session, core.NewEnvelope("result", cr2ManagerID, frame.RunID, frame.AttemptID, rundomain.Result{Status: "succeeded"})))
-	d, err := readFixtureDispatch(f.ctx, f.store.DB, frame.RunID, false)
-	if err == nil {
-		cr2Must(t, f.store.settleGatewayDispatch(f.ctx, d, "succeeded"))
-	} else if !errors.Is(err, core.ErrNotFound) {
-		t.Fatal(err)
-	}
 	cr2Must(t, f.engine.Handle(f.ctx, f.session, core.NewEnvelope("heartbeat", cr2ManagerID, "", "", map[string]any{"active": []core.ActiveAttempt{}})))
 }
 
@@ -437,10 +424,9 @@ func TestCustomReportToolsPostgres(t *testing.T) {
 					return body
 				}
 			} else {
-				_, err := f.store.AuthorService.SetAgentRuntime(f.ctx, workspace.ID, workspace.Revision, authordomain.RuntimeSelection{ProfileID: "fixture-" + entrance, SkillProfiles: map[string]string{}})
-				cr2Must(t, err)
+				setFixtureEngine(t, f.store, f.ctx, workspace.ID, entrance)
 				submission := author()
-				assignment, err := claimFixtureHarness(f.ctx, f.store, cr2ManagerID, 8, entrance)
+				assignment, err := claimFixtureAssignment(f.ctx, f.store, cr2ManagerID, 8)
 				cr2Must(t, err)
 				if assignment == nil || assignment.ID != submission.Run.ID {
 					t.Fatal("author assignment missing")

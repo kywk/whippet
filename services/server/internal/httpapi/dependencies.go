@@ -88,8 +88,6 @@ type Dependencies struct {
 	AuthorContinuation  authorContinuationStore
 	Harness             harnessStore
 	ConversationPages   conversationPageStore
-	CorgiRoutes         corgiRoutes
-	CorgiWorker         corgiWorker
 	ManagedWorker       managedWorker
 	ArchivedTests       testArchiveStore
 	Catalog             platformStore
@@ -99,10 +97,6 @@ type Dependencies struct {
 	RunActivity         runActivityStore
 	PlanSplit           interface {
 		SplitPlanStage(context.Context, string, string, plandomain.StageSplitRequest) (*plandomain.Plan, error)
-	}
-	AuthorRuntime interface {
-		AgentRuntime(context.Context, string) (any, error)
-		SetAgentRuntime(context.Context, string, int, author.RuntimeSelection) (any, error)
 	}
 	HarnessPlatform interface {
 		HarnessPlatform(context.Context, string, string, string, author.HarnessToolRequest, *toolregistry.ToolRegistry, func() bool) (any, error)

@@ -15,7 +15,7 @@ import (
 func (p *services) WithBrowser() *services {
 	p.BrowserService = browser.NewService(p.DB, browser.Dependencies{
 		Workspace: browserWorkspace{workspaceRef{&p.WorkspaceService}}, Tokens: p.accessTokens, Audits: p.accessAudits,
-		Nodes: p.Nodes, Corgi: p.Corgi, Author: browserAuthor{&p.AuthorService},
+		Nodes: p.Nodes, Author: browserAuthor{&p.AuthorService},
 		LoadRegistry: loadBrowserRegistryPin,
 	})
 	return p

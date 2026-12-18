@@ -6,7 +6,6 @@ import (
 
 	"github.com/whippet/whippet/services/server/internal/author"
 	"github.com/whippet/whippet/services/server/internal/core"
-	"github.com/whippet/whippet/services/server/internal/corgi"
 	"github.com/whippet/whippet/services/server/internal/mcp"
 	"github.com/whippet/whippet/services/server/internal/run"
 	"github.com/whippet/whippet/services/server/internal/server"
@@ -18,8 +17,8 @@ func newMCPService(p *services, engine *server.Engine) *mcp.Service {
 	deps := mcp.Dependencies{
 		Agents: p.AccessService, Tokens: p.accessTokens,
 		Workspaces: mcpWorkspaces{p.WorkspaceService}, Tests: mcpTests{p.TestcaseService}, Plans: mcpPlanStore{plans: p.PlanService},
-		Runs: mcpRuns{p.RunService, p.enqueueValidation}, Reports: p.customReports, Gateway: mcpGateway{},
-		Author: mcpAuthor{p.AuthorService, p.Corgi, p.DB}, Browser: p.BrowserService,
+		Runs: mcpRuns{p.RunService, p.enqueueValidation}, Reports: p.customReports,
+		Author: mcpAuthor{p.AuthorService, p.DB}, Browser: p.BrowserService,
 	}
 	if engine != nil {
 		deps.Runtime = engine
@@ -99,28 +98,9 @@ func (mcpRuns) CurrentDraftValidation(ctx context.Context, q core.QueryDB, id, t
 	return run.CurrentDraftValidation(ctx, q, id, test, revision, workspace)
 }
 
-type mcpGateway struct{}
-
-func (mcpGateway) ExternalClaimPending(ctx context.Context, q core.QueryDB, token string) (bool, error) {
-	return corgi.ExternalClaimPending(ctx, q, token)
-}
-
-func (mcpGateway) ReserveExternal(ctx context.Context, q core.Execer, run, token, request string) error {
-	return corgi.ReserveExternal(ctx, q, run, token, request)
-}
-
-func (mcpGateway) HasActiveExternalReservation(ctx context.Context, q core.QueryDB, run, token string) (bool, error) {
-	return corgi.HasActiveExternalReservation(ctx, q, run, token)
-}
-
-func (mcpGateway) ExternalRunAuthorizationRevision(ctx context.Context, q core.QueryDB, run, workspace string) (int64, error) {
-	return corgi.ExternalRunAuthorizationRevision(ctx, q, run, workspace)
-}
-
 type mcpAuthor struct {
 	*author.Service[run.Run]
-	gateway *corgi.Service
-	db      *sql.DB
+	db *sql.DB
 }
 
 func (a mcpAuthor) StartExternalAuthor(ctx context.Context, tx *sql.Tx, draft testcase.DraftState, session testcase.EditingSession, instruction string) (string, error) {
@@ -134,14 +114,6 @@ func (mcpAuthor) HasActiveExternalClaim(ctx context.Context, q core.QueryDB, tok
 
 func (mcpAuthor) ReadScopedExternalClaim(ctx context.Context, q core.QueryDB, run, token, workspace string) (author.ExternalClaim, error) {
 	return author.ReadScopedExternalClaim(ctx, q, run, token, workspace)
-}
-
-func (a mcpAuthor) RenewExternalClaim(ctx context.Context, q core.QueryDB, claim author.ExternalClaim) error {
-	dispatch, err := a.ExternalGatewayAuthority(ctx, q, claim, nil)
-	if err != nil {
-		return err
-	}
-	return a.gateway.RenewExternal(ctx, dispatch)
 }
 
 func (a mcpAuthor) ReadExternalTask(ctx context.Context, claim author.ExternalClaim) (author.ExternalTask, error) {

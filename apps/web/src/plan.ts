@@ -61,7 +61,7 @@ const phaseActions: Record<string, string[]> = {
   preparing: ['cancel', 'view_progress'], running: ['cancel', 'view_progress'],
   awaiting_input: ['reply', 'open_similar'], awaiting_confirmation: ['confirm_plan', 'edit_plan'],
   reconciling: ['refresh', 'view_evidence'],
-  blocked: ['revalidate', 'retry_author', 'continue', 'retry_summary', 'view_difference'],
+  blocked: ['retry_author', 'continue', 'retry_summary', 'view_difference'],
   ready_to_publish: ['review', 'publish'], published: ['run_version', 'edit'],
 };
 
@@ -73,7 +73,6 @@ const reasons: Record<string, string> = {
   site_unreachable: '無法連線至測試網站，請管理員確認網址與連線設定。',
   assertion_failed: '驗收結果與預期不符。保留原預期與失敗紀錄，請核對差異。',
   user_cancelled: '已依要求停止，原紀錄保留，不會自動續跑。',
-  lease_expired: '租約已逾期，原驗證仍為取消。請先查核網站是否已建立訂單或變更資料。',
   result_unknown: '結果尚未確認，請先查核網站上的訂單與資料，切勿重送。',
   missing_report: '缺少驗證報告，請查詢原任務，暫時無法發佈。',
   snapshot_mismatch: '版本或設定已變更，舊紀錄保留。請重新載入並核對。',
@@ -114,10 +113,6 @@ export function planControls(plan: Plan, revision: number, contextRevision?: num
     publish: !reason && allows('publish'),
     retry: stageSource && safeRetry && allows('retry_author') && stage?.status === 'failed',
     resume: stageSource && !reason && allows('continue') && stage?.status === 'authoring' && !stage.validationRunId,
-    revalidate: stopped && blocked && reason === 'lease_expired' && allows('revalidate') && !!w.runId &&
-      (stage ? stageSource && stage.status === 'failed' && stage.validationRunId === w.runId &&
-        !!w.candidateVersionId && w.candidateVersionId === stage.candidateVersionId
-        : !!w.bundleHash && plan.validationRunId === w.runId),
     retrySummary: blocked && safeRetry && allows('retry_summary') && plan.status === 'composed',
   };
 }

@@ -10,25 +10,14 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"sync"
 	"testing"
-	"time"
 
-	"github.com/whippet/whippet/services/server/internal/access"
-	"github.com/whippet/whippet/services/server/internal/agentgateway"
 	"github.com/whippet/whippet/services/server/internal/author"
 	"github.com/whippet/whippet/services/server/internal/core"
-	"github.com/whippet/whippet/services/server/internal/corgi"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 func TestM11InteractiveMCPAuthorAndWaitingPlan(t *testing.T) {
-	for _, selection := range []string{"approved", "unknown"} {
-		t.Run(selection, func(t *testing.T) { testM11InteractiveMCPAuthorAndWaitingPlan(t, selection) })
-	}
-}
-
-func testM11InteractiveMCPAuthorAndWaitingPlan(t *testing.T, selection string) {
 	t.Helper()
 	p, ctx := workspaceTestDB(t)
 
@@ -40,63 +29,9 @@ func testM11InteractiveMCPAuthorAndWaitingPlan(t *testing.T, selection string) {
 	if _, err = p.DB.ExecContext(ctx, `UPDATE workspaces SET lifecycle='active',scope_status='confirmed',authorization_revision=1,canonical_config=$2 WHERE id=$1`, w.ID, core.JSONText(config)); err != nil {
 		t.Fatal(err)
 	}
-	const project, node = "interactive-project", "interactive-node"
-	var assignment agentgateway.Assignment
-	{
-		assignment = agentgateway.Assignment{Lease: agentgateway.Lease{AttemptID: "interactive-attempt", Version: 1},
-			TaskID: "interactive-task", ProjectID: project, WorkspaceID: fixtureCorgiWorkspace, Capability: corgi.ExternalCapability,
-			ModelRoute: "external", ExpiresAt: time.Now().Add(time.Minute),
-			Harness: "Use the synthetic Module workflow.", DomainInstructions: "Use project vocabulary.",
-			Skills: []string{"module-authoring", "usecase-healer"}, Tools: []string{"read_module_draft"}}
-		if selection == "unknown" {
-			assignment.Skills = []string{"module-authoring", "unapproved"}
-		}
-		var mu sync.Mutex
-		var claimed bool
-		gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			mu.Lock()
-			defer mu.Unlock()
-			var inventory []agentgateway.Assignment
-			if claimed {
-				inventory = []agentgateway.Assignment{assignment}
-			}
-			if gatewayFixtureSession(t, w, r, node, "worker", "external", inventory, nil) {
-				return
-			}
-			switch r.Method + " " + r.URL.Path {
-			case "GET /v1/targets":
-				gatewayFixtureTargets(w, fixtureExternalAgent)
-			case "POST /v1/tasks":
-				var submit agentgateway.Submission
-				if err := json.NewDecoder(r.Body).Decode(&submit); err != nil {
-					t.Error(err)
-				}
-				assignment.UserID, assignment.AgentID, assignment.Input = r.Header.Get("X-Gateway-User-ID"), submit.Target.ID, submit.Input
-				writeJSON(w, http.StatusAccepted, map[string]string{"task_id": assignment.TaskID})
-			case "POST /v1/nodes/" + node + "/claim":
-				claimed = true
-				writeJSON(w, http.StatusOK, map[string]any{"assignment": assignment})
-			case "POST /v1/tasks/interactive-task/cancel":
-				writeJSON(w, http.StatusOK, agentgateway.Task{ID: assignment.TaskID, ProjectID: project, WorkspaceID: assignment.WorkspaceID,
-					UserID: assignment.UserID, AgentID: assignment.AgentID, Capability: assignment.Capability, Status: "cancelled",
-					Attempt: &agentgateway.Attempt{ID: assignment.AttemptID, NodeID: node, Version: assignment.Version}})
-			default:
-				t.Errorf("unexpected Gateway request %s %s", r.Method, r.URL.Path)
-				w.WriteHeader(http.StatusNotFound)
-			}
-		}))
-		t.Cleanup(gateway.Close)
-		if err := p.Corgi.Configure(corgi.AgentGatewayConfig{URL: gateway.URL,
-			NodeID: "test-manager", NodeToken: "manager-fixture", ManagerID: "test-manager", ModelIDs: []string{"test-model"},
-			ExternalNodeID: node, ExternalNodeToken: "external-fixture", ExternalProviderID: "fixture-provider", ExternalModelID: "fixture-external-model"}); err != nil {
-			t.Fatal(err)
-		}
-		actor := platformActor{user: access.PresentUser(access.DevelopmentAdmin, "Super Admin", core.SuperAdmin)}
-		gatewayFixtureVault(t, p)
-		if _, err := p.changeGatewayRoute(ctx, actor, w.ID, gatewayFixtureRoute(project, "consumer-fixture", "", fixtureExternalAgent, "")); err != nil {
-			t.Fatal(err)
-		}
-		startGatewayFixtureSession(t, p, ctx, true)
+	// The Workspace routes author work to an external source: author_start claims the Run directly.
+	if err = configureTestAuthorTarget(t, p, ctx, w.ID, "external"); err != nil {
+		t.Fatal(err)
 	}
 	token, secret, err := p.AccessService.CreateAgentToken(ctx, w.ID, "interactive")
 	if err != nil {
@@ -154,44 +89,10 @@ func testM11InteractiveMCPAuthorAndWaitingPlan(t *testing.T, selection string) {
 	p.AuthorIntent = allowFixtureAuthorIntent
 	start["instruction"] = "撰寫 Module 候選"
 	started, failed := call("author_start", start)
-	if selection == "unknown" {
-		if !failed || started["error"] != "skill_unavailable" {
-			t.Fatalf("unapproved company skill was not rejected: %+v", started)
-		}
-		var input gatewayAuthorInput
-		if err := json.Unmarshal(assignment.Input, &input); err != nil {
-			t.Fatal(err)
-		}
-		controller := fixtureCorgiController(p, true)
-		if err := controller.reconcile(ctx, input.RunID); err != nil {
-			t.Fatal(err)
-		}
-		run, err := p.RunService.Run(ctx, input.RunID)
-		if err != nil || run.Status != "cancelled" || run.Error != "skill_unavailable" || run.StartedAt != nil {
-			t.Fatalf("refused company skill acquired a local attempt: %+v (%v)", run, err)
-		}
-		var remoteAttempt string
-		var released bool
-		if err = p.DB.QueryRowContext(ctx, `SELECT g.gateway_attempt_id,r.slot_released
-			FROM gateway_author_dispatches g JOIN runs r ON r.id=g.run_id WHERE g.run_id=$1`, input.RunID).Scan(&remoteAttempt, &released); err != nil ||
-			remoteAttempt != assignment.AttemptID || !released {
-			t.Fatalf("refused company attempt did not release its seat: %v", err)
-		}
-		return
-	}
 	if failed {
 		t.Fatal("author_start failed")
 	}
 	task := started["task"].(map[string]any)
-	if selection == "approved" {
-		bundle := task["contextBundle"].(map[string]any)
-		author := bundle["author"].(map[string]any)
-		company := author["companyAgent"].(map[string]any)
-		if company["harness"] != assignment.Harness || company["domainInstructions"] != assignment.DomainInstructions ||
-			len(author["skills"].([]any)) != 2 || len(author["allowedTools"].([]any)) != 1 || bundle["skillContents"] == nil {
-			t.Fatalf("interactive entry lost approved skill or company guidance: %+v", company)
-		}
-	}
 	run, err := p.RunService.Run(ctx, task["runId"].(string))
 	if err != nil || run.AuthorEngine != "external" || run.Status != "running" {
 		t.Fatalf("run not directly claimed: %+v %v", run, err)

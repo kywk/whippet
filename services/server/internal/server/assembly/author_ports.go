@@ -5,13 +5,11 @@ import (
 	"database/sql"
 
 	"github.com/whippet/whippet/services/server/internal/core"
-	"github.com/whippet/whippet/services/server/internal/corgi"
 	"github.com/whippet/whippet/services/server/internal/testcase"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 type authorTests struct{ *testcase.Service }
-type authorGateway struct{ *corgi.Service }
 
 func (authorWorkspace) ReadCore(ctx context.Context, q core.QueryDB, id string, lock bool) (workspacedomain.Workspace, *string, error) {
 	return workspacedomain.ReadCore(ctx, q, id, lock)
@@ -83,36 +81,4 @@ func (authorTests) ClearDraftSummary(ctx context.Context, tx *sql.Tx, test strin
 
 func (authorTests) SaveDraftSummary(ctx context.Context, tx *sql.Tx, test, run string, out testcase.PublicationSummary) error {
 	return testcase.SaveDraftSummary(ctx, tx, test, run, out)
-}
-
-func (authorGateway) RecordExternalClaimReceipt(ctx context.Context, q core.Execer, run, token, request string) error {
-	return corgi.RecordExternalClaimReceipt(ctx, q, run, token, request)
-}
-
-func (authorGateway) ExternalClaimPending(ctx context.Context, q core.QueryDB, token string) (bool, error) {
-	return corgi.ExternalClaimPending(ctx, q, token)
-}
-
-func (authorGateway) ReserveExternal(ctx context.Context, q core.Execer, run, token, request string) error {
-	return corgi.ReserveExternal(ctx, q, run, token, request)
-}
-
-func (authorGateway) HasUnreportedExternalClaim(ctx context.Context, q core.QueryDB, run, token string) (bool, error) {
-	return corgi.HasUnreportedExternalClaim(ctx, q, run, token)
-}
-
-func (authorGateway) FindExternalReservation(ctx context.Context, q core.QueryDB, token, request, workspace string) (string, string, error) {
-	return corgi.FindExternalReservation(ctx, q, token, request, workspace)
-}
-
-func (authorGateway) LockNextExternalRun(ctx context.Context, q core.QueryDB, workspace, token string) (string, error) {
-	return corgi.LockNextExternalRun(ctx, q, workspace, token)
-}
-
-func (authorGateway) HasDispatch(ctx context.Context, q core.QueryDB, run, workspace string) (bool, error) {
-	return corgi.HasDispatch(ctx, q, run, workspace)
-}
-
-func (authorGateway) CheckDispatchActor(ctx context.Context, q core.QueryDB, run string) error {
-	return corgi.CheckDispatchActor(ctx, q, run)
 }

@@ -111,9 +111,6 @@ func (p *Service) ensureSummary(ctx context.Context, tx *sql.Tx, plan *Plan, d t
 	var released bool
 	var raw, output []byte
 	var binding author.EnqueueBinding
-	if err = readGatewayActor(ctx, tx, id).Scan(&binding.GatewayActor); err != nil {
-		return empty, err
-	}
 	var input author.AuthorInput
 	err = readLatestSummary(ctx, tx, id).Scan(&existing, &status, &released, &raw, &output)
 	if err == nil {

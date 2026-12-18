@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -48,48 +47,6 @@ func (a *API) continueAuthor(w http.ResponseWriter, r *http.Request) {
 	}
 	a.engine.Wake()
 	writeJSON(w, http.StatusAccepted, submission)
-}
-
-func (a *API) agentRuntime(w http.ResponseWriter, r *http.Request) {
-	id, ok := a.id(w, r)
-	if !ok {
-		return
-	}
-	p := a.services.AuthorRuntime
-	if p == nil {
-		a.fail(w, core.ErrConflict)
-		return
-	}
-	if r.Method == http.MethodGet {
-		item, err := p.AgentRuntime(r.Context(), id)
-		if err != nil {
-			a.fail(w, err)
-			return
-		}
-		writeJSON(w, 200, item)
-		return
-	}
-	var body struct {
-		Revision int `json:"revision"`
-		author.RuntimeSelection
-	}
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8192))
-	if err != nil || core.StrictJSONNoDuplicates(raw) != nil || !core.RequiredJSONFields(raw, "revision", "profileId", "skillProfiles") {
-		a.fail(w, core.ErrInvalid)
-		return
-	}
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.DisallowUnknownFields()
-	if d.Decode(&body) != nil || d.Decode(new(any)) != io.EOF {
-		a.fail(w, core.ErrInvalid)
-		return
-	}
-	item, err := p.SetAgentRuntime(r.Context(), id, body.Revision, body.RuntimeSelection)
-	if err != nil {
-		a.fail(w, err)
-		return
-	}
-	writeJSON(w, 200, item)
 }
 
 func (a *API) decideSimilarTest(w http.ResponseWriter, r *http.Request) {

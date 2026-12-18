@@ -9,7 +9,6 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/whippet/whippet/services/server/internal/browser"
 	"github.com/whippet/whippet/services/server/internal/core"
-	"github.com/whippet/whippet/services/server/internal/corgi"
 	"github.com/whippet/whippet/services/server/internal/node"
 	"github.com/whippet/whippet/services/server/internal/toolregistry"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
@@ -73,11 +72,6 @@ func (s *Service) callMCPBrowser(ctx context.Context, tool toolregistry.ToolDefi
 		}
 		if err := workspace.Management.State.WorkError(); err != nil {
 			return mcpWorkspaceWorkError(err)
-		}
-		if err := s.deps.Browser.RequireBrowserTarget(ctx, token.WorkspaceID); errors.Is(err, corgi.ErrUnavailable) {
-			return mcpWorkspaceWorkError(err)
-		} else if err != nil {
-			return mcpToolFailure(ctx)
 		}
 		managerID, epoch, ready := s.deps.Runtime.WorkspaceBrowserEndpoint(ctx, token.WorkspaceID)
 		if !ready {
@@ -176,9 +170,6 @@ func (s *Service) callMCPBrowserActionOwned(ctx context.Context, tool toolregist
 	}
 	lease, err := s.deps.Browser.BrowserLeaseOwned(ctx, token, sessionID, leaseID)
 	if err != nil || lease.State != "ready" || lease.Reclaimed {
-		return mcpToolDenial(tool.Name)
-	}
-	if err = s.deps.Browser.RenewBrowser(ctx, lease); err != nil {
 		return mcpToolDenial(tool.Name)
 	}
 	existed, err := s.deps.Browser.ReserveBrowserCall(ctx, token, lease, callID, tool.Name, canonical, authorRunID)

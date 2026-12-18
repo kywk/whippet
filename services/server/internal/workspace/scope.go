@@ -275,7 +275,7 @@ type AssignmentScope struct {
 	ScopeProposalID                             *string
 }
 
-func CanDispatch(gateway bool, archive ArchiveStatus, kind, scriptOrigin string, snapshot *WorkspaceContext, usesBrowserTools bool) bool {
-	return !gateway && kind != WorkspaceLoginVerificationKind && archive.WorkError() == nil &&
+func CanDispatch(archive ArchiveStatus, kind, scriptOrigin string, snapshot *WorkspaceContext, usesBrowserTools bool) bool {
+	return kind != WorkspaceLoginVerificationKind && archive.WorkError() == nil &&
 		((kind != "author" && OfflineManualExecution(scriptOrigin, snapshot)) || (kind == "author" && !usesBrowserTools))
 }

@@ -75,7 +75,7 @@ func runM10ModuleSummary(t *testing.T, mode string, bridge func(*testing.T, *ser
 	if _, err = p.AuthorService.CreateSummary(ctx, item.ID, session.ID, draft.Revision, validation.ID); err == nil {
 		t.Fatal("validation not reclaimed")
 	}
-	if err = settleFixtureResult(ctx, p, a.ID, "succeeded"); err != nil {
+	if err = p.managerWork().ReleaseSlots(ctx, "m10-module-summary", nil); err != nil {
 		t.Fatal(err)
 	}
 	summary, err := p.AuthorService.CreateSummary(ctx, item.ID, session.ID, draft.Revision, validation.ID)
@@ -117,7 +117,7 @@ func runM10ModuleSummary(t *testing.T, mode string, bridge func(*testing.T, *ser
 	if _, e := p.TestcaseService.Publish(ctx, item.ID, session.ID, draft.Revision, summary.ID, true); e == nil {
 		t.Fatal("unsettled summary published")
 	}
-	if err = settleFixtureResult(ctx, p, a.ID, "succeeded"); err != nil {
+	if err = p.managerWork().ReleaseSlots(ctx, "m10-module-summary", nil); err != nil {
 		t.Fatal(err)
 	}
 	completed, err := p.RunService.Run(ctx, a.ID)

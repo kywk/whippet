@@ -37,7 +37,7 @@ func TestEngineAcknowledgedRunSkipsBundleReplay(t *testing.T) {
 	}
 	peer := &recordPeer{}
 	engine := newFixtureEngine(p, slog.Default())
-	session, err := engine.AttachAuthenticatedManager(node.WithPrincipal(ctx, node.Principal{DeploymentToken: true}), "manager-test", peer, core.ManagerHello{Capacity: 1, GatewayAuthor: true}, nil, true)
+	session, err := engine.AttachAuthenticatedManager(node.WithPrincipal(ctx, node.Principal{DeploymentToken: true}), "manager-test", peer, core.ManagerHello{Capacity: 1, ManagedBrowser: true}, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestManagerHeartbeatLeavesUnrelatedRunningPlanForRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.DB.ExecContext(ctx, `UPDATE plans SET status='running',gateway_actor_id='dev-admin' WHERE id=$1`, plan.ID); err != nil {
+	if _, err := p.DB.ExecContext(ctx, `UPDATE plans SET status='running' WHERE id=$1`, plan.ID); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 2; i++ {
@@ -97,7 +97,7 @@ func TestManagerHeartbeatLeavesUnrelatedRunningPlanForRecovery(t *testing.T) {
 		t.Fatal("unrelated heartbeat advanced the plan", status, err)
 	}
 	engine.Close()
-	takeover := newFixtureEngine((&services{DB: p.DB, Nodes: newFixtureNodeService(p), Corgi: p.Corgi}).WithRun(nil).WithTestcase().WithAccess(p.AccessService, p.accessRoles, p.accessTokens, p.accessAudits).WithWorkspace(workspacedomain.Config{Secrets: p.WorkspaceService.SecretVault()}).WithBrowser().WithPlan().WithAuthor(), slog.Default())
+	takeover := newFixtureEngine((&services{DB: p.DB, Nodes: newFixtureNodeService(p)}).WithRun(nil).WithTestcase().WithAccess(p.AccessService, p.accessRoles, p.accessTokens, p.accessAudits).WithWorkspace(workspacedomain.Config{Secrets: p.WorkspaceService.SecretVault()}).WithBrowser().WithPlan().WithAuthor(), slog.Default())
 	takeoverCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	done := make(chan struct{})
 	go func() {
@@ -143,7 +143,7 @@ func TestPlanRecoveryAdvancesOnePageAtATime(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := p.DB.ExecContext(ctx, `UPDATE plans SET status='running',gateway_actor_id='dev-admin'`); err != nil {
+	if _, err := p.DB.ExecContext(ctx, `UPDATE plans SET status='running'`); err != nil {
 		t.Fatal(err)
 	}
 	var cursor plandomain.RecoveryCursor

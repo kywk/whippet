@@ -99,7 +99,7 @@ func (p *Service) ConfirmPlanThrough(ctx context.Context, id string, revision in
 	}
 	plan.Status = "running"
 	plan.Revision++
-	if err = startPlan(ctx, tx, plan.ID, plan.Revision, plan.ThroughStageID, core.ActorFromContext(ctx).User.ID); err != nil {
+	if err = startPlan(ctx, tx, plan.ID, plan.Revision, plan.ThroughStageID); err != nil {
 		return nil, err
 	}
 	if err = p.advancePlanInTx(ctx, tx, plan, d, s); err != nil {

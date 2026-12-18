@@ -20,7 +20,6 @@ import (
 	"github.com/whippet/whippet/services/server/internal/access"
 	"github.com/whippet/whippet/services/server/internal/access/audit"
 	"github.com/whippet/whippet/services/server/internal/agentaccess"
-	"github.com/whippet/whippet/services/server/internal/corgi"
 	"github.com/whippet/whippet/services/server/internal/gateway"
 	"github.com/whippet/whippet/services/server/internal/node"
 	"github.com/whippet/whippet/services/server/internal/run"
@@ -29,8 +28,7 @@ import (
 
 type Config struct {
 	HealthWorkspace       string
-	HealthProvider        string
-	HealthReader          string
+	HealthManager         string
 	DatabaseURL           string
 	ManagerToken          string
 	AdminToken            string
@@ -44,7 +42,6 @@ type Config struct {
 	WorkspaceLoginEnabled bool
 	InspectionConfig      *run.InspectionConfig
 	ICEServers            []run.ICEServer
-	AgentGateway          corgi.AgentGatewayConfig
 	LoadSecretVault       func() (*workspace.SecretVault, error)
 }
 
@@ -62,9 +59,6 @@ func Run(cfg Config, log *slog.Logger) error {
 	audits := audit.Store{}
 	store.WithAccess(access.NewService(db, accessWorkspace{}, accessRevocations{&store.BrowserService, &store.AuthorService}, audits), roles, access.TokenStateStore{}, audits)
 	store.Nodes = node.NewService(db, roles, audits, workspace.LockActiveManagementWorkspace)
-	if err := store.WithCorgi().Corgi.Configure(cfg.AgentGateway); err != nil {
-		return err
-	}
 	vault, err := cfg.LoadSecretVault()
 	if err != nil {
 		log.Warn("Workspace credential storage unavailable", "reason", err)
@@ -86,9 +80,6 @@ func Run(cfg Config, log *slog.Logger) error {
 	}
 	if err := store.BrowserService.RecoverBrowserLeases(startupCtx); err != nil {
 		return fmt.Errorf("browser lease recovery: %w", err)
-	}
-	if err := store.AuthorService.RecoverExternalClaims(startupCtx); err != nil {
-		return fmt.Errorf("external author recovery: %w", err)
 	}
 	artifacts, err := run.NewLocalArtifacts(cfg.ArtifactDir)
 	if err != nil {
@@ -141,15 +132,7 @@ func Run(cfg Config, log *slog.Logger) error {
 			}
 		}()
 	}
-	gatewayDone := make(chan struct{})
-	go func() {
-		defer close(gatewayDone)
-		store.Corgi.Run(ctx, corgiRuntime(store.BrowserService, engine), log)
-	}()
-	defer func() {
-		stop()
-		<-gatewayDone
-	}()
+	defer stop()
 	go liveHub.Run(ctx)
 	serveErr := make(chan error, 2)
 	if cfg.WebRoot != "" {

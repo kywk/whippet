@@ -40,7 +40,6 @@ type AuditAppender interface {
 // login completion and credential resolution.
 type RunAccess interface {
 	LockWorkspaceRunAttempt(ctx context.Context, tx *sql.Tx, manager, run, attempt string) (string, error)
-	CheckWorkspaceCredentialAuthority(ctx context.Context, tx *sql.Tx, run, attempt, manager string) error
 	EnqueueWorkspaceLogin(ctx context.Context, tx *sql.Tx, request LoginRun) error
 }
 

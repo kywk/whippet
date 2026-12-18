@@ -68,7 +68,7 @@ func (p *Service[R]) interviewInTx(ctx context.Context, tx *sql.Tx, id, content 
 	if err != nil {
 		return AuthorSubmission[R]{}, err
 	}
-	admission, err := p.admitAuthor(ctx, tx, id, "", "workspace-author")
+	admission, err := p.admitAuthor(ctx, tx, id, "workspace-author")
 	if err != nil {
 		return AuthorSubmission[R]{}, err
 	}

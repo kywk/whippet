@@ -115,10 +115,6 @@ func saveStages(ctx context.Context, q core.Execer, plan string, stages []PlanSt
 	return err
 }
 
-func readGatewayActor(ctx context.Context, q core.QueryDB, plan string) *sql.Row {
-	return q.QueryRowContext(ctx, `SELECT COALESCE(gateway_actor_id,'') FROM plans WHERE id=$1`, plan)
-}
-
 func recordSplitRun(ctx context.Context, q core.Execer, plan, stage, run string) error {
 	_, err := q.ExecContext(ctx, `INSERT INTO plan_stage_split_runs(plan_id,stage_id,run_id) VALUES($1,$2,$3)`, plan, stage, run)
 	return err
@@ -141,8 +137,8 @@ func insertPlanOperation(ctx context.Context, q core.Execer, plan, operation str
 	return err
 }
 
-func startPlan(ctx context.Context, q core.Execer, plan string, revision int, through *string, actor string) error {
-	_, err := q.ExecContext(ctx, `UPDATE plans SET status='running',revision=$2,through_stage_id=$3,gateway_actor_id=NULLIF($4,'') WHERE id=$1`, plan, revision, through, actor)
+func startPlan(ctx context.Context, q core.Execer, plan string, revision int, through *string) error {
+	_, err := q.ExecContext(ctx, `UPDATE plans SET status='running',revision=$2,through_stage_id=$3 WHERE id=$1`, plan, revision, through)
 	return err
 }
 
@@ -424,9 +420,10 @@ func checkBatchReports(ctx context.Context, tx *sql.Tx, batch *author.AuthorBatc
 
 func settledValidationScope(ctx context.Context, tx *sql.Tx, id string, revision int64, offline bool) (bool, error) {
 	var valid bool
-	err := tx.QueryRowContext(ctx, `SELECT g.settled_at IS NOT NULL AND r.scope_proposal_id IS NULL AND
+	err := tx.QueryRowContext(ctx, `SELECT r.kind='validation' AND r.status='succeeded' AND r.slot_released AND r.scope_proposal_id IS NULL AND
         r.authorization_revision IS NOT DISTINCT FROM CASE WHEN $3 AND r.script_origin='manual' THEN NULL ELSE $2::bigint END
-        FROM runs r JOIN gateway_author_dispatches g ON g.run_id=r.id WHERE r.id=$1`, id, revision, offline).Scan(&valid)
+        AND (SELECT count(*) FROM artifacts WHERE run_id=r.id AND attempt_id=r.attempt_id AND name IN ('report.html','results.json'))=2
+        FROM runs r WHERE r.id=$1`, id, revision, offline).Scan(&valid)
 	return valid, err
 }
 

@@ -10,7 +10,6 @@ import (
 	"github.com/whippet/whippet/services/server/internal/agentaccess"
 	"github.com/whippet/whippet/services/server/internal/author"
 	"github.com/whippet/whippet/services/server/internal/core"
-	"github.com/whippet/whippet/services/server/internal/corgi"
 	"github.com/whippet/whippet/services/server/internal/modelchannel"
 	rundomain "github.com/whippet/whippet/services/server/internal/run"
 	"github.com/whippet/whippet/services/server/internal/workspace"
@@ -18,7 +17,7 @@ import (
 
 // WithManagedModel enables the managed path for direct sources. router is the
 // AA-01 route resolver; a nil router (or a nil vault) leaves every route on the
-// legacy Corgi admission. Corgi is never required here.
+// unrouted: author work is then refused as unavailable.
 func (p *services) WithManagedModel(router agentaccess.Router, vault *workspace.SecretVault) *services {
 	if router == nil {
 		return p
@@ -129,19 +128,6 @@ func (m managedAuthor) Record(ctx context.Context, tx *sql.Tx, runID string, rou
 	}
 	_, err := tx.ExecContext(ctx, `UPDATE agent_dispatches SET remote = remote || jsonb_build_object('authorSnapshot', $2::jsonb) WHERE run_id=$1`, runID, core.JSONText(overlay))
 	return err
-}
-
-// managedValidation keeps Corgi out of validation unless it is configured and
-// this workspace routes to it; otherwise the Run stays queued for a local Manager.
-func (p *services) managedValidation(ctx context.Context, tx *sql.Tx, workspaceID string, source validationSource) (*corgi.Admission, error) {
-	if !p.Corgi.Configured() {
-		return nil, nil
-	}
-	admission, err := p.gatewayValidationAdmission(ctx, tx, workspaceID, source)
-	if errors.Is(err, corgi.ErrUnavailable) {
-		return nil, nil
-	}
-	return admission, err
 }
 
 func (p *services) managedAuthorDep() author.ManagedAuthor {

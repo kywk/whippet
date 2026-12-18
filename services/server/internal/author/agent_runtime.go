@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/url"
 	"os"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -107,14 +106,6 @@ func RuntimeProfiles() (map[string]RuntimeProfile, error) {
 	}
 	return out, nil
 }
-func sortedRuntimeProfileIDs(profiles map[string]RuntimeProfile) []string {
-	ids := make([]string, 0, len(profiles))
-	for id := range profiles {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	return ids
-}
 func ValidRuntimeSelection(s RuntimeSelection, profiles map[string]RuntimeProfile) bool {
 	if _, ok := profiles[s.ProfileID]; !ok || s.SkillProfiles == nil || len(s.SkillProfiles) > 5 {
 		return false
@@ -173,87 +164,22 @@ func ResolveAuthorRuntime(input AuthorInput, selection RuntimeSelection) (*Autho
 	return r, nil
 }
 
-func SnapshotRuntime(ctx context.Context, tx *sql.Tx, workspace string, input *AuthorInput) error {
+// SnapshotRuntime freezes the engine profile of a new author Run. The profile is
+// operator configuration (WHIPPET_AI_*), not a per-Workspace choice; the Run's
+// source (Agent management) decides the harness engine afterwards.
+func SnapshotRuntime(_ context.Context, _ *sql.Tx, _ string, input *AuthorInput) error {
 	// A controlled continuation carries the original immutable choice. Never
-	// rebuild it from the current Workspace policy or an operator's new profile.
+	// rebuild it from an operator's new profile.
 	if input.Runtime != nil {
 		if !ValidAuthorRuntime(input.Runtime) {
 			return core.ErrInvalid
 		}
 		return nil
 	}
-	var raw []byte
-	if err := lockRuntimeSelection(ctx, tx, workspace).Scan(&raw); err != nil {
-		return core.DBError(err)
-	}
-	var selection RuntimeSelection
-	if json.Unmarshal(raw, &selection) != nil {
-		return core.ErrInvalid
-	}
-	runtime, err := ResolveAuthorRuntime(*input, selection)
+	runtime, err := ResolveAuthorRuntime(*input, RuntimeSelection{ProfileID: "builtin", SkillProfiles: map[string]string{}})
 	if err != nil {
 		return err
 	}
 	input.Runtime = runtime
 	return nil
-}
-func (p *Service[R]) AgentRuntime(ctx context.Context, workspace string) (any, error) {
-	var revision int
-	var raw []byte
-	if err := readRuntimeSettings(ctx, p.store.db, workspace).Scan(&revision, &raw); err != nil {
-		return nil, core.DBError(err)
-	}
-	profiles, err := RuntimeProfiles()
-	if err != nil {
-		return nil, err
-	}
-	// Public descriptors omit endpoint and all credentials. Default model/effort
-	// follow the primary skill, rather than overriding its frozen package policy.
-	public := []map[string]any{}
-	for _, id := range sortedRuntimeProfileIDs(profiles) {
-		profile := profiles[id]
-		public = append(public, map[string]any{"id": id, "engine": profile.Engine, "provider": profile.Provider, "model": profile.Model, "reasoningEffort": profile.ReasoningEffort})
-	}
-	return map[string]any{"workspaceId": workspace, "revision": revision, "selection": json.RawMessage(raw), "profiles": public}, nil
-}
-func (p *Service[R]) SetAgentRuntime(ctx context.Context, workspace string, revision int, selection RuntimeSelection) (any, error) {
-	profiles, err := RuntimeProfiles()
-	if !core.ValidID(workspace) || revision < 1 || err != nil || !ValidRuntimeSelection(selection, profiles) {
-		return nil, core.ErrInvalid
-	}
-	tx, err := p.store.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-	w, currentProposal, err := p.workspaces.ReadCore(ctx, tx, workspace, true)
-	if err != nil {
-		return nil, err
-	}
-	if err := w.Management.State.WorkError(); err != nil {
-		return nil, err
-	}
-	if err = core.CheckRevision(revision, w.Revision); err != nil {
-		return nil, err
-	}
-	var prior []byte
-	if err = readRuntimeSelection(ctx, tx, workspace).Scan(&prior); err != nil {
-		return nil, err
-	}
-	var previous RuntimeSelection
-	if json.Unmarshal(prior, &previous) != nil {
-		return nil, core.ErrInvalid
-	}
-	if core.JSONText(previous) != core.JSONText(selection) {
-		if _, err = updateRuntimeSelection(ctx, tx, workspace, core.JSONText(selection), revision+1); err != nil {
-			return nil, err
-		}
-		if err := p.workspaces.InvalidateLoginProposal(ctx, tx, workspace, currentProposal); err != nil {
-			return nil, err
-		}
-	}
-	if err = tx.Commit(); err != nil {
-		return nil, err
-	}
-	return p.AgentRuntime(ctx, workspace)
 }

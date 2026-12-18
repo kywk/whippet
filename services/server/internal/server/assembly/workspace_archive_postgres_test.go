@@ -65,7 +65,7 @@ func newArchiveFixture(t *testing.T) *archiveFixture {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	engine, peer := newFixtureEngine(p, log), &recordPeer{}
 	t.Cleanup(engine.Close)
-	session, err := engine.AttachAuthenticatedManager(node.WithPrincipal(ctx, node.Principal{DeploymentToken: true}), "manager-test", peer, core.ManagerHello{Capacity: 2, GatewayAuthor: true}, nil, true)
+	session, err := engine.AttachAuthenticatedManager(node.WithPrincipal(ctx, node.Principal{DeploymentToken: true}), "manager-test", peer, core.ManagerHello{Capacity: 2, ManagedBrowser: true}, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +228,6 @@ func TestADM1WorkspaceArchivePostgres(t *testing.T) {
 					}
 				}
 			}
-			f.store.Corgi.SetManagerID(f.session.ManagerID())
 			lease := f.lease()
 			session, author := f.enqueueAuthor()
 			claimArgs := map[string]string{"requestId": core.NewID()}

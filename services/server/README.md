@@ -316,29 +316,18 @@ TEST_DATABASE_URL='postgres://whippet:whippet@localhost:5432/whippet_test?sslmod
 M6 單一資料層測試為 `TestPostgresEvidenceArtifacts`，同樣只接受明確的隔離 TEST_DATABASE_URL，缺少時 skip。可沿用上方「隔離 PostgreSQL 驗證」的獨立容器命令，把 `-run` 改為 `'^TestPostgresEvidenceArtifacts$'`；它包含 migration 007、列表隔離、合併配額／PNG 獨立、重送與原報告門檻檢查。PM 已用獨立 `postgres:16.11-bookworm` 容器執行通過，無需為此交付重跑。
 
 
-## Agent Gateway 撰稿
+## Agent 撰稿（受管、外部、委派）
 
-每個 Whippet Workspace 綁定自己的 Corgi Project、加密 Project Key 和發布目標。受管節點使用 `manager/gateway`，容量比照 `MAX_WORKERS`。MCP 外部接單使用 `worker/external`，將容量 1 的外部節點授權給一個 Project。節點部署與授權步驟見 [Corgi 維運手冊](../../docs/guides/corgi-operations-runbook.md)。
+撰稿路由由 Agent 管理（`/api/admin/agent-sources`、Workspace 指派）決定，Server 不再有任何 Corgi 單軌環境變數或 Workspace Gateway 設定。
 
-Whippet Server 的節點與模型設定見 [單軌契約](../../contracts/corgi-single-track-v1.md#一server-全域環境變數變更)。Project Key 由 Whippet Super Admin 透過 Workspace 管理 API 設定。
+- **受管直連**：Manager 設 `WHIPPET_MANAGED_AUTHOR=true`，Server 代轉模型請求，金鑰不離開 Server。
+- **受管瀏覽器席位**：Manager 設 `WHIPPET_MANAGED_BROWSER=true`（與 `WHIPPET_MANAGED_AUTHOR` 各自獨立），hello 欄位為 `managedBrowser`，用於 MCP／Bridge 的受管瀏覽器工具。
+- **外部（MCP 接單）**：`task_claim` 或 `author_start` 回傳 `task: null` 時，以原 `requestId` 重試。任務綁定的瀏覽器沿用該外部 attempt 的席位。
+- **Corgi 子案**：選用，見 `docs/requirements/agent-access/corgi.md`；不需要環境變數。
 
-對應的 Manager 設 `WHIPPET_AGENT_GATEWAY_AUTHOR=true`，使用新版 Worker 映像，
-透過 HTTPS 連線到 Whippet Server。Server 與 runner 的 Compose 已傳入上述設定。
-Manager 可透過 `deploy/compose.runner.ca.yml` 與 `WHIPPET_SERVER_CA_PATH` 掛載自管 CA。
-將 `SERVER_URL` 設為 HTTPS 位址，並在 Manager 設定意圖分類服務的 `WHIPPET_AUTHOR_INTENT_BASE_URL`、`WHIPPET_AUTHOR_INTENT_MODEL` 與 `WHIPPET_AUTHOR_INTENT_API_KEY`。Whippet 以 Server 的 `WHIPPET_SECRET_MASTER_KEY` 加密各 Workspace 的 Project Key。[Server 與 Web 的 Compose HTTPS 設定](#compose-https)
+兩個旗標都需 HTTPS `SERVER_URL`。Manager 可透過 `deploy/compose.runner.ca.yml` 與 `WHIPPET_SERVER_CA_PATH` 掛載自管 CA，並設定 `WHIPPET_AUTHOR_INTENT_BASE_URL`、`WHIPPET_AUTHOR_INTENT_MODEL` 與 `WHIPPET_AUTHOR_INTENT_API_KEY`。[Server 與 Web 的 Compose HTTPS 設定](#compose-https)
 
-Whippet Super Admin 以 `GET` 或 `PUT /api/admin/workspaces/{id}/agent-gateway`
-查詢或設定 Corgi Project 與發布目標。一般撰稿優先使用 `authorTarget`，只有 `externalTarget` 時建立外部接單任務，兩者皆未設定時回傳 `gateway_unavailable`。目標接受 `agent` 或 `group`。可單獨更新 `projectKey` 進行熱輪替。
+Run ID、草稿、驗證報告與人工發佈沿用 Whippet 原入口。MCP 互動及接單使用 Workspace Agent Token。受管模型須支援非串流 Chat Completions；較大的內容可利用原有脈絡壓縮與分段工具。
 
-Run ID、草稿、驗證報告與人工發佈沿用 Whippet 原入口。MCP 互動及接單使用
-Workspace Agent Token。外部作者自管模型，透過 Gateway 保留席位；當
-`task_claim` 或 `author_start` 回傳 `task: null`，以原 `requestId` 重試。
-任務綁定的瀏覽器沿用該外部 attempt 的池席，獨立瀏覽器在 Gateway 保留另一席。
-Manager 確認回收後，Whippet 才回報釋還。受管模型須支援非串流 Chat Completions，
-請求受 Gateway v1 的 1 MiB 上限約束。較大的內容可利用原有脈絡壓縮與分段工具。
+端對端驗證：`scripts/test/agent-access/run.sh`（隔離堆疊）與 `scripts/test/agent-access/bridge-run.sh`（Bridge／MCP）。
 
-以目前版本的 Server、Manager、Worker 和支援資源池的 Gateway 執行
-[單軌 smoke](../../scripts/test/gateway-whippet-smoke.py)。共用同一台主機上的既有
-Gateway 時，傳入 `--gateway-origin`、`--gateway-publisher-token-file`、`--gateway-reviewer-token-file` 與 `--run-tag`。
-`--before-author-ready-file` 與 `--start-author-file` 可協調首次受管撰稿送出時間。
-`--external-only` 可單獨驗證外部接單、互動、回收及回切。

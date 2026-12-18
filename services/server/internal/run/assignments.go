@@ -14,7 +14,6 @@ import (
 )
 
 type Assignment struct {
-	Gateway bool
 	// Managed is a direct-source author attempt claimed by a local Manager.
 	Managed           bool
 	LoginVerification *workspace.LoginVerification
@@ -130,7 +129,7 @@ func scanAssignmentPayload(row interface{ Scan(...any) error }, managerID string
 	var authorPayload string
 	var settings, scope, files, metadata, gatewayAuthor, customReport []byte
 	var bundleHash *string
-	if err := row.Scan(&a.ID, &a.Status, &a.AttemptID, &a.Script, &a.TimeoutMS, &a.Acked, &a.Kind, &authorPayload, &settings, &a.WorkspaceID, &a.TestID, &scope, &a.ScriptOrigin, &a.AuthorizationRevision, &a.ScopeProposalID, &files, &bundleHash, &metadata, &a.archiveStatus, &a.Gateway, &gatewayAuthor, &a.VersionID, &a.DraftRevision, &customReport, &a.Managed); err != nil {
+	if err := row.Scan(&a.ID, &a.Status, &a.AttemptID, &a.Script, &a.TimeoutMS, &a.Acked, &a.Kind, &authorPayload, &settings, &a.WorkspaceID, &a.TestID, &scope, &a.ScriptOrigin, &a.AuthorizationRevision, &a.ScopeProposalID, &files, &bundleHash, &metadata, &a.archiveStatus, &gatewayAuthor, &a.VersionID, &a.DraftRevision, &customReport, &a.Managed); err != nil {
 		return a, err
 	}
 	var err error
@@ -287,5 +286,5 @@ func (p *AssignmentService) CheckAssignment(ctx context.Context, q core.QueryDB,
 }
 
 func CanDispatch(a Assignment) bool {
-	return workspace.CanDispatch(a.Gateway, a.archiveStatus, a.Kind, a.ScriptOrigin, a.WorkspaceContext, author.HasBrowserTools(a.Author))
+	return workspace.CanDispatch(a.archiveStatus, a.Kind, a.ScriptOrigin, a.WorkspaceContext, author.HasBrowserTools(a.Author))
 }

@@ -11,7 +11,6 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/whippet/whippet/services/server/internal/browser"
 	"github.com/whippet/whippet/services/server/internal/core"
-	"github.com/whippet/whippet/services/server/internal/corgi"
 	"github.com/whippet/whippet/services/server/internal/toolregistry"
 	"github.com/whippet/whippet/services/server/internal/workspace"
 )
@@ -60,7 +59,7 @@ func mcpToolDenial(name string) *sdk.CallToolResult {
 }
 
 func mcpWorkspaceWorkError(err error) *sdk.CallToolResult {
-	if errors.Is(err, corgi.ErrUnavailable) {
+	if errors.Is(err, core.ErrAgentUnavailable) {
 		return mcpErrorCode("gateway_unavailable")
 	}
 	if errors.Is(err, core.ErrManagementClaimPaused) || errors.Is(err, core.ErrManagementNotReady) {

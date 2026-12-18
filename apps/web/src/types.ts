@@ -209,31 +209,6 @@ export interface AgentToolAudit {
 
 export type ScriptOrigin = 'ai' | 'manual';
 export type AuthorEngine = 'builtin' | 'external';
-// Worker model loops are independent of the builtin/external task routing above.
-export type AgentRuntimeEngine = 'builtin' | 'vercel' | 'pi';
-export const AGENT_RUNTIME_SKILLS = ['test-author', 'workspace-author', 'acceptance-summary', 'module-authoring', 'usecase-planner'] as const;
-export type AgentRuntimeSkill = typeof AGENT_RUNTIME_SKILLS[number];
-export const AGENT_RUNTIME_SKILL_LABELS: Record<AgentRuntimeSkill, string> = {
-  'test-author': '測試產稿', 'workspace-author': 'Workspace 訪談', 'acceptance-summary': '驗收摘要',
-  'module-authoring': 'Module 產稿', 'usecase-planner': 'Use Case 規劃',
-};
-export interface AgentRuntimeSelection {
-  profileId: string;
-  skillProfiles: Partial<Record<AgentRuntimeSkill, string>>;
-}
-export interface AgentRuntimeProfile {
-  id: string;
-  engine: AgentRuntimeEngine;
-  provider: string;
-  model: string;
-  reasoningEffort: string;
-}
-export interface WorkspaceAgentRuntime {
-  workspaceId: string;
-  revision: number;
-  selection: AgentRuntimeSelection;
-  profiles: AgentRuntimeProfile[];
-}
 export interface WorkspaceCapability { available: boolean; reason: string | null }
 export interface WorkspaceCapabilities {
   aiExploration?: WorkspaceCapability;
@@ -752,7 +727,6 @@ export interface WhippetApi {
   savePlan: (testId: string, input: { editingSessionId: string; revision: number; planRevision: number; stages: PlanStageInput[] }, signal?: AbortSignal) => Promise<Plan>;
   getStageRetry: (planId: string, stageId: string, signal?: AbortSignal) => Promise<StageRetry>;
   continuePlanStage: (planId: string, stageId: string, input: {planRevision: number; sourceRunId: string; moduleRevision: number; confirmed: true}, signal?: AbortSignal) => Promise<Plan>;
-  revalidatePlan?: (plan: Plan, key: string, signal: AbortSignal) => Promise<Run>;
   retryStage: (planId: string, stageId: string, input: StageRetryInput, signal?: AbortSignal) => Promise<Plan>;
   splitPlanStage: (planId: string, stageId: string, input: { planRevision: number; confirmed: true; stages: PlanStageInput[] }, signal?: AbortSignal) => Promise<Plan>;
   confirmPlan: (planId: string, planRevision: number, signal?: AbortSignal, throughStageId?: string) => Promise<Plan>;
@@ -815,8 +789,6 @@ export interface WhippetApi {
   requestSummary(testId: string, editingSessionId: string, revision: number, validationRunId: string, signal?: AbortSignal): Promise<Run>;
   getWorkspace(workspaceId: string, signal?: AbortSignal): Promise<WorkspaceDetail>;
   updateWorkspaceTestAccount(workspaceId: string, accountId: string, input: WorkspaceTestAccountUpdate, signal?: AbortSignal): Promise<WorkspaceDetail>;
-  getWorkspaceAgentRuntime?: (workspaceId: string, signal?: AbortSignal) => Promise<WorkspaceAgentRuntime>;
-  updateWorkspaceAgentRuntime?: (workspaceId: string, revision: number, selection: AgentRuntimeSelection, signal?: AbortSignal) => Promise<WorkspaceAgentRuntime>;
   createWorkspace(name: string | undefined, signal?: AbortSignal): Promise<WorkspaceDetail>;
   getWorkspaceConversation(workspaceId: string, signal?: AbortSignal): Promise<WorkspaceConversationData>;
   sendWorkspaceMessage(workspaceId: string, input: { content: string; revision: number; contextRevision: number }, signal?: AbortSignal): Promise<{ run: Run; conversationId: string }>;

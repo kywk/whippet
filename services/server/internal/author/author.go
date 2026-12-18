@@ -12,7 +12,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/whippet/whippet/services/server/internal/core"
-	"github.com/whippet/whippet/services/server/internal/corgi"
 	"github.com/whippet/whippet/services/server/internal/testcase"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
@@ -330,7 +329,7 @@ func (p *Service[R]) CompleteAuthorInTx(ctx context.Context, tx *sql.Tx, testID,
 						}
 						if plan.requestValidation {
 							validation, err := p.runs.EnqueueValidation(ctx, tx, d, runID)
-							if errors.Is(err, corgi.ErrUnavailable) || errors.Is(err, core.ErrForbidden) {
+							if errors.Is(err, core.ErrAgentUnavailable) || errors.Is(err, core.ErrForbidden) {
 								plan.message += "\n\n未排入瀏覽器驗證，請由具權限的使用者在工作區恢復派工後執行。"
 							} else if err != nil {
 								return err

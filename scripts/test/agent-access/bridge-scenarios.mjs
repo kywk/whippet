@@ -89,7 +89,7 @@ export async function scenarios(ctx) {
     return { validationRun: vr, validation: v.status, browserTool: { status: tool?.status, resp: (tool?.resp || '').slice(0, 120) }, runAfterBlockedTool: run.status, expectBrowserStatus503: tool?.status === 503, note: 'browser tool refused (503 browser_unavailable) when the Manager has no browser seat flag; Bridge reports tool_error to the host' };
   });
 
-  await step('P3c', 'Manager with browser seats (WHIPPET_AGENT_GATEWAY_AUTHOR=true): Bridge browser_navigate through the MANAGED browser works', 'real', async () => {
+  await step('P3c', 'Manager with browser seats (WHIPPET_MANAGED_BROWSER=true): Bridge browser_navigate through the MANAGED browser works', 'real', async () => {
     await restartManagerWithBrowserSeats();
     const n = ctx.px.seen.length;
     const r = await ask(ctx, `[browser] 請瀏覽 ${shop.origin} 並寫測試（受管瀏覽器）。`);
@@ -270,6 +270,9 @@ export async function scenarios(ctx) {
     return { samples: outbound.samples, bridgePeers: [...new Set(bridgeConns.map(c => c.replace(/^.*->/, '')))] };
   });
   await stop(ctx.b3.proc).catch(() => undefined);
+  // A stopped Bridge still counts as recently seen for two minutes, and formal validation prefers a recent
+  // instance with a validate policy: revoke it so P10's validation Run goes to a Manager instead of a dead peer.
+  { const rv = await ctx.users['aa-super'].post(`/api/admin/agent-sources/${ctx.srcExt}/instances/${ctx.b3.instanceId}/revoke`, { requestId: rid('rv3') }); expect(rv.status < 300, 'revoke b3 ' + rv.status); }
 
   await step('P10', 'CLI host = REAL Claude Code (one model call): Bridge claims, wrapper brokers read_draft, Claude writes the test, candidate applied', 'real', async () => {
     const claudeBin = spawnSync('which', ['claude'], { encoding: 'utf8' }).stdout.trim(); expect(claudeBin, 'claude CLI');
@@ -292,7 +295,7 @@ export async function scenarios(ctx) {
   });
 
   await step('P11', 'MCP intake (existing reference client): with no eligible Bridge, the external run is claimed over MCP with a workspace Agent Token and applied; a cancelled run is not claimed', 'sim', async () => {
-    for (const b of [ctx.b3, ctx.b4]) { const rv = await ctx.users['aa-super'].post(`/api/admin/agent-sources/${ctx.srcExt}/instances/${b.instanceId}/revoke`, { requestId: rid('rv') }); expect(rv.status < 300, 'revoke ' + rv.status); }
+    for (const b of [ctx.b4]) { const rv = await ctx.users['aa-super'].post(`/api/admin/agent-sources/${ctx.srcExt}/instances/${b.instanceId}/revoke`, { requestId: rid('rv') }); expect(rv.status < 300, 'revoke ' + rv.status); }
     const dir = workDir();
     const tokenFile = priv(dir, 'agent-token', ctx.mcpToken + '\n');
     const env = { PATH: process.env.PATH, HOME: process.env.HOME, NODE_EXTRA_CA_CERTS: st.ca, WHIPPET_AI_ENABLED: 'true', WHIPPET_AI_PROVIDER: 'openai-responses', WHIPPET_AI_BASE_URL: `https://127.0.0.1:${st.ports.fakeHttps}/v1`, WHIPPET_AI_MODEL: 'fake-resp-1', WHIPPET_AI_CONTEXT_WINDOW_TOKENS: '128000', WHIPPET_AI_CONTEXT_INPUT_TOKENS: '96000', WHIPPET_AI_API_KEY: st.secrets.modelKey };
@@ -302,7 +305,10 @@ export async function scenarios(ctx) {
     const idle = await runClient(1);
     const r = await ask(ctx, `請為 ${shop.origin} 建立測試（MCP）。`);
     const disp = psql(`SELECT execution||'/'||source_kind||'/'||coalesce(instance_id::text,'-') FROM agent_dispatches WHERE run_id='${r.runId}'`);
-    const done = await runClient(2);
+    // task_submit closes the task-owned anonymous browser lease first and answers `busy` (by design);
+    // the client resumes its persisted submit on the next invocation with the same state file.
+    let done = await runClient(2);
+    for (let n = 3; n < 13 && /"code":"busy"/.test(done.out); n++) { await sleep(3000); done = await runClient(2); }
     log('P11 clients', JSON.stringify({ idle: idle.out.slice(0, 200), done: done.out.slice(0, 200) }));
     const run = await waitRun(Q(), r.runId, 'mcp run', 300000);
     eq(run.status, 'succeeded', 'MCP intake run finished (clients: ' + JSON.stringify({ idle: idle.out.slice(0, 80), done: done.out.slice(0, 80) }) + ')');

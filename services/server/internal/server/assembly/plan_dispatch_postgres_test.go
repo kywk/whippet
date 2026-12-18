@@ -90,7 +90,7 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *se
 		t.Fatal(err)
 	}
 	plan.Status = "running"
-	if _, err = tx.ExecContext(ctx, `UPDATE plans SET status='running',gateway_actor_id=$2 WHERE id=$1`, plan.ID, actorFromContext(ctx).user.ID); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE plans SET status='running' WHERE id=$1`, plan.ID); err != nil {
 		t.Fatal(err)
 	}
 	run := confirmedRun
@@ -152,10 +152,6 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *se
 	if err = p.RunService.Complete(ctx, "m10-stage", a.ID, a.AttemptID, rundomain.Result{Status: "succeeded"}); err != nil {
 		t.Fatal(err)
 	}
-	dispatch, err := readFixtureDispatch(ctx, p.DB, a.ID, false)
-	if err != nil {
-		t.Fatal(err)
-	}
 	if mode == "create_reconnect" {
 		engine := newFixtureEngine(p, slog.Default())
 		session, e := engine.Attach(ctx, a.ManagerID, 1, &recordPeer{})
@@ -165,7 +161,7 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *se
 		engine.Detach(session)
 		engine.Close()
 	}
-	if err = p.finishGatewayDispatch(ctx, dispatch, "succeeded"); err != nil {
+	if err = p.managerWork().ReleaseSlots(ctx, "m10-stage", nil); err != nil {
 		t.Fatal(err)
 	}
 	finished, err := p.RunService.Run(ctx, a.ID)
@@ -185,7 +181,7 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *se
 		t.Fatal("candidate binding mutable")
 	}
 	if mode == "create_takeover" {
-		takeover := (&services{DB: p.DB, Corgi: p.Corgi}).WithRun(p.Artifacts).WithTestcase().WithWorkspace(workspacedomain.Config{Secrets: p.WorkspaceService.SecretVault()}).WithPlan().WithAuthor()
+		takeover := (&services{DB: p.DB}).WithRun(p.Artifacts).WithTestcase().WithWorkspace(workspacedomain.Config{Secrets: p.WorkspaceService.SecretVault()}).WithPlan().WithAuthor()
 		if err = takeover.PlanService.RecoverWork(ctx, &plandomain.RecoveryCursor{}); err != nil {
 			t.Fatal(err)
 		}
@@ -326,7 +322,7 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *se
 		workerHello(t, p, ctx, "m10-stage", "a")
 	}
 	if mode == "create_image_module" {
-		if err = settleFixtureResult(context.Background(), p, usecase.ID, usecaseStatus); err != nil {
+		if err = p.managerWork().ReleaseSlots(ctx, "m10-stage", nil); err != nil {
 			t.Fatal(err)
 		}
 		if err = p.PlanService.RecoverWork(context.Background(), &plandomain.RecoveryCursor{}); err != nil {
@@ -342,7 +338,7 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *se
 	}
 	if mode == "create_missing" {
 		p.WithRun(nil)
-		if err = settleFixtureResult(context.Background(), p, usecase.ID, usecaseStatus); err != nil {
+		if err = p.managerWork().ReleaseSlots(ctx, "m10-stage", nil); err != nil {
 			t.Fatal(err)
 		}
 		if v, e := p.PlanService.PlanSummary(ctx, composed.ID); e != nil || v != nil {
@@ -356,16 +352,12 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *se
 			t.Fatal(err)
 		}
 	} else if mode == "create_recover" || mode == "create_race" {
-		// Stop between durable settlement and the progress callback.
-		dispatch, e := readFixtureDispatch(ctx, p.DB, usecase.ID, true)
-		if e != nil {
-			t.Fatal(e)
-		}
-		if e = p.finishGatewayDispatch(ctx, dispatch, usecaseStatus); e != nil {
-			t.Fatal(e)
+		// Stop between durable settlement and the progress callback: reclaim the seat in SQL only.
+		if _, err = p.DB.ExecContext(ctx, `UPDATE runs SET slot_released=true WHERE id=$1`, usecase.ID); err != nil {
+			t.Fatal(err)
 		}
 		recoverSummary(t, p, ctx, composed, mode == "create_race")
-	} else if err = settleFixtureResult(context.Background(), p, usecase.ID, usecaseStatus); err != nil {
+	} else if err = p.managerWork().ReleaseSlots(ctx, "m10-stage", nil); err != nil {
 		t.Fatal(err)
 	}
 	if mode == "create_compose_cancel" {
@@ -476,7 +468,7 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *se
 	if err != nil || view.PublishReady {
 		t.Fatal("batch view before reclaim", view, err)
 	}
-	if err = settleFixtureResult(ctx, p, summaryAssignment.ID, "succeeded"); err != nil {
+	if err = p.managerWork().ReleaseSlots(ctx, "m10-stage", nil); err != nil {
 		t.Fatal(err)
 	}
 	view, err = p.PlanService.PlanSummary(ctx, composed.ID)

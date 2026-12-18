@@ -51,11 +51,7 @@ func (p *services) admitTestcaseValidation(ctx context.Context, tx *sql.Tx, work
 			return func(id string) error { return dv.Issue(ctx, tx, id, instance) }, nil
 		}
 	}
-	admission, err := p.managedValidation(ctx, tx, workspace, validationSource{authorRunID: source.AuthorRunID, planID: source.PlanID})
-	if err != nil || admission == nil {
-		return nil, err
-	}
-	return func(id string) error { return p.Corgi.SaveDispatch(ctx, tx, *admission, id, workspace) }, nil
+	return nil, nil // no delegation: the validation Run stays queued for a Manager
 }
 
 func testcaseValidationSource(source validationSource) testcase.ValidationSource {
