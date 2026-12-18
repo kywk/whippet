@@ -1,8 +1,10 @@
-# Corgi SP6 隔離 fixture（AA-04）
+# Corgi Manifest 隔離測試
 
-獨立 Go module，不影響 services/server/go.mod。需 Go 1.25+ 與已簽出的 Corgi。
+使用獨立 Go module，需 Go 1.25 以上。先將 `CORGI_SRC` 指向符合[內附 SDK 固定版本](../../../third_party/corgi-sdk-go/VENDORED.md)的 Corgi 原始碼，備妥模組快取。從 Whippet 根目錄執行：
 
-    CORGI_SRC=~/workspace/corgi scripts/test/corgi-sp6/run.sh
+```sh
+GO="$(command -v go)" scripts/test/corgi-sp6/run.sh
+```
 
 - manifest.go：由 runtimes/worker/skills 產生 whippet 命名空間的兩個需求與八份技能（references 內嵌並核對 sha256）。
 - sp6_test.go：離線 Validate 與反例。子案查詢及取消由 services/server/internal/corgi 整合測試以實際 SDK 呼叫驗證。

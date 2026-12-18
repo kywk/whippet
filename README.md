@@ -4,7 +4,7 @@ Self-hosted Playwright 測試平台，讓 QA 透過對話建立、驗證與發�
 
 最近完成事項、下一個可執行任務、環境需求與驗收證據見 [實作計畫](docs/tracking/implementation.md)。
 
-公司共用的 Agent Gateway「Corgi」可獨立部署，Whippet 可依 Workspace 切換受管撰稿與 MCP 接單。部署設定見 [Server 串接說明](services/server/README.md#agent-gateway-撰稿)，跨產品驗收見 [Gateway 整合指南](docs/guides/agent-gateway-integration.md)。
+Whippet 可獨立執行 Playwright 測試。若工作區要透過 Corgi 設定測試範圍或撰稿，請依序完成[部署與子路徑設定](deploy/README.md)、[母案註冊與新工作區配給](docs/guides/corgi-operations-runbook.md)、[工作區驗收](docs/guides/agent-gateway-integration.md)。Server 使用[內附 Go SDK](third_party/corgi-sdk-go/VENDORED.md)。
 
 ## 本機啟動
 
@@ -29,7 +29,7 @@ docker compose --env-file deploy/.env -f deploy/compose.runner.yml -f deploy/com
 
 開啟 **http://localhost:18080**，以預選的 **QA User** 登入，選擇「固定頁面：成功範例」並執行。要管理角色、Workspace 或 MCP Token，請在登入前切換身分。Server readiness 為 **http://localhost:18081/readyz**。Web／Server 綁定 `127.0.0.1`，PostgreSQL 留在 Compose 網路。[角色與權限](contracts/whippet-v1.md)
 
-「固定頁面：斷言失敗範例」會刻意產生 `failed`，用於確認失敗狀態與報告。兩份腳本都透過 `page.setContent` 使用本機 HTML。固定開發身分來自 local 種子資料，預設選擇身分即可登入。若設定 `WHIPPET_ADMIN_TOKEN`，登入時需輸入該管理 key。Corgi 未設定時，撰稿回覆 `gateway_unavailable`，已發佈的 Playwright 測試仍可執行。
+「固定頁面：斷言失敗範例」會刻意產生 `failed`，用於確認失敗狀態與報告。兩份腳本都透過 `page.setContent` 使用本機 HTML。固定開發身分來自 local 種子資料，預設選擇身分即可登入。若設定 `WHIPPET_ADMIN_TOKEN`，登入時需輸入該管理 key。撰稿需指派可用的 Agent 來源。已發佈的 Playwright 測試可直接執行。
 
 停止時保留資料庫、報告與 runner journal。再次啟動可重跑上方兩條 `up` 指令。
 
@@ -43,7 +43,7 @@ docker compose --env-file deploy/.env -f deploy/compose.server.yml \
 
 ## 正式 Compose 部署
 
-沿用上方的建置指令，啟動時只使用 `compose.server.yml`。
+下列指令適用於根路徑、獨立 Web 的基本部署。對外開放、使用子路徑或設定 Corgi 前，先依[部署指南](deploy/README.md)準備 TLS、機密及建置參數。
 
 ```sh
 docker compose --env-file deploy/.env -f deploy/compose.server.yml up -d --no-build --wait
@@ -67,7 +67,7 @@ npx skills add kywk/whippet --skill whippet-worker
 
 若已有本機原始碼，可將 `kywk/whippet` 換成該目錄的路徑，例如 `npx skills add /path/to/whippet --skill whippet-worker`。安裝後執行 `npx skills list` 確認目前專案的安裝結果，再重新開啟 Agent 工作階段。
 
-由管理員提供完整 MCP URL 與目標 Workspace 的 Agent Token，依 [MCP 接入設定](skills/whippet-worker/references/setup.md) 設定客戶端。該 Workspace 設定 Corgi 外部接單目標後，可請已安裝 Skill 的 Agent 接一筆新任務。Whippet 負責候選驗證與發佈權限。
+由管理員提供完整 MCP URL 與目標 Workspace 的 Agent Token，依 [MCP 接入設定](skills/whippet-worker/references/setup.md) 設定客戶端。該 Workspace 開放 MCP 接單後，可請已安裝 Skill 的 Agent 接一筆新任務。Whippet 負責候選驗證與發佈權限。
 
 ## 設定與證據
 

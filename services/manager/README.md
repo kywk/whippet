@@ -95,7 +95,7 @@ docker build -t whippet-worker:adm14-fixture runtimes/worker/testdata/adm14
 
 `kind:"author"` 允許空草稿，附 `author:{conversationId,baseRevision,messages,validation?}`；messages 最近最多 12 則、總 32000 字元，timeout 最多 180000 ms。optional validation 是 `{runId,status,error?}` 快照，error 最多 4000 字元；沒有快照也可執行。journal 保存 kind，input 保存草稿／對話／驗證摘要快照；兩者不加入任何 AI 環境設定或 key。author 仍沿用同一套 ACK、名額、cancel、回收、重連與補傳。
 
-撰稿由 Corgi 派工。Manager 的意圖分類使用專用的 `WHIPPET_AUTHOR_INTENT_BASE_URL`（HTTPS）、`WHIPPET_AUTHOR_INTENT_MODEL` 與 `WHIPPET_AUTHOR_INTENT_API_KEY`。這些設定用於 Manager 程序內的分類請求。一般 Run 無需模型憑證。[Corgi 維運手冊](../../docs/guides/corgi-operations-runbook.md)
+撰稿依工作區角色指派來源。Manager 的意圖分類使用專用的 `WHIPPET_AUTHOR_INTENT_BASE_URL`（HTTPS）、`WHIPPET_AUTHOR_INTENT_MODEL` 與 `WHIPPET_AUTHOR_INTENT_API_KEY`。這些設定用於 Manager 程序內的分類請求。一般 Run 無需模型憑證。[Corgi 維運手冊](../../docs/guides/corgi-operations-runbook.md)
 
 author 使用同一 Worker 映像，覆寫 command 為 `node dist/author/main.js`；一般 run 保留 `dist/runner.js`。author 成功只上傳 `author.json`（最多 2 MiB），不要求 Playwright HTML／JSON。Server 依 kind 檢查附件後套用候選稿／保存訊息，`requestValidation` 由 Server 在 author 回收後另排一般 validation。author 程序不執行模型生成的 spec，也不自動發佈。
 

@@ -323,7 +323,7 @@ M6 單一資料層測試為 `TestPostgresEvidenceArtifacts`，同樣只接受明
 - **受管直連**：Manager 設 `WHIPPET_MANAGED_AUTHOR=true`，Server 代轉模型請求，金鑰不離開 Server。
 - **受管瀏覽器席位**：Manager 設 `WHIPPET_MANAGED_BROWSER=true`（與 `WHIPPET_MANAGED_AUTHOR` 各自獨立），hello 欄位為 `managedBrowser`，用於 MCP／Bridge 的受管瀏覽器工具。
 - **外部（MCP 接單）**：`task_claim` 或 `author_start` 回傳 `task: null` 時，以原 `requestId` 重試。任務綁定的瀏覽器沿用該外部 attempt 的席位。
-- **Corgi 子案**：選用，見 `docs/requirements/agent-access/corgi.md`；不需要環境變數。
+- **Corgi 子案**：選用，依[站台來源與工作區配給](../../docs/guides/corgi-operations-runbook.md)設定。Server 使用[內附 Go SDK](../../third_party/corgi-sdk-go/VENDORED.md)。
 
 兩個旗標都需 HTTPS `SERVER_URL`。Manager 可透過 `deploy/compose.runner.ca.yml` 與 `WHIPPET_SERVER_CA_PATH` 掛載自管 CA，並設定 `WHIPPET_AUTHOR_INTENT_BASE_URL`、`WHIPPET_AUTHOR_INTENT_MODEL` 與 `WHIPPET_AUTHOR_INTENT_API_KEY`。[Server 與 Web 的 Compose HTTPS 設定](#compose-https)
 
