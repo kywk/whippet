@@ -1764,6 +1764,10 @@ export function resolveReportUrl(reportUrl: string | undefined, apiBase: string,
   try {
     const base = new URL(`${apiBase.replace(/\/+$/, '')}/`, pageUrl);
     const url = new URL(reportUrl, base);
+    // Server-generated artifact links are rooted at the internal API.
+    if (reportUrl.startsWith('/api/runs/') && url.pathname.startsWith('/api/runs/')) {
+      url.pathname = base.pathname + url.pathname.slice('/api/'.length);
+    }
     return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null;
   } catch {
     return null;

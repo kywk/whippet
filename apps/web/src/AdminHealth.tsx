@@ -19,8 +19,8 @@ export type AdminHealthItem = {
   affectedCapabilities: string[];
 };
 
-async function readHealth(signal: AbortSignal): Promise<AdminHealthItem[]> {
-  const response = await fetch('/api/admin/health', { signal, cache: 'no-store', redirect: 'error' });
+async function readHealth(signal: AbortSignal, apiBase: string): Promise<AdminHealthItem[]> {
+  const response = await fetch(`${apiBase.replace(/\/+$/, '')}/admin/health`, { signal, cache: 'no-store', redirect: 'error' });
   if (!response.ok) throw new Error();
   const { items } = await response.json();
   if (!Array.isArray(items) || items.length !== Object.keys(labels).length ||
@@ -30,8 +30,9 @@ async function readHealth(signal: AbortSignal): Promise<AdminHealthItem[]> {
   return items;
 }
 
-export function AdminHealth({ load = readHealth }: {
-  load?: (signal: AbortSignal) => Promise<AdminHealthItem[]>;
+export function AdminHealth({ apiBase, load = readHealth }: {
+  apiBase: string;
+  load?: (signal: AbortSignal, apiBase: string) => Promise<AdminHealthItem[]>;
 }) {
   const [items, setItems] = useState<AdminHealthItem[]>([]);
   const [failed, setFailed] = useState(false);
@@ -44,7 +45,7 @@ export function AdminHealth({ load = readHealth }: {
       if (pending) return;
       pending = true;
       try {
-        const result = await load(signal);
+        const result = await load(signal, apiBase);
         if (!signal.aborted) { setItems(result); setFailed(false); }
       } catch {
         if (!signal.aborted) { setFailed(true); setItems([]); }
@@ -56,7 +57,7 @@ export function AdminHealth({ load = readHealth }: {
     const poll = window.setInterval(refresh, 30000);
     const clock = window.setInterval(() => setNow(Date.now()), 1000);
     return () => { controller.abort(); window.clearInterval(poll); window.clearInterval(clock); };
-  }, [load]);
+  }, [load, apiBase]);
   return <section aria-labelledby="health-title">
     <h2 id="health-title">系統健康狀態</h2>
     <p>每 30 秒更新。模型服務中斷時，符合條件的正式腳本仍可執行。</p>

@@ -5,10 +5,12 @@ import ts from 'typescript';
 
 const compile = (source) => ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
 const moduleUrl = (source) => `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
-const typeUrl = moduleUrl(compile(await readFile(new URL('../src/types.ts', import.meta.url), 'utf8')));
-const planUrl = moduleUrl(compile(await readFile(new URL('../src/plan.ts', import.meta.url), 'utf8')));
-const apiCode = compile(await readFile(new URL('../src/api.ts', import.meta.url), 'utf8')).replace(/from ['"]\.\/types['"]/g, `from '${typeUrl}'`).replace(/from ['"]\.\/plan['"]/g, `from '${planUrl}'`);
-const { createHttpApi, isProtectedCredentialTransport, ApiError } = await import(moduleUrl(apiCode));
+let apiCode = compile(await readFile(new URL('../src/api.ts', import.meta.url), 'utf8'));
+for (const name of ['types', 'plan', 'agentTypes', 'agentExecutionTypes']) {
+  const url = moduleUrl(compile(await readFile(new URL(`../src/${name}.ts`, import.meta.url), 'utf8')));
+  apiCode = apiCode.replaceAll(`from './${name}'`, `from '${url}'`);
+}
+const { createHttpApi, resolveReportUrl, isProtectedCredentialTransport, ApiError } = await import(moduleUrl(apiCode));
 const { executionCapabilityForScript, scriptOriginLabel } = await import(moduleUrl(compile(await readFile(new URL('../src/capabilities.ts', import.meta.url), 'utf8'))));
 let checks = 0;
 const check = (condition) => { assert.ok(condition); checks++; };
@@ -23,6 +25,16 @@ if (!receiptsOnly) for (const [api, page, allowed] of [
   ['http://remote.example/api', 'http://localhost/', false],
   ['https://user:pass@api.example/api', 'https://platform.example/', false],
 ]) check(isProtectedCredentialTransport(api, page) === allowed);
+
+if (!receiptsOnly) {
+  const page = 'https://platform.example/tools/?admin=managers';
+  const report = 'runs/one/artifacts/report.html?download=1#step';
+  for (const path of [report, '/api/' + report, '/tools/api/' + report]) {
+    check(resolveReportUrl(path, '/tools/api/', page) === 'https://platform.example/tools/api/' + report);
+  }
+  check(resolveReportUrl('/api/' + report, '/api', page) === 'https://platform.example/api/' + report);
+  check(resolveReportUrl('javascript:alert(1)', '/tools/api', page) === null);
+}
 
 const wid = '00000000-0000-4000-8000-000000000101';
 const cid = '00000000-0000-4000-8000-000000000102';

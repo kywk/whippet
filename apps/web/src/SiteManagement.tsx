@@ -36,7 +36,7 @@ function followLink(event: MouseEvent<HTMLAnchorElement>, navigate: () => void) 
   navigate();
 }
 
-export function SiteManagement({ api, user, route, workspaces, onNavigate, onLogout, onCreated, onAccessChanged, onOpenWorkspace }: Props) {
+export function SiteManagement({ api, apiBase, user, route, workspaces, onNavigate, onLogout, onCreated, onAccessChanged, onOpenWorkspace }: Props) {
   const { manageSiteWorkspaces: workspaceAccess, manageSiteRoles: rolesAccess, manageExecutionNodes: aiAccess } = user.permissions;
   const adminApi = api.adminWorkspaces;
   const aiRoute = { page: 'managers' } as const;
@@ -50,7 +50,7 @@ export function SiteManagement({ api, user, route, workspaces, onNavigate, onLog
         : route.page === 'create' && workspaceAccess ? '目前登入的身分無法建立 Workspace。' : '目前登入的身分沒有全站 Workspace 管理權限。'} />
     </section>;
   } else if (route.page === 'managers') {
-    content = api.managers ? <><ManagerList api={api.managers} workspaces={workspaces.data ?? []} onAccessChanged={onAccessChanged} /><AdminHealth /></> : <Notice message="無法載入受管 Manager。" />;
+    content = api.managers ? <><ManagerList api={api.managers} workspaces={workspaces.data ?? []} onAccessChanged={onAccessChanged} /><AdminHealth apiBase={apiBase} /></> : <Notice message="無法載入受管 Manager。" />;
   } else if (route.page === 'agents') {
     content = api.agents ? <SiteAgentSources api={api.agents} workspaces={workspaces.data ?? []} canManage={aiAccess} /> : <Notice message="無法載入 Agent 來源。" />;
   } else if (route.page === 'roles') {
