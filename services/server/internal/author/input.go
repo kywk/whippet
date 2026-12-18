@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/whippet/whippet/services/server/internal/core"
-	"github.com/whippet/whippet/services/server/internal/corgi"
 	"github.com/whippet/whippet/services/server/internal/testcase"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
@@ -36,7 +35,7 @@ type VersionConversationMessage struct {
 
 type AuthorInput struct {
 	workspaceProposalPresent bool
-	CompanyAgent             *corgi.CompanyAuthorSettings                `json:"companyAgent,omitempty"`
+	CompanyAgent             *CompanyAuthorSettings                      `json:"companyAgent,omitempty"`
 	CustomReport             *CustomReportSession                        `json:"customReport,omitempty"`
 	WorkspaceProposal        *workspacedomain.WorkspaceInterviewProposal `json:"workspaceProposal,omitempty"`
 	SkillFiles               SkillFileSnapshot                           `json:"skillFiles,omitempty"`

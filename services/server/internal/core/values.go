@@ -87,7 +87,8 @@ func NewEnvelope(kind, managerID, runID, attemptID string, payload any) Envelope
 type ManagerHello struct {
 	Capacity                  int             `json:"capacity"`
 	AuthorIntent              bool            `json:"authorIntent"`
-	GatewayAuthor             bool            `json:"agentGateway"`
+	ManagedBrowser            bool            `json:"managedBrowser"`
+	ManagedAuthor             bool            `json:"managedAuthor"`
 	CustomReportSchemaVersion int             `json:"customReportSchemaVersion"`
 	Admin                     json.RawMessage `json:"admin"`
 }

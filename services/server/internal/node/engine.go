@@ -240,7 +240,8 @@ func (e *Engine) attachPrincipal(ctx context.Context, principal Principal, manag
 		return nil, err
 	}
 	conn.DeploymentToken = principal.DeploymentToken
-	conn.GatewayAuthor = secure && hello.GatewayAuthor
+	conn.ManagedBrowser = secure && hello.ManagedBrowser
+	conn.ManagedAuthor = secure && hello.ManagedAuthor
 	conn.CustomReportSchemaVersion = hello.CustomReportSchemaVersion
 	if e.service != nil && previous == nil {
 		e.service.connections.Delete(managerID)
@@ -631,7 +632,7 @@ func (e *Engine) SendDispatch(s *Session, a Dispatch, kind string) error {
 	if e.hooks.Now().Sub(s.sent[key]) < dispatchRetryInterval {
 		return nil
 	}
-	if kind == "dispatch" && ((a.CustomReport && !s.node.SupportsCustomReport()) || (a.Gateway && !s.node.GatewayAuthor)) {
+	if kind == "dispatch" && ((a.CustomReport && !s.node.SupportsCustomReport()) || (a.Managed && !s.node.ManagedAuthor)) {
 		return nil
 	}
 	frame := a.Frame(kind, s.managerID)

@@ -61,6 +61,33 @@ class ComposeConfigTest(unittest.TestCase):
         self.assertEqual(worker_image, "whippet-worker:config-test")
         self.assertEqual(runner["services"]["manager"]["environment"]["WORKER_IMAGE"], worker_image)
 
+    def test_standalone_needs_no_corgi_or_gateway_variables(self):
+        # Only the minimal variables in compose_config() are set: no Corgi, no gateway.
+        server = compose_config(SERVER)["services"]["server"]["environment"]
+        runner = compose_config(RUNNER, "build")["services"]["manager"]["environment"]
+        for env in (server, runner):
+            leaked = [k for k in env if "AGENT_GATEWAY" in k or "CORGI" in k]
+            self.assertEqual(leaked, [])
+        self.assertEqual(runner["WHIPPET_MANAGED_AUTHOR"], "false")
+        self.assertEqual(runner["WHIPPET_MANAGED_BROWSER"], "false")
+
+    def test_managed_flags_are_overridable_and_old_flag_is_gone(self):
+        os.environ["WHIPPET_MANAGED_AUTHOR"] = os.environ["WHIPPET_MANAGED_BROWSER"] = "true"
+        try:
+            command = ["docker", "compose", "--env-file", os.devnull, "-f", "deploy/compose.runner.yml",
+                       "-f", "deploy/compose.runner.local.yml", "config", "--format", "json"]
+            env = {"PATH": os.environ["PATH"], "HOME": str(Path.home()), "MANAGER_TOKEN": "t",
+                   "SERVER_URL": "https://server:8080", "WORK_DIR": str(ROOT / "deploy/.local/runner"),
+                   "WHIPPET_MANAGED_AUTHOR": "true", "WHIPPET_MANAGED_BROWSER": "true"}
+            manager = json.loads(subprocess.check_output(command, cwd=ROOT, env=env))["services"]["manager"]["environment"]
+        finally:
+            del os.environ["WHIPPET_MANAGED_AUTHOR"], os.environ["WHIPPET_MANAGED_BROWSER"]
+        self.assertEqual((manager["WHIPPET_MANAGED_AUTHOR"], manager["WHIPPET_MANAGED_BROWSER"]), ("true", "true"))
+        self.assertNotIn("WHIPPET_AGENT_GATEWAY_AUTHOR", manager)
+
+    def test_secret_master_key_reaches_server(self):
+        self.assertIn("WHIPPET_SECRET_MASTER_KEY", compose_config(SERVER)["services"]["server"]["environment"])
+
 
 if __name__ == "__main__":
     unittest.main()

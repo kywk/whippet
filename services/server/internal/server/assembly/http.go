@@ -3,11 +3,8 @@ package assembly
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"log/slog"
 
-	"github.com/whippet/whippet/services/server/internal/author"
-	"github.com/whippet/whippet/services/server/internal/corgi"
 	"github.com/whippet/whippet/services/server/internal/httpapi"
 	"github.com/whippet/whippet/services/server/internal/run"
 	"github.com/whippet/whippet/services/server/internal/server"
@@ -51,10 +48,8 @@ func (s *services) httpDependencies(engine *server.Engine) httpapi.Dependencies 
 		AuthorContinuation:  s.AuthorService,
 		Harness:             s.AuthorService,
 		HarnessPlatform:     s.AuthorService,
-		AuthorRuntime:       s.AuthorService,
 		ConversationPages:   s.AuthorService,
-		CorgiRoutes:         s.Corgi,
-		CorgiWorker:         corgiWorkerHTTP{s.Corgi},
+		ManagedWorker:       s.managedWorker(),
 		ArchivedTests:       s.TestcaseService,
 		Catalog:             s.TestcaseService,
 		Inspection:          s.RunService,
@@ -71,9 +66,9 @@ func (s *services) httpDependencies(engine *server.Engine) httpapi.Dependencies 
 func (s *services) httpAPI(artifacts run.ArtifactStorage, engine *server.Engine, token string, log *slog.Logger) *httpapi.API {
 	deps := s.httpDependencies(engine)
 	if engine == nil {
-		return httpapi.New(deps, artifacts, nil, token, log)
+		return s.withAgentBridge(s.withAgentAdmin(httpapi.New(deps, artifacts, nil, token, log), s.agentProber()))
 	}
-	return httpapi.New(deps, artifacts, engine, token, log)
+	return s.withAgentBridge(s.withAgentAdmin(httpapi.New(deps, artifacts, engine, token, log), s.agentProber()))
 }
 
 type testcaseHTTP struct{ *testcase.Service }
@@ -101,10 +96,4 @@ func (s workspaceLoginHTTP) QueueWorkspaceLogin(ctx context.Context, workspaceID
 		return err
 	})
 	return result, err
-}
-
-type corgiWorkerHTTP struct{ *corgi.Service }
-
-func (c corgiWorkerHTTP) CallWorker(ctx context.Context, runID, attempt, manager, operation string, request corgi.WorkerRequest) (json.RawMessage, error) {
-	return c.Service.CallWorker(ctx, runID, attempt, manager, operation, request, author.PlatformServerTool)
 }

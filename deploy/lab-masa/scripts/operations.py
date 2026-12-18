@@ -136,7 +136,7 @@ def runner(cfg, args):
     docker("run", "-d", "--rm", "--init", "--pull", "never", "--name", name,
            "--label", "whippet.manager="+manager, "--env-file", tokens,
            "-e", "SERVER_URL="+cfg["ORIGIN"], "-e", "MANAGER_ID="+manager,
-           "-e", "WHIPPET_AGENT_GATEWAY_AUTHOR=true", "-e", "WORKER_IMAGE="+images["WORKER_IMAGE"],
+           "-e", "WHIPPET_MANAGED_AUTHOR=true", "-e", "WHIPPET_MANAGED_BROWSER=true", "-e", "WORKER_IMAGE="+images["WORKER_IMAGE"],
            "-e", "WORK_DIR="+str(work), "-e", "SERVER_CA_FILE=/ca.pem",
            "-e", "WHIPPET_AUTHOR_INTENT_CA_FILE=/ca.pem", "-v", cfg["CA"]+":/ca.pem:ro",
            "-v", f"{work}:{work}", "-v", f"{sock}:/var/run/docker.sock", images["MANAGER_IMAGE"])

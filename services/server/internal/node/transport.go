@@ -21,9 +21,12 @@ type Work interface {
 }
 
 type Dispatch struct {
-	RunID, AttemptID      string
-	Gateway, CustomReport bool
-	Payload               any
+	RunID, AttemptID string
+	CustomReport     bool
+	// Managed marks a direct-source author attempt whose model calls the
+	// Server relays. It needs a Manager that advertises managedAuthor.
+	Managed bool
+	Payload any
 }
 
 func (d Dispatch) Frame(kind, managerID string) core.Envelope {

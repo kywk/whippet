@@ -12,7 +12,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/whippet/whippet/services/server/internal/core"
-	"github.com/whippet/whippet/services/server/internal/corgi"
 	"github.com/whippet/whippet/services/server/internal/testcase"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
@@ -138,6 +137,15 @@ func (p *Service[R]) CompleteAuthorWith(ctx context.Context, testID, runID, atte
 		return err
 	}
 	defer tx.Rollback()
+	if err = p.CompleteAuthorInTx(ctx, tx, testID, runID, attemptID, incoming, lock, externalOutput, finish); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (p *Service[R]) CompleteAuthorInTx(ctx context.Context, tx *sql.Tx, testID, runID, attemptID string, incoming CompletionResult,
+	lock func(*sql.Tx) (string, error), externalOutput []byte, finish func(*sql.Tx) error) error {
+	var err error
 	if _, err = p.tests.LockEditingTest(ctx, tx, testID, testcase.ExistingWorkspaceWork); err != nil {
 		return err
 	}
@@ -321,7 +329,7 @@ func (p *Service[R]) CompleteAuthorWith(ctx context.Context, testID, runID, atte
 						}
 						if plan.requestValidation {
 							validation, err := p.runs.EnqueueValidation(ctx, tx, d, runID)
-							if errors.Is(err, corgi.ErrUnavailable) || errors.Is(err, core.ErrForbidden) {
+							if errors.Is(err, core.ErrAgentUnavailable) || errors.Is(err, core.ErrForbidden) {
 								plan.message += "\n\n未排入瀏覽器驗證，請由具權限的使用者在工作區恢復派工後執行。"
 							} else if err != nil {
 								return err
@@ -356,5 +364,5 @@ func (p *Service[R]) CompleteAuthorWith(ctx context.Context, testID, runID, atte
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }

@@ -12,7 +12,6 @@ import (
 	"github.com/whippet/whippet/services/server/internal/access"
 	"github.com/whippet/whippet/services/server/internal/author"
 	"github.com/whippet/whippet/services/server/internal/core"
-	"github.com/whippet/whippet/services/server/internal/corgi"
 	nodedomain "github.com/whippet/whippet/services/server/internal/node"
 )
 
@@ -40,10 +39,10 @@ func TestUnconfiguredAuthorRouteRejectsBeforeIntent(t *testing.T) {
 		return "", author.ErrAuthorPolicy
 	}
 	const message = "請驗證頁面的標題。"
-	if _, err = p.AuthorService.CreateWorkspaceAuthor(ctx, work.ID, message, work.Revision, 0); !errors.Is(err, corgi.ErrUnavailable) {
+	if _, err = p.AuthorService.CreateWorkspaceAuthor(ctx, work.ID, message, work.Revision, 0); !errors.Is(err, core.ErrAgentUnavailable) {
 		t.Errorf("workspace author error = %v, want gateway unavailable", err)
 	}
-	if _, err = p.AuthorService.CreateAuthor(ctx, item.ID, session.ID, message, session.Draft.Revision); !errors.Is(err, corgi.ErrUnavailable) {
+	if _, err = p.AuthorService.CreateAuthor(ctx, item.ID, session.ID, message, session.Draft.Revision); !errors.Is(err, core.ErrAgentUnavailable) {
 		t.Errorf("test author error = %v, want gateway unavailable", err)
 	}
 	var runs int

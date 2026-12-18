@@ -13,7 +13,9 @@ services:
       SERVER_URL: ${SERVER_URL:?Set the Server origin in deploy/.env}
       MANAGER_TOKEN: ${MANAGER_TOKEN:?Run sh deploy/init-local.sh first}
       MANAGER_ID: ${MANAGER_ID:-local-runner}
-      WHIPPET_AGENT_GATEWAY_AUTHOR: ${WHIPPET_AGENT_GATEWAY_AUTHOR:-false}
+      # Managed direct model author and managed browser capability (both need an HTTPS SERVER_URL).
+      WHIPPET_MANAGED_AUTHOR: ${WHIPPET_MANAGED_AUTHOR:-false}
+      WHIPPET_MANAGED_BROWSER: ${WHIPPET_MANAGED_BROWSER:-false}
       WHIPPET_AUTHOR_INTENT_BASE_URL: ${WHIPPET_AUTHOR_INTENT_BASE_URL:-}
       WHIPPET_AUTHOR_INTENT_MODEL: ${WHIPPET_AUTHOR_INTENT_MODEL:-}
       WHIPPET_AUTHOR_INTENT_API_KEY: ${WHIPPET_AUTHOR_INTENT_API_KEY:-}

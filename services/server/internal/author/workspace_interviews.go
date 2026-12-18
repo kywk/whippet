@@ -68,7 +68,7 @@ func (p *Service[R]) interviewInTx(ctx context.Context, tx *sql.Tx, id, content 
 	if err != nil {
 		return AuthorSubmission[R]{}, err
 	}
-	admission, err := p.gateway.AdmitAuthor(ctx, tx, id, "")
+	admission, err := p.admitAuthor(ctx, tx, id, "workspace-author")
 	if err != nil {
 		return AuthorSubmission[R]{}, err
 	}
@@ -141,6 +141,15 @@ func (p *Service[R]) CompleteWorkspaceAuthorWith(ctx context.Context, workspaceI
 		return err
 	}
 	defer tx.Rollback()
+	if err = p.CompleteWorkspaceAuthorInTx(ctx, tx, workspaceID, runID, attemptID, incoming, lock, externalOutput, finish); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (p *Service[R]) CompleteWorkspaceAuthorInTx(ctx context.Context, tx *sql.Tx, workspaceID, runID, attemptID string, incoming CompletionResult,
+	lock func(*sql.Tx) (string, error), externalOutput []byte, finish func(*sql.Tx) error) error {
+	var err error
 	w, pid, err := p.workspaces.ReadCore(ctx, tx, workspaceID, true)
 	if err != nil {
 		return err
@@ -212,5 +221,5 @@ func (p *Service[R]) CompleteWorkspaceAuthorWith(ctx context.Context, workspaceI
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }

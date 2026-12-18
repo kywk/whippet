@@ -19,8 +19,8 @@ func (p store) queuedWorkspaces(ctx context.Context, tx *sql.Tx) (pq.StringArray
 	var workspaces pq.StringArray
 	if err := tx.QueryRowContext(ctx, `SELECT ARRAY(
  SELECT w.id::text FROM workspaces w WHERE w.archive_status='active'
- AND EXISTS (SELECT FROM runs r WHERE r.workspace_id=w.id AND r.status='queued' AND (r.kind IN ('run','workspace_login_verification') OR (r.kind='validation' AND r.custom_report IS NOT NULL))
- AND NOT EXISTS(SELECT FROM gateway_author_dispatches g WHERE g.run_id=r.id))
+ AND EXISTS (SELECT FROM runs r WHERE r.workspace_id=w.id AND r.status='queued' AND (r.kind IN ('run','workspace_login_verification','validation')
+  OR (r.kind='author' AND EXISTS(SELECT FROM agent_dispatches d WHERE d.run_id=r.id AND d.source_kind='direct' AND d.execution='managed'))))
  ORDER BY w.id FOR SHARE OF w SKIP LOCKED
 )`).Scan(&workspaces); err != nil {
 		return nil, err
@@ -39,8 +39,7 @@ func (s *Service) ReleaseSlots(ctx context.Context, managerID string, active []c
 	}
 	// Only terminal runs absent from the authoritative active list can free a slot.
 	query := `WITH reclaimed AS (UPDATE runs SET slot_released=true WHERE manager_id=$1 AND NOT slot_released
-        AND status IN ('succeeded','failed','cancelled','timed_out','interrupted')
-		AND NOT EXISTS(SELECT FROM gateway_author_dispatches g WHERE g.run_id=runs.id AND g.settled_at IS NULL)`
+        AND status IN ('succeeded','failed','cancelled','timed_out','interrupted')`
 	args := []any{managerID}
 	for _, a := range active {
 		args = append(args, a.RunID, a.AttemptID)

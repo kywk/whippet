@@ -41,15 +41,7 @@ type nodeCapacity interface {
 	DispatchState(context.Context, core.QueryDB, string, bool) (node.DispatchState, error)
 	Occupancy(context.Context, core.QueryDB, string) (int, error)
 	Connection(string) node.Connection
-}
-
-type corgiBrowser interface {
-	Configured() bool
-	ManagerID() string
-	RequireTarget(context.Context, core.QueryDB, string, bool) error
-	ReserveBrowser(context.Context, *sql.Tx, string, string, string, *string) error
-	BrowserReservationReady(context.Context, core.QueryDB, string) (bool, error)
-	RenewBrowser(context.Context, string, string, string) error
+	Connections() []node.Connection
 }
 
 type externalAuthor interface {
@@ -90,7 +82,6 @@ type Dependencies struct {
 	Tokens       tokenState
 	Audits       auditAppender
 	Nodes        nodeCapacity
-	Corgi        corgiBrowser
 	Author       externalAuthor
 	LoadRegistry func() (RegistryPin, error)
 }
@@ -101,7 +92,6 @@ type Service struct {
 	tokens       tokenState
 	audits       auditAppender
 	nodes        nodeCapacity
-	corgi        corgiBrowser
 	author       externalAuthor
 	loadRegistry func() (RegistryPin, error)
 }
@@ -109,28 +99,37 @@ type Service struct {
 func NewService(db *sql.DB, deps Dependencies) *Service {
 	return &Service{
 		db: db, workspace: deps.Workspace, tokens: deps.Tokens, audits: deps.Audits,
-		nodes: deps.Nodes, corgi: deps.Corgi, author: deps.Author, loadRegistry: deps.LoadRegistry,
+		nodes: deps.Nodes, author: deps.Author, loadRegistry: deps.LoadRegistry,
 	}
 }
 
-func (p *Service) RequireBrowserTarget(ctx context.Context, workspace string) error {
-	return p.corgi.RequireTarget(ctx, p.db, workspace, false)
-}
-
-func (p *Service) RenewBrowser(ctx context.Context, lease BrowserLease) error {
-	return p.corgi.RenewBrowser(ctx, lease.SessionID, lease.WorkspaceID, lease.TokenID)
-}
-
+// WorkspaceBrowserEndpoint picks the Manager that serves a Workspace's managed
+// browser: any online Manager advertising managedBrowser that the Workspace may
+// use and that has a free seat qualifies, preferring the one with the most free seats.
 func (p *Service) WorkspaceBrowserEndpoint(ctx context.Context, workspace string) (string, string, bool) {
-	if !p.corgi.Configured() {
+	var best node.Connection
+	bestFree := 0
+	for _, conn := range p.nodes.Connections() {
+		if !conn.ManagedBrowser || !conn.Online(time.Now()) {
+			continue
+		}
+		state, err := p.nodes.DispatchState(ctx, p.db, conn.ManagerID, false)
+		if err != nil || !state.Allows(workspace) {
+			continue
+		}
+		occupied, err := p.nodes.Occupancy(ctx, p.db, conn.ManagerID)
+		if err != nil {
+			continue
+		}
+		free := conn.Available(state.Capacity, occupied)
+		if free > bestFree || (free == bestFree && free > 0 && conn.ManagerID < best.ManagerID) {
+			best, bestFree = conn, free
+		}
+	}
+	if bestFree == 0 {
 		return "", "", false
 	}
-	manager, err := p.nodes.DispatchState(ctx, p.db, p.corgi.ManagerID(), false)
-	if err != nil || !manager.Allows(workspace) {
-		return "", "", false
-	}
-	conn := p.nodes.Connection(manager.ID)
-	return manager.ID, conn.Epoch, conn.GatewayAuthor && conn.Online(time.Now())
+	return best.ManagerID, best.Epoch, true
 }
 
 func (p *Service) CheckWorkspace(ctx context.Context, workspace string) error {
@@ -138,10 +137,11 @@ func (p *Service) CheckWorkspace(ctx context.Context, workspace string) error {
 	return err
 }
 
+// OpenPending reports whether the lease still awaits its open command.
 func (p *Service) OpenPending(ctx context.Context, session string) (bool, error) {
 	current, err := p.BrowserLeaseBySession(ctx, session)
 	if err != nil || current.Reclaimed || current.State != "opening" {
 		return false, err
 	}
-	return p.corgi.BrowserReservationReady(ctx, p.db, session)
+	return true, nil
 }

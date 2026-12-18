@@ -14,7 +14,8 @@ import (
 )
 
 type Assignment struct {
-	Gateway           bool
+	// Managed is a direct-source author attempt claimed by a local Manager.
+	Managed           bool
 	LoginVerification *workspace.LoginVerification
 	archiveStatus     workspace.ArchiveStatus
 	Retest            *RetestTarget
@@ -128,7 +129,7 @@ func scanAssignmentPayload(row interface{ Scan(...any) error }, managerID string
 	var authorPayload string
 	var settings, scope, files, metadata, gatewayAuthor, customReport []byte
 	var bundleHash *string
-	if err := row.Scan(&a.ID, &a.Status, &a.AttemptID, &a.Script, &a.TimeoutMS, &a.Acked, &a.Kind, &authorPayload, &settings, &a.WorkspaceID, &a.TestID, &scope, &a.ScriptOrigin, &a.AuthorizationRevision, &a.ScopeProposalID, &files, &bundleHash, &metadata, &a.archiveStatus, &a.Gateway, &gatewayAuthor, &a.VersionID, &a.DraftRevision, &customReport); err != nil {
+	if err := row.Scan(&a.ID, &a.Status, &a.AttemptID, &a.Script, &a.TimeoutMS, &a.Acked, &a.Kind, &authorPayload, &settings, &a.WorkspaceID, &a.TestID, &scope, &a.ScriptOrigin, &a.AuthorizationRevision, &a.ScopeProposalID, &files, &bundleHash, &metadata, &a.archiveStatus, &gatewayAuthor, &a.VersionID, &a.DraftRevision, &customReport, &a.Managed); err != nil {
 		return a, err
 	}
 	var err error
@@ -186,15 +187,15 @@ func (p *AssignmentService) revalidateAssignment(ctx context.Context, a *Assignm
 	return nil
 }
 
-func (p *AssignmentService) ClaimManagedRun(ctx context.Context, tx *sql.Tx, managerID string, workspaces pq.StringArray, customReportAllowed bool) (*Assignment, bool, error) {
+func (p *AssignmentService) ClaimManagedRun(ctx context.Context, tx *sql.Tx, managerID string, workspaces pq.StringArray, caps node.ClaimCaps) (*Assignment, bool, error) {
 	a := Assignment{ManagerID: managerID, AttemptID: core.NewID()}
 	var authorPayload string
-	var settings, context, files, metadata, customReport []byte
+	var settings, context, files, metadata, customReport, overlay []byte
 	var bundleHash *string
-	err := p.store.QueuedLocalRun(ctx, tx, workspaces, p.workspaces.ReadyForWorkspaceLogin(), customReportAllowed).Scan(
+	err := p.store.QueuedLocalRun(ctx, tx, workspaces, p.workspaces.ReadyForWorkspaceLogin(), caps.CustomReport, caps.ManagedAuthor).Scan(
 		&a.ID, &a.Script, &a.TimeoutMS, &a.Kind, &authorPayload, &settings, &a.WorkspaceID, &a.TestID,
 		&context, &a.ScriptOrigin, &a.AuthorizationRevision, &a.ScopeProposalID, &files, &bundleHash,
-		&metadata, &a.VersionID, &a.DraftRevision, &customReport,
+		&metadata, &a.VersionID, &a.DraftRevision, &customReport, &a.Managed, &overlay,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, false, nil
@@ -226,6 +227,11 @@ func (p *AssignmentService) ClaimManagedRun(ctx context.Context, tx *sql.Tx, man
 	}
 	if err := DecodeAssignmentAuthor(&a, authorPayload); err != nil {
 		return nil, false, err
+	}
+	if a.Managed {
+		if err := author.DecodeGatewayAuthorSnapshot(a.Author, overlay); err != nil {
+			return nil, false, err
+		}
 	}
 	if permissionErr := p.CheckAssignment(ctx, tx, &a); permissionErr != nil {
 		if permissionErr != workspace.ErrScopeConfirmation {
@@ -280,5 +286,5 @@ func (p *AssignmentService) CheckAssignment(ctx context.Context, q core.QueryDB,
 }
 
 func CanDispatch(a Assignment) bool {
-	return workspace.CanDispatch(a.Gateway, a.archiveStatus, a.Kind, a.ScriptOrigin, a.WorkspaceContext, author.HasBrowserTools(a.Author))
+	return workspace.CanDispatch(a.archiveStatus, a.Kind, a.ScriptOrigin, a.WorkspaceContext, author.HasBrowserTools(a.Author))
 }

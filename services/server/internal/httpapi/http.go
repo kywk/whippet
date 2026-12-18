@@ -16,7 +16,6 @@ import (
 	"github.com/whippet/whippet/services/server/internal/access"
 	"github.com/whippet/whippet/services/server/internal/author"
 	"github.com/whippet/whippet/services/server/internal/core"
-	"github.com/whippet/whippet/services/server/internal/corgi"
 	"github.com/whippet/whippet/services/server/internal/customreport"
 	"github.com/whippet/whippet/services/server/internal/node"
 	"github.com/whippet/whippet/services/server/internal/run"
@@ -46,20 +45,27 @@ type HealthConfig struct {
 }
 
 type API struct {
-	Health        HealthConfig
-	services      Dependencies
-	artifacts     run.ArtifactStorage
-	engine        transport
-	token         string
-	adminToken    string
-	publicOrigin  string
-	adminSessions *access.Sessions
-	inspections   *run.InspectionConfig
-	log           *slog.Logger
-	liveViewer    http.Handler
-	liveMedia     http.Handler
-	sessionViewer http.Handler
-	sessionMedia  http.Handler
+	Health            HealthConfig
+	services          Dependencies
+	artifacts         run.ArtifactStorage
+	engine            transport
+	token             string
+	adminToken        string
+	publicOrigin      string
+	adminSessions     *access.Sessions
+	inspections       *run.InspectionConfig
+	log               *slog.Logger
+	liveViewer        http.Handler
+	liveMedia         http.Handler
+	agentAdmin        *agentAdminState
+	agentBridge       AgentBridge
+	agentExecution    AgentExecution
+	delegatedEvidence DelegatedEvidence
+	agentCredentials  AgentCredentials
+	corgiAdmin        CorgiAdmin
+	corgiSkills       string
+	sessionViewer     http.Handler
+	sessionMedia      http.Handler
 }
 
 func New(deps Dependencies, artifacts run.ArtifactStorage, engine transport, token string, log *slog.Logger) *API {
@@ -123,8 +129,12 @@ func (a *API) Handler(managerConnect http.Handler) http.Handler {
 	})
 	mux.Handle("/mcp", boundedRequest(a.mcpHandler()))
 	a.registerManagementRoutes(mux)
-	site("GET /api/admin/workspaces/{id}/agent-gateway", manageExecutionNodes, a.gatewayRouting)
-	site("PUT /api/admin/workspaces/{id}/agent-gateway", manageExecutionNodes, a.gatewayRouting)
+	a.registerAgentAdminRoutes(mux)
+	a.registerCorgiRoutes(mux)
+	a.registerAgentBridgeRoutes(mux)
+	a.registerAgentExecutionRoutes(mux)
+	a.registerDelegatedEvidenceRoutes(mux)
+	a.registerAgentCredentialRoutes(mux)
 	if a.inspections != nil {
 		handle("GET /api/inspections/workspaces/{workspaceId}/runs", a.inspectionHTTP)
 		handle("POST /api/inspections/workspaces/{workspaceId}/runs", a.inspectionHTTP)
@@ -163,8 +173,6 @@ func (a *API) Handler(managerConnect http.Handler) http.Handler {
 	workspace("PUT /api/workspaces/{id}/roles/{roleId}/credentials", core.ManageSettings, a.workspaceCredentials)
 	workspace("DELETE /api/workspaces/{id}/roles/{roleId}/credentials", core.ManageSettings, a.workspaceCredentials)
 	workspace("GET /api/workspaces/{id}", core.UseTests, a.workspace)
-	workspace("GET /api/workspaces/{id}/agent-runtime", core.ManageSettings, a.agentRuntime)
-	workspace("PATCH /api/workspaces/{id}/agent-runtime", core.ManageSettings, a.agentRuntime)
 	workspace("PATCH /api/workspaces/{id}", core.ManageSettings, a.patchWorkspace)
 	workspace("GET /api/workspaces/{id}/members", core.ManageMembers, a.workspaceMembers)
 	workspace("PUT /api/workspaces/{id}/members/{userId}", core.ManageMembers, a.updateWorkspaceMember)
@@ -199,8 +207,6 @@ func (a *API) Handler(managerConnect http.Handler) http.Handler {
 	workspace("GET /api/workspaces/{id}/catalog", core.UseTests, a.catalog)
 	test("GET /api/tests/{id}/plan", a.getPlan)
 	test("PUT /api/tests/{id}/plan", a.putPlan)
-	plan("POST /api/plans/{id}/revalidate", a.revalidate)
-	plan("POST /api/plans/{id}/stages/{stageId}/revalidate", a.revalidate)
 	plan("POST /api/plans/{id}/confirm", a.confirmPlan)
 	plan("POST /api/plans/{id}/stages/{stageId}/split", a.splitPlanStage)
 	plan("GET /api/plans/{id}/stages/{stageId}/retry", a.stageRetry)
@@ -532,7 +538,7 @@ func (a *API) fail(w http.ResponseWriter, err error) {
 	}
 	var loginRequirement workspacedomain.LoginPrecondition
 	switch {
-	case errors.Is(err, corgi.ErrUnavailable):
+	case errors.Is(err, core.ErrAgentUnavailable):
 		writeError(w, 503, "gateway_unavailable", "Agent Gateway 暫時無法執行這項工作。")
 	case errors.As(err, &loginRequirement):
 		writeError(w, 409, string(loginRequirement), "請先補齊該站的登入驗證資料。")

@@ -53,9 +53,7 @@ func setupModuleCheckpoint(t *testing.T, engine string) moduleCheckpointFixture 
 		t.Fatal(err)
 	}
 	if engine != "builtin" {
-		if _, err = p.AuthorService.SetAgentRuntime(ctx, w.ID, w.Revision, author.RuntimeSelection{ProfileID: engine, SkillProfiles: map[string]string{}}); err != nil {
-			t.Fatal(err)
-		}
+		setFixtureEngine(t, p, ctx, w.ID, engine)
 	}
 	slug := "checkpoint"
 	item, err := p.TestcaseService.CreatePlatformTest(ctx, w.ID, "checkpoint", "", "module", &slug)
@@ -78,7 +76,7 @@ func setupModuleCheckpoint(t *testing.T, engine string) moduleCheckpointFixture 
 	if err = p.Nodes.RegisterManager(ctx, "module-checkpoint", 1); err != nil {
 		t.Fatal(err)
 	}
-	a, err := claimFixtureHarness(ctx, p, "module-checkpoint", 1, engine)
+	a, err := claimFixtureAssignment(ctx, p, "module-checkpoint", 1)
 	if err != nil || a == nil || a.ID != sub.Run.ID {
 		t.Fatal("claim", err)
 	}
@@ -304,8 +302,8 @@ func TestModuleCheckpointPostgresRejectsStaleCancelledAndExhausted(t *testing.T)
  SELECT $2,test_id,workspace_id,editing_session_id,kind,'failed',true,author_payload,draft_revision,script_snapshot,script_hash,timeout_ms,workspace_settings,workspace_context,script_origin FROM runs WHERE id=$1`, f.a.ID, external); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := f.p.DB.ExecContext(f.ctx, `INSERT INTO gateway_author_dispatches(run_id,workspace_id,project_id,actor_id,submission,corgi_workspace_id,corgi_project_id,target_type,target_id,capability)
-                    SELECT $2,workspace_id,project_id,actor_id,submission,corgi_workspace_id,corgi_project_id,target_type,$3,'whippet.author.external' FROM gateway_author_dispatches WHERE run_id=$1`, f.a.ID, external, fixtureExternalAgent); err != nil {
+				if _, err := f.p.DB.ExecContext(f.ctx, `INSERT INTO agent_dispatches(run_id,workspace_id,role,source_id,source_version,source_kind,assignment_revision,execution,stage,request_digest)
+ SELECT $2,workspace_id,role,$3,1,'external',assignment_revision,'managed',stage,request_digest FROM agent_dispatches WHERE run_id=$1`, f.a.ID, external, fixtureSource(t, f.ctx, f.p, "external", "")); err != nil {
 					t.Fatal(err)
 				}
 				token := core.AgentToken{WorkspaceID: f.item.WorkspaceID}

@@ -1,0 +1,8 @@
+{
+  "error": {
+    "code": "invalid_identity",
+    "message": "憑證無效或個體已撤銷",
+    "traceId": "t-3",
+    "retryable": false
+  }
+}

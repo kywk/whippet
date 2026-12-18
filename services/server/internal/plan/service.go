@@ -54,7 +54,6 @@ type Versions interface {
 
 type Runs interface {
 	RecoveryState(context.Context, core.QueryDB, string) (run.RecoveryState, error)
-	SameValidation(context.Context, *sql.Tx, string, string) error
 	PendingEditingRuns(context.Context, core.QueryDB, string) ([]string, bool, error)
 	ReadRun(context.Context, core.QueryDB, string) (run.Run, error)
 	RunReclaimed(context.Context, core.QueryDB, string) bool

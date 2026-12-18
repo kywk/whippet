@@ -33,11 +33,10 @@ const runAuthorRepliedOnly = `CASE WHEN r.kind='author' AND r.status='succeeded'
 
 const runSummaryColumns = `r.id,r.test_id,r.status,r.created_at,r.started_at,r.finished_at,r.error,` + runReportURL + `,
     r.kind,r.draft_revision,r.version_id,r.editing_session_id,r.workspace_id,` + runAuthorMode + `,
-    r.script_origin,CASE WHEN EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=r.id AND route.capability='whippet.author.external') THEN 'external' ELSE 'builtin' END,` + runAuthorRepliedOnly + `,COALESCE((SELECT l.report_url FROM inspection_report_links l WHERE l.run_id=r.id AND l.attempt_id=r.attempt_id),''),
+    r.script_origin,CASE WHEN EXISTS(SELECT FROM agent_dispatches ad WHERE ad.run_id=r.id AND ad.source_kind IN ('external','corgi')) THEN 'external' ELSE 'builtin' END,` + runAuthorRepliedOnly + `,COALESCE((SELECT l.report_url FROM inspection_report_links l WHERE l.run_id=r.id AND l.attempt_id=r.attempt_id),''),
     r.custom_report IS NOT NULL,
     r.custom_report IS NOT NULL AND EXISTS(SELECT FROM artifacts a WHERE a.run_id=r.id AND a.attempt_id=r.attempt_id AND a.name='` + CustomReportHTML + `'),
-	` + customReportIndexStatusSQL + `,
-	CASE WHEN r.status='cancelled' THEN coalesce(r.cancellation_reason,'result_unknown') WHEN r.status='queued' THEN COALESCE((SELECT g.last_reason_code FROM gateway_author_dispatches g WHERE g.run_id=r.id),'') ELSE '' END`
+	` + customReportIndexStatusSQL + ``
 
 const runColumns = runSummaryColumns + `,r.workspace_settings,r.workspace_context,r.authorization_revision,r.scope_proposal_id,
     CASE WHEN r.attempt_id IS NOT NULL THEN ` + runProgressEvents + ` ELSE '[]'::jsonb END,
@@ -49,7 +48,7 @@ func scanRunFields(row core.Scanner, r *Run, extra ...any) error {
 	fields := []any{&r.ID, &r.TestID, &r.Status, &r.CreatedAt, &r.StartedAt, &r.FinishedAt, &r.Error, &r.ReportURL,
 		&r.Kind, &r.DraftRevision, &r.VersionID, &r.EditingSessionID, &r.WorkspaceID, &r.AuthorMode,
 		&r.ScriptOrigin, &r.AuthorEngine, &r.AuthorRepliedOnly, &r.FeedbackReportURL,
-		&r.CustomReportEnabled, &reportHTML, &reportIndex, &r.GatewayReasonCode}
+		&r.CustomReportEnabled, &reportHTML, &reportIndex}
 	if err := row.Scan(append(fields, extra...)...); err != nil {
 		return core.DBError(err)
 	}
@@ -121,14 +120,14 @@ func insertPublishedRun(ctx context.Context, tx *sql.Tx, input publishedRunInser
 	return err
 }
 
-func readCancellation(ctx context.Context, tx *sql.Tx, id string) (workspace, kind string, gateway bool, err error) {
-	err = tx.QueryRowContext(ctx, `SELECT workspace_id,kind,EXISTS(SELECT FROM gateway_author_dispatches WHERE run_id=runs.id) FROM runs WHERE id=$1`, id).Scan(&workspace, &kind, &gateway)
+func readCancellation(ctx context.Context, tx *sql.Tx, id string) (workspace, kind string, err error) {
+	err = tx.QueryRowContext(ctx, `SELECT workspace_id,kind FROM runs WHERE id=$1`, id).Scan(&workspace, &kind)
 	return
 }
 
-func cancelRun(ctx context.Context, tx *sql.Tx, id string, gateway bool) (sql.Result, error) {
+func cancelRun(ctx context.Context, tx *sql.Tx, id string) (sql.Result, error) {
 	return tx.ExecContext(ctx, `UPDATE runs SET
-		cancellation_reason='user_cancelled',status=CASE WHEN NOT $2 AND (status='queued' OR EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=runs.id AND route.capability='whippet.author.external')) THEN 'cancelled' ELSE 'cancelling' END,
-		finished_at=CASE WHEN NOT $2 AND (status='queued' OR EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=runs.id AND route.capability='whippet.author.external')) THEN now() ELSE finished_at END
-        WHERE id=$1 AND status IN ('queued','dispatched','running','collecting')`, id, gateway)
+		cancellation_reason='user_cancelled',status=CASE WHEN status='queued' OR EXISTS(SELECT FROM agent_dispatches ad WHERE ad.run_id=runs.id AND ad.source_kind='external') THEN 'cancelled' ELSE 'cancelling' END,
+		finished_at=CASE WHEN status='queued' OR EXISTS(SELECT FROM agent_dispatches ad WHERE ad.run_id=runs.id AND ad.source_kind='external') THEN now() ELSE finished_at END
+        WHERE id=$1 AND status IN ('queued','dispatched','running','collecting')`, id)
 }

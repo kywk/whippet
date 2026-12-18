@@ -13,9 +13,12 @@ import (
 )
 
 type ExternalToolReceipt struct {
-	Value     json.RawMessage `json:"value,omitempty"`
-	Error     string          `json:"error,omitempty"`
-	Retryable bool            `json:"-"`
+	Value json.RawMessage `json:"value,omitempty"`
+	Error string          `json:"error,omitempty"`
+	// Reason refines Error for surfaces that can show more than MCP's fixed
+	// codes (Bridge): e.g. busy + browser_unavailable (no ready Manager seat).
+	Reason    string `json:"reason,omitempty"`
+	Retryable bool   `json:"-"`
 }
 
 func externalToolCallState(receipt ExternalToolReceipt) string {
@@ -70,10 +73,6 @@ func (p *Service[R]) ReserveExternalToolCall(ctx context.Context, token core.Age
 	if json.Unmarshal(rawInput, &input) != nil || input.Budget == nil {
 		return c, empty, false, core.ErrInvalid
 	}
-	dispatch, err := p.ExternalGatewayAuthority(ctx, tx, c, input.Budget)
-	if err != nil {
-		return c, empty, false, err
-	}
 	if name == core.BrowserLoginAccountTool {
 		account, target, err := workspacedomain.DecodeAccountToolArguments(args)
 		if err != nil || !p.workspaces.ReadyForWorkspaceLogin() {
@@ -115,9 +114,6 @@ func (p *Service[R]) ReserveExternalToolCall(ctx context.Context, token core.Age
 		if !EqualBytes(priorHash, digest[:]) {
 			return c, empty, false, core.ErrConflict
 		}
-		if err = p.gateway.AuthorizeTool(ctx, tx, dispatch, callID, name, core.ScriptHash(string(args)), true); err != nil {
-			return c, empty, false, err
-		}
 		if state == "sent" {
 			return c, ExternalToolReceipt{Error: "busy"}, true, tx.Commit()
 		}
@@ -144,9 +140,6 @@ func (p *Service[R]) ReserveExternalToolCall(ctx context.Context, token core.Age
 	}
 	if used >= input.Budget.MaxToolCalls {
 		return c, empty, false, core.ErrConflict
-	}
-	if err = p.gateway.AuthorizeTool(ctx, tx, dispatch, callID, name, core.ScriptHash(string(args)), false); err != nil {
-		return c, empty, false, err
 	}
 	if _, err = insertExternalToolCall(ctx, tx, runID, callID, digest[:]); err != nil {
 		return c, empty, false, err
@@ -258,11 +251,6 @@ func (p *Service[R]) ExpireExternalClaims(ctx context.Context) error {
 		}
 	}
 	return tx.Commit()
-}
-
-func (p *Service[R]) RecoverExternalClaims(ctx context.Context) error {
-	_, err := recoverExternalToolCalls(ctx, p.store.db)
-	return err
 }
 
 func (p *Service[R]) RevokeExternalClaims(ctx context.Context, tx *sql.Tx, tokenID string) error {

@@ -139,9 +139,6 @@ func (p *Service) openBrowserLease(ctx context.Context, token core.AgentToken, r
 	if err := insertBrowserLease(ctx, tx, requestID, lease); err != nil {
 		return BrowserLease{}, false, err
 	}
-	if err := p.corgi.ReserveBrowser(ctx, tx, lease.SessionID, lease.WorkspaceID, lease.ManagerID, lease.AuthorRunID); err != nil {
-		return BrowserLease{}, false, err
-	}
 	if authorRunID != nil {
 		if err := p.author.BindBrowser(ctx, tx, *authorRunID, lease.SessionID); err != nil {
 			return BrowserLease{}, false, err
@@ -298,9 +295,6 @@ func (p *Service) ReserveBrowserCall(ctx context.Context, token core.AgentToken,
 		return false, core.ErrConflict
 	}
 	if !locked.DeadlineAt.After(time.Now()) {
-		return false, ErrScopeInvalid
-	}
-	if ready, err := p.corgi.BrowserReservationReady(ctx, tx, locked.SessionID); err != nil || !ready {
 		return false, ErrScopeInvalid
 	}
 	snapshot, err := browserLeaseScope(ctx, tx, w, locked)

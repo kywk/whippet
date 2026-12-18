@@ -190,12 +190,21 @@ func TestPostgresWorkspaceSettingsSnapshots(t *testing.T) {
 		if err != nil || !workspacedomain.SameSettings(formal.WorkspaceSettings, &w.WorkspaceSettings) {
 			t.Fatalf("formal run read live Workspace: %+v %v", formal, err)
 		}
+		// The managed claim prefers author Runs; hold this one back until its turn.
+		setAuthorRoute := func(kind string) {
+			t.Helper()
+			if _, err := p.DB.ExecContext(ctx, `UPDATE agent_dispatches SET source_kind=$2 WHERE run_id=$1`, author.Run.ID, kind); err != nil {
+				t.Fatal(err)
+			}
+		}
+		setAuthorRoute("external")
 		a = claim(queued.ID)
 		if a.TimeoutMS != w.TimeoutMS || !workspacedomain.SameSettings(a.WorkspaceSettings, &w.WorkspaceSettings) {
 			t.Fatalf("claim changed queued snapshot: %+v", a)
 		}
 		finish(a, "cancelled")
 		finish(claim(formal.ID), "cancelled")
+		setAuthorRoute("direct")
 		a = claim(author.Run.ID)
 		if a.TimeoutMS != authorTimeoutSnapshot || !workspacedomain.SameSettings(a.WorkspaceSettings, &w.WorkspaceSettings) || a.Author.BaseRevision != before.Revision {
 			t.Fatalf("author input snapshot changed: %+v", a)

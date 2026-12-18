@@ -7,7 +7,6 @@ import (
 
 	"github.com/whippet/whippet/services/server/internal/author"
 	"github.com/whippet/whippet/services/server/internal/core"
-	"github.com/whippet/whippet/services/server/internal/corgi"
 	rundomain "github.com/whippet/whippet/services/server/internal/run"
 	"github.com/whippet/whippet/services/server/internal/testcase"
 	"github.com/whippet/whippet/services/server/internal/toolregistry"
@@ -146,7 +145,7 @@ func (p *Service) ScheduleModuleValidation(ctx context.Context, run, test, sessi
 			_, e = p.runs.ReadRun(ctx, tx, queued)
 		}
 		if e != nil {
-			if !errors.Is(e, workspace.ErrScopeConfirmation) && !errors.Is(e, core.ErrConflict) && !errors.Is(e, corgi.ErrUnavailable) && !errors.Is(e, core.ErrForbidden) {
+			if !errors.Is(e, workspace.ErrScopeConfirmation) && !errors.Is(e, core.ErrConflict) && !errors.Is(e, core.ErrAgentUnavailable) && !errors.Is(e, core.ErrForbidden) {
 				return e
 			}
 			if err = rollbackModuleValidation(ctx, tx); err != nil {

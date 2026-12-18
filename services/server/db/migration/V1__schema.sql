@@ -225,6 +225,7 @@ CREATE TABLE public.agent_tokens (
     revoked_at timestamp with time zone,
     last_used_at timestamp with time zone,
     claim_paused boolean DEFAULT false NOT NULL,
+    seat boolean DEFAULT false NOT NULL,
     CONSTRAINT agent_tokens_name_check CHECK (((char_length(name) >= 1) AND (char_length(name) <= 100)))
 );
 
@@ -423,85 +424,6 @@ CREATE TABLE public.external_author_tool_calls (
     result jsonb,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT external_author_tool_calls_state_check CHECK ((state = ANY (ARRAY['sent'::text, 'pending'::text, 'replied'::text, 'unknown'::text])))
-);
-
-CREATE TABLE public.gateway_author_dispatches (
-    capability text NOT NULL CHECK (capability IN ('whippet.author', 'whippet.author.external', 'whippet.browser.verify')),
-    run_id uuid NOT NULL,
-    workspace_id uuid NOT NULL,
-    project_id text NOT NULL,
-    actor_id text,
-    submission jsonb NOT NULL,
-    checked_at timestamp with time zone DEFAULT now() NOT NULL,
-    submission_attempts integer NOT NULL DEFAULT 0,
-    submission_blocked_key integer,
-    submit_started boolean DEFAULT false NOT NULL,
-    task_id text,
-    gateway_attempt_id text,
-    lease_version bigint,
-    node_id text,
-    remote_cancelling boolean DEFAULT false NOT NULL,
-    worker_result text,
-    settled_at timestamp with time zone,
-    actor_token_id uuid,
-    assignment_model_id text,
-    worker_result_payload jsonb,
-    rejected_capability text,
-    author_snapshot jsonb,
-    corgi_workspace_id text NOT NULL,
-    corgi_project_id text NOT NULL,
-    target_type text DEFAULT 'agent'::text NOT NULL,
-    target_id text NOT NULL,
-    assigned_agent_id text,
-    last_gateway_status text,
-    last_reason_code text,
-    retry_after timestamp with time zone,
-    CONSTRAINT gateway_author_dispatches_check CHECK (((gateway_attempt_id IS NULL) = (lease_version IS NULL))),
-    CONSTRAINT gateway_author_dispatches_check1 CHECK (((gateway_attempt_id IS NULL) = (node_id IS NULL))),
-    CONSTRAINT gateway_author_dispatches_check2 CHECK (((gateway_attempt_id IS NULL) OR (task_id IS NOT NULL))),
-    CONSTRAINT gateway_author_dispatches_check3 CHECK (((worker_result IS NULL) OR (gateway_attempt_id IS NOT NULL))),
-    CONSTRAINT gateway_author_dispatches_check4 CHECK (((actor_id IS NOT NULL) <> (actor_token_id IS NOT NULL))),
-    CONSTRAINT gateway_author_dispatches_lease_version_check CHECK ((lease_version > 0)),
-    CONSTRAINT gateway_author_dispatches_worker_result_check CHECK ((worker_result = ANY (ARRAY['succeeded'::text, 'failed'::text, 'timed_out'::text, 'cancelled'::text])))
-);
-
-CREATE TABLE public.gateway_browser_reservations (
-    session_id uuid NOT NULL,
-    project_id text NOT NULL,
-    node_id text NOT NULL,
-    acquire_started boolean DEFAULT false NOT NULL,
-    checked_at timestamp with time zone DEFAULT now() NOT NULL,
-    lease_id text,
-    lease_version bigint,
-    expires_at timestamp with time zone,
-    settled_at timestamp with time zone,
-    corgi_workspace_id text NOT NULL,
-    corgi_project_id text NOT NULL,
-    retry_after timestamp with time zone,
-    CONSTRAINT gateway_browser_reservations_check CHECK (((lease_id IS NULL) = (lease_version IS NULL))),
-    CONSTRAINT gateway_browser_reservations_check1 CHECK (((lease_id IS NULL) = (expires_at IS NULL))),
-    CONSTRAINT gateway_browser_reservations_lease_version_check CHECK ((lease_version > 0))
-);
-
-CREATE TABLE public.gateway_external_candidates (
-    run_id uuid NOT NULL,
-    submit_id uuid NOT NULL,
-    output_hash bytea NOT NULL,
-    output jsonb NOT NULL
-);
-
-CREATE TABLE public.gateway_external_requests (
-    run_id uuid NOT NULL,
-    token_id uuid NOT NULL,
-    request_id uuid NOT NULL,
-    claim_receipt_request_id uuid
-);
-
-CREATE TABLE public.gateway_tool_calls (
-    run_id uuid NOT NULL,
-    call_id uuid NOT NULL,
-    tool_id text NOT NULL,
-    argument_digest text NOT NULL
 );
 
 CREATE TABLE public.harness_history_calls (
@@ -736,7 +658,6 @@ CREATE TABLE public.plans (
     error text,
     script_origin text NOT NULL,
     through_stage_id text,
-    gateway_actor_id text,
     CONSTRAINT plans_base_revision_check CHECK ((base_revision > 0)),
     CONSTRAINT plans_context_revision_check CHECK ((context_revision >= 0)),
     CONSTRAINT plans_revision_check CHECK ((revision > 0)),
@@ -825,7 +746,7 @@ CREATE TABLE public.runs (
     CONSTRAINT runs_check1 CHECK ((slot_released OR (attempt_id IS NOT NULL))),
     CONSTRAINT runs_kind_snapshot_check CHECK ((((test_id IS NOT NULL) AND (((kind = 'run'::text) AND (version_id IS NOT NULL) AND (draft_revision IS NULL) AND (author_payload IS NULL)) OR ((kind = 'validation'::text) AND (version_id IS NULL) AND (draft_revision IS NOT NULL) AND (script_hash IS NOT NULL) AND (author_payload IS NULL)) OR ((kind = 'author'::text) AND (version_id IS NULL) AND (draft_revision IS NOT NULL) AND (script_hash IS NOT NULL) AND (author_payload IS NOT NULL)))) OR ((test_id IS NULL) AND (kind = 'author'::text) AND (version_id IS NULL) AND (draft_revision IS NULL) AND (editing_session_id IS NULL) AND (author_payload IS NOT NULL) AND ((author_payload ->> 'skillId'::text) = 'workspace-author'::text) AND ((author_payload ->> 'skillVersion'::text) = '1'::text)) OR ((test_id IS NULL) AND (kind = 'workspace_login_verification'::text) AND (version_id IS NULL) AND (draft_revision IS NULL) AND (editing_session_id IS NULL) AND (author_payload IS NULL) AND (script_snapshot = ''::text) AND (script_origin = 'manual'::text) AND (scope_proposal_id IS NOT NULL) AND (files_snapshot IS NULL) AND (bundle_hash IS NULL) AND (bundle_metadata IS NULL)))),
     CONSTRAINT runs_login_verification_fields CHECK ((((kind = 'workspace_login_verification'::text) AND (login_verification IS NOT NULL) AND (login_request_id IS NOT NULL)) OR ((kind <> 'workspace_login_verification'::text) AND (login_verification IS NULL) AND (login_request_id IS NULL) AND (login_requested_by IS NULL) AND (NOT login_requested_bootstrap) AND (login_result_receipt IS NULL) AND (login_attempt_deadline IS NULL)))),
-    CONSTRAINT runs_manager_id_attempt_id_check CHECK ((((manager_id IS NULL) AND (attempt_id IS NULL)) OR ((manager_id IS NOT NULL) AND (attempt_id IS NOT NULL)) OR ((manager_id IS NULL) AND (attempt_id IS NOT NULL) AND (kind = 'author'::text)))),
+    CONSTRAINT runs_manager_id_attempt_id_check CHECK ((((manager_id IS NULL) AND (attempt_id IS NULL)) OR ((manager_id IS NOT NULL) AND (attempt_id IS NOT NULL)) OR ((manager_id IS NULL) AND (attempt_id IS NOT NULL) AND (kind = ANY (ARRAY['author'::text, 'validation'::text, 'run'::text]))))),
     CONSTRAINT runs_resolved_role_ids_check CHECK ((cardinality(resolved_role_ids) <= 10)),
     CONSTRAINT runs_script_origin_check CHECK ((script_origin = ANY (ARRAY['ai'::text, 'manual'::text]))),
     CONSTRAINT runs_status_check CHECK ((status = ANY (ARRAY['queued'::text, 'dispatched'::text, 'running'::text, 'collecting'::text, 'succeeded'::text, 'failed'::text, 'cancelling'::text, 'cancelled'::text, 'timed_out'::text, 'interrupted'::text]))),
@@ -933,31 +854,6 @@ CREATE TABLE public.version_dependencies (
     CONSTRAINT version_dependencies_check CHECK ((version_id <> module_version_id))
 );
 
-CREATE TABLE public.workspace_gateway_configs (
-    workspace_id uuid NOT NULL,
-    corgi_workspace_id text NOT NULL,
-    corgi_project_id text NOT NULL,
-    key_version integer DEFAULT 1 NOT NULL,
-    key_nonce bytea NOT NULL,
-    key_ciphertext bytea NOT NULL,
-    key_expires_at timestamp with time zone,
-    author_target_type text,
-    author_target_id text,
-    external_target_type text,
-    external_target_id text,
-    browser_target_type text,
-    browser_target_id text,
-    last_health_error_code text,
-    last_health_checked_at timestamp with time zone,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT workspace_gateway_configs_check CHECK ((((author_target_type IS NULL) = (author_target_id IS NULL)) AND ((author_target_type IS NULL) OR ((author_target_type = ANY (ARRAY['agent'::text, 'group'::text])) AND (author_target_id <> ''::text))))),
-    CONSTRAINT workspace_gateway_configs_check1 CHECK ((((external_target_type IS NULL) = (external_target_id IS NULL)) AND ((external_target_type IS NULL) OR ((external_target_type = ANY (ARRAY['agent'::text, 'group'::text])) AND (external_target_id <> ''::text))))),
-    CONSTRAINT workspace_gateway_configs_check2 CHECK ((((browser_target_type IS NULL) = (browser_target_id IS NULL)) AND ((browser_target_type IS NULL) OR ((browser_target_type = ANY (ARRAY['agent'::text, 'group'::text])) AND (browser_target_id <> ''::text))))),
-    CONSTRAINT workspace_gateway_configs_corgi_project_id_check CHECK ((corgi_project_id ~ '^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$'::text)),
-    CONSTRAINT workspace_gateway_configs_corgi_workspace_id_check CHECK ((corgi_workspace_id ~ '^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$'::text)),
-    CONSTRAINT workspace_gateway_configs_key_version_check CHECK ((key_version > 0))
-);
-
 CREATE TABLE public.workspace_memberships (
     workspace_id uuid NOT NULL,
     user_id text NOT NULL,
@@ -1013,7 +909,6 @@ CREATE TABLE public.workspaces (
     authorization_revision bigint DEFAULT 0 NOT NULL,
     scope_status text DEFAULT 'unconfirmed'::text NOT NULL,
     current_proposal_id uuid,
-    agent_runtime jsonb DEFAULT '{"profileId": "builtin", "skillProfiles": {}}'::jsonb NOT NULL,
     management_name text,
     management_revision integer DEFAULT 1 NOT NULL,
     archive_status text DEFAULT 'active'::text NOT NULL,
@@ -1021,6 +916,7 @@ CREATE TABLE public.workspaces (
     archive_started_at timestamp with time zone,
     archived_at timestamp with time zone,
     login_state jsonb DEFAULT '{}'::jsonb NOT NULL,
+    agent_assignment_revision bigint DEFAULT 0 NOT NULL,
     CONSTRAINT workspace_archive_fields CHECK ((((archive_status = 'active'::text) AND (archive_mode IS NULL) AND (archive_started_at IS NULL) AND (archived_at IS NULL)) OR ((archive_status = 'archiving'::text) AND (archive_mode IS NOT NULL) AND (archive_started_at IS NOT NULL) AND (archived_at IS NULL)) OR ((archive_status = 'archived'::text) AND (archive_mode IS NOT NULL) AND (archive_started_at IS NOT NULL) AND (archived_at IS NOT NULL)))),
     CONSTRAINT workspaces_archive_mode_check CHECK ((archive_mode = ANY (ARRAY['drain'::text, 'cancel'::text]))),
     CONSTRAINT workspaces_archive_status_check CHECK ((archive_status = ANY (ARRAY['active'::text, 'archiving'::text, 'archived'::text]))),
@@ -1132,36 +1028,6 @@ ALTER TABLE ONLY public.external_author_claims
 
 ALTER TABLE ONLY public.external_author_tool_calls
     ADD CONSTRAINT external_author_tool_calls_pkey PRIMARY KEY (run_id, call_id);
-
-ALTER TABLE ONLY public.gateway_author_dispatches
-    ADD CONSTRAINT gateway_author_dispatches_gateway_attempt_id_key UNIQUE (gateway_attempt_id);
-
-ALTER TABLE ONLY public.gateway_author_dispatches
-    ADD CONSTRAINT gateway_author_dispatches_pkey PRIMARY KEY (run_id);
-
-ALTER TABLE ONLY public.gateway_author_dispatches
-    ADD CONSTRAINT gateway_author_dispatches_task_id_key UNIQUE (task_id);
-
-ALTER TABLE ONLY public.gateway_browser_reservations
-    ADD CONSTRAINT gateway_browser_reservations_lease_id_key UNIQUE (lease_id);
-
-ALTER TABLE ONLY public.gateway_browser_reservations
-    ADD CONSTRAINT gateway_browser_reservations_pkey PRIMARY KEY (session_id);
-
-ALTER TABLE ONLY public.gateway_external_candidates
-    ADD CONSTRAINT gateway_external_candidates_pkey PRIMARY KEY (run_id);
-
-ALTER TABLE ONLY public.gateway_external_requests
-    ADD CONSTRAINT gateway_external_requests_pkey PRIMARY KEY (run_id);
-
-ALTER TABLE ONLY public.gateway_external_requests
-    ADD CONSTRAINT gateway_external_requests_token_id_claim_receipt_request_id_key UNIQUE (token_id, claim_receipt_request_id);
-
-ALTER TABLE ONLY public.gateway_external_requests
-    ADD CONSTRAINT gateway_external_requests_token_id_request_id_key UNIQUE (token_id, request_id);
-
-ALTER TABLE ONLY public.gateway_tool_calls
-    ADD CONSTRAINT gateway_tool_calls_pkey PRIMARY KEY (run_id, call_id);
 
 ALTER TABLE ONLY public.harness_history_calls
     ADD CONSTRAINT harness_history_calls_pkey PRIMARY KEY (run_id, attempt_id, call_id);
@@ -1322,9 +1188,6 @@ ALTER TABLE ONLY public.tests
 ALTER TABLE ONLY public.version_dependencies
     ADD CONSTRAINT version_dependencies_pkey PRIMARY KEY (version_id, module_version_id);
 
-ALTER TABLE ONLY public.workspace_gateway_configs
-    ADD CONSTRAINT workspace_gateway_configs_pkey PRIMARY KEY (workspace_id);
-
 ALTER TABLE ONLY public.workspace_memberships
     ADD CONSTRAINT workspace_memberships_pkey PRIMARY KEY (workspace_id, user_id);
 
@@ -1373,10 +1236,6 @@ CREATE UNIQUE INDEX editing_sessions_open_idx ON public.editing_sessions USING b
 CREATE UNIQUE INDEX external_author_claims_one_active_token ON public.external_author_claims USING btree (token_id) WHERE (state = 'active'::text);
 
 CREATE INDEX external_author_claims_workspace_active_idx ON public.external_author_claims USING btree (workspace_id) WHERE (state = 'active'::text);
-
-CREATE INDEX gateway_author_pending ON public.gateway_author_dispatches USING btree (workspace_id, run_id) WHERE (settled_at IS NULL);
-
-CREATE INDEX gateway_browser_pending ON public.gateway_browser_reservations USING btree (session_id) WHERE (settled_at IS NULL);
 
 CREATE INDEX inspection_terminal_feed ON public.inspection_runs USING btree (workspace_id, environment, project_slug, terminal_seq) WHERE (terminal_seq IS NOT NULL);
 
@@ -1645,33 +1504,6 @@ ALTER TABLE ONLY public.external_author_claims
 ALTER TABLE ONLY public.external_author_tool_calls
     ADD CONSTRAINT external_author_tool_calls_run_id_fkey FOREIGN KEY (run_id) REFERENCES public.external_author_claims(run_id);
 
-ALTER TABLE ONLY public.gateway_author_dispatches
-    ADD CONSTRAINT gateway_author_dispatches_actor_id_fkey FOREIGN KEY (actor_id) REFERENCES public.platform_users(id);
-
-ALTER TABLE ONLY public.gateway_author_dispatches
-    ADD CONSTRAINT gateway_author_dispatches_actor_token_id_fkey FOREIGN KEY (actor_token_id) REFERENCES public.agent_tokens(id);
-
-ALTER TABLE ONLY public.gateway_author_dispatches
-    ADD CONSTRAINT gateway_author_dispatches_run_id_fkey FOREIGN KEY (run_id) REFERENCES public.runs(id);
-
-ALTER TABLE ONLY public.gateway_author_dispatches
-    ADD CONSTRAINT gateway_author_dispatches_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES public.workspaces(id);
-
-ALTER TABLE ONLY public.gateway_browser_reservations
-    ADD CONSTRAINT gateway_browser_reservations_session_id_fkey FOREIGN KEY (session_id) REFERENCES public.agent_browser_leases(session_id);
-
-ALTER TABLE ONLY public.gateway_external_candidates
-    ADD CONSTRAINT gateway_external_candidates_run_id_fkey FOREIGN KEY (run_id) REFERENCES public.gateway_external_requests(run_id);
-
-ALTER TABLE ONLY public.gateway_external_requests
-    ADD CONSTRAINT gateway_external_requests_run_id_fkey FOREIGN KEY (run_id) REFERENCES public.gateway_author_dispatches(run_id);
-
-ALTER TABLE ONLY public.gateway_external_requests
-    ADD CONSTRAINT gateway_external_requests_token_id_fkey FOREIGN KEY (token_id) REFERENCES public.agent_tokens(id);
-
-ALTER TABLE ONLY public.gateway_tool_calls
-    ADD CONSTRAINT gateway_tool_calls_run_id_fkey FOREIGN KEY (run_id) REFERENCES public.gateway_author_dispatches(run_id);
-
 ALTER TABLE ONLY public.harness_history_calls
     ADD CONSTRAINT harness_history_calls_run_id_fkey FOREIGN KEY (run_id) REFERENCES public.runs(id);
 
@@ -1799,9 +1631,6 @@ ALTER TABLE ONLY public.plans
     ADD CONSTRAINT plans_editing_session_id_test_id_fkey FOREIGN KEY (editing_session_id, test_id) REFERENCES public.editing_sessions(id, test_id);
 
 ALTER TABLE ONLY public.plans
-    ADD CONSTRAINT plans_gateway_actor_id_fkey FOREIGN KEY (gateway_actor_id) REFERENCES public.platform_users(id);
-
-ALTER TABLE ONLY public.plans
     ADD CONSTRAINT plans_test_id_fkey FOREIGN KEY (test_id) REFERENCES public.tests(id);
 
 ALTER TABLE ONLY public.plans
@@ -1869,9 +1698,6 @@ ALTER TABLE ONLY public.version_dependencies
 
 ALTER TABLE ONLY public.test_versions
     ADD CONSTRAINT versions_validation_run_fk FOREIGN KEY (validation_run_id, test_id) REFERENCES public.runs(id, test_id);
-
-ALTER TABLE ONLY public.workspace_gateway_configs
-    ADD CONSTRAINT workspace_gateway_configs_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES public.workspaces(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY public.workspace_memberships
     ADD CONSTRAINT workspace_memberships_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.platform_users(id);
@@ -1983,3 +1809,390 @@ $$;
 
 CREATE TRIGGER bind_validation_worker BEFORE UPDATE OF manager_id,attempt_id,worker_revision ON public.runs
     FOR EACH ROW WHEN (OLD.kind='validation') EXECUTE FUNCTION public.whippet_bind_validation_worker();
+
+-- Agent access (AA): final data shape for sources, routing, execution and evidence.
+CREATE TABLE public.agent_policy (
+    singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+    allowed_origins text[] NOT NULL DEFAULT '{}',
+    allow_workspace_direct boolean NOT NULL DEFAULT true,
+    allow_workspace_external boolean NOT NULL DEFAULT true,
+    revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
+    updated_by text,
+    updated_at timestamp with time zone NOT NULL DEFAULT now()
+);
+INSERT INTO public.agent_policy(singleton) VALUES (true);
+
+CREATE TABLE public.agent_sources (
+    id uuid PRIMARY KEY,
+    scope text NOT NULL CHECK (scope IN ('site','workspace')),
+    owner_workspace_id uuid REFERENCES public.workspaces(id),
+    kind text NOT NULL CHECK (kind IN ('direct','external','corgi')),
+    name text NOT NULL CHECK (name <> ''),
+    enabled boolean NOT NULL DEFAULT true,
+    roles text[] NOT NULL CHECK (roles <@ ARRAY['workspace-setup','qa-author']::text[]),
+    revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
+    current_version integer NOT NULL DEFAULT 1 CHECK (current_version > 0),
+    created_by text,
+    updated_by text,
+    created_at timestamp with time zone NOT NULL DEFAULT now(),
+    updated_at timestamp with time zone NOT NULL DEFAULT now(),
+    CONSTRAINT agent_sources_owner CHECK ((scope = 'site') = (owner_workspace_id IS NULL)),
+    CONSTRAINT agent_sources_corgi_site CHECK (scope = 'site' OR kind <> 'corgi')
+);
+CREATE UNIQUE INDEX agent_sources_one_corgi ON public.agent_sources ((true)) WHERE kind = 'corgi';
+CREATE UNIQUE INDEX agent_sources_name ON public.agent_sources (COALESCE(owner_workspace_id, '00000000-0000-0000-0000-000000000000'::uuid), lower(name));
+CREATE INDEX agent_sources_owner_idx ON public.agent_sources (owner_workspace_id);
+
+CREATE TABLE public.agent_source_versions (
+    source_id uuid NOT NULL REFERENCES public.agent_sources(id),
+    version integer NOT NULL CHECK (version > 0),
+    endpoint text,
+    protocol text CHECK (protocol IS NULL OR protocol IN ('responses','chat_completions')),
+    model text,
+    engine text,
+    credential_ref uuid,
+    policy jsonb NOT NULL DEFAULT '{}'::jsonb,
+    config jsonb NOT NULL DEFAULT '{}'::jsonb,
+    created_by text,
+    created_at timestamp with time zone NOT NULL DEFAULT now(),
+    PRIMARY KEY (source_id, version)
+);
+CREATE TRIGGER immutable_agent_source_versions BEFORE DELETE OR UPDATE ON public.agent_source_versions FOR EACH ROW EXECUTE FUNCTION public.whippet_reject_snapshot_mutation();
+
+-- Secret rotation is recorded apart from versions; versions keep only the reference.
+CREATE TABLE public.agent_source_secrets (
+    secret_ref uuid PRIMARY KEY,
+    source_id uuid NOT NULL REFERENCES public.agent_sources(id),
+    secret_version integer NOT NULL CHECK (secret_version > 0),
+    nonce bytea NOT NULL,
+    ciphertext bytea NOT NULL,
+    revoked_at timestamp with time zone,
+    created_at timestamp with time zone NOT NULL DEFAULT now(),
+    UNIQUE (source_id, secret_version)
+);
+
+CREATE TABLE public.source_grants (
+    source_id uuid NOT NULL REFERENCES public.agent_sources(id),
+    workspace_id uuid NOT NULL REFERENCES public.workspaces(id),
+    role text NOT NULL CHECK (role IN ('workspace-setup','qa-author')),
+    granted_by text,
+    created_at timestamp with time zone NOT NULL DEFAULT now(),
+    PRIMARY KEY (source_id, workspace_id, role)
+);
+CREATE INDEX source_grants_workspace ON public.source_grants (workspace_id, role);
+
+CREATE TABLE public.role_defaults (
+    role text PRIMARY KEY CHECK (role IN ('workspace-setup','qa-author')),
+    source_id uuid NOT NULL REFERENCES public.agent_sources(id),
+    revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
+    updated_by text,
+    updated_at timestamp with time zone NOT NULL DEFAULT now()
+);
+
+-- Workspace-level concurrency token: workspaces.agent_assignment_revision.
+CREATE TABLE public.role_assignments (
+    workspace_id uuid NOT NULL REFERENCES public.workspaces(id),
+    role text NOT NULL CHECK (role IN ('workspace-setup','qa-author')),
+    source_id uuid REFERENCES public.agent_sources(id),
+    state text NOT NULL CHECK (state IN ('assigned','pending_setup','unassigned')),
+    updated_by text,
+    updated_at timestamp with time zone NOT NULL DEFAULT now(),
+    PRIMARY KEY (workspace_id, role),
+    CONSTRAINT role_assignments_state CHECK ((state = 'assigned') = (source_id IS NOT NULL))
+);
+CREATE INDEX role_assignments_source ON public.role_assignments (source_id);
+
+CREATE TABLE public.agent_instances (
+    id uuid PRIMARY KEY,
+    source_id uuid NOT NULL REFERENCES public.agent_sources(id),
+    installation_id text NOT NULL,
+    credential_hash bytea NOT NULL,
+    credential_generation integer NOT NULL DEFAULT 1 CHECK (credential_generation > 0),
+    public_material bytea,
+    roles text[] NOT NULL DEFAULT '{}',
+    workspace_ids uuid[] NOT NULL DEFAULT '{}',
+    version text,
+    environment_hash text,
+    capabilities jsonb NOT NULL DEFAULT '{}'::jsonb,
+    capacity integer CHECK (capacity IS NULL OR capacity > 0),
+    last_seen_at timestamp with time zone,
+    revoked_at timestamp with time zone,
+    created_at timestamp with time zone NOT NULL DEFAULT now(),
+    CONSTRAINT agent_instances_name CHECK (installation_id <> '')
+);
+CREATE UNIQUE INDEX agent_instances_installation ON public.agent_instances (source_id, installation_id) WHERE revoked_at IS NULL;
+
+CREATE TABLE public.pairing_codes (
+    id uuid PRIMARY KEY,
+    source_id uuid NOT NULL REFERENCES public.agent_sources(id),
+    code_hash bytea NOT NULL UNIQUE,
+    roles text[] NOT NULL,
+    workspace_ids uuid[] NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    redeemed_at timestamp with time zone,
+    instance_id uuid REFERENCES public.agent_instances(id),
+    created_by text,
+    request_id text,
+    created_at timestamp with time zone NOT NULL DEFAULT now(),
+    UNIQUE (source_id, request_id),
+    CONSTRAINT pairing_codes_redeemed CHECK ((redeemed_at IS NULL) = (instance_id IS NULL))
+);
+
+CREATE TABLE public.execution_policies (
+    id uuid PRIMARY KEY,
+    workspace_id uuid NOT NULL REFERENCES public.workspaces(id),
+    instance_id uuid NOT NULL REFERENCES public.agent_instances(id),
+    revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
+    directory jsonb NOT NULL DEFAULT '{}'::jsonb,
+    origins text[] NOT NULL DEFAULT '{}',
+    site_checks jsonb NOT NULL DEFAULT '[]'::jsonb,
+    stages text[] NOT NULL DEFAULT '{}' CHECK (stages <@ ARRAY['explore','login_check','script_trial','module_trial','usecase_integration','repair','validate','release_run']::text[]),
+    accounts jsonb NOT NULL DEFAULT '[]'::jsonb,
+    require_managed_recheck boolean NOT NULL DEFAULT false,
+    scope_revision bigint NOT NULL DEFAULT 0,
+    account_revision bigint NOT NULL DEFAULT 0,
+    environment_hash text,
+    updated_by text,
+    updated_at timestamp with time zone NOT NULL DEFAULT now(),
+    UNIQUE (workspace_id, instance_id)
+);
+
+CREATE TABLE public.execution_probes (
+    id uuid PRIMARY KEY,
+    workspace_id uuid NOT NULL REFERENCES public.workspaces(id),
+    instance_id uuid NOT NULL REFERENCES public.agent_instances(id),
+    policy_revision bigint NOT NULL,
+    scope_revision bigint NOT NULL,
+    challenge text NOT NULL,
+    environment_hash text,
+    status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','passed','failed','expired')),
+    result jsonb,
+    expires_at timestamp with time zone NOT NULL,
+    created_at timestamp with time zone NOT NULL DEFAULT now(),
+    completed_at timestamp with time zone
+);
+CREATE INDEX execution_probes_instance ON public.execution_probes (workspace_id, instance_id, created_at DESC);
+
+CREATE TABLE public.corgi_links (
+    workspace_id uuid PRIMARY KEY REFERENCES public.workspaces(id),
+    source_id uuid NOT NULL REFERENCES public.agent_sources(id),
+    parent_project_id text NOT NULL,
+    external_project_id text NOT NULL,
+    create_key uuid NOT NULL,
+    create_payload jsonb NOT NULL,
+    project_id text,
+    status text NOT NULL DEFAULT 'creating' CHECK (status IN ('creating','pending_setup','partial','available','unavailable','paused','archived','no_access')),
+    revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
+    last_checked_at timestamp with time zone,
+    updated_at timestamp with time zone NOT NULL DEFAULT now(),
+    UNIQUE (parent_project_id, external_project_id),
+    UNIQUE (project_id)
+);
+
+CREATE TABLE public.agent_dispatches (
+    run_id uuid PRIMARY KEY REFERENCES public.runs(id),
+    workspace_id uuid NOT NULL REFERENCES public.workspaces(id),
+    role text NOT NULL CHECK (role IN ('workspace-setup','qa-author')),
+    source_id uuid NOT NULL,
+    source_version integer NOT NULL,
+    source_kind text NOT NULL CHECK (source_kind IN ('direct','external','corgi')),
+    assignment_revision bigint NOT NULL,
+    execution text NOT NULL CHECK (execution IN ('managed','delegated')),
+    stage text,
+    instance_id uuid REFERENCES public.agent_instances(id),
+    policy_id uuid REFERENCES public.execution_policies(id),
+    policy_revision bigint,
+    request_digest text NOT NULL CHECK (request_digest ~ '^sha256:[a-f0-9]{64}$'),
+    transport_state text NOT NULL DEFAULT 'pending',
+    remote jsonb NOT NULL DEFAULT '{}'::jsonb,
+    created_at timestamp with time zone NOT NULL DEFAULT now(),
+    FOREIGN KEY (source_id, source_version) REFERENCES public.agent_source_versions(source_id, version),
+    CONSTRAINT agent_dispatches_delegated CHECK ((execution = 'delegated') = (instance_id IS NOT NULL AND policy_id IS NOT NULL AND policy_revision IS NOT NULL))
+);
+CREATE INDEX agent_dispatches_workspace ON public.agent_dispatches (workspace_id, created_at DESC);
+CREATE INDEX agent_dispatches_source ON public.agent_dispatches (source_id);
+CREATE TRIGGER immutable_agent_dispatch_route BEFORE DELETE ON public.agent_dispatches FOR EACH ROW EXECUTE FUNCTION public.whippet_reject_snapshot_mutation();
+
+CREATE TABLE public.dispatch_attempts (
+    attempt_id uuid PRIMARY KEY,
+    run_id uuid NOT NULL REFERENCES public.agent_dispatches(run_id),
+    generation integer NOT NULL CHECK (generation > 0),
+    lease_id uuid NOT NULL,
+    instance_id uuid REFERENCES public.agent_instances(id),
+    state text NOT NULL CHECK (state IN ('queued','leased','running','cancelling','reconciling','collecting','closed')),
+    outcome text CHECK (outcome IN ('succeeded','failed','cancelled','timed_out')),
+    lease_expires_at timestamp with time zone,
+    deadline_at timestamp with time zone,
+    created_at timestamp with time zone NOT NULL DEFAULT now(),
+    closed_at timestamp with time zone,
+    claim_request_id text,
+    cancel_reason text,
+    allowed_tools jsonb NOT NULL DEFAULT '[]'::jsonb,
+    max_tool_calls integer,
+    progress jsonb,
+    remote_task_id text,
+    last_heartbeat_at timestamp with time zone,
+    submit_id text,
+    submit_hash bytea,
+    result jsonb,
+    UNIQUE (run_id, generation),
+    UNIQUE (instance_id, claim_request_id),
+    CONSTRAINT dispatch_attempts_closed CHECK ((state = 'closed') = (outcome IS NOT NULL))
+);
+CREATE UNIQUE INDEX dispatch_attempts_one_active ON public.dispatch_attempts (run_id) WHERE state <> 'closed';
+
+-- AA-09: one-time credential delivery permits and a secret-free audit trail.
+CREATE TABLE public.credential_grants (
+    id uuid PRIMARY KEY,
+    workspace_id uuid NOT NULL REFERENCES public.workspaces(id),
+    instance_id uuid NOT NULL REFERENCES public.agent_instances(id),
+    attempt_id uuid NOT NULL REFERENCES public.dispatch_attempts(attempt_id),
+    lease_id uuid NOT NULL,
+    generation integer NOT NULL CHECK (generation > 0),
+    account_id text NOT NULL,
+    origin text NOT NULL,
+    login_origin text NOT NULL,
+    mode text NOT NULL CHECK (mode IN ('agent_tool','agent_direct')),
+    recipient text NOT NULL CHECK (recipient IN ('login_tool','agent_private_channel')),
+    stage text NOT NULL,
+    policy_revision bigint NOT NULL,
+    account_revision bigint NOT NULL,
+    login_config_version text NOT NULL,
+    secret_ref uuid NOT NULL,
+    secret_version integer NOT NULL CHECK (secret_version > 0),
+    approved_by text NOT NULL,
+    state text NOT NULL DEFAULT 'issued' CHECK (state IN ('issued','used','expired','revoked')),
+    issued_at timestamp with time zone NOT NULL DEFAULT now(),
+    expires_at timestamp with time zone NOT NULL,
+    used_at timestamp with time zone,
+    CONSTRAINT credential_grants_used CHECK ((state = 'used') = (used_at IS NOT NULL))
+);
+CREATE UNIQUE INDEX credential_grants_one_open ON public.credential_grants (attempt_id, account_id, origin) WHERE state = 'issued';
+CREATE INDEX credential_grants_attempt ON public.credential_grants (attempt_id, account_id, origin);
+
+CREATE TABLE public.credential_audit (
+    id uuid PRIMARY KEY,
+    workspace_id uuid NOT NULL REFERENCES public.workspaces(id),
+    instance_id uuid NOT NULL REFERENCES public.agent_instances(id),
+    attempt_id uuid,
+    grant_id uuid,
+    account_id text NOT NULL DEFAULT '',
+    origin text NOT NULL DEFAULT '',
+    mode text NOT NULL DEFAULT '',
+    recipient text NOT NULL DEFAULT '',
+    stage text NOT NULL DEFAULT '',
+    outcome text NOT NULL CHECK (outcome IN ('issued','delivered','denied')),
+    reason text NOT NULL DEFAULT '',
+    approved_by text NOT NULL DEFAULT '',
+    created_at timestamp with time zone NOT NULL DEFAULT now()
+);
+CREATE INDEX credential_audit_workspace ON public.credential_audit (workspace_id, instance_id, created_at DESC);
+
+CREATE TABLE public.delivery_receipts (
+    id uuid PRIMARY KEY,
+    principal_kind text NOT NULL,
+    principal_id text NOT NULL,
+    workspace_id uuid REFERENCES public.workspaces(id),
+    action text NOT NULL,
+    idempotency_key text NOT NULL,
+    request_hash bytea NOT NULL,
+    result_ref jsonb,
+    error_code text,
+    created_at timestamp with time zone NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX delivery_receipts_scope ON public.delivery_receipts (principal_kind, principal_id, COALESCE(workspace_id, '00000000-0000-0000-0000-000000000000'::uuid), action, idempotency_key);
+
+CREATE TABLE public.agent_audit (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    at timestamp with time zone NOT NULL DEFAULT now(),
+    actor_kind text NOT NULL,
+    actor_id text NOT NULL,
+    workspace_id uuid REFERENCES public.workspaces(id),
+    action text NOT NULL,
+    target_type text NOT NULL,
+    target_id text NOT NULL,
+    detail jsonb NOT NULL DEFAULT '{}'::jsonb
+);
+CREATE INDEX agent_audit_workspace ON public.agent_audit (workspace_id, id DESC);
+
+CREATE TABLE public.execution_evidence (
+    id uuid PRIMARY KEY,
+    attempt_id uuid NOT NULL UNIQUE REFERENCES public.dispatch_attempts(attempt_id),
+    run_id uuid NOT NULL REFERENCES public.agent_dispatches(run_id),
+    workspace_id uuid NOT NULL REFERENCES public.workspaces(id),
+    instance_id uuid REFERENCES public.agent_instances(id),
+    stage text NOT NULL,
+    status text NOT NULL CHECK (status IN ('accepted','failed','rejected','stale','requires_recheck')),
+    reason text,
+    script_hash text,
+    bundle_hash text,
+    environment_hash text,
+    manifest jsonb NOT NULL DEFAULT '{}'::jsonb,
+    artifact_hashes jsonb NOT NULL DEFAULT '[]'::jsonb,
+    created_at timestamp with time zone NOT NULL DEFAULT now(),
+    -- AA-11: binding facts, reported vs frozen outcome and the managed recheck.
+    revision integer,
+    challenge text,
+    scope_revision bigint,
+    policy_revision bigint,
+    account_revision bigint,
+    reported_status text,
+    reason_code text,
+    recheck_run_id uuid REFERENCES public.runs(id),
+    invalidated_at timestamp with time zone,
+    invalidated_reason text
+);
+CREATE INDEX execution_evidence_run ON public.execution_evidence (run_id);
+CREATE UNIQUE INDEX execution_evidence_challenge ON public.execution_evidence (challenge) WHERE challenge IS NOT NULL;
+
+-- AA-11: the formal validation job frozen before the delegated run starts. Expected tests and required
+-- assertions are fixed here by Whippet; the Bridge cannot choose what counts. challenge is single use.
+CREATE TABLE public.validation_jobs (
+    run_id uuid PRIMARY KEY REFERENCES public.agent_dispatches(run_id),
+    workspace_id uuid NOT NULL REFERENCES public.workspaces(id),
+    instance_id uuid NOT NULL REFERENCES public.agent_instances(id),
+    test_id uuid NOT NULL REFERENCES public.tests(id),
+    revision integer NOT NULL,
+    bundle_hash text NOT NULL,
+    script_hash text NOT NULL,
+    script_kind text NOT NULL CHECK (script_kind IN ('plan','playwright')),
+    expected_tests jsonb NOT NULL DEFAULT '[]'::jsonb,
+    independent boolean NOT NULL DEFAULT false,
+    challenge text NOT NULL UNIQUE,
+    environment_hash text,
+    scope_revision bigint NOT NULL,
+    policy_revision bigint NOT NULL,
+    account_revision bigint NOT NULL,
+    require_recheck boolean NOT NULL DEFAULT false,
+    consumed_at timestamp with time zone,
+    created_at timestamp with time zone NOT NULL DEFAULT now()
+);
+
+-- AA-11: attachments of a formal attempt. Bytes land quarantined; only integrity-checked report and
+-- screenshots are released for authorised reads. Trace and video stay quarantined.
+CREATE TABLE public.evidence_artifacts (
+    attempt_id uuid NOT NULL REFERENCES public.dispatch_attempts(attempt_id),
+    artifact_id text NOT NULL CHECK (artifact_id ~ '^[A-Za-z0-9._-]{1,64}$'),
+    run_id uuid NOT NULL REFERENCES public.agent_dispatches(run_id),
+    workspace_id uuid NOT NULL REFERENCES public.workspaces(id),
+    kind text NOT NULL CHECK (kind IN ('report','screenshot','trace','video')),
+    content_type text NOT NULL,
+    sha256 text NOT NULL CHECK (sha256 ~ '^sha256:[a-f0-9]{64}$'),
+    size_bytes bigint NOT NULL CHECK (size_bytes > 0),
+    content bytea NOT NULL,
+    state text NOT NULL DEFAULT 'quarantined' CHECK (state IN ('quarantined','released','rejected')),
+    created_at timestamp with time zone NOT NULL DEFAULT now(),
+    PRIMARY KEY (attempt_id, artifact_id)
+);
+
+-- Latest model/tool/handshake probe result per source; history lives in agent_audit.
+CREATE TABLE public.agent_source_health (
+    source_id uuid PRIMARY KEY REFERENCES public.agent_sources(id),
+    source_version integer NOT NULL,
+    status text NOT NULL CHECK (status IN ('ok','failed','unknown')),
+    checks jsonb NOT NULL DEFAULT '[]'::jsonb,
+    reason text,
+    trace_id text,
+    checked_at timestamp with time zone NOT NULL DEFAULT now(),
+    checked_by text
+);

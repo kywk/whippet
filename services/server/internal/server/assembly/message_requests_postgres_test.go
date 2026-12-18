@@ -80,7 +80,7 @@ func (f messageFixture) count(runs int) {
 	cr2Must(f.t, f.store.DB.QueryRow(`SELECT (SELECT count(*) FROM runs WHERE workspace_id=$1),
  (SELECT count(*) FROM message_requests WHERE workspace_id=$1),
  (SELECT count(content) FROM message_requests WHERE workspace_id=$1),
- (SELECT count(*) FROM gateway_author_dispatches WHERE workspace_id=$1)`, f.owner.WorkspaceID).Scan(&n, &requests, &raw, &dispatch))
+ (SELECT count(*) FROM agent_dispatches WHERE workspace_id=$1)`, f.owner.WorkspaceID).Scan(&n, &requests, &raw, &dispatch))
 	f.t.Logf("requests=%d raw=%d runs=%d dispatches=%d", requests, raw, n, dispatch)
 	if n != runs || dispatch != runs || raw != 0 || requests != 1 {
 		f.t.FailNow()
@@ -117,30 +117,9 @@ func TestMessageRequests(t *testing.T) {
 			f.count(1)
 			f.check(f.call("POST", f.location+"/cancel", "", ""), 202, "dispatched")
 		})
-		t.Run(name+"/rate-limit", func(t *testing.T) {
-			f := newMessages(t, settings)
-			f.submit()
-			f.process()
-			r := f.check(f.call("GET", f.location, "", ""), 200, "dispatched")
-			_, err := f.store.DB.Exec("UPDATE gateway_author_dispatches SET last_reason_code='rate_limited', retry_after=now()+interval '20 seconds' WHERE run_id=$1", *r.RunID)
-			cr2Must(t, err)
-			other := f.workspace + "/messages"
-			body := `{"revision":1,"contextRevision":0,"content":"設定網站"}`
-			if settings {
-				other = "/api/tests/" + f.owner.TestID + "/messages"
-				body = core.JSONText(map[string]any{"content": "驗證登入", "revision": f.draft.Revision, "editingSessionId": f.owner.ID})
-			}
-			throttled := f.call("POST", other, core.NewID(), body)
-			f.check(throttled, 429, "")
-			if throttled.Header().Get("Retry-After") == "" {
-				t.Fatal(throttled.Header())
-			}
-
-		})
 		t.Run(name+"/missing-route", func(t *testing.T) {
 			f := newMessages(t, settings)
-			_, err := f.store.DB.Exec("DELETE FROM workspace_gateway_configs WHERE workspace_id=$1", f.owner.WorkspaceID)
-			cr2Must(t, err)
+			fixtureRouterOf(t, f.store).clear(f.owner.WorkspaceID)
 			f.store.AuthorIntent = func(context.Context, string, []core.ChatMessage) error { t.Fatal("unexpected intent"); return nil }
 			out := f.call("POST", f.path, f.key, f.body)
 			f.check(out, 503, "")

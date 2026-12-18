@@ -13,7 +13,7 @@ import { WorkspaceProposalCard } from './WorkspaceProposal';
 import { WorkspaceCredentials } from './WorkspaceCredentials';
 import { WorkspaceTestAccountSettings } from './WorkspaceTestAccounts';
 import { WorkspaceAgentAccess } from './WorkspaceAgentAccess';
-import { WorkspaceAgentRuntime } from './WorkspaceAgentRuntime';
+import { WorkspaceAgentSources } from './WorkspaceAgentSources';
 import { WorkspaceBrowserSessions } from './WorkspaceBrowserSessions';
 import { isActiveRun } from './types';
 import { ArrowRightIcon, CloseIcon, EyeIcon, PanelIcon, RefreshIcon } from './icons';
@@ -82,7 +82,6 @@ function WorkspaceInterview({ api, apiBase, workspace, active, onReturn, onDirty
   const [proposalBusy, setProposalBusy] = useState(false);
   const [credentialGuard, setCredentialGuard] = useState({ dirty: false, busy: false });
   const [accountGuard, setAccountGuard] = useState({ dirty: false, busy: false });
-  const [runtimeGuard, setRuntimeGuard] = useState({ dirty: false, busy: false });
   const [loadError, setLoadError] = useState<string>();
   const [sendError, setSendError] = useState<string>();
   const [runError, setRunError] = useState<string>();
@@ -163,7 +162,7 @@ function WorkspaceInterview({ api, apiBase, workspace, active, onReturn, onDirty
       if (value?.refresh) refreshMessage.current();
     });
   }, [api, workspace.id]);
-  const mutating = (sending && !progress?.cancel) || proposalBusy || credentialGuard.busy || accountGuard.busy || runtimeGuard.busy;
+  const mutating = (sending && !progress?.cancel) || proposalBusy || credentialGuard.busy || accountGuard.busy;
   const draft = current.currentProposal;
   const verifyingProposalId = draft?.status === 'pending' && draft.siteReadiness.some((site) => site.accounts.some((account) => account.state === 'running')) ? draft.id : undefined;
   useEffect(() => {
@@ -178,10 +177,9 @@ function WorkspaceInterview({ api, apiBase, workspace, active, onReturn, onDirty
     return () => { stopped = true; clearTimeout(timer); };
   }, [active, verifyingProposalId, mutating, refresh]);
   // 背景訪談與一般草稿文字不綁住頁面切換，只保護正在送出的請求、未保存帳密或設定選擇。
-  useLeaveGuard(mutating || credentialGuard.dirty || accountGuard.dirty || runtimeGuard.dirty, onDirtyChange);
+  useLeaveGuard(mutating || credentialGuard.dirty || accountGuard.dirty, onDirtyChange);
   const reportCredentialGuard = useCallback((state: { dirty: boolean; busy: boolean }) => setCredentialGuard(state), []);
   const reportAccountGuard = useCallback((state: { dirty: boolean; busy: boolean }) => setAccountGuard(state), []);
-  const reportRuntimeGuard = useCallback((state: { dirty: boolean; busy: boolean }) => setRuntimeGuard(state), []);
   const canSend = Boolean(!sending && !receiptPending(progress) && fresh && conversation && !refreshing && !mutating && !runActive && !credentialGuard.dirty);
 
   function draftScopeAnswer(origin: string, answer: string) {
@@ -224,7 +222,6 @@ function WorkspaceInterview({ api, apiBase, workspace, active, onReturn, onDirty
 
   function returnToTests() {
     if (mutating) return;
-    if (runtimeGuard.dirty && !window.confirm('Runtime 的選擇尚未儲存。確定返回測試工作台？')) return;
     if (accountGuard.dirty && !window.confirm('測試帳號的說明尚未保存。確定返回測試工作台？')) return;
     if (credentialGuard.dirty && !window.confirm('返回測試工作台會清除尚未保存的帳密。確定繼續？')) return;
     setLiveSelection(undefined);
@@ -327,14 +324,14 @@ function WorkspaceInterview({ api, apiBase, workspace, active, onReturn, onDirty
         </div>
         <div id="ws-panel-credentials" role="tabpanel" aria-labelledby="ws-tab-credentials" className="side-panel" hidden={sideTab !== 'credentials'}>
           {active ? <WorkspaceCredentials api={api} apiBase={apiBase} workspace={current} contextRevision={conversation?.contextRevision}
-            blocked={!fresh || refreshing || sending || proposalBusy || accountGuard.busy || runtimeGuard.busy} onGuardChange={reportCredentialGuard} onRefresh={refresh} /> : null}
+            blocked={!fresh || refreshing || sending || proposalBusy || accountGuard.busy} onGuardChange={reportCredentialGuard} onRefresh={refresh} /> : null}
         </div>
         <div id="ws-panel-settings" role="tabpanel" aria-labelledby="ws-tab-settings" className="side-panel" hidden={sideTab !== 'settings'}>
           <WorkspaceAvailability workspace={current} />
           <WorkspaceSettings workspace={current} />
           {active ? <WorkspaceTestAccountSettings api={api} workspace={current} blocked={!fresh || refreshing || mutating} onUpdated={accountUpdated}
             onGuardChange={reportAccountGuard} onRefresh={refresh} /> : null}
-          <WorkspaceAgentRuntime api={api} workspaceId={workspace.id} workspaceRevision={current.revision} active={active && sideTab === 'settings'} blocked={!fresh || refreshing || sending || proposalBusy || credentialGuard.busy || accountGuard.busy} onRefresh={refresh} onGuardChange={reportRuntimeGuard} />
+          {api.agents ? <WorkspaceAgentSources api={api.agents} workspaceId={workspace.id} canManage={workspace.permissions.manageSettings} active={active && sideTab === 'settings'} /> : null}
           {workspace.permissions.manageAgentTokens ? <WorkspaceAgentAccess api={api} workspaceId={workspace.id} active={active && sideTab === 'settings'} /> : null}
           <WorkspaceBrowserSessions api={api} apiBase={apiBase} workspaceId={workspace.id} active={active && sideTab === 'settings'} />
           {conversation?.conversationSummary ? <section className="session-background" aria-label="工作區對話背景"><h4>工作區對話背景</h4><p className="summary-content">{conversation.conversationSummary}</p></section> : null}

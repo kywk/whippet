@@ -33,7 +33,6 @@ type CancelHooks interface {
 }
 
 type CompletionHooks interface {
-	StageGatewayWorkerResult(context.Context, string, string, string, Result) (bool, error)
 	CompleteAuthor(context.Context, string, string, string, string, Result) error
 	CompleteWorkspaceAuthor(context.Context, string, string, string, string, Result) error
 	CompleteWorkspaceLogin(context.Context, string, string, string, string, Result) error
@@ -52,6 +51,14 @@ type Service struct {
 	cancel         CancelHooks
 	completion     CompletionHooks
 	validateModule testcase.ModuleArgumentValidator
+	// delegateRelease seals a queued published-version Run for the workspace's Agent when its policy lists release_run.
+	delegateRelease func(ctx context.Context, tx *sql.Tx, workspaceID, runID string) error
+}
+
+// WithReleaseDelegation installs the release_run delegation hook (AA-11b).
+func (p *Service) WithReleaseDelegation(f func(ctx context.Context, tx *sql.Tx, workspaceID, runID string) error) *Service {
+	p.delegateRelease = f
+	return p
 }
 
 func NewService(db *sql.DB, artifacts ArtifactStorage, tests Testcases, workspaces Workspaces, cancel CancelHooks, completion CompletionHooks, validateModule testcase.ModuleArgumentValidator) *Service {

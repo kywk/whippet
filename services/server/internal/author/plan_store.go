@@ -23,7 +23,7 @@ type PlanContinuationSource struct {
 }
 
 func (PlanStore) LockPlanContinuationSource(ctx context.Context, q *sql.Tx, run, workspace string) (source PlanContinuationSource, err error) {
-	err = q.QueryRowContext(ctx, `SELECT author_payload,author_partial,editing_session_id,test_id,CASE WHEN EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=runs.id AND route.capability='whippet.author.external') THEN 'external' ELSE 'builtin' END,status,author_partial_context_revision,slot_released,cancel_requested FROM runs WHERE id=$1 AND kind='author' AND workspace_id=$2 FOR UPDATE`, run, workspace).Scan(&source.Input, &source.Partial, &source.Session, &source.Test, &source.Engine, &source.Status, &source.ContextRevision, &source.Released, &source.Cancelled)
+	err = q.QueryRowContext(ctx, `SELECT author_payload,author_partial,editing_session_id,test_id,CASE WHEN (EXISTS(SELECT FROM agent_dispatches ad WHERE ad.run_id=runs.id AND ad.source_kind IN ('external','corgi'))) THEN 'external' ELSE 'builtin' END,status,author_partial_context_revision,slot_released,cancel_requested FROM runs WHERE id=$1 AND kind='author' AND workspace_id=$2 FOR UPDATE`, run, workspace).Scan(&source.Input, &source.Partial, &source.Session, &source.Test, &source.Engine, &source.Status, &source.ContextRevision, &source.Released, &source.Cancelled)
 	return
 }
 

@@ -14,7 +14,7 @@ import (
 
 func (p *services) WithAuthor() *services {
 	p.AuthorService = author.NewService(p.DB, author.Dependencies[run.Run]{
-		Tests: authorTests{p.TestcaseService}, Runs: authorRuns{&p.RunService, p.enqueueValidation}, Workspaces: authorWorkspace{workspaceRef{&p.WorkspaceService}}, Gateway: authorGateway{p.Corgi}, Tokens: p.accessTokens,
+		Tests: authorTests{p.TestcaseService}, Runs: authorRuns{&p.RunService, p.enqueueValidation}, Workspaces: authorWorkspace{workspaceRef{&p.WorkspaceService}}, Managed: p.managedAuthorDep(), Tokens: p.accessTokens,
 		Plans: p.PlanService, Reports: authorReports{&p.customReports}, Browser: authorBrowserLeases{},
 		MessageActor:  messageActor,
 		AuthorIntent:  func() author.AuthorIntentGate { return p.AuthorIntent },

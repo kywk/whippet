@@ -24,7 +24,6 @@ type Run struct {
 	StartedAt             *time.Time                   `json:"startedAt,omitempty"`
 	FinishedAt            *time.Time                   `json:"finishedAt,omitempty"`
 	Error                 string                       `json:"error,omitempty"`
-	GatewayReasonCode     string                       `json:"gatewayReasonCode,omitempty"`
 	ReportURL             string                       `json:"reportUrl,omitempty"`
 	CustomReportEnabled   bool                         `json:"customReportEnabled"`
 	CustomReportURL       string                       `json:"customReportUrl,omitempty"`

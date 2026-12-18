@@ -10,9 +10,9 @@ import (
 
 func TestCompanyAuthorDispatchSnapshot(t *testing.T) {
 	m, docker, ctx := lifecycleManager(t, 1)
-	m.cfg.GatewayAuthor = true
+	m.cfg.ManagedAuthor = true
 	d := m7Dispatch(t, false)
-	d.Gateway = true
+	d.Gateway, d.Managed = true, true
 	d.WorkspaceID, d.TestID = newID(), json.RawMessage(`"`+newID()+`"`)
 	d.Author = v10Author(t)
 	d.Author.CompanyAgent = &companyAuthorSettings{"company-fixture", "Follow the QA checklist.", "Use fixture terminology."}

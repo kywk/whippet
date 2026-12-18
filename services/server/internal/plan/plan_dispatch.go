@@ -132,12 +132,7 @@ func (p *Service) enqueuePlanModuleAuthor(ctx context.Context, tx *sql.Tx, plan 
 	if err != nil {
 		return rundomain.Run{}, err
 	}
-	var actor string
-	if err := readGatewayActor(ctx, tx, plan.ID).Scan(&actor); err != nil {
-		return rundomain.Run{}, err
-	}
-	run, err := p.authors.EnqueueAuthorSnapshot(ctx, tx, d, input, author.EnqueueBinding{AuthorizationRevision: auth, ScopeProposalID: proposal,
-		GatewayActor: actor})
+	run, err := p.authors.EnqueueAuthorSnapshot(ctx, tx, d, input, author.EnqueueBinding{AuthorizationRevision: auth, ScopeProposalID: proposal})
 	if err != nil {
 		return rundomain.Run{}, err
 	}

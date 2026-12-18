@@ -117,6 +117,19 @@ func (p *Service) createPublishedRun(ctx context.Context, testID string, options
 	if err := insertPublishedRun(ctx, tx, input); err != nil {
 		return Run{}, err
 	}
+	// A plain run of a published version may be delegated to the workspace's Agent (release_run). Runs with a
+	// custom report, a retest or an inspection extension stay on the managed path.
+	if extension == nil && customReport == nil && p.delegateRelease != nil {
+		if _, err = tx.ExecContext(ctx, "SAVEPOINT release_delegate"); err != nil {
+			return Run{}, err
+		}
+		if derr := p.delegateRelease(ctx, tx, w.ID, id); derr != nil {
+			// not eligible right now (no instance, stale probe, ...): the Run stays managed
+			if _, err = tx.ExecContext(ctx, "ROLLBACK TO SAVEPOINT release_delegate"); err != nil {
+				return Run{}, err
+			}
+		}
+	}
 	if extension != nil {
 		if err := extension.record(ctx, tx, id); err != nil {
 			return Run{}, err
@@ -138,7 +151,7 @@ func (p *Service) Cancel(ctx context.Context, id string) (Run, error) {
 		return Run{}, err
 	}
 	defer tx.Rollback()
-	workspaceID, kind, gateway, err := readCancellation(ctx, tx, id)
+	workspaceID, kind, err := readCancellation(ctx, tx, id)
 	if err != nil {
 		return Run{}, core.DBError(err)
 	}
@@ -155,7 +168,7 @@ func (p *Service) Cancel(ctx context.Context, id string) (Run, error) {
 	if err := p.cancel.CancelExternalClaim(ctx, tx, id); err != nil {
 		return Run{}, err
 	}
-	changed, err := cancelRun(ctx, tx, id, gateway)
+	changed, err := cancelRun(ctx, tx, id)
 	if err != nil {
 		return Run{}, err
 	}

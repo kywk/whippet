@@ -1,8 +1,13 @@
 import { validRepairContent, editableStage } from './plan';
-import { AGENT_RUNTIME_SKILLS, HISTORY_PAGE_SIZE, matchesRunHistoryScope, RUN_STATUSES, RUN_SUMMARY_BATCH_SIZE, SITE_ROLES, WORKSPACE_ARCHIVE_MODES, WORKSPACE_FORMAL_RUN_PAGE_SIZE, WORKSPACE_MANAGEMENT_STATES, WORKSPACE_MEMBER_ROLES, WORKSPACE_TEST_SCOPES, WORKSPACE_VERIFICATION_REASONS } from './types';
+import { HISTORY_PAGE_SIZE, matchesRunHistoryScope, RUN_STATUSES, RUN_SUMMARY_BATCH_SIZE, SITE_ROLES, WORKSPACE_ARCHIVE_MODES, WORKSPACE_FORMAL_RUN_PAGE_SIZE, WORKSPACE_MANAGEMENT_STATES, WORKSPACE_MEMBER_ROLES, WORKSPACE_TEST_SCOPES, WORKSPACE_VERIFICATION_REASONS } from './types';
 import type { ManagedWorkspace, WorkspaceManagement, WorkspacePermissions, WorkspaceSiteLogin, WorkspaceSiteReadiness, WorkspaceSummary } from './types';
 import type { ManagerStatus } from './managerTypes';
-import type { HistoryPage, RunActivity, SimilarTestSuggestion, VersionConversationMessage, VersionSummary, WorkspaceAgentRuntime, WorkspaceMember, WorkspaceNamedRunActivity, WorkspaceRunActivity } from './types';
+import { AGENT_ROLES } from './agentTypes';
+import type { AgentInstance, AgentInstanceWork, AgentPairing } from './agentBridgeTypes';
+import { EXEC_STAGES } from './agentExecutionTypes';
+import type { ExecEligibility, ExecPolicy, ExecProbe } from './agentExecutionTypes';
+import type { AgentAssignments, AgentKind, CorgiLink, CorgiParentReport, AgentPolicyView, AgentProbeResult, AgentRole, AgentSource, AgentSourceDraft } from './agentTypes';
+import type { HistoryPage, RunActivity, SimilarTestSuggestion, VersionConversationMessage, VersionSummary, WorkspaceMember, WorkspaceNamedRunActivity, WorkspaceRunActivity } from './types';
 import type { ConversationCursor, ConversationPage, ConversationPageMessage } from './types';
 import type { WorkspaceAccountCredentials, WorkspaceProposalCredentialInput, WorkspaceProposalCredentialVersion } from './types';
 import type { CustomReportPreview, CustomReportSettings, DraftCustomReportState } from './types';
@@ -61,28 +66,6 @@ function parseAuthorEngine(value: unknown): AuthorEngine {
   return choice(value, ['builtin', 'external'] as const);
 }
 
-function parseWorkspaceAgentRuntime(value: unknown, workspaceId: string): WorkspaceAgentRuntime {
-  const data = record(value);
-  const selection = record(data.selection);
-  const result: WorkspaceAgentRuntime = {
-    workspaceId: string(data.workspaceId), revision: revision(data.revision),
-    selection: {
-      profileId: string(selection.profileId),
-      skillProfiles: Object.fromEntries(Object.entries(record(selection.skillProfiles)).map(([skill, profile]) => [choice(skill, AGENT_RUNTIME_SKILLS), string(profile)])),
-    },
-    profiles: array(data.profiles, (value) => {
-      const profile = record(value);
-      return { id: string(profile.id), engine: choice(profile.engine, ['builtin', 'vercel', 'pi'] as const), provider: string(profile.provider), model: string(profile.model), reasoningEffort: string(profile.reasoningEffort) };
-    }),
-  };
-  if (result.workspaceId !== workspaceId || result.revision < 1 || new Set(result.profiles.map((profile) => profile.id)).size !== result.profiles.length) {
-    throw new ApiError('Runtime 設定所屬 Workspace、revision 或 profile 清單不符。', 'INVALID_RESPONSE');
-  }
-  // A removed profile is still a real saved selection. Let the UI show it as
-  // unavailable instead of silently substituting builtin or rejecting the read.
-  return result;
-}
-
 function parseWorkspaceSnapshot(value: unknown): WorkspaceSettingsSnapshot {
   const data = record(value);
   const settingsRevision = revision(data.revision);
@@ -114,6 +97,168 @@ function array<T>(value: unknown, parse: (item: unknown) => T): T[] {
 function choice<T extends string>(value: unknown, choices: readonly T[]): T {
   if (typeof value !== 'string' || !choices.includes(value as T)) throw new ApiError('API 狀態欄位格式不符。', 'INVALID_RESPONSE');
   return value as T;
+}
+
+function parseAgentRole(value: unknown): AgentRole { return choice(value, AGENT_ROLES); }
+function parseAgentSource(value: unknown): AgentSource {
+  const data = record(value);
+  const config = record(data.config);
+  const protocol = optionalString(config.protocol);
+  return {
+    id: string(data.id), scope: choice(data.scope, ['site', 'workspace'] as const), ownerWorkspaceId: optionalString(data.ownerWorkspaceId),
+    kind: choice(data.kind, ['direct', 'external', 'corgi'] as const) as AgentKind, name: string(data.name), enabled: bool(data.enabled),
+    roles: array(data.roles, parseAgentRole), revision: revision(data.revision), version: revision(data.version), updatedAt: string(data.updatedAt),
+    config: {
+      baseURL: optionalString(config.baseURL), model: optionalString(config.model), engine: optionalString(config.engine),
+      protocol: protocol === undefined ? undefined : choice(protocol, ['responses', 'chat_completions'] as const),
+      project: optionalString(record(config.config ?? {}).project), accessClient: optionalString(record(config.config ?? {}).accessClient),
+      credentialConfigured: bool(config.credentialConfigured),
+    },
+    configured: bool(data.configured), health: choice(data.health, ['unchecked', 'ok', 'failed'] as const),
+    reason: optionalString(data.reason), checkedAt: optionalString(data.checkedAt),
+  };
+}
+function parseAgentPolicy(value: unknown): AgentPolicyView {
+  const data = record(value);
+  const policy = record(data.policy);
+  const defaults = record(data.defaults);
+  return {
+    policy: {
+      allowedOrigins: array(policy.allowedOrigins ?? [], string), allowWorkspaceDirect: bool(policy.allowWorkspaceDirect),
+      allowWorkspaceExternal: bool(policy.allowWorkspaceExternal), revision: revision(policy.revision),
+    },
+    defaults: { 'workspace-setup': nullableString(defaults['workspace-setup'] ?? null), 'qa-author': nullableString(defaults['qa-author'] ?? null) },
+    grants: array(data.grants ?? [], (item) => {
+      const g = record(item);
+      return { sourceId: string(g.sourceId), workspaces: array(g.workspaces ?? [], (w) => { const x = record(w); return { workspaceId: string(x.workspaceId), roles: array(x.roles, parseAgentRole) }; }) };
+    }),
+  };
+}
+function parseAgentAssignments(value: unknown): AgentAssignments {
+  const data = record(value);
+  return {
+    revision: revision(data.revision),
+    assignments: array(data.assignments, (item) => {
+      const a = record(item);
+      return {
+        role: parseAgentRole(a.role), state: choice(a.state, ['assigned', 'pending_setup', 'unassigned'] as const), sourceId: optionalString(a.sourceId),
+        sourceVersion: typeof a.sourceVersion === 'number' ? a.sourceVersion : undefined, sourceName: optionalString(a.sourceName),
+        sourceKind: a.sourceKind === undefined ? undefined : choice(a.sourceKind, ['direct', 'external', 'corgi'] as const),
+        usable: bool(a.usable), reason: optionalString(a.reason),
+      };
+    }),
+  };
+}
+const CORGI_STATUSES = ['creating', 'pending_setup', 'partial', 'available', 'unavailable', 'paused', 'archived', 'no_access'] as const;
+function parseCorgiLink(value: unknown): CorgiLink {
+  const d = record(value);
+  return {
+    linkId: string(d.linkId), workspaceId: string(d.workspaceId), sourceId: string(d.sourceId), externalProjectId: string(d.externalProjectId),
+    projectId: optionalString(d.projectId), status: choice(d.status, CORGI_STATUSES), revision: revision(d.revision),
+    lastCheckedAt: optionalString(d.lastCheckedAt), reason: optionalString(d.reason), traceId: optionalString(d.traceId), retryAt: optionalString(d.retryAt),
+    configured: optionalNumber(d.configured) ?? 0, available: optionalNumber(d.available) ?? 0, total: optionalNumber(d.total) ?? 0,
+    requirements: array(d.requirements ?? [], (item) => {
+      const r = record(item);
+      return { name: string(r.name), available: bool(r.available), reason: optionalString(r.reason), pendingApproval: r.pendingApproval === true };
+    }),
+  };
+}
+function parseCorgiReport(value: unknown): CorgiParentReport {
+  const d = record(value);
+  return {
+    operation: choice(d.operation, ['validate', 'plan', 'register'] as const), ok: bool(d.ok), manifestHash: optionalString(d.manifestHash),
+    traceId: optionalString(d.traceId), checkedAt: string(d.checkedAt), accessClient: optionalString(d.accessClient), projectId: optionalString(d.projectId),
+    registrationId: optionalString(d.registrationId),
+    checks: array(d.checks ?? [], (item) => {
+      const c = record(item);
+      return { check: string(c.check), status: choice(c.status, ['ok', 'failed', 'pending', 'skipped'] as const), reason: optionalString(c.reason), detail: optionalString(c.detail) };
+    }),
+  };
+}
+function parseAgentProbe(value: unknown): AgentProbeResult {
+  const data = record(value);
+  return {
+    traceId: string(data.traceId), checkedAt: string(data.checkedAt),
+    items: array(data.items ?? [], (item) => {
+      const i = record(item);
+      return { check: string(i.check), status: choice(i.status, ['ok', 'failed', 'unsupported'] as const), reason: optionalString(i.reason), latencyMs: typeof i.latencyMs === 'number' ? i.latencyMs : undefined };
+    }),
+  };
+}
+function optionalNumber(value: unknown): number | undefined {
+  if (value == null) return undefined;
+  if (typeof value !== 'number' || !Number.isFinite(value)) throw new ApiError('API 數字欄位格式不符。', 'INVALID_RESPONSE');
+  return value;
+}
+function parseAgentPairing(value: unknown): AgentPairing {
+  const data = record(value);
+  return {
+    code: string(data.code), expiresAt: string(data.expiresAt), installCommand: string(data.installCommand),
+    installSteps: data.installSteps == null ? [] : array(data.installSteps, string),
+  };
+}
+function parseAgentWork(value: unknown): AgentInstanceWork {
+  const data = record(value);
+  return {
+    attemptId: string(data.attemptId), runId: optionalString(data.runId), workspaceId: optionalString(data.workspaceId), stage: optionalString(data.stage),
+    phase: choice(data.phase, ['leased', 'running', 'cancelling', 'reconciling', 'collecting', 'closed'] as const),
+    leaseExpiresAt: optionalString(data.leaseExpiresAt), reclaimed: data.reclaimed === true,
+  };
+}
+function parseAgentInstance(value: unknown): AgentInstance {
+  const data = record(value);
+  const caps = data.capabilities == null ? {} : record(data.capabilities);
+  return {
+    id: string(data.id), name: optionalString(data.name), state: choice(data.state, ['pending', 'connected', 'revoked'] as const),
+    version: optionalString(data.version), skills: caps.skills == null ? [] : array(caps.skills, string), playwright: optionalString(caps.playwright),
+    browsers: caps.browsers == null ? [] : array(caps.browsers, string), capacity: optionalNumber(data.capacity) ?? 0,
+    activeAttempts: optionalNumber(data.activeAttempts) ?? 0, generation: optionalNumber(data.generation), heartbeatSeconds: optionalNumber(data.heartbeatSeconds),
+    pairedAt: optionalString(data.pairedAt), lastSeenAt: optionalString(data.lastSeenAt), revokedAt: optionalString(data.revokedAt),
+    work: data.work == null ? [] : array(data.work, parseAgentWork),
+  };
+}
+function parseExecPolicy(value: unknown): ExecPolicy {
+  const d = record(value);
+  const dir = record(d.directory);
+  return {
+    revision: revision(d.revision), scopeRevision: optionalNumber(d.scopeRevision) ?? 0, accountRevision: optionalNumber(d.accountRevision) ?? 0,
+    directory: { mode: choice(dir.mode, ['existing', 'isolated'] as const), rootId: optionalString(dir.rootId), relativePath: optionalString(dir.relativePath), access: choice(dir.access, ['read', 'read_write'] as const) },
+    origins: array(d.origins ?? [], string),
+    siteChecks: array(d.siteChecks ?? [], (x) => { const c = record(x); return { origin: string(c.origin), path: optionalString(c.path), marker: optionalString(c.marker) }; }),
+    stages: array(d.stages ?? [], (x) => choice(x, EXEC_STAGES)),
+    accounts: array(d.accounts ?? [], (x) => {
+      const a = record(x); const disc = a.disclosure == null ? undefined : record(a.disclosure);
+      return { accountId: string(a.accountId), origin: string(a.origin), credentialMode: choice(a.credentialMode, ['managed', 'agent_tool', 'agent_direct'] as const),
+        disclosure: disc && { approvedBy: string(disc.approvedBy), environmentHash: string(disc.environmentHash), approvedAt: string(disc.approvedAt) } };
+    }),
+    requireManagedRecheck: d.requireManagedRecheck === true, environmentHash: optionalString(d.environmentHash), updatedAt: optionalString(d.updatedAt),
+  };
+}
+function parseExecProbe(value: unknown): ExecProbe {
+  const d = record(value);
+  const result = d.result == null ? {} : record(d.result);
+  return {
+    probeId: string(d.probeId), status: choice(d.status, ['pending', 'passed', 'failed', 'expired'] as const), expiresAt: string(d.expiresAt), createdAt: optionalString(d.createdAt),
+    completedAt: optionalString(d.completedAt), scopeRevision: optionalNumber(d.scopeRevision) ?? 0, environmentHash: optionalString(d.environmentHash),
+    items: result.items == null ? [] : array(result.items, (x) => { const i = record(x); return { check: string(i.check), target: optionalString(i.target), status: choice(i.status, ['ok', 'failed'] as const), reason: optionalString(i.reason) }; }),
+    browser: optionalString(result.browser),
+  };
+}
+function parseExecEligibility(value: unknown): ExecEligibility {
+  const d = record(value); const m = record(d.managedAlternative);
+  return { stage: choice(d.stage, EXEC_STAGES), eligible: d.eligible === true, reasons: array(d.reasons ?? [], string), requireManagedRecheck: d.requireManagedRecheck === true,
+    managedAlternative: { available: m.available === true, requiresExplicitChoice: m.requiresExplicitChoice !== false, note: optionalString(m.note) ?? '' } };
+}
+function agentSourceBase(workspaceId: string | undefined): string {
+  return workspaceId ? `/workspaces/${encodeURIComponent(workspaceId)}/agent-sources` : '/admin/agent-sources';
+}
+function agentRequestId(): string { return crypto.randomUUID(); }
+function agentConfigBody(config: Partial<AgentSourceDraft['config']>) {
+  const { baseURL, protocol, model, engine, secret, rotateSecret, project, accessClient } = config;
+  const secrets = { ...(secret ? { secret } : {}), ...(rotateSecret ? { rotateSecret } : {}) };
+  // Corgi 母案：位址是 Gateway URL，專案與 Access Client 放 config；不送模型欄位。
+  if (project !== undefined) return { baseURL, config: { project, ...(accessClient ? { accessClient } : {}) }, ...secrets };
+  return { baseURL, protocol, model, engine, ...secrets };
 }
 
 function parseUser(value: unknown): DevUser {
@@ -995,6 +1140,92 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
       listeners.set(target, { notify, controller });
       return () => { controller.abort(); listeners.delete(target); };
     },
+    agents: {
+      async listSources(workspaceId, signal) {
+        const base = workspaceId ? `/workspaces/${id(workspaceId)}/agent-sources` : '/admin/agent-sources';
+        return items(await request(base, 'GET', signal, undefined, false, 200), parseAgentSource);
+      },
+      async createSource(workspaceId, draft, signal) {
+        const base = workspaceId ? `/workspaces/${id(workspaceId)}/agent-sources` : '/admin/agent-sources';
+        const { name, kind, enabled, roles, config } = draft;
+        return parseAgentSource(await request(base, 'POST', signal, { requestId: agentRequestId(), name, kind, enabled, roles, config: agentConfigBody(config) }, false, 201));
+      },
+      async updateSource(workspaceId, sourceId, expectedRevision, patch, signal) {
+        const base = workspaceId ? `/workspaces/${id(workspaceId)}/agent-sources` : '/admin/agent-sources';
+        const body: Record<string, unknown> = { requestId: agentRequestId(), expectedRevision };
+        if (patch.name !== undefined) body.name = patch.name;
+        if (patch.enabled !== undefined) body.enabled = patch.enabled;
+        if (patch.roles !== undefined) body.roles = patch.roles;
+        if (patch.config) body.config = agentConfigBody(patch.config);
+        return parseAgentSource(await request(`${base}/${id(sourceId)}`, 'PUT', signal, body, false, 200));
+      },
+      async probeSource(workspaceId, sourceId, checks, signal) {
+        const base = workspaceId ? `/workspaces/${id(workspaceId)}/agent-sources` : '/admin/agent-sources';
+        return parseAgentProbe(await request(`${base}/${id(sourceId)}/probe`, 'POST', signal, { requestId: agentRequestId(), checks }, false, 200));
+      },
+      async listInstances(workspaceId, sourceId, signal) {
+        return items(await request(`${agentSourceBase(workspaceId)}/${id(sourceId)}/instances`, 'GET', signal, undefined, false, 200), parseAgentInstance);
+      },
+      async createPairing(workspaceId, sourceId, input, signal) {
+        return parseAgentPairing(await request(`${agentSourceBase(workspaceId)}/${id(sourceId)}/pairings`, 'POST', signal,
+          { requestId: agentRequestId(), roles: input.roles, workspaceIds: input.workspaceIds }, false, [200, 201]));
+      },
+      async revokeInstance(workspaceId, sourceId, instanceId, signal) {
+        await request(`${agentSourceBase(workspaceId)}/${id(sourceId)}/instances/${id(instanceId)}/revoke`, 'POST', signal, { requestId: agentRequestId() }, false, [200, 202, 204]);
+      },
+      async getExecution(workspaceId, instanceId, signal) {
+        const d = record(await request(`/workspaces/${id(workspaceId)}/agent-execution/${id(instanceId)}`, 'GET', signal, undefined, false, 200));
+        return { configured: d.configured === true, policy: parseExecPolicy(d.policy), eligibility: array(d.eligibility ?? [], parseExecEligibility),
+          latestProbe: d.latestProbe == null ? undefined : parseExecProbe(d.latestProbe) };
+      },
+      async getCredentials(workspaceId, instanceId, signal) {
+        const d = record(await request(`/workspaces/${id(workspaceId)}/agent-credentials/${id(instanceId)}`, 'GET', signal, undefined, false, 200));
+        return {
+          sites: array(d.sites ?? [], (x) => { const o = record(x); return { accountId: string(o.accountId), name: optionalString(o.name) ?? '', role: optionalString(o.role) ?? '', purpose: optionalString(o.purpose) ?? '',
+            targetOrigin: string(o.targetOrigin), loginOrigin: optionalString(o.loginOrigin) ?? '', verified: o.verified === true }; }),
+          audit: array(d.audit ?? [], (x) => { const o = record(x); return { id: string(o.id), attemptId: optionalString(o.attemptId), accountId: optionalString(o.accountId), origin: optionalString(o.origin),
+            mode: optionalString(o.mode), recipient: optionalString(o.recipient), stage: optionalString(o.stage), outcome: choice(o.outcome, ['issued', 'delivered', 'denied'] as const),
+            reason: optionalString(o.reason), approvedBy: optionalString(o.approvedBy), createdAt: string(o.createdAt) }; }),
+        };
+      },
+      async putExecution(workspaceId, instanceId, input, signal) {
+        return parseExecPolicy(await request(`/workspaces/${id(workspaceId)}/agent-execution/${id(instanceId)}`, 'PUT', signal, { requestId: agentRequestId(), ...input }, false, 200));
+      },
+      async startProbe(workspaceId, instanceId, signal) {
+        const d = record(await request(`/workspaces/${id(workspaceId)}/agent-execution/${id(instanceId)}/probe`, 'POST', signal, { requestId: agentRequestId() }, false, 202));
+        return { probeId: string(d.probeId), expiresAt: string(d.expiresAt) };
+      },
+      async getProbe(workspaceId, instanceId, probeId, signal) {
+        return parseExecProbe(await request(`/workspaces/${id(workspaceId)}/agent-execution/${id(instanceId)}/probe/${id(probeId)}`, 'GET', signal, undefined, false, 200));
+      },
+      async getPolicy(signal) { return parseAgentPolicy(await request('/admin/agent-policy', 'GET', signal, undefined, false, 200)); },
+      async putPolicy(input, signal) {
+        const { policy, defaults, grants } = input;
+        return parseAgentPolicy(await request('/admin/agent-policy', 'PUT', signal, {
+          requestId: agentRequestId(), expectedRevision: policy.revision, allowedOrigins: policy.allowedOrigins,
+          allowWorkspaceDirect: policy.allowWorkspaceDirect, allowWorkspaceExternal: policy.allowWorkspaceExternal, defaults, grants,
+        }, false, 200));
+      },
+      async getAssignments(workspaceId, signal) {
+        return parseAgentAssignments(await request(`/workspaces/${id(workspaceId)}/agent-assignments`, 'GET', signal, undefined, false, 200));
+      },
+      async putAssignments(workspaceId, expectedRevision, list, signal) {
+        const raw = await request(`/workspaces/${id(workspaceId)}/agent-assignments`, 'PUT', signal,
+          { requestId: agentRequestId(), expectedRevision, assignments: list }, false, [200, 202]);
+        return { ...parseAgentAssignments(raw), linkId: optionalString(record(raw).linkId) };
+      },
+      async getCorgiLink(workspaceId, signal) {
+        const d = record(await request(`/workspaces/${id(workspaceId)}/corgi-link`, 'GET', signal, undefined, false, 200));
+        return d.link == null ? null : parseCorgiLink(d.link);
+      },
+      async reconcileCorgiLink(workspaceId, signal) {
+        const d = record(await request(`/workspaces/${id(workspaceId)}/corgi-link/reconcile`, 'POST', signal, { requestId: agentRequestId() }, false, 200));
+        return parseCorgiLink(d.link);
+      },
+      async corgiParent(sourceId, action, signal) {
+        return parseCorgiReport(await request(`/admin/agent-sources/${id(sourceId)}/register`, 'POST', signal, { requestId: agentRequestId(), action }, false, 200));
+      },
+    },
     managers: {
       async listResources(after, signal) {
         const query = new URLSearchParams({ limit: '100' });
@@ -1111,15 +1342,6 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
       const plan = parsePlan(data.plan);
       if (plan.id !== planId) throw new ApiError('續接回應所屬 Plan 不符。', 'INVALID_RESPONSE');
       return plan;
-    },
-    async revalidatePlan(plan, key, signal) {
-      const w = plan.workflow;
-      if (!w?.actions.includes('revalidate') || !w.runId || !(w.stageId ? w.candidateVersionId : w.bundleHash)) throw new ApiError('請重新確認驗證來源。', 'INVALID_REQUEST');
-      const path = `/plans/${id(plan.id)}${w.stageId ? '/stages/' + id(w.stageId) : ''}/revalidate`;
-      const body = { planRevision: plan.revision, sourceValidationRunId: w.runId, confirmed: true,
-        ...(w.stageId ? { candidateVersionId: w.candidateVersionId } : { bundleHash: w.bundleHash }) };
-      const response = record(await request(path, 'POST', signal, body, true, 202, undefined, undefined, key));
-      return parseRun(response.run);
     },
     async retryStage(planId, stageId, input, signal) {
       if (!validRepairContent(input.content) || input.confirmed !== true || !Number.isSafeInteger(input.planRevision) || input.planRevision < 1 || !Number.isSafeInteger(input.moduleRevision) || input.moduleRevision < 1 || !Number.isSafeInteger(input.moduleContextRevision) || input.moduleContextRevision < 0) throw new ApiError('修復指示或重試 CAS 格式不符。', 'INVALID_REQUEST');
@@ -1264,6 +1486,20 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
     async getRun(runId, signal, workspaceId) {
       const suffix = workspaceId === undefined ? '' : `?${new URLSearchParams({ workspaceId })}`;
       return parseRun(await request(`/runs/${id(runId)}${suffix}`, 'GET', signal));
+    },
+    // AA-11 (independent block): formal evidence of a delegated validation run.
+    async getRunEvidence(runId, signal) {
+      const d = record(await request(`/runs/${id(runId)}/evidence`, 'GET', signal));
+      const ev = d.evidence == null ? undefined : record(d.evidence);
+      const test = (x: unknown) => { const o = record(x); return { id: string(o.id), status: string(o.status), assertions: array(o.assertions ?? [], (a) => { const p = record(a); return { id: string(p.id), status: string(p.status) }; }) }; };
+      return {
+        runId: string(d.runId), delegated: d.delegated === true,
+        evidence: ev ? { status: choice(ev.status, ['accepted', 'failed', 'rejected', 'stale', 'requires_recheck'] as const), reason: optionalString(ev.reason) ?? '', reportedStatus: optionalString(ev.reportedStatus) ?? '',
+          revision: Number(ev.revision), instanceId: string(ev.instanceId), invalidated: optionalString(ev.invalidated) ?? '', createdAt: string(ev.createdAt), tests: array(ev.tests ?? [], test) } : undefined,
+        recheck: d.recheck == null ? undefined : { runId: string(record(d.recheck).runId), status: string(record(d.recheck).status) },
+        artifacts: array(d.artifacts ?? [], (x) => { const o = record(x); return { id: string(o.id), kind: string(o.kind), bytes: Number(o.bytes), state: string(o.state) }; }),
+        evidenceAllowsPublish: d.evidenceAllowsPublish === true, blockedReason: optionalString(d.blockedReason) ?? '',
+      };
     },
     async getRunArtifacts(runId, signal) {
       return items(await request(`/runs/${id(runId)}/artifacts`, 'GET', signal), parseRunArtifact);
@@ -1429,13 +1665,6 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
         throw new ApiError('測試帳號或所屬 Workspace 不符。', 'WORKSPACE_CONFLICT');
       }
       return workspace;
-    },
-    async getWorkspaceAgentRuntime(workspaceId, signal) {
-      return parseWorkspaceAgentRuntime(await request(`/workspaces/${id(workspaceId)}/agent-runtime`, 'GET', signal, undefined, false, 200), workspaceId);
-    },
-    async updateWorkspaceAgentRuntime(workspaceId, revision, selection, signal) {
-      const { profileId, skillProfiles } = selection;
-      return parseWorkspaceAgentRuntime(await request(`/workspaces/${id(workspaceId)}/agent-runtime`, 'PATCH', signal, { revision, profileId, skillProfiles }, false, 200), workspaceId);
     },
     async createWorkspace(name, signal) { return parseWorkspaceDetail(await request('/workspaces', 'POST', signal, name?.trim() ? { name: name.trim() } : {})); },
     async getWorkspaceConversation(workspaceId, signal) {

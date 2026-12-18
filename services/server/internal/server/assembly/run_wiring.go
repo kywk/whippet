@@ -9,7 +9,6 @@ import (
 	"github.com/whippet/whippet/services/server/internal/author"
 	"github.com/whippet/whippet/services/server/internal/browser"
 	"github.com/whippet/whippet/services/server/internal/core"
-	"github.com/whippet/whippet/services/server/internal/corgi"
 	"github.com/whippet/whippet/services/server/internal/plan"
 	"github.com/whippet/whippet/services/server/internal/run"
 	"github.com/whippet/whippet/services/server/internal/testcase"
@@ -19,8 +18,19 @@ import (
 func (p *services) WithRun(artifacts run.ArtifactStorage) *services {
 	p.Artifacts = artifacts
 	cancel := runCancellation{&p.accessAudits}
-	complete := runCompletion{&p.Corgi, &p.AuthorService, &p.WorkspaceService, &p.PlanService}
+	complete := runCompletion{&p.AuthorService, &p.WorkspaceService, &p.PlanService}
 	p.RunService = run.NewService(p.DB, artifacts, runTestcases{&p.TestcaseService}, runWorkspaces{&p.WorkspaceService}, cancel, complete, author.ValidateModuleArguments)
+	p.RunService.WithReleaseDelegation(func(ctx context.Context, tx *sql.Tx, workspaceID, runID string) error {
+		if p.AgentRouter == nil {
+			return nil
+		}
+		dv := run.DelegatedValidation{Router: p.AgentRouter}
+		instance, ok, err := dv.PickStage(ctx, tx, workspaceID, "release_run")
+		if err != nil || !ok {
+			return err
+		}
+		return dv.Issue(ctx, tx, runID, instance)
+	})
 	p.withCustomReport()
 	return p
 }
@@ -84,14 +94,9 @@ func (h runCancellation) Append(ctx context.Context, exec core.Execer, entry aud
 }
 
 type runCompletion struct {
-	gateway    **corgi.Service
 	authoring  **author.Service[run.Run]
 	workspaces **workspace.Service
 	plans      **plan.Service
-}
-
-func (h runCompletion) StageGatewayWorkerResult(ctx context.Context, managerID, runID, attemptID string, result run.Result) (bool, error) {
-	return (*h.gateway).StageWorkerResult(ctx, managerID, runID, attemptID, result.Status, len(result.LoginVerification) > 0, core.JSONText(result))
 }
 
 func (h runCompletion) CompleteAuthor(ctx context.Context, testID, managerID, runID, attemptID string, result run.Result) error {

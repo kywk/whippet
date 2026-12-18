@@ -1,0 +1,146 @@
+package integration
+
+// AA-13 harness：以 go test -overlay 注入 Corgi 原始碼樹（不修改上游檢出）。
+// 使用上游 newSPExecutionFixture 啟動真實 Gateway + 隔離 PostgreSQL + 真實 Worker 節點，
+// 母案 testing（Access Client ac_erp）下有需求 writer／reviewer，另有發布別名 alternate
+// （不同供應商）。Whippet 以 Workspace API Key 連入，建立並使用自己的子案。
+// 本檔提供一個只在 loopback 的控制介面，讓 Whippet 測試代為執行「Corgi 管理員／Worker」動作：
+// 啟用需求、改配給、完成任務、設定預算、讀計數。所有動作都在測試 goroutine 內執行（可用 t.Fatal）。
+
+import (
+	"encoding/json"
+	"net"
+	"net/http"
+	"os"
+	"strconv"
+	"testing"
+	"time"
+)
+
+type whippetCmd struct {
+	fn   func()
+	done chan struct{}
+}
+
+func TestWhippetDispatchHarness(t *testing.T) {
+	info, stop := os.Getenv("WHIPPET_HARNESS_INFO"), os.Getenv("WHIPPET_HARNESS_STOP")
+	if info == "" || stop == "" {
+		t.Skip("WHIPPET_HARNESS_INFO and WHIPPET_HARNESS_STOP required")
+	}
+	f := newSPExecutionFixture(t)
+	cmds := make(chan whippetCmd)
+	run := func(fn func()) {
+		c := whippetCmd{fn, make(chan struct{})}
+		cmds <- c
+		<-c.done
+	}
+	reply := func(w http.ResponseWriter, v any) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(v)
+	}
+	body := func(r *http.Request) map[string]any {
+		out := map[string]any{}
+		_ = json.NewDecoder(r.Body).Decode(&out)
+		return out
+	}
+	str := func(m map[string]any, k string) string { s, _ := m[k].(string); return s }
+	mux := http.NewServeMux()
+	handle := func(path string, fn func(m map[string]any) any) {
+		mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
+			m := body(r)
+			var out any
+			run(func() { out = fn(m) })
+			reply(w, out)
+		})
+	}
+	// 啟用需求（等同 Corgi 管理員在子案配置並發布）。
+	handle("/enable", func(m map[string]any) any {
+		f.enable(t, f.child(str(m, "child")), str(m, "name"))
+		return map[string]any{"ok": true}
+	})
+	// 把需求 name 改配到發布別名 alias（配給修訂號會前進；alias 與 name 不同時重現 G1）。
+	handle("/rebind", func(m map[string]any) any {
+		p := f.child(str(m, "child"))
+		f.prepare(t, p, str(m, "alias"))
+		f.configure(t, p, str(m, "name"), str(m, "alias"), true)
+		return map[string]any{"ok": true}
+	})
+	// 停用／啟用某個發布別名（空字串＝整個子案）。
+	handle("/toggle", func(m map[string]any) any {
+		enabled, _ := m["enabled"].(bool)
+		spToggle(t, f.owner, f.child(str(m, "child")), str(m, "alias"), enabled)
+		return map[string]any{"ok": true}
+	})
+	// Worker 領件並完成（真實節點協定）。
+	handle("/finish", func(m map[string]any) any {
+		p := f.child(str(m, "child"))
+		node := f.workers[p.id]
+		work := claimFixtureTask(t, node, spWorker(p), str(m, "task"))
+		finishFixtureTask(t, node, spWorker(p), work, "succeeded")
+		return map[string]any{"ok": true}
+	})
+	handle("/counts", func(m map[string]any) any {
+		return f.counts(t, f.child(str(m, "child")))
+	})
+	// 直接以發布別名讀回任務（管理端視角，Whippet 不使用）。
+	handle("/task", func(m map[string]any) any {
+		p := f.child(str(m, "child"))
+		r, err := f.caller.request(t.Context(), "GET", p.httpPath(str(m, "alias"))+"/tasks/"+str(m, "task"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return map[string]any{"status": r.status}
+	})
+	// 任務預算：scope=child|workspace|parent，mode=hard|shadow，limit 為 minor 單位。
+	handle("/budget", func(m map[string]any) any {
+		subject := str(m, "subject")
+		if str(m, "scope") == "parent" {
+			subject = f.parent.id
+		}
+		b := sp6Source(f, str(m, "scope"), subject)
+		if c := str(m, "currency"); c != "" {
+			b.currency = c
+		}
+		limit, _ := strconv.Atoi(str(m, "limit"))
+		version, _ := m["version"].(float64)
+		b.put(t, str(m, "mode"), limit, int(version))
+		return map[string]any{"ok": true}
+	})
+	handle("/price", func(m map[string]any) any {
+		return map[string]any{"priceMinor": priceMinor, "currency": priceCurrency}
+	})
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: mux}
+	go srv.Serve(ln)
+	defer srv.Close()
+	out, _ := json.Marshal(map[string]string{
+		"endpoint": f.caller.base, "token": f.token, "otherToken": f.other.token, "accessClient": spSource, "parent": "testing", "parentId": f.parent.id,
+		"control": "http://" + ln.Addr().String(),
+	})
+	tmp := info + ".tmp"
+	if err := os.WriteFile(tmp, out, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp, info); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.After(20 * time.Minute)
+	tick := time.NewTicker(200 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case c := <-cmds:
+			c.fn()
+			close(c.done)
+		case <-tick.C:
+			if _, err := os.Stat(stop); err == nil {
+				return
+			}
+		case <-deadline:
+			return
+		}
+	}
+}

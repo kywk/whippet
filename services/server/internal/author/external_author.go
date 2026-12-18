@@ -247,49 +247,26 @@ func (p *Service[R]) ClaimExternalAuthor(ctx context.Context, token core.AgentTo
 		return nil, err
 	}
 	if err == nil {
-		// A node heartbeat may bind the remote lease before the MCP caller retries.
-		unreported, err := p.gateway.HasUnreportedExternalClaim(ctx, tx, c.RunID, token.ID)
-		if err != nil {
-			return nil, err
+		return nil, core.ErrConflict // one active task per Agent Token
+	}
+	// Route-based claim: the route snapshot, an enabled source and the workspace grant are the whole condition.
+	if routed, rerr := lockNextAgentExternalRun(ctx, tx, token.WorkspaceID); rerr == nil {
+		var raw []byte
+		if err = readScopedAuthorPayload(ctx, tx, routed, token.WorkspaceID).Scan(&raw); err != nil {
+			return nil, core.DBError(err)
 		}
-		if !unreported {
-			return nil, core.ErrConflict
+		task, cerr := p.ClaimExternalRunInTx(ctx, tx, token, requestID, routed, raw)
+		if cerr != nil {
+			return nil, cerr
 		}
-		return p.replayExternalAuthorClaim(ctx, tx, c, status, requestID)
-	}
-	runID, reservedRequestID, err := p.gateway.FindExternalReservation(ctx, tx, token.ID, requestID, token.WorkspaceID)
-	if err == nil {
-		if err = tx.Commit(); err != nil {
-			return nil, err
+		if task == nil {
+			return nil, tx.Commit()
 		}
-		return p.claimExternalGatewayAuthor(ctx, token, runID, reservedRequestID, requestID)
+		return task, tx.Commit()
+	} else if !errors.Is(rerr, sql.ErrNoRows) {
+		return nil, rerr
 	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return nil, err
-	}
-	if pending, err := p.gateway.ExternalClaimPending(ctx, tx, token.ID); err != nil || pending {
-		if err != nil {
-			return nil, err
-		}
-		return nil, tx.Commit()
-	}
-	if err = p.gateway.RequireTarget(ctx, tx, token.WorkspaceID, true); err != nil {
-		return nil, err
-	}
-	runID, err = p.gateway.LockNextExternalRun(ctx, tx, token.WorkspaceID, token.ID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, tx.Commit()
-	}
-	if err != nil {
-		return nil, err
-	}
-	if err = p.gateway.ReserveExternal(ctx, tx, runID, token.ID, requestID); err != nil {
-		return nil, err
-	}
-	if err = tx.Commit(); err != nil {
-		return nil, err
-	}
-	return p.claimExternalGatewayAuthor(ctx, token, runID, requestID, requestID)
+	return nil, tx.Commit()
 }
 
 func (p *Service[R]) replayExternalAuthorClaim(ctx context.Context, tx *sql.Tx, c ExternalClaim, status workspacedomain.ArchiveStatus, requestID string) (*ExternalTask, error) {
@@ -300,20 +277,6 @@ func (p *Service[R]) replayExternalAuthorClaim(ctx context.Context, tx *sql.Tx, 
 			return nil, err
 		}
 	}
-	if c.State == "active" {
-		d, err := p.ExternalGatewayAuthority(ctx, tx, c, nil)
-		if err != nil {
-			return nil, err
-		}
-		if err = p.gateway.RenewExternal(ctx, d); err != nil {
-			return nil, err
-		}
-		if d != nil {
-			if err := p.gateway.RecordExternalClaimReceipt(ctx, tx, c.RunID, c.TokenID, requestID); err != nil {
-				return nil, err
-			}
-		}
-	}
 	task, err := p.ExternalTask(ctx, tx, c)
 	if err != nil {
 		return nil, err
@@ -322,7 +285,33 @@ func (p *Service[R]) replayExternalAuthorClaim(ctx context.Context, tx *sql.Tx, 
 }
 
 // The caller holds the Agent Token row lock and has selected exactly this Run.
-func (p *Service[R]) ClaimExternalRunInTx(ctx context.Context, tx *sql.Tx, token core.AgentToken, requestID, runID string, raw []byte, gatewayLease ...bool) (*ExternalTask, error) {
+func (p *Service[R]) ClaimExternalRunInTx(ctx context.Context, tx *sql.Tx, token core.AgentToken, requestID, runID string, raw []byte) (*ExternalTask, error) {
+	return p.claimExternalRunInTx(ctx, tx, token, requestID, runID, raw, "task_claim")
+}
+
+// ClaimInteractiveExternalRun claims the Run an interactive MCP author_start just
+// created, in the same transaction. The Run must be routed to an external source.
+func (p *Service[R]) ClaimInteractiveExternalRun(ctx context.Context, tx *sql.Tx, token core.AgentToken, requestID, runID string) (*ExternalTask, error) {
+	var raw []byte
+	if err := readScopedAuthorPayload(ctx, tx, runID, token.WorkspaceID).Scan(&raw); err != nil {
+		return nil, core.DBError(err)
+	}
+	task, err := p.claimExternalRunInTx(ctx, tx, token, requestID, runID, raw, "author_start")
+	if err == nil && task == nil {
+		err = core.ErrConflict
+	}
+	return task, err
+}
+
+// ExternalRunAuthorizationRevision is the Workspace authorization revision an
+// external Run was started under.
+func ExternalRunAuthorizationRevision(ctx context.Context, q core.QueryDB, run, workspace string) (int64, error) {
+	var revision int64
+	err := q.QueryRowContext(ctx, `SELECT w.authorization_revision FROM runs r JOIN workspaces w ON w.id=r.workspace_id WHERE r.id=$1 AND r.workspace_id=$2 AND EXISTS(SELECT FROM agent_dispatches ad WHERE ad.run_id=r.id AND ad.source_kind='external')`, run, workspace).Scan(&revision)
+	return revision, core.DBError(err)
+}
+
+func (p *Service[R]) claimExternalRunInTx(ctx context.Context, tx *sql.Tx, token core.AgentToken, requestID, runID string, raw []byte, claimTool string) (*ExternalTask, error) {
 	var input AuthorInput
 	if json.Unmarshal(raw, &input) != nil || input.Budget == nil || (input.EditingSessionID == "" && input.SkillID != "workspace-author") {
 		return nil, core.ErrInvalid
@@ -357,28 +346,9 @@ func (p *Service[R]) ClaimExternalRunInTx(ctx context.Context, tx *sql.Tx, token
 	if expires.After(deadline) {
 		expires = deadline
 	}
-	gateway := len(gatewayLease) > 0 && gatewayLease[0]
 	tools := ExternalTools(input)
-	claimTool := "task_claim"
-	if gateway {
-		var rawTools []byte
-		var interactive bool
-		if err := readGatewayToolCeiling(ctx, tx, runID).Scan(&rawTools, &interactive); err != nil {
-			return nil, core.DBError(err)
-		}
-		if interactive {
-			claimTool = "author_start"
-		}
-		if rawTools != nil {
-			var selected []string
-			if json.Unmarshal(rawTools, &selected) != nil || selected == nil {
-				return nil, ErrSkillUnavailable
-			}
-			tools = slices.DeleteFunc(tools, func(name string) bool { return !slices.Contains(selected, name) })
-		}
-	}
 	c := ExternalClaim{RunID: runID, AttemptID: core.NewID(), LeaseID: core.NewID(), TokenID: token.ID, WorkspaceID: token.WorkspaceID, State: "active", ExpiresAt: expires, DeadlineAt: deadline, ContextRevision: contextRevision, AllowedTools: tools}
-	result, err := startExternalAttempt(ctx, tx, runID, c.AttemptID, token.WorkspaceID, gateway, token.ID)
+	result, err := startExternalAttempt(ctx, tx, runID, c.AttemptID, token.WorkspaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -416,9 +386,8 @@ func (p *Service[R]) LockExternalClaim(ctx context.Context, tx *sql.Tx, token co
 	return c, nil
 }
 
-func (p *Service[R]) ExternalLive(ctx context.Context, tx *sql.Tx, c ExternalClaim, committedGatewayCandidate ...bool) error {
-	acceptedCandidate := len(committedGatewayCandidate) > 0 && committedGatewayCandidate[0]
-	if c.State != "active" || !acceptedCandidate && (!time.Now().Before(c.ExpiresAt) || !time.Now().Before(c.DeadlineAt)) {
+func (p *Service[R]) ExternalLive(ctx context.Context, tx *sql.Tx, c ExternalClaim) error {
+	if c.State != "active" || !time.Now().Before(c.ExpiresAt) || !time.Now().Before(c.DeadlineAt) {
 		return core.ErrConflict
 	}
 	var raw []byte
@@ -479,13 +448,6 @@ func (p *Service[R]) HeartbeatExternalAuthor(ctx context.Context, token core.Age
 	if err = p.ExternalLive(ctx, tx, c); err != nil {
 		return nil, err
 	}
-	d, err := p.ExternalGatewayAuthority(ctx, tx, c, nil)
-	if err != nil {
-		return nil, err
-	}
-	if err = p.gateway.RenewExternal(ctx, d); err != nil {
-		return nil, err
-	}
 	expires := time.Now().UTC().Add(externalLeaseDuration)
 	if expires.After(c.DeadlineAt) {
 		expires = c.DeadlineAt
@@ -509,9 +471,13 @@ func externalOutputHash(data []byte) ([32]byte, error) {
 }
 
 func (p *Service[R]) ValidateExternalAuthorSubmission(ctx context.Context, token core.AgentToken, runID string, raw []byte) (string, error) {
+	return p.validateExternalSubmission(ctx, token.WorkspaceID, runID, raw)
+}
+
+func (p *Service[R]) validateExternalSubmission(ctx context.Context, workspaceID, runID string, raw []byte) (string, error) {
 	var testID sql.NullString
 	var skillID string
-	err := readExternalSubmissionSkill(ctx, p.store.db, runID, token.WorkspaceID).Scan(&testID, &skillID)
+	err := readExternalSubmissionSkill(ctx, p.store.db, runID, workspaceID).Scan(&testID, &skillID)
 	if err != nil {
 		return "", core.DBError(err)
 	}
@@ -525,7 +491,7 @@ func (p *Service[R]) ValidateExternalAuthorSubmission(ctx context.Context, token
 		_, err = DecodeExternalSummaryOutput(raw)
 	case "module-authoring", "usecase-planner":
 		var inputRaw []byte
-		if err = readScopedAuthorPayload(ctx, p.store.db, runID, token.WorkspaceID).Scan(&inputRaw); err != nil {
+		if err = readScopedAuthorPayload(ctx, p.store.db, runID, workspaceID).Scan(&inputRaw); err != nil {
 			break
 		}
 		var input AuthorInput
@@ -559,17 +525,10 @@ func (p *Service[R]) SubmitExternalAuthor(ctx context.Context, token core.AgentT
 	if !core.ValidID(submitID) {
 		return ExternalSubmitResult{}, core.ErrInvalid
 	}
-	gateway, err := p.gateway.HasDispatch(ctx, p.store.db, runID, token.WorkspaceID)
-	if err != nil {
-		return ExternalSubmitResult{}, err
-	}
-	if gateway {
-		return p.stageExternalGateway(ctx, token, runID, attemptID, leaseID, submitID, raw)
-	}
-	return p.CompleteExternalAuthor(ctx, token, runID, attemptID, leaseID, submitID, raw, false)
+	return p.CompleteExternalAuthor(ctx, token, runID, attemptID, leaseID, submitID, raw)
 }
 
-func (p *Service[R]) CompleteExternalAuthor(ctx context.Context, token core.AgentToken, runID, attemptID, leaseID, submitID string, raw []byte, gateway bool) (ExternalSubmitResult, error) {
+func (p *Service[R]) CompleteExternalAuthor(ctx context.Context, token core.AgentToken, runID, attemptID, leaseID, submitID string, raw []byte) (ExternalSubmitResult, error) {
 	testID, err := p.ValidateExternalAuthorSubmission(ctx, token, runID, raw)
 	if err != nil {
 		return ExternalSubmitResult{}, err
@@ -593,13 +552,8 @@ func (p *Service[R]) CompleteExternalAuthor(ctx context.Context, token core.Agen
 			}
 			return "succeeded", nil
 		}
-		if e = p.ExternalLive(ctx, tx, c, gateway); e != nil {
+		if e = p.ExternalLive(ctx, tx, c); e != nil {
 			return "", e
-		}
-		if gateway {
-			if e := p.gateway.CheckDispatchActor(ctx, tx, runID); e != nil {
-				return "", e
-			}
 		}
 		if c.BrowserSessionID != nil {
 			reclaimed, err := p.browser.IsReclaimed(ctx, tx, *c.BrowserSessionID)
@@ -623,9 +577,6 @@ func (p *Service[R]) CompleteExternalAuthor(ctx context.Context, token core.Agen
 		}
 		result.ValidationRunID = validation
 		_, e = submitClaim(ctx, tx, runID, submitID, hash[:], core.JSONText(result))
-		if e == nil && gateway {
-			return p.gateway.FinishExternalInTx(ctx, tx, runID)
-		}
 		return e
 	}
 	if testID == "" {

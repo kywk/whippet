@@ -16,3 +16,4 @@ test-results/
 __pycache__/
 *.py[cod]
 /services/server/m10_*
+runtimes/agent-bridge/.pack/

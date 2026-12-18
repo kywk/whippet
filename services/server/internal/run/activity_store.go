@@ -39,7 +39,7 @@ type runActivityPartial struct {
 
 func runActivityColumns(progress string) string {
 	return `r.id,r.test_id,r.status,r.kind,r.created_at,r.started_at,r.finished_at,r.editing_session_id,r.draft_revision,` +
-		runReportURL + `,` + runAuthorMode + `,CASE WHEN EXISTS(SELECT FROM gateway_author_dispatches route WHERE route.run_id=r.id AND route.capability='whippet.author.external') THEN 'external' ELSE 'builtin' END,
+		runReportURL + `,` + runAuthorMode + `,CASE WHEN EXISTS(SELECT FROM agent_dispatches ad WHERE ad.run_id=r.id AND ad.source_kind IN ('external','corgi')) THEN 'external' ELSE 'builtin' END,
     CASE WHEN r.author_partial IS NOT NULL THEN COALESCE(r.author_partial->>'reason','') END,` + runAuthorRepliedOnly + `,` + progress
 }
 

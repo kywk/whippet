@@ -62,7 +62,8 @@ func parseNodeHeartbeat(raw json.RawMessage, capacity int) (nodeHeartbeat, error
 
 type Connection struct {
 	CustomReportSchemaVersion int
-	GatewayAuthor             bool
+	ManagedBrowser            bool
+	ManagedAuthor             bool
 	ManagerID                 string
 	Epoch                     string
 	Nonce                     string
@@ -82,6 +83,16 @@ func (s *Service) Connection(id string) Connection {
 		return value.(Connection)
 	}
 	return Connection{}
+}
+
+// Connections lists the Managers currently published, online or not.
+func (s *Service) Connections() []Connection {
+	var out []Connection
+	s.connections.Range(func(_, v any) bool {
+		out = append(out, v.(Connection))
+		return true
+	})
+	return out
 }
 
 func (s *Service) PublishHeartbeat(conn Connection) {

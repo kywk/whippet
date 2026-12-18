@@ -14,7 +14,7 @@ func TestAdminHealth(t *testing.T) {
 	calls := 0
 	a := New(Dependencies{}, nil, nil, "", nil).WithAdminAccess("test-token", "")
 	a.Health.Probes = map[string]HealthProbe{
-		"provider": func(context.Context) HealthObservation { calls++; return HealthObservation{"offline", time.Now()} },
+		"manager": func(context.Context) HealthObservation { calls++; return HealthObservation{"offline", time.Now()} },
 		"site": func(context.Context) HealthObservation {
 			return HealthObservation{"ok", time.Now().Add(-91 * time.Second)}
 		},
@@ -43,8 +43,7 @@ func TestAdminHealth(t *testing.T) {
 		for _, item := range result.Items {
 			byName[item.Component] = item
 		}
-		if len(byName) != 13 || byName["server"].Status != "healthy" || byName["provider"].Status != "blocked" ||
-			strings.Join(byName["provider"].Affected, ",") != "AI" || byName["site"].Reason != "stale" ||
+		if len(byName) != 9 || byName["server"].Status != "healthy" || byName["site"].Reason != "stale" ||
 			byName["vault"].Status != "unknown" {
 			t.Fatal(result)
 		}
@@ -55,11 +54,6 @@ func TestAdminHealth(t *testing.T) {
 }
 
 func TestAdminHealthDeadlines(t *testing.T) {
-	now := time.Now()
-	expiry := now.Add(14 * 24 * time.Hour)
-	if keyHealth(&expiry, now).Code != "expiring" || keyHealth(&now, now).Code != "expired" {
-		t.Fatal("expiry")
-	}
 	rows := collectHealth(context.Background(), map[string]HealthProbe{
 		"db": func(ctx context.Context) HealthObservation {
 			<-ctx.Done()
@@ -72,18 +66,12 @@ func TestAdminHealthDeadlines(t *testing.T) {
 	}
 }
 
-func TestLabHealthProviderDisconnect(t *testing.T) {
-	s := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "GET" || r.URL.Path != "/v1/admin/providers" || r.Header.Get("Authorization") != "Bearer reader" {
-			t.Error("unexpected probe")
-			w.WriteHeader(400)
-			return
-		}
-		w.Write([]byte(`{"providers":[{"id":"other","connection_state":"connected"},{"id":"lab","connection_mode":"outbound","connection_state":"disconnected"}]}`))
-	}))
-	defer s.Close()
-	probes := LabHealthProbes(t.TempDir(), s.URL, "reader", "lab", s.Client().Transport)
-	if probes["provider"](context.Background()).Code != "offline" || probes["storage"](context.Background()).Code != "ok" {
-		t.Fatal("probe result")
+func TestLabHealthStorageProbe(t *testing.T) {
+	probes := LabHealthProbes(t.TempDir())
+	if probes["storage"](context.Background()).Code != "ok" {
+		t.Fatal("storage probe")
+	}
+	if len(LabHealthProbes("")) != 0 {
+		t.Fatal("no report root, no storage probe")
 	}
 }

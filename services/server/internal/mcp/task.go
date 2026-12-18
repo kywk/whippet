@@ -10,7 +10,6 @@ import (
 	"github.com/whippet/whippet/services/server/internal/author"
 	"github.com/whippet/whippet/services/server/internal/browser"
 	"github.com/whippet/whippet/services/server/internal/core"
-	"github.com/whippet/whippet/services/server/internal/corgi"
 	"github.com/whippet/whippet/services/server/internal/toolregistry"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
@@ -82,9 +81,6 @@ func (s *Service) callMCPTask(ctx context.Context, tool toolregistry.ToolDefinit
 			// A committed identical retry must remain readable after the claim turned terminal.
 			result, e := s.deps.Author.SubmitExternalAuthor(ctx, token, args.RunID, args.AttemptID, args.LeaseID, args.SubmitID, args.Output)
 			if e != nil {
-				if errors.Is(e, corgi.ErrExternalPending) {
-					return mcpBrowserError("busy")
-				}
 				return mcpToolError()
 			}
 			return mcpBrowserResult(result, tool.Limits.MaxOutputBytes)
@@ -107,9 +103,6 @@ func (s *Service) callMCPTask(ctx context.Context, tool toolregistry.ToolDefinit
 		}
 		result, err := s.deps.Author.SubmitExternalAuthor(ctx, token, args.RunID, args.AttemptID, args.LeaseID, args.SubmitID, args.Output)
 		if err != nil {
-			if errors.Is(err, corgi.ErrExternalPending) {
-				return mcpBrowserError("busy")
-			}
 			return mcpToolError()
 		}
 		if s.deps.Runtime != nil {
@@ -137,17 +130,28 @@ func (s *Service) callExternalTool(ctx context.Context, token core.AgentToken, o
 	if err != nil {
 		return mcpToolError()
 	}
-	c, prior, replay, err := s.deps.Author.ReserveExternalToolCall(ctx, token, runID, attemptID, leaseID, callID, name, canonical, registry)
-	if err != nil {
+	receipt, ok := s.runExternalToolCall(ctx, token, runID, attemptID, leaseID, callID, name, canonical, nested, registry, outer.Limits.MaxOutputBytes)
+	if !ok {
 		return mcpToolDenial(name)
 	}
+	return externalToolMCPResult(receipt, name, outer.Limits.MaxOutputBytes)
+}
+
+// runExternalToolCall is the one reservation, execution and completion path for
+// claim-scoped tools. MCP task_tool_call and Bridge tool calls (through a seat
+// claim) both use it. ok=false means the reservation was refused.
+func (s *Service) runExternalToolCall(ctx context.Context, token core.AgentToken, runID, attemptID, leaseID, callID, name string, canonical []byte, nested toolregistry.ToolDefinition, registry *toolregistry.ToolRegistry, outerLimit int) (author.ExternalToolReceipt, bool) {
+	c, prior, replay, err := s.deps.Author.ReserveExternalToolCall(ctx, token, runID, attemptID, leaseID, callID, name, canonical, registry)
+	if err != nil {
+		return author.ExternalToolReceipt{}, false
+	}
 	if replay {
-		return externalToolMCPResult(prior, name, outer.Limits.MaxOutputBytes)
+		return prior, true
 	}
 	toolCtx, cancel := context.WithTimeout(ctx, time.Duration(nested.Limits.TimeoutMS)*time.Millisecond)
 	defer cancel()
 	receipt := s.executeExternalTool(toolCtx, token, c, nested, callID, canonical)
-	if len(receipt.Value) > outer.Limits.MaxOutputBytes || len(receipt.Value) > nested.Limits.MaxOutputBytes {
+	if len(receipt.Value) > outerLimit || len(receipt.Value) > nested.Limits.MaxOutputBytes {
 		receipt = author.ExternalToolReceipt{Error: "tool_unavailable"}
 	}
 	cleanupCtx, done := context.WithTimeout(context.Background(), 3*time.Second)
@@ -155,7 +159,30 @@ func (s *Service) callExternalTool(ctx context.Context, token core.AgentToken, o
 		receipt = author.ExternalToolReceipt{Error: "unknown_result"}
 	}
 	done()
-	return externalToolMCPResult(receipt, name, outer.Limits.MaxOutputBytes)
+	return receipt, true
+}
+
+// ExecuteExternalTool serves one claim-scoped tool for a Bridge attempt whose
+// seat claim already exists. The result is the shared receipt.
+func (s *Service) ExecuteExternalTool(ctx context.Context, token core.AgentToken, runID, attemptID, leaseID, callID, name string, args []byte) author.ExternalToolReceipt {
+	ctx = context.WithValue(ctx, seatAuthKey{}, token)
+	registry, err := toolregistry.Load()
+	if err != nil {
+		return author.ExternalToolReceipt{Error: "tool_unavailable"}
+	}
+	nested, ok := registry.Tool(name)
+	if !ok {
+		return author.ExternalToolReceipt{Error: "tool_unavailable"}
+	}
+	canonical, err := toolregistry.ValidateArguments(nested, args)
+	if err != nil {
+		return author.ExternalToolReceipt{Error: "tool_unavailable"}
+	}
+	receipt, ok := s.runExternalToolCall(ctx, token, runID, attemptID, leaseID, callID, name, canonical, nested, registry, nested.Limits.MaxOutputBytes)
+	if !ok {
+		return author.ExternalToolReceipt{Error: "tool_unavailable"}
+	}
+	return receipt
 }
 
 func externalToolMCPResult(receipt author.ExternalToolReceipt, name string, limit int) *sdk.CallToolResult {
@@ -194,49 +221,12 @@ func (s *Service) executeExternalTool(ctx context.Context, token core.AgentToken
 			s.deps.Runtime.Wake()
 		}
 		return author.ExternalToolReceipt{Value: raw}
-	case "read_draft":
-		task, err := s.deps.Author.ReadExternalTask(ctx, c)
-		if err != nil {
-			return author.ExternalToolReceipt{Error: "tool_unavailable"}
-		}
-		raw, _ := json.Marshal(map[string]any{"script": task.ContextBundle.Script, "baseRevision": task.ContextBundle.Author.BaseRevision})
-		return author.ExternalToolReceipt{Value: raw}
-	case "read_author_snapshot":
-		task, err := s.deps.Author.ReadExternalTask(ctx, c)
-		if err != nil {
-			return author.ExternalToolReceipt{Error: "tool_unavailable"}
-		}
-		page, err := author.ReadAuthorSnapshot(task.ContextBundle.Script, task.ContextBundle.Author, canonical)
-		if err != nil {
-			return author.ExternalToolReceipt{Error: "tool_unavailable"}
-		}
-		raw, _ := json.Marshal(page)
-		return author.ExternalToolReceipt{Value: raw}
-	case "read_validation_report":
-		task, err := s.deps.Author.ReadExternalTask(ctx, c)
-		if err != nil {
-			return author.ExternalToolReceipt{Error: "tool_unavailable"}
-		}
-		var value any = map[string]any{"status": "none"}
-		if task.ContextBundle.Author.Validation != nil {
-			value = task.ContextBundle.Author.Validation
-		}
-		raw, _ := json.Marshal(value)
-		return author.ExternalToolReceipt{Value: raw}
-	case "read_conversation_history":
-		cursor, err := author.HarnessCursor(canonical)
-		if err != nil {
-			return author.ExternalToolReceipt{Error: "tool_unavailable"}
-		}
-		page, err := s.deps.Author.ExternalConversationHistory(ctx, c, cursor)
-		if err != nil {
-			return author.ExternalToolReceipt{Error: "tool_unavailable"}
-		}
-		raw, _ := json.Marshal(map[string]any{"items": page.Items, "nextCursor": page.NextCursor})
-		return author.ExternalToolReceipt{Value: raw}
+	case "read_draft", "read_author_snapshot", "read_validation_report", "read_conversation_history":
+		receipt, _ := s.deps.Author.ExternalReadTool(ctx, c, tool.Name, canonical)
+		return receipt
 	case "browser_navigate", "browser_snapshot", "browser_click", "browser_fill", "browser_login", core.BrowserLoginAccountTool:
 		if s.deps.Runtime == nil {
-			return author.ExternalToolReceipt{Error: "tool_unavailable"}
+			return author.ExternalToolReceipt{Error: "tool_unavailable", Reason: "browser_unavailable"}
 		}
 		var lease browser.BrowserLease
 		var err error
@@ -250,7 +240,8 @@ func (s *Service) executeExternalTool(ctx context.Context, token core.AgentToken
 			}
 			manager, epoch, ready := s.deps.Browser.WorkspaceBrowserEndpoint(ctx, c.WorkspaceID)
 			if !ready {
-				return author.ExternalToolReceipt{Error: "busy", Retryable: true}
+				// No online browser-capable Manager with a free seat for this Workspace.
+				return author.ExternalToolReceipt{Error: "busy", Reason: "browser_unavailable", Retryable: true}
 			}
 			registry, e := toolregistry.Load()
 			if e != nil {

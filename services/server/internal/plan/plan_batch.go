@@ -8,7 +8,6 @@ import (
 
 	"github.com/whippet/whippet/services/server/internal/author"
 	"github.com/whippet/whippet/services/server/internal/core"
-	"github.com/whippet/whippet/services/server/internal/corgi"
 	rundomain "github.com/whippet/whippet/services/server/internal/run"
 	"github.com/whippet/whippet/services/server/internal/testcase"
 	"github.com/whippet/whippet/services/server/internal/workspace"
@@ -173,6 +172,16 @@ func (p *Service) validationSettled(ctx context.Context, tx *sql.Tx, d testcase.
 		return core.ErrConflict
 	}
 	id := *d.ValidationRunID
+	// A validation delegated to an Agent has no Worker task: its settlement is the accepted
+	// evidence (the publication gate re-reads that in BatchEvidence) on a succeeded, released Run.
+	if delegated, ok, err := delegatedValidationSettled(ctx, tx, id, w.AuthorizationRevision, workspace.OfflineManualExecution("manual", d.WorkspaceContext)); err != nil {
+		return err
+	} else if delegated {
+		if !ok {
+			return core.ErrConflict
+		}
+		return nil
+	}
 	valid, err := settledValidationScope(ctx, tx, id, w.AuthorizationRevision, workspace.OfflineManualExecution("manual", d.WorkspaceContext))
 	if err != nil {
 		return err
@@ -180,12 +189,5 @@ func (p *Service) validationSettled(ctx context.Context, tx *sql.Tx, d testcase.
 	if !valid {
 		return core.ErrConflict
 	}
-	state, err := p.runs.RecoveryState(ctx, tx, id)
-	if err != nil {
-		return err
-	}
-	if state.Kind != "validation" || state.Status != "succeeded" || state.Worker != "succeeded" || !state.Released || state.Pending || state.Task == "" || state.Attempt == "" || state.Bundle == "" {
-		return core.ErrConflict
-	}
-	return corgi.CheckRevalidationScope(ctx, tx, id, w.ID)
+	return nil
 }

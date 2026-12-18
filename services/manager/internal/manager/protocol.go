@@ -26,6 +26,7 @@ type Envelope struct {
 
 type Dispatch struct {
 	Gateway           bool            `json:"agentGateway,omitempty"`
+	Managed           bool            `json:"managedModel,omitempty"`
 	LoginVerification json.RawMessage `json:"loginVerification,omitempty"`
 	Retest            json.RawMessage `json:"retest,omitempty"`
 	CustomReport      json.RawMessage `json:"customReport,omitempty"`

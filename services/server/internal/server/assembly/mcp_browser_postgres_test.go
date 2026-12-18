@@ -67,7 +67,7 @@ func TestM11BrowserLeaseMCPWireAndPersistentDedupe(t *testing.T) {
 	engine := newFixtureEngine(p, log)
 	peer := &browserTestPeer{messages: make(chan core.Envelope, 16)}
 	runFixtureBrowserLeases(t, ctx, p, "m11-browser-test", engine)
-	session, err := engine.AttachAuthenticatedManager(node.WithPrincipal(ctx, node.Principal{DeploymentToken: true}), "m11-browser-test", peer, core.ManagerHello{Capacity: 1, GatewayAuthor: true}, nil, true)
+	session, err := engine.AttachAuthenticatedManager(node.WithPrincipal(ctx, node.Principal{DeploymentToken: true}), "m11-browser-test", peer, core.ManagerHello{Capacity: 1, ManagedBrowser: true}, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +245,7 @@ func TestM11BrowserLeaseRevocationAndReconnectConverge(t *testing.T) {
 	engine := newFixtureEngine(p, log)
 	peer := &browserTestPeer{messages: make(chan core.Envelope, 16)}
 	runFixtureBrowserLeases(t, ctx, p, "m11-reconnect", engine)
-	session, err := engine.AttachAuthenticatedManager(node.WithPrincipal(ctx, node.Principal{DeploymentToken: true}), "m11-reconnect", peer, core.ManagerHello{Capacity: 1, GatewayAuthor: true}, nil, true)
+	session, err := engine.AttachAuthenticatedManager(node.WithPrincipal(ctx, node.Principal{DeploymentToken: true}), "m11-reconnect", peer, core.ManagerHello{Capacity: 1, ManagedBrowser: true}, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -329,7 +329,7 @@ func TestM11BrowserLeaseRevocationAndReconnectConverge(t *testing.T) {
 		t.Fatal("disconnect did not invalidate the old lease")
 	}
 	peer2 := &browserTestPeer{messages: make(chan core.Envelope, 16)}
-	session2, err := engine.AttachAuthenticatedManager(node.WithPrincipal(ctx, node.Principal{DeploymentToken: true}), "m11-reconnect", peer2, core.ManagerHello{Capacity: 1, GatewayAuthor: true}, nil, true)
+	session2, err := engine.AttachAuthenticatedManager(node.WithPrincipal(ctx, node.Principal{DeploymentToken: true}), "m11-reconnect", peer2, core.ManagerHello{Capacity: 1, ManagedBrowser: true}, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}

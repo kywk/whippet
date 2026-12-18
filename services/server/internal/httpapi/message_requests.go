@@ -1,9 +1,7 @@
 package httpapi
 
 import (
-	"errors"
 	"net/http"
-	"strconv"
 
 	"github.com/whippet/whippet/services/server/internal/author"
 	"github.com/whippet/whippet/services/server/internal/core"
@@ -16,12 +14,6 @@ func (a *API) acceptMessage(w http.ResponseWriter, r *http.Request, in author.Me
 		return
 	}
 	item, err := a.services.Messages.AcceptMessage(r.Context(), keys[0], in)
-	var limit author.MessageRateLimit
-	if errors.As(err, &limit) {
-		w.Header().Set("Retry-After", strconv.Itoa(int(limit)))
-		writeError(w, 429, "rate_limited", "此 Workspace 暫時受到流量限制，請稍後再試。")
-		return
-	}
 	if err != nil {
 		a.fail(w, err)
 		return

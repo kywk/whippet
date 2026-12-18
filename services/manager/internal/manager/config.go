@@ -21,7 +21,13 @@ type Config struct {
 	WorkerImage   string
 	WorkDir       string
 	MaxWorkers    int
-	GatewayAuthor bool
+	// ManagedBrowser advertises the Manager-owned browser seats (independent
+	// browser leases and the browser tools of external authors). It is a neutral
+	// capability: no Corgi service is involved.
+	ManagedBrowser bool
+	// ManagedAuthor lets this Manager claim author attempts whose model is a
+	// direct source relayed by the Server. It needs no Corgi service or key.
+	ManagedAuthor bool
 }
 
 func LoadConfig() (Config, error) {
@@ -57,12 +63,19 @@ func LoadConfig() (Config, error) {
 			return cfg, errors.New("MAX_WORKERS must be an integer between 1 and 64")
 		}
 	}
-	switch os.Getenv("WHIPPET_AGENT_GATEWAY_AUTHOR") {
+	switch os.Getenv("WHIPPET_MANAGED_BROWSER") {
 	case "", "false":
 	case "true":
-		cfg.GatewayAuthor = true
+		cfg.ManagedBrowser = true
 	default:
-		return cfg, errors.New("WHIPPET_AGENT_GATEWAY_AUTHOR must be true or false")
+		return cfg, errors.New("WHIPPET_MANAGED_BROWSER must be true or false")
+	}
+	switch os.Getenv("WHIPPET_MANAGED_AUTHOR") {
+	case "", "false":
+	case "true":
+		cfg.ManagedAuthor = true
+	default:
+		return cfg, errors.New("WHIPPET_MANAGED_AUTHOR must be true or false")
 	}
 	if cfg.WorkDir == "" {
 		cfg.WorkDir = "./work"

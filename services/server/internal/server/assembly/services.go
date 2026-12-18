@@ -3,13 +3,16 @@ package assembly
 import (
 	"context"
 	"database/sql"
+	"github.com/whippet/whippet/services/server/internal/mcp"
 	"log/slog"
 
 	"github.com/whippet/whippet/services/server/internal/access"
+	"github.com/whippet/whippet/services/server/internal/agentaccess"
 	"github.com/whippet/whippet/services/server/internal/author"
 	"github.com/whippet/whippet/services/server/internal/browser"
 	"github.com/whippet/whippet/services/server/internal/corgi"
 	"github.com/whippet/whippet/services/server/internal/customreport"
+	"github.com/whippet/whippet/services/server/internal/modelchannel"
 	"github.com/whippet/whippet/services/server/internal/node"
 	"github.com/whippet/whippet/services/server/internal/plan"
 	"github.com/whippet/whippet/services/server/internal/run"
@@ -26,11 +29,15 @@ type services struct {
 	WorkspaceService  *workspace.Service
 	TestcaseService   *testcase.Service
 	AuthorService     *author.Service[run.Run]
+	externalTools     *mcp.Service // claim-scoped tool core shared with Bridge
 	PlanService       *plan.Service
 	BrowserService    *browser.Service
 	RunService        *run.Service
 	AssignmentService *run.AssignmentService
-	Corgi             *corgi.Service
+	Subprojects       *corgi.Subprojects // SP6 parent/subproject manager (AA-12)
+	AgentRouter       agentaccess.Router
+	ManagedRelay      *modelchannel.Relay
+	ManagedStore      *modelchannel.PGStore
 	Nodes             *node.Service
 	customReports     *customreport.Service
 
@@ -48,7 +55,7 @@ func (s *services) engine(log *slog.Logger) *server.Engine {
 			for _, step := range []func(context.Context) error{
 				s.BrowserService.ExpireBrowserLeases, s.AuthorService.ExpireExternalClaims,
 				s.Nodes.FinalizeManagers, s.WorkspaceService.FinalizeArchives,
-				s.TestcaseService.FinalizeDiscardingSessions,
+				s.TestcaseService.FinalizeDiscardingSessions, s.cancelRevokedManaged, s.sweepBridge,
 			} {
 				if err := step(ctx); err != nil {
 					return err

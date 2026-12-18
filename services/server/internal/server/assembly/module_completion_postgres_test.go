@@ -107,18 +107,14 @@ func testModuleAuthorReclaimValidation(t *testing.T, candidateTool string, manua
 	if countValidation() != 0 {
 		t.Fatal("active worker released")
 	}
-	dispatch, e := readFixtureDispatch(ctx, p.DB, a.ID, false)
-	if e != nil {
-		t.Fatal(e)
-	}
-	if e = p.finishGatewayDispatch(ctx, dispatch, "succeeded"); e != nil {
-		t.Fatal(e)
-	}
 	if manualFirst {
 		existing, e := (testcaseHTTP{p.TestcaseService}).ValidateDraft(ctx, item.ID, session.ID, d.Revision+1)
 		if e != nil || existing.ID == "" {
 			t.Fatal("existing validation", e)
 		}
+	}
+	if e = p.managerWork().ReleaseSlots(ctx, "m10-module", nil); e != nil {
+		t.Fatal(e)
 	}
 	if e = p.PlanService.ProgressWork(ctx, []string{a.ID}, nil); e != nil {
 		t.Fatal(e)

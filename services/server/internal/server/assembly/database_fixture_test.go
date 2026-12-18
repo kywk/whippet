@@ -18,6 +18,7 @@ import (
 	serverdb "github.com/whippet/whippet/services/server/db"
 	"github.com/whippet/whippet/services/server/internal/access"
 	"github.com/whippet/whippet/services/server/internal/access/audit"
+	"github.com/whippet/whippet/services/server/internal/agentaccess"
 	"github.com/whippet/whippet/services/server/internal/core"
 	"github.com/whippet/whippet/services/server/internal/node"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
@@ -131,12 +132,12 @@ func WorkspaceTestDB(t *testing.T) (*services, context.Context) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	store := (&services{DB: db, AuthorIntent: allowFixtureAuthorIntent}).WithRun(nil).WithTestcase()
+	store := (&services{DB: db, AgentRouter: &fixtureRouter{}, AuthorIntent: allowFixtureAuthorIntent}).WithRun(nil).WithTestcase()
 	audits := audit.Store{}
 	store.WithAccess(access.NewService(db, accessWorkspace{}, accessRevocations{&store.BrowserService, &store.AuthorService}, audits), access.RoleStore{}, access.TokenStateStore{}, audits)
 	store.Nodes = newFixtureNodeService(store)
-	store.WithWorkspace(workspacedomain.Config{})
-	return store.WithCorgi().WithBrowser().WithPlan().WithAuthor(), ctx
+	store.WithWorkspace(workspacedomain.Config{AgentDefaults: agentaccess.NewService(db)})
+	return store.WithBrowser().WithPlan().WithAuthor(), ctx
 }
 
 func newFixtureNodeService(store *services) *node.Service {
@@ -163,6 +164,7 @@ func TestStartupSchemaVersion(t *testing.T) {
 	for _, tc := range []struct{ name, statement, want string }{
 		{"matching", "", ""}, {"mismatch", "UPDATE flyway_schema_history SET version='42'", "actual 42"},
 		{"empty", "DELETE FROM flyway_schema_history", "actual none"}, {"failed", "UPDATE flyway_schema_history SET success=false", "failed migration: true"},
+		{"checksum", "UPDATE flyway_schema_history SET checksum=checksum+1 WHERE version IS NOT NULL", "schema checksum"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, ctx := workspaceTestDB(t)
@@ -181,7 +183,7 @@ func TestStartupSchemaVersion(t *testing.T) {
 				}
 				return
 			}
-			if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "expected 1") {
+			if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "expected") {
 				t.Fatalf("unexpected schema check: %v", err)
 			}
 		})

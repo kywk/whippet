@@ -35,9 +35,7 @@ func TestM12ContinuationPostgresRealWorkerReceiptBridge(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if _, err = f.p.AuthorService.SetAgentRuntime(f.ctx, w.ID, w.Revision, author.RuntimeSelection{ProfileID: engine, SkillProfiles: map[string]string{}}); err != nil {
-					t.Fatal(err)
-				}
+				setFixtureEngine(t, f.p, f.ctx, w.ID, engine)
 				if _, err = f.p.AuthorService.CreateAuthor(f.ctx, f.testID, f.sessionID, "continue fixture", f.revision); err != nil {
 					t.Fatal(err)
 				}

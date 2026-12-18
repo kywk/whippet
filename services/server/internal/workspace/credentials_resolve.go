@@ -102,9 +102,6 @@ func (s *Service) ResolveRunAccountCredentials(ctx context.Context, manager, run
 	if state.released || state.status != "running" && state.status != "dispatched" {
 		return result, ErrCredentialUnavailable
 	}
-	if err := s.runs.CheckWorkspaceCredentialAuthority(ctx, tx, run, attempt, manager); err != nil {
-		return result, ErrCredentialUnavailable
-	}
 	var binding LoginBinding
 	if kind == WorkspaceLoginVerificationKind {
 		if saved.Deadline == nil || !time.Now().Before(*saved.Deadline) {
@@ -202,9 +199,6 @@ func (s *Service) ResolveWorkspaceCredentials(ctx context.Context, manager, run,
 	}
 	if !state.manager.Valid || state.manager.String != manager || !state.attempt.Valid || state.attempt.String != attempt ||
 		state.released || (state.status != "running" && state.status != "dispatched") {
-		return result, ErrCredentialUnavailable
-	}
-	if err := s.runs.CheckWorkspaceCredentialAuthority(ctx, tx, run, attempt, manager); err != nil {
 		return result, ErrCredentialUnavailable
 	}
 	snapshot, err := DecodeContext(state.context)
