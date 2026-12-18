@@ -463,13 +463,11 @@ func TestT15DifferentSubprojectsDifferentAgents(t *testing.T) {
 	}
 }
 
-// The pinned Gateway omits traceId on child task errors. Keep that upstream
-// contract check distinct from consumer handling of a supplied trace.
 func checkGatewayTrace(t *testing.T, name, trace string) {
 	t.Helper()
 	t.Run(name+"-gateway-trace", func(t *testing.T) {
-		if trace == "" {
-			t.Skip("Corgi 1d935d6 omits traceId on child task errors")
+		if strings.TrimSpace(trace) == "" {
+			t.Fatal("missing traceId on child task error")
 		}
 	})
 }
