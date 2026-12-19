@@ -90,9 +90,11 @@ export async function runAuthor(
   ]);
   const allowedDefinitions = registry.tools.filter(tool => implementedTools.has(tool.name)).filter((tool) => tool.name !== "read_skill_reference" || !!bundle).filter((tool) => tool.name !== "read_author_snapshot" || !!capability && ["test-author", "module-authoring"].includes(input.author.skillId ?? "")).filter(tool => tool.name !== "record_conversation_memory" || !!capability && hasHistory(input) && !!options.history).filter((tool) => tool.name === "read_conversation_history" ? hasHistory(input) && !!options.history : input.author.allowedTools?.includes(tool.name));
   const allowedTools = allowedDefinitions.map(modelTool);
+  const containsSensitiveData = (value: unknown): boolean =>
+    !!options.secrets && JSON.stringify(options.secrets.clean(value)) !== JSON.stringify(value);
   const guardSensitiveData = (value: unknown): void => {
     noSecret(value, config);
-    if (options.secrets && JSON.stringify(options.secrets.clean(value)) !== JSON.stringify(value)) throw new AuthorError("sensitive_output");
+    if (containsSensitiveData(value)) throw new AuthorError("sensitive_output");
   };
   const memory = allowedTools.some(tool => tool.name === "record_conversation_memory")
     ? new ConversationMemory({ conversationId: input.author.conversationId, baseRevision: input.author.baseRevision,
@@ -267,7 +269,7 @@ export async function runAuthor(
             if(call.name === "propose_plan") {
               validateToolResult(definition,result);
               const ref = plannerCandidate(result);
-              if(!planner || options.secrets && JSON.stringify(options.secrets.clean(result))!==JSON.stringify(result)) throw new AuthorError("tool_failed");
+              if (!planner || containsSensitiveData(result)) throw new AuthorError("tool_failed");
               noSecret(result, config); planRef = ref;
             }
           } else if(call.name === "stage_module_candidate_part") {
@@ -299,7 +301,7 @@ export async function runAuthor(
             const next = {script:candidate.script as string,module:structuredClone(candidate.module)};
             if(next.module.slug!==input.author.platform!.module!.slug)throw new AuthorError("tool_failed");
             noSecret(next,config);
-            if(options.secrets && JSON.stringify(options.secrets.clean(next))!==JSON.stringify(next))throw new AuthorError("sensitive_output");
+            if (containsSensitiveData(next)) throw new AuthorError("sensitive_output");
             let selfTestFailure:unknown='UNKNOWN';
             let selfTestObservation:unknown={failedStepCategory:'UNOBSERVED',mainFrameNavigation:'UNOBSERVED'};
             let check;
@@ -339,7 +341,7 @@ export async function runAuthor(
           else if (call.name === "read_author_snapshot") {
             if (!snapshot) throw new AuthorError("tool_failed");
             result = snapshot.read(args);
-            if (options.secrets && JSON.stringify(options.secrets.clean(result)) !== JSON.stringify(result)) throw new AuthorError("sensitive_output");
+            if (containsSensitiveData(result)) throw new AuthorError("sensitive_output");
           }
           else if (call.name === "read_draft") result = { script, baseRevision: input.author.baseRevision };
           else if (call.name === "read_validation_report") {
@@ -495,7 +497,7 @@ export async function runAuthor(
       // Never use an adapter's claimed checkpoint or staged/half tool arguments.
       if (!moduleCheckpoint) throw new AuthorError("limit");
       noSecret(moduleCheckpoint,config);
-      if (options.secrets && JSON.stringify(options.secrets.clean(moduleCheckpoint)) !== JSON.stringify(moduleCheckpoint)) throw new AuthorError("sensitive_output");
+      if (containsSensitiveData(moduleCheckpoint)) throw new AuthorError("sensitive_output");
       const output: AuthorOutput = { message: "已保留完整且通過自我試跑的 Module 候選；仍有剩餘工作，尚未排正式驗證或發佈。",
         ...structuredClone(moduleCheckpoint), requestValidation: false,
         partial: { reason: "checkpoint_saved", nextStep: moduleNextStep,
@@ -504,7 +506,7 @@ export async function runAuthor(
       const conversationSummary = memory?.summary();
       if (conversationSummary) output.conversationSummary = conversationSummary;
       noSecret(output,config);
-      if (options.secrets && JSON.stringify(options.secrets.clean(output)) !== JSON.stringify(output)) throw new AuthorError("sensitive_output");
+      if (containsSensitiveData(output)) throw new AuthorError("sensitive_output");
       serializeAuthorArtifact(output,"module-authoring");
       return output;
     }
@@ -565,7 +567,10 @@ export async function runAuthor(
     if (!message) throw new AuthorError("invalid_response");
     if(module){
       if(!moduleCheckpoint){options.moduleDiagnostics?.failure('CHECKPOINT_MISSING');throw new AuthorError("invalid_response");}
-      if(options.secrets && JSON.stringify(options.secrets.clean(moduleCheckpoint))!==JSON.stringify(moduleCheckpoint)){options.moduleDiagnostics?.failure('CHECKPOINT_REJECTED');throw new AuthorError("invalid_response");}
+      if (containsSensitiveData(moduleCheckpoint)) {
+        options.moduleDiagnostics?.failure('CHECKPOINT_REJECTED');
+        throw new AuthorError("invalid_response");
+      }
       options.moduleDiagnostics?.checkpoint(true,true);
       result={message,...structuredClone(moduleCheckpoint),requestValidation:validation,...(conversationSummary!==undefined?{conversationSummary}:{})};
     } else result = { message, requestValidation: validation, ...(changed ? { script } : {}), ...(conversationSummary !== undefined ? { conversationSummary } : {}) };
@@ -576,7 +581,7 @@ export async function runAuthor(
     try{serializeAuthorArtifact(result,input.author.skillId);}catch(error){options.moduleDiagnostics?.failure('ARTIFACT_SERIALIZE_LIMIT');throw error;}
     return result;
   } catch (error) {
-    options.moduleDiagnostics?.checkpoint(!!moduleCheckpoint,!!moduleCheckpoint && !(options.secrets && JSON.stringify(options.secrets.clean(moduleCheckpoint))!==JSON.stringify(moduleCheckpoint)));
+    options.moduleDiagnostics?.checkpoint(!!moduleCheckpoint,!!moduleCheckpoint && !containsSensitiveData(moduleCheckpoint));
     options.moduleDiagnostics?.failure(options.signal?.aborted?'CANCELLED':signal.aborted?'TIMEOUT':error instanceof AuthorError && error.code==='limit'?'LIMIT':error instanceof AuthorError && error.code==='invalid_response'?'INVALID_RESPONSE':error instanceof AuthorError && error.code==='provider_failed'||error instanceof AIError?'PROVIDER_FAILED':'UNKNOWN');
     observation.failure(signal.aborted,!!options.signal?.aborted);
     if (pendingModel) options.progress?.(`author:model:${pendingModel}:failed`);
