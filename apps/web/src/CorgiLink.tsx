@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { errorMessage } from './api';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { ApiError, errorMessage } from './api';
 import type { AgentAdminApi, CorgiLink, CorgiLinkStatus } from './agentTypes';
 import { Notice, formatDate } from './components';
 
@@ -29,52 +29,133 @@ const STATUS_HINT: Partial<Record<CorgiLinkStatus, string>> = {
 
 interface Props { api: AgentAdminApi; workspaceId: string; canManage: boolean; active: boolean; refreshKey: number }
 
-export function WorkspaceCorgiLink({ api, workspaceId, canManage, active, refreshKey }: Props) {
+function useCorgiLink({ api, workspaceId, active, refreshKey }: Props) {
   const [link, setLink] = useState<CorgiLink | null>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [denied, setDenied] = useState(false);
+  const pending = useRef(new Set<string>());
+  const session = useRef<{
+    workspaceId: string;
+    read: () => void;
+    write: (send: () => Promise<CorgiLink>) => void;
+  } | null>(null);
 
-  const load = useCallback(async (signal?: AbortSignal) => {
-    try { setLink(await api.getCorgiLink(workspaceId, signal)); setError(undefined); }
-    catch (cause) { if (!signal?.aborted) setError(errorMessage(cause)); }
-  }, [api, workspaceId]);
-
-  useEffect(() => {
+  useLayoutEffect(() => {
+    setLink(undefined);
+    setError(undefined);
+    setDenied(false);
     if (!active) return;
-    const controller = new AbortController();
-    void load(controller.signal);
-    return () => controller.abort();
-  }, [active, load, refreshKey]);
 
-  // 建立中時定期重讀，讓背景結果自然出現。
-  const creating = link?.status === 'creating';
-  useEffect(() => {
-    if (!active || !creating) return;
-    const timer = window.setInterval(() => void load(), 5000);
-    return () => window.clearInterval(timer);
-  }, [active, creating, load]);
+    // 每次啟用都有自己的閉包。切回同區也不會沿用舊世代。
+    let generation = 0;
+    let timer: number | undefined;
+    let controller: AbortController | undefined;
+    let creating = false;
 
-  async function archive(projectId: string) {
+    function invalidate() {
+      generation++;
+      window.clearTimeout(timer);
+      controller?.abort();
+      controller = undefined;
+    }
+
+    function fail(cause: unknown) {
+      setError(errorMessage(cause));
+      const forbidden = cause instanceof ApiError && (cause.status === 401 || cause.status === 403);
+      if (forbidden) {
+        creating = false;
+        setLink(undefined);
+        setDenied(true);
+      }
+      return forbidden;
+    }
+
+    async function read() {
+      if (document.visibilityState !== 'visible' || pending.current.has(workspaceId) || controller) return;
+      window.clearTimeout(timer);
+      const current = generation;
+      controller = new AbortController();
+      try {
+        const result = await api.getCorgiLink(workspaceId, controller.signal);
+        if (current !== generation) return;
+        creating = result?.status === 'creating';
+        setLink(result);
+        setError(undefined);
+        setDenied(false);
+      } catch (cause) {
+        if (current === generation) fail(cause);
+      } finally {
+        if (current === generation) {
+          controller = undefined;
+          if (creating) timer = window.setTimeout(read, 5000);
+        }
+      }
+    }
+
+    async function write(send: () => Promise<CorgiLink>) {
+      if (pending.current.has(workspaceId)) return;
+      invalidate();
+      const current = generation;
+      pending.current.add(workspaceId);
+      setBusy(true);
+      let forbidden = false;
+      try {
+        const result = await send();
+        if (current !== generation) return;
+        creating = result.status === 'creating';
+        setLink(result);
+        setError(undefined);
+      } catch (cause) {
+        if (current === generation) forbidden = fail(cause);
+      } finally {
+        pending.current.delete(workspaceId);
+        // 寫入無法撤回。若已切回原區，只喚醒新世代讀取，不套用舊結果。
+        if (session.current?.workspaceId === workspaceId) {
+          setBusy(false);
+          if (!forbidden) session.current.read();
+        }
+      }
+    }
+
+    function visibilityChanged() {
+      invalidate();
+      void read();
+    }
+
+    setBusy(pending.current.has(workspaceId));
+    session.current = { workspaceId, read, write };
+    document.addEventListener('visibilitychange', visibilityChanged);
+    void read();
+    return () => {
+      session.current = null;
+      document.removeEventListener('visibilitychange', visibilityChanged);
+      invalidate();
+    };
+  }, [active, api, workspaceId, refreshKey]);
+
+  return { link, error, busy, denied, session };
+}
+
+export function WorkspaceCorgiLink(props: Props) {
+  const { api, workspaceId, canManage } = props;
+  const { link, error, busy, denied, session } = useCorgiLink(props);
+
+  function archive(projectId: string) {
     const reason = window.prompt(`將永久封存 Corgi 子案 ${projectId}，封存後無法復原或接收新工作。請輸入原因以確認。`)?.trim();
     if (!reason) return;
-    setBusy(true);
-    try { setLink(await api.archiveCorgiLink(workspaceId, projectId, reason)); setError(undefined); }
-    catch (cause) { setError(errorMessage(cause)); }
-    finally { setBusy(false); }
+    session.current?.write(() => api.archiveCorgiLink(workspaceId, projectId, reason));
   }
 
-  async function reconcile() {
-    setBusy(true);
-    try { setLink(await api.reconcileCorgiLink(workspaceId)); setError(undefined); }
-    catch (cause) { setError(errorMessage(cause)); }
-    finally { setBusy(false); }
+  function reconcile() {
+    session.current?.write(() => api.reconcileCorgiLink(workspaceId));
   }
 
-  if (link === undefined && !error) return null;
-  if (link === null && !error) return null; // 未選用 Corgi：零子案，不顯示
+  if (!link && !error) return null;
   return <section className="agent-section" aria-label="Corgi 子案">
     <h3>Corgi 子案</h3>
     {error ? <div role="alert"><Notice message={error} /></div> : null}
+    {error && !link && !denied ? <button type="button" className="button secondary" onClick={() => session.current?.read()}>重試</button> : null}
     {link ? <>
       <dl className="layers">
         <div><dt>狀態</dt><dd className={link.status === 'no_access' || link.status === 'unavailable' ? 'agent-status-bad' : undefined}>{CORGI_STATUS_TEXT[link.status]}</dd></div>
