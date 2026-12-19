@@ -24,68 +24,68 @@ class Commands(unittest.TestCase):
         self.root = Path(tmp.name).resolve()
         self.ws = str(uuid.uuid4())
 
-    def write(self, name, obj):
-        path = self.root/name
-        path.write_text(json.dumps(obj))
-        path.chmod(0o600)
-
     def test_provision_twice(self):
-        cfg = dict(PRIVATE=str(self.root), CORGI_PROJECT="whippet-demo", CORGI_WORKSPACE="qa",
-                   DEDICATED_PROJECT="qa/whippet-demo", POOL="pool", NODE="node", PROVIDER="provider",
-                   AUTHOR="author", BROWSER="browser", WORKSPACE=self.ws, MANAGER_ID="fixture")
-        self.write("desired.json", dict(workspace=dict(name="qa"), project=dict(name="demo"),
-            pool=dict(capacity=1), node=dict(name="test", capacity=1), publication=dict(revision=1),
-            author=dict(allow_project_customization=False), browser=dict(allow_project_customization=False),
-            projectKey=dict(name="test", environment="non_prod")))
-        self.write("host-approvals.json", [dict(node_id="node", workspace_id="qa",
-            project_id="whippet-demo", model_route="gateway", runtime_capabilities=["layered_load"])])
-        w = "/v1/admin/workspaces/qa"
-        p = w+"/projects/whippet-demo"
+        source = str(uuid.uuid4())
+        cfg = dict(CORGI_SOURCE_ID=source, CORGI_PARENT="demo", WORKSPACE=self.ws, MANAGER_ID="fixture")
         manager = "/api/admin/managers/manager:fixture"
-        state = {p+"/publication": {"revision": 1}, "/v1/admin/nodes": {"nodes": []},
-                 p+"/keys": {"keys": []}, w+"/provider-grants": {"grants": []},
-                 manager: {"workspaceIds": [], "revision": 1},
-                 "/api/admin/workspaces/"+self.ws+"/agent-gateway": {"keyConfigured": False}}
+        node = dict(id="manager:fixture", workspaceIds=[], revision=1)
+        path = "/api/workspaces/"+self.ws+"/corgi-link"
+        aliases = ["workspace-setup", "qa-author"]
+        link = dict(workspaceId=self.ws, sourceId=source, externalProjectId="whippet-"+self.ws,
+                    projectId="child", status="available",
+                    aliases=[dict(name=a, available=True) for a in aliases])
+        report = dict(ok=True, projectId="demo", checks=[
+            dict(check=a, status="ok") for a in ["ListAgents", *aliases, "JWKS"]])
         writes = []
 
-        def request(config, path, method="GET", body=None, **opts):
+        def request(config, url, method="GET", body=None):
             if method == "GET":
-                return state.get(path)
-            writes.append(path)
-            if path.endswith("/keys"):
-                key = dict(body, id="k", revoked_at=None, workspace_id="qa", project_id="whippet-demo",
-                           expires_at="2099-01-01T00:00:00Z")
-                state[path]["keys"].append(key)
-                return dict(key=key, token="synthetic")
-            if path.endswith("/nodes"):
-                state[path]["nodes"].append(body)
-                return dict(token="synthetic")
-            if path.endswith("/provider-grants/provider"):
-                state[w+"/provider-grants"]["grants"].append(
-                    dict(body, workspace_id="qa", provider_id="provider"))
-            elif path.endswith("/actions/assign"):
-                state[manager].update(body)
-            elif path.endswith("/agent-gateway"):
-                state[path] = dict(body, keyConfigured=True)
-            elif method == "POST":
-                state[path+"/"+body["id"]] = body
-            else:
-                state[path] = body
-            return {}
+                return {manager: node, path: {"link": link}}[url]
+            self.assertEqual(method, "POST")
+            if url == "/api/admin/agent-sources/"+source+"/diagnose":
+                return report
+            writes.append(url)
+            if url == path+"/reconcile":
+                uuid.UUID(body["requestId"])
+                return {"link": link}
+            self.assertEqual(url, manager+"/actions/assign")
+            self.assertEqual(body, dict(revision=1, workspaceIds=[self.ws]))
+            node.update(body)
 
-        with patch.object(provision, "api", request), patch.object(provision, "provider_connected",
-                return_value=True), contextlib.redirect_stdout(io.StringIO()):
+        with patch.object(provision, "api", request), contextlib.redirect_stdout(io.StringIO()):
             provision.provision(cfg, False)
-            self.assertEqual(writes, [])
-            provision.provision(cfg, True)
-            self.assertEqual(writes.count(p+"/keys"), 1)
-            writes.clear()
-            provision.provision(cfg, True)
-            self.assertEqual(writes, [])
-            state[manager]["workspaceIds"] = ["another"]
-            with self.assertRaisesRegex(ValueError, "shared manager"):
-                provision.provision(cfg, True)
             self.assertFalse(writes)
+            provision.provision(cfg, True)
+            provision.provision(cfg, True)
+            self.assertEqual(writes, [path+"/reconcile", manager+"/actions/assign", path+"/reconcile"])
+            writes.clear()
+            for obj, key, value in [(node, "workspaceIds", ["another"]), (node, "workspaceIds", None),
+                                    (report, "ok", False), (report["checks"][-1], "status", "failed"),
+                                    (link, "sourceId", "other"), (link, "status", "archived")]:
+                with self.subTest(key=key), patch.dict(obj, {key: value}), self.assertRaises(ValueError):
+                    provision.provision(cfg, True)
+            self.assertFalse(writes)
+            with patch.dict(link["aliases"][1], available=False), self.assertRaises(ValueError):
+                provision.provision(cfg, False)
+            provision.provision(dict(WORKSPACE=self.ws, MANAGER_ID="fixture"), True)
+            self.assertFalse(writes)
+
+    def test_snapshot_includes_sdk(self):
+        import bundle
+        bundle.freeze(self.root, "HEAD", True)
+        for name in ("third_party/corgi-sdk-go/go.mod", "third_party/corgi-sdk-go/receipt.go",
+                     "runtimes/worker/skills/test-author/SKILL.md", "contracts/tools/registry.json"):
+            self.assertTrue((self.root/name).is_file(), name)
+
+    def test_lab_ca_guard(self):
+        ca = self.root/"ca.pem"
+        ca.write_text("-----BEGIN CERTIFICATE-----\nsynthetic\nPRIVATE KEY")
+        config = self.root/"lab.env"
+        config.write_text(f"HOST={operations.socket.gethostname()}\nPROJECT=masa-qa\n"
+                          f"ORIGIN=https://whippet.invalid\nCA={ca}\nCA_SHA256={operations.sha(ca)}\n")
+        config.chmod(0o600)
+        with self.assertRaisesRegex(ValueError, "public CA"):
+            operations.execute(SimpleNamespace(config=config, command="doctor"))
 
     def test_doctor_codes_redaction(self):
         stamp = dt.datetime.now(dt.timezone.utc).isoformat()
@@ -155,6 +155,9 @@ class Commands(unittest.TestCase):
         path.chmod(0o600)
         with patch.object(Path, "is_socket", return_value=True), patch.object(operations, "api",
                 return_value={"id": cfg["RESOURCE"], "connection": "online"}):
+            with self.assertRaisesRegex(ValueError, "duplicate"):
+                operations.runner(cfg, None)
+            path.write_text("MANAGER_TOKEN=test\n")
             with self.assertRaisesRegex(ValueError, "duplicate"):
                 operations.runner(cfg, None)
 

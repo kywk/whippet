@@ -36,6 +36,8 @@ Self-hosted Playwright 平台。使用繁體中文與台灣用語；優先交付
 
 - 通訊與工具介面見 [Whippet 契約](contracts/whippet-v1.md)、[Corgi Go SDK v2 契約](contracts/corgi-consumer-sdk-v2.md) 與 [客製報告契約](contracts/custom-report-v1.md)。
 
+- Corgi v2 串接依[消費端架構](docs/architecture/corgi-consumer-sdk.md)與[操作手冊](docs/guides/corgi-operations-runbook.md)核對 REST Discovery、自動 Subproject、A2A 1.0 及 receipt/v1。[Lab Masa](deploy/lab-masa/README.md)工具從根目錄以 `python3 -B deploy/lab-masa/test_tools.py -v` 驗證。私有設定及金鑰不得寫入版本庫。
+
 - Agent 接入、Corgi Go SDK v2 與 Playwright 委派依[定案規格](docs/requirements/agent-access/spec.md)、[架構](docs/architecture/agent-access.md)、[目標契約](contracts/agent-access-v1.md)與[首批開工說明](docs/requirements/agent-access/pm-prompt.md)。AA 計畫取代舊 CS 開工草案。
 
 - 修改功能或判斷範圍：讀 [MVP 規格](docs/requirements/mvp.md)。

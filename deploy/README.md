@@ -12,6 +12,10 @@
 
 Web 到 Server 使用 TLS 時，設定 `WHIPPET_SERVER_TLS_DIR` 和 `WHIPPET_SERVER_CA_PATH`，在基本 Compose 檔後疊加 `compose.server.tls.yml`。憑證須涵蓋 Web 使用的上游名稱。Manager 使用私有 CA 時加上 `compose.runner.ca.yml`。外層入口另配公開 HTTPS。
 
+## Gateway 使用 Lab CA
+
+[Lab Masa 離線部署](lab-masa/README.md)已將公開 CA 憑證包唯讀掛入 Server。一般 Compose 的 `compose.server.tls.yml` 只替 Web 配置信任上游的 CA。若 Gateway 採私有 CA，另在 Server 掛載包含所需信任根的公開 PEM，設定容器內的 `SSL_CERT_FILE` 指向該檔案。重新建立 Server 後，驗證母案 REST Discovery、JWKS、首次指派自動建立子案及[標準 A2A 與回條驗收](../docs/guides/agent-gateway-integration.md#工作區驗收)。
+
 ## 部署在子路徑
 
 以下以同源的 `/qa/` 為例。預設 Web 映像使用根路徑，Compose 的建置參數固定為 `/api`。子路徑需同時改 Vite 靜態資源基底與 API 基底。在 `apps/web` 使用已安裝的專案依賴建置：
@@ -38,4 +42,4 @@ VITE_API_BASE_URL=/qa/api npm exec --offline -- vite build --base=/qa/
 
 ## 演練
 
-`IMAGE_TAG=<tag> sh scripts/test/deploy/drill.sh`：空庫 migrate/validate、錯庫與錯 checksum／舊版本拒啟、停派→快照→新庫還原→不雙開。只動隔離容器 `whippet-aa-testdb` 內自建的隨機庫。
+`IMAGE_TAG="$TAG" sh scripts/test/deploy/drill.sh`：空庫 migrate/validate、錯庫與錯 checksum／舊版本拒啟、停派→快照→新庫還原→不雙開。只動隔離容器 `whippet-aa-testdb` 內自建的隨機庫。
