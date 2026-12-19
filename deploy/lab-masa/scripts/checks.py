@@ -7,8 +7,8 @@ from pathlib import Path
 from bundle import require, run, sha
 from operations import api
 
-COMPONENTS = ("server", "db", "flyway", "storage", "vault", "corgi", "provider", "targets",
-              "projectKey", "manager", "capacity", "worker", "site")
+COMPONENTS = ("server", "db", "flyway", "storage", "vault",
+              "manager", "capacity", "worker", "site")
 CODES = {"ok", "unavailable", "busy", "offline", "expiring", "expired", "timeout",
          "stale", "no_evidence"}
 

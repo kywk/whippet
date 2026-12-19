@@ -27,19 +27,15 @@ def origin(value):
     return url.netloc
 
 
-def api(cfg, path, method="GET", body=None, corgi=False, missing=False):
-    key = "CORGI" if corgi else "ORIGIN"
+def api(cfg, path, method="GET", body=None):
     tls = ssl.create_default_context(cafile=cfg["CA"])
-    conn = http.client.HTTPSConnection(origin(cfg[key]), context=tls, timeout=6)
-    headers = ({"Authorization": "Bearer "+cfg["CORGI_TOKEN"]} if corgi else
-               {"X-Whippet-Admin-Token": cfg["ADMIN_TOKEN"]})
+    conn = http.client.HTTPSConnection(origin(cfg["ORIGIN"]), context=tls, timeout=75)
+    headers = {"X-Whippet-Admin-Token": cfg["ADMIN_TOKEN"]}
     try:
         conn.request(method, path, None if body is None else json.dumps(body),
                      {**headers, "Content-Type": "application/json"})
         response = conn.getresponse()
         raw = response.read(4194304)
-        if missing and response.status == 404:
-            return None
         require(200 <= response.status < 300, "HTTPS status "+str(response.status))
         return json.loads(raw) if raw else {}
     finally:
@@ -105,12 +101,6 @@ def deploy(cfg, db, args, old):
     print("Flyway, readiness and HTTPS OK")
 
 
-def provider_connected(cfg):
-    return any(p["id"] == cfg["PROVIDER"] and p["enabled"] and p["available"]
-               and p["connection_mode"] == "outbound" and p["connection_state"] == "connected"
-               for p in api(cfg, "/v1/admin/providers", corgi=True)["providers"])
-
-
 def runner(cfg, args):
     manager = cfg["MANAGER_ID"]
     require(re.fullmatch("[a-z0-9-]{1,64}", manager), "manager ID")
@@ -120,15 +110,17 @@ def runner(cfg, args):
             not work.stat().st_mode & 0o077 and sock.is_socket(), "runner mounts")
     tokens = Path(cfg["PRIVATE"])/"runner.env"
     values = dict(line.split("=", 1) for line in private(tokens).splitlines() if line)
-    require(values.keys() == {"MANAGER_TOKEN", "WHIPPET_AUTHOR_INTENT_API_KEY",
-                              "WHIPPET_AUTHOR_INTENT_BASE_URL", "WHIPPET_AUTHOR_INTENT_MODEL"}
+    intent = {"WHIPPET_AUTHOR_INTENT_API_KEY", "WHIPPET_AUTHOR_INTENT_BASE_URL",
+              "WHIPPET_AUTHOR_INTENT_MODEL"}
+    require(values.keys() in ({"MANAGER_TOKEN"}, {"MANAGER_TOKEN"} | intent)
             and all(values.values()), "runner credentials")
-    origin(urlsplit(values["WHIPPET_AUTHOR_INTENT_BASE_URL"])._replace(path="").geturl())
+    if "WHIPPET_AUTHOR_INTENT_BASE_URL" in values:
+        origin(urlsplit(values["WHIPPET_AUTHOR_INTENT_BASE_URL"])._replace(path="").geturl())
     require(cfg["RESOURCE"] == "manager:"+manager, "manager resource")
     node = api(cfg, "/api/admin/managers/"+cfg["RESOURCE"])
     require(node["id"] == cfg["RESOURCE"] and node["id"].split(":", 1)[-1] == manager and
             node["connection"] in ("offline", "waiting_connection"), "duplicate or wrong manager")
-    require(provider_connected(cfg), "outbound provider")
+    require(node["workspaceIds"] == [cfg["WORKSPACE"]], "manager assignment")
     images = load(args.bundle, "runner", args.manifest_sha256)
     require(images["WORKER_IMAGE"] == cfg["WORKER_DIGEST"], "worker version")
     name = "masa-manager-"+manager
@@ -154,6 +146,8 @@ def execute(args):
             "wrong host or project")
     origin(cfg["ORIGIN"])
     require(Path(cfg["CA"]).is_absolute() and sha(Path(cfg["CA"])) == cfg["CA_SHA256"], "CA mismatch")
+    ca = Path(cfg["CA"]).read_bytes()
+    require(b"-----BEGIN CERTIFICATE-----" in ca and b"PRIVATE KEY" not in ca, "public CA bundle required")
     if args.command in ("doctor", "smoke", "provision"):
         from checks import doctor, smoke
         from provision import provision

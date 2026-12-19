@@ -78,6 +78,11 @@ server {
     args = Namespace(command="deploy", config=config, empty=True, bundle=folder,
                      manifest_sha256=sha(folder/"manifest.json"))
     execute(args)
+    server = inspect(project+"-server-1")
+    assert "SSL_CERT_FILE=/run/lab-ca.pem" in server["Config"]["Env"]
+    assert any(m["Destination"] == "/run/lab-ca.pem" and not m["RW"] and
+               m["Source"] == str(cert) for m in server["Mounts"])
+    print("read-only Lab CA mount OK")
     sql(pg, "postgres", db, "CREATE TABLE qa_marker AS SELECT 42 AS n")
     (reports/"sample").write_text("report")
     args.empty = False
@@ -119,7 +124,7 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory() as temp:
             exercise(Path(temp).resolve(), Path(sys.argv[1]).resolve(), name)
     except subprocess.CalledProcessError as error:
-        print(error.stderr.decode()[-600:] if error.stderr else "docker error", file=sys.stderr)
+        print("isolated command failed", error.returncode, file=sys.stderr)
         sys.exit(2)
     finally:
         for item in docker("ps", "-aq", "--filter", "network="+name).splitlines():

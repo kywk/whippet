@@ -22,11 +22,13 @@ services:
     environment:
       DATABASE_URL: postgres://${OWNER}:${PASSWORD}@${DB_IP}:5432/${DB}?sslmode=disable
       WHIPPET_PUBLIC_ORIGIN: ${ORIGIN}
+      SSL_CERT_FILE: /run/lab-ca.pem
       TLS_CERT_FILE: /run/tls/server.crt
       TLS_KEY_FILE: /run/tls/server.key
       PORT: "8080"
       ARTIFACT_DIR: /data/artifacts
     volumes:
+      - ${CA}:/run/lab-ca.pem:ro
       - ${PRIVATE}/tls:/run/tls:ro
       - ${REPORTS}:/data/artifacts
     healthcheck:
