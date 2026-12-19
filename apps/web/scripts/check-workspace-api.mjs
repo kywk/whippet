@@ -1,17 +1,30 @@
 // Focused API boundary check. Synthetic responses only; no network or credentials.
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import ts from 'typescript';
+import { fileURLToPath } from 'node:url';
+import { build } from 'vite';
 
-const compile = (source) => ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
-const moduleUrl = (source) => `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
-let apiCode = compile(await readFile(new URL('../src/api.ts', import.meta.url), 'utf8'));
-for (const name of ['types', 'plan', 'agentTypes', 'agentExecutionTypes']) {
-  const url = moduleUrl(compile(await readFile(new URL(`../src/${name}.ts`, import.meta.url), 'utf8')));
-  apiCode = apiCode.replaceAll(`from './${name}'`, `from '${url}'`);
+// Resolve transitive TypeScript imports with the same bundler as the Web app.
+async function loadModule(entry) {
+  const result = await build({
+    configFile: false,
+    logLevel: 'error',
+    build: {
+      write: false,
+      minify: false,
+      lib: { entry: fileURLToPath(new URL(entry, import.meta.url)), formats: ['es'] },
+      rollupOptions: {
+        onwarn(warning, warn) {
+          if (warning.code === 'CIRCULAR_DEPENDENCY') throw new Error(warning.message);
+          warn(warning);
+        },
+      },
+    },
+  });
+  const [{ output: [chunk] }] = Array.isArray(result) ? result : [result];
+  return import(`data:text/javascript;base64,${Buffer.from(chunk.code).toString('base64')}`);
 }
-const { createHttpApi, resolveReportUrl, isProtectedCredentialTransport, ApiError } = await import(moduleUrl(apiCode));
-const { executionCapabilityForScript, scriptOriginLabel } = await import(moduleUrl(compile(await readFile(new URL('../src/capabilities.ts', import.meta.url), 'utf8'))));
+const { createHttpApi, resolveReportUrl, isProtectedCredentialTransport, ApiError } = await loadModule('../src/api.ts');
+const { executionCapabilityForScript, scriptOriginLabel } = await loadModule('../src/capabilities.ts');
 let checks = 0;
 const check = (condition) => { assert.ok(condition); checks++; };
 const receiptsOnly = process.argv.includes('--receipts-only');
@@ -262,7 +275,41 @@ async function checkWorkspaceApi() {
 try {
   if (!receiptsOnly) await checkWorkspaceApi();
   await checkReceiptRecovery();
+  if (!receiptsOnly) await checkDomainRequests();
 } finally {
   globalThis.fetch = originalFetch;
   if (originalWindow === undefined) delete globalThis.window; else globalThis.window = originalWindow;
+}
+
+async function checkDomainRequests() {
+  const seen = [];
+  globalThis.fetch = async (url, init) => {
+    seen.push([url, init.method, init.body]);
+    return Response.json(responseBody, { status });
+  };
+  status = 200;
+  responseBody = { items: [], nextAfter: 'next' };
+  const page = () => api.listVersionSummaries('a/b', 'x+y');
+  assert.deepEqual(await page(), responseBody);
+  assert.deepEqual(seen.pop(), ['/api/tests/a%2Fb/versions?view=summary&limit=25&after=x%2By', 'GET', undefined]);
+  responseBody.nextAfter = 'x+y';
+  await assert.rejects(page(), error => error instanceof ApiError && error.code === 'INVALID_RESPONSE');
+
+  status = 409;
+  responseBody = { error: { code: 'conflict', message: 'fixture' } };
+  await assert.rejects(api.createAgentToken('a/b', 'test'), error =>
+    error instanceof ApiError && error.status === 409 && error.code === 'conflict' && error.message === 'fixture');
+  assert.deepEqual(seen.pop(), ['/api/workspaces/a%2Fb/agent-tokens', 'POST', '{"name":"test"}']);
+
+  const controller = new AbortController();
+  let signal;
+  globalThis.fetch = (_, init) => new Promise((_, reject) => {
+    signal = init.signal;
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  });
+  const pending = api.agents.listSources('a/b', controller.signal);
+  controller.abort();
+  assert.equal(signal.aborted, true);
+  await assert.rejects(pending, { name: 'AbortError' });
+  console.log('PASS domain requests: history paging, Agent errors and cancellation.');
 }

@@ -30,25 +30,21 @@ func TestClassifySend(t *testing.T) {
 		kind     string
 		reason   string
 		trace    string
-		resend   bool
 		retryFor time.Duration
 	}{
-		{"budget", api(409, "task_budget_exhausted", 0), sendRejected, ReasonBudget, "trace_x", false, 0},
-		{"price", api(403, "task_price_unavailable", 0), sendRejected, ReasonPrice, "trace_x", false, 0},
-		{"rate limit", api(429, "rate_limited", 3*time.Second), sendRetry, "rate_limited", "trace_x", true, 3 * time.Second},
-		{"server error", api(503, "transport_error", 0), sendUnknown, "unknown_result", "trace_x", false, 0},
-		{"plain network error", fmt.Errorf("connection reset"), sendUnknown, "unknown_result", "", false, 0},
-		{"action denied", api(403, "task_action_denied", 0), sendRejected, "task_action_denied", "trace_x", false, 0},
-		{"other 4xx", api(403, "permission_denied", 0), sendRejected, ReasonRejected, "trace_x", false, 0},
-		{"conflict", api(409, "revision_conflict", 0), sendRejected, ReasonRejected, "trace_x", false, 0},
+		{"budget", api(409, "task_budget_exhausted", 0), sendRejected, ReasonBudget, "trace_x", 0},
+		{"price", api(403, "task_price_unavailable", 0), sendRejected, ReasonPrice, "trace_x", 0},
+		{"rate limit", api(429, "rate_limited", 3*time.Second), sendRetry, "rate_limited", "trace_x", 3 * time.Second},
+		{"server error", api(503, "transport_error", 0), sendUnknown, "unknown_result", "trace_x", 0},
+		{"plain network error", fmt.Errorf("connection reset"), sendUnknown, "unknown_result", "", 0},
+		{"action denied", api(403, "task_action_denied", 0), sendRejected, "task_action_denied", "trace_x", 0},
+		{"other 4xx", api(403, "permission_denied", 0), sendRejected, ReasonRejected, "trace_x", 0},
+		{"conflict", api(409, "revision_conflict", 0), sendRejected, ReasonRejected, "trace_x", 0},
 	}
 	for _, c := range cases {
 		f := classifySend(c.err)
 		if f.Kind != c.kind || f.Reason != c.reason || f.TraceID != c.trace || f.RetryAfter != c.retryFor {
 			t.Errorf("%s: %+v", c.name, f)
-		}
-		if resend := f.Kind == sendRetry; resend != c.resend {
-			t.Errorf("%s: resend=%v", c.name, resend)
 		}
 	}
 }
