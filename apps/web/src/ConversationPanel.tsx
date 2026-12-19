@@ -131,6 +131,13 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
     return () => { stopped = true; };
   }, [visible, fetchConversation, refreshRevision]);
 
+  const runById = useMemo(() => {
+    const index = new Map<string, Run>();
+    for (const run of runs) {
+      if (!index.has(run.id)) index.set(run.id, run);
+    }
+    return (id?: string) => id === undefined ? undefined : index.get(id);
+  }, [runs]);
   const lastAuthor = runs.find((run) => run.kind === 'author' && run.authorMode !== 'summary');
   const partialId = lastAuthor?.authorPartialReason && !lastAuthor.authorPartial ? lastAuthor.id : undefined;
   const loadPartial = useCallback(async (signal: AbortSignal) => {
@@ -142,9 +149,9 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
     return run;
   }, [api, testId, editingSessionId, partialId]);
   const partialDetail = useResource(loadPartial);
-  const conversationRun = runs.find((run) => run.id === conversation?.activeRunId);
+  const conversationRun = runById(conversation?.activeRunId);
   const trackedId = (conversationRun?.authorMode === 'summary' ? undefined : conversation?.activeRunId) || lastAuthor?.id || sentRunId;
-  const trackedRun = runs.find((run) => run.id === trackedId);
+  const trackedRun = runById(trackedId);
   const authorActive = Boolean((trackedId && (!trackedRun || isActiveRun(trackedRun))) || runs.some((run) => run.kind === 'author' && isActiveRun(run)));
 
   useEffect(() => {
@@ -355,7 +362,7 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
   // 僅在任務失敗、本輪有腳本/驗證進展、或尚未有對話但已有執行紀錄時顯示四站進度卡；AI 執行中已由對話氣泡即時顯示步驟，純對話與環境問題回報保持自然對話呈現。
   const showTrail = !planMode && !partialRun && ((trail.running && !pendingTurn) || (!authorActive && (trail.failed || lastTurnTouchedPipeline)) || (messages.length === 0 && runs.length > 0 && !pendingTurn));
   const failedStage = trail.failed ? trail.stages[trail.step - 1] : undefined;
-  const failedRun = runs.find((run) => run.id === failedStage?.runId);
+  const failedRun = runById(failedStage?.runId);
   const canRepairValidation = failedStage?.key === 'validate' && failedRun?.status === 'failed';
   const activeRun = runs.find(isActiveRun);
   const watchRun = runs.find((run) => run.kind === 'validation' && canWatchRun(run))
@@ -415,7 +422,8 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
       <ol className="turns" aria-label="已儲存的對話訊息">
         {messages.map((message, index) => message.role === 'user'
           ? <UserTurn key={message.id} message={message} />
-          : <ConversationMessage key={message.id} avatar={avatar} message={message} latest={index === lastAssistantIndex} loadScript={loadScript} runs={runs} apiBase={apiBase} onRefreshRuns={refreshConversation} onUseCandidate={onUseCandidate} onRequestRepair={() => { void send(repairPrompt); }} candidateDisabled={blocked || planMode || message !== lastMessage || message.baseRevision !== draft.revision} actions={message === lastMessage ? recommendationActions : null} />)}
+          : <ConversationMessage key={message.id} avatar={avatar} message={message} latest={index === lastAssistantIndex} loadScript={loadScript}
+            run={runById(message.runId)} validation={runById(message.validationRunId)} apiBase={apiBase} onRefreshRuns={refreshConversation} onUseCandidate={onUseCandidate} onRequestRepair={() => { void send(repairPrompt); }} candidateDisabled={blocked || planMode || message !== lastMessage || message.baseRevision !== draft.revision} actions={message === lastMessage ? recommendationActions : null} />)}
         {similarTest ? <UserTurn message={{ id: similarTest.id, role: 'user', content: similarTest.content, createdAt: similarTest.createdAt }} /> : null}
         {similarTest ? <AssistantTurn avatar={avatar}>
           <section className="artifact" aria-label="相似測試確認">
@@ -537,14 +545,12 @@ function ScriptComparison({ messageId, loadScript, isCandidate, candidateDisable
   </>;
 }
 
-function ConversationMessage({ avatar, message, latest, loadScript, runs, apiBase, onRefreshRuns, onUseCandidate, onRequestRepair, candidateDisabled, actions }: {
+function ConversationMessage({ avatar, message, latest, loadScript, run, validation, apiBase, onRefreshRuns, onUseCandidate, onRequestRepair, candidateDisabled, actions }: {
   avatar: AssistantAvatar;
-  message: ConversationPageMessage; latest: boolean; loadScript: LoadScript; runs: Run[]; apiBase: string;
+  message: ConversationPageMessage; latest: boolean; loadScript: LoadScript; run?: Run; validation?: Run; apiBase: string;
   onRefreshRuns: () => void; onUseCandidate: (script: string) => boolean; onRequestRepair: () => void; candidateDisabled: boolean;
   actions: ReactNode;
 }) {
-  const run = runs.find((item) => item.id === message.runId);
-  const validation = runs.find((item) => item.id === message.validationRunId);
   const hasScript = message.hasProposedScript || message.appliedRevision !== undefined;
   const validationFailed = validation?.status === 'failed';
   return <AssistantTurn avatar={avatar} time={message.createdAt}>

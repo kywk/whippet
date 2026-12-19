@@ -36,6 +36,8 @@ const olderActive = Array.from({ length: 100 }, (_, index) => run(testId, index 
 const author = run(testId, 300, 151, { editingSessionId: sessionId, kind: 'author', authorMode: 'edit', authorEngine: 'builtin', status: 'running', draftRevision: 7,
   progressEvents: ['author:tool:1:read_draft:started'] });
 const validation = run(testId, 301, 152, { editingSessionId: sessionId, kind: 'validation', draftRevision: 7, reportUrl: '/fixtures/playwright-report.html' });
+const failedValidation = run(testId, 303, 154, { editingSessionId: sessionId, kind: 'validation', draftRevision: 6,
+  status: 'failed', reportUrl: '/fixtures/failed-validation.html' });
 const summaryRun = run(testId, 302, 153, { editingSessionId: sessionId, kind: 'author', authorMode: 'summary', draftRevision: 7 });
 const archivedPartial = run(archivedId, 400, 0, { kind: 'author', authorPartialReason: 'budget_exhausted' });
 const archivedRuns = [archivedPartial, ...Array.from({ length: 26 }, (_, index) => run(archivedId, index + 401, index + 1))];
@@ -116,7 +118,11 @@ async function fixture(path, method, query, body) {
     if (query.get('view') === 'page') {
       return {
         ...conversation,
-        messages: query.has('after') ? [] : [{ ...message, sequence: '1', hasProposedScript: false }],
+        messages: query.has('after') ? [] : [
+          { id: 'previous', role: 'assistant', content: '上一輪驗證', createdAt: at, sequence: '1',
+            hasProposedScript: false, validationRunId: failedValidation.id },
+          { ...message, sequence: '2', hasProposedScript: false },
+        ],
         nextCursor: null,
       };
     }
@@ -343,6 +349,14 @@ try {
   await page.getByRole('tab', { name: /調整測試/ }).click();
   await page.getByRole('button', { name: '繼續調整', exact: true }).click();
   await page.getByRole('list', { name: 'AI 執行與分析步驟' }).getByText('正在讀取目前草稿內容…', { exact: true }).waitFor();
+  const previous = page.getByRole('region', { name: '續接驗證' });
+  const refresh = previous.getByRole('button', { name: '重新整理驗證紀錄' });
+  await refresh.waitFor();
+  testRuns.push(failedValidation);
+  await refresh.click();
+  await previous.getByText(/驗證未通過，可請 AI/).waitFor();
+  assert.equal(await previous.getByRole('link', { name: /查看續接驗證報告/ }).getAttribute('href'),
+    new URL(failedValidation.reportUrl, web).href);
   Object.assign(author, { status: 'succeeded', authorPartialReason: 'budget_exhausted', progressEvents: undefined });
   const partial = page.getByRole('region', { name: '部分完成與繼續' });
   await partial.getByText('下一步：補齊剩餘斷言').waitFor();
