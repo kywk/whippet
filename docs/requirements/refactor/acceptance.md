@@ -18,6 +18,8 @@
 (cd runtimes/worker && node --test dist/author/module-staging.test.js dist/author/snapshot-runtime.test.js dist/author/workspace-interview.test.js)
 (cd services/server && go test -count=1 ./... && go vet ./...)
 (cd services/server && go test -tags=integration -count=1 -v ./internal/server/assembly -run 'Corgi|History')
+npm --prefix runtimes/agent-bridge run build
+(cd services/server && go test -tags integration,m12reference -count=1 -v ./internal/server/assembly -run 'TestReferenceWorkerMCPClaimToolSubmitAndRecovery|TestFrozenSnapshotMCPAndSubmitRecovery')
 (cd apps/web && npm run build && node scripts/check-workspace-api.mjs && node scripts/check-corgi-polling.mjs)
 git diff --check
 ```

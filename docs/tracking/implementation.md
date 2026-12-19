@@ -4,7 +4,7 @@
 
 ## 系統改善 RF
 
-[四批交接與量測結果](handoff/2026-12-20-refactor.md)
+2026-12-20 四批交付。受管 22/22、Bridge 18/18、部署 10/10。補齊 Bridge 測試收尾與 Reference Worker 測資，Vercel、Pi 各兩案通過。限制見[交接與量測結果](handoff/2026-12-20-refactor.md)。
 
 [規格](../requirements/refactor/spec.md) · [架構流程圖](../architecture/refactor.md) · [任務卡](../requirements/refactor/tickets/README.md) · [驗收](../requirements/refactor/acceptance.md) · [開工](../requirements/refactor/pm-prompt.md) · [分工](delegation.md#系統改善-rf)
 
