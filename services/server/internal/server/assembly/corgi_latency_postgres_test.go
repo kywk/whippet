@@ -22,18 +22,33 @@ func TestCorgiControlLatency(t *testing.T) {
 	if os.Getenv("RF07") != "1" {
 		t.Skip("set RF07=1 for the timed experiment")
 	}
+	runLatencyMatrix(t, nil)
+}
+
+type latencyTrial struct {
+	newDispatcher       func() *corgi.Dispatcher
+	runs                []string
+	cancelRun, queryRun string
+	requested           <-chan struct{}
+	dual                bool
+}
+
+type latencyDriver func(context.Context, latencyTrial) (time.Duration, time.Duration, error)
+
+func runLatencyMatrix(t *testing.T, drive latencyDriver) {
+	t.Helper()
 	if adminDB == nil {
 		t.Fatal("set TEST_DATABASE_URL")
 	}
 	for _, mode := range []string{"instant", "slow", "429", "silent", "dual"} {
 		t.Run(mode, func(t *testing.T) {
-			t.Run("warmup", func(t *testing.T) { measureCorgi(t, mode) })
+			t.Run("warmup", func(t *testing.T) { measureCorgi(t, mode, drive) })
 			for round := 1; round <= 3; round++ {
 				t.Run(fmt.Sprintf("round%d", round), func(t *testing.T) {
 					var samples [3][]time.Duration
 					t.Run("batches", func(t *testing.T) {
 						for i := range samples {
-							t.Run(fmt.Sprint(i), func(t *testing.T) { t.Parallel(); samples[i] = measureCorgi(t, mode) })
+							t.Run(fmt.Sprint(i), func(t *testing.T) { t.Parallel(); samples[i] = measureCorgi(t, mode, drive) })
 						}
 					})
 					if t.Failed() {
@@ -87,6 +102,9 @@ func (l latencyLease) SendMessage(ctx context.Context, name string, input sdk.Ob
 			g.sends[l.id] = time.Now()
 		}
 	} else {
+		if !g.recovered.IsZero() {
+			g.retries++
+		}
 		g.recovered = time.Now()
 	}
 	first := g.first
@@ -145,7 +163,7 @@ func (l latencyLease) Snapshot(ctx context.Context, p corgi.Progress, cancel boo
 	return task, err
 }
 
-func measureCorgi(t *testing.T, mode string) []time.Duration {
+func measureCorgi(t *testing.T, mode string, drive latencyDriver) []time.Duration {
 	f, src := newCorgiFlow(t)
 	ctx, stop := context.WithTimeout(context.WithoutCancel(f.ctx), 90*time.Second)
 	defer stop()
@@ -204,12 +222,16 @@ func measureCorgi(t *testing.T, mode string) []time.Duration {
 	for i := range 10 {
 		runs = append(runs, enqueue(f.ws.ID, fmt.Sprint(i)))
 	}
+	requested := make(chan struct{})
 	var intent time.Time
 	g.first = func() error {
 		intent = time.Now()
 		_, err := p.RunService.Cancel(ctx, cancelRun)
-		// Interleave a second Dispatcher while the first still owns its send.
-		if err == nil && mode == "dual" {
+		if err == nil {
+			close(requested)
+		}
+		// The pool driver runs its own competing instance.
+		if err == nil && mode == "dual" && drive == nil {
 			err = dispatcher().Tick(ctx)
 		}
 		return err
@@ -221,15 +243,28 @@ func measureCorgi(t *testing.T, mode string) []time.Duration {
  progress=CASE WHEN run_id=$2 THEN jsonb_set(progress,'{corgi,retryAt}',to_jsonb(now())) ELSE progress END
  WHERE run_id IN ($1,$2)`, resumeRun, queryRun)
 	check(err)
-	d := dispatcher()
-	tick := func() time.Duration {
-		start := time.Now()
-		check(d.Tick(ctx))
-		return time.Since(start)
+	started := time.Now()
+	label := "tick"
+	var first, second time.Duration
+	if drive != nil {
+		label = "control"
+		first, second, err = drive(ctx, latencyTrial{
+			newDispatcher: dispatcher, runs: runs, cancelRun: cancelRun, queryRun: queryRun,
+			requested: requested, dual: mode == "dual",
+		})
+		check(err)
+	} else {
+		d := dispatcher()
+		tick := func() time.Duration {
+			start := time.Now()
+			check(d.Tick(ctx))
+			return time.Since(start)
+		}
+		first = tick()
+		time.Sleep(2 * time.Second)
+		second = tick()
 	}
-	first := tick()
-	time.Sleep(2 * time.Second)
-	second := tick()
+	elapsed := time.Since(started)
 	var waits []time.Duration
 	done := 0
 	for _, run := range runs {
@@ -249,8 +284,8 @@ func measureCorgi(t *testing.T, mode string) []time.Duration {
 		}
 	}
 	bStates := [3]string{f.runState(t, cancelRun), f.runState(t, queryRun), f.runState(t, resumeRun)}
-	t.Logf("tick=%v next=%v queue=%v cancel=%v query=%v recovery=%v A_success=%d B=[cancel query resume]%v resend=%d cancel_calls=%d failures=%d timeouts=%d",
-		first, second, waits, g.cancelled.Sub(intent), g.queried.Sub(due), g.recovered.Sub(due),
+	t.Logf("%s=%v next=%v elapsed=%v queue=%v cancel=%v query=%v recovery=%v A_success=%d B=[cancel query resume]%v resend=%d cancel_calls=%d failures=%d timeouts=%d",
+		label, first, second, elapsed, waits, g.cancelled.Sub(intent), g.queried.Sub(due), g.recovered.Sub(due),
 		done, bStates, g.retries, g.cancels, g.failures, g.timeouts)
 	if len(g.sends) != 10 || g.retries != 0 || done+g.failures+g.timeouts != 10 {
 		t.Fatal("unexpected batch results")
