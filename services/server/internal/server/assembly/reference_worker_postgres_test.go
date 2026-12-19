@@ -44,7 +44,7 @@ func runReferenceWorkerFlow(t *testing.T, frozen bool, engine string) {
 		t.Fatal(err)
 	}
 	p.WithRun(files)
-	w, err := p.WorkspaceService.CreateWorkspace(ctx, "M12 reference worker")
+	w, err := p.WorkspaceService.CreateWorkspace(ctx, "Reference worker")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func runReferenceWorkerFlow(t *testing.T, frozen bool, engine string) {
 		fixture["expectedSnapshotPrefix"] = original[:8192]
 	}
 	input, _ := json.Marshal(fixture)
-	command := exec.CommandContext(ctx, "node", toolregistry.RepositoryFile("scripts", "test", "m12-reference-worker.mjs"))
+	command := exec.CommandContext(ctx, "node", toolregistry.RepositoryFile("scripts", "test", "fixtures", "reference-worker.mjs"))
 	command.Env = []string{"PATH=" + os.Getenv("PATH"), "WHIPPET_SKILLS_PATH=" + toolregistry.RepositoryFile("runtimes", "worker", "skills")}
 	command.Stdin = bytes.NewReader(input)
 	var diagnostic bytes.Buffer
