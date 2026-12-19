@@ -139,6 +139,11 @@ async function fixture(path, method, query, body) {
     return { run: created, conversationId: 'chat' };
   }
   if (path === `/runs/${validation.id}`) return validation;
+  for (const runId of [validation.id, failedValidation.id]) {
+    if (method === 'GET' && path === `/runs/${runId}/evidence`) {
+      return { runId, delegated: false, artifacts: [], evidenceAllowsPublish: false };
+    }
+  }
   if (path === `/runs/${author.id}`) return { ...author, authorPartial: {
     reason: 'budget_exhausted', nextStep: '補齊剩餘斷言', appliedRevision: draft.revision, checkpoint: { scriptHash: 'a'.repeat(64), selfTestPassed: true },
   } };
