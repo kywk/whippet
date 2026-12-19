@@ -63,7 +63,6 @@ type API struct {
 	delegatedEvidence DelegatedEvidence
 	agentCredentials  AgentCredentials
 	corgiAdmin        CorgiAdmin
-	corgiSkills       string
 	sessionViewer     http.Handler
 	sessionMedia      http.Handler
 }

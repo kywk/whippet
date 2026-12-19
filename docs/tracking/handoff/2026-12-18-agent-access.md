@@ -35,7 +35,7 @@ Harness 橫向（builtin/Vercel/Pi/MCP 互動/MCP 接單/A2A/CLI 各正常＋五
 
 ## 剩餘缺口與責任人（建議）
 1. 全入口矩陣與 Plan 批次（新 Module）整批發佈、agent_tool 登入端到端：補測試腳本（QA 後續批）。
-2. T05/T14/T15：Corgi G1–G4 為 Corgi 上游（SP6）。
+2. T05/T14/T15：Corgi G1–G4 為 Corgi 上游（歷史版本）。
 3. T16 Linux／跨主機／WebRTC／窄畫面／鍵盤：真人與自動化分列，另排。
 4. 其餘 AA-11b／AA-10 報告所列風險。
 

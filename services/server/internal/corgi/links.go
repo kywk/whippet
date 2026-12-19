@@ -26,23 +26,21 @@ const (
 // LinkRuntime is the mutable operating state kept under create_payload.runtime.
 // The original creation data (externalProjectId, name) is never rewritten.
 type LinkRuntime struct {
-	Attempts     int               `json:"attempts,omitempty"`
-	LastError    string            `json:"lastError,omitempty"` // fixed reason code
-	TraceID      string            `json:"traceId,omitempty"`
-	RetryAt      *time.Time        `json:"retryAt,omitempty"`
-	ClaimUntil   *time.Time        `json:"claimUntil,omitempty"`
-	Requirements []RequirementView `json:"requirements,omitempty"`
-	Configured   int               `json:"configured"`
-	Available    int               `json:"available"`
-	Total        int               `json:"total"`
+	Attempts   int         `json:"attempts,omitempty"`
+	LastError  string      `json:"lastError,omitempty"` // fixed reason code
+	TraceID    string      `json:"traceId,omitempty"`
+	RetryAt    *time.Time  `json:"retryAt,omitempty"`
+	ClaimUntil *time.Time  `json:"claimUntil,omitempty"`
+	Aliases    []AliasView `json:"aliases,omitempty"`
+	Available  int         `json:"available"`
+	Total      int         `json:"total"`
 }
 
-// RequirementView is one requirement's state on the subproject.
-type RequirementView struct {
+// AliasView is one alias's state on the subproject.
+type AliasView struct {
 	Name      string `json:"name"`
 	Available bool   `json:"available"`
 	Reason    string `json:"reason,omitempty"`
-	Pending   bool   `json:"pendingApproval,omitempty"`
 }
 
 // Link is the workspace-to-subproject mapping.
@@ -145,7 +143,7 @@ func (s linkStore) Save(ctx context.Context, l Link, status string, projectID st
  create_payload=jsonb_set(create_payload,'{runtime}',$4::jsonb,true),
  revision=revision+CASE WHEN status<>$2 OR (project_id IS NULL AND $3<>'') THEN 1 ELSE 0 END,
  last_checked_at=now(),updated_at=now()
-WHERE workspace_id=$1 AND (create_payload#>>'{runtime,claimUntil}')::timestamptz IS NOT DISTINCT FROM $5::timestamptz`, l.WorkspaceID, status, projectID, string(rtJSON), l.Runtime.ClaimUntil)
+WHERE workspace_id=$1 AND (status<>'archived' OR $2='archived') AND (create_payload#>>'{runtime,claimUntil}')::timestamptz IS NOT DISTINCT FROM $5::timestamptz`, l.WorkspaceID, status, projectID, string(rtJSON), l.Runtime.ClaimUntil)
 	if err != nil {
 		return err
 	}
@@ -177,7 +175,7 @@ ORDER BY updated_at LIMIT $1`, limit)
 	return out, rows.Err()
 }
 
-// Known lists links with a subproject id for the batched status query.
+// Known lists links with a subproject id for the status refresh.
 func (s linkStore) Known(ctx context.Context, sourceID string) ([]Link, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+linkCols+` FROM corgi_links WHERE source_id=$1 AND project_id IS NOT NULL AND status<>'archived' ORDER BY workspace_id`, sourceID)
 	if err != nil {

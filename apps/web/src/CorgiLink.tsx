@@ -15,12 +15,13 @@ const REASON_TEXT: Record<string, string> = {
   create_conflict: '子案外部代號衝突或超出上限，請聯絡 Corgi 管理員；不會自動重建',
   not_configured: 'Corgi 連線尚未設定完成',
   no_access: '子案對目前憑證不可見',
+  discovery_failed: '無法讀取子案的 A2A 別名，請重新核對',
   invalid_status: 'Corgi 回傳未知狀態',
 };
 const STATUS_HINT: Partial<Record<CorgiLinkStatus, string>> = {
   creating: '已登記建立請求，Whippet 會在背景向 Corgi 建立專屬子案。',
-  pending_setup: '子案已建立，等待 Corgi 管理員預覽、配置並啟用各 Agent 發布。',
-  partial: '只有已可用的需求可送件；其餘需求仍在等待配置。',
+  pending_setup: '子案已建立，等待 Corgi 管理員發布 A2A 別名。',
+  partial: '只有已發布且可用的 A2A 別名可送件。',
   unavailable: '此子案目前不接受新工作；直連與外部來源不受影響。',
   paused: '子案被暫停，新工作會被阻擋。',
   archived: '子案已在 Corgi 封存；工作區封存不會自動觸發遠端封存。',
@@ -53,6 +54,15 @@ export function WorkspaceCorgiLink({ api, workspaceId, canManage, active, refres
     return () => window.clearInterval(timer);
   }, [active, creating, load]);
 
+  async function archive(projectId: string) {
+    const reason = window.prompt(`將永久封存 Corgi 子案 ${projectId}，封存後無法復原或接收新工作。請輸入原因以確認。`)?.trim();
+    if (!reason) return;
+    setBusy(true);
+    try { setLink(await api.archiveCorgiLink(workspaceId, projectId, reason)); setError(undefined); }
+    catch (cause) { setError(errorMessage(cause)); }
+    finally { setBusy(false); }
+  }
+
   async function reconcile() {
     setBusy(true);
     try { setLink(await api.reconcileCorgiLink(workspaceId)); setError(undefined); }
@@ -69,16 +79,18 @@ export function WorkspaceCorgiLink({ api, workspaceId, canManage, active, refres
       <dl className="layers">
         <div><dt>狀態</dt><dd className={link.status === 'no_access' || link.status === 'unavailable' ? 'agent-status-bad' : undefined}>{CORGI_STATUS_TEXT[link.status]}</dd></div>
         <div><dt>外部代號</dt><dd>{link.externalProjectId}</dd></div>
-        <div><dt>已配置／可用／總數</dt><dd>{link.configured} / {link.available} / {link.total}</dd></div>
+        <div><dt>子案 ID</dt><dd>{link.projectId ?? '尚未建立'}</dd></div>
+        <div><dt>可用 A2A 別名</dt><dd>{link.total ? `${link.available} / ${link.total}` : '尚無資料'}</dd></div>
         <div><dt>最近核對</dt><dd>{link.lastCheckedAt ? formatDate(link.lastCheckedAt) : '尚未核對'}</dd></div>
       </dl>
       {STATUS_HINT[link.status] ? <p className="hint">{STATUS_HINT[link.status]}</p> : null}
       {link.reason ? <p className="blocked-hint" role="status">{REASON_TEXT[link.reason] ?? link.reason}{link.traceId ? `（追蹤碼 ${link.traceId}）` : ''}{link.retryAt ? `；下次嘗試 ${formatDate(link.retryAt)}` : ''}</p> : null}
-      {link.requirements.length ? <ul className="agent-probe" aria-label="逐需求狀態">
-        {link.requirements.map((r) => <li key={r.name}>{r.name}：{r.available ? '可用' : r.pendingApproval ? '待核准' : `不可用${r.reason ? `（${r.reason}）` : ''}`}</li>)}
+      {link.aliases.length ? <ul className="agent-probe" aria-label="A2A 別名狀態">
+        {link.aliases.map((r) => <li key={r.name}>{r.name}：{r.available ? '可用' : `不可用${r.reason ? `（${r.reason}）` : ''}`}</li>)}
       </ul> : null}
       {canManage ? <div className="action-row">
         <button type="button" className="button secondary" disabled={busy} onClick={() => void reconcile()}>{busy ? '核對中…' : '重新核對'}</button>
+        {link.projectId && link.status !== 'archived' ? <button type="button" className="button secondary" disabled={busy} onClick={() => link.projectId && void archive(link.projectId)}>永久封存子案</button> : null}
         <span className="muted">重新核對沿用既有映射與原請求，不會另建子案。</span>
       </div> : null}
     </> : null}

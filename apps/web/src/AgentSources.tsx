@@ -85,12 +85,12 @@ export function AgentSourceForm({ kinds, source, busy, error, onSubmit, onCancel
           <span className="hint">金鑰只寫入，不會再顯示。</span></label>}
     </> : corgi ? <>
       <div className="row">
-        <label className="settings-field" htmlFor={`${uid}-gw`}>Corgi Gateway 位址
+        <label className="settings-field" htmlFor={`${uid}-gw`}>Corgi Gateway 位址（保留部署前綴，省略 /v1）
           <input id={`${uid}-gw`} className="text-input" type="url" inputMode="url" value={draft.config.baseURL} placeholder="https://corgi.example.com" required onChange={(e) => setConfig({ baseURL: e.target.value })} /></label>
         <label className="settings-field" htmlFor={`${uid}-proj`}>母案（專案代稱或 prj_ ID）
           <input id={`${uid}-proj`} className="text-input" value={draft.config.project ?? ''} required onChange={(e) => setConfig({ project: e.target.value.trim() })} /></label>
       </div>
-      <label className="settings-field" htmlFor={`${uid}-ac`}>預期 Access Client（選填，ac_…；填了才會比對握手結果）
+      <label className="settings-field" htmlFor={`${uid}-ac`}>Access Client 識別碼（選填，僅供記錄）
         <input id={`${uid}-ac`} className="text-input" value={draft.config.accessClient ?? ''} onChange={(e) => setConfig({ accessClient: e.target.value.trim() })} /></label>
       <label className="settings-field" htmlFor={`${uid}-key`}>{source ? 'Workspace API Key 輪替（留空沿用現有）' : 'Workspace API Key'}
         <input id={`${uid}-key`} className="text-input" type="password" autoComplete="new-password" required={!source}
@@ -156,7 +156,7 @@ export function AgentSourceList({ sources, canManage, kindsFor, busyId, onEdit, 
           <div><dt>{executionLabel(source.kind)}</dt><dd /></div>
         </dl>
         {manage ? <div className="action-row">
-          <button type="button" className="button secondary" disabled={Boolean(busyId) || state?.pending} onClick={() => void runProbe(source)} aria-label={`測試能力（${source.name}）`}>{state?.pending ? '測試中…' : '測試能力'}</button>
+          {source.kind !== 'corgi' ? <button type="button" className="button secondary" disabled={Boolean(busyId) || state?.pending} onClick={() => void runProbe(source)} aria-label={`測試能力（${source.name}）`}>{state?.pending ? '測試中…' : '測試能力'}</button> : null}
           <button type="button" className="button secondary" disabled={Boolean(busyId)} onClick={() => { setEditing(editing === source.id ? undefined : source.id); setEditError(undefined); }} aria-expanded={editing === source.id} aria-label={`編輯（${source.name}）`}>編輯</button>
           <button type="button" className="button secondary" disabled={Boolean(busyId)} onClick={() => onToggle(source)} aria-label={`${source.enabled ? '停用' : '啟用'}（${source.name}）`}>{source.enabled ? '停用' : '啟用'}</button>
         </div> : null}

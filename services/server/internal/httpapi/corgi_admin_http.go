@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/whippet/whippet/services/server/internal/agentaccess"
@@ -11,25 +12,21 @@ import (
 	"github.com/whippet/whippet/services/server/internal/corgi"
 )
 
-// CorgiAdmin is what the SP6 management routes need from the subproject
-// manager. Nil disables corgi-link, register and the 202 on first selection.
+// CorgiAdmin is what the Corgi v2 management routes need from the subproject
+// manager. Nil disables corgi-link, diagnostics and the 202 on first selection.
 type CorgiAdmin interface {
 	RecordIntent(ctx context.Context, workspaceID string) (corgi.Link, bool, error)
 	ReadLink(ctx context.Context, workspaceID string) (corgi.Link, error)
+	Archive(ctx context.Context, workspaceID, projectID, reason string) (corgi.Link, error)
 	Reconcile(ctx context.Context, workspaceID string) (corgi.Link, error)
 	Impact(ctx context.Context, sourceID string) ([]string, error)
 	Settings(ctx context.Context, sourceID string) (corgi.ParentSettings, error)
 	Wake()
 }
 
-// CorgiParent runs Validate, Plan and Register against a parent project.
-type CorgiParent struct {
-	SkillsRoot string
-}
-
-// WithCorgi enables the SP6 routes. Call once before Handler.
-func (a *API) WithCorgi(admin CorgiAdmin, skillsRoot string) *API {
-	a.corgiAdmin, a.corgiSkills = admin, skillsRoot
+// WithCorgi enables the Corgi v2 routes. Call once before Handler.
+func (a *API) WithCorgi(admin CorgiAdmin) *API {
+	a.corgiAdmin = admin
 	return a
 }
 
@@ -38,39 +35,39 @@ func (a *API) registerCorgiRoutes(mux *http.ServeMux) {
 		return
 	}
 	handle := func(p string, next http.HandlerFunc) { mux.Handle(p, boundedRequest(next)) }
-	handle("POST /api/admin/agent-sources/{sourceId}/register", a.siteAPI(manageExecutionNodes, a.corgiRegister))
+	handle("POST /api/admin/agent-sources/{sourceId}/diagnose", a.siteAPI(manageExecutionNodes, a.corgiDiagnose))
 	handle("GET /api/workspaces/{id}/corgi-link", a.workspaceAPI(workspaceByID, core.UseTests, a.corgiGetLink))
+	handle("POST /api/workspaces/{id}/corgi-link/archive", a.workspaceAPI(workspaceByID, core.ManageSettings, a.corgiArchive))
 	handle("POST /api/workspaces/{id}/corgi-link/reconcile", a.workspaceAPI(workspaceByID, core.ManageSettings, a.corgiReconcile))
 }
 
 type corgiLinkView struct {
-	LinkID            string                  `json:"linkId"`
-	WorkspaceID       string                  `json:"workspaceId"`
-	SourceID          string                  `json:"sourceId"`
-	ExternalProjectID string                  `json:"externalProjectId"`
-	ProjectID         string                  `json:"projectId,omitempty"`
-	Status            string                  `json:"status"`
-	Revision          int64                   `json:"revision"`
-	LastCheckedAt     *time.Time              `json:"lastCheckedAt,omitempty"`
-	Reason            string                  `json:"reason,omitempty"`
-	TraceID           string                  `json:"traceId,omitempty"`
-	RetryAt           *time.Time              `json:"retryAt,omitempty"`
-	Configured        int                     `json:"configured"`
-	Available         int                     `json:"available"`
-	Total             int                     `json:"total"`
-	Requirements      []corgi.RequirementView `json:"requirements"`
+	LinkID            string            `json:"linkId"`
+	WorkspaceID       string            `json:"workspaceId"`
+	SourceID          string            `json:"sourceId"`
+	ExternalProjectID string            `json:"externalProjectId"`
+	ProjectID         string            `json:"projectId,omitempty"`
+	Status            string            `json:"status"`
+	Revision          int64             `json:"revision"`
+	LastCheckedAt     *time.Time        `json:"lastCheckedAt,omitempty"`
+	Reason            string            `json:"reason,omitempty"`
+	TraceID           string            `json:"traceId,omitempty"`
+	RetryAt           *time.Time        `json:"retryAt,omitempty"`
+	Available         int               `json:"available"`
+	Total             int               `json:"total"`
+	Aliases           []corgi.AliasView `json:"aliases"`
 }
 
 func toLinkView(l corgi.Link) corgiLinkView {
-	reqs := l.Runtime.Requirements
-	if reqs == nil {
-		reqs = []corgi.RequirementView{}
+	aliases := l.Runtime.Aliases
+	if aliases == nil {
+		aliases = []corgi.AliasView{}
 	}
 	return corgiLinkView{
 		LinkID: l.LinkID, WorkspaceID: l.WorkspaceID, SourceID: l.SourceID, ExternalProjectID: l.ExternalProjectID,
 		ProjectID: l.ProjectID, Status: l.Status, Revision: l.Revision, LastCheckedAt: l.LastCheckedAt,
 		Reason: l.Runtime.LastError, TraceID: l.Runtime.TraceID, RetryAt: l.Runtime.RetryAt,
-		Configured: l.Runtime.Configured, Available: l.Runtime.Available, Total: l.Runtime.Total, Requirements: reqs,
+		Available: l.Runtime.Available, Total: l.Runtime.Total, Aliases: aliases,
 	}
 }
 
@@ -113,43 +110,45 @@ func (a *API) corgiReconcile(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (a *API) corgiRegister(w http.ResponseWriter, r *http.Request) {
+func (a *API) corgiArchive(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		RequestID string `json:"requestId"`
-		Action    string `json:"action"` // validate | plan | register
+		ProjectID string `json:"projectId"`
+		Reason    string `json:"reason"`
 	}
 	raw, err := readAgentBody(w, r, &body)
-	if err != nil || !validRequestID(body.RequestID) || (body.Action != "validate" && body.Action != "plan" && body.Action != "register") {
+	if err != nil || !validRequestID(body.RequestID) || body.ProjectID == "" || strings.TrimSpace(body.Reason) == "" {
 		a.fail(w, core.ErrInvalid)
 		return
 	}
+	_, ws := a.agentScope(r, false)
+	err = a.replay(w, r, ws, "corgi-archive", body.ProjectID, body.RequestID, raw, func() (int, any, error) {
+		l, err := a.corgiAdmin.Archive(r.Context(), ws, body.ProjectID, body.Reason)
+		if err != nil {
+			return 0, nil, err
+		}
+		return http.StatusOK, map[string]any{"link": toLinkView(l)}, nil
+	})
+	if err != nil {
+		a.failAgent(w, err)
+	}
+}
+
+func (a *API) corgiDiagnose(w http.ResponseWriter, r *http.Request) {
 	src, _, ok := a.agentLoadSource(w, r, true)
 	if !ok {
 		return
 	}
 	if src.Kind != agentaccess.KindCorgi {
-		a.failAgent(w, &agentaccess.Error{Code: "invalid_request", Status: http.StatusBadRequest, Reason: "僅 Corgi 母案可註冊"})
+		a.failAgent(w, &agentaccess.Error{Code: "invalid_request", Status: http.StatusBadRequest, Reason: "僅 Corgi 母案可診斷"})
 		return
 	}
-	err = a.replay(w, r, "", "corgi-register-"+body.Action, src.ID, body.RequestID, raw, func() (int, any, error) {
-		s, err := a.corgiAdmin.Settings(r.Context(), src.ID)
-		if err != nil {
-			return 0, nil, err
-		}
-		var rep corgi.ParentReport
-		switch body.Action {
-		case "validate":
-			rep = corgi.ValidateParent(a.corgiSkills, s)
-		case "plan":
-			rep = corgi.PlanParent(r.Context(), a.corgiSkills, s)
-		default:
-			rep = corgi.RegisterParent(r.Context(), a.corgiSkills, s)
-		}
-		return http.StatusOK, rep, nil
-	})
+	s, err := a.corgiAdmin.Settings(r.Context(), src.ID)
 	if err != nil {
 		a.failAgent(w, err)
+		return
 	}
+	writeJSON(w, http.StatusOK, corgi.DiagnoseParent(r.Context(), s))
 }
 
 // corgiSourceChangeGuard rejects a change of Gateway, parent or Access Client

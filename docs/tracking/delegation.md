@@ -13,7 +13,7 @@
 | [AA-01 路由與資料基線](../requirements/agent-access/tickets/aa-01.md) | Server 核心 | db/migration/V1__schema.sql、db/schema.go、internal/agentaccess、workspace 建立交易 |
 | [AA-02 直連模型與本地驗證](../requirements/agent-access/tickets/aa-02.md) | 受管執行 | internal/author、run、browser、manager、worker/src/author 與模型通道 |
 | [AA-03 來源管理與角色指派](../requirements/agent-access/tickets/aa-03.md) | 全端管理 | agent 管理 HTTP、apps/web/src 的全站與工作區頁、API 型別 |
-| [AA-04 SP6 串接實證](../requirements/agent-access/tickets/aa-04.md) | Corgi 整合 | 隔離 SDK fixture、Corgi 差異報告。不得改動共用 Gateway |
+| [AA-04 Go SDK v2 串接實證](../requirements/agent-access/tickets/aa-04.md) | Corgi 整合 | 隔離 SDK fixture、Corgi 差異報告。不得改動共用 Gateway |
 | [AA-05 Bridge 身分與接單服務](../requirements/agent-access/tickets/aa-05.md) | Server 接單 | internal/mcp、author/external*、Bridge HTTP、agentaccess 租約 |
 | [AA-06 常駐轉接器與三種宿主介面](../requirements/agent-access/tickets/aa-06.md) | Bridge | runtimes/agent-bridge、skills/whippet-worker |
 | [AA-07 配對與接單監看](../requirements/agent-access/tickets/aa-07.md) | Web 接單 | apps/web/src 的配對、節點清單、任務狀態頁 |

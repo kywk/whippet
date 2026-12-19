@@ -3,343 +3,234 @@ package corgi
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"math"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 )
 
-// Client is a standalone A2A client. Use Connect for Corgi projects.
+type Object map[string]any
+type Agent struct {
+	Alias   string `json:"alias"`
+	CardURL string `json:"cardUrl"`
+}
+type AgentPage struct {
+	Items      []Agent `json:"items"`
+	NextCursor string  `json:"nextCursor"`
+}
+type AgentResult struct {
+	Data        *AgentPage
+	ETag        string
+	NotModified bool
+}
+type ProblemDetail struct {
+	Type, Title, Detail, Instance string
+	Status                        int
+	Body                          Object
+}
+
+func (p *ProblemDetail) Error() string {
+	return fmt.Sprintf("HTTP %d %s %s", p.Status, p.Title, p.Detail)
+}
+
 type Client struct {
-	baseURL           string
-	tokenProvider     TokenProvider
-	httpClient        *http.Client
-	allowInsecureHTTP bool
-	retryPolicy       RetryPolicy
-	pollInterval      time.Duration
-	maxPollInterval   time.Duration
-	userAgent         string
+	base, token string
+	HTTPClient  *http.Client
+	Timeout     time.Duration
 }
 
-// NewClient creates a standalone A2A client with secure defaults.
-func NewClient(cfg Config) (*Client, error) {
-	var normalizedBase string
-	if strings.TrimSpace(cfg.BaseURL) != "" {
-		u, err := ValidateURL(cfg.BaseURL, cfg.AllowInsecureHTTP)
-		if err != nil {
-			return nil, fmt.Errorf("corgi: invalid BaseURL: %w", err)
-		}
-		normalizedBase = strings.TrimRight(u.String(), "/")
-	}
-
-	pollInterval := cfg.PollInterval
-	if pollInterval <= 0 {
-		pollInterval = defaultPollInterval
-	}
-	maxPollInterval := cfg.MaxPollInterval
-	if maxPollInterval <= 0 {
-		maxPollInterval = defaultMaxPollInterval
-	}
-	if maxPollInterval < pollInterval {
-		maxPollInterval = pollInterval
-	}
-
-	ua := strings.TrimSpace(cfg.UserAgent)
-	if ua == "" {
-		ua = defaultUserAgent
-	}
-
-	return &Client{
-		baseURL:           normalizedBase,
-		tokenProvider:     cfg.TokenProvider,
-		httpClient:        NewSecureHTTPClient(cfg.HTTPClient),
-		allowInsecureHTTP: cfg.AllowInsecureHTTP,
-		retryPolicy:       normalizeRetryPolicy(cfg.RetryPolicy),
-		pollInterval:      pollInterval,
-		maxPollInterval:   maxPollInterval,
-		userAgent:         ua,
-	}, nil
+func NewClient(base, token string) *Client {
+	return &Client{base: strings.TrimRight(base, "/") + "/v1", token: token, Timeout: 30 * time.Second}
 }
 
-// ListAgents lists discoverable targets under the resolved project ID.
-func (p *Project) ListAgents(ctx context.Context, cursor string, opts ...CallOption) (*AgentListPage, error) {
-	if err := p.guardDiscovery(); err != nil {
-		return nil, err
+func segment(s string) string {
+	if strings.TrimSpace(s) == "" || s == "." || s == ".." || strings.ContainsAny(s, "/\\") {
+		// Reject the entire path in request before constructing a URL.
+		return "\x00"
 	}
-	endpoint := p.base() + "/agents"
-	co := applyCallOptions(opts)
-	co.project = p
-	if cursor != "" {
-		endpoint += "?cursor=" + url.QueryEscape(cursor)
-	}
-
-	headers := make(http.Header)
-	headers.Set("Accept", MediaTypeJSON)
-
-	respBody, _, err := p.c.client.doBuffered(ctx, http.MethodGet, endpoint, nil, headers, true, co)
-	if err != nil {
-		return nil, err
-	}
-
-	var page AgentListPage
-	if err := json.Unmarshal(respBody, &page); err != nil {
-		return nil, fmt.Errorf("corgi: decode ListAgents response: %w", err)
-	}
-	if page.Items == nil {
-		page.Items = []AgentCatalogItem{}
-	}
-	return &page, nil
+	return url.PathEscape(s)
 }
 
-// FromCardURL creates an AgentClient bound directly to an A2A Agent Card URL.
-func (c *Client) FromCardURL(cardURL string) (*AgentClient, error) {
-	u, err := ValidateURL(cardURL, c.allowInsecureHTTP)
-	if err != nil {
-		return nil, fmt.Errorf("corgi: invalid card URL: %w", err)
-	}
-	if err := checkExternalAgent(u); err != nil {
-		return nil, err
-	}
-	return &AgentClient{
-		client:  c,
-		cardURL: u.String(),
-	}, nil
-}
+func project(p string) string { return "/projects/" + segment(p) }
 
-// FromHTTPBaseURL creates an AgentClient bound directly to an A2A HTTP+JSON base URL.
-func (c *Client) FromHTTPBaseURL(httpBaseURL string) (*AgentClient, error) {
-	u, err := ValidateURL(httpBaseURL, c.allowInsecureHTTP)
-	if err != nil {
-		return nil, fmt.Errorf("corgi: invalid HTTP base URL: %w", err)
-	}
-	if err := checkExternalAgent(u); err != nil {
-		return nil, err
-	}
-	return &AgentClient{
-		client:      c,
-		httpBaseURL: strings.TrimRight(u.String(), "/"),
-	}, nil
-}
+func children(p string) string { return project(p) + "/subprojects" }
 
-func (c *Client) resolveToken(ctx context.Context, co callOptions) (string, error) {
-	provider := co.tokenProvider
-	if provider == nil {
-		provider = c.tokenProvider
+func (c *Client) open(ctx context.Context, method, path string, body any, headers map[string]string) (*http.Response, error) {
+	if strings.ContainsRune(path, 0) {
+		return nil, errors.New("invalid path segment")
 	}
-	if provider == nil {
-		return "", fmt.Errorf("corgi: no TokenProvider configured")
+	base, err := url.Parse(c.base)
+	if err != nil || base.Host == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "" || (base.Scheme != "https" && base.Scheme != "http") {
+		return nil, errors.New("invalid gateway URL")
 	}
-	tok, err := provider.Token(ctx)
-	if err != nil {
-		return "", err
-	}
-	if strings.TrimSpace(tok) == "" {
-		return "", fmt.Errorf("corgi: token provider returned empty token")
-	}
-	return tok, nil
-}
-
-func (c *Client) buildRequest(ctx context.Context, method, rawURL string, body []byte, headers http.Header, co callOptions) (*http.Request, error) {
-	if err := co.guard(); err != nil {
-		return nil, err
-	}
-	token, err := c.resolveToken(ctx, co)
-	if err != nil {
-		return nil, err
-	}
-
-	var bodyReader io.Reader
+	var b bytes.Buffer
 	if body != nil {
-		bodyReader = bytes.NewReader(body)
+		if err := json.NewEncoder(&b).Encode(body); err != nil {
+			return nil, err
+		}
 	}
-	req, err := http.NewRequestWithContext(ctx, method, rawURL, bodyReader)
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, &b)
 	if err != nil {
-		return nil, fmt.Errorf("corgi: build HTTP request: %w", err)
+		return nil, err
 	}
-
-	req.Header.Set("User-Agent", c.userAgent)
-	for k, vals := range headers {
-		for _, v := range vals {
-			req.Header.Add(k, v)
-		}
+	if headers["Cookie"] == "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
 	}
-	for k, vals := range co.headers {
-		req.Header.Del(k)
-		for _, v := range vals {
-			req.Header.Add(k, v)
-		}
+	for k, v := range headers {
+		req.Header.Set(k, v)
 	}
-	// Always set a single Authorization header so credentials cannot be duplicated.
-	req.Header.Set("Authorization", "Bearer "+token)
-	return req, nil
-}
-
-// Tie scoped HTTP work to Close without interrupting business calls on reload.
-func (co callOptions) lifetime(ctx context.Context) (context.Context, func()) {
-	owner := co.connection
-	if co.project != nil {
-		owner = co.project.c
+	if body != nil {
+		media := "application/json"
+		if headers["A2A-Version"] != "" {
+			media = "application/a2a+json"
+		}
+		req.Header.Set("Content-Type", media)
 	}
-	if owner == nil {
-		return ctx, func() {}
+	var client http.Client
+	if c.HTTPClient != nil {
+		client = *c.HTTPClient
 	}
-	child, cancel := context.WithCancel(ctx)
-	stop := context.AfterFunc(owner.ctx, cancel)
-	return child, func() { stop(); cancel() }
-}
-
-func (c *Client) doBuffered(ctx context.Context, method, rawURL string, body []byte, headers http.Header, retryable bool, co callOptions) ([]byte, http.Header, error) {
-	ctx, release := co.lifetime(ctx)
-	defer release()
-	maxAttempts := 1
-	if retryable {
-		maxAttempts += c.retryPolicy.MaxRetries
-	}
-
-	var lastErr error
-	for attempt := 0; attempt < maxAttempts; attempt++ {
-		req, err := c.buildRequest(ctx, method, rawURL, body, headers, co)
-		if err != nil {
-			return nil, nil, err
-		}
-
-		resp, err := c.httpClient.Do(req)
-		if err != nil {
-			lastErr = err
-			if !retryable || attempt == maxAttempts-1 || !isTransientNetError(ctx, err) {
-				return nil, nil, err
-			}
-			if err := sleepWithContext(ctx, c.backoffDelay(attempt, 0)); err != nil {
-				return nil, nil, err
-			}
-			continue
-		}
-
-		respBody, readErr := io.ReadAll(resp.Body)
-		resp.Body.Close()
-		if readErr != nil {
-			lastErr = readErr
-			if !retryable || attempt == maxAttempts-1 || !isTransientNetError(ctx, readErr) {
-				return nil, nil, fmt.Errorf("corgi: read response body: %w", readErr)
-			}
-			if err := sleepWithContext(ctx, c.backoffDelay(attempt, 0)); err != nil {
-				return nil, nil, err
-			}
-			continue
-		}
-
-		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-			return respBody, resp.Header, nil
-		}
-
-		apiErr := ParseAPIError(resp, respBody)
-		if rejection := co.rejection(apiErr); rejection != nil {
-			return nil, nil, rejection
-		}
-		lastErr = apiErr
-		if co.native != nil {
-			problem := controlError(ctx, apiErr, "ExecutionError")
-			apiErr.Retryable = problem.Retryable
-			apiErr.RetryAfter = max(apiErr.RetryAfter, seconds(problem.RetryAfter))
-		}
-		if !retryable || !apiErr.Retryable || attempt == maxAttempts-1 {
-			return nil, nil, apiErr
-		}
-		delay := c.backoffDelay(attempt, apiErr.RetryAfter)
-		if err := sleepWithContext(ctx, delay); err != nil {
-			return nil, nil, err
-		}
-	}
-	return nil, nil, lastErr
-}
-
-func (c *Client) doStream(ctx context.Context, method, rawURL string, body []byte, headers http.Header, co callOptions) (*EventStream, error) {
-	ctx, release := co.lifetime(ctx)
-	handedOff := false
-	defer func() {
-		if !handedOff {
-			release()
-		}
-	}()
-	req, err := c.buildRequest(ctx, method, rawURL, body, headers, co)
+	client.Timeout = c.Timeout
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	res, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}
 
-	resp, err := c.httpClient.Do(req)
+	if res.StatusCode == 304 && headers["If-None-Match"] != "" {
+		return res, nil
+	}
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		defer res.Body.Close()
+		raw, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+		p := &ProblemDetail{Type: "about:blank"}
+		_ = json.Unmarshal(raw, p)
+		_ = json.Unmarshal(raw, &p.Body)
+		p.Status = res.StatusCode
+		return nil, p
+	}
+	return res, nil
+}
+
+func (c *Client) request(ctx context.Context, method, path string, body any, headers map[string]string, out any) (*http.Response, error) {
+	res, err := c.open(ctx, method, path, body, headers)
 	if err != nil {
 		return nil, err
 	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-		resp.Body.Close()
-		apiErr := ParseAPIError(resp, respBody)
-		if rejection := co.rejection(apiErr); rejection != nil {
-			return nil, rejection
-		}
-		return nil, apiErr
+	defer res.Body.Close()
+	if res.StatusCode != 304 && out != nil {
+		err = json.NewDecoder(res.Body).Decode(out)
 	}
-	stream := newEventStream(resp.Body)
-	stream.release = release
-	handedOff = true
-	return stream, nil
+	return res, err
 }
 
-func (c *Client) backoffDelay(attempt int, retryAfter time.Duration) time.Duration {
-
-	mult := math.Pow(c.retryPolicy.Multiplier, float64(attempt))
-	d := time.Duration(float64(c.retryPolicy.InitialBackoff) * mult)
-	if d > c.retryPolicy.MaxBackoff {
-		d = c.retryPolicy.MaxBackoff
+func (c *Client) ListAgents(ctx context.Context, p, etag string, cursor ...string) (AgentResult, error) {
+	path := project(p) + "/agents"
+	if len(cursor) > 0 && cursor[0] != "" {
+		path += "?cursor=" + url.QueryEscape(cursor[0])
 	}
-	return max(retryAfter, d)
+	h := map[string]string{}
+	if etag != "" {
+		h["If-None-Match"] = etag
+	}
+	var page *AgentPage
+	res, err := c.request(ctx, "GET", path, nil, h, &page)
+	if err != nil {
+		return AgentResult{}, err
+	}
+	return AgentResult{page, res.Header.Get("ETag"), res.StatusCode == 304}, nil
 }
 
-func isTransientNetError(ctx context.Context, err error) bool {
-	if err == nil {
-		return false
-	}
-	if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		return false
-	}
-	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-		return true
-	}
-	var netErr net.Error
-	if errors.As(err, &netErr) {
-		return true
-	}
-	return false
+func (c *Client) GetAgent(ctx context.Context, p, alias string) (a Agent, err error) {
+	_, err = c.request(ctx, "GET", project(p)+"/agents/"+segment(alias), nil, nil, &a)
+	return
 }
 
-func sleepWithContext(ctx context.Context, d time.Duration) error {
-	if d <= 0 {
-		return nil
-	}
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return nil
-	}
+func (c *Client) FetchJWKS(ctx context.Context) (keys JWKS, err error) {
+	_, err = c.request(ctx, "GET", "/.well-known/jwks.json", nil, nil, &keys)
+	return
 }
 
-func generateUUIDv4() (string, error) {
-	var b [16]byte
-	if _, err := io.ReadFull(rand.Reader, b[:]); err != nil {
-		return "", fmt.Errorf("corgi: generate UUID v4: %w", err)
+func (c *Client) call(ctx context.Context, method, path string, body Object, h map[string]string) (data Object, err error) {
+	var input any
+	if body != nil {
+		input = body
 	}
-	b[6] = (b[6] & 0x0f) | 0x40 // Version 4
-	b[8] = (b[8] & 0x3f) | 0x80 // Variant RFC 4122
-	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x",
-		b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
+	_, err = c.request(ctx, method, path, input, h, &data)
+	return
+}
+
+func (c *Client) ListSubprojects(ctx context.Context, p string, filters url.Values) (Object, error) {
+	path := children(p)
+	if len(filters) > 0 {
+		path += "?" + filters.Encode()
+	}
+	return c.call(ctx, "GET", path, nil, nil)
+}
+
+func (c *Client) CreateSubproject(ctx context.Context, p, externalProjectID, name, key string) (Object, error) {
+	if strings.TrimSpace(key) == "" {
+		return nil, errors.New("missing Idempotency-Key")
+	}
+	return c.call(ctx, "POST", children(p), Object{"externalProjectId": externalProjectID, "name": name}, map[string]string{"Idempotency-Key": key})
+}
+
+func (c *Client) GetSubproject(ctx context.Context, p, id string) (Object, error) {
+	return c.call(ctx, "GET", children(p)+"/"+segment(id), nil, nil)
+}
+
+func (c *Client) UpdateSubproject(ctx context.Context, p, id, name string, revision int64) (Object, error) {
+	return c.call(ctx, "PATCH", children(p)+"/"+segment(id), Object{"name": name, "revision": revision}, nil)
+}
+
+func (c *Client) ArchiveSubproject(ctx context.Context, p, id, reason string, revision int64) (Object, error) {
+	return c.call(ctx, "POST", children(p)+"/"+segment(id)+"/archive", Object{"reason": reason, "revision": revision}, nil)
+}
+
+// RevokeAllClientKeys uses a named admin session, never a consumer token.
+func RevokeAllClientKeys(ctx context.Context, base, session, workspace, client, reason string) error {
+	cookie := http.Cookie{Name: "gateway_admin_session", Value: session}
+	if session == "" || cookie.Valid() != nil || strings.ContainsAny(session, " ,") {
+		return errors.New("invalid session")
+	}
+	_, err := NewClient(base, "").request(ctx, "POST", "/admin/workspaces/"+segment(workspace)+"/access-clients/"+segment(client)+"/revoke-all", Object{"reason": reason}, map[string]string{"Cookie": cookie.String()}, nil)
+	return err
+}
+
+func (c *Client) a2aPath(a Agent, path string) (string, error) {
+	prefix := c.base + "/projects/"
+	suffix := "/agents/" + segment(a.Alias) + "/.well-known/agent-card.json"
+	id, err := url.PathUnescape(strings.TrimSuffix(strings.TrimPrefix(a.CardURL, prefix), suffix))
+	if err != nil || a.CardURL != prefix+segment(id)+suffix {
+		return "", errors.New("untrusted card URL")
+	}
+	return project(id) + "/agents/" + segment(a.Alias) + "/http/v1/" + path, nil
+}
+
+func a2aHeaders() map[string]string {
+	return map[string]string{"A2A-Version": "1.0", "A2A-Extensions": ReceiptURI}
+}
+
+func (c *Client) a2a(ctx context.Context, a Agent, method, path string, body Object) (Object, error) {
+	path, err := c.a2aPath(a, path)
+	if err != nil {
+		return nil, err
+	}
+	return c.call(ctx, method, path, body, a2aHeaders())
+}
+
+func (c *Client) SendMessage(ctx context.Context, a Agent, body Object) (Object, error) {
+	return c.a2a(ctx, a, "POST", "message:send", body)
+}
+
+func (c *Client) GetTask(ctx context.Context, a Agent, id string) (Object, error) {
+	return c.a2a(ctx, a, "GET", "tasks/"+segment(id), nil)
+}
+
+func (c *Client) CancelTask(ctx context.Context, a Agent, id string) (Object, error) {
+	return c.a2a(ctx, a, "POST", "tasks/"+segment(id)+":cancel", Object{})
 }

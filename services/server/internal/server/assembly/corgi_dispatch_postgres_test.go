@@ -16,7 +16,7 @@ import (
 )
 
 // AA-13 wiring on real PostgreSQL and the real author pipeline. The Gateway is
-// a stand-in here (the real one is exercised in internal/corgi): this test is
+// a stand-in here: this test is
 // about acceptance routing, the task snapshot, refusals and the result applier.
 
 type stubRuntime struct{ sends *int }
@@ -27,20 +27,16 @@ func (r stubRuntime) Acquire(context.Context, string, corgi.Progress) (corgi.Dis
 
 type stubLease struct{ sends *int }
 
-func (stubLease) Binding(context.Context, string) (corgi.Binding, error) {
-	return corgi.Binding{ID: "bind_stub", Revision: 1}, nil
-}
-func (l stubLease) Invoke(_ context.Context, name string, _ corgisdk.SendMessageRequest) (*corgisdk.Task, error) {
+func (l stubLease) SendMessage(_ context.Context, name string, _ corgisdk.Object) (*corgi.RemoteTask, error) {
 	*l.sends++
 	if name == "qa-author" {
-		return &corgisdk.Task{ID: "task-draft", ContextID: "ctx-draft", Status: corgisdk.TaskStatus{State: "completed"}, Output: map[string]any{"candidate": map[string]any{"message": "已加入標題檢查。", "script": "await page.title();", "requestValidation": false}}}, nil
+		return &corgi.RemoteTask{ID: "task-draft", ContextID: "ctx-draft", State: "TASK_STATE_COMPLETED", Executor: corgi.Executor{Verified: true}, Output: map[string]any{"candidate": map[string]any{"message": "已加入標題檢查。", "script": "await page.title();", "requestValidation": false}}}, nil
 	}
-	return &corgisdk.Task{ID: "task-stub", ContextID: "ctx-stub", Status: corgisdk.TaskStatus{State: "completed"},
+	return &corgi.RemoteTask{ID: "task-stub", ContextID: "ctx-stub", State: "TASK_STATE_COMPLETED", Executor: corgi.Executor{Verified: true},
 		Output: map[string]any{"proposal": map[string]any{"message": "範圍已確認。"}}}, nil
 }
-func (stubLease) Release() {}
 
-func (stubLease) Snapshot(context.Context, corgi.Progress, bool) (*corgisdk.Task, error) {
+func (stubLease) Snapshot(context.Context, corgi.Progress, bool) (*corgi.RemoteTask, error) {
 	panic("unexpected task lookup")
 }
 
@@ -55,8 +51,7 @@ func newCorgiFlow(t *testing.T) (*bridgeFlow, string) {
 	router := agentaccess.NewService(p.DB)
 	p.AgentRouter = router
 	p.WithAuthor()
-	p.Subprojects = corgi.NewSubprojects(p.DB, nil, "")
-	t.Cleanup(p.Subprojects.Close)
+	p.Subprojects = corgi.NewSubprojects(p.DB, nil)
 	super := agentaccess.Actor{ID: "fx-super", Site: core.SuperAdmin}
 	extra, _ := json.Marshal(corgi.ParentExtra{Project: "testing", AccessClient: "ac_erp"})
 	src, err := router.CreateSource(ctx, super, agentaccess.CreateSourceInput{Kind: agentaccess.KindCorgi, Name: "corgi", Enabled: true, Roles: agentaccess.Roles,
@@ -96,7 +91,7 @@ func TestCorgiRouteIsAcceptedAndQueuedForTheDispatcher(t *testing.T) {
 	d.Runtime = stubRuntime{&sends}
 
 	v, err := d.Dispatch(f.ctx, run)
-	if err != nil || v.State != "closed" || v.Outcome != "succeeded" || sends != 1 || v.Progress.TaskID != "task-stub" || v.Progress.NativeState != "completed" {
+	if err != nil || v.State != "closed" || v.Outcome != "succeeded" || sends != 1 || v.Progress.TaskID != "task-stub" || v.Progress.A2AState != "TASK_STATE_COMPLETED" {
 		t.Fatalf("%+v %v sends=%d", v, err, sends)
 	}
 	if st := f.runState(t, run); st != "succeeded" || f.assistantMessages(t) != 1 {

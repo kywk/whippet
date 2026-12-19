@@ -64,7 +64,7 @@ flowchart TD
 | agent_instances / pairing_codes | 來源、instance、公開驗證材料、憑證世代、能力摘要、容量、last_seen、撤銷時間。配對碼只存摘要，交易鎖定一次兌換 |
 | execution_policies / probes | workspace、instance、環境摘要、目錄配置、站台範圍版、階段、帳號授權版、登入模式、複驗要求。探測另含 challenge、結果與到期時間，禁止跨環境沿用 |
 | corgi_links | 每工作區一列，來源 Client、母案、externalProjectId、原始建立資料與冪等鍵、正式子案、狀態及 revision。母案與外部 ID 唯一，正式子案不可綁兩工作區 |
-| dispatches / attempts | run 唯一路由快照、請求摘要、傳輸狀態、SDK 配給與遠端 ID。每 Run 最多一個有效 attempt，租約世代遞增。以部分唯一索引與行鎖防搶單 |
+| dispatches / attempts | run 唯一路由快照、請求摘要、傳輸狀態、子案別名與遠端 ID。每 Run 最多一個有效 attempt，租約世代遞增。以部分唯一索引與行鎖防搶單 |
 | delivery_receipts / audit | 依已驗證主體、工作區、動作、冪等鍵唯一，保存請求摘要、結果參照與錯誤。記錄配對、權限、檢查、帳密交付、工具、取消、採認與發佈，不記秘密 |
 | execution_evidence | 每次正式 attempt 一個終態證據清單，保存腳本、bundle、角色與環境摘要、附件雜湊、驗證結論及失效原因。保留不通過紀錄 |
 
@@ -104,8 +104,8 @@ sequenceDiagram
     participant W as Whippet
     participant G as Corgi SDK 與 Gateway
     actor A as Corgi 管理員
-    W->>G: 母案 Plan 與註冊缺件
-    A->>G: 核准母案需求、技能及建立權
+    W->>G: ListAgents 母案與 FetchJWKS
+    A->>G: 發布角色別名並授予子案建立權
     W->>W: 首次指派寫入工作區建立意圖
     W->>G: CreateSubproject 原始冪等鍵
     alt 回應遺失
@@ -113,10 +113,12 @@ sequenceDiagram
     end
     G-->>W: 正式子案 ID 和待配置狀態
     A->>G: 預覽、配置當地 Agent 並啟用
-    W->>G: Open 與 Status
-    G-->>W: 逐需求可用性與配給版本
-    W->>G: Invoke 固定 messageId
+    W->>G: GetSubproject 與 ListAgents
+    G-->>W: 子案狀態與別名可用性
+    W->>G: GetAgent 後 SendMessage 固定 messageId
     G-->>W: taskId、contextId 與狀態
+    W->>G: GetTask 或 CancelTask
+    W->>W: 完成時驗證 receipt/v1
 ```
 
 ## 6. 中斷與回收

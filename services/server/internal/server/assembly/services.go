@@ -34,7 +34,7 @@ type services struct {
 	BrowserService    *browser.Service
 	RunService        *run.Service
 	AssignmentService *run.AssignmentService
-	Subprojects       *corgi.Subprojects // SP6 parent/subproject manager (AA-12)
+	Subprojects       *corgi.Subprojects // Corgi v2 parent/subproject manager (AA-12)
 	AgentRouter       agentaccess.Router
 	ManagedRelay      *modelchannel.Relay
 	ManagedStore      *modelchannel.PGStore

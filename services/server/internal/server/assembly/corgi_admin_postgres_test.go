@@ -5,12 +5,13 @@ package assembly
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/whippet/whippet/services/server/internal/access"
@@ -22,23 +23,20 @@ import (
 )
 
 // Real PostgreSQL through the HTTP routes: first Corgi selection answers 202
-// with a linkId and writes only the intent (the upstream here is unreachable on
-// purpose, so any call from the request path would surface as a failure), a
+// with a linkId and writes only the intent, a
 // repeat reuses the link, changing the parent is refused with an impact list,
-// and only Superadmin can register.
+// and only Superadmin can diagnose.
 func TestCorgiAdminHTTPPostgres(t *testing.T) {
 	p, ctx := workspaceTestDB(t)
 	vault, err := workspace.NewSecretVault(base64.StdEncoding.EncodeToString([]byte(strings.Repeat("k", 32))))
 	if err != nil || vault == nil {
 		t.Fatal(err)
 	}
-	skills, _ := filepath.Abs("../../../../../runtimes/worker/skills")
-	subs := corgi.NewSubprojects(p.DB, corgi.VaultKeyOpener(p.DB, func() corgi.ModelKeyVault { return vault }, modelchannel.KeyAAD), skills)
-	defer subs.Close()
+	subs := corgi.NewSubprojects(p.DB, corgi.VaultKeyOpener(p.DB, func() corgi.ModelKeyVault { return vault }, modelchannel.KeyAAD))
 	deps := p.httpDependencies(nil)
 	deps.Sessions = access.NewSessions()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	api := httpapi.New(deps, nil, nil, "fixture-manager", log).WithAdminAccess(fixtureAdminKey, "").WithCorgi(subs, skills)
+	api := httpapi.New(deps, nil, nil, "fixture-manager", log).WithAdminAccess(fixtureAdminKey, "").WithCorgi(subs)
 	api = api.WithAgentAdmin(httpapi.AgentAdmin{
 		Admin:   agentaccess.NewService(p.DB),
 		Secrets: agentSecretStore{db: p.DB, vault: func() *workspace.SecretVault { return vault }},
@@ -101,7 +99,46 @@ func TestCorgiAdminHTTPPostgres(t *testing.T) {
 			t.Fatalf("%s accepted: %d %s", bad, c, b)
 		}
 	}
-	code, body := create("req-c-ok", "http://127.0.0.1:1") // unreachable on purpose
+	var creates, archives atomic.Int32
+	external := corgi.ExternalProjectID(ws.ID)
+	child := fmt.Sprintf(`{"id":"child","name":"corgi http","externalProjectId":"%s","status":"AVAILABLE","revision":7}`, external)
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/projects/testing/agents", func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"items":[{"alias":"workspace-setup"},{"alias":"qa-author"}]}`)
+	})
+	mux.HandleFunc("GET /v1/.well-known/jwks.json", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"keys":[{"kid":"test","kty":"OKP","crv":"Ed25519","x":"%s"}]}`, base64.RawURLEncoding.EncodeToString(make([]byte, 32)))
+	})
+	mux.HandleFunc("POST /v1/projects/testing/subprojects", func(w http.ResponseWriter, r *http.Request) {
+		creates.Add(1)
+		var body struct{ ExternalProjectID, Name string }
+		if json.NewDecoder(r.Body).Decode(&body) != nil || body.ExternalProjectID != external || body.Name != "corgi http" || r.Header.Get("Idempotency-Key") == "" {
+			t.Error("bad create")
+		}
+		w.WriteHeader(503) // Gateway committed but the response was lost.
+	})
+	mux.HandleFunc("GET /v1/projects/testing/subprojects", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("externalProjectId") != external {
+			t.Error("missing external id")
+		}
+		fmt.Fprintf(w, `{"subprojects":[%s]}`, child)
+	})
+	mux.HandleFunc("GET /v1/projects/testing/subprojects/child", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, child) })
+	mux.HandleFunc("GET /v1/projects/child/agents", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, `{"items":[{"alias":"qa-author"}]}`) })
+	mux.HandleFunc("POST /v1/projects/testing/subprojects/child/archive", func(w http.ResponseWriter, r *http.Request) {
+		archives.Add(1)
+		var body struct {
+			Revision int
+			Reason   string
+		}
+		if json.NewDecoder(r.Body).Decode(&body) != nil || body.Revision != 7 || body.Reason != "done" {
+			t.Error("bad archive")
+		}
+		io.WriteString(w, `{"id":"child","status":"ARCHIVED"}`)
+	})
+	gateway := httptest.NewServer(mux)
+	defer gateway.Close()
+	code, body := create("req-c-ok", gateway.URL)
 	if code != 201 || strings.Contains(body, "wk-integration-secret") {
 		t.Fatalf("create corgi %d %s", code, body)
 	}
@@ -175,23 +212,42 @@ func TestCorgiAdminHTTPPostgres(t *testing.T) {
 	}
 
 	// Changing the parent while a workspace is mapped is refused and lists it.
-	change := map[string]any{"requestId": "req-c-change", "expectedRevision": src.Revision, "config": map[string]any{"baseURL": "http://127.0.0.1:1", "config": map[string]any{"project": "other"}}}
+	change := map[string]any{"requestId": "req-c-change", "expectedRevision": src.Revision, "config": map[string]any{"baseURL": gateway.URL, "config": map[string]any{"project": "other"}}}
 	if c, b := call(nil, "PUT", "/api/admin/agent-sources/"+src.ID, change); c != 409 || !strings.Contains(b, "corgi_mapping_impact") || !strings.Contains(b, ws.ID) {
 		t.Fatalf("parent change must be refused with the impact list: %d %s", c, b)
 	}
 	// Rotating the key alone is allowed.
-	rotate := map[string]any{"requestId": "req-c-rotate", "expectedRevision": src.Revision, "config": map[string]any{"baseURL": "http://127.0.0.1:1", "config": map[string]any{"project": "testing"}, "rotateSecret": "wk-rotated"}}
+	rotate := map[string]any{"requestId": "req-c-rotate", "expectedRevision": src.Revision, "config": map[string]any{"baseURL": gateway.URL, "config": map[string]any{"project": "testing"}, "rotateSecret": "wk-rotated"}}
 	if c, b := call(nil, "PUT", "/api/admin/agent-sources/"+src.ID, rotate); c != 200 {
 		t.Fatalf("rotate %d %s", c, b)
 	}
 
-	// Register is Superadmin only; validate is offline and needs no Gateway.
-	reg := map[string]any{"requestId": "req-c-validate", "action": "validate"}
-	if c, _ := call(wsAdmin, "POST", "/api/admin/agent-sources/"+src.ID+"/register", reg); c != 403 {
-		t.Fatalf("workspace admin register want 403 got %d", c)
+	diagnosis := map[string]any{}
+	if c, _ := call(wsAdmin, "POST", "/api/admin/agent-sources/"+src.ID+"/diagnose", diagnosis); c != 403 {
+		t.Fatalf("workspace admin diagnose want 403 got %d", c)
 	}
-	code, body = call(nil, "POST", "/api/admin/agent-sources/"+src.ID+"/register", reg)
-	if code != 200 || !strings.Contains(body, `"manifestHash":"sha256:`) || strings.Contains(body, "wk-") {
-		t.Fatalf("validate %d %s", code, body)
+	if c, b := call(nil, "POST", "/api/admin/agent-sources/"+src.ID+"/diagnose", diagnosis); c != 200 || !strings.Contains(b, `"ok":true`) || strings.Contains(b, "wk-") {
+		t.Fatalf("diagnostics %d %s", c, b)
+	}
+	if creates.Load() != 0 {
+		t.Fatal("created synchronously")
+	}
+	if err := subs.Process(ctx); err != nil {
+		t.Fatal(err)
+	}
+	base := "/api/workspaces/" + ws.ID + "/corgi-link/"
+	if c, b := call(wsAdmin, "POST", base+"reconcile", map[string]string{"requestId": "req-c-reconcile"}); c != 200 || !strings.Contains(b, `"status":"partial"`) || !strings.Contains(b, `"aliases":[`) || creates.Load() != 1 {
+		t.Fatalf("reconcile %d %s", c, b)
+	}
+	archive := map[string]string{"requestId": "req-c-archive", "projectId": "child", "reason": "done"}
+	if c, _ := call(qa, "POST", base+"archive", archive); c != 403 {
+		t.Fatal(c)
+	}
+	for i := 0; i < 2; i++ {
+		c, b := call(wsAdmin, "POST", base+"archive", archive)
+		var response struct{ Link corgi.Link }
+		if c != 200 || json.Unmarshal([]byte(b), &response) != nil || response.Link.Status != corgi.LinkArchived || archives.Load() != 1 {
+			t.Fatalf("archive %d %s", c, b)
+		}
 	}
 }

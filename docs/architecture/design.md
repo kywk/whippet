@@ -1,12 +1,12 @@
 # Whippet 架構與協定
 
-[Agent 接入與委派執行架構](agent-access.md)為三種來源與 Corgi SP6 的目標設計。下方執行邊界及[單軌架構](agent-gateway.md)記錄改版前現況。
+[Agent 接入與委派執行架構](agent-access.md)為三種來源與 Corgi Go SDK v2 的整合設計。另見[來源與派工](agent-gateway.md)。
 
 下一階段的[QA 測試流程設計](qa-workflow.md)說明待實作的非同步訊息、對帳與安全復原。上線介面以現行契約為準。
 
 ## 執行邊界
 
-對話撰稿與撰稿後驗證、外部 MCP 接單及 MCP 互動瀏覽器由 Corgi 派工。Workspace 缺少 Project、有效 Key 或對應目標時，入口回覆 `gateway_unavailable`。正式 Run、retest、inspection 與登入驗證由受管 Manager 從 PostgreSQL 佇列領取。兩種工作共用 Manager 的實體容量與占用計算。
+工作區依角色指派來源。Corgi 為選用服務，透過[子案及 A2A](corgi-consumer-sdk.md)派工。正式 Run、重測、inspection 與登入驗證由受管 Manager 從 PostgreSQL 佇列領取。
 
 Web 經 Server HTTP API 管理 Workspace、Test、Module、Plan 與版本。Server 在 PostgreSQL 保存權限、固定的任務快照、attempt、驗證與發佈結果。Manager 主動建立 WSS，啟動 Docker Worker 並上傳附件，回收容器後釋放名額。
 
@@ -49,7 +49,7 @@ Server 使用獨立、無工具的 Responses 請求判斷最新對話是否與�
 | run | 執行正式 Run、retest、inspection，接收事件、結果與 Artifact，CreateRun、Complete、ListArtifacts | InsertRun、LockAttempt、SaveResult、SaveArtifact |
 | plan | Use Case 階段編排、重試、組合及發佈，ConfirmPlan、RetryPlanStage、PublishPlan | LockPlan、LoadPinnedModules、UpdateStage |
 | author | 對話意圖、快照、輸出驗證、續寫與外部接單，CreateAuthor、ContinueAuthor、SubmitExternalAuthor | AppendTurn、LockClaim、SaveSubmission |
-| corgi | 對應既有 internal/agentgateway 客戶端，管理 Project、目標、Assignment、回呼與退避，Admit、Reconcile | ReadTargets、InsertDispatch、LockReceipt、UpdateHealth |
+| corgi | 封裝 Go SDK v2、母案診斷、子案映射、A2A 派工與回條驗證 | corgi_links、dispatch_attempts |
 | browser | 互動租約、憑證授權與呼叫去重，OpenBrowserLease、ReserveBrowserCall、CloseBrowserLease | LockLease、FindRequest、SaveCall |
 | node | Manager 登錄、WSS session、心跳、占用與 Workspace 指派，Attach、Claim、ReleaseSlots | LockCapacity、ReadAssignments、ReserveSlot |
 | customreport | 客製報告預覽、驗證、採用，Preview、Decide、ForPublication | LoadEvidence、SavePreview、LockDecision |
@@ -59,14 +59,14 @@ Server 使用獨立、無工具的 Responses 請求判斷最新對話是否與�
 ### 跨領域呼叫與交易
 
 - **Plan 發佈。** 現況 Plan → testcase 有 55 對索引呼叫。由 plan service 開交易、鎖定 Plan 狀態，再透過呼叫端定義的版本介面發佈已固定的模組與組合版本。同一交易內更新 Plan；中途 revision 衝突須整筆回滾。
-- **撰稿與驗證。** author 透過 workspace 的 ScopeReader、testcase 的 DraftReader 取得指定 Workspace 的快照，以 corgi 的 DispatchWriter 在建立 Run 的交易內寫入派工紀錄。缺對應目標回 gateway_unavailable。Corgi 網路呼叫在提交後進行，重試沿用派工識別。結果回寫時以 attempt 與提交識別去重，再交給草稿或 Plan 完成操作。以組裝層接回呼可避免 corgi 與 author 彼此匯入。
-- **節點與執行。** 本地 Claim 與 Corgi 受管節點共用 node 的容量判定與鎖；保留席位和綁定 attempt 同成敗。run 擁有執行狀態，node 擁有連線 epoch、容量與占用。登入驗證由 workspace 提供角色與範圍，交 run 排入純 Playwright 佇列。
-- **互動租約。** MCP 從驗證後的 Token 帶入 Workspace 與 Token 身分。browser 在同交易核對擁有者、租約與 request ID 後保留呼叫，透過 corgi 送出瀏覽器要求。跨 Workspace 或 Token 依契約回 404。customreport 只透過 EvidenceReader 讀指定 Run 證據，採用結果由 testcase 在發佈交易中核對。
+- **撰稿與驗證。** author 透過 workspace 的 ScopeReader、testcase 的 DraftReader 取得指定 Workspace 的快照，由來源路由服務 在建立 Run 的交易內寫入派工紀錄。Corgi 網路呼叫在提交後進行，重試沿用派工識別。結果回寫時以 attempt 與提交識別去重，再交給草稿或 Plan 完成操作。以組裝層接回呼可避免 corgi 與 author 彼此匯入。
+- **節點與執行。** 本地 Claim 使用 node 的容量判定與鎖；保留席位和綁定 attempt 同成敗。run 擁有執行狀態，node 擁有連線 epoch、容量與占用。登入驗證由 workspace 提供角色與範圍，交 run 排入純 Playwright 佇列。
+- **互動租約。** MCP 從驗證後的 Token 帶入 Workspace 與 Token 身分。browser 在同交易核對擁有者、租約與 request ID 後保留呼叫，送出瀏覽器要求。跨 Workspace 或 Token 依契約回 404。customreport 只透過 EvidenceReader 讀指定 Run 證據，採用結果由 testcase 在發佈交易中核對。
 - 同一使用案例由最外層 service 決定 commit。跨領域操作由組裝層提供綁定同一交易的窄介面，各 store 只執行其 SQL。HTTP、MCP 與 WSS 分別注入所需 service；共用領域授權與去重檢查。HTTP handler 不取得 DB，WSS Engine 不持有全域 Store。
 
 ### 混合符號與搬移順序
 
-Postgres.DB 留在啟動組裝；Artifacts 注入 run；Secrets、CredentialTLS、WorkspaceLoginEnabled 歸 workspace；nodeConnections 歸 node；gateway 歸 corgi；AuthorIntent、NewTestReview 由 author 接收。model.go 的 Store 依實際消費者拆開，DTO 隨資料主責移動；postgres.go 的各方法見對照表。tool_registry 的契約讀取應抽為 author 與 mcp 共用的唯讀元件，保持 contracts 中單一註冊表。execution_gate 的範圍判定由 workspace 提供，撰稿輸入整理由 author 接手。gateway_routing 中只分析 Project、Key 與目標。Manager 的 WSS 與 Worker 的 builtin、Vercel、Pi 邊界沿用；本草案未提出跨程序協定變更。
+Postgres.DB 留在啟動組裝；Artifacts 注入 run；Secrets、CredentialTLS、WorkspaceLoginEnabled 歸 workspace；nodeConnections 歸 node；gateway 歸 corgi；AuthorIntent、NewTestReview 由 author 接收。model.go 的 Store 依實際消費者拆開，DTO 隨資料主責移動；postgres.go 的各方法見對照表。tool_registry 的契約讀取應抽為 author 與 mcp 共用的唯讀元件，保持 contracts 中單一註冊表。execution_gate 的範圍判定由 workspace 提供，撰稿輸入整理由 author 接手。Manager 的 WSS 與 Worker 的 builtin、Vercel、Pi 邊界沿用；本草案未提出跨程序協定變更。
 
 | STC-9 建議順序 | 每步驗證（後續實作時執行） |
 | --- | --- |

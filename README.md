@@ -4,7 +4,7 @@ Self-hosted Playwright 測試平台，讓 QA 透過對話建立、驗證與發�
 
 最近完成事項、下一個可執行任務、環境需求與驗收證據見 [實作計畫](docs/tracking/implementation.md)。
 
-Whippet 可獨立執行 Playwright 測試。若工作區要透過 Corgi 設定測試範圍或撰稿，請依序完成[部署與子路徑設定](deploy/README.md)、[母案註冊與新工作區配給](docs/guides/corgi-operations-runbook.md)、[工作區驗收](docs/guides/agent-gateway-integration.md)。Server 使用[內附 Go SDK](third_party/corgi-sdk-go/VENDORED.md)。
+Whippet 可獨立執行 Playwright 測試。若工作區要透過 Corgi 設定測試範圍或撰稿，請依序完成[部署與子路徑設定](deploy/README.md)、[母案診斷與工作區子案設定](docs/guides/corgi-operations-runbook.md)、[工作區驗收](docs/guides/agent-gateway-integration.md)。Server 使用[內附 Corgi v2 Go SDK](third_party/corgi-sdk-go/README.md)。
 
 ## 本機啟動
 

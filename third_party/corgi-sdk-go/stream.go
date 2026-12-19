@@ -2,142 +2,78 @@ package corgi
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"strings"
 )
 
-// EventStream reads native task events or independent A2A events.
+// EventStream reads one A2A response per SSE event.
 type EventStream struct {
-	release func()
-	native  func([]byte) (*Task, error)
-	body    io.ReadCloser
-	scanner *bufio.Scanner
-	current StreamEvent
-	err     error
-	closed  bool
+	body   io.ReadCloser
+	reader *bufio.Reader
+	skipLF bool
+	first  bool
 }
 
-func newEventStream(body io.ReadCloser) *EventStream {
-	scanner := bufio.NewScanner(body)
-	// Allow large artifact payloads in SSE events (up to 16 MiB per line).
-	scanner.Buffer(make([]byte, 64*1024), 16*1024*1024)
-	return &EventStream{
-		body:    body,
-		scanner: scanner,
+func (c *Client) StreamMessage(ctx context.Context, a Agent, body Object) (*EventStream, error) {
+	path, err := c.a2aPath(a, "message:stream")
+	if err != nil {
+		return nil, err
 	}
+	h := a2aHeaders()
+	h["Accept"] = "text/event-stream"
+	res, err := c.open(ctx, "POST", path, body, h)
+	if err != nil {
+		return nil, err
+	}
+	return &EventStream{body: res.Body, reader: bufio.NewReader(res.Body), first: true}, nil
 }
 
-// Next advances to the next SSE event. It returns false when the stream ends or an error occurs.
-// Call Err() after Next() returns false to distinguish normal EOF from an error.
-func (s *EventStream) Next() bool {
-	if s.closed || s.err != nil {
-		return false
-	}
+func (s *EventStream) Close() error { return s.body.Close() }
 
-	var dataLines []string
-	for s.scanner.Scan() {
-		line := strings.TrimSuffix(s.scanner.Text(), "\r")
-		if line == "" {
-			if len(dataLines) == 0 {
+// Read LF, CRLF or CR without waiting for another byte after a bare CR.
+func (s *EventStream) line() (string, error) {
+	var line strings.Builder
+	for {
+		b, err := s.reader.ReadByte()
+		if err != nil {
+			return "", err
+		}
+		if s.skipLF {
+			s.skipLF = false
+			if b == '\n' {
 				continue
 			}
-			if s.decodeEvent(strings.Join(dataLines, "\n")) {
-				return true
-			}
-			return false
 		}
-		// Comments start with ':'
-		if strings.HasPrefix(line, ":") {
-			continue
+		if b == '\r' || b == '\n' {
+			s.skipLF = b == '\r'
+			return line.String(), nil
 		}
-		if strings.HasPrefix(line, "data:") {
-			val := strings.TrimPrefix(line, "data:")
-			val = strings.TrimPrefix(val, " ")
-			dataLines = append(dataLines, val)
+		line.WriteByte(b)
+	}
+}
+
+// Next returns io.EOF when the stream ends. Call Close even on early exit.
+func (s *EventStream) Next() (Object, error) {
+	var data []string
+	for {
+		line, err := s.line()
+		if err != nil {
+			return nil, err
+		}
+		if s.first {
+			line = strings.TrimPrefix(line, "\uFEFF")
+			s.first = false
+		}
+		if line == "" && len(data) > 0 {
+			var event Object
+			err := json.Unmarshal([]byte(strings.Join(data, "\n")), &event)
+			return event, err
+		}
+		field, value, _ := strings.Cut(line, ":")
+		if field == "data" {
+			data = append(data, strings.TrimPrefix(value, " "))
 		}
 	}
-
-	if err := s.scanner.Err(); err != nil {
-		s.err = fmt.Errorf("corgi: read SSE stream: %w", err)
-		return false
-	}
-
-	// Flush trailing event if the stream ended without a final blank line.
-	if len(dataLines) > 0 {
-		return s.decodeEvent(strings.Join(dataLines, "\n"))
-	}
-	return false
-}
-
-func (s *EventStream) decodeEvent(payload string) bool {
-	if s.native != nil {
-		task, err := s.native([]byte(payload))
-		s.err = err
-		s.current = StreamEvent{Task: task}
-		return err == nil
-	}
-	trimmed := strings.TrimSpace(payload)
-	if trimmed == "" || trimmed == "[DONE]" {
-		return false
-	}
-
-	var ev StreamEvent
-	if err := json.Unmarshal([]byte(trimmed), &ev); err != nil {
-		s.err = fmt.Errorf("corgi: decode SSE event JSON: %w", err)
-		return false
-	}
-
-	// Support wrapped StreamEvent ({"task":...}, {"statusUpdate":...}, {"artifactUpdate":...}, {"message":...}).
-	if ev.Task != nil || ev.StatusUpdate != nil || ev.ArtifactUpdate != nil || ev.Message != nil {
-		s.current = ev
-		return true
-	}
-
-	// Check if server emitted an inline error envelope inside SSE data.
-	var errProbe struct {
-		Error *rawErrorObject `json:"error,omitempty"`
-	}
-	if err := json.Unmarshal([]byte(trimmed), &errProbe); err == nil && errProbe.Error != nil {
-		apiErr := &APIError{RawBody: trimmed}
-		parseErrorPayload([]byte(trimmed), apiErr)
-		s.err = apiErr
-		return false
-	}
-
-	// Fallback: unwrapped Task object with id + status.state.
-	var rawTask Task
-	if err := json.Unmarshal([]byte(trimmed), &rawTask); err == nil && rawTask.ID != "" && rawTask.Status.State != "" {
-		s.current = StreamEvent{Task: &rawTask}
-		return true
-	}
-
-	s.err = fmt.Errorf("corgi: unrecognized SSE event payload: %s", trimmed)
-	return false
-}
-
-// Event returns the most recently decoded StreamEvent from Next().
-func (s *EventStream) Event() StreamEvent {
-	return s.current
-}
-
-// Err returns any error encountered while reading or decoding the stream.
-func (s *EventStream) Err() error {
-	return s.err
-}
-
-// Close closes the underlying HTTP response body.
-func (s *EventStream) Close() error {
-	if s.closed {
-		return nil
-	}
-	s.closed = true
-	if s.release != nil {
-		s.release()
-	}
-	if s.body != nil {
-		return s.body.Close()
-	}
-	return nil
 }

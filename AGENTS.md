@@ -34,9 +34,9 @@ Self-hosted Playwright 平台。使用繁體中文與台灣用語；優先交付
 
 ## 需求與任務入口
 
-- 通訊與工具介面見 [Whippet 契約](contracts/whippet-v1.md)、[Corgi 單軌契約](contracts/corgi-single-track-v1.md) 與 [客製報告契約](contracts/custom-report-v1.md)。
+- 通訊與工具介面見 [Whippet 契約](contracts/whippet-v1.md)、[Corgi Go SDK v2 契約](contracts/corgi-consumer-sdk-v2.md) 與 [客製報告契約](contracts/custom-report-v1.md)。
 
-- Agent 接入、Corgi SP6 與 Playwright 委派依[定案規格](docs/requirements/agent-access/spec.md)、[架構](docs/architecture/agent-access.md)、[目標契約](contracts/agent-access-v1.md)與[首批開工說明](docs/requirements/agent-access/pm-prompt.md)。AA 計畫取代舊 CS 開工草案。
+- Agent 接入、Corgi Go SDK v2 與 Playwright 委派依[定案規格](docs/requirements/agent-access/spec.md)、[架構](docs/architecture/agent-access.md)、[目標契約](contracts/agent-access-v1.md)與[首批開工說明](docs/requirements/agent-access/pm-prompt.md)。AA 計畫取代舊 CS 開工草案。
 
 - 修改功能或判斷範圍：讀 [MVP 規格](docs/requirements/mvp.md)。
 - Use Case、模組庫、MCP 或 Agent adapter：讀 [Use Case 與 Agent 平台化規格](docs/requirements/usecase-agent-platform.md)。

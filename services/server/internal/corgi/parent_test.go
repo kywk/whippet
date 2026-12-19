@@ -2,57 +2,11 @@ package corgi
 
 import (
 	"errors"
-	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
 	corgisdk "github.com/whippet/corgi/sdks/go"
 )
-
-func skillsRoot(t *testing.T) string {
-	t.Helper()
-	p, _ := filepath.Abs("../../../../runtimes/worker/skills")
-	return p
-}
-
-func TestManifestIsValidAndDeterministic(t *testing.T) {
-	doc, err := SP6Manifest(skillsRoot(t), "testing", "ac_x")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(doc.Skills) != 8 || len(doc.Agents) != 2 || doc.Namespace != "whippet" || doc.AccessClient != "ac_x" {
-		t.Fatalf("shape: %d skills %d agents", len(doc.Skills), len(doc.Agents))
-	}
-	m, err := corgisdk.Validate(corgisdk.ManifestInput{Document: doc})
-	if err != nil || !strings.HasPrefix(m.ManifestHash, "sha256:") {
-		t.Fatalf("validate: %v", err)
-	}
-	again, _ := SP6Manifest(skillsRoot(t), "testing", "ac_x")
-	m2, err := corgisdk.Validate(corgisdk.ManifestInput{Document: again})
-	if err != nil || m2.ManifestHash != m.ManifestHash {
-		t.Fatalf("hash not deterministic: %v", err)
-	}
-	if len(m.Agents) != 2 {
-		t.Fatalf("requirements: %+v", m.Agents)
-	}
-	for _, s := range doc.Skills {
-		if len(s.Content) > 32768 {
-			t.Errorf("%s over 32 KiB", s.Name)
-		}
-	}
-}
-
-func TestManifestRejectsBadInput(t *testing.T) {
-	doc, _ := SP6Manifest(skillsRoot(t), "testing", "")
-	doc.Skills[0].Content = strings.Repeat("a", 32769)
-	if _, err := corgisdk.Validate(corgisdk.ManifestInput{Document: doc}); err == nil {
-		t.Fatal("oversized skill accepted")
-	}
-	if _, err := SP6SkillBody(skillsRoot(t), "no-such-skill"); err == nil {
-		t.Fatal("missing skill accepted")
-	}
-}
 
 func TestGatewayURLAndParentConfigValidation(t *testing.T) {
 	for _, ok := range []string{"https://corgi.example.com", "http://127.0.0.1:8080", "http://localhost:1"} {
@@ -90,7 +44,7 @@ func TestStatusMappingCoversTheSixCorgiStates(t *testing.T) {
 
 func TestClassifyUpstreamErrors(t *testing.T) {
 	api := func(code int, after time.Duration) error {
-		return errors.Join(&corgisdk.SDKError{Code: "x", TraceID: "tr"}, &corgisdk.APIError{StatusCode: code, RetryAfter: after})
+		return &corgisdk.ProblemDetail{Status: code, Body: corgisdk.Object{"traceId": "tr", "retryAfter": after.Seconds()}}
 	}
 	if u := classify(api(429, 7*time.Second)); u.status != 429 || u.retryAfter != 7*time.Second || u.unknown || u.trace != "tr" {
 		t.Fatalf("429: %+v", u)
