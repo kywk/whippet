@@ -2,6 +2,31 @@
 
 需求與技術邊界見 [MVP 規格](../requirements/mvp.md) 與 [架構設計](../architecture/design.md)。
 
+## 系統改善 RF
+
+[規格](../requirements/refactor/spec.md) · [架構流程圖](../architecture/refactor.md) · [任務卡](../requirements/refactor/tickets/README.md) · [驗收](../requirements/refactor/acceptance.md) · [開工](../requirements/refactor/pm-prompt.md) · [分工](delegation.md#系統改善-rf)
+
+| 批次 | 交付門檻 |
+| --- | --- |
+| 1 機密處理 | 遮罩結果與分支錯誤一致，各入口放行與拒絕有證據 |
+| 2 對話與子案 | 歷史連結一致、長對話量測、切區與延遲測試通過 |
+| 3 模組整理 | API 請求相容、隔離 PostgreSQL 派工回歸通過 |
+| 4 效能決策 | 交兩份量測結論。若需改變排程或契約，另開實作卡 |
+
+每批整合依驗收矩陣 H 核對各入口，缺環境須明列缺口。獨立工作可先行，未驗項不宣告通過。
+
+| 批次 | 任務 | 前置 | 狀態 | Owner | 成果與驗證 |
+| --- | --- | --- | --- | --- | --- |
+| 0 | RF-00 設計與開工文件 | 83f6f72 | 完成 | Codex | 2026-12-20 四批八卡，115 個文件連結與四張 Mermaid 語法通過。現行 Web API 76 項與訊息復原檢查通過。尚未實作 RF-01 至 08。 |
+| 1 | [RF-01 Manager 機密遮罩](../requirements/refactor/tickets/rf-01.md) | RF-00 | 待辦 | — | — |
+| 1 | [RF-02 Worker 敏感輸出判斷](../requirements/refactor/tickets/rf-02.md) | RF-00 | 待辦 | — | — |
+| 2 | [RF-03 對話 Run 索引](../requirements/refactor/tickets/rf-03.md) | 第 1 批整合 | 待辦 | — | — |
+| 2 | [RF-05 子案輪詢與切區](../requirements/refactor/tickets/rf-05.md) | 第 1 批整合 | 待辦 | — | — |
+| 3 | [RF-04 Corgi 派工分檔](../requirements/refactor/tickets/rf-04.md) | 第 2 批整合 | 待辦 | — | — |
+| 3 | [RF-06 Web API 領域拆分](../requirements/refactor/tickets/rf-06.md) | 第 2 批整合 | 待辦 | — | — |
+| 4 | [RF-07 慢速派工與控制延遲](../requirements/refactor/tickets/rf-07.md) | RF-04 與第 3 批整合 | 待辦 | — | — |
+| 4 | [RF-08 完整歷史查詢成本](../requirements/refactor/tickets/rf-08.md) | RF-06 與第 3 批整合 | 待辦 | — | — |
+
 ## Agent 接入與委派執行
 
 2026-12-19 [Corgi Go SDK v2](../../contracts/corgi-consumer-sdk-v2.md) 已改接母案診斷、子案管理、A2A 與回條驗簽。以本機 HTTP 替身驗證，實際 Gateway 仍待隔離驗收。以下批次紀錄屬先前版本。

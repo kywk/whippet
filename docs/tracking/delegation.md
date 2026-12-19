@@ -2,6 +2,23 @@
 
 依任務編號查詢負責角色與寫入範圍。各任務進度與驗收結果統一記錄於 [實作計畫](implementation.md)。
 
+## 系統改善 RF
+
+[規格](../requirements/refactor/spec.md) · [架構流程圖](../architecture/refactor.md) · [任務卡](../requirements/refactor/tickets/README.md) · [驗收](../requirements/refactor/acceptance.md) · [開工](../requirements/refactor/pm-prompt.md) · [進度](implementation.md#系統改善-rf)
+
+整合負責人持有兩份追蹤檔、跨模組介面、共用測試堆疊與交接。每批開工先登記具名 owner 及測試檔名。不得同時編輯同一檔案。整合 QA 使用各卡交付的版本逐入口驗收，回報證據及缺口，不直接修改實作。第 3 批接手前由第 2 批交回 Web 共用檔案。第 4 批兩張卡使用獨立資料庫及測試檔，效能量測錯開執行。
+
+| 任務 | 專責 | 寫入範圍 |
+| --- | --- | --- |
+| [RF-01 Manager 機密遮罩](../requirements/refactor/tickets/rf-01.md) | 受管執行 | services/manager/internal/manager/credential_artifacts.go 與對應測試 |
+| [RF-02 Worker 敏感輸出判斷](../requirements/refactor/tickets/rf-02.md) | Worker Harness | runtimes/worker/src/author/loop.ts 與對應測試 |
+| [RF-03 對話 Run 索引](../requirements/refactor/tickets/rf-03.md) | Web 歷程 | apps/web/src/ConversationPanel.tsx、apps/web/scripts/check-test-history.mjs |
+| [RF-05 子案輪詢與切區](../requirements/refactor/tickets/rf-05.md) | Web 子案 | apps/web/src/CorgiLink.tsx 與獨立輪詢測試 |
+| [RF-04 Corgi 派工分檔](../requirements/refactor/tickets/rf-04.md) | Server 派工 | services/server/internal/corgi/dispatch*.go、internal/server/assembly/corgi_dispatch* 測試 |
+| [RF-06 Web API 領域拆分](../requirements/refactor/tickets/rf-06.md) | Web 介面 | apps/web/src/api.ts、src/api/、scripts/check-workspace-api.mjs（後兩者相對 apps/web） |
+| [RF-07 慢速派工與控制延遲](../requirements/refactor/tickets/rf-07.md) | Server 效能 | services/server/internal/corgi 派工基準測試及獨立 assembly 測試 |
+| [RF-08 完整歷史查詢成本](../requirements/refactor/tickets/rf-08.md) | 資料效能 | services/server/internal/run 歷程基準測試及獨立 assembly 測試 |
+
 ## Agent 接入與委派執行
 
 [規格](../requirements/agent-access/spec.md) · [架構圖](../architecture/agent-access.md) · [目標契約](../../contracts/agent-access-v1.md) · [任務卡](../requirements/agent-access/tickets/README.md) · [驗收](../requirements/agent-access/acceptance.md) · [開工](../requirements/agent-access/pm-prompt.md) · [進度](implementation.md#agent-接入與委派執行)
