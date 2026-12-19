@@ -17,8 +17,8 @@
 (cd runtimes/worker && npm run typecheck && npm run build && npm run test:author && npm run test:adapter && npm run test:runtime && npm run test:memory)
 (cd runtimes/worker && node --test dist/author/module-staging.test.js dist/author/snapshot-runtime.test.js dist/author/workspace-interview.test.js)
 (cd services/server && go test -count=1 ./... && go vet ./...)
-(cd services/server && go test -count=1 -v ./internal/server/assembly -run 'Corgi|History')
-(cd apps/web && npm run build && node scripts/check-workspace-api.mjs)
+(cd services/server && go test -tags=integration -count=1 -v ./internal/server/assembly -run 'Corgi|History')
+(cd apps/web && npm run build && node scripts/check-workspace-api.mjs && node scripts/check-corgi-polling.mjs)
 git diff --check
 ```
 
@@ -52,6 +52,8 @@ Web 在另一終端以 `npm --prefix apps/web run preview -- --host 127.0.0.1 --
 整合另跑成功及故意斷言失敗各一條。比對 Run、Attempt、工具副作用次數、正式驗證與發佈結果。容量 1 時確認回收前不可接下一筆。涉及 Corgi 時加驗真實隔離 Gateway 的 Discovery、子案、A2A 及 receipt/v1，缺環境時保留缺口。
 
 ## 第四批決策
+
+[派工試驗與量測證據](../../tracking/handoff/2026-12-20-refactor.md#rf-07-排程決策) · [歷程查詢重跑方式](history-cost.md)
 
 以下數量為可重現的試驗設計，並非產品 SLA。R03 暖機 10 次後取 25 次中位數。R07、R08 每組先暖機，至少三輪，每輪至少 30 筆有效觀測，分列中位數、P95、失敗與逾時數。樣本不足時提供逐筆值，不推估 P95。時間分布與正確性分開判定。
 

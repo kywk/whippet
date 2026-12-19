@@ -8,7 +8,7 @@
 | view=summary | useTestHistory.ts 讀 formal、editing 分頁及 active 輪詢，每頁 25 筆。使用 ID、狀態、時間、種類、工作階段、版本與報告等摘要欄位。check-test-history.mjs 觀察分頁，check-publish-settle.mjs 和 check-stage-retry.mjs 模擬回應 |
 | view=summary&ids=… | useTestHistory.ts 補查關聯 Run 及更新狀態，每批最多 100 筆。history_store.go 同樣依 queue_seq 降冪，不能假設依傳入順序回傳 |
 
-## Sol 重跑
+## 重跑方式
 
 從 services/server 執行，TEST_DATABASE_URL 指向可建立資料庫的專用 PostgreSQL 16，啟動參數加上 `-c shared_preload_libraries=pg_stat_statements`。沿用 assembly 的 Flyway 與自動清理。快速試跑將 -run 改成 `'^TestRF08HistoryCost$/^100$'`。
 
@@ -16,7 +16,7 @@
 TEST_DATABASE_URL="${TEST_DATABASE_URL:?}" go test -tags integration,rf08 -count=1 -v -timeout 30m ./internal/server/assembly -run '^TestRF08HistoryCost$'
 ```
 
-同一測試建立 100、1000、10000 筆同時間成功 Run，每筆一條 256 bytes 進度。每組暖機一次，再取三輪各 30 次。各輪輸出中位數／P95、失敗及逾時。正式成本表由 Sol 量測填報。
+同一測試建立 100、1000、10000 筆同時間成功 Run，每筆一條 256 bytes 進度。每組暖機一次，再取三輪各 30 次。各輪輸出中位數／P95、失敗及逾時。見[實測成本表](../../tracking/handoff/2026-12-20-refactor.md#rf-08-歷程成本)與[測試程式](../../../services/server/internal/server/assembly/history_cost_postgres_test.go)。
 
 | 輸出 | 讀法 |
 | --- | --- |

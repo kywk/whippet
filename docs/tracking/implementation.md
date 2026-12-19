@@ -4,6 +4,8 @@
 
 ## 系統改善 RF
 
+[四批交接與量測結果](handoff/2026-12-20-refactor.md)
+
 [規格](../requirements/refactor/spec.md) · [架構流程圖](../architecture/refactor.md) · [任務卡](../requirements/refactor/tickets/README.md) · [驗收](../requirements/refactor/acceptance.md) · [開工](../requirements/refactor/pm-prompt.md) · [分工](delegation.md#系統改善-rf)
 
 | 批次 | 交付門檻 |
@@ -17,15 +19,15 @@
 
 | 批次 | 任務 | 前置 | 狀態 | Owner | 成果與驗證 |
 | --- | --- | --- | --- | --- | --- |
-| 0 | RF-00 設計與開工文件 | 83f6f72 | 完成 | Codex | 2026-12-20 四批八卡，115 個文件連結與四張 Mermaid 語法通過。現行 Web API 76 項與訊息復原檢查通過。尚未實作 RF-01 至 08。 |
-| 1 | [RF-01 Manager 機密遮罩](../requirements/refactor/tickets/rf-01.md) | RF-00 | 待辦 | — | — |
-| 1 | [RF-02 Worker 敏感輸出判斷](../requirements/refactor/tickets/rf-02.md) | RF-00 | 待辦 | — | — |
-| 2 | [RF-03 對話 Run 索引](../requirements/refactor/tickets/rf-03.md) | 第 1 批整合 | 待辦 | — | — |
-| 2 | [RF-05 子案輪詢與切區](../requirements/refactor/tickets/rf-05.md) | 第 1 批整合 | 待辦 | — | — |
-| 3 | [RF-04 Corgi 派工分檔](../requirements/refactor/tickets/rf-04.md) | 第 2 批整合 | 待辦 | — | — |
-| 3 | [RF-06 Web API 領域拆分](../requirements/refactor/tickets/rf-06.md) | 第 2 批整合 | 待辦 | — | — |
-| 4 | [RF-07 慢速派工與控制延遲](../requirements/refactor/tickets/rf-07.md) | RF-04 與第 3 批整合 | 待辦 | — | — |
-| 4 | [RF-08 完整歷史查詢成本](../requirements/refactor/tickets/rf-08.md) | RF-06 與第 3 批整合 | 待辦 | — | — |
+| 0 | RF-00 設計與開工文件 | 83f6f72 | 完成 | Codex | 2026-12-20 四批八卡，115 個文件連結與四張 Mermaid 語法通過。現行 Web API 76 項與訊息復原檢查通過。 |
+| 1 | [RF-01 Manager 機密遮罩](../requirements/refactor/tickets/rf-01.md) | RF-00 | 完成 | rf-01 | 7ab11da，日誌與產物共用替換規則。83ab237 整合 Manager 280 通過、1 跳過，vet 通過。 |
+| 1 | [RF-02 Worker 敏感輸出判斷](../requirements/refactor/tickets/rf-02.md) | RF-00 | 完成 | rf-02 | 1afd585，集中八處檢查、合併重複測試。83ab237 Worker 型別、建置通過，244 通過、1 跳過。 |
+| 2 | [RF-03 對話 Run 索引](../requirements/refactor/tickets/rf-03.md) | 第 1 批整合 | 完成 | rf-03 | 29c3c01，以可見 Run 建索引。a07fc14 補兩個 evidence 回應後瀏覽器歷程回歸通過。 |
+| 2 | [RF-05 子案輪詢與切區](../requirements/refactor/tickets/rf-05.md) | 第 1 批整合 | 完成 | rf-05 | d407702，慢速 GET、切區、過期、權限、寫入競爭及合併後輪詢驗證通過。 |
+| 3 | [RF-04 Corgi 派工分檔](../requirements/refactor/tickets/rf-04.md) | 第 2 批整合 | 完成 | rf-04 | e9a358b，38 個函式內容一致，精簡重複斷言。7087d06 隔離 PG Corgi 7/7、單元 11/11。 |
+| 3 | [RF-06 Web API 領域拆分](../requirements/refactor/tickets/rf-06.md) | 第 2 批整合 | 完成 | rf-06 | 83cf93e，保留 api.ts 匯出。7087d06 Web 建置、API 76 項、訊息復原、輪詢及歷程瀏覽器測試通過。 |
+| 4 | [RF-07 慢速派工與控制延遲](../requirements/refactor/tickets/rf-07.md) | RF-04 與第 3 批整合 | 完成 | rf-07 | 2c09d46、3d21058，循序與 1／2／4 名額隔離 race 試驗 200 組通過，零重送。保留正式循序版。 |
+| 4 | [RF-08 完整歷史查詢成本](../requirements/refactor/tickets/rf-08.md) | RF-06 與第 3 批整合 | 完成 | rf-08 | 2453a94，3d21058 隔離 PostgreSQL 16.11 實測 810 筆，零失敗與逾時。保留現有摘要與全量契約。 |
 
 ## Agent 接入與委派執行
 
