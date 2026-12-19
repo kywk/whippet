@@ -49,6 +49,11 @@ try {
       if (typeof status === 'number') call.reject(new ApiError('failure', 'TEST', status));
       else call.resolve(status && { workspaceId: call.workspace, status, projectId, aliases: [] });
     });
+    window.visible = show => act(async () => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: show ? 'visible' : 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    window.unmount = () => act(async () => root.unmount());
     window.historyOfCalls = () => calls.map(({ method, workspace, at, signal, args }) =>
       ({ method, workspace, at, aborted: signal?.aborted, args }));
   });
@@ -64,13 +69,135 @@ try {
   await settle('available', 'original');
   assert.match(await text(), /original/);
   await click('重新核對');
+  await settle('available', 'accepted');
+  assert.match(await text(), /accepted/);
   await settle('available', 'checked');
   await click('永久封存子案');
   assert.deepEqual((await calls()).map(c => [c.method, c.workspace, ...c.args]), [
-    ['get', 'A'], ['reconcile', 'A'], ['archive', 'A', 'checked', 'confirmed'],
+    ['get', 'A'], ['reconcile', 'A'], ['get', 'A'], ['archive', 'A', 'checked', 'confirmed'],
   ]);
   await settle('archived', 'checked');
   assert.match(await text(), /已封存/);
+
+  const tick = ms => page.clock.runFor(ms);
+  const visible = show => page.evaluate(value => visible(value), show);
+  const count = async () => (await calls()).length;
+  const last = async () => (await calls()).at(-1);
+
+  assert.equal((await last()).method, 'get');
+  await settle('archived', 'checked');
+
+  // The pending poll spans two intervals before we switch B → A → B.
+  const slow = await count();
+  await render('B');
+  await settle('creating', 'slow');
+  await tick(5000);
+  await tick(12000);
+  const timeline = (await calls()).slice(slow).map(c => c.at);
+  await render('A');
+  await render('B');
+  await settle('available', 'current');
+  await settle('creating', 'obsolete', slow + 1);
+  await settle(503, null, -2);
+  console.log({ timeline, retainedCurrent: (await text()).includes('current') });
+  assert.deepEqual(timeline, [0, 5000]);
+  assert.match(await text(), /current/);
+  assert.doesNotMatch(await text(), /failure|obsolete/);
+  assert.ok((await calls()).slice(slow + 1, slow + 3).every(c => c.aborted));
+  await tick(5000);
+  assert.equal(await count(), slow + 4);
+
+  // An initial error needs manual retry. A poll error retains the last link.
+  const retry = await count();
+  await render('C');
+  assert.equal(await text(), '');
+  await settle(503);
+  await click('重試');
+  await settle('creating', 'retrying');
+  await tick(5000);
+  const pollStart = (await last()).at;
+  await tick(12000);
+  await settle(503);
+  assert.match(await text(), /failure.*retrying/);
+  await tick(4999);
+  assert.equal(await count(), retry + 3);
+  await tick(1);
+  assert.equal((await last()).at, pollStart + 12000 + 5000);
+  await settle(403);
+  assert.doesNotMatch(await text(), /retrying|重新核對/);
+  await tick(10000);
+  assert.equal(await count(), retry + 4);
+
+  // Hide once during a request and once during the five-second delay.
+  const refresh = await count();
+  await render('C', { refreshKey: 1 });
+  await visible(false);
+  assert.ok((await last()).aborted);
+  await settle('creating', 'hidden');
+  await tick(10000);
+  assert.equal(await count(), refresh + 1);
+  await visible(true);
+  await settle('creating', 'visible');
+  await visible(false);
+  await tick(10000);
+  assert.equal(await count(), refresh + 2);
+  await visible(true);
+  assert.equal(await count(), refresh + 3);
+
+  // Both writes interrupt a poll. Only a GET may follow an ambiguous result.
+  const writes = await count();
+  await settle('creating', 'writing');
+  await tick(5000);
+  await click('重新核對');
+  assert.ok((await calls()).at(-2).aborted);
+  await settle('available', 'old', -2);
+  await tick(12000);
+  assert.equal(await count(), writes + 2);
+  assert.match(await text(), /writing/);
+  await settle(503);
+  assert.equal((await last()).method, 'get');
+  await settle('creating', 'verified');
+  await tick(5000);
+  await click('永久封存子案');
+  assert.ok((await calls()).at(-2).aborted);
+  await settle(503, null, -2);
+  assert.doesNotMatch(await text(), /failure/);
+  await tick(12000);
+  assert.equal(await count(), writes + 5);
+  await render('D');
+  await settle('creating', 'new');
+  await settle('archived', 'verified', -2);
+  assert.match(await text(), /new/);
+  assert.doesNotMatch(await text(), /verified/);
+  assert.deepEqual((await calls()).slice(writes).filter(c => c.method !== 'get').map(c => c.method),
+    ['reconcile', 'archive']);
+
+  // Returning to the writing workspace waits for completion, then fetches once.
+  const returning = await count();
+  await click('重新核對');
+  await render('E');
+  await render('D');
+  await tick(12000);
+  assert.equal(await count(), returning + 2);
+  await settle('archived', 'stale-write', -2);
+  assert.equal(await count(), returning + 3);
+  assert.equal((await last()).workspace, 'D');
+  assert.equal((await last()).method, 'get');
+  assert.equal(await text(), '');
+  await render('D', { refreshKey: 2 });
+  assert.ok((await calls()).at(-2).aborted);
+  await settle('creating', 'final');
+  await render('D', { active: false });
+  await tick(10000);
+  assert.equal(await count(), returning + 4);
+  await render('D');
+  await settle('creating', 'unmounting');
+  await tick(5000);
+  await page.evaluate(() => unmount());
+  assert.ok((await last()).aborted);
+  await settle('creating', 'late');
+  await tick(10000);
+  assert.equal(await count(), returning + 6);
 } finally {
   await browser.close();
 }
