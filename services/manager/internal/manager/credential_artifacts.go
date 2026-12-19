@@ -40,17 +40,7 @@ func (m *Manager) rememberAttemptSecrets(r record, values ...string) error {
 }
 func secretReplacer(values []string) *strings.Replacer {
 	sort.Slice(values, func(i, j int) bool { return len(values[i]) > len(values[j]) })
-	pairs := []string{}
-	for _, v := range values {
-		if v == "" {
-			continue
-		}
-		escaped, _ := json.Marshal(v)
-		for _, s := range []string{v, string(escaped[1 : len(escaped)-1]), url.QueryEscape(v), url.PathEscape(v)} {
-			pairs = append(pairs, s, "[redacted]")
-		}
-	}
-	return strings.NewReplacer(pairs...)
+	return strings.NewReplacer(secretPairs(values)...)
 }
 func (m *Manager) redactCredentialLog(attempt, text string) string {
 	m.mu.Lock()
