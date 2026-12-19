@@ -112,6 +112,7 @@ export async function restartManagerWithBrowserSeats() {
     WHIPPET_AUTHOR_INTENT_BASE_URL: `https://127.0.0.1:${s.ports.fakeHttps}/intent/v1`, WHIPPET_AUTHOR_INTENT_MODEL: 'fake-intent', WHIPPET_AUTHOR_INTENT_API_KEY: s.secrets.intentKey, WHIPPET_AUTHOR_INTENT_CA_FILE: s.ca };
   const m = spawnLogged('manager2', join(LOCAL, 'bin/whippet-manager'), [], env);
   s.pids.manager = m.pid; writeState(s);
+  m.unref(); // stack down owns cleanup, even after a --keep run.
   await until(async () => /manager connected/.test(readFileSync(join(LOCAL, 'logs/server.log'), 'utf8').split('\n').filter(l => l.includes('manager connected')).slice(-1)[0] || '') && Date.now() > 0, 'manager reconnect', 30000);
   await sleep(3000);
 }
