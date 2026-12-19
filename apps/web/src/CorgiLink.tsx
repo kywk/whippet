@@ -29,10 +29,9 @@ const STATUS_HINT: Partial<Record<CorgiLinkStatus, string>> = {
 
 interface Props { api: AgentAdminApi; workspaceId: string; canManage: boolean; active: boolean; refreshKey: number }
 
-export function WorkspaceCorgiLink({ api, workspaceId, canManage, active, refreshKey }: Props) {
+function useCorgiLink({ api, workspaceId, active, refreshKey }: Props) {
   const [link, setLink] = useState<CorgiLink | null>();
   const [error, setError] = useState<string>();
-  const [busy, setBusy] = useState(false);
 
   const load = useCallback(async (signal?: AbortSignal) => {
     try { setLink(await api.getCorgiLink(workspaceId, signal)); setError(undefined); }
@@ -53,6 +52,14 @@ export function WorkspaceCorgiLink({ api, workspaceId, canManage, active, refres
     const timer = window.setInterval(() => void load(), 5000);
     return () => window.clearInterval(timer);
   }, [active, creating, load]);
+
+  return { link, error, setLink, setError };
+}
+
+export function WorkspaceCorgiLink(props: Props) {
+  const { api, workspaceId, canManage } = props;
+  const { link, error, setLink, setError } = useCorgiLink(props);
+  const [busy, setBusy] = useState(false);
 
   async function archive(projectId: string) {
     const reason = window.prompt(`將永久封存 Corgi 子案 ${projectId}，封存後無法復原或接收新工作。請輸入原因以確認。`)?.trim();
