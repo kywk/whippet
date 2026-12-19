@@ -18,7 +18,7 @@ import (
 // holds the stable messageId, the frozen input and the progress record, written
 // before the request goes out. After exposure, only a task lookup is safe.
 //
-// Existing tasks use only their frozen child, source version and requirement.
+// Existing tasks use only their frozen child, source version and alias.
 type Dispatcher struct {
 	DB      *sql.DB
 	Runtime DispatchRuntime
@@ -26,9 +26,6 @@ type Dispatcher struct {
 	// Applier turns a completed candidate into the Run's result. Nil keeps the
 	// output on the attempt and leaves the Run in collecting.
 	Applier ResultApplier
-	// Requirements maps a role to the Corgi requirement name. Nil uses the role
-	// name, which is the Manifest's requirement name.
-	Requirements map[string]string
 	// BuildInput shapes the single object sent to the agent. Nil sends
 	// {"task": "<role>/<stage>", "context": <fixed task snapshot>}.
 	BuildInput  func(role, stage string, payload json.RawMessage) any
@@ -39,20 +36,9 @@ type Dispatcher struct {
 	Now         func() time.Time
 }
 
-// Binding is the assignment of one requirement at one moment.
-type Binding struct {
-	ID       string
-	Revision int64
-}
-
-// DispatchLease is one open reference to the workspace's subproject.
 type DispatchLease interface {
-	// Binding re-reads the live Status. Anything but an available requirement
-	// returns an error wrapping ErrSubprojectUnavailable.
-	Binding(ctx context.Context, requirement string) (Binding, error)
-	Invoke(ctx context.Context, requirement string, req corgisdk.SendMessageRequest) (*corgisdk.Task, error)
-	Snapshot(ctx context.Context, p Progress, cancel bool) (*corgisdk.Task, error)
-	Release()
+	SendMessage(context.Context, string, corgisdk.Object) (*RemoteTask, error)
+	Snapshot(context.Context, Progress, bool) (*RemoteTask, error)
 }
 
 type DispatchRuntime interface {
@@ -86,10 +72,10 @@ type ResultApplier interface {
 // and no attempt is opened.
 var ErrTaskRejected = errors.New("corgi: task rejected before dispatch")
 
-// UnavailableError carries the public reason of a requirement that cannot take work.
+// UnavailableError carries the public reason of an alias that cannot take work.
 type UnavailableError struct{ Reason string }
 
-func (e *UnavailableError) Error() string { return "corgi: requirement unavailable: " + e.Reason }
+func (e *UnavailableError) Error() string { return "corgi: alias unavailable: " + e.Reason }
 func (e *UnavailableError) Unwrap() error { return ErrSubprojectUnavailable }
 
 type subprojectRuntime struct{ m *Subprojects }
@@ -106,62 +92,23 @@ func (r subprojectRuntime) Acquire(ctx context.Context, ws string, p Progress) (
 		return nil, errPrincipal
 	}
 	if p.TaskID == "" && link.Status != LinkPartial && link.Status != LinkAvailable {
-		return nil, ErrSubprojectUnavailable
+		return nil, &UnavailableError{Reason: link.Status}
+	}
+	if p.TaskID == "" && link.Status == LinkPartial {
+		for _, alias := range link.Runtime.Aliases {
+			if alias.Name == p.Alias && !alias.Available {
+				return nil, &UnavailableError{Reason: "alias_not_published"}
+			}
+		}
 	}
 	sc, _, err := r.m.clientForVersion(ctx, p.SourceID, p.SourceVersion)
 	if err != nil {
 		return nil, err
 	}
-	sub, err := sc.Open(ctx, p.ExternalProjectID)
-	if err != nil {
-		return nil, err
-	}
-	detail, err := sub.Status(ctx)
-	if err != nil || detail.ID != p.ProjectID {
-		sub.Close()
-		if err != nil {
-			return nil, err
-		}
-		return nil, errPrincipal
-	}
-	return sdkLease{sub, detail}, nil
+	return resolveAgent(ctx, sc, p.ProjectID, p.Alias)
 }
 
 var errPrincipal = errors.New(ReasonPrincipal)
-
-type sdkLease struct {
-	sub    *corgisdk.Subproject
-	detail *corgisdk.SubprojectDetail
-}
-
-func (l sdkLease) Release() { l.sub.Close() }
-func (l sdkLease) Snapshot(ctx context.Context, p Progress, cancel bool) (*corgisdk.Task, error) {
-	if cancel {
-		return l.sub.CancelTask(ctx, p.Requirement, p.TaskID)
-	}
-	return l.sub.GetTask(ctx, p.Requirement, p.TaskID)
-}
-
-func (l sdkLease) Binding(ctx context.Context, name string) (Binding, error) {
-	d := l.detail
-	switch d.Status {
-	case "UNAVAILABLE", "SUSPENDED", "ARCHIVED", "PENDING_CONFIGURATION":
-		return Binding{}, &UnavailableError{Reason: d.Status}
-	}
-	for _, a := range d.Agents {
-		if a.Name == name {
-			if !a.Available || a.BindingID == "" || a.BindingRevision < 1 {
-				return Binding{}, &UnavailableError{Reason: firstNonEmpty(a.Reason, "not_available")}
-			}
-			return Binding{ID: a.BindingID, Revision: a.BindingRevision}, nil
-		}
-	}
-	return Binding{}, &UnavailableError{Reason: "agent_not_configured"}
-}
-
-func (l sdkLease) Invoke(ctx context.Context, name string, req corgisdk.SendMessageRequest) (*corgisdk.Task, error) {
-	return l.sub.Invoke(ctx, name, req)
-}
 
 // AttemptView is what queries return.
 type AttemptView struct {
@@ -180,13 +127,6 @@ func (d *Dispatcher) now() time.Time {
 		return d.Now().UTC()
 	}
 	return time.Now().UTC()
-}
-
-func (d *Dispatcher) requirement(role string) string {
-	if n := d.Requirements[role]; n != "" {
-		return n
-	}
-	return role
 }
 
 func (d *Dispatcher) maxDeadline() time.Duration {
@@ -307,7 +247,7 @@ func (d *Dispatcher) prepare(ctx context.Context, runID string) (*attemptRow, At
 	}
 	attemptID, leaseID := core.NewID(), core.NewID()
 	ref := RunRef{RunID: runID, AttemptID: attemptID, LeaseID: leaseID, WorkspaceID: ws, Role: role, Stage: stage}
-	p := Progress{Requirement: d.requirement(role), MessageID: "whippet-" + attemptID, Phase: PhasePrepared, SourceID: source, SourceVersion: version,
+	p := Progress{Alias: role, MessageID: "whippet-" + attemptID, Phase: PhasePrepared, SourceID: source, SourceVersion: version,
 		Executor: Executor{Gap: GapG4}}
 	now := d.now()
 	ref.DeadlineAt = now.Add(d.maxDeadline())
@@ -384,7 +324,7 @@ func (d *Dispatcher) prepare(ctx context.Context, runID string) (*attemptRow, At
 	if err = saveProgress(ctx, tx, attemptID, p); err != nil {
 		return nil, AttemptView{}, err
 	}
-	if err = recordAudit(ctx, tx, ws, "corgi.dispatch_prepared", attemptID, map[string]any{"runId": runID, "requirement": p.Requirement, "messageId": p.MessageID, "projectId": p.ProjectID}); err != nil {
+	if err = recordAudit(ctx, tx, ws, "corgi.dispatch_prepared", attemptID, map[string]any{"runId": runID, "alias": p.Alias, "messageId": p.MessageID, "projectId": p.ProjectID}); err != nil {
 		return nil, AttemptView{}, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -638,18 +578,7 @@ func (d *Dispatcher) send(ctx context.Context, a attemptRow) (AttemptView, error
 	if err != nil {
 		return d.cannotSend(ctx, a, err)
 	}
-	defer lease.Release()
-	b, err := lease.Binding(ctx, p.Requirement)
-	if err != nil {
-		return d.cannotSend(ctx, a, err)
-	}
-	if p.BindingID != "" && (p.BindingID != b.ID || p.BindingRevision != b.Revision) {
-		// The first send may have been accepted under the old binding. Sending
-		// again under the new one could run the work twice, and the accepted task
-		// cannot be looked up (G1): leave it for reconciliation.
-		return d.settleUnknown(ctx, a, ReasonBindingChanged, GapG1, 0, "")
-	}
-	view, ok, err := d.markSending(ctx, a, b)
+	view, ok, err := d.markSending(ctx, a)
 	if err != nil || !ok {
 		return view, err
 	}
@@ -664,8 +593,8 @@ func (d *Dispatcher) send(ctx context.Context, a attemptRow) (AttemptView, error
 	}
 	callCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	task, err := lease.Invoke(callCtx, p.Requirement, corgisdk.SendMessageRequest{Message: corgisdk.Message{
-		MessageID: p.MessageID, Role: corgisdk.RoleUser, Parts: []corgisdk.Part{corgisdk.NewDataPart(in)}}})
+	task, err := lease.SendMessage(callCtx, p.Alias, corgisdk.Object{"message": corgisdk.Object{
+		"messageId": p.MessageID, "role": "ROLE_USER", "parts": []corgisdk.Object{{"data": in}}}})
 	if err != nil {
 		return d.sendFailed(ctx, a, classifySend(err))
 	}
@@ -687,9 +616,9 @@ func (d *Dispatcher) cannotSend(ctx context.Context, a attemptRow, err error) (A
 	})
 }
 
-// markSending stores the binding and the intent to send before the request
+// markSending stores the intent to send before the request
 // leaves. A cancel recorded earlier stops the send here.
-func (d *Dispatcher) markSending(ctx context.Context, a attemptRow, b Binding) (AttemptView, bool, error) {
+func (d *Dispatcher) markSending(ctx context.Context, a attemptRow) (AttemptView, bool, error) {
 	tx, err := d.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return AttemptView{}, false, err
@@ -720,7 +649,6 @@ func (d *Dispatcher) markSending(ctx context.Context, a attemptRow, b Binding) (
 		v, err := d.cannotSend(ctx, cur, errPrincipal)
 		return v, false, err
 	}
-	cur.P.BindingID, cur.P.BindingRevision = b.ID, b.Revision
 	cur.P.Phase, cur.P.Exposed, cur.P.RetryAt = PhaseSending, true, nil
 	cur.P.Sends++
 	if err = saveProgress(ctx, tx, cur.ID, cur.P); err != nil {
@@ -734,13 +662,10 @@ func (d *Dispatcher) markSending(ctx context.Context, a attemptRow, b Binding) (
 
 func (d *Dispatcher) sendFailed(ctx context.Context, a attemptRow, f sendFailure) (AttemptView, error) {
 	switch f.Kind {
-	case sendRejected, sendNotSent:
+	case sendRejected:
 		// Corgi (or the SDK) refused it: the request was not accepted. Never resend.
 		return d.settle(ctx, a.ID, "failed", f.Reason, func(p *Progress) {
 			p.Phase, p.Reason, p.TraceID, p.HTTPStatus, p.Exposed = PhaseRejected, f.Reason, f.TraceID, f.HTTPStatus, false
-			if f.Kind == sendNotSent {
-				p.Phase = PhaseRefused
-			}
 		})
 	case sendRetry:
 		return d.update(ctx, a.ID, func(p *Progress) {
@@ -804,9 +729,12 @@ func (d *Dispatcher) update(ctx context.Context, attemptID string, fn func(*Prog
 }
 
 // accepted records the task Corgi returned and, when it is already terminal,
-// collects it. The native and A2A vocabularies are converted separately.
-func (d *Dispatcher) accepted(ctx context.Context, a attemptRow, task *corgisdk.Task) (AttemptView, error) {
-	native, a2a, phase := taskPhase(string(task.Status.State))
+// collects it.
+func (d *Dispatcher) accepted(ctx context.Context, a attemptRow, task *RemoteTask) (AttemptView, error) {
+	phase, ok := A2APhase(task.State)
+	if !ok {
+		phase = PhaseAccepted
+	}
 	tx, err := d.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return AttemptView{}, err
@@ -828,10 +756,11 @@ func (d *Dispatcher) accepted(ctx context.Context, a attemptRow, task *corgisdk.
 	}
 	first := p.TaskID == ""
 	p.HTTPStatus, p.TraceID, p.Gap = 0, "", ""
-	if receipt := task.ExecutionReceipt; receipt != nil {
-		p.Executor.NodeID, p.Executor.AttemptID, p.Executor.ResultDigest = receipt.NodeID, receipt.AttemptID, receipt.ResultDigest
+	p.CancelAccepted = p.CancelAccepted || task.CancelAccepted
+	if task.Executor.Verified {
+		p.Executor = task.Executor
 	}
-	p.TaskID, p.ContextID, p.NativeState, p.A2AState, p.Phase, p.Reason, p.RetryAt = task.ID, firstNonEmpty(task.ContextID, p.ContextID), native, a2a, phase, "", nil
+	p.TaskID, p.ContextID, p.A2AState, p.Phase, p.Reason, p.RetryAt = task.ID, firstNonEmpty(task.ContextID, p.ContextID), task.State, phase, "", nil
 	state := "running"
 	if p.CancelIntent != "" {
 		state = "cancelling"
@@ -849,7 +778,7 @@ func (d *Dispatcher) accepted(ctx context.Context, a attemptRow, task *corgisdk.
 		return AttemptView{}, err
 	}
 	if first {
-		if err = recordAudit(ctx, tx, cur.Workspace, "corgi.task_accepted", cur.ID, map[string]any{"runId": cur.RunID, "taskId": p.TaskID, "contextId": p.ContextID, "phase": string(phase), "bindingId": p.BindingID, "bindingRevision": p.BindingRevision}); err != nil {
+		if err = recordAudit(ctx, tx, cur.Workspace, "corgi.task_accepted", cur.ID, map[string]any{"runId": cur.RunID, "taskId": p.TaskID, "contextId": p.ContextID, "phase": string(phase)}); err != nil {
 			return AttemptView{}, err
 		}
 	}
@@ -871,6 +800,9 @@ func (d *Dispatcher) collect(ctx context.Context, a attemptRow, output any) (Att
 	}
 	switch a.P.Phase {
 	case PhaseCompleted:
+		if !a.P.Executor.Verified {
+			return d.settle(ctx, a.ID, "failed", "receipt_invalid", func(p *Progress) { p.Phase, p.Reason = PhaseFailed, "receipt_invalid" })
+		}
 	case PhaseCancelled:
 		return d.settle(ctx, a.ID, "cancelled", "corgi_cancelled", nil)
 	default:
@@ -950,7 +882,7 @@ func (d *Dispatcher) collect(ctx context.Context, a attemptRow, output any) (Att
 	return cur.view(), nil
 }
 
-// candidateOf extracts the single object a requirement returns:
+// candidateOf extracts the single object an alias returns:
 // {"proposal": {...}} (workspace-setup) or {"candidate": {...}} (qa-author).
 func candidateOf(role string, output any) (json.RawMessage, error) {
 	m, ok := output.(map[string]any)
@@ -969,7 +901,7 @@ func candidateOf(role string, output any) (json.RawMessage, error) {
 
 // ---- query and cancel ---------------------------------------------------------
 
-// Query resumes a known task without invoking the requirement again.
+// Query resumes a known task without invoking the alias again.
 func (d *Dispatcher) Query(ctx context.Context, runID string) (AttemptView, error) {
 	a, err := d.latest(ctx, d.DB, runID, false)
 	if err != nil {
@@ -992,9 +924,10 @@ func (d *Dispatcher) observe(ctx context.Context, a attemptRow) (AttemptView, er
 	}
 	lease, err := d.Runtime.Acquire(ctx, a.Workspace, p)
 	if err == nil {
-		defer lease.Release()
-		task, e := lease.Snapshot(ctx, p, p.CancelIntent != "" && p.NativeState != "cancelling" && !p.Phase.Terminal())
+		cancel := p.CancelIntent != "" && !p.CancelAccepted && !p.Phase.Terminal()
+		task, e := lease.Snapshot(ctx, p, cancel)
 		if e == nil {
+			task.CancelAccepted = cancel
 			return d.accepted(ctx, a, task)
 		}
 		err = e
@@ -1008,7 +941,7 @@ func (d *Dispatcher) observe(ctx context.Context, a attemptRow) (AttemptView, er
 			return
 		}
 		q.Reason, q.TraceID, q.HTTPStatus = f.Reason, f.TraceID, f.HTTPStatus
-		if f.Kind == sendRejected || f.Kind == sendNotSent {
+		if f.Kind == sendRejected {
 			q.Phase = PhaseReconciling
 			return
 		}
@@ -1089,8 +1022,8 @@ func (d *Dispatcher) Cancel(ctx context.Context, runID, reason string) (AttemptV
 func RefuseCredentials() error { return &BlockedError{Gap: GapG4, Reason: ReasonCredentialsBlocked} }
 func RefuseEvidence() error    { return &BlockedError{Gap: GapG4, Reason: ReasonEvidenceBlocked} }
 
-// refusalReason says whether an Acquire/Binding failure is a definite refusal
-// (the principal cannot see the subproject, the requirement is not available)
+// refusalReason says whether an agent lookup failure is a definite refusal
+// (the principal cannot see the subproject, the alias is not available)
 // rather than trouble that a later attempt may overcome.
 func refusalReason(err error) (string, bool) {
 	var u *UnavailableError
@@ -1102,20 +1035,9 @@ func refusalReason(err error) (string, bool) {
 	case errors.Is(err, ErrSubprojectUnavailable), errors.Is(err, ErrNoCorgiAssignment), errors.Is(err, core.ErrNotFound):
 		return ReasonUnavailable, true
 	}
-	var sdk *corgisdk.SDKError
-	var api *corgisdk.APIError
-	if errors.As(err, &sdk) {
-		switch sdk.Category {
-		case "AuthenticationError", "AuthorizationError":
-			return ReasonNoAccess + ":" + sdk.Code, true
-		}
-		switch sdk.Code {
-		case "access_client_mismatch", "project_inaccessible", "project_archived", "key_invalid", "key_expired":
-			return ReasonNoAccess + ":" + sdk.Code, true
-		}
-	}
-	if errors.As(err, &api) && (api.StatusCode == 401 || api.StatusCode == 403 || api.StatusCode == 404) {
-		return ReasonNoAccess + ":" + api.Code, true
+	switch classify(err).status {
+	case 401, 403, 404:
+		return ReasonNoAccess, true
 	}
 	return "", false
 }

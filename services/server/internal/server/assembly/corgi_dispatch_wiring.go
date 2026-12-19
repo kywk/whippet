@@ -29,7 +29,7 @@ func (c corgiTasks) Load(ctx context.Context, tx *sql.Tx, ref corgi.RunRef) (cor
 	} else if err != nil {
 		return corgi.Task{}, err
 	}
-	// SP8 draft mode offers no tool definitions or execution grants.
+	// Corgi draft mode offers no tool definitions or execution grants.
 	t, err := c.inner.snapshot(ctx, tx, info, false)
 	if err != nil {
 		return corgi.Task{}, err
@@ -45,7 +45,7 @@ func (a corgiApplier) Apply(ctx context.Context, tx *sql.Tx, ref corgi.RunRef, o
 	return err
 }
 
-// corgiDispatcher is nil until the SP6 subproject manager exists.
+// corgiDispatcher is nil until the Corgi v2 subproject manager exists.
 func (s *services) corgiDispatcher() *corgi.Dispatcher {
 	if s.DB == nil || s.Subprojects == nil {
 		return nil

@@ -1,6 +1,6 @@
 # Corgi 消費端 SDK 遷移規格
 
-> 2026-12-17 更新。以下為先前草案，子案建立與 SDK 已於 Corgi SP6 實作。請依[三種 Agent 接入方式與 SP6 盤點](../agent-access.md)重新核對範圍。
+> 歷史草案。現行整合見[子案與 A2A](../agent-access/corgi.md)。
 
 > 2026-12-16 [改版訪談](refactor.md)已變更母子專案、平台登入與新庫方向。下文逐工作區 Project Key、R6 與舊庫升級安排已失效，其餘契約待核對。
 

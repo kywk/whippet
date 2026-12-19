@@ -4,11 +4,11 @@
 
 ## 準備與啟動
 
-1. 預設從專案根目錄建置同一版 Server、Web、Manager 與 Worker。若只更新 Web，先確認 Server API、共用契約及設定相容，分別記錄兩個實際映像與提交，再驗登入、深連結及即時連線。Server 建置內容須含[固定版 Go SDK](../third_party/corgi-sdk-go/VENDORED.md)及 `runtimes/worker/skills`。離線部署先備妥這四個映像、PostgreSQL、Flyway 及相符的 migration 檔。
+1. 預設從專案根目錄建置同一版 Server、Web、Manager 與 Worker。若只更新 Web，先確認 Server API、共用契約及設定相容，分別記錄兩個實際映像與提交，再驗登入、深連結及即時連線。Server 建置內容須含[Corgi v2 Go SDK](../third_party/corgi-sdk-go/README.md)及 `runtimes/worker/skills`。離線部署先備妥這四個映像、PostgreSQL、Flyway 及相符的 migration 檔。
 2. 新環境使用獨立資料庫、資料卷及工作目錄。以 `sh deploy/init-local.sh` 初始化本機設定。正式部署另備管理憑證、Manager Token 和保管庫主金鑰，保護設定檔。主金鑰用 `WHIPPET_SECRET_MASTER_KEY` 或掛載唯讀檔並指定容器內的 `WHIPPET_SECRET_MASTER_KEY_FILE`，還原時須能取得原金鑰。
 3. 使用 `compose.server.yml`，確認 PostgreSQL 健康、Flyway 成功、Server 就緒及 Web 可用。正式環境略過 local 種子覆寫檔。對外使用 HTTPS，`WHIPPET_PUBLIC_ORIGIN` 只填協定、主機及必要連接埠。管理機密需受保護的連線，反向代理終止 TLS 時也要確認 Server 端傳輸。
 4. 使用 `compose.runner.yml` 啟動 Manager。Worker 是建置目標，由 Manager 按任務建立。核對 Manager 上線、可寫入工作目錄及一般測試報告。使用受管撰稿或瀏覽器時依需求開啟 `WHIPPET_MANAGED_AUTHOR`、`WHIPPET_MANAGED_BROWSER` 並使用 HTTPS `SERVER_URL`。
-5. 選用 Corgi 時，另確認 Server 信任 Gateway 憑證，再按[新工作區流程](../docs/guides/corgi-operations-runbook.md)註冊來源。Gateway、母案和 Key 由站台管理。未選用的工作區不用建立子案。
+5. 選用 Corgi 時，另確認 Server 信任 Gateway 憑證，再按[新工作區流程](../docs/guides/corgi-operations-runbook.md)建立來源並檢查兩個 A2A 別名與 JWKS。Gateway、母案和 Key 由站台管理。未選用的工作區不用建立子案。
 
 Web 到 Server 使用 TLS 時，設定 `WHIPPET_SERVER_TLS_DIR` 和 `WHIPPET_SERVER_CA_PATH`，在基本 Compose 檔後疊加 `compose.server.tls.yml`。憑證須涵蓋 Web 使用的上游名稱。Manager 使用私有 CA 時加上 `compose.runner.ca.yml`。外層入口另配公開 HTTPS。
 

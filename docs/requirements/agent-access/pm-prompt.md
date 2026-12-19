@@ -1,12 +1,12 @@
 # 第一批開工指令
 
-你是 Whippet 整合負責人。先交付可在沒有 Corgi 時運作的第一條流程。同時查核 Corgi SP6，避免上游問題阻塞本地功能。驗收通過後按批次繼續。每批都交付可重現的建置、操作步驟、測試結果和限制。
+你是 Whippet 整合負責人。先交付可在沒有 Corgi 時運作的第一條流程。同時查核 Corgi Go SDK v2，避免上游問題阻塞本地功能。驗收通過後按批次繼續。每批都交付可重現的建置、操作步驟、測試結果和限制。
 
 [AGENTS](../../../AGENTS.md) · [規格](spec.md) · [架構](../../architecture/agent-access.md) · [契約](../../../contracts/agent-access-v1.md) · [進度](../../tracking/implementation.md#agent-接入與委派執行) · [分工](../../tracking/delegation.md#agent-接入與委派執行) · [任務索引](tickets/README.md)
 
 ## 開工前
 
-1. 設計依 Whippet 9f455f7 加本地文件及 Corgi 3d126ef。先核對兩側版本、未提交內容與索引。保留使用者變更。文件未提交時先確保接手工作區能讀取完整文件。僅對有 .codegraph 的專案先使用 CodeGraph。
+1. 設計依現行 Whippet 契約與內附 Corgi Go SDK v2。先核對兩側版本、未提交內容與索引。保留使用者變更。文件未提交時先確保接手工作區能讀取完整文件。僅對有 .codegraph 的專案先使用 CodeGraph。
 2. 以 [Harness](../usecase-agent-platform.md#agent-harness) 為準。共同介面由總指揮持有，按[分工](../../tracking/delegation.md#agent-接入與委派執行)分配實際檔案。具名 owner 與進度只填實作計畫。每輪回報真實結果，不以文件、mock 或未進入測試的成功退出碼代替通過。
 3. 準備[隔離環境](operations.md)與[測試資料](acceptance.md)。檢查專用 TEST_DATABASE_URL 指向可用的隔離庫，不能使用現有 Lab 或正式環境。只用假帳密及獲准的模型、測試站和 Agent。
 
@@ -25,7 +25,7 @@ if test -d .codegraph; then codegraph explore "AdmitAuthor QueuedLocalRun startE
 ## 第一批分工與整合
 
 - [AA-01](tickets/aa-01.md) 先固定資料表、角色、來源、錯誤、路由與版本快照。以空庫建立工作區並驗證未授權拒絕。不在現有庫修補 V1。
-- [AA-04](tickets/aa-04.md) 可立即並行，以 [SP6 清單](corgi.md) 驗上游。缺少實機環境先完成離線 Manifest、SDK 測試與差異清單，列出未通過項。
+- [AA-04](tickets/aa-04.md) 可立即並行，以 [Go SDK v2 清單](corgi.md) 驗上游。缺少實機環境先完成SDK 及回條測試與差異清單，列出未通過項。
 - AA-01 鎖定介面後 [AA-02](tickets/aa-02.md) 和 [AA-03](tickets/aa-03.md) 可並行。前者交付受管執行，後者交付來源、指派與測試 UI。整合者負責共用 assembly、路由註冊及契約樣本。
 - 展示路徑為未設定 Corgi → 建立直連來源並測工具 → 指派工作區兩角色 → 訪談確認站台 → 產生腳本 → 驗一次成功、一次斷言失敗 → 檢查報告 → 只對成功版本人工發佈 → 執行正式 Run。再驗一次取消回收與跨區拒絕。
 

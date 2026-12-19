@@ -16,8 +16,9 @@
 | GET、PUT W/agent-assignments | 每角色 sourceId 可為 null，回有效來源版本、狀態與缺件。首次選用 Corgi 回 202 及 linkId，不在交易內呼叫上游 |
 | GET、PUT W/agent-execution/{instanceId} | 目錄、站台、階段、帳號、credentialMode、requireManagedRecheck、顯式確認與授權版本。不得由 Agent 自行改寫 |
 | POST W/agent-execution/{instanceId}/probe | 發起挑戰，回 202 probeId。GET 同一路徑加 /{probeId} 讀取逐項結果。禁止自由指定命令或 URL |
-| GET W/corgi-link、POST W/corgi-link/reconcile | 回建立、待審、逐需求狀態。重查沿用既有映射與原鍵。無建立意圖不自動建立 |
-| POST A/agent-sources/{id}/register | 僅 Corgi 母案。明確補送允許的資源及需求，回申請 ID 與逐項結果，不代管理員核准 |
+| GET W/corgi-link、POST W/corgi-link/reconcile | 回建立、子案狀態與 aliases。重查沿用既有映射與原鍵。無建立意圖不自動建立 |
+| POST A/agent-sources/{id}/diagnose | 即時核對母案兩個別名與 JWKS，見 [SDK v2 契約](corgi-consumer-sdk-v2.md) |
+| POST W/corgi-link/archive | 以 requestId、projectId、reason 永久封存該區子案 |
 | POST {來源集合}/{id}/pairings | 具權管理員指定 roles、workspaceIds，回一次性顯示的 code、expiresAt、安裝指令。工作區來源僅限本區 |
 | POST {來源集合}/{id}/instances/{instanceId}/revoke | 撤銷個體、終止新領件、租約與秘密交付，進入回收和對帳 |
 
@@ -87,7 +88,7 @@ B 代表 `/api/agent/v1`，只接受外部端主動 HTTPS。初次 POST B/pair �
 1. Bridge 配對後不自動取得帳密。POST B/check-in 僅回傳已核准的 rootId、站台範圍與一次性探測要求。環境摘要涵蓋個體、宿主設定、工具鏈及瀏覽器版本。以核准的無副作用頁面測站台。探測只寫入專用測試檔並回收，唯讀配置不試寫。不得傳回目錄清單或頁面實際資料。
 2. 派工時取指派、階段政策和能力的交集。核對目錄實際根、最終 origin、登入相依站與核准版本。環境、站台、目錄或配對身分變更時廢止舊結果。執行前的檢查綁本次 attempt，未通過不得開始瀏覽器操作或領取秘密。
 3. 帳密交付需當前受權使用者、管理員核准的具體收件個體、對應帳號與登入目的地、當前階段、有效租約及未使用的交付許可。收件端身分及模式由 Server 查表，不採信模型參數。只交付完成登入需要的欄位。禁止交付共用 Agent 的其他帳號、既有 Cookie 或跨站 storage state。
-4. 受管路徑沿用 Worker 登入通道。agent_tool 只在已登記工具程序內取用，無法隔離宿主模型時拒絕。agent_direct 經明確核准後由指定 Agent 的私有通道取用，禁止放入 CLI 參數、通用任務內容、Corgi Manifest 或稽核紀錄。授權用途結束即清理可控副本。使用者同意交付不能替代對輸出及附件的檢查。
+4. 受管路徑沿用 Worker 登入通道。agent_tool 只在已登記工具程序內取用，無法隔離宿主模型時拒絕。agent_direct 經明確核准後由指定 Agent 的私有通道取用，禁止放入 CLI 參數、通用任務內容、A2A 訊息 或稽核紀錄。授權用途結束即清理可控副本。使用者同意交付不能替代對輸出及附件的檢查。
 5. Agent 執行前與信任環境內的工具必須遵守網站與目錄邊界。平台不能攔截自管主機上的任意本機行為。能力檢查只證明當下的可用性，對高敏感站台可停用委派。若管理員已撤銷權限，既有任務不得藉重新連線領取新帳密或取得發佈資格。
 
 ## 3. 證據與發佈
@@ -131,5 +132,5 @@ B 代表 `/api/agent/v1`，只接受外部端主動 HTTPS。初次 POST B/pair �
 | --- | --- | --- |
 | 400 / 422 | invalid_request、unsupported_protocol、evidence_invalid | 修正輸入或重新驗證，不回原始機密 |
 | 401 / 403 / 404 | invalid_identity、grant_revoked、not_found | 停止存取，範圍外不揭露資源 |
-| 409 | revision_conflict、lease_stale、not_configured、idempotency_conflict、unknown_result | 按原因重讀設定、等待配給或對帳，禁止盲重送 |
+| 409 | revision_conflict、lease_stale、not_configured、idempotency_conflict、unknown_result | 按原因重讀設定、等待別名發布或對帳，禁止盲重送 |
 | 429 / 503 | capacity_busy、source_offline、provider_unavailable | 尚未受理才可依期限等待。已送出但不確定結果先對帳 |

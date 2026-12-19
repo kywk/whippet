@@ -70,22 +70,20 @@ export interface AgentAdminApi extends AgentBridgeApi {
   putAssignments(workspaceId: string, expectedRevision: number, items: { role: AgentRole; sourceId: string | null }[], signal?: AbortSignal): Promise<AgentAssignments & { linkId?: string }>;
   getCorgiLink(workspaceId: string, signal?: AbortSignal): Promise<CorgiLink | null>;
   reconcileCorgiLink(workspaceId: string, signal?: AbortSignal): Promise<CorgiLink>;
-  /** 母案：validate 離線檢查 Manifest；plan 與 Gateway 握手比對；register 補送缺件（不代為核准）。 */
-  corgiParent(sourceId: string, action: 'validate' | 'plan' | 'register', signal?: AbortSignal): Promise<CorgiParentReport>;
+  archiveCorgiLink(workspaceId: string, projectId: string, reason: string, signal?: AbortSignal): Promise<CorgiLink>;
+  corgiParent(sourceId: string, signal?: AbortSignal): Promise<CorgiParentReport>;
 }
 
 export type CorgiLinkStatus = 'creating' | 'pending_setup' | 'partial' | 'available' | 'unavailable' | 'paused' | 'archived' | 'no_access';
-export interface CorgiRequirement { name: string; available: boolean; reason?: string; pendingApproval?: boolean }
+export interface CorgiAlias { name: string; available: boolean; reason?: string; }
 export interface CorgiLink {
   linkId: string; workspaceId: string; sourceId: string; externalProjectId: string; projectId?: string;
   status: CorgiLinkStatus; revision: number; lastCheckedAt?: string; reason?: string; traceId?: string; retryAt?: string;
-  configured: number; available: number; total: number; requirements: CorgiRequirement[];
+  available: number; total: number; aliases: CorgiAlias[];
 }
-export interface CorgiParentCheck { check: string; status: 'ok' | 'failed' | 'pending' | 'skipped'; reason?: string; detail?: string }
+export interface CorgiParentCheck { check: string; status: 'ok' | 'failed'; reason?: string; detail?: string }
 export interface CorgiParentReport {
-  operation: 'validate' | 'plan' | 'register'; ok: boolean; manifestHash?: string; traceId?: string; checkedAt: string;
-  accessClient?: string; projectId?: string; registrationId?: string; checks: CorgiParentCheck[];
-  items?: { Kind: string; Name: string; Status: string; ActionRequired: string }[];
+  ok: boolean; checkedAt: string; projectId: string; checks: CorgiParentCheck[];
 }
 
 export interface AgentBridgeApi extends AgentExecutionApi {

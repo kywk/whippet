@@ -4,11 +4,9 @@
 
 ## Agent 接入與委派執行
 
-2026-12-18 [SP85 子案改接](../requirements/agent-access/corgi.md#sp85-執行與對帳)（GPT-6）離線實作完成。隔離 Gateway 驗證子案重啟查回、取消與跨案拒絕，兩角色零工具成果以替身驗證寫回。上游 1d935d6 的子案查詢 404、409 缺少 traceId，改用 d120f17 複驗兩項均通過，缺值改判失敗。內附 Go SDK 與整合測試基準同步至 b5e5892。實機配給及模型驗收留給 SP88。以下 AA 紀錄沿用各批當時基準。
+2026-12-19 [Corgi Go SDK v2](../../contracts/corgi-consumer-sdk-v2.md) 已改接母案診斷、子案管理、A2A 與回條驗簽。以本機 HTTP 替身驗證，實際 Gateway 仍待隔離驗收。以下批次紀錄屬先前版本。
 
 [規格](../requirements/agent-access/spec.md) · [架構圖](../architecture/agent-access.md) · [目標契約](../../contracts/agent-access-v1.md) · [任務卡](../requirements/agent-access/tickets/README.md) · [驗收](../requirements/agent-access/acceptance.md) · [開工](../requirements/agent-access/pm-prompt.md) · [分工](delegation.md#agent-接入與委派執行)
-
-2026-12-17 設計基準為 Whippet 9f455f7 與 Corgi 3d126ef。Q1–Q20 已確認。Go 1.27.4 上游 SDK 與 admin 測試通過，含 18 個子案測試。兩項需求、八份主文通過離線 Validate。尚無 Whippet 新路徑、真實 Gateway、模型或外部宿主整合結果。
 
 | 批次 | 交付門檻 |
 | --- | --- |
@@ -24,7 +22,7 @@
 | 1 | [AA-01 路由與資料基線](../requirements/agent-access/tickets/aa-01.md) | 無 | 完成 | Server 核心（Claude Sonnet 5.5） | 2026-12-17 單一 V1 新增 agent_* 等 18 表、啟動驗單一 V1 與 checksum、移除建區 dev-* 成員種子；agentaccess 兩級授權、預設複製、交易內路由快照、ApplyPolicy、DB 收據。隔離 PG 整合測試通過（agentaccess、assembly 全套）。舊 gateway_* 表留待 AA-14。 |
 | 1 | [AA-02 直連模型與本地驗證](../requirements/agent-access/tickets/aa-02.md) | 01 | 完成 | 受管執行（Claude Sonnet 5.5） | modelchannel 支援 Responses／Chat Completions 與工具、端點核准、Probe；受管 author 准入、本地 Manager 領件、relay 注入金鑰（Worker 無 Key）、撤權取消。httptest 假模型與隔離 PG 整合通過，三引擎各一允許兩拒絕。真實模型未驗。 |
 | 1 | [AA-03 來源管理與角色指派](../requirements/agent-access/tickets/aa-03.md) | 01 | 完成 | 全端管理（Claude Sonnet 5.5） | 全站／工作區來源、政策、指派 API（WithReceipt 冪等、ApplyPolicy、409）與 Web 頁；總指揮統一金鑰封存並接上 probe。httpapi 測試與真實 DB 定向整合通過，web build 通過。瀏覽器實機未驗。 |
-| 1 | [AA-04 SP6 串接實證](../requirements/agent-access/tickets/aa-04.md) | 無 | 部分完成（上游受阻） | Corgi 整合（Claude Sonnet 5.5） | 2026-12-17 Corgi 3d126ef。SDK 103 個子案測試 PASS（上游模擬）、八技能兩需求 Manifest 離線 Validate、真實 Gateway＋隔離 PG 跑 AC06/AC07/SP4。缺口 G1 子案無 GetTask/CancelTask（真實重現）、G2 技能無附件、G3 子案無工具核銷、G4 無可信執行個體映射；T05 未通過。見 [SP6 差異報告](../requirements/agent-access/corgi-sp6-findings.md)。 |
+| 1 | [AA-04 Go SDK v2 串接實證](../requirements/agent-access/tickets/aa-04.md) | 無 | 已改接，待實機驗收 | Corgi 整合 | 本機 HTTP 替身驗證分頁、別名、A2A 與回條。 |
 | 2 | [AA-05 Bridge 身分與接單服務](../requirements/agent-access/tickets/aa-05.md) | 01、02 | 完成 | Server 接單（Claude Sonnet 5.5） | B/* 配對（一次性碼、限速、並發一次）、輪替、check-in、claim、租約三元組、心跳、tool／submit 收據、release、reconcile、撤銷；MCP 接單與 Bridge 共用候選稿套用與唯讀工具核心；外部撰稿租用受管瀏覽器席位（不綁 Corgi）。QA-W2 真實堆疊驗過。MCP 收據仍用 external_author_tool_calls（併入 delivery_receipts 需交易內收據介面，列殘留）。 |
 | 2 | [AA-06 常駐轉接器與三種宿主介面](../requirements/agent-access/tickets/aa-06.md) | 05 | 完成 | Bridge（Claude Sonnet 5.5） | 常駐 Bridge、journal、MCP／A2A／CLI 三介面、登入元件接線。QA-W2 真實堆疊：配對、check-in、真實 Chromium 探測、claim→tool→submit、同碼併發僅一成功、輪替、離線恢復、回應遺失重送一次、取消後遲到提交 409、撤銷即停；A2A 用模擬宿主；CLI 以真實 Claude Code 2.1.351 一次成功。OpenClaw 未安裝。 |
 | 2 | [AA-07 配對與接單監看](../requirements/agent-access/tickets/aa-07.md) | 03、05 | 完成 | Web 接單（Claude Sonnet 5.5） | 配對碼一次性顯示、個體清單與狀態、撤銷確認，欄位與 Server 一致；web build 通過，瀏覽器實機未驗。 |
@@ -32,8 +30,8 @@
 | 3 | [AA-09 帳密模式與授權交付](../requirements/agent-access/tickets/aa-09.md) | 08 | 完成 | 登入與機密（Claude Sonnet 5.5） | managed／agent_tool／agent_direct 三模式、兩段式一次性交付、稽核、帳號模式頁；真實 PG＋Chromium 跨堆疊 T10 通過。 |
 | 3 | [AA-10 委派探索與試跑](../requirements/agent-access/tickets/aa-10.md) | 08、09 | 完成 | Playwright 執行（Claude Sonnet 5.5） | 六階段委派試跑、本地批次執行器、範圍／取消／席位、試跑無發佈資格、repair 不降斷言；真實 PG 與 Chromium 測試通過。 |
 | 4 | [AA-11 正式證據與發佈門檻](../requirements/agent-access/tickets/aa-11.md) | 10 | 完成 | 驗證與報告（Claude Sonnet 5.5） | validate 與 release_run 委派、Bridge 跑真實 Playwright bundle、核發時固定預期集合、隔離附件、受管複驗、completion hooks、人工發佈交易與拒絕矩陣（隔離 PG＋真實 Chromium）。Plan 批次整批發佈未完整端到端，交 AA-15。契約 §3 已同步。 |
-| 4 | [AA-12 母案與子案管理](../requirements/agent-access/tickets/aa-12.md) | 01、03、04 | 完成（部分上游受阻） | Corgi 管理（Claude Sonnet 5.5） | Corgi SDK 以 vendor 固定 3d126ef；母案診斷／註冊、子案建立意圖 202→背景建立→精查對帳、批次狀態、Open／Close、Corgi 管理 UI；真實 Gateway＋隔離 PG 驗 T14 管理面。register 成功路徑與子案可用化未驗。 |
-| 4 | [AA-13 Corgi 派工與節點](../requirements/agent-access/tickets/aa-13.md) | 11、12 | 完成（上游受阻） | Corgi 執行（Claude Sonnet 5.5） | 子案 Invoke、回條、取消意圖、重放；真實 Gateway＋隔離 PG 驗 T15。查詢／取消／終態讀回受 G1，工具 G3、帳密與節點 G4 明確拒絕。 |
+| 4 | [AA-12 母案與子案管理](../requirements/agent-access/tickets/aa-12.md) | 01、03、04 | 已改接，待實機驗收 | Corgi 整合 | 母案診斷、子案冪等建立與查回、逐別名狀態、永久封存。 |
+| 4 | [AA-13 Corgi 派工與節點](../requirements/agent-access/tickets/aa-13.md) | 11、12 | 已改接，待實機驗收 | Corgi 整合 | GetAgent 解析子案別名，A2A 送查取消，驗證 receipt/v1 後套用候選。 |
 | 5 | [AA-14 移除舊派工與部署整合](../requirements/agent-access/tickets/aa-14.md) | 07、11、13 | 完成 | 清理與部署（Claude Sonnet 5.5，14a／14b） | 移除 Corgi 單軌 Gateway、六張 gateway_* 表與兩個舊欄位、舊 Workspace runtime UI；Manager 旗標改 WHIPPET_MANAGED_AUTHOR／WHIPPET_MANAGED_BROWSER（hello managedBrowser）；Corgi 部署變數全改選用；四映像乾淨建置、Bridge 打包與安裝文件、停派回收恢復演練 10/10、獨立部署 smoke 通過；P11 MCP 接單根因為測試腳本，已修並嚴格通過。全套 verify 綠。Linux 主機與混合部署未驗。 |
 | 5 | [AA-15 全入口驗收與交接](../requirements/agent-access/tickets/aa-15.md) | 14 | 部分完成 | 整合 QA（Claude Sonnet 5.5） | 2026-12-18 `scripts/test/agent-access/acceptance.sh` 串接重跑：run.sh 22/22、bridge-run 全過（MCP 接單嚴格斷言、真實 Claude Code 一次）、部署演練 10/10、定向整合測試。逐案結果與缺口見[交接文件](handoff/2026-12-18-agent-access.md)。未驗：全入口 Harness 橫向矩陣、agent_tool 登入端到端、Plan 批次含新 Module 整批發佈、T16 Linux／跨主機／WebRTC／窄畫面；真實模型端點未提供。T05／T14／T15 受 Corgi G1–G4 阻擋。 |
 

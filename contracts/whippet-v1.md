@@ -117,7 +117,7 @@ Web 收不到 POST 回覆時先查，查無收據才以原鍵原文重送，前�
 | Workspace 操作 | 回應與條件 |
 | --- | --- |
 | GET /api/workspaces/:id/conversation | 純讀設定 Conversation 與完整已存歷史 |
-| POST /api/workspaces/:id/messages | `{content,revision,contextRevision}` → 202 訊息收據（見上節），透過 Corgi 派工；最多一個未結束設定author |
+| POST /api/workspaces/:id/messages | `{content,revision,contextRevision}` → 202 訊息收據（見上節），依角色指派來源派工；最多一個未結束設定author |
 | GET /api/workspaces/:id/proposals/:proposalId | 純讀該 Workspace 的 Proposal；跨Workspace404 |
 | POST /api/workspaces/:id/proposals/:proposalId/confirm-scope | `{baseRevision,confirmed:true}` → Proposal＋scope確認狀態；僅授予該提案範圍內的設定探索，不啟用測試或覆寫現行設定 |
 | POST /api/workspaces/:id/proposals/:proposalId/confirm | `{baseRevision,confirmed:true}` → `{workspace,proposal}`；QA 已檢視範圍／角色，原子套用設定及許可，revision+1／active |
@@ -148,7 +148,7 @@ POST /api/manager/runs/:runId/artifacts/:name 使用相同 token，header X-Atte
 Worker timeout 與 cancel 皆先停止／移除容器，確認回收後才回 result 並釋放名額；容器自行退出亦須回收。
 heartbeat active 列出尚未完成回收的 attempt。Server 成功處理後回 type:"heartbeat_ack"、payload:{}（不帶 runId/attemptId）；Manager 以 35 秒讀取逾時偵測半開連線並重連。斷線不立即重派；重連以既有 journal／active 對帳，同 attempt 不重跑。
 
-正式 Run、重測、inspection 與登入驗證由本地佇列領取。撰稿、撰稿後驗證、MCP 接單及互動瀏覽器須取得 Corgi Assignment 或租約；缺少設定回 gateway_unavailable。受管引擎依 companyAgent.harness 使用 builtin、vercel 或 pi。
+正式 Run、重測、inspection 與登入驗證由本地佇列領取。撰稿依工作區角色選用來源，MCP 接單及互動依各自權限與租約執行。受管引擎依 companyAgent.harness 使用 builtin、vercel 或 pi。
 
 Worker：輸入 /work/input.json {runId,attemptId,script,timeoutMs}，輸出 /work/output/report.html、results.json 與 result.json {status,error?}；stdout NDJSON {kind,message?}。Manager mount 任務目錄到 /work，使用 WHIPPET_WORKER_IMAGE，程序結束後讀結果、上傳並移除容器。
 
@@ -301,6 +301,6 @@ Run Worker 以相同的 account 版 attempt resolver 核對該 Run 的 `accountB
 
 有效工具及參數以[工具註冊表](tools/registry.json)為準。任務使用已固定的 Skill、工具版本與雜湊。Worker 核對凍結原稿的位元組邊界、執行模型快照及授權帳號。[原稿分頁範例](testdata/author-snapshot.json) · [模型快照範例](testdata/agent-runtime.json) · [逐站帳號範例](testdata/workspace-test-accounts.json)
 
-管理端設定 Project、目標與 Key，依 [Corgi 單軌契約](corgi-single-track-v1.md) 驗證。客製報告另見[報告契約](custom-report-v1.md)。
+站台選用 Corgi 時依 [SDK v2 契約](corgi-consumer-sdk-v2.md) 驗證母案及子案。客製報告另見[報告契約](custom-report-v1.md)。
 
 草稿、版本、Run 與 dispatch 必填 `scriptOrigin`，值為 `ai` 或 `manual`。Workspace 訪談使用 `ai`，固定的登入驗證流程使用 `manual`。Live View 的 answer 須回傳目前 offer 的 UUID。

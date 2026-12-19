@@ -11,7 +11,7 @@ sequenceDiagram
     participant QA as QA 與 Web
     participant A as Server 訊息受理
     participant P as 計畫與執行
-    participant C as Corgi
+    participant C as 工作區指派的 Agent 來源
     participant W as Manager 與 Worker
     QA->>A: 帶請求識別碼送出訊息
     A->>A: 授權、去重、提交受理紀錄
@@ -21,9 +21,8 @@ sequenceDiagram
         A-->>QA: 查詢取得結果，不派工
     else 放行
         A->>P: 再驗權限和版本，建立唯一訊息與 Run
-        P->>C: 依 Workspace 目標規劃
-        C->>W: 受管任務經 Whippet 節點交付
-        W-->>P: 候選計畫與回收收據
+        P->>C: 依角色指派規劃
+        C-->>P: 候選計畫與任務結果
         QA->>P: 確認計畫版本
         P->>P: 逐步產稿、驗證、組合、摘要
         P-->>QA: 候選、同版本報告與發佈資格
@@ -32,7 +31,7 @@ sequenceDiagram
     end
 ```
 
-圖中省略節點轉接細節。Server 的 `author` 管理受理與意圖，`plan` 依既有 `ProgressWork / ProgressPlan / RunRecovery` 推進，`run` 管理容量、attempt、報告與回收，`corgi` 管理遠端對帳，`testcase` 管理草稿和發佈。組裝留在 `server/assembly`，HTTP 層不碰 SQL。既有 Manager 意圖判定只做分類，受管撰稿與撰稿後驗證維持 Corgi 單軌。正式 Run、retest、inspection、登入驗證保留本地佇列。
+圖中省略節點轉接細節。Server 的 `author` 管理受理與意圖，`plan` 依既有 `ProgressWork / ProgressPlan / RunRecovery` 推進，`run` 管理容量、attempt、報告與回收，`corgi` 管理遠端對帳，`testcase` 管理草稿和發佈。組裝留在 `server/assembly`，HTTP 層不碰 SQL。既有 Manager 意圖判定只做分類，撰稿依角色選擇來源，Corgi 子案使用 A2A。正式 Run、retest、inspection、登入驗證保留本地佇列。
 
 ## 二、非同步訊息契約
 

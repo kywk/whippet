@@ -1,6 +1,6 @@
 # 第一批開工指令
 
-> 2026-12-17 更新。以下為先前草案，子案建立與 SDK 已於 Corgi SP6 實作。請依[三種 Agent 接入方式與 SP6 盤點](../agent-access.md)重新核對範圍。
+> 歷史草案。現行整合見[子案與 A2A](../agent-access/corgi.md)。
 
 > 舊版工作指令已停用。請讀 [AA 首批開工說明](../agent-access/pm-prompt.md)。
 

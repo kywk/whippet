@@ -1,0 +1,113 @@
+package corgi
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	sdk "github.com/whippet/corgi/sdks/go"
+)
+
+func TestGatewayDiscovery(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer secret" || r.Method != "GET" {
+			t.Error("invalid request")
+		}
+		switch r.URL.Path {
+		case "/gw/v1/projects/parent/agents":
+			if r.URL.Query().Get("cursor") == "" {
+				fmt.Fprint(w, `{"items":[{"alias":"workspace-setup"}],"nextCursor":"p2"}`)
+			} else {
+				fmt.Fprint(w, `{"items":[{"alias":"qa-author"}]}`)
+			}
+		case "/gw/v1/projects/child/agents":
+			fmt.Fprint(w, `{"items":[{"alias":"qa-author"}]}`)
+		case "/gw/v1/.well-known/jwks.json":
+			fmt.Fprintf(w, `{"keys":[{"kid":"k","kty":"OKP","crv":"Ed25519","x":"%s"}]}`, base64.RawURLEncoding.EncodeToString(make([]byte, 32)))
+		case "/gw/v1/projects/parent/subprojects":
+			if r.URL.Query().Get("externalProjectId") != "whippet-w" {
+				t.Error("missing filter")
+			}
+			fmt.Fprint(w, `{"subprojects":[{"id":"child","externalProjectId":"whippet-w"}]}`)
+		default:
+			t.Error(r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	ctx := context.Background()
+	s := ParentSettings{Endpoint: srv.URL + "/gw", APIKey: "secret", Project: "parent"}
+	if report := DiagnoseParent(ctx, s); !report.OK || len(report.Checks) != 4 {
+		t.Fatal(report)
+	}
+	child, err := lookup(ctx, s.client(), Link{ParentProjectID: s.Project, ExternalProjectID: "whippet-w"})
+	if err != nil || child["id"] != "child" {
+		t.Fatal(child, err)
+	}
+	s.Project = "child"
+	if report := DiagnoseParent(ctx, s); report.OK || report.Checks[1].Reason != "alias_not_published" {
+		t.Fatal(report)
+	}
+}
+
+func TestA2ATaskAndSignedArtifact(t *testing.T) {
+	ctx := context.Background()
+	pub, key, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encode := base64.RawURLEncoding.EncodeToString
+	const output = `{"candidate":{ "z":1,"a":2 }}`
+	receipt := sdk.Object{"receiptId": "r", "nodeId": "n", "attemptId": "a", "issuedAt": "2026-12-01T00:00:00Z", "taskId": "t", "outputSha256": fmt.Sprintf("%x", sha256.Sum256([]byte(output)))}
+	payload, _ := json.Marshal(receipt)
+	signed := encode([]byte(`{"kid":"k","alg":"EdDSA"}`)) + "." + encode(payload)
+	receipt["jws"] = signed + "." + encode(ed25519.Sign(key, []byte(signed)))
+	meta, _ := json.Marshal(sdk.Object{sdk.ReceiptURI: receipt})
+	const agent = "/v1/projects/child/agents/qa-author"
+	mux := http.NewServeMux()
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	mux.HandleFunc("GET "+agent, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"alias":"qa-author","cardUrl":"%s%s/.well-known/agent-card.json"}`, srv.URL, agent)
+	})
+	mux.HandleFunc("GET /v1/.well-known/jwks.json", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"keys":[{"kid":"k","kty":"OKP","crv":"Ed25519","x":"%s"}]}`, encode(pub))
+	})
+	mux.HandleFunc("POST "+agent+"/http/v1/message:send", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("A2A-Version") != "1.0" || r.Header.Get("A2A-Extensions") != sdk.ReceiptURI {
+			t.Error("missing extensions")
+		}
+		fmt.Fprint(w, `{"task":{"id":"t","status":{"state":"TASK_STATE_WORKING"}}}`)
+	})
+	mux.HandleFunc("GET "+agent+"/http/v1/tasks/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		fmt.Fprintf(w, `{"id":"%s","status":{"state":"TASK_STATE_COMPLETED"},"artifacts":[{"metadata":%s,"parts":[{"data":%s}]}]}`, id, meta, output)
+	})
+	mux.HandleFunc("POST "+agent+"/http/v1/tasks/t:cancel", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"id":"t","status":{"state":"TASK_STATE_CANCELED"}}`)
+	})
+	l, err := resolveAgent(ctx, sdk.NewClient(srv.URL, "secret"), "child", "qa-author")
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := l.SendMessage(ctx, "qa-author", sdk.Object{"message": sdk.Object{"messageId": "m"}})
+	if err != nil || task.ID != "t" {
+		t.Fatal(task, err)
+	}
+	for _, id := range []string{"t", "other"} {
+		task, err = l.Snapshot(ctx, Progress{TaskID: id}, false)
+		if err != nil || task.Executor.Verified != (id == "t") || (task.Output != nil) != (id == "t") {
+			t.Fatal(task, err)
+		}
+	}
+	task, err = l.Snapshot(ctx, Progress{TaskID: "t"}, true)
+	if err != nil || task.State != "TASK_STATE_CANCELED" {
+		t.Fatal(task, err)
+	}
+}

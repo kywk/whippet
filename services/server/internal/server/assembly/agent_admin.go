@@ -3,7 +3,6 @@ package assembly
 import (
 	"context"
 	"database/sql"
-	"os"
 	"time"
 
 	"github.com/whippet/whippet/services/server/internal/agentaccess"
@@ -22,9 +21,8 @@ func (s *services) withAgentAdmin(api *httpapi.API, prober httpapi.AgentProber) 
 		return api
 	}
 	svc := agentaccess.NewService(s.DB)
-	skills := os.Getenv("WHIPPET_SKILLS_PATH")
-	s.Subprojects = corgi.NewSubprojects(s.DB, s.corgiKeyOpener, skills)
-	api.WithCorgi(s.Subprojects, skills)
+	s.Subprojects = corgi.NewSubprojects(s.DB, s.corgiKeyOpener)
+	api.WithCorgi(s.Subprojects)
 	return api.WithAgentAdmin(httpapi.AgentAdmin{
 		Admin:   svc,
 		Secrets: agentSecretStore{db: s.DB, vault: func() *workspace.SecretVault { return s.WorkspaceService.SecretVault() }},

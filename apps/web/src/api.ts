@@ -156,22 +156,20 @@ function parseCorgiLink(value: unknown): CorgiLink {
     linkId: string(d.linkId), workspaceId: string(d.workspaceId), sourceId: string(d.sourceId), externalProjectId: string(d.externalProjectId),
     projectId: optionalString(d.projectId), status: choice(d.status, CORGI_STATUSES), revision: revision(d.revision),
     lastCheckedAt: optionalString(d.lastCheckedAt), reason: optionalString(d.reason), traceId: optionalString(d.traceId), retryAt: optionalString(d.retryAt),
-    configured: optionalNumber(d.configured) ?? 0, available: optionalNumber(d.available) ?? 0, total: optionalNumber(d.total) ?? 0,
-    requirements: array(d.requirements ?? [], (item) => {
+    available: optionalNumber(d.available) ?? 0, total: optionalNumber(d.total) ?? 0,
+    aliases: array(d.aliases ?? [], (item) => {
       const r = record(item);
-      return { name: string(r.name), available: bool(r.available), reason: optionalString(r.reason), pendingApproval: r.pendingApproval === true };
+      return { name: string(r.name), available: bool(r.available), reason: optionalString(r.reason) };
     }),
   };
 }
 function parseCorgiReport(value: unknown): CorgiParentReport {
   const d = record(value);
   return {
-    operation: choice(d.operation, ['validate', 'plan', 'register'] as const), ok: bool(d.ok), manifestHash: optionalString(d.manifestHash),
-    traceId: optionalString(d.traceId), checkedAt: string(d.checkedAt), accessClient: optionalString(d.accessClient), projectId: optionalString(d.projectId),
-    registrationId: optionalString(d.registrationId),
+    ok: bool(d.ok), checkedAt: string(d.checkedAt), projectId: string(d.projectId),
     checks: array(d.checks ?? [], (item) => {
       const c = record(item);
-      return { check: string(c.check), status: choice(c.status, ['ok', 'failed', 'pending', 'skipped'] as const), reason: optionalString(c.reason), detail: optionalString(c.detail) };
+      return { check: string(c.check), status: choice(c.status, ['ok', 'failed'] as const), reason: optionalString(c.reason), detail: optionalString(c.detail) };
     }),
   };
 }
@@ -1222,8 +1220,12 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
         const d = record(await request(`/workspaces/${id(workspaceId)}/corgi-link/reconcile`, 'POST', signal, { requestId: agentRequestId() }, false, 200));
         return parseCorgiLink(d.link);
       },
-      async corgiParent(sourceId, action, signal) {
-        return parseCorgiReport(await request(`/admin/agent-sources/${id(sourceId)}/register`, 'POST', signal, { requestId: agentRequestId(), action }, false, 200));
+      async archiveCorgiLink(workspaceId, projectId, reason, signal) {
+        const d = record(await request(`/workspaces/${id(workspaceId)}/corgi-link/archive`, 'POST', signal, { requestId: agentRequestId(), projectId, reason }, false, 200));
+        return parseCorgiLink(d.link);
+      },
+      async corgiParent(sourceId, signal) {
+        return parseCorgiReport(await request(`/admin/agent-sources/${id(sourceId)}/diagnose`, 'POST', signal, {}, false, 200));
       },
     },
     managers: {
