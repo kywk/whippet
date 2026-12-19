@@ -57,6 +57,32 @@ test('planner final takes last successful canonical candidateRef, never model in
  assert.deepEqual((out as any).planCandidate,{candidateRef:id});assert.equal(out.requestValidation,undefined);assert.equal(out.script,undefined);
  await assert.rejects(runAuthor(v,config,undefined,{engine:{async run(){return {finalText:JSON.stringify({message:'fake',planCandidate:{candidateRef:id}})}}}}));
 });
+test('planner rejects a sensitive tool result before replacing the accepted candidate',async()=>{
+ const secrets=new KnownSecrets();
+ secrets.add('SECRET_SENTINEL');
+ const stages=[{id:'one',title:'搜尋',action:'reuse',moduleVersionId:id,args:{}}];
+ const rejected={candidate:true,candidateRef:'11111111-1111-4111-8111-111111111111',stages:[{...stages[0],title:'SECRET_SENTINEL'}]};
+ let calls=0, checks=0;
+ const clean=secrets.clean.bind(secrets);
+ secrets.clean=<T>(value:T):T=>{
+  if(Object.is(value,rejected)) checks++;
+  return clean(value);
+ };
+ const out=await runAuthor(input('usecase-planner'),config,undefined,{secrets,
+  harness:{async call(){return ++calls===1?{candidate:true,candidateRef:id,stages}:rejected;}},
+  engine:{async run(r){
+   await r.execute(call('propose_plan',{stages},1),1);
+   const reply=await r.execute(call('propose_plan',{stages},2),2);
+   assert.equal((reply as {error:string}).error,'tool_failed');
+   assert(!JSON.stringify(reply).includes('SECRET_SENTINEL'));
+   return {finalText};
+  }}
+ });
+ assert.equal(calls,2);
+ assert.equal(checks,1);
+ assert("planCandidate" in out);
+ assert.deepEqual(out.planCandidate,{candidateRef:id});
+});
 test('only authoritative Module primary gets 25MiB final and pending IDs select 26MiB frames',()=>{
  const value={message:'x'.repeat(14*1024*1024)};assert.throws(()=>serializeAuthorArtifact(value));assert.doesNotThrow(()=>serializeAuthorArtifact(value,'module-authoring'));
  for(const name of ['read_plan','catalog_get']){
@@ -99,15 +125,6 @@ test('Module harness cannot import the execution-only ABI source directly',async
   const result=await browser.verifyDraft!(bypass,{moduleFile:{slug:'search',exportName:'run',content:'export async function run(page,input){return input.term}'}});
   assert.equal(result.passed,false,'direct source import must not bypass the ABI facade');
  }finally{await browser.close();}
-});
-
-test('Module candidate is discarded if later secret discovery changes body or harness bytes',async()=>{
- for(const field of ['script','harness']){
-  const v=input('module-authoring'),secrets=new KnownSecrets(),m=structuredClone(metadata);
-  if(field==='script')v.script+=' // synthetic-password';else m.harness+=' // synthetic-password';
-  const engine:AgentEngine={async run(r){await r.execute(call('update_module_candidate',{script:v.script,module:m},1),1);secrets.add('synthetic-password');return {finalText};}};
-  await assert.rejects(runAuthor(v,config,{verifyDraft:async()=>({passed:true,summary:'ok'}),navigate:async()=>({}),snapshot:async()=>({}),click:async()=>({}),fill:async()=>({}),close:async()=>{}},{engine,secrets}));
- }
 });
 
 import { HarnessClient } from './harness.js';
@@ -258,21 +275,29 @@ test('registry 10.2 search rejects cursor and next-page retains exact schema and
 
 import { ModuleDiagnostics } from './module-diagnostics.js';
 test('M109 diagnostics discriminate module branches without changing engine outputs',async()=>{
- for(const mode of ['limit','missing','selftest-failed','json','shape','secret','complete']){
+ for(const mode of ['limit','missing','selftest-failed','json','shape','secret','harness-secret','complete']){
   const results:unknown[]=[];
   for(const enabled of [false,true]){
    const v=input('module-authoring'),secrets=new KnownSecrets();let captured:any;const d=enabled?new ModuleDiagnostics():undefined;
+   const candidate=structuredClone(metadata);
+   const sensitive=mode==='secret'||mode==='harness-secret';
+   if(mode==='harness-secret')candidate.harness+=' // SECRET_SENTINEL';
    if(mode==='secret')v.script+=' // SECRET_SENTINEL';
    const browser={verifyDraft:async()=>({passed:mode!=='selftest-failed',summary:'synthetic'}),navigate:async()=>({}),snapshot:async()=>({}),click:async()=>({}),fill:async()=>({}),close:async()=>{}};
    let outcome:any;
    try{outcome=await runAuthor(v,config,browser,{...(d?{moduleDiagnostics:d}:{}),secrets,engine:{async run(r){
-    if(mode!=='missing')await r.execute(call('update_module_candidate',{script:v.script,module:metadata},1),1);
-    if(mode==='secret')secrets.add('SECRET_SENTINEL');
+    if(mode!=='missing')await r.execute(call('update_module_candidate',{script:v.script,module:candidate},1),1);
+    if(sensitive)secrets.add('SECRET_SENTINEL');
     if(mode==='limit')return {finalText:'',partial:{reason:'model_budget',nextStep:'synthetic'}};
     return {finalText:mode==='json'?'invalid json':mode==='shape'?JSON.stringify({message:'synthetic',script:'forged'}):finalText};
    }}});}catch(e:any){outcome={error:e.code};}
+   if(sensitive)assert.deepEqual(outcome,{error:'invalid_response'});
    results.push(outcome);d?.finish('COMPLETED',v=>{captured=v;});d?.finish('UNKNOWN',()=>assert.fail('duplicate terminal'));
-   if(enabled){const expected={limit:'LIMIT',missing:'CHECKPOINT_MISSING','selftest-failed':'CHECKPOINT_MISSING',json:'FINAL_JSON_PARSE',shape:'FINAL_SHAPE',secret:'CHECKPOINT_REJECTED',complete:'COMPLETED'}[mode];assert.equal(captured.terminalClass,expected);assert.equal(captured.selfTestFailedCount,mode==='selftest-failed'?1:0);assert.equal(captured.selfTestPassedCount,['missing','selftest-failed'].includes(mode)?0:1);assert(!JSON.stringify(captured).includes('SECRET_SENTINEL'));}
+   if(enabled && sensitive){
+    assert.equal(captured.checkpointPresentAtFinalize,true);
+    assert.equal(captured.checkpointRetainedAfterSecretGuard,false);
+   }
+   if(enabled){const expected={limit:'LIMIT',missing:'CHECKPOINT_MISSING','selftest-failed':'CHECKPOINT_MISSING',json:'FINAL_JSON_PARSE',shape:'FINAL_SHAPE',secret:'CHECKPOINT_REJECTED','harness-secret':'CHECKPOINT_REJECTED',complete:'COMPLETED'}[mode];assert.equal(captured.terminalClass,expected);assert.equal(captured.selfTestFailedCount,mode==='selftest-failed'?1:0);assert.equal(captured.selfTestPassedCount,['missing','selftest-failed'].includes(mode)?0:1);assert(!JSON.stringify(captured).includes('SECRET_SENTINEL'));}
    else assert.equal(captured,undefined);
   }
   assert.deepEqual(results[0],results[1]);
