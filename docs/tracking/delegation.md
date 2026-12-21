@@ -2,6 +2,26 @@
 
 依任務編號查詢負責角色與寫入範圍。各任務進度與驗收結果統一記錄於 [實作計畫](implementation.md)。
 
+## AI 執行效能 WP
+
+[規格](../requirements/ai-performance/spec.md) · [架構](../architecture/ai-performance.md) · [驗收](../requirements/ai-performance/acceptance.md) · [開工](../requirements/ai-performance/pm-prompt.md) · [任務卡](../requirements/ai-performance/tickets/README.md)
+
+每檔一位負責人，共用檔依前置順序交接。由整合負責人更新[進度](implementation.md#ai-執行效能-wp)。
+
+| 任務 | 角色 | 寫入範圍及相應測試 |
+| --- | --- | --- |
+| [WP-01 基準與時間線](../requirements/ai-performance/tickets/wp-01.md) | 效能 QA | scripts/test 下 WP 基準與量測腳本 |
+| [WP-02 共享租約與接手](../requirements/ai-performance/tickets/wp-02.md) | Server 資料層 | services/server 資料遷移與認領儲存層 |
+| [WP-03 Corgi 長任務契約](../requirements/ai-performance/tickets/wp-03.md) | SDK 整合 | contracts 的 Corgi 契約、third_party/corgi-sdk-go 與契約測試 |
+| [WP-04 事件派工與控制](../requirements/ai-performance/tickets/wp-04.md) | Server 排程 | services/server/internal/corgi 與派工 assembly 測試 |
+| [WP-05 關頁續跑與摘要](../requirements/ai-performance/tickets/wp-05.md) | Server 工作流 | services/server 的 Plan、訊息收據、摘要儲存與 Whippet API 契約 |
+| [WP-06 前臺事件更新](../requirements/ai-performance/tickets/wp-06.md) | Web | apps/web/src 與 apps/web/scripts |
+| [WP-07 預熱與隔離](../requirements/ai-performance/tickets/wp-07.md) | Manager | services/manager 與 runtimes/worker 啟動回收入口 |
+| [WP-08 分類與完整輸入預算](../requirements/ai-performance/tickets/wp-08.md) | Harness | runtimes/worker/src/author、skills、contracts/tools 與 MCP 授權測試 |
+| [WP-09 分類修復與斷言保護](../requirements/ai-performance/tickets/wp-09.md) | 驗證引擎 | Worker 修復流程與 Server 驗證決策層 |
+| [WP-10 品質評估](../requirements/ai-performance/tickets/wp-10.md) | 品質 QA | scripts/test/golden 與評估腳本 |
+| [WP-11 雙副本真實驗收](../requirements/ai-performance/tickets/wp-11.md) | 整合 QA | deploy 隔離演練設定與 scripts/test 故障腳本 |
+
 ## 系統改善 RF
 
 [規格](../requirements/refactor/spec.md) · [架構流程圖](../architecture/refactor.md) · [任務卡](../requirements/refactor/tickets/README.md) · [驗收](../requirements/refactor/acceptance.md) · [開工](../requirements/refactor/pm-prompt.md) · [進度](implementation.md#系統改善-rf)

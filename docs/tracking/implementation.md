@@ -2,6 +2,26 @@
 
 需求與技術邊界見 [MVP 規格](../requirements/mvp.md) 與 [架構設計](../architecture/design.md)。
 
+## AI 執行效能 WP
+
+[規格](../requirements/ai-performance/spec.md) · [架構](../architecture/ai-performance.md) · [驗收](../requirements/ai-performance/acceptance.md) · [開工](../requirements/ai-performance/pm-prompt.md) · [任務卡](../requirements/ai-performance/tickets/README.md)
+
+以下均待實作，尚未派工。[分工](delegation.md#ai-執行效能-wp)列出寫入範圍。
+
+| 波次 | 任務 | 前置 | 狀態 | Owner | 成果與驗證 |
+| --- | --- | --- | --- | --- | --- |
+| W0 | [WP-01 基準與時間線](../requirements/ai-performance/tickets/wp-01.md) | 設計文件 | 待辦 | — | — |
+| W1 | [WP-02 共享租約與接手](../requirements/ai-performance/tickets/wp-02.md) | WP-01 | 待辦 | — | — |
+| W2 | [WP-03 Corgi 長任務契約](../requirements/ai-performance/tickets/wp-03.md) | WP-02、上游 W2 能力 | 待辦 | — | — |
+| W3 | [WP-04 事件派工與控制](../requirements/ai-performance/tickets/wp-04.md) | WP-03 | 待辦 | — | — |
+| W3 | [WP-05 關頁續跑與摘要](../requirements/ai-performance/tickets/wp-05.md) | WP-04 | 待辦 | — | — |
+| W3 | [WP-06 前臺事件更新](../requirements/ai-performance/tickets/wp-06.md) | WP-05 | 待辦 | — | — |
+| W4 | [WP-07 預熱與隔離](../requirements/ai-performance/tickets/wp-07.md) | WP-06 | 待辦 | — | — |
+| W4 | [WP-08 分類與完整輸入預算](../requirements/ai-performance/tickets/wp-08.md) | WP-07 | 待辦 | — | — |
+| W5 | [WP-09 分類修復與斷言保護](../requirements/ai-performance/tickets/wp-09.md) | WP-08 | 待辦 | — | — |
+| W5 | [WP-10 品質評估](../requirements/ai-performance/tickets/wp-10.md) | WP-09 | 待辦 | — | — |
+| W6 | [WP-11 雙副本真實驗收](../requirements/ai-performance/tickets/wp-11.md) | WP-10、全案 W1–W5 整合 | 待辦 | — | — |
+
 ## 系統改善 RF
 
 2026-12-20 四批交付。受管 22/22、Bridge 18/18、部署 10/10。補齊 Bridge 測試收尾與 Reference Worker 測資，Vercel、Pi 各兩案通過。限制見[交接與量測結果](handoff/2026-12-20-refactor.md)。
