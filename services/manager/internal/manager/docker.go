@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -27,14 +29,15 @@ type containerRuntime interface {
 }
 
 type dockerCLI struct {
-	cfg      Config
-	client   *http.Client
-	remember func(record, credentialValues) error
+	prewarm, measure bool
+	cfg              Config
+	client           *http.Client
+	remember         func(record, credentialValues) error
 }
 
 func (d dockerCLI) name(r record) string {
 	owner := sha256.Sum256([]byte(d.cfg.ManagerID))
-	return fmt.Sprintf("whippet-%x-%s", owner[:6], strings.ToLower(r.AttemptID))
+	return fmt.Sprintf("whippet-%x-%s", owner[:6], strings.ToLower(r.workerKey()))
 }
 
 func (d dockerCLI) Execute(ctx context.Context, r record, taskDir string, emit func(string, string)) (result execution) {
@@ -46,6 +49,9 @@ func (d dockerCLI) Execute(ctx context.Context, r record, taskDir string, emit f
 			result.Error = "Workspace login verification container failed"
 		}
 	}()
+	if r.BlankID != "" {
+		return d.attach(ctx, r, emit)
+	}
 	createCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	create := dockerCommand(createCtx, d.createArgs(r, taskDir)...)
@@ -88,7 +94,14 @@ func (d dockerCLI) createArgs(r record, taskDir string) []string {
 		if m109Enabled() {
 			args = append(args, "--env", "WHIPPET_M109_DIAGNOSTICS=1")
 		}
-		return append(args, d.cfg.WorkerImage, "node", "dist/author/main.js", "--agent-gateway")
+		args = append(args, d.cfg.WorkerImage, "node", "dist/author/main.js", "--agent-gateway")
+		if r.BlankID != "" {
+			return append(args, "--blank")
+		}
+		if d.measure {
+			return append(args, "--measure-start")
+		}
+		return args
 	}
 	return append(args, d.cfg.WorkerImage)
 }
@@ -127,6 +140,9 @@ func (d dockerCLI) attach(ctx context.Context, r record, emit func(string, strin
 		emit(kind, msg)
 	}
 	cmd := dockerCommand(runCtx, "start", "--attach", "--interactive", d.name(r))
+	if r.BlankID != "" {
+		cmd = dockerCommand(runCtx, "attach", "--sig-proxy=false", d.name(r))
+	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return execution{ExitCode: -1, Error: "credential stdin unavailable"}
@@ -147,11 +163,30 @@ func (d dockerCLI) attach(ctx context.Context, r record, emit func(string, strin
 	tools := &toolChannel{ctx: runCtx, cfg: d.cfg, r: r, input: input, client: client}
 	gateway := &gatewayWorkerChannel{ctx: runCtx, cfg: d.cfg, r: r, input: input, client: client}
 	cmd.Stdout = &lineWriter{emit: touchActivity, toolFrames: r.Author != nil && len(r.Author.Skills) > 0, gatewayFrames: r.Gateway, intercept: func(line string) bool {
+		if d.measure && r.Kind == "author" {
+			if line == "author_ready" {
+				emit("author_ready", "")
+				return true
+			}
+			if value, ok := strings.CutPrefix(line, "author_peak_kib="); ok {
+				if peak, err := strconv.ParseUint(value, 10, 64); err == nil {
+					slog.Info("author peak", "attemptId", r.AttemptID, "node_rss_kib", peak)
+				}
+				return true
+			}
+		}
 		return gateway.handle(line) || channel.handle(line) || tools.handle(line)
 	}}
 	cmd.Stderr = &lineWriter{emit: touchActivity, stderr: true}
 	if err := cmd.Start(); err != nil {
 		return execution{ExitCode: -1, Error: "docker start: " + err.Error()}
+	}
+	if r.BlankID != "" {
+		if _, err := input.Write([]byte{1}); err != nil {
+			runCancel()
+			_ = cmd.Wait()
+			return execution{ExitCode: -1, Error: "blank activation failed"}
+		}
 	}
 	touchActivity("started", "Worker container starting")
 	waitErr := cmd.Wait()

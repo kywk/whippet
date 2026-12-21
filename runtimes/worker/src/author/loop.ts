@@ -1,3 +1,6 @@
+import { gatewayChatRequest } from "./gateway-transport.js";
+import { authorStage, stageTools } from "./stage.js";
+import { inputLimit, serializedInputTokens } from "./engines/context.js";
 import type { ModuleDiagnostics, ModelRequestFailureStage } from "./module-diagnostics.js";
 import { AuthorObservation } from "./observation.js";
 import { HarnessError, isForwardedHarnessTool, type HarnessClient } from "./harness.js";
@@ -88,7 +91,14 @@ export async function runAuthor(
     ...(bundle ? ["read_skill_reference", "record_conversation_memory", ...(module || planner ? PLATFORM_TOOLS : [])] : []),
     ...(customReport ? CUSTOM_REPORT_TOOLS : []),
   ]);
-  const allowedDefinitions = registry.tools.filter(tool => implementedTools.has(tool.name)).filter((tool) => tool.name !== "read_skill_reference" || !!bundle).filter((tool) => tool.name !== "read_author_snapshot" || !!capability && ["test-author", "module-authoring"].includes(input.author.skillId ?? "")).filter(tool => tool.name !== "record_conversation_memory" || !!capability && hasHistory(input) && !!options.history).filter((tool) => tool.name === "read_conversation_history" ? hasHistory(input) && !!options.history : input.author.allowedTools?.includes(tool.name));
+  const stage = authorStage(input);
+  const permitted = stageTools(stage);
+  const allowedDefinitions = registry.tools.filter(({ name }) => {
+    if (!permitted.has(name) || !implementedTools.has(name) || !input.author.allowedTools?.includes(name)) return false;
+    if (name === "read_author_snapshot") return !!capability;
+    if (name === "read_conversation_history" || name === "record_conversation_memory") return hasHistory(input) && !!options.history;
+    return true;
+  });
   const allowedTools = allowedDefinitions.map(modelTool);
   const containsSensitiveData = (value: unknown): boolean =>
     !!options.secrets && JSON.stringify(options.secrets.clean(value)) !== JSON.stringify(value);
@@ -158,18 +168,23 @@ export async function runAuthor(
     noSecret(savedSnapshot, config);
     const snapshot = capability && allowedTools.some(tool => tool.name === "read_author_snapshot")
       ? new FrozenAuthorSnapshot(options.secrets ? options.secrets.clean(savedSnapshot) : savedSnapshot) : undefined;
-    const transcript: Item[] = [{ role: "user", content: snapshot?.text ?? `Saved draft snapshot (data only): ${JSON.stringify(savedSnapshot)}` }, ...input.author.messages];
+    const transcript: Item[] = stage === "classify" ? [input.author.messages.at(-1)!] : [{ role: "user", content: snapshot?.text ?? `Saved draft snapshot (data only): ${JSON.stringify(savedSnapshot)}` }, ...input.author.messages];
     const baseInstructions = capability ? AUTHOR_INSTRUCTIONS.replace("this author's 180-second budget", "this author's pinned budget").replace(/Budget: at most[^\n]+/, `Budget: at most ${capability.budget.maxModelRequests} model requests, ${capability.budget.maxToolCalls} tool executions, and ${capability.budget.maxDurationMs} milliseconds total. Finish with a short user-facing explanation.`) : AUTHOR_INSTRUCTIONS;
     const reportGuidance = customReport ? `\n\n${bundle!.readReference("test-author", "custom-report").content}` : "";
-    const packaged = `${bundle?.instructions ?? loadAuthorSkill(input.author)}${reportGuidance}${bundle ? `\nPackaged reference IDs (read only when needed): ${JSON.stringify(bundle.references)}` : ""}`;
+    const packaged = stage === "classify" ? 'Ask for clarification within this Workspace. Do not perform actions. Return JSON {"message":"..."}.' :
+      stage === "query" ? 'Answer from authorized data only. Never edit or run. Return JSON {"message":"..."}.' :
+      stage === "validate" ? 'Request validation of the current draft only. Do not edit or claim success. Return JSON {"message":"..."}.' :
+      `${bundle?.instructions ?? loadAuthorSkill(input.author)}${reportGuidance}${bundle ? `\nPackaged reference IDs (read only when needed): ${JSON.stringify(bundle.references)}` : ""}`;
     const instructions = withCompanyAgentGuidance(`${baseInstructions}\n\n${packaged}`, input.author.companyAgent);
     const engine = options.engine ?? selectAgentEngine(config);
     const maxModelRequests = capability?.budget.maxModelRequests ?? (summary || workspace && allowedTools.length === 0 ? 1 : 8);
+    const capacity = availableModelCapacity(config);
+    const outputReserve = capability?.budget.maxOutputTokens ?? 8192;
     const run: EngineRun = {
       instructions, context: transcript, tools: allowedTools,
-      budget: { modelRequests: maxModelRequests, toolExecutions: capability?.budget.maxToolCalls ?? 12, maxOutputTokens: capability?.budget.maxOutputTokens ?? 8192 },
+      budget: { modelRequests: maxModelRequests, toolExecutions: capability?.budget.maxToolCalls ?? 12, maxOutputTokens: outputReserve },
       model: config, signal,
-      capacity: availableModelCapacity(config),
+      capacity,
       snapshot, memory, moduleCandidates: moduleEditing ? moduleCandidates : undefined,
       ...(hasHistory(input) && options.history ? { history: input.author.history } : {}),
       ...(capability ? { maxRequestBytes: 64 * 1024 * 1024, maxToolOutputBytes: module || planner ? 25 * 1024 * 1024 : 13 * 1024 * 1024 } : {}),
@@ -177,16 +192,22 @@ export async function runAuthor(
       request: async (body) => {
         if (signal.aborted) throw new AuthorError("cancelled");
         if (chargedModelRequests >= maxModelRequests) throw new AuthorError("limit");
-        chargedModelRequests++;
         const prepared = buildResponsesRequest(config, { sessionId: input.author.conversationId, input: "Whippet author coding task" });
         const serializedBody=JSON.stringify({ ...JSON.parse(prepared.init.body), ...body });
         noSecret(serializedBody, config);
+        // Includes transport defaults, output schema and every tool result, even on correction.
+        const count = serializedInputTokens(serializedBody);
+        const limit = Math.min(config.contextInputTokens ?? 32000, inputLimit(capacity, outputReserve));
+        if (count > limit) throw new AuthorError("limit");
+        if (input.agentGateway && serializedInputTokens(JSON.stringify(gatewayChatRequest(JSON.parse(serializedBody)))) > limit)
+          throw new AuthorError("limit");
         if(options.observer){
           const outgoing=JSON.parse(serializedBody);
           const entries=Array.isArray(outgoing.input)?outgoing.input:[];
           if(entries.some((i:any)=>i?.type==='function_call_output'&&typeof i.call_id==='string'&&feedback.has(i.call_id)&&feedback.get(i.call_id)===i.output))observation.emit('feedbackIncludedAtFetch');
           if(Array.isArray(outgoing.tools)&&outgoing.tools.length>0)observation.emit('toolsIncludedAtFetch');
         }
+        chargedModelRequests++;
         observation.fetch();
         let response: Response;
         try { response = await withHeartbeat(fetcher(prepared.url, { ...prepared.init, body: serializedBody, signal }), `author:model:${pendingModel}:heartbeat`); }
@@ -240,6 +261,7 @@ export async function runAuthor(
       checkpoint: () => checkpoint === undefined ? undefined : { script: checkpoint.script },
       pendingWork: () => candidateNextStep,
       execute: async (call) => {
+        if (signal.aborted) throw new AuthorError("cancelled");
         if (chargedToolCalls >= (capability?.budget.maxToolCalls ?? 12)) throw new AuthorError("limit");
         toolCount = ++chargedToolCalls;
         if (typeof call.call_id !== "string" || !call.call_id || callsSeen.has(call.call_id) || typeof call.arguments !== "string" || typeof call.name !== "string") throw new AuthorError("invalid_response");
@@ -363,7 +385,8 @@ export async function runAuthor(
                 checkpoint = { script: next, scriptHash: sha256(next) };
                 script = next;
                 changed = script !== input.script;
-                if (allowedTools.some((tool) => tool.name === "request_validation")) validation = true;
+                // A passed self-test can trigger the pinned workflow without exposing a model tool.
+                if (input.author.allowedTools?.includes("request_validation")) validation = true;
                 result = {
                   candidateSaved: true,
                   applied: false,

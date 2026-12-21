@@ -1,3 +1,4 @@
+import { awaitClaim } from "./blank.js";
 import { ModuleDiagnostics } from "./module-diagnostics.js";
 import { HarnessClient } from "./harness.js";
 import { moduleAuthor, plannerAuthor } from "./platform.js";
@@ -30,6 +31,17 @@ async function save(name: string, data: unknown, primary?: string): Promise<void
 }
 
 async function main(): Promise<void> {
+  const blank = process.argv.includes("--blank");
+  const measure = blank || process.argv.includes("--measure-start");
+  if (blank) {
+    try {
+      await awaitClaim(workDir, process.stdin, stop.signal);
+    } catch {
+      process.stdin.destroy();
+      process.exitCode = 1;
+      return;
+    }
+  }
   let browser: ExplorationBrowser | undefined;
   let credentials:CredentialClient|undefined;
   let harness: HarnessClient | undefined;
@@ -52,6 +64,8 @@ async function main(): Promise<void> {
     gateway = new GatewayAuthorTransport(input.attemptId);
     const config = managedModelConfig(runtime, "whippet-gateway-transport");
     if (authorNeedsBrowser(input)) browser = explorationBrowser(process.env,{scope:input.workspaceContext?.config??unconfirmedBrowserScope(),workspaceContext:input.workspaceContext,credentials,defaultTestUrl:input.workspaceContext?.config?.defaultTestUrl,timeoutMs:input.workspaceContext?.config?.timeoutMs});
+    stop.signal.throwIfAborted();
+    if (measure) process.stdout.write("author_ready\n");
     const output = await runAuthor(input, config, browser, {
       signal: stop.signal,
       ...(diagnostics?{moduleDiagnostics:diagnostics}:{}),
@@ -80,6 +94,7 @@ async function main(): Promise<void> {
     finally { if (timer) clearTimeout(timer); }
   }
   await save("result.json", result);
+  if (measure) process.stdout.write(`author_peak_kib=${process.resourceUsage().maxRSS}\n`);
   diagnostics?.finish(result.status==='succeeded'?'COMPLETED':'UNKNOWN',emitDiagnostic);
   // Never print model, browser, tool arguments, provider bodies or env values.
   process.stdout.write(`${JSON.stringify({ kind: "log", message: `Author task ${result.status}` })}\n`);

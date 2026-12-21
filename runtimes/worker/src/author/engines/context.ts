@@ -21,9 +21,13 @@ export class ContextCapacityError extends Error {
 
 // Text-only conservative estimate: one token per serialized UTF-8 byte, plus
 // framing allowance. This is deliberately not described as the Muse tokenizer.
-export const estimateInputTokens = (body: EngineItem) => Buffer.byteLength(JSON.stringify({
-  input: body.input, instructions: body.instructions, tools: body.tools,
-})) + 512;
+export const serializedInputTokens = (wire: string) => Buffer.byteLength(wire) + 512;
+export const estimateInputTokens = (body: EngineItem) => serializedInputTokens(JSON.stringify(body));
+
+export function inputLimit(capacity: ModelCapacity | undefined, output: number) {
+  return capacity ? Math.min(32000, capacity.maxInputTokens,
+    capacity.contextWindowTokens - output - capacity.safetyTokens) : 32000;
+}
 
 function summary(call: EngineItem, item: EngineItem, retrieval: ContextRetrievalBudget): { output: string; key: string; history: boolean } | undefined {
   if (typeof call.arguments !== "string" || typeof item.output !== "string") return;
@@ -82,7 +86,7 @@ export function fitContext(body: EngineItem, capacity: ModelCapacity, maxOutputT
   if (!Array.isArray(body.input)) throw new AuthorError("invalid_input");
   if (!Number.isSafeInteger(retrieval.toolCalls) || retrieval.toolCalls < 0 || retrieval.history &&
       (!Number.isSafeInteger(retrieval.history.reads) || retrieval.history.reads < 0 || retrieval.history.reads > 4)) throw new AuthorError("invalid_input");
-  const limit = Math.min(capacity.maxInputTokens, capacity.contextWindowTokens - maxOutputTokens - capacity.safetyTokens);
+  const limit = inputLimit(capacity, maxOutputTokens);
   const copy = structuredClone(body), items = copy.input as EngineItem[];
   const before = estimateInputTokens(copy);
   if (limit <= 0) throw new ContextCapacityError();

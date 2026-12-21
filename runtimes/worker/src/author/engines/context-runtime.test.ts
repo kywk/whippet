@@ -148,8 +148,11 @@ test("builtin accepts an unknown model without a declared context window", async
   const input = task("builtin");
   input.author.runtime!.model = "unknown-model"; input.author.runtime!.contextWindowTokens = 0;
   input.author.runtime!.sha256 = runtimeDigest(input.author.runtime!);
-  input.script = "saved draft ".repeat(6000);
+
   let requests = 0;
   const out = await runAuthor(input, config, undefined, { fetcher: async () => { requests++; return Response.json(envelope([text()])); } }) as AuthorOutput;
   assert.equal(requests, 1); assert.equal(out.partial, undefined); assert.equal(out.message, "完成");
+  input.script = "saved draft ".repeat(6000);
+  await assert.rejects(runAuthor(input, config, undefined, { fetcher: async () => { requests++; throw Error(); } }), { code: "limit" });
+  assert.equal(requests, 1);
 });

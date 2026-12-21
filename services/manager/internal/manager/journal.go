@@ -12,6 +12,7 @@ import (
 // accepted -> running -> collecting -> complete. complete implies container
 // removal and collection of the attempt's artifacts.
 type record struct {
+	BlankID              string          `json:"blankId,omitempty"`
 	Gateway              bool            `json:"agentGateway,omitempty"`
 	LoginVerification    json.RawMessage `json:"loginVerification,omitempty"`
 	CustomReport         bool            `json:"customReport,omitempty"`
@@ -149,6 +150,9 @@ func loadRecords(workDir string) (map[string]record, error) {
 		cancelBeforeDispatch := r.CancelRequested && r.Kind == "" && r.ScriptOrigin == "" && r.TimeoutMS == 0
 		if !cancelBeforeDispatch && !validScriptOrigin(r.ScriptOrigin) {
 			return nil, errors.New("invalid journal scriptOrigin")
+		}
+		if r.BlankID != "" && (!uuidPattern.MatchString(r.BlankID) || r.Kind != "author" || !r.Gateway) {
+			return nil, errors.New("invalid blank worker binding")
 		}
 		if !uuidPattern.MatchString(r.RunID) || !uuidPattern.MatchString(r.AttemptID) || entry.Name() != r.AttemptID+".json" || !uuidPattern.MatchString(r.ResultMessageID) {
 			return nil, fmt.Errorf("invalid journal identity: %s", entry.Name())

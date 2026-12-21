@@ -48,13 +48,13 @@ test("unknown model capacity fails closed; an override cannot exceed known provi
   assert.throws(() => fitContext({ instructions: "fixed", tools: [], input: [] }, { contextWindowTokens: 8192, maxInputTokens: 8192, safetyTokens: 1024 }, 8192), ContextCapacityError);
 });
 
-test("the default input cap admits a request above 64 KiB and still rejects inputs above 256 KiB", () => {
-  const body = { instructions: "Fixed instructions", tools: [], input: [{ role: "user", content: "原始需求".repeat(10000) }] };
+test("the author ceiling also applies to larger provider windows", () => {
+  const body = { instructions: "Fixed instructions", tools: [], input: [{ role: "user", content: "原始需求".repeat(2000) }] };
   const fit = fitContext(body, modelCapacity(config), 8192);
-  assert.equal(fit.limit, 262144);
-  assert.ok(fit.after > 65536);
+  assert.equal(fit.limit, 32000);
+  assert.ok(fit.after > 20000);
   assert.deepEqual(fit.body, body);
-  assert.throws(() => fitContext(body, modelCapacity({ ...config, contextInputTokens: 65536 }), 8192), ContextCapacityError);
+  assert.throws(() => fitContext(body, modelCapacity({ ...config, contextInputTokens: 20000 }), 8192), ContextCapacityError);
   const tooLarge = { ...body, input: [{ role: "user", content: "原始需求".repeat(23000) }] };
   assert.throws(() => fitContext(tooLarge, modelCapacity(config), 8192), ContextCapacityError);
 });

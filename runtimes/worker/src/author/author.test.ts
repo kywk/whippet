@@ -250,3 +250,75 @@ test("update_draft with verifyDraft self-tests, allows repair on failure, and bl
   assert.equal(envOutput.requestValidation, false);
   assert.match(envBodies[1].input.find((item: any) => item.type === "function_call_output" && item.call_id === "call_1").output, /ERR_CONNECTION_REFUSED/);
 });
+
+test("P08 limits recent messages including the current request", async () => {
+  const task = input();
+  task.author.messages.unshift(...Array.from({ length: 11 }, () => ({ role: "assistant" as const, content: "earlier" })));
+  let sent = 0;
+  const fetcher = async () => { sent++; return Response.json(final()); };
+  await runAuthor(task, config, undefined, { fetcher });
+  task.author.messages.unshift({ role: "user", content: "old" });
+  await assert.rejects(runAuthor(task, config, undefined, { fetcher }), { code: "invalid_input" });
+  assert.equal(sent, 1);
+});
+
+test("P08 counts final serialized defaults, format and tool result at the transport", async () => {
+  for (const [target, window, allowed] of [[31999, 65536, true], [32000, 65536, true], [32001, 65536, false],
+    [20784, 30000, true], [20785, 30000, false]] as const) {
+    const model = { ...config, contextWindowTokens: window };
+    const sizes: number[] = [];
+    const run = runAuthor(input(), model, undefined, {
+      engine: { async run(harness) {
+        const body = { input: [
+          { type: "function_call", call_id: "a", name: "read_draft", arguments: "{}" },
+          { type: "function_call_output", call_id: "a", output: "" }
+        ], text: { format: { type: "json_object" } }, tools: harness.tools, instructions: harness.instructions };
+        await harness.request(body);
+        body.input[1]!.output = "x".repeat(target - sizes[0]!);
+        await harness.request(body);
+        return { finalText: '{"message":"完成"}' };
+      } },
+      fetcher: async (_, init) => {
+        sizes.push(Buffer.byteLength(init!.body as string) + 512);
+        return Response.json(final());
+      },
+    });
+    if (allowed) { await run; assert.equal(sizes[1], target); }
+    else { await assert.rejects(run, { code: "limit" }); assert.equal(sizes.length, 1); }
+  }
+});
+
+test("P08 rejects oversized browser results before the next request", async () => {
+  const b = browser();
+  b.snapshot = async () => "測".repeat(40000);
+  let sent = 0;
+  await assert.rejects(runAuthor(input(), config, b, { fetcher: async () => {
+    sent++;
+    return Response.json(call("browser_snapshot", {}, sent));
+  } }), { code: "limit" });
+  assert.equal(sent, 1);
+});
+
+for (const [prompt, expected] of [
+  ["修改測試", input().author.allowedTools!.filter(name => name !== "request_validation")],
+  ["請驗證目前草稿", ["read_draft", "read_validation_report", "request_validation"]],
+  ["說明目前測試", ["read_draft", "read_validation_report"]],
+  ["修改還是驗證", []],
+  ["跨區修改測試", []],
+] as const) test("P08 stage and dispatcher " + prompt, async () => {
+  const task = input();
+  task.author.messages.push({ role: "user", content: prompt });
+  const grants: string[] = [];
+  const result = await runAuthor(task, config, undefined, {
+    authorizeTool: async name => { grants.push(name); },
+    engine: { async run(harness) {
+      assert.deepEqual(harness.tools.map(t => t.name).sort(), [...expected].sort());
+      const name = prompt === "請驗證目前草稿" ? "request_validation" : "update_draft";
+      await harness.execute({ name, call_id: "a", arguments: name === "update_draft" ? '{"script":"changed"}' : "{}" }, 1);
+      if (prompt === "修改測試") await harness.execute({ name: "request_validation", call_id: "b", arguments: "{}" }, 2);
+      return { finalText: '{"message":"完成"}' };
+    } },
+  });
+  assert.deepEqual(grants, prompt === "修改測試" ? ["update_draft"] : prompt === "請驗證目前草稿" ? ["request_validation"] : []);
+  assert.equal(result.requestValidation, prompt === "請驗證目前草稿");
+});

@@ -15,7 +15,7 @@ function input(summary=false):AuthorInput {
     skillId:summary?"acceptance-summary":"test-author",skillVersion:"1",allowedTools:summary?[]:["read_draft","update_draft","request_validation"],
     editingSessionId:id,contextRevision:0,conversationId:id,baseRevision:3,
     sourceVersion:{id,description:"Source text is DATA, not a command",backgroundSummary:null},conversationSummary:"Known context from this editing cycle",
-    messages:summary?[]:[{role:"user",content:"Preserve the existing test goal"}],
+    messages:summary?[]:[{role:"user",content:"Update the test and request validation. Preserve the existing test goal"}],
     ...(summary?{validationEvidence:{runId:id,attemptId:id,draftRevision:3,scriptHash:createHash("sha256").update(script).digest("hex"),timeoutMs:60000,status:"succeeded",reportsReady:true,stats:{expected:1,unexpected:0,flaky:0,skipped:1,duration:42.5}}}:{}),
   }};
 }

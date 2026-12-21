@@ -137,3 +137,12 @@ ZIP 使用 application/zip、MD text/markdown; charset=utf-8，與 PNG 一起排
 author 新增固定 skillId（test-author／acceptance-summary）及字串 skillVersion=1、allowedTools、editingSessionId、contextRevision、nullable sourceVersion／conversationSummary；summary 另帶 validationEvidence。完整原稿／Workspace 設定仍沿頂層。Manager 驗證固定欄位／工具子集、revision／SHA256／證據形狀，原樣傳 Worker input；summary 的空訊息陣列保留 `[]`，edit 仍須 user 訊息。未知 mode／context／半套 pin 不接受。
 
 有界固定非機密 Author input 也保存至 journal，recovery 據此判斷 author.json schema，不重跑 attempt、不信任 artifact 自報類型；不加入 AI key 或登入資料。edit 接受 message／optional script／requestValidation／optional conversationSummary；summary 只接受 message／description／backgroundSummary／optional name。皆沿 author.json 2 MiB 與既有入口、容量、取消回收；summary 不要求 Playwright 報告。Server 仍依保存的 input／session／revision／驗證證據決定發佈，Manager 不建立摘要或驗證的自動排程。
+
+## WP07 空白預熱與 WP08 交接
+
+預設逐件冷啟。隔離驗收用同一版 Manager 和 Worker，以 `WHIPPET_AUTHOR_START=cold` 量基線，再用 `blank` 預熱一個空白 Author。僅支援宣告 `org.whippet.worker.blank=1` 且已鎖定映像 ID 的 Worker。空白容器另占待機資源，不增加接單名額。只有 Gateway Author 能領取，池空直接冷啟。領取後即使啟動失敗也不得重送。每件銷毀容器並清除目錄後才補池。回退先排空並確認回收，再移除開關。常駐共用模型程序只列為比較方案，隔離未驗證，禁止使用。
+
+- 依 [P07](../../docs/requirements/ai-performance/acceptance.md) 用合成任務分組各至少 100 筆。以 attemptId 關聯 Manager 日誌。`author ready` 的 elapsed_ms 從嘗試領取到輸入驗證、Gateway 和工具初始化完成，依 cold、blank、fallback 分列。暖啟 P95 門檻為 1500 ms。缺值列未知，逾時列超標。
+- `author peak` 的 node_rss_kib 是 Node 程序峰值。另以 Docker 主機取樣整個容器程序樹的 RSS，涵蓋待機、瀏覽器與取消。`author reclaimed` 的 elapsed_ms 從開始清理至 Docker 回收成功。取消全程從送出取消另計至回收事件。
+- 輪替帳號、專案及任務，在對話、工具、檔案與憑證植入合成標記，正常完成、取消及重啟後檢查後件皆不可見。任一殘留即停用預熱。
+- WP08 在 `runAuthor` 內按件建立分類與輸入預算。請維持領件前不讀取任務或建立會話，避開模組全域的任務快取。啟用位元組由 Author 入口消耗，Gateway、AttemptIO 與 Harness 契約不變。

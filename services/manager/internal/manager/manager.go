@@ -22,6 +22,7 @@ const heartbeatInterval = 10 * time.Second
 const connectionReadTimeout = 35 * time.Second
 
 type Manager struct {
+	blanks                     chan *blankWorker
 	cfg                        Config
 	intent                     *managerIntentProvider
 	docker                     containerRuntime
@@ -137,6 +138,8 @@ func (m *Manager) configureWorkerCapabilities(ctx context.Context) {
 	}
 	// A moved tag cannot substitute an image after its capabilities are advertised.
 	docker.cfg.WorkerImage = "sha256:" + revision
+	docker.prewarm = os.Getenv("WHIPPET_AUTHOR_START") == "blank" && labels["org.whippet.worker.blank"] == "1"
+	docker.measure = os.Getenv("WHIPPET_AUTHOR_START") == "cold" || os.Getenv("WHIPPET_AUTHOR_START") == "blank"
 	m.docker = docker
 	if runtime, ok := m.sessionsRuntime.(*dockerSessionRuntime); ok {
 		runtime.cfg.WorkerImage = docker.cfg.WorkerImage
@@ -145,6 +148,14 @@ func (m *Manager) configureWorkerCapabilities(ctx context.Context) {
 
 func (m *Manager) Run(ctx context.Context) error {
 	m.configureWorkerCapabilities(ctx)
+	if err := m.sweepBlanks(); err != nil {
+		return err
+	}
+	if d, ok := m.docker.(dockerCLI); ok && d.prewarm {
+		m.blanks = make(chan *blankWorker)
+		m.wg.Add(1)
+		go m.maintainBlank(ctx, d)
+	}
 	m.recoverAttempts(ctx)
 	m.recoverSessions(ctx)
 	eventsDone := make(chan struct{})
@@ -482,9 +493,18 @@ func (m *Manager) runAttempt(ctx, executionCtx context.Context, r record, dispat
 		diagnostic = newM109Diagnostic()
 		defer func() { _ = writeM109(m.cfg.WorkDir, r.AttemptID, diagnostic) }()
 	}
+	var blank *blankWorker
 	outcome := execution{ExitCode: -1}
 	if dispatch != nil && executionCtx.Err() == nil {
-		if err := m.prepare(r, *dispatch); err != nil {
+		started := time.Now()
+		blank = m.claimBlank(&r)
+		var bindErr error
+		if blank != nil {
+			bindErr = m.store(r)
+		}
+		if bindErr != nil || executionCtx.Err() != nil {
+			outcome.Error = "Worker binding interrupted"
+		} else if err := m.prepare(r, *dispatch); err != nil {
 			outcome.Error = "prepare Worker input: " + err.Error()
 		} else {
 			r.Phase = "running"
@@ -492,6 +512,16 @@ func (m *Manager) runAttempt(ctx, executionCtx context.Context, r record, dispat
 				outcome.Error = "persist running state: " + err.Error()
 			} else {
 				outcome = m.docker.Execute(executionCtx, r, m.taskDir(r), func(kind, text string) {
+					if kind == "author_ready" {
+						mode := "cold"
+						if r.BlankID != "" {
+							mode = "blank"
+						} else if m.blanks != nil {
+							mode = "fallback"
+						}
+						slog.Info("author ready", "mode", mode, "elapsed_ms", time.Since(started).Milliseconds(), "attemptId", r.AttemptID)
+						return
+					}
 					if diagnostic != nil && diagnostic.consume(text) {
 						return
 					}
@@ -502,6 +532,7 @@ func (m *Manager) runAttempt(ctx, executionCtx context.Context, r record, dispat
 	}
 	// Do this before reading outputs and releasing the slot, including when
 	// docker start was killed but the container itself is still running.
+	cleanupStart := time.Now()
 	m.stopAttemptLive(r.AttemptID)
 	for !r.Reclaimed {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -509,6 +540,9 @@ func (m *Manager) runAttempt(ctx, executionCtx context.Context, r record, dispat
 		cancel()
 		if err == nil {
 			r.Reclaimed = true
+			if d, ok := m.docker.(dockerCLI); ok && d.measure && r.Kind == "author" {
+				slog.Info("author reclaimed", "attemptId", r.AttemptID, "elapsed_ms", time.Since(cleanupStart).Milliseconds(), "blank", r.BlankID != "")
+			}
 			break
 		}
 		slog.Error("container cleanup failed; slot retained", "attemptId", r.AttemptID, "error", err)
@@ -521,10 +555,17 @@ func (m *Manager) runAttempt(ctx, executionCtx context.Context, r record, dispat
 	r.CancelRequested = r.CancelRequested || m.records[r.AttemptID].CancelRequested
 	values := append([]string{}, m.secrets[r.AttemptID]...)
 	m.mu.Unlock()
+	if r.BlankID != "" && r.Phase == "accepted" && !r.CancelRequested {
+		// A rejected directory must never contribute artifacts, even on recovery.
+		r.Artifacts = nil
+		r.Result = &Result{Status: "failed", Error: "Blank Worker preparation interrupted"}
+		m.finishAttempt(ctx, r, blank)
+		return
+	}
 	if r.Gateway && r.CancelRequested {
 		r.Artifacts = nil
 		r.Result = &Result{Status: "cancelled", Error: "Server requested cancellation of this attempt"}
-		m.finishAttempt(ctx, r)
+		m.finishAttempt(ctx, r, blank)
 		return
 	}
 	if r.CredentialsUsed && !r.CredentialsSanitized && r.Kind != workspaceLoginVerificationKind {
@@ -608,10 +649,10 @@ uploads:
 			}
 		}
 	}
-	m.finishAttempt(ctx, r)
+	m.finishAttempt(ctx, r, blank)
 }
 
-func (m *Manager) finishAttempt(ctx context.Context, r record) {
+func (m *Manager) finishAttempt(ctx context.Context, r record, blank *blankWorker) {
 	r.Phase = "complete"
 	if !m.storeUntil(ctx, r) {
 		return
@@ -627,6 +668,8 @@ func (m *Manager) finishAttempt(ctx context.Context, r record) {
 	}
 	if err := os.RemoveAll(m.taskDir(r)); err != nil {
 		slog.Warn("uploaded task directory could not be removed", "attemptId", r.AttemptID, "error", err)
+	} else if blank != nil {
+		close(blank.retired)
 	}
 }
 
@@ -634,7 +677,11 @@ func (m *Manager) prepare(r record, dispatch Dispatch) error {
 	if err := normalizeBundle(&dispatch); err != nil {
 		return err
 	}
-	if err := os.Mkdir(m.taskDir(r), 0700); err != nil {
+	if r.BlankID != "" {
+		if entries, err := os.ReadDir(m.taskDir(r)); err != nil || len(entries) != 0 {
+			return errors.New("blank directory contaminated")
+		}
+	} else if err := os.Mkdir(m.taskDir(r), 0700); err != nil {
 		return err
 	}
 	if err := os.Mkdir(filepath.Join(m.taskDir(r), "live"), 0700); err != nil {
@@ -745,7 +792,7 @@ func (m *Manager) storeUntil(ctx context.Context, r record) bool {
 }
 
 func (m *Manager) taskDir(r record) string {
-	return filepath.Join(m.cfg.WorkDir, "runs", r.AttemptID)
+	return filepath.Join(m.cfg.WorkDir, "runs", r.workerKey())
 }
 
 func (m *Manager) journalPath(r record) string {
