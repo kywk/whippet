@@ -1,3 +1,4 @@
+import { progressEvent, trackProgress } from './progress';
 import type { WhippetApi } from '../types';
 import { ApiError, errorMessage } from './errors';
 import { record, string } from './parse';
@@ -15,34 +16,10 @@ declare module '../types' {
   }
 }
 
-function waitForPoll(ms: number, signal?: AbortSignal, minimum = 0) {
-  return new Promise<void>((resolve, reject) => {
-    const until = Date.now() + minimum;
-    let timer: ReturnType<typeof setTimeout>;
-    function done() {
-      clearTimeout(timer);
-      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', visible);
-      signal?.removeEventListener('abort', done);
-      if (signal?.aborted) reject(new DOMException('已停止查詢', 'AbortError'));
-      else resolve();
-    }
-    function visible() {
-      clearTimeout(timer);
-      if (typeof document !== 'undefined' && document.hidden) return;
-      if (Date.now() < until) timer = setTimeout(visible, until - Date.now());
-      else done();
-    }
-    timer = setTimeout(visible, Math.max(ms, minimum));
-    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', visible);
-    signal?.addEventListener('abort', done, { once: true });
-    if (signal?.aborted) done();
-  });
-}
-
 export function createMessages(request: Request) {
   const id = encodeURIComponent;
-  const listeners = new Map<string, { notify: (progress?: MessageProgress) => void; controller: AbortController }>();
-  const following = new Set<string>();
+  const listeners = new Map<string, { notify: (progress?: MessageProgress) => void; controller: AbortController; denied?: string }>();
+  const following = new Map<string, AbortSignal>();
   const storageKey = (target: string) => `whippet.message.${target}`;
   function saved(target: string) {
     try { return sessionStorage.getItem(storageKey(target)); } catch { return null; }
@@ -57,12 +34,15 @@ export function createMessages(request: Request) {
   async function follow(target: string, workspace: string, key: string, signal?: AbortSignal,
     submission?: { path: string; body: unknown }, initial?: Record<string, unknown>) {
     const path = `/workspaces/${id(workspace)}/message-requests/${id(key)}`;
+    const listener = listeners.get(target);
+    const lifetime = listener && signal ? AbortSignal.any([listener.controller.signal, signal])
+      : listener?.controller.signal ?? signal ?? new AbortController().signal;
     const notify = (value?: MessageProgress) => {
-      if (!signal?.aborted) listeners.get(target)?.notify(value);
+      if (!lifetime.aborted) listener?.notify(value);
     };
-    const post = () => request(submission!.path, 'POST', signal, submission!.body, false, [200, 202], undefined, undefined, key);
-    const read = () => request(path, 'GET', signal);
-    let sequence = 0, delay = 0, minimum = 0, replay = false;
+    const post = () => request(submission!.path, 'POST', lifetime, submission!.body, false, [200, 202], undefined, undefined, key);
+    const wake = new EventTarget();
+    let sequence = 0, minimum = 0, replay = false;
     let current: Record<string, unknown> | undefined;
     const merge = (value: unknown) => {
       const data = record(value);
@@ -70,17 +50,17 @@ export function createMessages(request: Request) {
       if (Number(data.sequence) > sequence) { sequence = Number(data.sequence); current = data; }
     };
     const cancel = async () => {
-      try { merge(await request(path + '/cancel', 'POST', signal)); }
+      try { merge(await request(path + '/cancel', 'POST', lifetime)); wake.dispatchEvent(new Event('change')); }
       catch (error) { notify({ text: errorMessage(error), cancel }); }
     };
     if (initial) merge(initial);
-    following.add(target);
+    following.set(target, lifetime);
     remember(target, key);
     try {
       if (submission) {
         try { merge(await post()); }
         catch (error) {
-          if (signal?.aborted) throw error;
+          if (lifetime.aborted) throw error;
           if (error instanceof ApiError && error.status && (error.status < 500 || error.code === 'gateway_unavailable')) {
             remember(target);
             throw error;
@@ -89,40 +69,46 @@ export function createMessages(request: Request) {
           replay = true;
         }
       }
-      while (!signal?.aborted) {
-        if (current && !['accepted', 'classifying'].includes(string(current.state))) {
-          remember(target);
-          notify(undefined);
-          return current;
-        }
+      const done = () => !!current && !['accepted', 'classifying'].includes(string(current.state));
+      function show() {
+        if (done()) return;
         if (current) notify({ text: current.state === 'classifying' ? '正在判斷測試需求…' : '已受理，等待分類…', cancel });
         else notify({ text: '正在查詢訊息是否已受理…' });
-        await waitForPoll(current && !initial ? [1000, 2000, 4000, 5000][Math.min(delay++, 3)] : 0, signal, minimum);
-        initial = undefined;
-        minimum = 0;
-        if (current && current.state !== 'accepted' && current.state !== 'classifying') continue;
-        try {
-          try { merge(await read()); }
-          catch (lookup) {
+      }
+      lifetime.throwIfAborted();
+      show();
+      await trackProgress({
+        signal: lifetime, wake, minimum, done, cursor: () => sequence || undefined,
+        events: (after, active) => progressEvent(request, path, 'receipt', key, after, active),
+        async read(active) {
+          try {
+            const value = await request(path, 'GET', active);
+            active.throwIfAborted();
+            merge(value);
+          } catch (lookup) {
+            active.throwIfAborted();
             if (!replay || !(lookup instanceof ApiError) || lookup.status !== 404) throw lookup;
             replay = false;
             merge(await post());
           }
           replay = false;
-        } catch (error) {
-          if (error instanceof ApiError && error.code === 'gateway_unavailable') {
-            remember(target);
-            throw error;
-          }
-          if (!(error instanceof ApiError) || (error.status !== 429 && error.status < 500 && error.code !== 'NETWORK_ERROR' && error.code !== 'REQUEST_TIMEOUT')) throw error;
-          minimum = Math.max(1000, error.retryAfter);
-        }
-      }
-      throw new DOMException('已停止查詢', 'AbortError');
+          show();
+        },
+      });
+      lifetime.throwIfAborted();
+      remember(target);
+      notify(undefined);
+      return current!;
     } catch (error) {
+      if (!lifetime.aborted && error instanceof ApiError) {
+        if ([401, 403, 404].includes(error.status)) {
+          if (listener) listener.denied = key;
+          remember(target);
+        } else if (error.code === 'gateway_unavailable') remember(target);
+      }
       notify(undefined);
       throw error;
-    } finally { following.delete(target); }
+    } finally { if (following.get(target) === lifetime) following.delete(target); }
   }
 
   function resultError(data: Record<string, unknown>) {
@@ -131,10 +117,11 @@ export function createMessages(request: Request) {
 
   function recover(target: string, workspace: string, raw: unknown) {
     const listener = listeners.get(target);
-    if (!listener || following.has(target)) return;
+    if (!listener || (following.has(target) && !following.get(target)?.aborted)) return;
     const receipt = raw == null ? undefined : record(raw);
     const pending = receipt && ['accepted', 'classifying'].includes(string(receipt.state));
     const key = pending ? string(receipt.requestId) : saved(target);
+    if (key && listener.denied === key) return;
     if (!key) {
       if (receipt?.message) listener.notify({ text: resultError(receipt).message });
       return;
@@ -150,8 +137,9 @@ export function createMessages(request: Request) {
 
   const watchMessage: NonNullable<WhippetApi['watchMessage']> = (target, notify) => {
     const controller = new AbortController();
+    listeners.get(target)?.controller.abort();
     listeners.set(target, { notify, controller });
-    return () => { controller.abort(); listeners.delete(target); };
+    return () => { controller.abort(); if (listeners.get(target)?.controller === controller) listeners.delete(target); };
   };
   return { follow, recover, resultError, saved, watchMessage };
 }

@@ -20,10 +20,13 @@ import (
 //
 // Existing tasks use only their frozen child, source version and alias.
 type Dispatcher struct {
-	claim   *dispatchClaim
-	DB      *sql.DB
-	Runtime DispatchRuntime
-	Tasks   TaskLoader
+	claim     *dispatchClaim
+	scheduler *scheduler
+	// SendSlots bounds concurrent sends per replica, independently of project capacity.
+	SendSlots int
+	DB        *sql.DB
+	Runtime   DispatchRuntime
+	Tasks     TaskLoader
 	// Applier turns a completed candidate into the Run's result. Nil keeps the
 	// output on the attempt and leaves the Run in collecting.
 	Applier ResultApplier
@@ -231,12 +234,7 @@ func (d *Dispatcher) Tick(ctx context.Context) error {
 		errs = append(errs, err)
 	}
 	// Cancel requests and revoked authority reach attempts that are already open.
-	stops, err := d.ids(ctx, `SELECT a.run_id||'|'||CASE WHEN r.cancel_requested OR r.status='cancelling' THEN 'run_cancelled' ELSE 'grant_revoked' END
- FROM dispatch_attempts a JOIN agent_dispatches d ON d.run_id=a.run_id AND d.source_kind='corgi' JOIN runs r ON r.id=a.run_id
- WHERE a.state<>'closed' AND a.progress#>>'{corgi,phase}'<>'reconciling' AND (a.progress#>>'{corgi,cancelIntent}') IS NULL AND (r.cancel_requested OR r.status='cancelling' OR NOT EXISTS(
-  SELECT 1 FROM role_assignments ra JOIN agent_sources s ON s.id=ra.source_id AND s.id=d.source_id
-  WHERE ra.workspace_id=d.workspace_id AND ra.role=d.role AND ra.state='assigned' AND s.enabled AND d.role=ANY(s.roles)
-   AND EXISTS(SELECT 1 FROM source_grants g WHERE g.source_id=s.id AND g.workspace_id=d.workspace_id AND g.role=d.role))) LIMIT 20`)
+	stops, err := d.ids(ctx, stopSQL)
 	errs = append(errs, err)
 	for _, item := range stops {
 		run, reason, _ := strings.Cut(item, "|")
@@ -329,3 +327,10 @@ func (d *Dispatcher) update(ctx context.Context, attemptID string, fn func(*Prog
 // cannot serve: no secret channel to a verified executor (G4).
 func RefuseCredentials() error { return &BlockedError{Gap: GapG4, Reason: ReasonCredentialsBlocked} }
 func RefuseEvidence() error    { return &BlockedError{Gap: GapG4, Reason: ReasonEvidenceBlocked} }
+
+const stopSQL = `SELECT a.run_id||'|'||CASE WHEN r.cancel_requested OR r.status='cancelling' THEN 'run_cancelled' ELSE 'grant_revoked' END
+ FROM dispatch_attempts a JOIN agent_dispatches d ON d.run_id=a.run_id AND d.source_kind='corgi' JOIN runs r ON r.id=a.run_id
+ WHERE a.corgi_operation_key IS NOT NULL AND a.state<>'closed' AND a.progress#>>'{corgi,phase}'<>'reconciling' AND (a.progress#>>'{corgi,cancelIntent}') IS NULL AND (r.cancel_requested OR r.status='cancelling' OR NOT EXISTS(
+  SELECT 1 FROM role_assignments ra JOIN agent_sources s ON s.id=ra.source_id AND s.id=d.source_id
+  WHERE ra.workspace_id=d.workspace_id AND ra.role=d.role AND ra.state='assigned' AND s.enabled AND d.role=ANY(s.roles)
+   AND EXISTS(SELECT 1 FROM source_grants g WHERE g.source_id=s.id AND g.workspace_id=d.workspace_id AND g.role=d.role))) LIMIT 20`

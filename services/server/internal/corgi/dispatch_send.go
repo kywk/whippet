@@ -12,7 +12,9 @@ import (
 
 func (d *Dispatcher) send(ctx context.Context, a attemptRow) (AttemptView, error) {
 	p := a.P
-	lease, err := d.Runtime.Acquire(ctx, a.Workspace, p)
+	acquire, stop := context.WithTimeout(ctx, a.Deadline.Sub(d.now()))
+	lease, err := d.Runtime.Acquire(acquire, a.Workspace, p)
+	stop()
 	if err != nil {
 		return d.cannotSend(ctx, a, err)
 	}
@@ -29,7 +31,7 @@ func (d *Dispatcher) send(ctx context.Context, a attemptRow) (AttemptView, error
 	if timeout <= 0 {
 		timeout = 60 * time.Second
 	}
-	callCtx, cancel := context.WithTimeout(ctx, timeout)
+	callCtx, cancel := context.WithTimeout(ctx, min(timeout, a.Deadline.Sub(d.now())))
 	defer cancel()
 	if err = d.claim.check(ctx, d.DB); err != nil {
 		return view, err

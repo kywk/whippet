@@ -23,7 +23,7 @@ export function useConversationPages(api: WhippetApi, testId: string, sessionId:
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [olderError, setOlderError] = useState<string>();
   const snapshot = useRef<Transcript | undefined>(undefined);
-  const latestRead = useRef<{ controller: AbortController; result: Promise<Transcript> } | undefined>(undefined);
+  const latestRead = useRef<{ controller: AbortController; result: Promise<Transcript>; dirty: boolean } | undefined>(undefined);
   const olderRead = useRef<AbortController | undefined>(undefined);
 
   const update = useCallback((next: Transcript) => {
@@ -42,14 +42,25 @@ export function useConversationPages(api: WhippetApi, testId: string, sessionId:
     olderRead.current?.abort();
   }, [api, testId, sessionId, visible, abortLatest]);
 
-  const fetchConversation = useCallback(() => {
-    if (latestRead.current) return latestRead.current.result;
+  const fetchConversation = useCallback((invalidate = false) => {
+    if (latestRead.current) {
+      if (invalidate) latestRead.current.dirty = true;
+      return latestRead.current.result;
+    }
     const controller = new AbortController();
     const { signal } = controller;
-    const result = readLatest().finally(() => {
+    async function drain() {
+      let value = await readLatest();
+      while (latestRead.current?.controller === controller && latestRead.current.dirty) {
+        latestRead.current.dirty = false;
+        value = await readLatest();
+      }
+      return value;
+    }
+    const result = drain().finally(() => {
       if (latestRead.current?.controller === controller) latestRead.current = undefined;
     });
-    latestRead.current = { controller, result };
+    latestRead.current = { controller, result, dirty: false };
     return result;
 
     async function readLatest() {

@@ -10,6 +10,7 @@ import (
 	"github.com/whippet/whippet/services/server/internal/agentaccess"
 	"github.com/whippet/whippet/services/server/internal/author"
 	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/corgi"
 	"github.com/whippet/whippet/services/server/internal/modelchannel"
 	rundomain "github.com/whippet/whippet/services/server/internal/run"
 	"github.com/whippet/whippet/services/server/internal/workspace"
@@ -127,6 +128,10 @@ func (m managedAuthor) Record(ctx context.Context, tx *sql.Tx, runID string, rou
 		return err
 	}
 	_, err := tx.ExecContext(ctx, `UPDATE agent_dispatches SET remote = remote || jsonb_build_object('authorSnapshot', $2::jsonb) WHERE run_id=$1`, runID, core.JSONText(overlay))
+	if err == nil && route.Snapshot.SourceKind == agentaccess.KindCorgi {
+		// PostgreSQL delivers the hint only after the Run and snapshot commit.
+		err = corgi.NotifyRun(ctx, tx, runID)
+	}
 	return err
 }
 

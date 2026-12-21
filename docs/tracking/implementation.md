@@ -6,16 +6,16 @@
 
 [規格](../requirements/ai-performance/spec.md) · [架構](../architecture/ai-performance.md) · [驗收](../requirements/ai-performance/acceptance.md) · [開工](../requirements/ai-performance/pm-prompt.md) · [任務卡](../requirements/ai-performance/tickets/README.md)
 
-以下均待實作，尚未派工。[分工](delegation.md#ai-執行效能-wp)列出寫入範圍。
+本地進度與實站驗收分開記錄。[分工](delegation.md#ai-執行效能-wp)列出寫入範圍。
 
 | 波次 | 任務 | 前置 | 狀態 | Owner | 成果與驗證 |
 | --- | --- | --- | --- | --- | --- |
 | W0 | [WP-01 基準與時間線](../requirements/ai-performance/tickets/wp-01.md) | 設計文件 | 待辦 | — | — |
 | W1 | [WP-02 共享租約與接手](../requirements/ai-performance/tickets/wp-02.md) | WP-01 | 進行中 | ai-perf-w1 | Corgi 租約、操作鍵、共用容量與非同步首送已接線。隔離雙 Dispatcher 自然到期接手 6.058 秒，真實雙 Server 與下游去重待驗。 |
-| W2 | [WP-03 Corgi 長任務契約](../requirements/ai-performance/tickets/wp-03.md) | WP-02、上游 W2 能力 | 待辦 | — | — |
-| W3 | [WP-04 事件派工與控制](../requirements/ai-performance/tickets/wp-04.md) | WP-03 | 待辦 | — | — |
-| W3 | [WP-05 關頁續跑與摘要](../requirements/ai-performance/tickets/wp-05.md) | WP-04 | 待辦 | — | — |
-| W3 | [WP-06 前臺事件更新](../requirements/ai-performance/tickets/wp-06.md) | WP-05 | 待辦 | — | — |
+| W2 | [WP-03 Corgi 長任務契約](../requirements/ai-performance/tickets/wp-03.md) | WP-02、上游 W2 能力 | 進行中 | SDK 整合 | 本地 SDK 已加入長任務復原能力檢查與依 messageId 查詢，終態另取成果驗簽，查件測試通過。待上游實站互通。 |
+| W3 | [WP-04 事件派工與控制](../requirements/ai-performance/tickets/wp-04.md) | WP-03 | 進行中 | Server 排程 | 本地已接事件喚醒、派工接手與控制，PostgreSQL 競爭測試通過。雙排程器關閉通知後補掃，送件、原鍵查詢與寫入各一次。實際雙機與延遲分布待驗。 |
+| W3 | [WP-05 關頁續跑與摘要](../requirements/ai-performance/tickets/wp-05.md) | WP-04 | 進行中 | Server 工作流 | 本地已接工作流版本、摘要去重與收據／編輯週期事件，PostgreSQL 跨連線重讀、摘要競爭、發佈門檻與雙擊測試通過。關頁續跑與漏訊實站驗收待做。 |
+| W3 | [WP-06 前臺事件更新](../requirements/ai-performance/tickets/wp-06.md) | WP-05 | 進行中 | Web | 本地已接版本通知、合併重讀、204 續訂與斷線退避。型別檢查及合成 API 測試通過，含切區、隱藏、舊回應與拒絕存取。P06 實站十分鐘基準與候選 GET、事件流量、降幅及繪製 P95 待量測。 |
 | W4 | [WP-07 預熱與隔離](../requirements/ai-performance/tickets/wp-07.md) | WP-06 | 待辦 | — | — |
 | W4 | [WP-08 分類與完整輸入預算](../requirements/ai-performance/tickets/wp-08.md) | WP-07 | 待辦 | — | — |
 | W5 | [WP-09 分類修復與斷言保護](../requirements/ai-performance/tickets/wp-09.md) | WP-08 | 待辦 | — | — |

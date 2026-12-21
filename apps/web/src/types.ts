@@ -539,6 +539,7 @@ export interface AcceptanceSummary {
 }
 
 export interface EditingSession {
+  workflowSequence?: number;
   id: string;
   testId: string;
   workspaceId: string;
@@ -783,6 +784,7 @@ export interface WhippetApi {
 
   startEditingSession(testId: string, signal?: AbortSignal): Promise<EditingSession>;
   getActiveEditingSession(testId: string, signal?: AbortSignal): Promise<EditingSession | null>;
+  editingEvent?(testId: string, sessionId: string, after: number, signal: AbortSignal): Promise<number | undefined>;
   getEditingSession(testId: string, sessionId: string, signal?: AbortSignal): Promise<EditingSession>;
   discardEditingSession(testId: string, sessionId: string, revision: number, signal?: AbortSignal): Promise<EditingSession>;
   replaceDraftWithNewTest(testId: string, sessionId: string, revision: number, replyId: string, signal?: AbortSignal): Promise<{ sourceTest: Test; test: Test }>;

@@ -54,6 +54,7 @@ interface Props {
   onToggleSide?: () => void;
   testName?: string;
   publishReady: boolean;
+  workflowSequence?: number;
   planMode?: boolean;
 }
 
@@ -68,7 +69,7 @@ function isAbort(cause: unknown) {
   return cause instanceof DOMException && cause.name === 'AbortError';
 }
 
-export function ConversationPanel({ api, apiBase, testId, editingSessionId, visible, draft, draftDirty, draftBusy, runs, onRun, onRefreshRuns, loadRelatedRuns, onSynchronized, onUseCandidate, onOpenManual, onReplaceDraft, onEditSimilarTest, handoffContent, replacementBusy, onGuardChange, onConversationChanged, onRefreshSession, onShowTab, onWatch, liveView, sideOpen, onToggleSide, aiExploration, testKind, testName, publishReady, planMode = false }: Props) {
+export function ConversationPanel({ workflowSequence, api, apiBase, testId, editingSessionId, visible, draft, draftDirty, draftBusy, runs, onRun, onRefreshRuns, loadRelatedRuns, onSynchronized, onUseCandidate, onOpenManual, onReplaceDraft, onEditSimilarTest, handoffContent, replacementBusy, onGuardChange, onConversationChanged, onRefreshSession, onShowTab, onWatch, liveView, sideOpen, onToggleSide, aiExploration, testKind, testName, publishReady, planMode = false }: Props) {
   const avatar = useMemo(() => avatarForSession(editingSessionId), [editingSessionId]);
   const { conversation, fetchConversation, abortLatest, loadOlder, loadingOlder, olderError, setSimilarTest } =
     useConversationPages(api, testId, editingSessionId, visible, loadRelatedRuns);
@@ -109,7 +110,7 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
   const submitController = useRef<AbortController | null>(null);
   const [progress, setProgress] = useState<MessageProgress>();
   const refreshMessage = useRef(() => {});
-  refreshMessage.current = () => { setRefreshRevision(value => value + 1); onRefreshRuns(); };
+  refreshMessage.current = () => { setRefreshRevision(value => value + 1); onRefreshRuns(); void onRefreshSession().catch(() => undefined); };
   useEffect(() => {
     setProgress(undefined);
     return api.watchMessage?.(editingSessionId, value => {
@@ -124,12 +125,12 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
     if (!visible) return;
     let stopped = false;
     setRefreshing(true);
-    fetchConversation().then(
+    fetchConversation(workflowSequence != null).then(
       () => { if (!stopped) setLoadError(undefined); },
       (cause: unknown) => { if (!stopped && !isAbort(cause)) setLoadError(errorMessage(cause)); },
     ).finally(() => { if (!stopped) setRefreshing(false); });
     return () => { stopped = true; };
-  }, [visible, fetchConversation, refreshRevision]);
+  }, [visible, fetchConversation, refreshRevision, workflowSequence]);
 
   const runById = useMemo(() => {
     const index = new Map<string, Run>();
@@ -155,7 +156,7 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
   const authorActive = Boolean((trackedId && (!trackedRun || isActiveRun(trackedRun))) || runs.some((run) => run.kind === 'author' && isActiveRun(run)));
 
   useEffect(() => {
-    if (!visible || !authorActive) return;
+    if (workflowSequence != null || !visible || !authorActive) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     async function poll() {
@@ -170,7 +171,7 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
     }
     timer = setTimeout(poll, 2_000);
     return () => { stopped = true; clearTimeout(timer); };
-  }, [visible, authorActive, fetchConversation]);
+  }, [visible, authorActive, fetchConversation, workflowSequence]);
 
   const completedKey = trackedRun && !isActiveRun(trackedRun) ? `${trackedRun.id}:${trackedRun.status}` : '';
   useEffect(() => {
@@ -477,7 +478,7 @@ export function ConversationPanel({ api, apiBase, testId, editingSessionId, visi
         onDiscuss={() => document.getElementById('author-message')?.focus()} onShowPublish={() => onShowTab('publish')} /> : null}
       {liveView}
     </ChatScroll>
-    {planMode && <ConversationPlan api={api} apiBase={apiBase} name={testName} draft={draft}
+    {planMode && <ConversationPlan workflowSequence={workflowSequence} api={api} apiBase={apiBase} name={testName} draft={draft}
       visible={visible && !sideOpen && !similarTest} blocked={chatBlocked || !!replacementBusy} editing={!!content.trim()}
       refreshKey={`${refreshRevision}:${completedKey}:${lastMessage?.sequence}`}
       onBusy={setPlanBusy} onRunning={setPlanRunning}

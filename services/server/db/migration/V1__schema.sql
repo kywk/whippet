@@ -1764,8 +1764,6 @@ CREATE UNIQUE INDEX message_active_editing ON public.message_requests(editing_se
 CREATE INDEX message_due ON public.message_requests(next_check_at,request_id) WHERE next_check_at IS NOT NULL;
 CREATE INDEX message_recent ON public.message_requests(workspace_id,actor_id,target_id,created_at DESC);
 
-CREATE SEQUENCE public.workflow_read_sequence;
-
 CREATE TABLE public.plan_revalidations (
     plan_id uuid NOT NULL REFERENCES public.plans(id),
     actor_id text NOT NULL,
@@ -2211,3 +2209,56 @@ CREATE TABLE public.agent_source_health (
     checked_at timestamp with time zone NOT NULL DEFAULT now(),
     checked_by text
 );
+
+-- Serialize increments per editing session, independently of read traffic.
+CREATE TABLE public.workflow_progress (
+    editing_session_id uuid PRIMARY KEY REFERENCES public.editing_sessions(id) ON DELETE CASCADE,
+    sequence bigint NOT NULL
+);
+
+CREATE UNIQUE INDEX plan_summary_effect ON public.plan_summaries(plan_id,batch_hash)
+    WHERE output IS NOT NULL;
+
+CREATE FUNCTION public.bump_workflow(session_id uuid) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+    IF session_id IS NULL THEN RETURN; END IF;
+    INSERT INTO workflow_progress VALUES(session_id,1)
+    ON CONFLICT (editing_session_id) DO UPDATE SET sequence=workflow_progress.sequence+1;
+    PERFORM pg_notify('whippet_progress','workflow/' || session_id);
+END;
+$$;
+
+CREATE FUNCTION public.workflow_changed() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE parent_session uuid;
+BEGIN
+    IF TG_TABLE_NAME='editing_sessions' THEN
+        PERFORM bump_workflow(NEW.id);
+        RETURN NULL;
+    END IF;
+    IF TG_TABLE_NAME='message_requests' THEN
+        PERFORM pg_notify('whippet_progress','receipt/' || NEW.request_id);
+    ELSIF TG_TABLE_NAME='runs' AND TG_OP='UPDATE' THEN
+        -- Module authoring and validation belong to a separate editing session.
+        SELECT p.editing_session_id INTO parent_session
+        FROM plan_stage_author_bindings b JOIN plans p ON p.id=b.plan_id
+        WHERE b.run_id IN (NEW.id, (SELECT source_run_id FROM module_validation_requests
+                                    WHERE validation_run_id=NEW.id LIMIT 1));
+        PERFORM bump_workflow(parent_session);
+    END IF;
+    PERFORM bump_workflow(NEW.editing_session_id);
+    RETURN NULL;
+END;
+$$;
+
+CREATE TRIGGER workflow_session AFTER INSERT OR UPDATE OF status,context_revision ON public.editing_sessions
+    FOR EACH ROW EXECUTE FUNCTION public.workflow_changed();
+CREATE TRIGGER workflow_draft AFTER INSERT OR UPDATE ON public.drafts
+    FOR EACH ROW EXECUTE FUNCTION public.workflow_changed();
+CREATE TRIGGER workflow_plan AFTER INSERT OR UPDATE ON public.plans
+    FOR EACH ROW EXECUTE FUNCTION public.workflow_changed();
+CREATE TRIGGER workflow_receipt AFTER INSERT OR UPDATE OF sequence ON public.message_requests
+    FOR EACH ROW EXECUTE FUNCTION public.workflow_changed();
+CREATE TRIGGER workflow_run AFTER INSERT OR UPDATE OF status,attempt_id,slot_released,activity_xid ON public.runs
+    FOR EACH ROW WHEN (NEW.editing_session_id IS NOT NULL) EXECUTE FUNCTION public.workflow_changed();
+CREATE TRIGGER workflow_report AFTER INSERT OR UPDATE ON public.custom_report_sessions
+    FOR EACH ROW EXECUTE FUNCTION public.workflow_changed();

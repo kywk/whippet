@@ -80,7 +80,7 @@ function regressesStatus(current: Run, next: Run) {
   return current.status === 'cancelling' && isActiveRun(next) && next.status !== 'cancelling';
 }
 
-export function useRunHistory(api: WhippetApi, testId: string, editingSessionId?: string, archived = false) {
+export function useRunHistory(api: WhippetApi, testId: string, editingSessionId?: string, archived = false, workflowSequence?: number) {
   const [entries, setEntries] = useState(() => new Map<string, RunEntry>());
   const currentEntries = useRef(entries);
   const sequence = useRef(0);
@@ -140,13 +140,16 @@ export function useRunHistory(api: WhippetApi, testId: string, editingSessionId?
     return loadIds(missing, signal);
   }, [loadIds]);
 
+  const discovered = useRef<{ testId: string; revision: number } | undefined>(undefined);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let inFlight: AbortController | undefined;
-    let discover = true;
+    let discover = discovered.current?.testId !== testId || discovered.current.revision !== revision;
+    const subscribed = workflowSequence !== undefined;
 
-    function activeIds() {
-      return [...currentEntries.current.values()].filter(({ run }) => isActiveRun(run)).map(({ run }) => run.id);
+    function activeIds(includeSubscribed = false) {
+      return [...currentEntries.current.values()].filter(({ run }) => isActiveRun(run) &&
+        (includeSubscribed || !subscribed || run.editingSessionId !== editingSessionId)).map(({ run }) => run.id);
     }
 
     async function discoverActive(knownIds: Set<string>, signal: AbortSignal) {
@@ -166,18 +169,19 @@ export function useRunHistory(api: WhippetApi, testId: string, editingSessionId?
       }
     }
 
-    async function poll() {
+    async function poll(includeSubscribed = false) {
       if (document.hidden || inFlight) return;
       const controller = new AbortController();
       inFlight = controller;
-      const ids = activeIds();
+      const ids = activeIds(includeSubscribed || discover);
       const [statuses, active] = await Promise.allSettled([
         loadIds(ids, controller.signal),
         discover ? discoverActive(new Set(ids), controller.signal) : Promise.resolve(),
       ]);
       if (controller.signal.aborted) return;
       inFlight = undefined;
-      discover = active.status === 'rejected';
+      discover = active.status === 'rejected' || statuses.status === 'rejected';
+      discovered.current = discover ? undefined : { testId, revision };
       const failure = statuses.status === 'rejected' ? statuses : active.status === 'rejected' ? active : undefined;
       setPollError(failure ? `狀態更新暫時失敗，將自動重試。${errorMessage(failure.reason)}` : undefined);
       schedule();
@@ -201,13 +205,13 @@ export function useRunHistory(api: WhippetApi, testId: string, editingSessionId?
 
     schedulePoll.current = schedule;
     document.addEventListener('visibilitychange', visibilityChanged);
-    visibilityChanged();
+    if (!document.hidden) void poll(true);
     return () => {
       document.removeEventListener('visibilitychange', visibilityChanged);
       schedulePoll.current = undefined;
       stop();
     };
-  }, [api, testId, revision, loadIds, mergeRuns]);
+  }, [api, testId, revision, loadIds, mergeRuns, editingSessionId, workflowSequence]);
 
   const refreshFormal = useCallback(() => { refreshFormalPage(); refreshActive(); }, [refreshFormalPage]);
   const refreshEditing = useCallback(() => { refreshEditingPage(); refreshActive(); }, [refreshEditingPage]);

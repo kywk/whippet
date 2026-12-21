@@ -44,12 +44,13 @@ async function readPlan(api: WhippetApi, test: string, session: string, workspac
 
 type Action = 'recovery' | 'start' | 'step' | 'cancel' | 'publish' | 'summary';
 interface Props {
+  workflowSequence?: number;
   api: WhippetApi; apiBase: string; draft: Draft; name?: string; visible: boolean; blocked: boolean; editing: boolean;
   refreshKey: string; onRefresh: () => void; onEdit: () => void;
   onBusy: (value: boolean) => void; onRunning: (value: boolean) => void;
 }
 
-export function ConversationPlan({ api, apiBase, draft, name, visible, blocked, editing, refreshKey, onRefresh, onEdit, onBusy, onRunning }: Props) {
+export function ConversationPlan({ workflowSequence, api, apiBase, draft, name, visible, blocked, editing, refreshKey, onRefresh, onEdit, onBusy, onRunning }: Props) {
   const { session, release, published } = useContext(EditorContext)!;
   const { id, testId, workspaceId, contextRevision } = session;
   const [query, setQuery] = useState(0);
@@ -103,6 +104,7 @@ export function ConversationPlan({ api, apiBase, draft, name, visible, blocked, 
           (!next.summary || isActiveRun(next.summary) || !next.validation || isActiveRun(next.validation)));
         if (next && (next.plan.workflow?.phase !== old?.plan.workflow?.phase || next.plan.status === 'done' || next.plan.baseRevision > draft.revision || next.plan.contextRevision > (contextRevision ?? 0) ||
           next.plan.validationRunId !== old?.plan.validationRunId || next.validation?.status !== old?.validation?.status)) refresh.current();
+        if (workflowSequence != null && !next?.problem) return;
       } catch (cause) {
         if (signal.aborted || mutation.current) return;
         if (cause instanceof ApiError && [401, 403].includes(cause.status)) {
@@ -118,7 +120,7 @@ export function ConversationPlan({ api, apiBase, draft, name, visible, blocked, 
     }
     void poll();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [api, testId, id, workspaceId, draft.revision, contextRevision, refreshKey, visible, pending, query, offline]);
+  }, [api, testId, id, workspaceId, draft.revision, contextRevision, refreshKey, visible, pending, query, offline, workflowSequence]);
 
   function clearRestricted() {
     setSnapshot(undefined);

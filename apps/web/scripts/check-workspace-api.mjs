@@ -72,6 +72,7 @@ globalThis.fetch = async (url, init) => {
     assert.match(requestId, /^[a-f0-9-]{36}$/);
     return Response.json({ requestId, sequence: 1, state: 'accepted', actions: ['cancel'] }, { status: 202 });
   }
+  if (url.endsWith('/events?after=1')) return Response.json({ type: 'receipt', id: url.split('/').at(-2), sequence: 3 });
   if (url.includes('/message-requests/')) return Response.json({ requestId: url.split('/').at(-1), state: 'dispatched', sequence: 3, runId: rid, conversationId: cid });
   if (url.includes('/runs/') && responseBody.run) return Response.json(responseBody.run);
   return new Response(JSON.stringify(responseBody), { status, headers: { 'Content-Type': 'application/json' } });
@@ -104,10 +105,14 @@ async function checkReceiptRecovery() {
     assert.equal(storage.size, 0);
     const requestId = posts[0].key;
     const chat = { id: cid, workspaceId: wid, ownerType: 'workspace', contextRevision: 2, conversationSummary: null, messages: [], activeRunId: null };
-    let reads = 0;
+    let reads = 0, events = 0;
     globalThis.fetch = async (url, init) => {
       assert.equal(init.method, 'GET');
       if (url.endsWith('/conversation')) return Response.json({ ...chat, messageRequest: { requestId, state: 'classifying', sequence: 2 } });
+      if (url === `/api/workspaces/${wid}/message-requests/${requestId}/events?after=2`) {
+        if (++events === 1) return new Response(null, { status: 204 });
+        return Response.json({ type: 'receipt', id: requestId, sequence: 3 });
+      }
       assert.equal(url, `/api/workspaces/${wid}/message-requests/${requestId}`);
       if (++reads === 1) return Response.json({ requestId, state: 'rejected', sequence: 1 });
       return dispatched(requestId);
@@ -119,7 +124,39 @@ async function checkReceiptRecovery() {
     await resumed.promise;
     stop();
     assert.equal(reads, 2);
+    assert.equal(events, 2);
     assert.equal(storage.size, 0);
+    const late = Promise.withResolvers();
+    const started = Promise.withResolvers();
+    const denied = Promise.withResolvers();
+    const oldUpdates = [];
+    const other = '00000000-0000-4000-8000-000000000201';
+    globalThis.fetch = async (url, init) => {
+      const workspaceId = url.split('/')[3];
+      if (url.endsWith('/conversation')) return Response.json({ ...chat, workspaceId,
+        messageRequest: { requestId, state: 'accepted', sequence: 1 } });
+      if (workspaceId === wid) {
+        started.resolve(init.signal);
+        return late.promise;
+      }
+      return Response.json({}, { status: 403 });
+    };
+    const leave = api.watchMessage(wid, value => oldUpdates.push(value));
+    await api.getWorkspaceConversation(wid);
+    const oldRequest = await started.promise;
+    leave();
+    assert.ok(oldRequest.aborted);
+    const leaveOther = api.watchMessage(other, value => {
+      if (value?.text && !value.cancel) denied.resolve();
+    });
+    await api.getWorkspaceConversation(other);
+    await denied.promise;
+    late.resolve(Response.json({ type: 'receipt', id: requestId, sequence: 3 }));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(oldUpdates.length, 1);
+    assert.deepEqual([...storage.keys()], ['whippet.message.' + wid]);
+    leaveOther();
+    storage.clear();
     let calls = 0;
     globalThis.fetch = async () => { calls++; return Response.json({ error: { code: 'gateway_unavailable' } }, { status: 503 }); };
     await assert.rejects(api.sendWorkspaceMessage(wid, input), error => error.code === 'gateway_unavailable');
@@ -204,7 +241,7 @@ async function checkWorkspaceApi() {
   check((await api.getWorkspaceConversation(wid)).messages.length === 0);
   responseBody = { run, conversationId: cid };
   check((await api.sendWorkspaceMessage(wid, { content: '合成一般需求', revision: 1, contextRevision: 2 })).run.testId === null);
-  assert.deepEqual(calls.at(-3).body, { content: '合成一般需求', revision: 1, contextRevision: 2 }); checks++;
+  assert.deepEqual(calls.at(-4).body, { content: '合成一般需求', revision: 1, contextRevision: 2 }); checks++;
   responseBody = { ...proposal, scopeConfirmed: true };
   check((await api.confirmWorkspaceScope(wid, pid, 1)).scopeConfirmed);
   assert.deepEqual(calls.at(-1).body, { baseRevision: 1, confirmed: true }); checks++;
@@ -275,6 +312,7 @@ async function checkWorkspaceApi() {
 try {
   if (!receiptsOnly) await checkWorkspaceApi();
   await checkReceiptRecovery();
+  await checkProgress();
   if (!receiptsOnly) await checkDomainRequests();
 } finally {
   globalThis.fetch = originalFetch;
@@ -312,4 +350,85 @@ async function checkDomainRequests() {
   assert.equal(signal.aborted, true);
   await assert.rejects(pending, { name: 'AbortError' });
   console.log('PASS domain requests: history paging, Agent errors and cancellation.');
+}
+
+async function checkProgress() {
+  const { trackProgress } = await loadModule('../src/api/progress.ts');
+  const controller = new AbortController();
+  const { signal } = controller;
+  const paths = [];
+  const root = '/api/tests/t/editing-sessions/s';
+  let sequence, reads = 0;
+  globalThis.fetch = async (path) => {
+    paths.push(path);
+    if (path === root) return Response.json({
+      session: { id: 's', testId: 't', workspaceId: wid, conversationId: cid, createdAt: run.createdAt,
+        status: 'active', reclaimPending: false, pendingRunIds: [] },
+      workflow: { testId: 't', editingSessionId: 's', sequence: ++reads === 1 ? 2 : 9 },
+    });
+    if (paths.length === 2) return new Response(null, { status: 204 });
+    return Response.json({ type: 'workflow', id: 's', sequence: 6 });
+  };
+  const events = (after, active) => api.editingEvent('t', 's', after, active);
+  await trackProgress({
+    signal, cursor: () => sequence, done: () => paths.length >= 5,
+    async read(active) { sequence = (await api.getEditingSession('t', 's', active)).workflowSequence; },
+    events: async (after, active) => {
+      if (after === 9) { paths.push('cursor=' + after); return; }
+      return events(after, active);
+    },
+  });
+  assert.deepEqual(paths, [root, root + '/events?after=2', root + '/events?after=2', root, 'cursor=9']);
+  for (const value of [{ type: 'receipt', id: 's', sequence: 4 }, { type: 'workflow', id: 'other', sequence: 4 },
+    { type: 'workflow', id: 's', sequence: 2 }]) {
+    globalThis.fetch = async () => Response.json(value);
+    await assert.rejects(events(2, signal), error => error.code === 'INVALID_RESPONSE');
+  }
+  for (const status of [403, 404]) {
+    globalThis.fetch = async () => Response.json({}, { status });
+    await assert.rejects(events(2, signal), error => error.status === status);
+  }
+
+  const page = new EventTarget();
+  globalThis.document = page;
+  const pending = Promise.withResolvers();
+  const resumed = Promise.withResolvers();
+  let stale, updates = 0;
+  try {
+    const tracking = trackProgress({
+      signal, cursor: () => 2, done: () => false,
+      events: (_, active) => { stale = active; return pending.promise; },
+      async read(active) {
+        resumed.resolve();
+        await Promise.resolve();
+        if (!active.aborted) updates++;
+      },
+    });
+    page.hidden = true;
+    page.dispatchEvent(new Event('visibilitychange'));
+    assert.ok(stale.aborted);
+    pending.resolve(7);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(updates, 0);
+    page.hidden = false;
+    page.dispatchEvent(new Event('visibilitychange'));
+    await resumed.promise;
+    controller.abort();
+    await assert.rejects(tracking, { name: 'AbortError' });
+    assert.equal(updates, 0);
+  } finally { delete globalThis.document; }
+
+  const originalTimer = globalThis.setTimeout;
+  const delays = [];
+  let attempts = 0, snapshots = 0;
+  try {
+    globalThis.setTimeout = (callback, ms) => { delays.push(ms); queueMicrotask(callback); };
+    await trackProgress({
+      signal: new AbortController().signal, cursor: () => 2, done: () => snapshots >= 7,
+      async events() { if (++attempts !== 7) throw new Error('offline'); },
+      async read() { snapshots++; },
+    });
+    assert.deepEqual(delays, [1000, 2000, 4000, 8000, 15000, 15000, 1000]);
+  } finally { globalThis.setTimeout = originalTimer; }
+  console.log('PASS progress: 204, version gaps, identity, visibility, stale replies, abort and reconnect.');
 }

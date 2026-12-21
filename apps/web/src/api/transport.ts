@@ -23,8 +23,9 @@ export function createTransport(apiBase: string) {
     signal?.addEventListener('abort', abort, { once: true });
     if (signal?.aborted) abort();
     let timedOut = false;
-    // The proposal provider has its own 15-second deadline. Allow its error response to reach the form.
-    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, 12_000);
+    // Server waits up to 20 seconds before returning 204.
+    const progress = path.includes('/events?after=');
+    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, progress ? 25_000 : 12_000);
 
     try {
       if (adminToken && !isProtectedCredentialTransport(base, window.location.href)) throw new ApiError('管理 key 只能透過 HTTPS 或 loopback 本機連線傳送。', 'INSECURE_TRANSPORT');
@@ -34,7 +35,7 @@ export function createTransport(apiBase: string) {
       if (adminToken) headers['X-Whippet-Admin-Token'] = adminToken;
       const response = await fetch(`${base}${path}`, {
         method, credentials: 'include',
-        cache: sensitive || adminToken ? 'no-store' : 'default', redirect: sensitive || adminToken ? 'error' : 'follow',
+        cache: progress || sensitive || adminToken ? 'no-store' : 'default', redirect: sensitive || adminToken ? 'error' : 'follow',
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: controller.signal,

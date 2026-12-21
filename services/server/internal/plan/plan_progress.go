@@ -282,7 +282,7 @@ func (p *Service) ProgressPlan(ctx context.Context, id string) error {
 
 const (
 	RecoveryBatch        = 32
-	planRecoveryInterval = 10 * time.Second
+	planRecoveryInterval = time.Second
 )
 
 type RecoveryCursor struct {

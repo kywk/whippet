@@ -54,9 +54,11 @@ func (d *Dispatcher) lockClaim(ctx context.Context, tx *sql.Tx, id string) (atte
 // its domain writes if it outlives the lease.
 func (d *Dispatcher) commitClaim(ctx context.Context, tx *sql.Tx) error {
 	c := d.claim
+	var hint sql.NullString
 	err := tx.QueryRowContext(ctx, `UPDATE dispatch_attempts SET corgi_version=corgi_version+1,
  corgi_due=COALESCE((progress#>>'{corgi,retryAt}')::timestamptz,clock_timestamp())
- WHERE `+fence+` AND corgi_version=$4 RETURNING corgi_version`, c.id, c.owner, c.epoch, c.version).Scan(&c.version)
+ WHERE `+fence+` AND corgi_version=$4 RETURNING corgi_version,
+ CASE WHEN state='closed' THEN pg_notify('whippet_corgi','')::text END`, c.id, c.owner, c.epoch, c.version).Scan(&c.version, &hint)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrLeaseLost
 	}
@@ -136,6 +138,8 @@ func (d Dispatcher) advance(ctx context.Context, id string) (AttemptView, error)
 		_, _ = d.DB.ExecContext(release, `UPDATE dispatch_attempts SET corgi_owner=NULL,lease_expires_at=clock_timestamp() WHERE `+fence+` AND corgi_version=$4`, id, c.owner, c.epoch, c.version)
 	}()
 	switch {
+	case a.P.CancelIntent != "" && !a.P.Exposed:
+		return d.settle(call, id, "cancelled", a.P.CancelIntent, nil)
 	case expired && !a.P.Exposed:
 		return d.settle(call, id, "timed_out", ReasonTimedOut, func(p *Progress) { p.Phase, p.Reason = PhaseFailed, ReasonTimedOut })
 	case a.P.TaskID != "" && expired && a.P.CancelIntent == "":

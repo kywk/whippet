@@ -440,6 +440,9 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *se
 	if err != nil || summaryAssignment == nil || summaryAssignment.Author.Batch == nil || len(summaryAssignment.Author.Batch.Modules) != 1 || summaryAssignment.Author.Batch.Modules[0].VersionID != candidate {
 		t.Fatal("batch snapshot missing", err)
 	}
+	if mode == "create_recover" || mode == "create_race" {
+		checkRunningSummary(t, p, ctx, composed, summary.ID)
+	}
 	if mode == "create_image_late" {
 		workerHello(t, p, ctx, "m10-stage", "b")
 	}
@@ -544,7 +547,28 @@ func runM10PlanModuleFlow(t *testing.T, mode string, bridge func(*testing.T, *se
 		checkSummaryPublication(t, p, ctx, composed, summary.ID)
 		return
 	}
+	if mode == "create_missing" {
+		p.WithRun(nil)
+		if _, e := p.PlanService.PublishPlan(ctx, composed.ID, composed.Revision, summary.ID); !errors.Is(e, core.ErrConflict) {
+			t.Fatal("missing report at publication", e)
+		}
+		p.WithRun(files)
+	}
+	var concurrent chan publishResult
+	if mode == "create_race" {
+		concurrent = make(chan publishResult, 1)
+		go func() {
+			v, e := p.PlanService.PublishPlan(ctx, composed.ID, composed.Revision, summary.ID)
+			concurrent <- publishResult{v.UseCaseVersion.ID, e}
+		}()
+	}
 	published, err := p.PlanService.PublishPlan(ctx, composed.ID, composed.Revision, summary.ID)
+	if concurrent != nil {
+		other := <-concurrent
+		if other.err != nil || other.id != published.UseCaseVersion.ID {
+			t.Fatal("concurrent publication", other)
+		}
+	}
 	if err != nil || published.UseCaseVersion.HasCustomReport || len(published.ModuleVersions) != 1 || published.ModuleVersions[0].ID != candidate {
 		t.Fatal("atomic publish", err)
 	}

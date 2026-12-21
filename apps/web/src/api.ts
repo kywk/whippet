@@ -1,3 +1,4 @@
+import { progressEvent } from './api/progress';
 import { validRepairContent, editableStage } from './plan';
 import { SITE_ROLES } from './types';
 import type {
@@ -507,8 +508,18 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
       const data = record(await request(`/tests/${id(testId)}/editing-session`, 'GET', signal));
       return data.session === null ? null : parseSession(data.session);
     },
+    editingEvent(testId, sessionId, after, signal) {
+      return progressEvent(request, `/tests/${id(testId)}/editing-sessions/${id(sessionId)}`, 'workflow', sessionId, after, signal);
+    },
     async getEditingSession(testId, sessionId, signal) {
-      return parseSession(record(await request(`/tests/${id(testId)}/editing-sessions/${id(sessionId)}`, 'GET', signal)).session);
+      const data = record(await request(`/tests/${id(testId)}/editing-sessions/${id(sessionId)}`, 'GET', signal));
+      const session = parseSession(data.session);
+      if (data.workflow != null) {
+        const w = record(data.workflow);
+        if (w.testId !== testId || w.editingSessionId !== sessionId || !Number.isSafeInteger(w.sequence)) throw new ApiError('編輯進度不符。', 'INVALID_RESPONSE');
+        session.workflowSequence = revision(w.sequence);
+      }
+      return session;
     },
     async discardEditingSession(testId, sessionId, revision, signal) {
       await request(`/tests/${id(testId)}/editing-sessions/${id(sessionId)}/discard`, 'POST', signal, { revision, confirmed: true });

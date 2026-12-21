@@ -4,7 +4,9 @@ package assembly
 
 import (
 	"context"
+	"database/sql"
 	"log/slog"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -106,6 +108,14 @@ func checkSummaryRetry(t *testing.T, p *services, ctx context.Context, pl *plan.
 
 func checkSummaryPublication(t *testing.T, p *services, ctx context.Context, pl *plan.Plan, summary string) {
 	t.Helper()
+	handler := newFixtureAPI(p, p.Artifacts, nil, cr2ManagerToken, slog.Default()).WithAdminAccess(fixtureAdminKey, fixtureOrigin).Handler(nil)
+	req := httptest.NewRequest("POST", fixtureOrigin+"/api/plans/"+pl.ID+"/publish", strings.NewReader(core.JSONText(map[string]any{"planRevision": pl.Revision, "summaryRunId": summary, "confirmed": false})))
+	req.Header.Set("X-Whippet-Admin-Token", fixtureAdminKey)
+	out := httptest.NewRecorder()
+	handler.ServeHTTP(out, req)
+	if out.Code != 400 {
+		t.Fatal("missing human confirmation", out.Code)
+	}
 	token := core.WithAgentToken(ctx, core.AgentToken{ID: core.NewID()})
 	if _, err := p.PlanService.PublishPlan(token, pl.ID, pl.Revision, summary); err == nil {
 		t.Fatal("agent published")
@@ -126,6 +136,39 @@ func checkSummaryPublication(t *testing.T, p *services, ctx context.Context, pl 
 	}
 	var count int
 	if err = p.DB.QueryRowContext(ctx, "SELECT count(*) FROM test_versions WHERE summary_run_id=$1", summary).Scan(&count); err != nil || count != 0 {
+		t.Fatal(count, err)
+	}
+}
+
+type publishResult struct {
+	id  string
+	err error
+}
+
+func checkRunningSummary(t *testing.T, p *services, ctx context.Context, pl *plan.Plan, runID string) {
+	t.Helper()
+	original, err := p.PlanService.Plan(ctx, pl.TestID, pl.EditingSessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("postgres", fixtureDatabaseURL(t, ctx, p))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	replica := (&services{DB: db, TestcaseService: p.TestcaseService, RunService: p.RunService, AuthorService: p.AuthorService}).WithPlan().PlanService
+	if err = replica.RecoverWork(ctx, &plan.RecoveryCursor{}); err != nil {
+		t.Fatal(err)
+	}
+	if err = replica.ProgressPlan(ctx, pl.ID); err != nil {
+		t.Fatal(err)
+	}
+	_, w, err := replica.EditingWorkflow(ctx, pl.TestID, pl.EditingSessionID)
+	if err != nil || w.Sequence != original.Workflow.Sequence || w.Run != runID || w.ValidationRunID != *pl.ValidationRunID {
+		t.Fatal("summary changed on takeover", w, err)
+	}
+	var count int
+	if err = db.QueryRowContext(ctx, "SELECT count(*) FROM plan_summaries WHERE plan_id=$1", pl.ID).Scan(&count); err != nil || count != 1 {
 		t.Fatal(count, err)
 	}
 }

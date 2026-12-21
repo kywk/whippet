@@ -45,6 +45,7 @@ type HealthConfig struct {
 }
 
 type API struct {
+	progress          progressHub
 	Health            HealthConfig
 	services          Dependencies
 	artifacts         run.ArtifactStorage
@@ -161,6 +162,7 @@ func (a *API) Handler(managerConnect http.Handler) http.Handler {
 	handle("GET /api/workspaces/{id}/browser-sessions", a.mcpFeature(a.workspaceAPI(workspaceByID, core.ManageSettings, a.listBrowserSessions)))
 	workspace("GET /api/workspaces/{id}/conversation", core.ManageSettings, a.workspaceConversation)
 	workspace("GET /api/workspaces/{id}/message-requests/{key}", core.UseTests, a.messageStatus)
+	workspace("GET /api/workspaces/{id}/message-requests/{key}/events", core.UseTests, a.progressEvent)
 	workspace("POST /api/workspaces/{id}/message-requests/{key}/cancel", core.UseTests, a.messageStatus)
 	workspace("POST /api/workspaces/{id}/messages", core.ManageSettings, a.workspaceMessage)
 	workspace("GET /api/workspaces/{id}/proposals/{proposalId}", core.ManageSettings, a.workspaceProposal)
@@ -185,6 +187,7 @@ func (a *API) Handler(managerConnect http.Handler) http.Handler {
 	test("POST /api/tests/{id}/editing-session", a.startEditing)
 	test("GET /api/tests/{id}/editing-session", a.editingSession)
 	test("GET /api/tests/{id}/editing-sessions/{sessionId}", a.editingSession)
+	test("GET /api/tests/{id}/editing-sessions/{sessionId}/events", a.progressEvent)
 	test("POST /api/tests/{id}/editing-sessions/{sessionId}/discard", a.discardEditing)
 	test("POST /api/tests/{id}/editing-sessions/{sessionId}/replace-with-new-test", a.replaceDraftWithNewTest)
 	test("POST /api/tests/{id}/editing-sessions/{sessionId}/similar-test", a.decideSimilarTest)

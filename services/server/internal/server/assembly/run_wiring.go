@@ -9,6 +9,7 @@ import (
 	"github.com/whippet/whippet/services/server/internal/author"
 	"github.com/whippet/whippet/services/server/internal/browser"
 	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/corgi"
 	"github.com/whippet/whippet/services/server/internal/plan"
 	"github.com/whippet/whippet/services/server/internal/run"
 	"github.com/whippet/whippet/services/server/internal/testcase"
@@ -82,7 +83,10 @@ func (runWorkspaces) LockWorkStatus(ctx context.Context, tx *sql.Tx, id string) 
 type runCancellation struct{ audits *transactionAuditAppender }
 
 func (runCancellation) CancelExternalClaim(ctx context.Context, tx *sql.Tx, id string) error {
-	return (author.ClaimCancellationStore{}).CancelRunClaim(ctx, tx, id)
+	if err := (author.ClaimCancellationStore{}).CancelRunClaim(ctx, tx, id); err != nil {
+		return err
+	}
+	return corgi.NotifyRun(ctx, tx, id)
 }
 
 func (runCancellation) CloseRunBrowserLeases(ctx context.Context, tx *sql.Tx, id string) error {

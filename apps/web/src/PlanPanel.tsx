@@ -41,6 +41,7 @@ export function PlanPanel({ api, apiBase, testId, session, draft, runs, blocked,
   const sequence = useRef(0);
   const refreshNow = useRef<((explicit?: boolean) => void) | undefined>(undefined);
   const denied = useRef(false);
+  const needsRetry = useRef(false);
   const lastReadActive = useRef(false);
   const activeRuns = runs.filter(isActiveRun).map((run) => `${run.id}:${run.status}`).join(',');
   const mutationController = useRef<AbortController | undefined>(undefined);
@@ -75,6 +76,7 @@ export function PlanPanel({ api, apiBase, testId, session, draft, runs, blocked,
           nextValidation = validationResult.value;
         } else problems.push('Use Case 驗證結果尚未確認。');
       }
+      needsRetry.current = problems.length > 0;
       lastReadActive.current = hasPlanActivity(next, nextSummary, nextValidation);
       denied.current = false;
       setPlan(next); setSummary(nextSummary); setValidation(nextValidation); lastPlan.current = next ?? undefined;
@@ -86,7 +88,7 @@ export function PlanPanel({ api, apiBase, testId, session, draft, runs, blocked,
       }
     } catch (cause) {
       if (!current()) return;
-      setFresh(false); setConfirmation(''); lastReadActive.current = true;
+      setFresh(false); setConfirmation(''); lastReadActive.current = true; needsRetry.current = true;
       if (cause instanceof ApiError && [401, 403].includes(cause.status)) {
         denied.current = true;
         setPlan(undefined); setValidation(undefined); setSummary(undefined); setEditor(undefined); setSplitEditor(undefined);
@@ -102,7 +104,7 @@ export function PlanPanel({ api, apiBase, testId, session, draft, runs, blocked,
     let timer: ReturnType<typeof setTimeout> | undefined;
     async function poll(controller: AbortController, explicit: boolean) {
       await reload(controller.signal, explicit);
-      if (!controller.signal.aborted && !denied.current) {
+      if (!controller.signal.aborted && !denied.current && (session.workflowSequence == null || needsRetry.current)) {
         timer = setTimeout(start, activeRuns || lastReadActive.current ? PLAN_ACTIVE_POLL_MS : PLAN_IDLE_POLL_MS);
       }
     }
@@ -123,7 +125,7 @@ export function PlanPanel({ api, apiBase, testId, session, draft, runs, blocked,
       window.removeEventListener('online', reconnect);
       window.removeEventListener('offline', offline);
       refreshNow.current = undefined; stop(); };
-  }, [visible, pending, activeRuns, draft.revision, session.contextRevision, reload]);
+  }, [visible, pending, activeRuns, draft.revision, session.contextRevision, session.workflowSequence, reload]);
 
   const controls = plan && planControls(plan, draft.revision, session.contextRevision);
   const editable = (plan === null && !activeRuns && !session.pendingRunIds.length) || controls?.edit && plan?.status === 'draft';

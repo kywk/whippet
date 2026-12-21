@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"time"
 
-	_ "github.com/lib/pq"
+	"github.com/lib/pq"
 	serverdb "github.com/whippet/whippet/services/server/db"
 	"github.com/whippet/whippet/services/server/internal/access"
 	"github.com/whippet/whippet/services/server/internal/access/audit"
@@ -97,6 +97,8 @@ func Run(cfg Config, log *slog.Logger) error {
 	api := store.httpAPI(artifacts, engine, cfg.ManagerToken, log)
 	api.WithAdminAccess(cfg.AdminToken, cfg.PublicOrigin).WithInspectionConfig(cfg.InspectionConfig)
 	api.Health = store.health(cfg)
+	stopProgress := listenProgress(ctx, cfg.DatabaseURL, log, api.NotifyProgress)
+	defer stopProgress()
 	ws := &gateway.Gateway{Engine: engine, Log: log}
 	live := &gateway.LiveGateway{Hub: liveHub}
 	api.WithLiveHandlers(http.HandlerFunc(live.Viewer), http.HandlerFunc(live.Media))
@@ -110,7 +112,7 @@ func Run(cfg Config, log *slog.Logger) error {
 	go engine.Run(ctx)
 	if store.Subprojects != nil {
 		go store.Subprojects.Run(ctx, 30*time.Second)
-		go store.runCorgiDispatch(ctx, log)
+		go store.runCorgiDispatch(ctx, log, cfg.DatabaseURL)
 	}
 	for i := 0; i < 4; i++ {
 		go func() {
@@ -165,4 +167,32 @@ func Run(cfg Config, log *slog.Logger) error {
 	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancelShutdown()
 	return httpServer.Shutdown(shutdownCtx)
+}
+
+func listenProgress(ctx context.Context, dsn string, log *slog.Logger, notify func(string)) func() {
+	listener := pq.NewListener(dsn, time.Second, 10*time.Second, nil)
+
+	go func() {
+		if err := listener.Listen("whippet_progress"); err != nil {
+			log.Error("progress listener unavailable", "error", err)
+			return
+		}
+		notify("")
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case n, ok := <-listener.Notify:
+				if !ok {
+					return
+				}
+				if n == nil {
+					notify("")
+				} else {
+					notify(n.Extra)
+				}
+			}
+		}
+	}()
+	return func() { listener.Close() }
 }

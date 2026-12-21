@@ -42,6 +42,14 @@ func (d *Dispatcher) accepted(ctx context.Context, a attemptRow, task *RemoteTas
 		p.Executor = task.Executor
 	}
 	p.TaskID, p.ContextID, p.A2AState, p.Phase, p.Reason, p.RetryAt = task.ID, firstNonEmpty(task.ContextID, p.ContextID), task.State, phase, "", nil
+	if d.scheduler != nil && !phase.Terminal() && (p.CancelIntent == "" || p.CancelAccepted) {
+		delay := time.Second
+		if !first && p.CancelIntent == "" {
+			delay = 2 * time.Second
+		}
+		at := d.now().Add(delay)
+		p.RetryAt = &at
+	}
 	state := "running"
 	if p.CancelIntent != "" {
 		state = "cancelling"
@@ -68,6 +76,9 @@ func (d *Dispatcher) accepted(ctx context.Context, a attemptRow, task *RemoteTas
 	}
 	cur.State = state
 	if !phase.Terminal() {
+		if d.scheduler != nil && p.CancelIntent == "" {
+			d.scheduler.watch(cur)
+		}
 		return cur.view(), nil
 	}
 	return d.collect(ctx, cur, task.Output)
@@ -171,6 +182,9 @@ func (d *Dispatcher) Cancel(ctx context.Context, runID, reason string) (AttemptV
 			return AttemptView{}, err
 		}
 		if err = recordAudit(ctx, tx, a.Workspace, "corgi.attempt_cancelled", a.ID, map[string]any{"runId": runID, "sent": false}); err != nil {
+			return AttemptView{}, err
+		}
+		if err = NotifyRun(ctx, tx, runID); err != nil {
 			return AttemptView{}, err
 		}
 		a.State, a.Outcome = "closed", "cancelled"

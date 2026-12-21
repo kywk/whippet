@@ -1,3 +1,4 @@
+import { trackProgress } from './api/progress';
 import { EditorContext } from './ConversationState';
 import { lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, errorMessage } from './api';
@@ -61,7 +62,8 @@ export function TestWorkspace({ testId, api, apiBase, initialEditing, resumeSess
   const [editorGuarded, setEditorGuarded] = useState(false);
   const [knownDraft, setKnownDraft] = useState<Draft>();
   const [session, setSession] = useState<EditingSession>();
-  const history = useRunHistory(api, testId, session?.id);
+  const tracking = session?.status === 'discarding' || (mode === 'editing' && session?.status === 'active');
+  const history = useRunHistory(api, testId, session?.id, false, tracking ? session?.workflowSequence : undefined);
   const sessionRef = useRef(session); sessionRef.current = session;
   const [sessionBusy, setSessionBusy] = useState(false);
   const [sessionRefreshing, setSessionRefreshing] = useState(false);
@@ -120,20 +122,55 @@ export function TestWorkspace({ testId, api, apiBase, initialEditing, resumeSess
   if (session && ['active', 'discarding'].includes(session.status) && session.draft) activeInfo = { id: session.id, status: session.status as ActiveEditingSession['status'], draftRevision: session.draft.revision, updatedAt: session.draft.updatedAt };
   else if (session && ['discarded', 'published'].includes(session.status) && pointer?.id === session.id) activeInfo = null;
 
-  const readSession = useCallback(async (sessionId: string, replace = false) => {
-    const controller = new AbortController(); sessionControllers.current.add(controller);
-    const sequence = ++sessionSequence.current; setSessionRefreshing(true);
-    try {
-      const next = await api.getEditingSession(testId, sessionId, controller.signal);
-      if (controller.signal.aborted) return undefined;
-      if (next.testId !== testId || next.id !== sessionId) throw new ApiError('測試或編輯狀態不符。', 'SESSION_CONFLICT');
-      if (sequence === sessionSequence.current) {
-        setSession((current) => !replace && current && current.id !== sessionId ? current : next);
-        setSessionError(undefined);
+  const reading = useRef<{ id: string; controller: AbortController; promise: Promise<EditingSession | undefined> } | undefined>(undefined);
+  const deniedSession = useRef<string | undefined>(undefined);
+  const denySession = useCallback((id: string, cause: unknown) => {
+    deniedSession.current = id;
+    ++sessionSequence.current;
+    reading.current?.controller.abort();
+    setSessionRefreshing(false);
+    setSession(undefined);
+    setKnownDraft(undefined);
+    setDiscardTarget(undefined);
+    setLiveSelection(undefined);
+    setSessionError(errorMessage(cause));
+  }, []);
+  const readSession = useCallback((sessionId: string, replace = false, signal?: AbortSignal) => {
+    const pending = reading.current;
+    if (pending?.id === sessionId && !pending.controller.signal.aborted) return pending.promise;
+    pending?.controller.abort();
+    const controller = new AbortController();
+    sessionControllers.current.add(controller);
+    const abort = () => controller.abort();
+    signal?.addEventListener('abort', abort);
+    const sequence = ++sessionSequence.current;
+    setSessionRefreshing(true);
+    const promise = api.getEditingSession(testId, sessionId, controller.signal).then(next => {
+      if (controller.signal.aborted || sequence !== sessionSequence.current) return undefined;
+      if (next.testId !== testId || next.id !== sessionId ||
+          (sessionRef.current?.id === sessionId && sessionRef.current.workspaceId !== next.workspaceId)) {
+        throw new ApiError('測試或編輯狀態不符。', 'SESSION_CONFLICT');
       }
+      const previous = sessionRef.current;
+      if (previous?.id === sessionId && previous.workflowSequence !== undefined &&
+          (next.workflowSequence ?? -1) < previous.workflowSequence) return previous;
+      deniedSession.current = undefined;
+      setSession(current => !replace && current && current.id !== sessionId ? current : next);
+      setSessionError(undefined);
       return next;
-    } finally { sessionControllers.current.delete(controller); if (!controller.signal.aborted && sequence === sessionSequence.current) setSessionRefreshing(false); }
-  }, [api, testId]);
+    }).catch(cause => {
+      if (controller.signal.aborted || sequence !== sessionSequence.current) return undefined;
+      if (cause instanceof ApiError && [401, 403, 404].includes(cause.status)) denySession(sessionId, cause);
+      throw cause;
+    }).finally(() => {
+      signal?.removeEventListener('abort', abort);
+      sessionControllers.current.delete(controller);
+      if (reading.current?.controller === controller) reading.current = undefined;
+      if (sequence === sessionSequence.current) setSessionRefreshing(false);
+    });
+    reading.current = { id: sessionId, controller, promise };
+    return promise;
+  }, [api, testId, denySession]);
   const refreshSession = useCallback(async () => {
     const current = sessionRef.current;
     return current ? readSession(current.id) : undefined;
@@ -171,7 +208,7 @@ export function TestWorkspace({ testId, api, apiBase, initialEditing, resumeSess
 
   // 未發佈的測試可自動接續草稿。已發佈的測試由使用者確認後進入編輯。
   useEffect(() => {
-    if (!pointer || session?.id === pointer.id) return;
+    if (!pointer || deniedSession.current === pointer.id || session?.id === pointer.id) return;
     if (pointer.status === 'discarding') {
       void readSession(pointer.id, true).catch((cause: unknown) => setSessionError(errorMessage(cause)));
       return;
@@ -193,9 +230,36 @@ export function TestWorkspace({ testId, api, apiBase, initialEditing, resumeSess
     });
     return () => controller.abort();
   }, [session, history.loadRelated]);
+  const watchedSession = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!tracking || !sessionId || !api.editingEvent) return;
+    const controller = new AbortController();
+    // Re-entering the editor must catch up even if no new notification arrives.
+    let snapshot = sessionRef.current;
+    let resume = watchedSession.current === sessionId;
+    watchedSession.current = sessionId;
+    void trackProgress({
+      signal: controller.signal,
+      cursor: () => resume ? undefined : snapshot?.workflowSequence,
+      done: () => !snapshot || !['active', 'discarding'].includes(snapshot.status),
+      events: (after, signal) => api.editingEvent!(testId, sessionId, after, signal),
+      async read(signal) {
+        const next = await readSession(sessionId, false, signal);
+        if (signal.aborted) return;
+        resume = false;
+        snapshot = next?.workflowSequence == null ? undefined : next;
+      },
+    }).catch(cause => {
+      if (controller.signal.aborted) return;
+      if (cause instanceof ApiError && [401, 403, 404].includes(cause.status)) denySession(sessionId, cause);
+      else setSessionError(errorMessage(cause));
+    });
+    return () => controller.abort();
+  }, [api, testId, sessionId, tracking, readSession, denySession]);
+
   const activity = editingRuns.map((run) => `${run.id}:${run.status}`).join(',');
   useEffect(() => {
-    if (!session || (!activity && session.status !== 'discarding') || !['active', 'discarding'].includes(session.status)) return;
+    if (!session || (tracking && api.editingEvent && session.workflowSequence != null) || (!activity && session.status !== 'discarding') || !['active', 'discarding'].includes(session.status)) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const sessionId = session.id;
@@ -207,7 +271,7 @@ export function TestWorkspace({ testId, api, apiBase, initialEditing, resumeSess
     }
     void sync();
     return () => { stopped = true; clearTimeout(timer); };
-  }, [session?.id, session?.status, activity, readSession]);
+  }, [session?.id, session?.status, session?.workflowSequence, activity, readSession, tracking, api]);
   useEffect(() => {
     if (session && session.status !== 'active') setDiscardTarget((current) => current?.replyId ? current : undefined);
   }, [session?.status]);

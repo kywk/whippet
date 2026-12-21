@@ -4,12 +4,15 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
+
 	"github.com/whippet/whippet/services/server/internal/core"
 	"github.com/whippet/whippet/services/server/internal/testcase"
-	"time"
 )
 
 type Workflow struct {
+	ValidationRunID string    `json:"validationRunId,omitempty"`
+	RequestID       string    `json:"requestId,omitempty"`
 	Phase           string    `json:"phase"`
 	Sequence        int64     `json:"sequence"`
 	TestID          string    `json:"testId"`
@@ -40,7 +43,7 @@ func (w *Workflow) set(phase string, actions ...string) (*Workflow, error) {
 
 func (p *Service) workflow(ctx context.Context, tx *sql.Tx, s testcase.EditingSession, d testcase.DraftState, pl *Plan) (*Workflow, error) {
 	w := &Workflow{TestID: s.TestID, Session: s.ID, Revision: d.Revision, ContextRevision: s.ContextRevision, Progress: s.CreatedAt}
-	if err := tx.QueryRowContext(ctx, "SELECT nextval('workflow_read_sequence')").Scan(&w.Sequence); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT sequence FROM workflow_progress WHERE editing_session_id=$1", s.ID).Scan(&w.Sequence); err != nil {
 		return nil, err
 	}
 	if pl != nil {
@@ -61,6 +64,7 @@ func (p *Service) workflow(ctx context.Context, tx *sql.Tx, s testcase.EditingSe
 		}
 		if pl.ValidationRunID != nil {
 			w.Run = *pl.ValidationRunID
+			w.ValidationRunID = w.Run
 		}
 	}
 	if s.Status == "published" || s.Status == "discarded" {
@@ -82,7 +86,7 @@ func (p *Service) workflow(ctx context.Context, tx *sql.Tx, s testcase.EditingSe
 	}
 	var receipt, reason string
 	var updated time.Time
-	err := tx.QueryRowContext(ctx, `SELECT state,coalesce(reason_code,''),updated_at FROM message_requests WHERE editing_session_id=$1 AND actor_id=$2 ORDER BY created_at DESC LIMIT 1`, s.ID, core.ActorFromContext(ctx).User.ID).Scan(&receipt, &reason, &updated)
+	err := tx.QueryRowContext(ctx, `SELECT request_id,state,coalesce(reason_code,''),updated_at FROM message_requests WHERE editing_session_id=$1 AND actor_id=$2 ORDER BY created_at DESC LIMIT 1`, s.ID, core.ActorFromContext(ctx).User.ID).Scan(&w.RequestID, &receipt, &reason, &updated)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
@@ -110,6 +114,7 @@ func (p *Service) workflow(ctx context.Context, tx *sql.Tx, s testcase.EditingSe
 		if e != nil {
 			return nil, e
 		}
+		w.Bundle = state.Bundle
 		w.Task = state.Task
 		w.Attempt = state.Attempt
 		w.Progress = state.Progress
@@ -267,4 +272,19 @@ func (p *Service) EditingWorkflow(ctx context.Context, test, id string) (*testca
 	}
 	w, err := p.workflow(ctx, tx, s, d, pl)
 	return &s, w, err
+}
+
+// WorkflowSequence checks the session binding without rebuilding reports or
+// reading the draft while a browser is waiting for a change.
+func (p *Service) WorkflowSequence(ctx context.Context, test, session string) (int64, error) {
+	var seq int64
+	var workspace string
+	err := p.db.QueryRowContext(ctx, `SELECT w.sequence,t.workspace_id
+ FROM workflow_progress w JOIN editing_sessions e ON e.id=w.editing_session_id
+ JOIN tests t ON t.id=e.test_id
+ WHERE t.id=$1 AND e.id=$2 AND t.deleted_at IS NULL`, test, session).Scan(&seq, &workspace)
+	if err != nil {
+		return 0, core.DBError(err)
+	}
+	return seq, core.AuthorizeWorkspace(ctx, workspace)
 }

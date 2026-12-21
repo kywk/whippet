@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"time"
 
 	"github.com/whippet/whippet/services/server/internal/bridge"
 	"github.com/whippet/whippet/services/server/internal/corgi"
@@ -57,19 +56,10 @@ func (s *services) corgiDispatcher() *corgi.Dispatcher {
 // runCorgiDispatch sends and settles Corgi attempts until ctx ends. A slow or
 // unreachable Gateway only delays Corgi Runs: it runs in its own loop and never
 // blocks the other sources.
-func (s *services) runCorgiDispatch(ctx context.Context, log *slog.Logger) {
+func (s *services) runCorgiDispatch(ctx context.Context, log *slog.Logger, dsn string) {
 	d := s.corgiDispatcher()
 	if d == nil {
 		return
 	}
-	for {
-		if err := d.Tick(ctx); err != nil && ctx.Err() == nil && log != nil {
-			log.Warn("corgi dispatch", "err", err)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(2 * time.Second):
-		}
-	}
+	d.Run(ctx, dsn, log)
 }

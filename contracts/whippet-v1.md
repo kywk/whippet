@@ -232,9 +232,20 @@ version_dependencies(version_id,module_version_id) 是不可變集合，stages �
 
 ### 原案例復原
 
-編輯週期 GET 的 `workflow` 與計畫 GET 的 `plan.workflow` 是同一套唯讀投影。每次讀取以同一資料庫快照組合。沿用原訊息收據，`dispatched` 之後以投影判斷進度。只在相同 Test 與 editingSession 內比較 sequence。讀取序號可跳號，不作寫入版本。
+**WP06 進度事件**
 
-- `Workflow` 包含 `testId, editingSessionId, revision, contextRevision, sequence, phase, actions, completedStages, lastProgressAt, delayed`。適用時附 `planId, planRevision, stageId, runId, taskId, attemptId, reasonCode, candidateVersionId, bundleHash`。
+先讀原資源取得 `sequence`，再用同一身分發出單次長輪詢。兩個端點都回 JSON，僅提示重新讀取，無派工或發佈副作用。
+
+| GET 路徑 | 200 範例 |
+| --- | --- |
+| `/api/workspaces/:id/message-requests/:key/events?after=1` | `{"type":"receipt","id":"8cc50265-6bdd-442c-b9ef-c089d4ae6d35","sequence":3}` |
+| `/api/tests/:id/editing-sessions/:sessionId/events?after=6` | `{"type":"workflow","id":"72a74522-5885-4813-afaf-874618586fd7","sequence":8}` |
+
+`id` 分別為本人的 requestId 與 editingSessionId。必填 `after` 為非負整數，非法回 400。伺服器先訂閱再查已提交版本，有更新立即回最新版本。20 秒後補查仍無更新回 204，沿用原游標續訂。僅在相同身分、工作區、類型與 id 內比較版本。收到較新事件後合併重讀原資源，以實讀 sequence 續訂。收據派工後改追蹤編輯週期。切區、隱藏或卸載中止請求，恢復先重讀，忽略舊回應。斷線時可見活動頁按 1 至 15 秒退避補讀，復線停止退避。終態停訂，403 或資源不可見的 404 清空並停訂。
+
+編輯週期 GET 的 `workflow` 與計畫 GET 的 `plan.workflow` 是同一套唯讀投影。每次讀取以同一資料庫快照組合。沿用原訊息收據，`dispatched` 之後以投影判斷進度。只在相同 Test 與 editingSession 內比較 sequence。進度狀態異動時在同一交易遞增 sequence，允許跳號，重讀不遞增。寫入仍核對 revision。
+
+- `Workflow` 包含 `testId, editingSessionId, revision, contextRevision, sequence, phase, actions, completedStages, lastProgressAt, delayed`。適用時附 `requestId, planId, planRevision, stageId, runId, validationRunId, taskId, attemptId, reasonCode, candidateVersionId, bundleHash`。
 - `reconciling` 僅供查詢與檢視證據，逾 60 秒顯示延遲與追蹤 ID。用原 task 對帳，Manager 依相同 Run、attempt 重送已回收的 journal 結果。缺少成功驗證的報告時保留名額。
 - `blocked` 且 actions 包含 `revalidate` 時才提供重驗。限有權限的 QA 明確核對外部寫入後確認。僅接受可證明 `lease_expired`、已結算回收、同 attempt 的成功 Worker 證據完整及原快照仍有效的驗證。`user_cancelled`、`result_unknown`、`missing_report` 及過期版本均不得重驗。
 - 模組使用 POST `/api/plans/{id}/stages/{stageId}/revalidate`，傳入 `{planRevision,sourceValidationRunId,candidateVersionId,confirmed:true}`。整體使用 POST `/api/plans/{id}/revalidate`，傳入 `{planRevision,sourceValidationRunId,bundleHash,confirmed:true}`。
