@@ -234,6 +234,9 @@ async function fixture(context, identity, log) {
       (!q.has('ids') || q.get('ids').split(',').includes(r.id)) && (!q.has('editingSessionId') || r.editingSessionId === editingSessionId) &&
       (q.get('scope') !== 'formal' || r.kind === 'run') && (q.get('active') !== 'true' || r.status === 'queued')) });
     if (p.endsWith('/artifacts')) return reply({ items: [] });
+    if (s.validation && p === '/runs/' + s.validation.id + '/evidence') {
+      return reply({ runId: s.validation.id, delegated: false, artifacts: [], evidenceAllowsPublish: false, blockedReason: '' });
+    }
     const run = s.runs.find(r => p === '/runs/' + r.id);
     if (run) return reply(run);
     throw Error(method + ' ' + p);
@@ -470,6 +473,10 @@ async function walk(browser, engine, width, scenario) {
   try {
     await exercise();
     if (scenario !== 'admin') assert.deepEqual(s.writes, expected);
+    if (scenario === 'E01') {
+      assert.ok(log.requests.some(r => r.method === 'GET' && r.p === '/runs/' + id(10) + '/evidence'),
+        '應讀取原驗證 Run 的證據');
+    }
     assert.deepEqual(log.errors, []);
     log.ui = 'PASS';
   } catch (error) {
