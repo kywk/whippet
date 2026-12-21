@@ -193,15 +193,15 @@ test("validation snapshot is optional and repair reads only supplied status/erro
 });
 
 test("update_draft with verifyDraft self-tests, allows repair on failure, and blocks unverified drafts on environment errors", async () => {
-  const verifiedSpec = "import { test, expect } from '@playwright/test';\ntest('ok', async ({ page }) => { await expect(page).toBeTruthy(); });\n";
-  const brokenSpec = "import { test, expect } from '@playwright/test';\ntest('broken', async ({ page }) => { await expect(page.getByRole('button', { name: 'missing' })).toBeVisible(); });\n";
+  const brokenSpec = "import { test, expect } from '@playwright/test';\ntest('ok', async ({ page }) => { await page.locator('button[data-testid=save]').click(); await expect(page).toBeTruthy(); });\n";
+  const verifiedSpec = brokenSpec.replace("button[", "a[");
   const selfTested: string[] = [];
   const b: ExplorationBrowser = {
     ...browser(),
     async verifyDraft(script: string) {
       selfTested.push(script);
       if (script === brokenSpec) {
-        return { passed: false, category: "script_or_assertion", summary: "自我試跑未通過", error: "locator('button[name=missing]') not found" };
+        return { passed: false, category: "script_or_assertion", summary: "自我試跑未通過", error: "locator.click: Timeout", repairProof: "selector button a save" };
       }
       return { passed: true, summary: "自我試跑通過" };
     },

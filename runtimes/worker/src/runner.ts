@@ -175,7 +175,7 @@ async function execute(input: Input, taskDir: string, harness: TestHarness, cust
   } catch { /* Evidence missing -> failed. */ }
   try { summary = JSON.parse((await boundedRead(summaryPath, 1024 * 1024)).toString()) as RuntimeSummary; } catch { /* Reporter failure -> failed. */ }
   const result = decideResult({
-    exitCode, cancelled, watchdogExpired, reportReady: await regularFile(join(outputDir, "report.html")), json, summary, launchError,
+    script: input.script, exitCode, cancelled, watchdogExpired, reportReady: await regularFile(join(outputDir, "report.html")), json, summary, launchError,
   });
   const targetOrigin = harness.networkIsolated ? harness.reachedTargetOrigin() : undefined;
   if (input.retest) {

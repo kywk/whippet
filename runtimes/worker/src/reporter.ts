@@ -50,6 +50,11 @@ export default class NDJSONReporter implements Reporter {
     if (result.status === "timedOut") this.summary.timedOut += 1;
     if (result.status === "interrupted") this.summary.interrupted += 1;
     for (const error of result.errors) this.addError(error);
+    if (this.caseCount === 1 && result.status === "failed" && result.errors.length === 1 &&
+        result.attachments.some(a => a.name === "trace" && a.path)) {
+      const proofs = result.attachments.filter(a => a.name === "whippet-selector");
+      if (proofs.length === 1) this.summary.selectorProof = proofs[0]?.body?.toString();
+    }
     this.retestChecks?.finishTest(test, result);
     if (this.caseCount === 1 && result.status === "failed" && result.errors.length === 1 &&
         test.expectedStatus === "passed" && this.failedAssertion?.test === test && !this.otherFailedStep) {

@@ -93,6 +93,9 @@ func (p *Service[R]) EnqueueAuthorSnapshot(ctx context.Context, tx *sql.Tx, d te
 	if err := status.WorkError(); err != nil {
 		return zero[R](), err
 	}
+	if err := reserveRepair(ctx, tx, d, &input); err != nil {
+		return zero[R](), err
+	}
 	var binding EnqueueBinding
 	if len(bindings) > 0 {
 		binding = bindings[0]

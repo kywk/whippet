@@ -1,3 +1,4 @@
+import { failureClass, repairCandidate } from "./repair.js";
 import type { RetestObservation } from "./deployment-retest.js";
 import type { ReportOutcome } from "./custom-report.js";
 
@@ -19,6 +20,7 @@ export interface RuntimeSummary {
   timedOut: number;
   interrupted: number;
   errors: string[];
+  selectorProof?: string;
   assertion?: string;
   retestChecks?: RetestObservation["checks"];
 }
@@ -31,6 +33,7 @@ export interface Evidence {
   json: unknown;
   summary?: RuntimeSummary;
   launchError?: string;
+  script?: string;
 }
 
 export function decideResult(evidence: Evidence): WorkerResult {
@@ -62,11 +65,14 @@ export function decideResult(evidence: Evidence): WorkerResult {
     return { status: "succeeded" };
   }
   const detail = summary?.errors[0] ?? "A passing, nonempty Playwright run and both real reports are required";
+  let reason = failureClass(summary?.errors ?? [], summary?.selectorProof);
+  if ((reason === "syntax" || reason.startsWith("selector ")) &&
+      (!evidence.reportReady || !evidence.script || !repairCandidate(evidence.script, reason))) reason = "unknown";
   const assertion = evidence.exitCode === 1 && summary?.status === "failed" &&
     typeof summary.assertion === "string" && /^[a-f0-9]{64}$/.test(summary.assertion) ? summary.assertion : undefined;
   return {
     status: "failed",
-    error: `Playwright exit=${String(evidence.exitCode)}: ${detail}`.slice(0, 8192),
+    error: `[wp09 ${reason}] Playwright exit=${String(evidence.exitCode)}: ${detail}`.slice(0, 8192),
     ...(assertion ? { assertion } : {}),
   };
 }

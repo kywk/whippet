@@ -18,8 +18,8 @@
 | W3 | [WP-06 前臺事件更新](../requirements/ai-performance/tickets/wp-06.md) | WP-05 | 進行中 | Web | 本地已接版本通知、合併重讀、204 續訂與斷線退避。型別檢查及合成 API 測試通過，含切區、隱藏、舊回應與拒絕存取。P06 實站十分鐘基準與候選 GET、事件流量、降幅及繪製 P95 待量測。 |
 | W4 | [WP-07 預熱與隔離](../requirements/ai-performance/tickets/wp-07.md) | WP-06 | 進行中 | Manager、Worker | 預設逐件，空白預熱採單次使用。Node 真實入口接合成 Gateway，冷暖各 100 筆成功，ready P95 379.9／4.5 ms，暖啟另需預熱等待 P95 388.6 ms。取消及殘留探測 6 項通過。待相容映像、完整 Manager、Docker、瀏覽器及雙機失效。 |
 | W4 | [WP-08 分類與完整輸入預算](../requirements/ai-performance/tickets/wp-08.md) | WP-07 | 進行中 | Harness | Worker 依任務與本則意圖限制工具，最終送出含工具結果以 UTF-8 位元組加 512 保守估算。12/13 則、31999/32000/32001、較小視窗、巨型結果、歧義與跨區誘導通過。內建、Vercel、Pi 放行與拒絕通過。117 過、1 跳過。目標 tokenizer、MCP 互動與接單、完整 H 待驗。 |
-| W5 | [WP-09 分類修復與斷言保護](../requirements/ai-performance/tickets/wp-09.md) | WP-08 | 待辦 | — | — |
-| W5 | [WP-10 品質評估](../requirements/ai-performance/tickets/wp-10.md) | WP-09 | 待辦 | — | — |
+| W5 | [WP-09 分類修復與斷言保護](../requirements/ai-performance/tickets/wp-09.md) | WP-08 | 進行中 | 驗證引擎 | Test 草稿接分類、單點差異限制、Run 累計及重驗。離線 Worker 與 Server 測試通過。隔離 PostgreSQL 兩次入列後取消，第三次拒絕。合成頁 Chromium 擷取 DOM 與 trace，唯一 test id 標籤修正後原斷言通過。待跨重啟、完整 AST、網路重試、Module 與 H。 |
+| W5 | [WP-10 品質評估](../requirements/ai-performance/tickets/wp-10.md) | WP-09 | 進行中 | 品質 QA | [六類固定題與版本評分](../../scripts/test/golden/p10.md) 已接入。原 14 題定義、5 項合成測試通過。QA 封存集、限額採集端、實測品質成本與 H 待驗。 |
 | W6 | [WP-11 雙副本真實驗收](../requirements/ai-performance/tickets/wp-11.md) | WP-10、全案 W1–W5 整合 | 待辦 | — | — |
 
 ## 系統改善 RF

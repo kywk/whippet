@@ -269,6 +269,9 @@ func (p *Service[R]) CompleteAuthorInTx(ctx context.Context, tx *sql.Tx, testID,
 					}
 					if outputErr == nil {
 						plan, outputErr = planAuthorResult(d.Draft, baseRevision, output)
+						if outputErr == nil {
+							outputErr = guardRepair(input, d, &plan)
+						}
 					}
 					if outputErr != nil {
 						result = CompletionResult{Status: "failed", Error: AuthorFailureMessage}

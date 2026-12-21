@@ -1,3 +1,4 @@
+import { failureClass } from "../repair.js";
 import {failedStepCategories, type FailedStepCategory, type MainFrameNavigation, type SelfTestFailureClass, type SelfTestObservation} from './module-diagnostics.js';
 import { createRequire } from "node:module";
 import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
@@ -24,6 +25,7 @@ import { startScopeProxy } from "../scope-proxy.js";
 const require = createRequire(import.meta.url);
 
 export interface DraftSelfTestResult {
+  repairProof?: string;
   passed: boolean;
   category?: "environment" | "script_or_assertion" | "invalid_spec";
   summary: string;
@@ -276,7 +278,7 @@ export function explorationBrowser(env: Readonly<Record<string, string | undefin
               browserName: "chromium",
               headless: true,
               proxy: harness.proxy,
-              trace: "off",
+              trace: "retain-on-failure",
               screenshot: "off",
               video: "off",
               ...(baseURL ? { baseURL } : {}),
@@ -370,6 +372,8 @@ export function explorationBrowser(env: Readonly<Record<string, string | undefin
         return {
           passed: false,
           category,
+          repairProof: !watchdogExpired && exitCode === 1 && summary?.status === "failed"
+            ? failureClass(summary.errors, summary.selectorProof) : undefined,
           summary:
             category === "environment"
               ? "自我試跑失敗：目標測試環境無法連線或不在允許範圍內。請勿猜測或盲目儲存草稿，請向使用者回報環境問題。"

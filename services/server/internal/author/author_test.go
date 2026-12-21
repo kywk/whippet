@@ -137,3 +137,26 @@ func TestExternalToolBusyBeforeDispatchCanRetry(t *testing.T) {
 		t.Fatal("in-flight or unknown browser calls must remain tombstoned")
 	}
 }
+
+func TestRepairGuard(t *testing.T) {
+	id := "validation"
+	d := testcase.DraftState{Draft: testcase.Draft{Script: "await page.locator('button[data-testid=save]').click(); await expect(total).toBe(5);", ValidationRunID: &id}}
+	input := AuthorInput{Messages: []core.ChatMessage{{Role: "user", Content: "修復"}}, AllowedTools: []string{"update_draft", "request_validation"}, Validation: &AuthorValidation{RunID: id, Status: "failed", Error: "[wp09 selector button a save] Playwright exit=1: timeout"}}
+	next, limit := repairPatch(d.Script, input.Validation.Error)
+	input.Validation.Error = "reserved " + input.Validation.Error
+	plan := authorPlan{changed: true, script: next}
+	if limit != 2 || guardRepair(input, d, &plan) != nil || !plan.requestValidation {
+		t.Fatal("missing formal validation")
+	}
+	for _, bad := range []string{strings.Replace(next, "5", "4", 1), strings.Split(next, ";")[1], next + ".catch(()=>{})"} {
+		plan.script = bad
+		if guardRepair(input, d, &plan) == nil {
+			t.Fatal("allowed weakened candidate")
+		}
+	}
+	for _, cause := range []string{"auth", "business", "environment", "network", "unknown"} {
+		if _, limit := repairPatch(d.Script, "[wp09 "+cause+"] Playwright exit=1: timeout"); limit != 0 {
+			t.Fatal(cause)
+		}
+	}
+}
