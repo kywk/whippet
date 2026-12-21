@@ -17,7 +17,11 @@ type EventStream struct {
 }
 
 func (c *Client) StreamMessage(ctx context.Context, a Agent, body Object) (*EventStream, error) {
-	path, err := c.a2aPath(a, "message:stream")
+	return c.stream(ctx, a, "message:stream", body)
+}
+
+func (c *Client) stream(ctx context.Context, a Agent, operation string, body Object) (*EventStream, error) {
+	path, err := c.a2aPath(a, operation)
 	if err != nil {
 		return nil, err
 	}

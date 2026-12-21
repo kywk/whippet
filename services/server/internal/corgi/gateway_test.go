@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
 	sdk "github.com/whippet/corgi/sdks/go"
@@ -79,6 +80,26 @@ func TestA2ATaskAndSignedArtifact(t *testing.T) {
 	mux.HandleFunc("GET /v1/.well-known/jwks.json", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, `{"keys":[{"kid":"k","kty":"OKP","crv":"Ed25519","x":"%s"}]}`, encode(pub))
 	})
+	const recoveryURI = "https://corgi.internal/ext/recovery/v1"
+	var lost atomic.Int32
+	mux.HandleFunc("GET "+agent+"/.well-known/agent-card.json", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"capabilities":{"extensions":[{"uri":"%s","params":{"lookupByMessageId":true,"retention":"taskLifetime"}}]}}`, recoveryURI)
+	})
+	mux.HandleFunc("GET "+agent+"/http/v1/tasks", func(w http.ResponseWriter, r *http.Request) {
+		mid := r.Header.Get("Corgi-Message-Id")
+		if mid != encode([]byte("no-echo")) {
+			w.Header().Set("A2A-Extensions", recoveryURI)
+		}
+		if mid != encode([]byte("no-lookup")) {
+			w.Header().Set("Corgi-Lookup", "found")
+		}
+		if mid == encode([]byte("unknown")) {
+			w.Header().Set("Corgi-Lookup", "unknown")
+			fmt.Fprint(w, `{"tasks":[]}`)
+			return
+		}
+		fmt.Fprint(w, `{"tasks":[{"id":"t","contextId":"c","status":{"state":"TASK_STATE_COMPLETED"}}]}`)
+	})
 	mux.HandleFunc("POST "+agent+"/http/v1/message:send", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("A2A-Version") != "1.0" || r.Header.Get("A2A-Extensions") != sdk.ReceiptURI {
 			t.Error("missing extensions")
@@ -86,6 +107,10 @@ func TestA2ATaskAndSignedArtifact(t *testing.T) {
 		var body map[string]map[string]any
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body["configuration"]["returnImmediately"] != true {
 			t.Error("expected configuration.returnImmediately=true")
+		}
+		if body["message"]["messageId"] == "lost" {
+			lost.Add(1)
+			panic(http.ErrAbortHandler)
 		}
 		fmt.Fprint(w, `{"task":{"id":"t","contextId":"c","status":{"state":"TASK_STATE_WORKING"}}}`)
 	})
@@ -95,7 +120,7 @@ func TestA2ATaskAndSignedArtifact(t *testing.T) {
 			fmt.Fprint(w, `{"id":"failed","status":{"state":"TASK_STATE_FAILED"}}`)
 			return
 		}
-		fmt.Fprintf(w, `{"id":"%s","status":{"state":"TASK_STATE_COMPLETED"},"artifacts":[{"metadata":%s,"parts":[{"data":%s}]}]}`, id, meta, output)
+		fmt.Fprintf(w, `{"id":"%s","contextId":"c","status":{"state":"TASK_STATE_COMPLETED"},"artifacts":[{"metadata":%s,"parts":[{"data":%s}]}]}`, id, meta, output)
 	})
 	mux.HandleFunc("POST "+agent+"/http/v1/tasks/t:cancel", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `{"id":"t","status":{"state":"TASK_STATE_CANCELED"}}`)
@@ -108,6 +133,27 @@ func TestA2ATaskAndSignedArtifact(t *testing.T) {
 	if err != nil || task.ID != "t" || task.ContextID != "c" || task.State != "TASK_STATE_WORKING" {
 		t.Fatal(task, err)
 	}
+	t.Run("recover lost response", func(t *testing.T) {
+		if _, err := l.SendMessage(ctx, "qa-author", dispatchMessage("lost", nil)); err == nil {
+			t.Fatal("expected disconnect")
+		}
+		recovery := l.(RecoveryLease)
+		if ok, err := recovery.SupportsRecovery(ctx); err != nil || !ok {
+			t.Fatal(ok, err)
+		}
+		for _, mid := range []string{"no-echo", "no-lookup"} {
+			if got, err := recovery.GetTaskByMessageID(ctx, mid); err == nil || got != nil {
+				t.Fatal(mid, got, err)
+			}
+		}
+		if got, err := recovery.GetTaskByMessageID(ctx, "unknown"); err != nil || got != nil {
+			t.Fatal(got, err)
+		}
+		got, err := recovery.GetTaskByMessageID(ctx, "lost")
+		if err != nil || got == nil || got.ID != "t" || got.ContextID != "c" || !got.Executor.Verified || got.Output == nil || lost.Load() != 1 {
+			t.Fatal(got, err, lost.Load())
+		}
+	})
 	for _, id := range []string{task.ID, "other"} {
 		task, err = l.Snapshot(ctx, Progress{TaskID: id}, false)
 		if err != nil || task.State != "TASK_STATE_COMPLETED" || task.Executor.Verified != (id == "t") || (task.Output != nil) != (id == "t") {

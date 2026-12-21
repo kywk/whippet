@@ -65,6 +65,42 @@ func (l sdkLease) Snapshot(ctx context.Context, p Progress, cancel bool) (*Remot
 	return l.decode(ctx, task, wire.Bytes())
 }
 
+// RecoveryLease is optional. Ordinary sends and known-task polling do not
+// require recovery/v1. SSE notifications only prompt a fresh Snapshot.
+type RecoveryLease interface {
+	SupportsRecovery(context.Context) (bool, error)
+	GetTaskByMessageID(context.Context, string) (*RemoteTask, error)
+	SubscribeToTask(context.Context, string) (*corgisdk.EventStream, error)
+}
+
+func (l sdkLease) SupportsRecovery(ctx context.Context) (bool, error) {
+	return l.client.SupportsRecovery(ctx, l.agent)
+}
+
+func (l sdkLease) SubscribeToTask(ctx context.Context, id string) (*corgisdk.EventStream, error) {
+	return l.client.SubscribeToTask(ctx, l.agent, id)
+}
+
+func (l sdkLease) GetTaskByMessageID(ctx context.Context, mid string) (*RemoteTask, error) {
+	// Recovery lists only the summary. Fetch signed artifacts via the original ID.
+	task, err := l.client.GetTaskByMessageID(ctx, l.agent, mid)
+	if err != nil || task == nil {
+		return nil, err
+	}
+	status, _ := task["status"].(map[string]any)
+	if str(status, "state") != "TASK_STATE_COMPLETED" {
+		return l.decode(ctx, task, nil)
+	}
+	result, err := l.Snapshot(ctx, Progress{TaskID: str(task, "id")}, false)
+	if err != nil {
+		return nil, err
+	}
+	if result.ContextID != str(task, "contextId") || result.State != "TASK_STATE_COMPLETED" {
+		return nil, errPrincipal
+	}
+	return result, nil
+}
+
 // The SDK decodes objects into maps. Keep the wire bytes for signature
 // verification, since re-encoding can change key order and number formatting.
 type captureTransport struct {
@@ -75,6 +111,7 @@ type captureTransport struct {
 func (t captureTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	res, err := t.base.RoundTrip(r)
 	if err == nil && res.StatusCode >= 200 && res.StatusCode < 300 {
+		t.buf.Reset()
 		res.Body = struct {
 			io.Reader
 			io.Closer

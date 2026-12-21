@@ -149,7 +149,7 @@ func (d Dispatcher) advance(ctx context.Context, id string) (AttemptView, error)
 	case a.P.TaskID != "":
 		return d.observe(call, a)
 	case a.P.Exposed || a.P.Phase == PhaseSending || a.P.Phase == PhaseUnknown:
-		return d.settleUnknown(call, a, firstNonEmpty(a.P.Reason, "unknown_result"), GapG1, a.P.HTTPStatus, a.P.TraceID)
+		return d.recoverSend(call, a, expired)
 	case a.P.Phase == PhasePrepared || a.P.Phase == PhaseRetryWait:
 		return d.send(call, a)
 	default:
