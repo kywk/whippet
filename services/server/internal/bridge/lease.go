@@ -749,11 +749,11 @@ func (s *Service) sweepTx(ctx context.Context, tx *sql.Tx, instance string) erro
 	if instance != "" {
 		scope = instance
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE dispatch_attempts SET state='reconciling' WHERE state IN ('leased','running') AND lease_expires_at<=now() AND deadline_at>now() AND ($1::uuid IS NULL OR instance_id=$1::uuid)`, scope); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE dispatch_attempts SET state='reconciling' WHERE state IN ('leased','running') AND lease_expires_at<=now() AND deadline_at>now() AND corgi_operation_key IS NULL AND ($1::uuid IS NULL OR instance_id=$1::uuid)`, scope); err != nil {
 		return err
 	}
 	rows, err := tx.QueryContext(ctx, `UPDATE dispatch_attempts SET state='closed',outcome='timed_out',closed_at=now()
- WHERE state IN ('leased','running','reconciling','cancelling') AND deadline_at<=now() AND ($1::uuid IS NULL OR instance_id=$1::uuid) RETURNING run_id`, scope)
+ WHERE state IN ('leased','running','reconciling','cancelling') AND deadline_at<=now() AND corgi_operation_key IS NULL AND ($1::uuid IS NULL OR instance_id=$1::uuid) RETURNING run_id`, scope)
 	if err != nil {
 		return err
 	}

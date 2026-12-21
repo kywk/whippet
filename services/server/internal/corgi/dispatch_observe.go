@@ -21,7 +21,7 @@ func (d *Dispatcher) accepted(ctx context.Context, a attemptRow, task *RemoteTas
 		return AttemptView{}, err
 	}
 	defer tx.Rollback()
-	cur, err := scanAttemptRow(tx.QueryRowContext(ctx, attemptSelect+`WHERE a.attempt_id=$1 FOR UPDATE OF a`, a.ID))
+	cur, err := d.lockClaim(ctx, tx, a.ID)
 	if err != nil {
 		return AttemptView{}, err
 	}
@@ -63,7 +63,7 @@ func (d *Dispatcher) accepted(ctx context.Context, a attemptRow, task *RemoteTas
 			return AttemptView{}, err
 		}
 	}
-	if err = tx.Commit(); err != nil {
+	if err = d.commitClaim(ctx, tx); err != nil {
 		return AttemptView{}, err
 	}
 	cur.State = state
@@ -79,10 +79,13 @@ func (d *Dispatcher) Query(ctx context.Context, runID string) (AttemptView, erro
 	if err != nil {
 		return AttemptView{RunID: runID}, err
 	}
+	if a.P.TaskID == "" {
+		return d.observe(ctx, a)
+	}
 	if a.State == "closed" || a.State == "collecting" || a.P.Phase == PhaseReconciling && a.P.TaskID != "" {
 		return a.view(), nil
 	}
-	return d.observe(ctx, a)
+	return d.advance(ctx, a.ID)
 }
 
 func (d *Dispatcher) observe(ctx context.Context, a attemptRow) (AttemptView, error) {
@@ -97,6 +100,9 @@ func (d *Dispatcher) observe(ctx context.Context, a attemptRow) (AttemptView, er
 	lease, err := d.Runtime.Acquire(ctx, a.Workspace, p)
 	if err == nil {
 		cancel := p.CancelIntent != "" && !p.CancelAccepted && !p.Phase.Terminal()
+		if err = d.claim.check(ctx, d.DB); err != nil {
+			return a.view(), err
+		}
 		task, e := lease.Snapshot(ctx, p, cancel)
 		if e == nil {
 			task.CancelAccepted = cancel
@@ -158,7 +164,7 @@ func (d *Dispatcher) Cancel(ctx context.Context, runID, reason string) (AttemptV
 		if err = saveProgress(ctx, tx, a.ID, a.P); err != nil {
 			return AttemptView{}, err
 		}
-		if _, err = tx.ExecContext(ctx, `UPDATE dispatch_attempts SET state='closed',outcome='cancelled',closed_at=now() WHERE attempt_id=$1`, a.ID); err != nil {
+		if _, err = tx.ExecContext(ctx, `UPDATE dispatch_attempts SET state='closed',outcome='cancelled',closed_at=now(),corgi_version=corgi_version+1,corgi_owner=NULL WHERE attempt_id=$1`, a.ID); err != nil {
 			return AttemptView{}, err
 		}
 		if _, err = tx.ExecContext(ctx, `UPDATE runs SET status='cancelled',finished_at=now(),cancellation_reason=$2 WHERE id=$1 AND status IN ('running','cancelling','collecting')`, runID, reason); err != nil {
@@ -173,7 +179,10 @@ func (d *Dispatcher) Cancel(ctx context.Context, runID, reason string) (AttemptV
 	if err = saveProgress(ctx, tx, a.ID, a.P); err != nil {
 		return AttemptView{}, err
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE dispatch_attempts SET state='cancelling',cancel_reason=COALESCE(cancel_reason,$2) WHERE attempt_id=$1`, a.ID, reason); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE dispatch_attempts SET state='cancelling',corgi_due=clock_timestamp(),
+ corgi_version=corgi_version+CASE WHEN remote_task_id IS NULL THEN 0 ELSE 1 END,
+ lease_expires_at=CASE WHEN remote_task_id IS NULL THEN lease_expires_at ELSE clock_timestamp() END,
+ cancel_reason=COALESCE(cancel_reason,$2) WHERE attempt_id=$1`, a.ID, reason); err != nil {
 		return AttemptView{}, err
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE runs SET status='cancelling',cancellation_reason=COALESCE(cancellation_reason,$2) WHERE id=$1 AND status IN ('running','collecting')`, runID, reason); err != nil {
@@ -186,5 +195,5 @@ func (d *Dispatcher) Cancel(ctx context.Context, runID, reason string) (AttemptV
 		return AttemptView{}, err
 	}
 	a.State = "cancelling"
-	return d.observe(ctx, a)
+	return d.advance(ctx, a.ID)
 }

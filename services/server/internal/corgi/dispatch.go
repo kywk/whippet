@@ -20,6 +20,7 @@ import (
 //
 // Existing tasks use only their frozen child, source version and alias.
 type Dispatcher struct {
+	claim   *dispatchClaim
 	DB      *sql.DB
 	Runtime DispatchRuntime
 	Tasks   TaskLoader
@@ -140,7 +141,7 @@ func (d *Dispatcher) resumeAfter() time.Duration {
 	if d.ResumeAfter > 0 {
 		return d.ResumeAfter
 	}
-	return 30 * time.Second
+	return 6 * time.Second
 }
 
 func (d *Dispatcher) input(role, stage string, payload json.RawMessage) any {
@@ -215,7 +216,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, runID string) (AttemptView, e
 	if err != nil || att == nil {
 		return view, err
 	}
-	return d.send(ctx, *att)
+	return d.advance(ctx, att.ID)
 }
 
 // Tick advances Corgi work: deadlines, newly queued Runs, then sends that were
@@ -223,17 +224,10 @@ func (d *Dispatcher) Dispatch(ctx context.Context, runID string) (AttemptView, e
 func (d *Dispatcher) Tick(ctx context.Context) error {
 	var errs []error
 	ids, err := d.ids(ctx, `SELECT a.attempt_id FROM dispatch_attempts a JOIN agent_dispatches d ON d.run_id=a.run_id AND d.source_kind='corgi'
- WHERE a.state<>'closed' AND a.deadline_at < now() LIMIT 20`)
+ WHERE a.state IN ('leased','running') AND a.deadline_at < now() LIMIT 20`)
 	errs = append(errs, err)
 	for _, id := range ids {
-		_, err := d.settle(ctx, id, "timed_out", ReasonTimedOut, func(p *Progress) {
-			if p.Reason == "" {
-				p.Reason = ReasonTimedOut
-			}
-			if !p.Phase.Terminal() && p.TaskID == "" {
-				p.Phase = PhaseFailed
-			}
-		})
+		_, err := d.advance(ctx, id)
 		errs = append(errs, err)
 	}
 	// Cancel requests and revoked authority reach attempts that are already open.
@@ -252,7 +246,9 @@ func (d *Dispatcher) Tick(ctx context.Context) error {
 		}
 	}
 	runs, err := d.ids(ctx, `SELECT r.id FROM runs r JOIN agent_dispatches d ON d.run_id=r.id WHERE d.source_kind='corgi' AND d.execution='managed' AND r.kind='author' AND r.status='queued'
- AND NOT EXISTS(SELECT 1 FROM dispatch_attempts a WHERE a.run_id=r.id) ORDER BY r.queue_seq LIMIT 10`)
+ AND NOT EXISTS(SELECT 1 FROM dispatch_attempts a WHERE a.run_id=r.id)
+ AND NOT EXISTS(SELECT 1 FROM dispatch_attempts a JOIN agent_dispatches busy ON busy.run_id=a.run_id
+ WHERE a.corgi_operation_key IS NOT NULL AND a.state<>'closed' AND busy.workspace_id=d.workspace_id AND busy.source_id=d.source_id) ORDER BY r.queue_seq LIMIT 10`)
 	errs = append(errs, err)
 	for _, id := range runs {
 		_, err := d.Dispatch(ctx, id)
@@ -261,7 +257,7 @@ func (d *Dispatcher) Tick(ctx context.Context) error {
 	pending, err := d.ids(ctx, `SELECT a.run_id FROM dispatch_attempts a JOIN agent_dispatches d ON d.run_id=a.run_id AND d.source_kind='corgi'
  WHERE a.state IN ('running','cancelling') AND a.remote_task_id IS NOT NULL
  AND COALESCE(a.progress#>>'{corgi,phase}','') <> 'reconciling'
- AND COALESCE((a.progress#>>'{corgi,retryAt}')::timestamptz,now())<=now()
+ AND a.corgi_operation_key IS NOT NULL AND a.corgi_due<=now() AND a.lease_expires_at<=now()
  ORDER BY a.last_heartbeat_at LIMIT 20`)
 	errs = append(errs, err)
 	for _, id := range pending {
@@ -295,7 +291,7 @@ func (d *Dispatcher) update(ctx context.Context, attemptID string, fn func(*Prog
 		return AttemptView{}, err
 	}
 	defer tx.Rollback()
-	a, err := scanAttemptRow(tx.QueryRowContext(ctx, attemptSelect+`WHERE a.attempt_id=$1 FOR UPDATE OF a`, attemptID))
+	a, err := d.lockClaim(ctx, tx, attemptID)
 	if err != nil {
 		return AttemptView{}, err
 	}
@@ -322,7 +318,7 @@ func (d *Dispatcher) update(ctx context.Context, attemptID string, fn func(*Prog
 	if err = saveProgress(ctx, tx, a.ID, a.P); err != nil {
 		return AttemptView{}, err
 	}
-	if err = tx.Commit(); err != nil {
+	if err = d.commitClaim(ctx, tx); err != nil {
 		return AttemptView{}, err
 	}
 	a.State = state

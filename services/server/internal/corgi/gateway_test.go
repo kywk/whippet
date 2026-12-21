@@ -83,10 +83,18 @@ func TestA2ATaskAndSignedArtifact(t *testing.T) {
 		if r.Header.Get("A2A-Version") != "1.0" || r.Header.Get("A2A-Extensions") != sdk.ReceiptURI {
 			t.Error("missing extensions")
 		}
-		fmt.Fprint(w, `{"task":{"id":"t","status":{"state":"TASK_STATE_WORKING"}}}`)
+		var body map[string]map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body["configuration"]["returnImmediately"] != true {
+			t.Error("expected configuration.returnImmediately=true")
+		}
+		fmt.Fprint(w, `{"task":{"id":"t","contextId":"c","status":{"state":"TASK_STATE_WORKING"}}}`)
 	})
 	mux.HandleFunc("GET "+agent+"/http/v1/tasks/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
+		if id == "failed" {
+			fmt.Fprint(w, `{"id":"failed","status":{"state":"TASK_STATE_FAILED"}}`)
+			return
+		}
 		fmt.Fprintf(w, `{"id":"%s","status":{"state":"TASK_STATE_COMPLETED"},"artifacts":[{"metadata":%s,"parts":[{"data":%s}]}]}`, id, meta, output)
 	})
 	mux.HandleFunc("POST "+agent+"/http/v1/tasks/t:cancel", func(w http.ResponseWriter, r *http.Request) {
@@ -96,15 +104,23 @@ func TestA2ATaskAndSignedArtifact(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	task, err := l.SendMessage(ctx, "qa-author", sdk.Object{"message": sdk.Object{"messageId": "m"}})
-	if err != nil || task.ID != "t" {
+	task, err := l.SendMessage(ctx, "qa-author", dispatchMessage("m", map[string]any{"prompt": "test"}))
+	if err != nil || task.ID != "t" || task.ContextID != "c" || task.State != "TASK_STATE_WORKING" {
 		t.Fatal(task, err)
 	}
-	for _, id := range []string{"t", "other"} {
+	for _, id := range []string{task.ID, "other"} {
 		task, err = l.Snapshot(ctx, Progress{TaskID: id}, false)
-		if err != nil || task.Executor.Verified != (id == "t") || (task.Output != nil) != (id == "t") {
+		if err != nil || task.State != "TASK_STATE_COMPLETED" || task.Executor.Verified != (id == "t") || (task.Output != nil) != (id == "t") {
 			t.Fatal(task, err)
 		}
+		if id == "t" && (task.Executor.NodeID != "n" || task.Executor.AttemptID != "a" ||
+			task.Executor.ResultDigest != receipt["outputSha256"]) {
+			t.Fatal("incomplete signed task result")
+		}
+	}
+	task, err = l.Snapshot(ctx, Progress{TaskID: "failed"}, false)
+	if err != nil || task.State != "TASK_STATE_FAILED" || task.Output != nil {
+		t.Fatal(task, err)
 	}
 	task, err = l.Snapshot(ctx, Progress{TaskID: "t"}, true)
 	if err != nil || task.State != "TASK_STATE_CANCELED" {

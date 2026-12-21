@@ -31,12 +31,24 @@ func (d *Dispatcher) send(ctx context.Context, a attemptRow) (AttemptView, error
 	}
 	callCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	task, err := lease.SendMessage(callCtx, p.Alias, corgisdk.Object{"message": corgisdk.Object{
-		"messageId": p.MessageID, "role": "ROLE_USER", "parts": []corgisdk.Object{{"data": in}}}})
+	if err = d.claim.check(ctx, d.DB); err != nil {
+		return view, err
+	}
+	task, err := lease.SendMessage(callCtx, p.Alias, dispatchMessage(p.MessageID, in))
 	if err != nil {
 		return d.sendFailed(ctx, a, classifySend(err))
 	}
 	return d.accepted(ctx, a, task)
+}
+
+func dispatchMessage(messageID string, input map[string]any) corgisdk.Object {
+	return corgisdk.Object{
+		// Get the task ID before the SDK timeout and poll for the signed result.
+		"configuration": corgisdk.Object{"returnImmediately": true},
+		"message": corgisdk.Object{
+			"messageId": messageID, "role": "ROLE_USER", "parts": []corgisdk.Object{{"data": input}},
+		},
+	}
 }
 
 // cannotSend handles a failure before any request was made.
@@ -62,13 +74,17 @@ func (d *Dispatcher) markSending(ctx context.Context, a attemptRow) (AttemptView
 		return AttemptView{}, false, err
 	}
 	defer tx.Rollback()
-	cur, err := scanAttemptRow(tx.QueryRowContext(ctx, attemptSelect+`WHERE a.attempt_id=$1 FOR UPDATE OF a`, a.ID))
+	cur, err := d.lockClaim(ctx, tx, a.ID)
 	if err != nil {
 		return AttemptView{}, false, err
 	}
 	var run string
-	if err = tx.QueryRowContext(ctx, `SELECT status FROM runs WHERE id=$1`, cur.RunID).Scan(&run); err != nil {
+	var expired bool
+	if err = tx.QueryRowContext(ctx, `SELECT CASE WHEN cancel_requested THEN 'cancelling' ELSE status END,$2::timestamptz<=clock_timestamp() FROM runs WHERE id=$1 FOR UPDATE`, cur.RunID, cur.Deadline).Scan(&run, &expired); err != nil {
 		return AttemptView{}, false, err
+	}
+	if expired {
+		return cur.view(), false, nil
 	}
 	if cur.State == "closed" || cur.P.Exposed || cur.P.CancelIntent != "" || run != "running" {
 		tx.Rollback()
@@ -92,7 +108,7 @@ func (d *Dispatcher) markSending(ctx context.Context, a attemptRow) (AttemptView
 	if err = saveProgress(ctx, tx, cur.ID, cur.P); err != nil {
 		return AttemptView{}, false, err
 	}
-	if err = tx.Commit(); err != nil {
+	if err = d.commitClaim(ctx, tx); err != nil {
 		return AttemptView{}, false, err
 	}
 	return cur.view(), true, nil

@@ -2037,9 +2037,24 @@ CREATE TABLE public.dispatch_attempts (
     result jsonb,
     UNIQUE (run_id, generation),
     UNIQUE (instance_id, claim_request_id),
+    corgi_operation_key text UNIQUE,
+    CHECK (corgi_operation_key IS NULL OR corgi_operation_key IS NOT DISTINCT FROM (progress #>> '{corgi,messageId}')),
+    corgi_owner uuid,
+    corgi_epoch bigint NOT NULL DEFAULT 0,
+    corgi_version bigint NOT NULL DEFAULT 0,
+    corgi_due timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT dispatch_attempts_closed CHECK ((state = 'closed') = (outcome IS NOT NULL))
 );
 CREATE UNIQUE INDEX dispatch_attempts_one_active ON public.dispatch_attempts (run_id) WHERE state <> 'closed';
+
+-- One frozen Corgi operation per Run. A takeover never allocates a new key.
+CREATE UNIQUE INDEX corgi_operation ON public.dispatch_attempts (run_id) WHERE corgi_operation_key IS NOT NULL;
+-- Capacity one per source/subproject, independent of owner or lease expiry.
+CREATE UNIQUE INDEX corgi_capacity ON public.dispatch_attempts
+    ((progress #>> '{corgi,sourceId}'), (progress #>> '{corgi,projectId}'))
+    WHERE corgi_operation_key IS NOT NULL AND state <> 'closed';
+CREATE INDEX corgi_due ON public.dispatch_attempts (corgi_due, lease_expires_at)
+    WHERE corgi_operation_key IS NOT NULL AND state <> 'closed';
 
 -- AA-09: one-time credential delivery permits and a secret-free audit trail.
 CREATE TABLE public.credential_grants (

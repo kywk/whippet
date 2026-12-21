@@ -69,7 +69,9 @@ func (d *Dispatcher) prepare(ctx context.Context, runID string) (*attemptRow, At
 		inserted = true
 		// Same order as a Bridge claim: the attempt and the running Run exist
 		// before the task snapshot is built, because the snapshot reads them.
-		if err = d.insertAttempt(ctx, tx, ref, "leased", "", p); err != nil {
+		if err = d.insertAttempt(ctx, tx, ref, "leased", "", p); errors.Is(err, errCapacity) {
+			return nil, AttemptView{RunID: runID}, nil
+		} else if err != nil {
 			return nil, AttemptView{}, err
 		}
 		if _, err = tx.ExecContext(ctx, `UPDATE runs SET status='running',started_at=now(),attempt_id=$2 WHERE id=$1 AND status='queued'`, runID, attemptID); err != nil {
@@ -118,7 +120,7 @@ func (d *Dispatcher) prepare(ctx context.Context, runID string) (*attemptRow, At
 	if p.Input, err = json.Marshal(d.input(role, stage, task.Payload)); err != nil {
 		return nil, AttemptView{}, err
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE dispatch_attempts SET lease_expires_at=$2,deadline_at=$2 WHERE attempt_id=$1`, attemptID, ref.DeadlineAt); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE dispatch_attempts SET lease_expires_at=clock_timestamp(),deadline_at=$2 WHERE attempt_id=$1`, attemptID, ref.DeadlineAt); err != nil {
 		return nil, AttemptView{}, err
 	}
 	if err = saveProgress(ctx, tx, attemptID, p); err != nil {
@@ -139,9 +141,18 @@ func (d *Dispatcher) insertAttempt(ctx context.Context, tx *sql.Tx, ref RunRef, 
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(max(generation),0)+1 FROM dispatch_attempts WHERE run_id=$1`, ref.RunID).Scan(&gen); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO dispatch_attempts(attempt_id,run_id,generation,lease_id,state,outcome,lease_expires_at,deadline_at,allowed_tools,progress,last_heartbeat_at,closed_at)
- VALUES($1,$2,$3,$4,$5,NULLIF($6,''),$7,$7,'[]'::jsonb,jsonb_build_object('corgi',$8::jsonb),now(),CASE WHEN $5='closed' THEN now() END)`,
-		ref.AttemptID, ref.RunID, gen, ref.LeaseID, state, outcome, ref.DeadlineAt, core.JSONText(p))
+	res, err := tx.ExecContext(ctx, `INSERT INTO dispatch_attempts(attempt_id,run_id,generation,lease_id,state,outcome,lease_expires_at,deadline_at,allowed_tools,progress,last_heartbeat_at,closed_at,corgi_operation_key)
+ VALUES($1,$2,$3,$4,$5,NULLIF($6,''),$7,$7,'[]'::jsonb,jsonb_build_object('corgi',$8::jsonb),now(),CASE WHEN $5='closed' THEN now() END,$9)
+ ON CONFLICT ((progress #>> '{corgi,sourceId}'), (progress #>> '{corgi,projectId}'))
+ WHERE corgi_operation_key IS NOT NULL AND state <> 'closed' DO NOTHING`,
+		ref.AttemptID, ref.RunID, gen, ref.LeaseID, state, outcome, ref.DeadlineAt, core.JSONText(p), p.MessageID)
+	if err == nil {
+		if n, e := res.RowsAffected(); e != nil {
+			return e
+		} else if n == 0 {
+			return errCapacity
+		}
+	}
 	return err
 }
 
@@ -160,14 +171,14 @@ func (d *Dispatcher) authority(ctx context.Context, tx *sql.Tx, ws, role, source
 	}
 	var ok bool
 	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM agent_sources s WHERE s.id=$1 AND s.kind='corgi' AND s.current_version=$4 AND s.enabled AND s.scope='site' AND $2=ANY(s.roles)
- AND EXISTS(SELECT 1 FROM source_grants g WHERE g.source_id=s.id AND g.workspace_id=$3 AND g.role=$2))`, source, role, ws, p.SourceVersion).Scan(&ok); err != nil {
+ AND EXISTS(SELECT 1 FROM source_grants g WHERE g.source_id=s.id AND g.workspace_id=$3 AND g.role=$2 FOR SHARE) FOR SHARE)`, source, role, ws, p.SourceVersion).Scan(&ok); err != nil {
 		return nil, err
 	}
 	if !ok {
 		return &refusal{ReasonGrantRevoked, ""}, nil
 	}
 	var linkSource, project, external, key string
-	err = tx.QueryRowContext(ctx, `SELECT source_id,COALESCE(project_id,''),external_project_id,create_key FROM corgi_links WHERE workspace_id=$1`, ws).Scan(&linkSource, &project, &external, &key)
+	err = tx.QueryRowContext(ctx, `SELECT source_id,COALESCE(project_id,''),external_project_id,create_key FROM corgi_links WHERE workspace_id=$1 FOR SHARE`, ws).Scan(&linkSource, &project, &external, &key)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && project == "" {
 		return &refusal{ReasonNoSubproject, ""}, nil
 	}

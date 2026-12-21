@@ -16,7 +16,7 @@ func (d *Dispatcher) settle(ctx context.Context, attemptID string, outcome, why 
 		return AttemptView{}, err
 	}
 	defer tx.Rollback()
-	a, err := scanAttemptRow(tx.QueryRowContext(ctx, attemptSelect+`WHERE a.attempt_id=$1 FOR UPDATE OF a`, attemptID))
+	a, err := d.lockClaim(ctx, tx, attemptID)
 	if err != nil {
 		return AttemptView{}, err
 	}
@@ -28,6 +28,9 @@ func (d *Dispatcher) settle(ctx context.Context, attemptID string, outcome, why 
 	}
 	if a.P.CancelIntent != "" {
 		outcome = "cancelled"
+		if a.P.CancelIntent == ReasonTimedOut {
+			outcome, why = "timed_out", ReasonTimedOut
+		}
 		if !a.P.Phase.Terminal() {
 			a.P.Phase = PhaseCancelled
 		}
@@ -52,7 +55,7 @@ func (d *Dispatcher) settle(ctx context.Context, attemptID string, outcome, why 
 	if err = recordAudit(ctx, tx, a.Workspace, "corgi.attempt_closed", a.ID, map[string]any{"runId": a.RunID, "outcome": outcome, "reason": a.P.Reason, "traceId": a.P.TraceID, "taskId": a.P.TaskID}); err != nil {
 		return AttemptView{}, err
 	}
-	if err = tx.Commit(); err != nil {
+	if err = d.commitClaim(ctx, tx); err != nil {
 		return AttemptView{}, err
 	}
 	a.State, a.Outcome = "closed", outcome
@@ -84,12 +87,24 @@ func (d *Dispatcher) collect(ctx context.Context, a attemptRow, output any) (Att
 		return AttemptView{}, err
 	}
 	defer tx.Rollback()
-	cur, err := scanAttemptRow(tx.QueryRowContext(ctx, attemptSelect+`WHERE a.attempt_id=$1 FOR UPDATE OF a`, a.ID))
+	cur, err := d.lockClaim(ctx, tx, a.ID)
 	if err != nil {
 		return AttemptView{}, err
 	}
 	if cur.State == "closed" {
 		return cur.view(), nil
+	}
+	var overdue, stopped bool
+	if err = tx.QueryRowContext(ctx, `SELECT a.deadline_at<=clock_timestamp(),r.cancel_requested OR r.status<>'running'
+ FROM runs r JOIN dispatch_attempts a ON a.run_id=r.id WHERE a.attempt_id=$1 FOR UPDATE OF r`, a.ID).Scan(&overdue, &stopped); err != nil {
+		return AttemptView{}, err
+	}
+	if overdue || stopped {
+		tx.Rollback()
+		if stopped {
+			return d.settle(ctx, a.ID, "cancelled", "run_cancelled", nil)
+		}
+		return d.settle(ctx, a.ID, "timed_out", ReasonTimedOut, nil)
 	}
 	why, err := d.authority(ctx, tx, cur.Workspace, cur.Role, cur.P.SourceID, &cur.P)
 	if err != nil {
@@ -111,7 +126,7 @@ func (d *Dispatcher) collect(ctx context.Context, a attemptRow, output any) (Att
 		if _, err = tx.ExecContext(ctx, `UPDATE runs SET status='collecting' WHERE id=$1 AND status='running'`, cur.RunID); err != nil {
 			return AttemptView{}, err
 		}
-		if err = tx.Commit(); err != nil {
+		if err = d.commitClaim(ctx, tx); err != nil {
 			return AttemptView{}, err
 		}
 		cur.State = "collecting"
@@ -142,7 +157,7 @@ func (d *Dispatcher) collect(ctx context.Context, a attemptRow, output any) (Att
 	if err = recordAudit(ctx, tx, cur.Workspace, "corgi.attempt_closed", cur.ID, map[string]any{"runId": cur.RunID, "outcome": outcome, "taskId": cur.P.TaskID}); err != nil {
 		return AttemptView{}, err
 	}
-	if err = tx.Commit(); err != nil {
+	if err = d.commitClaim(ctx, tx); err != nil {
 		return AttemptView{}, err
 	}
 	cur.State, cur.Outcome = "closed", outcome

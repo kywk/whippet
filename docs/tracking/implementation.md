@@ -11,7 +11,7 @@
 | 波次 | 任務 | 前置 | 狀態 | Owner | 成果與驗證 |
 | --- | --- | --- | --- | --- | --- |
 | W0 | [WP-01 基準與時間線](../requirements/ai-performance/tickets/wp-01.md) | 設計文件 | 待辦 | — | — |
-| W1 | [WP-02 共享租約與接手](../requirements/ai-performance/tickets/wp-02.md) | WP-01 | 待辦 | — | — |
+| W1 | [WP-02 共享租約與接手](../requirements/ai-performance/tickets/wp-02.md) | WP-01 | 進行中 | ai-perf-w1 | Corgi 租約、操作鍵、共用容量與非同步首送已接線。隔離雙 Dispatcher 自然到期接手 6.058 秒，真實雙 Server 與下游去重待驗。 |
 | W2 | [WP-03 Corgi 長任務契約](../requirements/ai-performance/tickets/wp-03.md) | WP-02、上游 W2 能力 | 待辦 | — | — |
 | W3 | [WP-04 事件派工與控制](../requirements/ai-performance/tickets/wp-04.md) | WP-03 | 待辦 | — | — |
 | W3 | [WP-05 關頁續跑與摘要](../requirements/ai-performance/tickets/wp-05.md) | WP-04 | 待辦 | — | — |
