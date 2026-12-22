@@ -2,6 +2,10 @@
 
 需求與技術邊界見 [MVP 規格](../requirements/mvp.md) 與 [架構設計](../architecture/design.md)。
 
+## Corgi 消費端 4d7acc01
+
+完成 · Codex · 2026-12-23 · 只向可用別名送件，拒絕後不重送，補上[重建切換步驟](../guides/corgi-operations-runbook.md#切換至-corgi-4d7acc01)。SDK、Server、Web、Bridge、隔離 PostgreSQL 競態選測通過。Worker 15 項失敗與 `9b92fb6` 相同。僅驗合成資料，未連實站。
+
 ## 工作台體驗與效能
 
 完成 · Codex · 2026-12-23 · 工作區狀態篩選、分頁、執行概覽、延後載入歷史證據與編輯器、腳本差異及活動查詢。相較 `31a6c12`，本機 1,000 筆案例的摘要請求由 40 降至 10 次，模擬 API 畫面就緒中位數 444 → 124 ms。PostgreSQL 16 的 1 萬筆紀錄集中／平均分布時，Go 整批讀取中位數分別為 710 → 32 ms、435 → 44 ms。

@@ -8,7 +8,7 @@ Server 的 [internal/corgi](../../services/server/internal/corgi/) 負責[SDK �
 
 - 母案診斷每次讀取最新來源設定，依序探索別名及取得 JWKS。沒有常駐母案連線。
 - corgi_links 以工作區為單位保存建立意圖、原始名稱、母案、外部代號和建立鍵。背景程序取得短租約後才建立子案。已知正式 ID 後只核對既有案，封存後停止週期查詢。
-- 子案狀態先依 GetSubproject 判斷封存或暫停，其餘由 ListAgents 的兩個角色別名決定可用性。新工作再以 GetAgent 取得實際路由。
+- 子案狀態先依 GetSubproject 判斷封存或暫停，其餘由 ListAgents 的兩個角色別名決定可用性。只有 `status=available` 可送件，派工前再用 GetAgent 確認狀態和路由。別名 `paused` 不會移除映射，背景核對或手動重新核對會更新可用性。既有任務仍沿用原路由查件與取消。
 
 ## 標準 A2A 1.0 HTTP+JSON 與 receipt/v1
 

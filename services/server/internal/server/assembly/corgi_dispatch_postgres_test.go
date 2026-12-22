@@ -5,7 +5,12 @@ package assembly
 import (
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
 	"testing"
 
 	corgisdk "github.com/whippet/corgi/sdks/go"
@@ -101,6 +106,106 @@ func TestCorgiRouteIsAcceptedAndQueuedForTheDispatcher(t *testing.T) {
 	again, err := d.Dispatch(f.ctx, run)
 	if err != nil || again.AttemptID != v.AttemptID || sends != 1 || f.assistantMessages(t) != 1 {
 		t.Fatalf("%+v %v sends=%d messages=%d", again, err, sends, f.assistantMessages(t))
+	}
+}
+
+// A priced Outbound task can be rejected without a budget-specific code.
+// Only the recovery lookup may reuse the message ID after an internal error.
+type rejectionTransport struct {
+	paused        bool
+	internalError bool
+	messageID     string
+	sends, finds  int
+}
+
+func (g *rejectionTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	const agent = "/v1/projects/prj_stub/agents/workspace-setup"
+	const rejected = `{"id":"declined","status":{"state":"TASK_STATE_REJECTED"}}`
+	const recovery = "https://corgi.internal/ext/recovery/v1"
+	reply := &http.Response{StatusCode: 200, Header: http.Header{}}
+	var body string
+	switch r.Method + " " + r.URL.Path {
+	case "GET " + agent:
+		status := "available"
+		if g.paused || g.sends > 0 {
+			status = "paused"
+		}
+		body = `{"alias":"workspace-setup","status":"` + status + `","cardUrl":"http://127.0.0.1:9` + agent + `/.well-known/agent-card.json"}`
+	case "POST " + agent + "/http/v1/message:send":
+		g.sends++
+		var req struct{ Message struct{ MessageID string } }
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			return nil, err
+		}
+		g.messageID = req.Message.MessageID
+		body = `{"task":` + rejected + `}`
+		if g.internalError {
+			reply.StatusCode, body = 500, `{"title":"Internal error"}`
+		}
+	case "GET " + agent + "/.well-known/agent-card.json":
+		body = `{"capabilities":{"extensions":[{"uri":"` + recovery + `","params":{"lookupByMessageId":true,"retention":"taskLifetime"}}]}}`
+	case "GET " + agent + "/http/v1/tasks":
+		if r.Header.Get("Corgi-Message-Id") != base64.RawURLEncoding.EncodeToString([]byte(g.messageID)) {
+			return nil, errors.New("incorrect recovery ID")
+		}
+		g.finds++
+		reply.Header.Set("A2A-Extensions", recovery)
+		reply.Header.Set("Corgi-Lookup", "found")
+		body = `{"tasks":[` + rejected + `]}`
+	default:
+		return nil, errors.New("unexpected request")
+	}
+	reply.Body = io.NopCloser(strings.NewReader(body))
+	return reply, nil
+}
+
+func TestCorgiPauseAfterLastRefreshBlocksSend(t *testing.T) {
+	f, _ := newCorgiFlow(t)
+	g := &rejectionTransport{paused: true}
+	f.p.Subprojects = corgi.NewSubprojects(f.p.DB, func(context.Context, string, string) (string, error) { return core.NewID(), nil })
+	f.p.Subprojects.HTTPClient = &http.Client{Transport: g}
+	run := f.interview(t, "確認測試範圍")
+	v, err := f.p.corgiDispatcher().Dispatch(f.ctx, run)
+	if err != nil || v.Progress.Phase != corgi.PhaseRefused || v.Progress.Reason != corgi.ReasonUnavailable+":alias_paused" || g.sends != 0 {
+		t.Fatal("stale availability allowed a send", err, v.Progress.Phase, v.Progress.Reason, g.sends)
+	}
+}
+
+func TestCorgiRejectedTaskNeverResent(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		lookups int
+	}{{"immediate", 0}, {"internal error then rejected", 1}} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, _ := newCorgiFlow(t)
+			g := &rejectionTransport{internalError: tc.lookups == 1}
+			f.p.Subprojects = corgi.NewSubprojects(f.p.DB, func(context.Context, string, string) (string, error) { return core.NewID(), nil })
+			f.p.Subprojects.HTTPClient = &http.Client{Transport: g}
+			run := f.interview(t, "確認測試範圍")
+			v, err := f.p.corgiDispatcher().Dispatch(f.ctx, run)
+			if err != nil || g.messageID == "" || v.Progress.MessageID != g.messageID {
+				t.Fatal("expected one initial send", err)
+			}
+			if g.internalError {
+				if v.Progress.Phase != corgi.PhaseUnknown || !v.Progress.Exposed || v.Progress.RetryAt != nil {
+					t.Fatal("expected lookup only", v.Progress.Phase)
+				}
+				if _, err := f.p.DB.ExecContext(f.ctx, `UPDATE corgi_links SET status='unavailable' WHERE workspace_id=$1`, f.ws.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			d := f.p.corgiDispatcher()
+			for range 2 {
+				if err := d.Tick(f.ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+			again, err := d.Dispatch(f.ctx, run)
+			if err != nil || again.State != "closed" || again.Progress.Phase != corgi.PhaseRejected || again.Progress.MessageID != g.messageID ||
+				g.sends != 1 || g.finds != tc.lookups || f.runState(t, run) != "failed" || f.assistantMessages(t) != 0 {
+				t.Fatal("rejection must be terminal", err, again.State, again.Progress.Phase, g.sends, g.finds)
+			}
+		})
 	}
 }
 

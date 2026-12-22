@@ -26,14 +26,24 @@ type sdkLease struct {
 	agent  corgisdk.Agent
 }
 
-func resolveAgent(ctx context.Context, c *corgisdk.Client, project, alias string) (DispatchLease, error) {
-	a, err := c.GetAgent(ctx, project, alias)
+func resolveAgent(ctx context.Context, c *corgisdk.Client, project, alias string, newSend bool) (DispatchLease, error) {
+	client, wire := captureClient(c)
+	a, err := client.GetAgent(ctx, project, alias)
 	if err != nil {
 		return nil, err
 	}
 	// The SDK checks the Gateway and prefix. Also pin the canonical child.
 	if a.Alias != alias || !strings.HasSuffix(a.CardURL, "/projects/"+url.PathEscape(project)+"/agents/"+url.PathEscape(alias)+"/.well-known/agent-card.json") {
 		return nil, errPrincipal
+	}
+	if newSend {
+		var current discoveredAgent
+		if err := json.Unmarshal(wire.Bytes(), &current); err != nil {
+			return nil, err
+		}
+		if ok, reason := current.availability(); !ok {
+			return nil, &UnavailableError{Reason: reason}
+		}
 	}
 	return sdkLease{c, a}, nil
 }
@@ -42,7 +52,7 @@ func (l sdkLease) SendMessage(ctx context.Context, alias string, body corgisdk.O
 	if alias != l.agent.Alias {
 		return nil, errPrincipal
 	}
-	client, wire := l.capture()
+	client, wire := captureClient(l.client)
 	result, err := client.SendMessage(ctx, l.agent, body)
 	if err != nil {
 		return nil, err
@@ -51,7 +61,7 @@ func (l sdkLease) SendMessage(ctx context.Context, alias string, body corgisdk.O
 	return l.decode(ctx, task, wire.Bytes())
 }
 func (l sdkLease) Snapshot(ctx context.Context, p Progress, cancel bool) (*RemoteTask, error) {
-	client, wire := l.capture()
+	client, wire := captureClient(l.client)
 	call := client.GetTask
 	if cancel {
 		call = client.CancelTask
@@ -125,8 +135,8 @@ func (t captureTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return res, err
 }
 
-func (l sdkLease) capture() (*corgisdk.Client, *bytes.Buffer) {
-	c := *l.client
+func captureClient(client *corgisdk.Client) (*corgisdk.Client, *bytes.Buffer) {
+	c := *client
 	h := http.Client{}
 	if c.HTTPClient != nil {
 		h = *c.HTTPClient

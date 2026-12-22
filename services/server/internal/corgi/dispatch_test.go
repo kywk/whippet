@@ -10,7 +10,7 @@ import (
 )
 
 func TestTaskState(t *testing.T) {
-	for state, want := range map[string]Phase{"TASK_STATE_WORKING": PhaseAccepted, "TASK_STATE_COMPLETED": PhaseCompleted, "TASK_STATE_CANCELED": PhaseCancelled, "TASK_STATE_AUTH_REQUIRED": PhaseAuthRequired} {
+	for state, want := range map[string]Phase{"TASK_STATE_WORKING": PhaseAccepted, "TASK_STATE_COMPLETED": PhaseCompleted, "TASK_STATE_CANCELED": PhaseCancelled, "TASK_STATE_AUTH_REQUIRED": PhaseAuthRequired, "TASK_STATE_REJECTED": PhaseRejected} {
 		if got, ok := A2APhase(state); !ok || got != want {
 			t.Error(state, got)
 		}
@@ -32,8 +32,7 @@ func TestClassifySend(t *testing.T) {
 		trace    string
 		retryFor time.Duration
 	}{
-		{"budget", api(409, "task_budget_exhausted", 0), sendRejected, ReasonBudget, "trace_x", 0},
-		{"price", api(403, "task_price_unavailable", 0), sendRejected, ReasonPrice, "trace_x", 0},
+		{"A2A internal error", &corgisdk.ProblemDetail{Status: 500}, sendUnknown, "unknown_result", "", 0},
 		{"rate limit", api(429, "rate_limited", 3*time.Second), sendRetry, "rate_limited", "trace_x", 3 * time.Second},
 		{"server error", api(503, "transport_error", 0), sendUnknown, "unknown_result", "trace_x", 0},
 		{"plain network error", fmt.Errorf("connection reset"), sendUnknown, "unknown_result", "", 0},

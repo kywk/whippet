@@ -16,6 +16,9 @@ const REASON_TEXT: Record<string, string> = {
   not_configured: 'Corgi 連線尚未設定完成',
   no_access: '子案對目前憑證不可見',
   discovery_failed: '無法讀取子案的 A2A 別名，請重新核對',
+  alias_not_published: '尚未發布或目前金鑰無權使用',
+  alias_paused: '別名暫停，請稍後重新核對',
+  alias_status_unknown: '無法確認別名狀態，請檢查 Gateway 版本',
   invalid_status: 'Corgi 回傳未知狀態',
 };
 const STATUS_HINT: Partial<Record<CorgiLinkStatus, string>> = {
@@ -167,7 +170,7 @@ export function WorkspaceCorgiLink(props: Props) {
       {STATUS_HINT[link.status] ? <p className="hint">{STATUS_HINT[link.status]}</p> : null}
       {link.reason ? <p className="blocked-hint" role="status">{REASON_TEXT[link.reason] ?? link.reason}{link.traceId ? `（追蹤碼 ${link.traceId}）` : ''}{link.retryAt ? `；下次嘗試 ${formatDate(link.retryAt)}` : ''}</p> : null}
       {link.aliases.length ? <ul className="agent-probe" aria-label="A2A 別名狀態">
-        {link.aliases.map((r) => <li key={r.name}>{r.name}：{r.available ? '可用' : `不可用${r.reason ? `（${r.reason}）` : ''}`}</li>)}
+        {link.aliases.map((r) => <li key={r.name}>{r.name}：{r.available ? '可用' : `不可用${r.reason ? `（${REASON_TEXT[r.reason] ?? r.reason}）` : ''}`}</li>)}
       </ul> : null}
       {canManage ? <div className="action-row">
         <button type="button" className="button secondary" disabled={busy} onClick={() => void reconcile()}>{busy ? '核對中…' : '重新核對'}</button>

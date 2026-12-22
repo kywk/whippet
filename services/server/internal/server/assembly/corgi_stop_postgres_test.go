@@ -26,7 +26,11 @@ func (g *stopTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	body := canceled
 	switch r.Method + " " + r.URL.Path {
 	case "GET " + agent:
-		body = `{"alias":"workspace-setup","cardUrl":"http://127.0.0.1:9` + agent + `/.well-known/agent-card.json"}`
+		status := "available"
+		if g.sends > 0 {
+			status = "paused"
+		}
+		body = `{"alias":"workspace-setup","status":"` + status + `","cardUrl":"http://127.0.0.1:9` + agent + `/.well-known/agent-card.json"}`
 	case "POST " + agent + "/http/v1/message:send":
 		g.sends++
 		body = `{"task":{"id":"t","status":{"state":"TASK_STATE_WORKING"}}}`

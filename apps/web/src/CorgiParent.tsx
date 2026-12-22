@@ -7,6 +7,8 @@ const STATUS_TEXT = { ok: '通過', failed: '失敗' } as const;
 const reasons: Record<string, string> = {
   discovery_failed: '無法讀取母案，請檢查位址與金鑰權限',
   alias_not_published: '尚未發布或目前金鑰無權使用',
+  alias_paused: '別名暫停，請稍後再檢查連線',
+  alias_status_unknown: '無法確認別名狀態，請檢查 Gateway 版本',
   verification_key_unavailable: '無法取得 Ed25519 回條驗簽公鑰',
   not_configured: '連線設定不完整',
 };

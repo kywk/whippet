@@ -367,8 +367,9 @@ func (m *Subprojects) Reconcile(ctx context.Context, workspaceID string) (Link, 
 			}
 		} else {
 			for _, name := range aliases {
-				rt.Aliases = append(rt.Aliases, AliasView{Name: name, Available: found[name]})
-				if found[name] {
+				available, reason := found[name].availability()
+				rt.Aliases = append(rt.Aliases, AliasView{Name: name, Available: available, Reason: reason})
+				if available {
 					rt.Available++
 				}
 			}

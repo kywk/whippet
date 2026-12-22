@@ -100,11 +100,12 @@ func TestCorgiAdminHTTPPostgres(t *testing.T) {
 		}
 	}
 	var creates, archives atomic.Int32
+	var resumed atomic.Bool
 	external := corgi.ExternalProjectID(ws.ID)
 	child := fmt.Sprintf(`{"id":"child","name":"corgi http","externalProjectId":"%s","status":"AVAILABLE","revision":7}`, external)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/projects/testing/agents", func(w http.ResponseWriter, r *http.Request) {
-		io.WriteString(w, `{"items":[{"alias":"workspace-setup"},{"alias":"qa-author"}]}`)
+		io.WriteString(w, `{"items":[{"alias":"workspace-setup","status":"available","cardUrl":"https://example.invalid/setup"},{"alias":"qa-author","status":"available","cardUrl":"https://example.invalid/qa"}]}`)
 	})
 	mux.HandleFunc("GET /v1/.well-known/jwks.json", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, `{"keys":[{"kid":"test","kty":"OKP","crv":"Ed25519","x":"%s"}]}`, base64.RawURLEncoding.EncodeToString(make([]byte, 32)))
@@ -124,7 +125,13 @@ func TestCorgiAdminHTTPPostgres(t *testing.T) {
 		fmt.Fprintf(w, `{"subprojects":[%s]}`, child)
 	})
 	mux.HandleFunc("GET /v1/projects/testing/subprojects/child", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, child) })
-	mux.HandleFunc("GET /v1/projects/child/agents", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, `{"items":[{"alias":"qa-author"}]}`) })
+	mux.HandleFunc("GET /v1/projects/child/agents", func(w http.ResponseWriter, r *http.Request) {
+		status := "paused"
+		if resumed.Load() {
+			status = "available"
+		}
+		fmt.Fprintf(w, `{"items":[{"alias":"workspace-setup","status":"%s","cardUrl":"https://example.invalid/child/setup"},{"alias":"qa-author","status":"available","cardUrl":"https://example.invalid/child/qa"}]}`, status)
+	})
 	mux.HandleFunc("POST /v1/projects/testing/subprojects/child/archive", func(w http.ResponseWriter, r *http.Request) {
 		archives.Add(1)
 		var body struct {
@@ -236,8 +243,16 @@ func TestCorgiAdminHTTPPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := "/api/workspaces/" + ws.ID + "/corgi-link/"
-	if c, b := call(wsAdmin, "POST", base+"reconcile", map[string]string{"requestId": "req-c-reconcile"}); c != 200 || !strings.Contains(b, `"status":"partial"`) || !strings.Contains(b, `"aliases":[`) || creates.Load() != 1 {
+	if c, b := call(wsAdmin, "POST", base+"reconcile", map[string]string{"requestId": "req-c-reconcile"}); c != 200 || !strings.Contains(b, `"status":"partial"`) || !strings.Contains(b, `"reason":"alias_paused"`) || creates.Load() != 1 {
 		t.Fatalf("reconcile %d %s", c, b)
+	}
+	resumed.Store(true)
+	if err := subs.RefreshStatuses(ctx); err != nil {
+		t.Fatal(err)
+	}
+	link, err := subs.ReadLink(ctx, ws.ID)
+	if err != nil || link.Status != corgi.LinkAvailable || link.Runtime.Available != 2 || link.ProjectID != "child" || creates.Load() != 1 {
+		t.Fatal("expected both aliases on the same child after refresh", err, link.Status)
 	}
 	archive := map[string]string{"requestId": "req-c-archive", "projectId": "child", "reason": "done"}
 	if c, _ := call(qa, "POST", base+"archive", archive); c != 403 {

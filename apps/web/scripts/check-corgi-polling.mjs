@@ -44,10 +44,10 @@ try {
       { api, workspaceId: 'A', active: true, canManage: true, refreshKey: 0, ...props })));
     window.clickButton = label => act(async () =>
       [...document.querySelectorAll('button')].find(button => button.textContent === label).click());
-    window.settle = ([index, status, projectId]) => act(async () => {
+    window.settle = ([index, status, projectId, aliases = []]) => act(async () => {
       const call = calls.at(index);
       if (typeof status === 'number') call.reject(new ApiError('failure', 'TEST', status));
-      else call.resolve(status && { workspaceId: call.workspace, status, projectId, aliases: [] });
+      else call.resolve(status && { workspaceId: call.workspace, status, projectId, aliases });
     });
     window.visible = show => act(async () => {
       Object.defineProperty(document, 'visibilityState', { configurable: true, value: show ? 'visible' : 'hidden' });
@@ -86,6 +86,18 @@ try {
 
   assert.equal((await last()).method, 'get');
   await settle('archived', 'checked');
+
+  await render('paused-alias');
+  await page.evaluate(() => settle([-1, 'partial', 'same-child', [
+    { name: 'workspace-setup', available: true },
+    { name: 'qa-author', available: false, reason: 'alias_paused' },
+  ]]));
+  assert.match(await text(), /qa-author：不可用（別名暫停，請稍後重新核對）/);
+  await click('重新核對');
+  await settle('available', 'same-child');
+  await page.evaluate(() => settle([-1, 'available', 'same-child', [{ name: 'qa-author', available: true }]]));
+  assert.match(await text(), /qa-author：可用/);
+  assert.doesNotMatch(await text(), /別名暫停/);
 
   // The pending poll spans two intervals before we switch B → A → B.
   const slow = await count();

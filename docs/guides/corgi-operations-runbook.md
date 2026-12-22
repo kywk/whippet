@@ -2,6 +2,14 @@
 
 未選用 Corgi 的站台可直接使用直連模型或外部 Agent。升級前先結清舊派工，保留工作區映射與資料庫備份，並同步更新 Server 與 Web。
 
+## 切換至 Corgi 4d7acc01
+
+1. 維運與站台管理員先約定停送、重建與恢復送件的時間及時區。停送後等進行中的任務結束，以[對帳查詢](#取消與人工對帳)確認沒有未結派工，完成業務對帳並備份。重建後無法向 Gateway 查回舊任務。
+2. 由 Corgi 維運清空並重建 **Corgi 資料庫**。Whippet 資料庫保留歷史。重新取得 Workspace、母案、子案與 Agent ID，換發消費端 API Key 及上游 Agent 憑證。其他接收 Webhook 的服務須重建訂閱並更新簽章金鑰。Whippet 沒有訂閱 Webhook。
+3. 舊 taskId 只留作歷史追溯，清除外部探索快取及 ETag。Whippet 每次直接探索，不保存 ETag。逐工作區比對 `corgi_links` 的來源、母案、外部代號及正式子案 ID。既有映射不會因換 Key 或重新核對而改綁。更換來源端點、母案或 Access Client 可能回 409 `corgi_mapping_impact`。有舊映射時，先由維運與資料庫管理員在隔離副本驗證重新綁定方案，未完成前維持停送，勿以刪除歷史或封存子案取代改綁。
+4. Corgi 管理員重新發布別名、設定任務與成本預算。標價的 Outbound Agent 缺適用預算會拒絕送件，同一範圍須使用同一幣別。`limitMicros` 是幣別一單位的百萬分之一，以十進位字串傳送，100 美元為 `"100000000"`。依原始核准金額確認記帳單位，新臺幣須分清元或分。勿以舊結算或保留金額回推。每日或每月按 UTC 自動換期，`shadow` 只觀察，`hard` 會擋下超額任務。
+5. 依下列步驟核對母案、JWKS、每個工作區的子案及兩個別名。通過後才在約定時間恢復送件。
+
 ## 連線準備
 
 Gateway URL 保留部署前綴，省略 SDK 自動加入的 `/v1`。從 Server 容器確認 DNS、連線與憑證主機名稱。私有 CA 依[部署指南](../../deploy/README.md#gateway-使用-lab-ca)掛載，或使用 [Lab Masa 設定](../../deploy/lab-masa/README.md)。TLS 信任根用於驗證 Gateway，JWKS 用於驗證任務回條。
@@ -19,7 +27,7 @@ Gateway URL 保留部署前綴，省略 SDK 自動加入的 `/v1`。從 Server �
 | 畫面狀態 | 處理方式 |
 | --- | --- |
 | 建立中 | 若上次回應遺失，系統會先查詢外部代號。保留原請求與金鑰設定。 |
-| 待配置、部分可用 | 查看兩個 A2A 別名各自的可用性。母案診斷成功不保證子案可派工。 |
+| 待配置、部分可用 | 只使用狀態為 `available` 的別名。若別名為 `paused`，待直連位址變更核准或服務恢復後再檢查連線及重新核對。狀態不明時先核對 Gateway 版本。 |
 | 不可用、暫停、無存取權 | 查子案狀態、發布及來源授權。恢復後重新核對，勿另建子案。 |
 | 已封存 | 停止新派工，保留原映射供對帳。 |
 
@@ -31,11 +39,13 @@ Gateway URL 保留部署前綴，省略 SDK 自動加入的 `/v1`。從 Server �
 
 分別送出設定與撰稿任務，記錄 A2A 的 taskId 和 contextId。遇到 `receipt_invalid` 時核對 Gateway JWKS、簽署金鑰識別碼、任務 ID 和原始輸出摘要。缺少或無法驗證 receipt/v1 時停止套用，勿手動重送結果不明的派工。
 
+預算拒絕可能只顯示 A2A 內部錯誤，不能據此判定額度不足。先查回原任務，結果不明時繼續對帳。確認 `TASK_STATE_REJECTED` 後，請管理員核對適用預算、幣別與額度。問題排除後由使用者另開新任務，沿用原 messageId 只能取回已拒絕的任務。
+
 參閱[驗收步驟](agent-gateway-integration.md)與[管理 API](../../contracts/corgi-consumer-sdk-v2.md)。
 
 ## 取消與人工對帳
 
-先升級 Gateway 至 87243496 或已包含兩項修正的版本，再升級受管 Outbound Worker，最後整批切換 Whippet Server 與 Web。避免舊 Server 同時取件。無資料庫 migration。升級前盤點舊版已關閉的取消派工，確認無殘留程序和副作用才開放新派工。舊紀錄不會自動重開。
+stop/v1 的最低 Gateway 基準為 87243496。切換 4d7acc01 須先完成上述資料庫重建準備。依序更新 Gateway、受管 Outbound Worker、Whippet Server 與 Web，避免舊 Server 同時取件。Whippet 本次無 schema 變更。升級前盤點舊版已關閉的取消派工，確認無殘留程序和副作用才開放新派工。舊紀錄不會自動重開。
 
 1. 從 Run 狀態和 agent_audit 的 corgi.cancel_requested、corgi.stop_check、corgi.reconciliation_required 追查。取消成功只代表 API 回覆。已知 taskId 的缺證、拒權、斷線或時間異常會定期查回，通常間隔 30 秒，遵守更長的 Retry-After。重新整理只讀取 Whippet 狀態。確認 Gateway 信任根、原授權、時間同步和監督程序回報。識別不符時查原執行紀錄，勿從待驗資料複製識別碼。
 2. 經授權的資料庫操作員使用下列唯讀查詢。不要匯出完整 progress、金鑰或任務輸入。以工單保存核對依據，逐筆處理所有相關工作。

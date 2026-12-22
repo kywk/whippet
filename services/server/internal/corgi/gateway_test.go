@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +17,7 @@ import (
 )
 
 func TestGatewayDiscovery(t *testing.T) {
+	var paused atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer secret" || r.Method != "GET" {
 			t.Error("invalid request")
@@ -23,12 +25,14 @@ func TestGatewayDiscovery(t *testing.T) {
 		switch r.URL.Path {
 		case "/gw/v1/projects/parent/agents":
 			if r.URL.Query().Get("cursor") == "" {
-				fmt.Fprint(w, `{"items":[{"alias":"workspace-setup"}],"nextCursor":"p2"}`)
+				fmt.Fprint(w, `{"items":[{"alias":"workspace-setup","status":"available","cardUrl":"https://example.invalid/setup"}],"nextCursor":"p2"}`)
+			} else if paused.Load() {
+				fmt.Fprint(w, `{"items":[{"alias":"qa-author","status":"paused","cardUrl":"https://example.invalid/qa"}]}`)
 			} else {
-				fmt.Fprint(w, `{"items":[{"alias":"qa-author"}]}`)
+				fmt.Fprint(w, `{"items":[{"alias":"qa-author","status":"available","cardUrl":"https://example.invalid/qa"}]}`)
 			}
 		case "/gw/v1/projects/child/agents":
-			fmt.Fprint(w, `{"items":[{"alias":"qa-author"}]}`)
+			fmt.Fprint(w, `{"items":[{"alias":"qa-author","status":"available","cardUrl":"https://example.invalid/child"}]}`)
 		case "/gw/v1/.well-known/jwks.json":
 			fmt.Fprintf(w, `{"keys":[{"kid":"k","kty":"OKP","crv":"Ed25519","x":"%s"}]}`, base64.RawURLEncoding.EncodeToString(make([]byte, 32)))
 		case "/gw/v1/projects/parent/subprojects":
@@ -47,6 +51,14 @@ func TestGatewayDiscovery(t *testing.T) {
 	if report := DiagnoseParent(ctx, s); !report.OK || len(report.Checks) != 4 {
 		t.Fatal(report)
 	}
+	paused.Store(true)
+	if report := DiagnoseParent(ctx, s); report.OK || report.Checks[1].Status != "ok" || report.Checks[2].Reason != "alias_paused" {
+		t.Fatal(report)
+	}
+	paused.Store(false)
+	if report := DiagnoseParent(ctx, s); !report.OK {
+		t.Fatal(report)
+	}
 	child, err := lookup(ctx, s.client(), Link{ParentProjectID: s.Project, ExternalProjectID: "whippet-w"})
 	if err != nil || child["id"] != "child" {
 		t.Fatal(child, err)
@@ -54,6 +66,37 @@ func TestGatewayDiscovery(t *testing.T) {
 	s.Project = "child"
 	if report := DiagnoseParent(ctx, s); report.OK || report.Checks[1].Reason != "alias_not_published" {
 		t.Fatal(report)
+	}
+}
+
+func TestDiscoveryBlocksNewSendsWithoutAvailableStatus(t *testing.T) {
+	for _, status := range []string{"paused", "unknown", ""} {
+		t.Run("status="+status, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				agent := sdk.Object{"alias": "qa-author", "cardUrl": "http://" + r.Host + "/v1/projects/child/agents/qa-author/.well-known/agent-card.json"}
+				if status != "" {
+					agent["status"] = status
+				}
+				if r.URL.Path == "/v1/projects/child/agents" {
+					json.NewEncoder(w).Encode(sdk.Object{"items": []sdk.Object{agent}})
+					return
+				}
+				json.NewEncoder(w).Encode(agent)
+			}))
+			defer srv.Close()
+			ctx := context.Background()
+			c := sdk.NewClient(srv.URL, "")
+			found, err := listAliases(ctx, c, "child")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ok, _ := found["qa-author"].availability(); ok {
+				t.Fatal("unavailable alias listed as ready")
+			}
+			if lease, err := resolveAgent(ctx, c, "child", "qa-author", true); lease != nil || !errors.Is(err, ErrSubprojectUnavailable) {
+				t.Fatal("new dispatch allowed", err)
+			}
+		})
 	}
 }
 
@@ -75,7 +118,7 @@ func TestA2ATaskAndSignedArtifact(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 	mux.HandleFunc("GET "+agent, func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `{"alias":"qa-author","cardUrl":"%s%s/.well-known/agent-card.json"}`, srv.URL, agent)
+		fmt.Fprintf(w, `{"alias":"qa-author","status":"available","cardUrl":"%s%s/.well-known/agent-card.json"}`, srv.URL, agent)
 	})
 	mux.HandleFunc("GET /v1/.well-known/jwks.json", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, `{"keys":[{"kid":"k","kty":"OKP","crv":"Ed25519","x":"%s"}]}`, encode(pub))
@@ -125,7 +168,7 @@ func TestA2ATaskAndSignedArtifact(t *testing.T) {
 	mux.HandleFunc("POST "+agent+"/http/v1/tasks/t:cancel", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `{"id":"t","status":{"state":"TASK_STATE_CANCELED"}}`)
 	})
-	l, err := resolveAgent(ctx, sdk.NewClient(srv.URL, "secret"), "child", "qa-author")
+	l, err := resolveAgent(ctx, sdk.NewClient(srv.URL, ""), "child", "qa-author", true)
 	if err != nil {
 		t.Fatal(err)
 	}

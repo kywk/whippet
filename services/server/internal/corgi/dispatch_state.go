@@ -28,8 +28,6 @@ const (
 	ReasonPrincipal          = "principal_mismatch"
 	ReasonAssignmentChanged  = "assignment_changed"
 	ReasonGrantRevoked       = "grant_revoked"
-	ReasonBudget             = "task_budget_exhausted"
-	ReasonPrice              = "task_price_unavailable"
 	ReasonRejected           = "gateway_rejected"
 	ReasonUnavailable        = "alias_unavailable"
 	ReasonNoAccess           = "no_access"
@@ -171,13 +169,11 @@ func classifySend(err error) sendFailure {
 	switch {
 	case code == "task_action_denied" || code == "task_not_found" || code == "task_project_transferred" || code == "project_inaccessible":
 		f.Kind, f.Reason = sendRejected, code
-	case code == ReasonBudget:
-		f.Kind, f.Reason = sendRejected, ReasonBudget
-	case code == ReasonPrice:
-		f.Kind, f.Reason = sendRejected, ReasonPrice
 	case f.HTTPStatus == 429:
 		f.Kind, f.Reason = sendRetry, "rate_limited"
 	case f.HTTPStatus >= 500 || f.HTTPStatus < 400:
+		// A budget refusal can surface as an opaque A2A internal error.
+		// Recover the task by message ID without repeating the send.
 		f.Kind, f.Reason = sendUnknown, "unknown_result"
 	default:
 		f.Kind, f.Reason = sendRejected, ReasonRejected

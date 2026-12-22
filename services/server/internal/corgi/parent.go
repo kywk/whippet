@@ -138,19 +138,46 @@ type ParentReport struct {
 
 var aliases = [...]string{"workspace-setup", "qa-author"}
 
-func listAliases(ctx context.Context, c *corgisdk.Client, project string) (map[string]bool, error) {
-	found, seen := map[string]bool{}, map[string]bool{}
+// The pinned SDK omits status. Read it from the same discovery response,
+// without a second request or a separate cache of published aliases.
+type discoveredAgent struct {
+	Alias  string `json:"alias"`
+	Status string `json:"status"`
+}
+
+func (a discoveredAgent) availability() (bool, string) {
+	switch {
+	case a.Alias == "":
+		return false, "alias_not_published"
+	case a.Status == "available":
+		return true, ""
+	case a.Status == "paused":
+		return false, "alias_paused"
+	default:
+		return false, "alias_status_unknown"
+	}
+}
+
+func listAliases(ctx context.Context, c *corgisdk.Client, project string) (map[string]discoveredAgent, error) {
+	found, seen := map[string]discoveredAgent{}, map[string]bool{}
+	client, wire := captureClient(c)
 	for cursor := ""; !seen[cursor]; {
 		seen[cursor] = true
-		page, err := c.ListAgents(ctx, project, "", cursor)
+		page, err := client.ListAgents(ctx, project, "", cursor)
 		if err != nil {
 			return nil, err
 		}
 		if page.Data == nil {
 			break
 		}
-		for _, a := range page.Data.Items {
-			found[a.Alias] = true
+		var discovery struct {
+			Items []discoveredAgent `json:"items"`
+		}
+		if err := json.Unmarshal(wire.Bytes(), &discovery); err != nil {
+			return nil, err
+		}
+		for _, a := range discovery.Items {
+			found[a.Alias] = a
 		}
 		cursor = page.Data.NextCursor
 		if cursor == "" {
@@ -180,7 +207,8 @@ func DiagnoseParent(ctx context.Context, s ParentSettings) ParentReport {
 	check("ListAgents", err == nil, "discovery_failed")
 	if err == nil {
 		for _, name := range aliases {
-			check(name, found[name], "alias_not_published")
+			ok, reason := found[name].availability()
+			check(name, ok, reason)
 		}
 	}
 	keys, err := c.FetchJWKS(ctx)

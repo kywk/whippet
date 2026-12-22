@@ -95,13 +95,15 @@ func (r subprojectRuntime) Acquire(ctx context.Context, ws string, p Progress) (
 	if p.SourceVersion <= 0 || p.ProjectID == "" || link.SourceID != p.SourceID || link.CreateKey != p.LinkID || link.ProjectID != p.ProjectID || link.ExternalProjectID != p.ExternalProjectID || p.ExternalProjectID != ExternalProjectID(ws) {
 		return nil, errPrincipal
 	}
-	if p.TaskID == "" && link.Status != LinkPartial && link.Status != LinkAvailable {
+	// An exposed send without a task ID still needs recovery by message ID.
+	newSend := p.TaskID == "" && !p.Exposed
+	if newSend && link.Status != LinkPartial && link.Status != LinkAvailable {
 		return nil, &UnavailableError{Reason: link.Status}
 	}
-	if p.TaskID == "" && link.Status == LinkPartial {
+	if newSend && link.Status == LinkPartial {
 		for _, alias := range link.Runtime.Aliases {
 			if alias.Name == p.Alias && !alias.Available {
-				return nil, &UnavailableError{Reason: "alias_not_published"}
+				return nil, &UnavailableError{Reason: firstNonEmpty(alias.Reason, LinkUnavailable)}
 			}
 		}
 	}
@@ -109,7 +111,7 @@ func (r subprojectRuntime) Acquire(ctx context.Context, ws string, p Progress) (
 	if err != nil {
 		return nil, err
 	}
-	return resolveAgent(ctx, sc, p.ProjectID, p.Alias)
+	return resolveAgent(ctx, sc, p.ProjectID, p.Alias, newSend)
 }
 
 var errPrincipal = errors.New(ReasonPrincipal)
