@@ -5,6 +5,7 @@ import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
+import { homedir } from 'node:os';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { startSite } from './site.mjs';
@@ -17,8 +18,13 @@ const { chromium } = require('@playwright/test');
 const read = file => readFileSync(file, 'utf8');
 const baseline = JSON.parse(read('baseline.json'));
 const source = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-mkdirSync('.local', { recursive: true });
-const round = mkdtempSync(resolve('.local', 'round-'));
+// Test outputs stay outside the repo (Dropbox-synced tree):
+// default ~/workspace/tests/whippet/qa-workflow, override with WHIPPET_QA_LOCAL.
+const localRoot = process.env.WHIPPET_QA_LOCAL
+  ? resolve(process.env.WHIPPET_QA_LOCAL)
+  : join(homedir(), 'workspace/tests/whippet/qa-workflow');
+mkdirSync(localRoot, { recursive: true });
+const round = mkdtempSync(resolve(localRoot, 'round-'));
 console.log(round);
 
 async function run(scenario) {

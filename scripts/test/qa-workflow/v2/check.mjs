@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { startSite } from './site.mjs';
 
@@ -13,7 +14,10 @@ const { chromium } = require('playwright');
 const selected = process.argv.slice(3);
 assert.ok(selected.every(id => /^E(0[1-9]|10)$/.test(id)));
 const { steps } = JSON.parse(readFileSync(resolve(dir, '../baseline.json')));
-const local = resolve(dir, '../.local');
+// Test outputs stay outside the repo; default ~/workspace/tests/whippet/qa-workflow (WHIPPET_QA_LOCAL overrides).
+const local = process.env.WHIPPET_QA_LOCAL
+  ? resolve(process.env.WHIPPET_QA_LOCAL)
+  : join(homedir(), 'workspace/tests/whippet/qa-workflow');
 mkdirSync(local, { recursive: true });
 const out = mkdtempSync(resolve(local, 'v2-'));
 console.log(out);

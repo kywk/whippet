@@ -15,17 +15,17 @@ sh scripts/test/qa-workflow/faults.sh
 
 ```sh
 cd scripts/test/qa-workflow
-mkdir -p .local
-mkdir .local/worker
-cp -R ../../../runtimes/worker/{src,package.json,package-lock.json,tsconfig.json} .local/worker/
-(cd .local/worker && npm ci && npm run build)
-node run.mjs .local/worker
+QA_LOCAL="${WHIPPET_QA_LOCAL:-$HOME/workspace/tests/whippet/qa-workflow}"
+mkdir -p "$QA_LOCAL/worker"
+cp -R ../../../runtimes/worker/{src,package.json,package-lock.json,tsconfig.json} "$QA_LOCAL/worker/"
+(cd "$QA_LOCAL/worker" && npm ci && npm run build)
+node run.mjs "$QA_LOCAL/worker"
 ```
 
 - `node site.mjs E01` 或 `node site.mjs E10` 可單獨啟動站點，印出隨機 loopback origin 和內容摘要，Ctrl-C 關閉。程式入口為 `startSite(scenario, onAction?)`，回傳 origin、sha256、actions 與 close。重載重設購物車，重啟清空觀測計數。瀏覽器無切換價格或中斷連線的管理端點。
-- `run.mjs` 自行起站，將相同的 [瀏覽器操作](cart.spec.ts) 和固定步驟交給本機 Worker 的 manual 入口，僅授權該站。每輪目錄為 `.local/round-*/{E01,E10}/`。保留 input.json、evidence.json、output 下的 result.json、results.json、report.html 與附件。以 Chromium 點開報告檢查六個步驟，另開分頁核對重設。workerActions 是兩次點擊的站端觀測時間，另列含重設檢查的總紀錄。
+- `run.mjs` 自行起站，將相同的 [瀏覽器操作](cart.spec.ts) 和固定步驟交給本機 Worker 的 manual 入口，僅授權該站。每輪目錄為 `$WHIPPET_QA_LOCAL/round-*/{E01,E10}/`（預設 `~/workspace/tests/whippet/qa-workflow/round-*/`，不寫回 repo）。保留 input.json、evidence.json、output 下的 result.json、results.json、report.html 與附件。以 Chromium 點開報告檢查六個步驟，另開分頁核對重設。workerActions 是兩次點擊的站端觀測時間，另列含重設檢查的總紀錄。
 - E01 要求 succeeded。E10 只讓兩罐合計顯示 NT$100，Worker 必須 failed 且錯誤與 HTML 均顯示預期 NT$120、實際 NT$100。檢查程式退出 0 代表兩筆符合基準，E10 原始失敗照留。任何其他錯誤退出非零。
-- `faults.sh` 透過 Go overlay 將測試掛入對應 package，使用 `-race -count=1`。Go 1.23 vet 無法開啟虛擬新增檔，覆疊測試停用 vet。每輪 `.local/faults-*/` 保存環境與兩份測試日誌。只連本程序建立的 httptest 端點。
+- `faults.sh` 透過 Go overlay 將測試掛入對應 package，使用 `-race -count=1`。Go 1.23 vet 無法開啟虛擬新增檔，覆疊測試停用 vet。每輪 `$WHIPPET_QA_LOCAL/faults-*/` 保存環境與兩份測試日誌。只連本程序建立的 httptest 端點。
 
 | 案例 | 中斷點與控制 | 可核對的證據 |
 | --- | --- | --- |

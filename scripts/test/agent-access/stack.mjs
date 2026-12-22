@@ -70,7 +70,7 @@ async function waitFor(fn, what, ms = 60000) {
 
 export async function up({ rebuild = false } = {}) {
   rmSync(join(LOCAL, 'logs'), { recursive: true, force: true });
-  if (readState()) throw new Error('stack already recorded in .local/state.json; run `node stack.mjs down` first');
+  if (readState()) throw new Error('stack already recorded (LOCAL/state.json); run `node stack.mjs down` first');
   build(rebuild);
   const id = Date.now().toString(36);
   const dir = join(LOCAL, 'run-' + id);

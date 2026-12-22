@@ -10,7 +10,7 @@ node scripts/test/qa-workflow/v2/check.mjs runtimes/worker E04 E06
 ```
 
 第一個測試參數可換成有 node_modules 的獨立 Worker 目錄。
-每次在同層 v1 的 `.local/v2-*/E*.json` 留存各案結果。source 是起跑時 Git HEAD，
+每次在 `$WHIPPET_QA_LOCAL/v2-*/E*.json` 留存各案結果（預設 `~/workspace/tests/whippet/qa-workflow/v2-*/`，不寫回 repo）。source 是起跑時 Git HEAD，
 sha256 涵蓋 site.mjs、pages.mjs、client.js。E10 必須捕捉到原斷言失敗才算站點符合預期。
 
 ## 控制端

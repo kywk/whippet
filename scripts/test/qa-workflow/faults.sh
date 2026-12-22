@@ -2,8 +2,9 @@
 set -eu
 cd "$(dirname "$0")"
 umask 077
-mkdir -p .local
-out=$(mktemp -d "$PWD/.local/faults-XXXXXX")
+QA_LOCAL="${WHIPPET_QA_LOCAL:-$HOME/workspace/tests/whippet/qa-workflow}"
+mkdir -p "$QA_LOCAL"
+out=$(mktemp -d "$QA_LOCAL/faults-XXXXXX")
 echo "$out"
 {
   git rev-parse HEAD

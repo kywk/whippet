@@ -5,11 +5,16 @@ import { request as httpsRequest } from 'node:https';
 import { request as httpRequest } from 'node:http';
 import { readFileSync, mkdirSync, writeFileSync, existsSync, openSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 export const HERE = dirname(fileURLToPath(import.meta.url));
 export const REPO = resolve(HERE, '../../..');
-export const LOCAL = join(HERE, '.local');
+// Isolated test state must live outside the repo (Dropbox-synced tree):
+// default ~/workspace/tests/whippet/agent-access, override with WHIPPET_AA_LOCAL.
+export const LOCAL = process.env.WHIPPET_AA_LOCAL
+  ? resolve(process.env.WHIPPET_AA_LOCAL)
+  : join(homedir(), 'workspace/tests/whippet/agent-access');
 export const STATE_FILE = join(LOCAL, 'state.json');
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
 export const log = (...a) => console.log(new Date().toISOString().slice(11, 23), ...a);
