@@ -8,6 +8,7 @@ import type { Test, WhippetApi, WorkspaceActivityChanges, WorkspaceActivitySnaps
 export interface TestActivity {
   stages: Stage[];
   label: string;
+  formalAt?: string;
   running: boolean;
   bad: boolean;
   unread: boolean;
@@ -109,6 +110,7 @@ export function useActivity(api: WhippetApi, workspaceId: string, tests: Test[],
   checkpoints: WorkspaceActivityCheckpoints, notify: (batch: BackgroundCompletion[]) => void) {
   const { testId: selectedId, authorTestId: viewedAuthorId } = viewing;
   const [{ runsByTest, results, authorResults, formalRevision }, setActivity] = useState(() => checkpoints.get(workspaceId)?.state ?? emptyActivity);
+  const [initializing, setInitializing] = useState(() => enabled && !checkpoints.get(workspaceId)?.snapshotLoaded);
   const [error, setError] = useState<string>();
   const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>(typeof Notification === 'undefined' ? 'unsupported' : Notification.permission);
   const viewingRef = useRef(viewing); viewingRef.current = viewing;
@@ -121,10 +123,16 @@ export function useActivity(api: WhippetApi, workspaceId: string, tests: Test[],
     const controller = new AbortController();
     const { signal } = controller;
 
+    // Save every cursor for navigation/recovery, but avoid redrawing the
+    // workspace once per network response during a fast initial page walk.
+    let nextPaint = 0;
     function rememberPage(page: WorkspaceActivitySnapshot | WorkspaceActivityChanges) {
       state = applyActivityRows(state, page);
       checkpoints.set(workspaceId, { state, cursor, snapshotAfter, snapshotLoaded });
-      setActivity(state);
+      if (snapshotLoaded || performance.now() >= nextPaint) {
+        setActivity(state);
+        nextPaint = performance.now() + 120;
+      }
     }
 
     function announce(completed: WorkspaceActivityChanges['completed']) {
@@ -155,6 +163,7 @@ export function useActivity(api: WhippetApi, workspaceId: string, tests: Test[],
             snapshotLoaded = snapshotAfter === undefined;
             rememberPage(page);
           } while (snapshotAfter !== undefined);
+          setInitializing(false);
         } else if (cursor) {
           let hasMore: boolean;
           do {
@@ -168,7 +177,10 @@ export function useActivity(api: WhippetApi, workspaceId: string, tests: Test[],
         }
         setError(undefined);
       } catch (cause) {
-        if (!signal.aborted) setError(errorMessage(cause));
+        if (!signal.aborted) {
+          setActivity(state);
+          setError(errorMessage(cause));
+        }
       } finally {
         if (!signal.aborted) timer = setTimeout(tick, POLL_MS);
       }
@@ -209,29 +221,35 @@ export function useActivity(api: WhippetApi, workspaceId: string, tests: Test[],
   const seen = useSeenSignatures(SEEN_KEY, runKeys, results, selectedId);
   const seenAuthors = useSeenSignatures(`${AUTHOR_SEEN_KEY}.${userId}`, authorKeys, authorResults, viewedAuthorId);
 
-  const activity = useMemo(() => {
+  const { activity, running, unread } = useMemo(() => {
+    let runningCount = 0;
+    let unreadCount = 0;
     const map: Record<string, TestActivity> = {};
     for (const test of tests) {
       const runs = runsByTest[test.id] ?? [];
       const session = test.activeEditingSession;
-      let stages: Stage[]; let label: string; let running = runs.some(isActiveRun); let bad = false;
+      let stages: Stage[]; let label: string; let formalAt: string | undefined; let bad = false;
+      const running = runs.some(isActiveRun);
       if (session) {
-        const trail = trailFromRuns(runs, { id: session.id, draftRevision: session.draftRevision });
-        stages = trail.stages; bad = trail.failed;
-        label = session.status === 'discarding' ? '正在放棄草稿' : `${trail.headline} · 第 ${trail.step}／4 站`;
         if (test.kind === 'usecase' && session.status !== 'discarding') {
           stages = [];
           const editingRunning = runs.some((run) => run.editingSessionId === session.id && isActiveRun(run));
-          bad = false;
           label = editingRunning ? '測試進行中 · 查看測試計畫' : '查看測試計畫';
+        } else {
+          const trail = trailFromRuns(runs, { id: session.id, draftRevision: session.draftRevision });
+          stages = trail.stages; bad = trail.failed;
+          label = session.status === 'discarding' ? '正在放棄草稿' : `${trail.headline} · 第 ${trail.step}／4 站`;
         }
       } else if (test.publishedVersionId) {
-        stages = publishedTrail;
         const formal = runs.find((run) => run.kind === 'run');
-        bad = Boolean(formal && !isActiveRun(formal) && formal.status !== 'succeeded');
-        label = running ? '已發佈 · 正在執行' : bad ? '已發佈 · 最近執行未通過' : formal ? '已發佈 · 最近執行通過' : '已發佈';
+        // The publication trail is complete even for a failed run. Show
+        // the actual outcome and time instead of four green segments.
+        stages = formal ? [] : publishedTrail;
+        formalAt = formal?.createdAt;
+        bad = Boolean(formal && ['failed', 'timed_out', 'interrupted'].includes(formal.status));
+        label = formal ? `已發佈 · ${STATUS_LABELS[formal.status]}` : '已發佈';
       } else {
-        stages = publishedTrail.map((stage) => ({ ...stage, state: 'todo' as const }));
+        stages = [];
         label = '尚未開始編輯';
       }
       const sig = runKeys[test.id];
@@ -241,13 +259,13 @@ export function useActivity(api: WhippetApi, workspaceId: string, tests: Test[],
         ? authorResultMessage(author) : undefined;
       const unread = Boolean(sig) && (seen[test.id] !== undefined || Boolean(results[test.id])) &&
         seen[test.id] !== sig && (test.id !== selectedId || document.hidden);
-      map[test.id] = { stages, label, running, bad, unread: unread || Boolean(unreadAuthor), unreadAuthor };
+      map[test.id] = { stages, label, formalAt, running, bad, unread: unread || Boolean(unreadAuthor), unreadAuthor };
+      if (running) runningCount++;
+      if (map[test.id].unread) unreadCount++;
     }
-    return map;
+    return { activity: map, running: runningCount, unread: unreadCount };
   }, [tests, runsByTest, runKeys, authors, authorKeys, seen, seenAuthors, selectedId, viewedAuthorId, results, authorResults]);
 
-  const running = Object.values(activity).filter((item) => item.running).length;
-  const unread = Object.values(activity).filter((item) => item.unread).length;
   useEffect(() => {
     document.title = `${running ? '● ' : ''}${unread ? `(${unread}) ` : ''}Whippet · 測試工作台`;
     return () => { document.title = 'Whippet · 測試工作台'; };
@@ -258,5 +276,5 @@ export function useActivity(api: WhippetApi, workspaceId: string, tests: Test[],
     setPermission(await Notification.requestPermission());
   }, []);
 
-  return { activity, running, unread, permission, enableNotifications, runsByTest, error, formalRevision };
+  return { activity, running, unread, initializing, permission, enableNotifications, runsByTest, error, formalRevision };
 }

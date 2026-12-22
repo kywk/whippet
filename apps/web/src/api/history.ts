@@ -1,4 +1,4 @@
-import { HISTORY_PAGE_SIZE, matchesRunHistoryScope, RUN_SUMMARY_BATCH_SIZE, WORKSPACE_FORMAL_RUN_PAGE_SIZE } from '../types';
+import { corgiStopLabel, HISTORY_PAGE_SIZE, matchesRunHistoryScope, RUN_SUMMARY_BATCH_SIZE, WORKSPACE_FORMAL_RUN_PAGE_SIZE } from '../types';
 import type {
   HistoryPage, RunActivity, VersionSummary, WorkspaceNamedRunActivity, WorkspaceRunActivity,
   ModuleMetadata, AuthorPartial, Run, RunArtifact, Version, WhippetApi,
@@ -9,6 +9,10 @@ import {
   bool, nullableString, array, choice, parseMessageText, items,
 } from './parse';
 import type { Request } from './transport';
+
+// Activity summaries page through the entire workspace, unlike history
+// pages fetched on demand. Use the server's upper bound for this walk.
+const ACTIVITY_PAGE_SIZE = 100;
 
 function parseAuthorPartial(value: unknown): AuthorPartial {
   const data = record(value);
@@ -53,11 +57,14 @@ function parseRunActivityFields(data: Record<string, unknown>): Omit<RunActivity
 function parseWorkspaceRunActivity(value: unknown): WorkspaceRunActivity {
   const data = record(value);
   const partial = data.authorPartial == null ? undefined : record(data.authorPartial);
-  return {
+  const run: WorkspaceRunActivity = {
     ...parseRunActivityFields(data),
     testId: string(data.testId),
     authorPartial: partial && { reason: choice(partial.reason, ['budget_exhausted', 'checkpoint_saved'] as const) },
   };
+  // Workspace projections only expose known stop states, never a Run diagnostic.
+  if (!corgiStopLabel(run)) delete run.error;
+  return run;
 }
 
 function parseWorkspaceNamedRunActivity(value: unknown): WorkspaceNamedRunActivity {
@@ -184,7 +191,7 @@ export function createHistoryApi(request: Request): HistoryApi {
       return items(await request(`/workspaces/${id(workspaceId)}/run-activity${suffix}`, 'GET', signal, undefined, false, 200), parseWorkspaceRunActivity);
     },
     async getWorkspaceActivitySnapshot(workspaceId, after, signal) {
-      const search = new URLSearchParams({ view: 'summary', limit: String(HISTORY_PAGE_SIZE) });
+      const search = new URLSearchParams({ view: 'summary', limit: String(ACTIVITY_PAGE_SIZE) });
       if (after !== undefined) search.set('after', after);
       const data = record(await request(`/workspaces/${id(workspaceId)}/run-activity?${search}`, 'GET', signal));
       const page = activityRows(data);
@@ -197,7 +204,7 @@ export function createHistoryApi(request: Request): HistoryApi {
       return { ...page, cursor, nextAfter };
     },
     async getWorkspaceActivityChanges(workspaceId, cursor, signal) {
-      const search = new URLSearchParams({ view: 'changes', limit: String(HISTORY_PAGE_SIZE), cursor });
+      const search = new URLSearchParams({ view: 'changes', limit: String(ACTIVITY_PAGE_SIZE), cursor });
       const data = record(await request(`/workspaces/${id(workspaceId)}/run-activity?${search}`, 'GET', signal, undefined, false, 200, undefined, 'low'));
       const page = activityRows(data);
       const nextCursor = string(data.cursor);

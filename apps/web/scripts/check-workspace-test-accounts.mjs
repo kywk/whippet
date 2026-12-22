@@ -1,16 +1,8 @@
 // v15 Web API checks. All responses are synthetic and fetch is replaced in memory.
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import ts from 'typescript';
+import { loadModule } from './load-module.mjs';
 
-async function moduleSource(name) {
-  const source = await readFile(new URL(`../src/${name}.ts`, import.meta.url), 'utf8');
-  return ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
-}
-const moduleUrl = source => `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
-const [typesUrl, planUrl] = await Promise.all([moduleSource('types').then(moduleUrl), moduleSource('plan').then(moduleUrl)]);
-const source = (await moduleSource('api')).replace(/from ['"]\.\/types['"]/g, `from '${typesUrl}'`).replace(/from ['"]\.\/plan['"]/g, `from '${planUrl}'`);
-const { createHttpApi } = await import(moduleUrl(source));
+const { createHttpApi } = await loadModule('../src/api.ts');
 
 const workspaceId = '11000000-0000-4000-8000-000000000001';
 const proposalId = '12000000-0000-4000-8000-000000000001';

@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { Button, EmptyState } from '@agent-gateway/ui';
 import { Loading, Notice, ReportLink, RunStatusBadge } from './components';
 import { useResource } from './hooks';
-import { BookIcon, CheckIcon, ChevronRightIcon, GearIcon, HomeIcon, PlayIcon, PlusIcon, RefreshIcon, ReportIcon } from './icons';
+import { BookIcon, ChevronRightIcon, GearIcon, PlayIcon, PlusIcon, RefreshIcon, ReportIcon } from './icons';
 import { WorkspaceAvailability } from './WorkspaceSettings';
 import { WorkspaceAccountDescriptions } from './WorkspaceTestAccounts';
 import { WORKSPACE_FORMAL_RUN_PAGE_SIZE } from './types';
@@ -48,7 +48,7 @@ export function WorkspaceOverview({ workspace, titleRef, tests, testsLoading, te
     return () => clearInterval(timer);
   }, [canReadRuns, refreshRuns]);
 
-  const testsReady = !testsLoading && !testsError;
+  const testsReady = tests.length > 0 || (!testsLoading && !testsError);
   const { total: weeklyRuns = 0, passed = 0, unsuccessful = 0 } = formalRuns.data?.page.weekly ?? {};
   const runsReady = Boolean(formalRuns.data);
   const page = formalRuns.data?.after === after ? formalRuns.data?.page : undefined;
@@ -57,21 +57,24 @@ export function WorkspaceOverview({ workspace, titleRef, tests, testsLoading, te
   const pageStart = (currentPage - 1) * runsPerPage;
   const setupNeeded = workspace.scopeStatus !== 'confirmed';
 
-  let cases = 0;
-  let publishedCases = 0;
-  let modules = 0;
-  let publishedModules = 0;
-  const testsById = new Map<string, Test>();
-  for (const test of tests) {
-    testsById.set(test.id, test);
-    if (test.kind === 'module') {
-      modules += 1;
-      if (test.publishedVersionId) publishedModules += 1;
-    } else {
-      cases += 1;
-      if (test.publishedVersionId) publishedCases += 1;
+  const { cases, publishedCases, modules, publishedModules, testsById } = useMemo(() => {
+    let cases = 0;
+    let publishedCases = 0;
+    let modules = 0;
+    let publishedModules = 0;
+    const testsById = new Map<string, Test>();
+    for (const test of tests) {
+      testsById.set(test.id, test);
+      if (test.kind === 'module') {
+        modules += 1;
+        if (test.publishedVersionId) publishedModules += 1;
+      } else {
+        cases += 1;
+        if (test.publishedVersionId) publishedCases += 1;
+      }
     }
-  }
+    return { cases, publishedCases, modules, publishedModules, testsById };
+  }, [tests]);
   const completed = passed + unsuccessful;
   const passRate = runsReady && completed ? Math.round(passed / completed * 100) : undefined;
 
@@ -79,8 +82,10 @@ export function WorkspaceOverview({ workspace, titleRef, tests, testsLoading, te
     <div className="workspace-overview-frame">
       <header className="workspace-masthead">
         <div className="workspace-masthead-identity">
-          <div className="workspace-masthead-context"><HomeIcon /><span>工作區概覽</span><span className={`chip ${setupNeeded ? 'warm' : 'ok'}`}>{scopeLabels[workspace.scopeStatus]}</span></div>
-          <h1 id="workspace-overview-title" ref={titleRef} tabIndex={-1}>{workspace.name}</h1>
+          <div className="workspace-title">
+            <h1 id="workspace-overview-title" ref={titleRef} tabIndex={-1}>{workspace.name}</h1>
+            <span className={`chip ${setupNeeded ? 'warm' : 'ok'}`}>{scopeLabels[workspace.scopeStatus]}</span>
+          </div>
           <p>{workspace.settings?.purpose.trim() || '尚未設定驗測目的。'}</p>
         </div>
         {onCreate || onSettings ? <div className="workspace-masthead-actions">
@@ -95,36 +100,48 @@ export function WorkspaceOverview({ workspace, titleRef, tests, testsLoading, te
       {canReadRuns && <dl className="workspace-metrics" aria-label="工作區統計" aria-busy={canReadRuns && formalRuns.loading && !runsReady}>
         <Metric label="測試案例" icon={<ReportIcon />} value={testsReady ? number.format(cases) : '—'} detail={testsReady ? `已發佈 ${number.format(publishedCases)} 個` : '全部測試案例'} />
         <Metric label="已發佈共用步驟" icon={<BookIcon />} value={testsReady ? number.format(publishedModules) : '—'} detail={testsReady ? `共 ${number.format(modules)} 個共用步驟` : '共用步驟庫'} />
-        <Metric label="正式執行" icon={<PlayIcon />} value={runsReady ? number.format(weeklyRuns) : '—'} detail="近 7 天建立的執行" />
-        <Metric label="正式執行通過率" icon={<CheckIcon />} value={passRate === undefined ? '—' : `${passRate}%`} detail={runsReady ? completed ? `近 7 天 · 通過 ${number.format(passed)}／${number.format(completed)} 次` : '近 7 天尚無可計算結果' : '近 7 天 · 排除取消與進行中'} />
+        <Metric label="近 7 天正式執行" icon={<PlayIcon />} value={runsReady ? number.format(weeklyRuns) : '—'} detail={runsReady ? `納入計算 ${number.format(completed)} 次` : '依建立時間統計'} />
+        <div className="workspace-metric workspace-outcome">
+          <dt>近 7 天通過率</dt>
+          <dd className="workspace-metric-value">
+            {passRate === undefined ? '—' : `${passRate}%`}
+            {completed > 0 && <span className="outcome-track" aria-hidden="true"><span style={{ width: `${passed / completed * 100}%` }} /></span>}
+          </dd>
+          <dd className="workspace-metric-detail">
+            {passRate === undefined ? runsReady ? '尚無可計算結果' : '排除取消與進行中' : <>
+              <span className="outcome-ok">通過 {number.format(passed)}</span>
+              <span className={unsuccessful ? 'outcome-bad' : undefined}>未通過 {number.format(unsuccessful)}</span>
+            </>}
+          </dd>
+        </div>
       </dl>}
 
       <div className="workspace-overview-panels">
         {canReadRuns && <section className="workspace-home-panel" aria-labelledby="workspace-recent-title">
           <header className="workspace-home-panel-head">
-            <div><h2 id="workspace-recent-title">近期正式執行</h2><p>每頁 {runsPerPage} 筆，最新在前</p></div>
-            <Button compact disabled={!canReadRuns || formalRuns.loading} onClick={refreshRuns}><RefreshIcon />{formalRuns.loading ? '更新中…' : '更新執行紀錄'}</Button>
+            <h2 id="workspace-recent-title">近期正式執行</h2>
+            <div className="workspace-run-tools">
+              {currentPage > 1 || page?.nextAfter ? <nav className="workspace-run-pages" aria-label="近期正式執行分頁">
+                <button type="button" className="button quiet compact" aria-label="上一頁" title="上一頁" disabled={currentPage === 1} onClick={() => setPageAfters(pageAfters.slice(0, -1))}><ChevronRightIcon /></button>
+                <span role="status">第 {number.format(currentPage)} 頁</span>
+                <button type="button" className="button quiet compact" aria-label="下一頁" title="下一頁" disabled={!page?.nextAfter} onClick={() => {
+                  if (page?.nextAfter) setPageAfters([...pageAfters, page.nextAfter]);
+                }}><ChevronRightIcon /></button>
+              </nav> : null}
+              <Button compact aria-label="更新執行紀錄" title="更新執行紀錄" disabled={formalRuns.loading} onClick={refreshRuns}><RefreshIcon /></Button>
+            </div>
           </header>
           {activityError ? <p className="workspace-history-note" role="status">背景活動更新失敗，將自動重試。{activityError}</p> : null}
           {formalRuns.error ? <Notice message={formalRuns.error} retry={refreshRuns} /> : null}
           {canReadRuns && !page && formalRuns.loading ? <div className="workspace-home-empty"><Loading text="正在載入執行紀錄…" /></div> : null}
           {!recent.length && page ? <EmptyState className="workspace-home-empty" icon={<PlayIcon />} heading="h3"
             title="尚無正式執行紀錄" text="執行已發佈的測試後，結果會出現在這裡。" /> : null}
-          {currentPage > 1 || page?.nextAfter ? <nav className="workspace-run-pages" aria-label="近期正式執行分頁">
-            <p role="status">第 {number.format(currentPage)} 頁</p>
-            <div>
-              <button type="button" className="button secondary compact" disabled={currentPage === 1} onClick={() => setPageAfters(pageAfters.slice(0, -1))}>上一頁</button>
-              <button type="button" className="button secondary compact" disabled={!page?.nextAfter} onClick={() => {
-                if (page?.nextAfter) setPageAfters([...pageAfters, page.nextAfter]);
-              }}>下一頁</button>
-            </div>
-          </nav> : null}
-          {recent.length ? <ol className="workspace-recent-list" start={pageStart + 1}>
+          {recent.length ? <ol className="workspace-recent-list" start={pageStart + 1} aria-label={`每頁 ${runsPerPage} 筆，最新在前`} aria-busy={formalRuns.loading}>
             {recent.map((run) => {
               const test = testsById.get(run.testId);
               const timestamp = Date.parse(run.createdAt);
               return <li key={run.id}>
-                {test ? <button type="button" className="workspace-run-test" disabled={creating} onClick={() => onOpenTest(test)}><span>{test.name}</span><ChevronRightIcon /></button> : <span>{run.testName}</span>}
+                {test ? <button type="button" className="workspace-run-test" disabled={creating} onClick={() => onOpenTest(test)}><span>{test.name}</span><ChevronRightIcon /></button> : <span className="workspace-run-name">{run.testName}</span>}
                 {Number.isFinite(timestamp) ? <time className="workspace-run-time" dateTime={run.createdAt}>{runDate.format(timestamp)}</time> : <span className="workspace-run-time">時間未知</span>}
                 <RunStatusBadge run={run} />
                 <div className="workspace-run-report">{run.reportUrl ? <ReportLink reportUrl={run.reportUrl} apiBase={apiBase} label="報告" /> : null}</div>

@@ -7,16 +7,16 @@ import type { SiteManagementRoute } from './access';
 import { ApiError, errorMessage } from './api';
 import { BackgroundNotices, Loading, Notice, SurfaceBoundary } from './components';
 import { WorkspaceOverview } from './WorkspaceOverview';
-import { TestWorkspace } from './TestWorkspace';
+import { TestRail } from './TestRail';
 import { useActivity } from './activity';
 import type { BackgroundCompletion, WorkspaceActivityCheckpoints } from './activity';
-import { MiniTrail } from './trail';
 import { useResource } from './hooks';
-import { ArchiveIcon, ArrowRightIcon, BellIcon, BookIcon, CheckIcon, ChevronDownIcon, CloseIcon, FilterIcon, GearIcon, LogOutIcon, MenuIcon, PlusIcon, RefreshIcon, SearchIcon, SidebarIcon, UsersIcon } from './icons';
+import { ArchiveIcon, ArrowRightIcon, BellIcon, BookIcon, CheckIcon, ChevronDownIcon, CloseIcon, GearIcon, LogOutIcon, MenuIcon, PlusIcon, SidebarIcon, UsersIcon } from './icons';
 import whippetIcon from './assets/whippet-icon.png';
 import whippetIllustration from './assets/whippet-illustration.webp';
 import type { DevUser, Test, WhippetApi, WorkspaceDetail, WorkspacePermissions } from './types';
 
+const TestWorkspace = lazy(() => import('./TestWorkspace').then(({ TestWorkspace }) => ({ default: TestWorkspace })));
 const WorkspaceConversation = lazy(() => import('./WorkspaceConversation').then(({ WorkspaceConversation }) => ({ default: WorkspaceConversation })));
 const SiteManagement = lazy(() => import('./SiteManagement').then(({ SiteManagement }) => ({ default: SiteManagement })));
 const WorkspaceMembers = lazy(() => import('./UserAccess').then(({ WorkspaceMembers }) => ({ default: WorkspaceMembers })));
@@ -500,8 +500,7 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, user,
     return surface === 'tests' && saved?.userId === user.id && saved.workspaceId === workspace.id ? saved.testId : undefined;
   });
   const [archivedTest, setArchivedTest] = useState<Test>();
-  const [search, setSearch] = useState('');
-  const [selectedTag, setSelectedTag] = useState<string>();
+  const [railRevision, setRailRevision] = useState(0);
   const [railCollapsed, setRailCollapsed] = useState(() => {
     try { return localStorage.getItem('whippet.railCollapsed.v1') === '1'; } catch { return false; }
   });
@@ -556,17 +555,6 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, user,
     }
     return [...set];
   }, [allTests]);
-  useEffect(() => {
-    if (selectedTag && !workspaceTags.includes(selectedTag)) setSelectedTag(undefined);
-  }, [selectedTag, workspaceTags]);
-  const query = search.trim().toLocaleLowerCase();
-  const filtered = allTests.filter((test) => {
-    const testTags = test.tags;
-    if (selectedTag && !testTags.includes(selectedTag)) return false;
-    if (!query) return true;
-    const tagSearchText = testTags.map((tag) => `#${tag} ${tag}`).join(' ');
-    return `${test.name} ${test.description} ${tagSearchText}`.toLocaleLowerCase().includes(query);
-  });
   const updateTest = useCallback((test: Test) => {
     setOverrides((current) => current[test.id] === null ? current : { ...current, [test.id]: test.archived ? null : test });
   }, []);
@@ -586,7 +574,7 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, user,
   const selectedTestId = selected?.id;
   const viewedTestId = surface === 'tests' ? selectedTestId : undefined;
   const viewedAuthorTestId = viewedTestId && (viewedTestId === visibleConversationTestId || !selected?.activeEditingSession) ? viewedTestId : undefined;
-  const { activity, running, unread, permission, enableNotifications, runsByTest, error: activityError, formalRevision } = useActivity(
+  const { activity, running, unread, initializing, permission, enableNotifications, runsByTest, error: activityError, formalRevision } = useActivity(
     api, workspace.id, allTests, { testId: viewedTestId, authorTestId: viewedAuthorTestId }, user.id, manageTests, activityCheckpoints, onBackgroundCompletion,
   );
   const reportConversationVisibility = useCallback((visible: boolean) => {
@@ -605,7 +593,7 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, user,
     setModuleForm(false); setModuleInput({ slug: '', name: '', description: '' });
     updateTest(test); setSelectedId(test.id); setAutoEditId(edit ? test.id : undefined);
     setTestModes((current) => ({ ...current, [test.id]: edit ? 'editing' : 'general' }));
-    setSearch(''); setSelectedTag(undefined); setSurface('tests'); rail.close();
+    setRailRevision(value => value + 1); setSurface('tests'); rail.close();
   }
 
   function openSimilarTest(test: Test, content: string) {
@@ -669,51 +657,11 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, user,
           <button type="button" className="rail-icon-button small rail-collapse-btn" aria-label="收合左側欄" title="收合左側欄" onClick={() => toggleRailCollapsed(true)}><SidebarIcon /></button>
           <button type="button" ref={rail.dismiss} className="rail-icon-button small rail-mobile-close" aria-label="關閉測試選單" onClick={rail.close}><CloseIcon /></button>
         </RailHead>
-        {manageTests ? <>
-          <div className="rail-test-controls">
-            <h2 id="rail-test-title" className="sr-only">測試案例</h2>
-            <div className="rail-filters">
-              <label className="search-label"><span className="sr-only">搜尋測試</span>
-                <SearchIcon /><input type="search" value={search} placeholder="搜尋測試" onChange={(event) => setSearch(event.target.value)} />
-              </label>
-              {workspaceTags.length > 0 ? <label className={`rail-tag-select${selectedTag ? ' active' : ''}`} title={selectedTag ? `#${selectedTag}` : '依標籤篩選'}>
-                <span className="sr-only">依標籤篩選測試</span>
-                <FilterIcon />
-                <select value={selectedTag ?? ''} onChange={(event) => setSelectedTag(event.target.value || undefined)}>
-                  <option value="">全部標籤</option>
-                  {workspaceTags.map((tag) => <option key={tag} value={tag}>#{tag}</option>)}
-                </select>
-              </label> : null}
-              <button type="button" className="rail-link rail-refresh" aria-label="重整測試列表" title="重整測試列表" disabled={tests.loading || creating} onClick={() => { if (confirmNavigation()) tests.retry(); }}><RefreshIcon />重整</button>
-            </div>
-            {query || selectedTag ? <p className="rail-filter-summary" role="status">{selectedTag ? `#${selectedTag} · ` : ''}{filtered.length}／{allTests.length} 筆</p> : null}
-          </div>
-          <div className="rail-scroll">
-            {createError && !showOverview && surface !== 'catalog' ? <Notice message={createError} /> : null}
-            {tests.loading && !tests.data ? <Loading text="正在載入測試…" /> : null}
-            {tests.error ? <Notice message={tests.error} retry={tests.retry} /> : null}
-            {tests.data && allTests.length === 0 ? <p className="rail-empty">還沒有測試。按「新增測試」，用一句話開始。</p> : null}
-            {allTests.length > 0 && filtered.length === 0 ? <p className="rail-empty">找不到符合的測試。</p> : null}
-            <ul className="test-list" aria-labelledby="rail-test-title">
-              {filtered.map((test) => {
-                const info = activity[test.id];
-                const isSelected = surface === 'tests' && selected?.id === test.id;
-                return <li key={test.id}>
-                  <button type="button" className={`test-item${isSelected ? ' selected' : ''}${info?.running ? ' running' : ''}${info?.unread ? ' unread' : ''}`} disabled={creating} aria-current={isSelected ? 'true' : undefined} onClick={() => pick(test)}>
-                    <span className="test-name"><span title={test.name}>{test.name}</span>
-                      {info?.unreadAuthor ? <span className="case-result-bell" role="img" aria-label={`${info.unreadAuthor}，尚未查看`} title={`${info.unreadAuthor}，尚未查看`}><BellIcon /></span>
-                        : info?.unread ? <span className="unread-light" role="img" aria-label="有新的結果" /> : null}
-                    </span>
-                    <span className="test-meta">
-                      <span className={`test-state${info?.bad ? ' bad' : ''}`}>{info?.label ?? (test.publishedVersionId ? '已發佈' : '尚未發佈')}</span>
-                      {info?.stages.length ? <MiniTrail stages={info.stages} bad={info.bad} /> : null}
-                    </span>
-                  </button>
-                </li>;
-              })}
-            </ul>
-          </div>
-        </> : null}
+        {manageTests ? <TestRail key={railRevision} tests={allTests} tags={workspaceTags} activity={activity} initializing={initializing} activityError={activityError}
+          selectedId={viewedTestId} creating={creating} loading={tests.loading} error={tests.error}
+          onPick={pick} onRefresh={() => { if (confirmNavigation()) tests.retry(); }}>
+          {createError && !showOverview && surface !== 'catalog' ? <Notice message={createError} /> : null}
+        </TestRail> : null}
         <div className="rail-foot">
           <RailTools user={user} onLogout={onLogout} panel={rail.tools}>
             <div className="rail-tools-section rail-workspace-switch" role="group" aria-label="切換工作區">
@@ -800,8 +748,8 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, user,
           {archivedTest ? <ArchivedTestDetail api={api} apiBase={apiBase} archivedTest={archivedTest} onReturn={() => setArchivedTest(undefined)} />
             : <ArchivedTests api={api} workspace={workspace} onOpenTest={setArchivedTest} />}
         </SurfaceBoundary> : null}
-        {manageTests && surface === 'tests' && selected ? <TestWorkspace
-              key={selected.id}
+        {manageTests && surface === 'tests' && selected ? <SurfaceBoundary key={selected.id} loadingText="正在開啟測試…" confirmReload={confirmReload}>
+            <TestWorkspace
               testId={selected.id}
               api={api}
               apiBase={apiBase}
@@ -827,8 +775,8 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, user,
               tags={selected.tags}
               workspaceTags={workspaceTags}
               capabilities={workspace.capabilities}
-
-            /> : null}
+            />
+        </SurfaceBoundary> : null}
       </main>
     </AppFrame>
   );

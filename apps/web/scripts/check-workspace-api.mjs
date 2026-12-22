@@ -1,28 +1,7 @@
 // Focused API boundary check. Synthetic responses only; no network or credentials.
 import assert from 'node:assert/strict';
-import { fileURLToPath } from 'node:url';
-import { build } from 'vite';
+import { loadModule } from './load-module.mjs';
 
-// Resolve transitive TypeScript imports with the same bundler as the Web app.
-async function loadModule(entry) {
-  const result = await build({
-    configFile: false,
-    logLevel: 'error',
-    build: {
-      write: false,
-      minify: false,
-      lib: { entry: fileURLToPath(new URL(entry, import.meta.url)), formats: ['es'] },
-      rollupOptions: {
-        onwarn(warning, warn) {
-          if (warning.code === 'CIRCULAR_DEPENDENCY') throw new Error(warning.message);
-          warn(warning);
-        },
-      },
-    },
-  });
-  const [{ output: [chunk] }] = Array.isArray(result) ? result : [result];
-  return import(`data:text/javascript;base64,${Buffer.from(chunk.code).toString('base64')}`);
-}
 const { createHttpApi, resolveReportUrl, isProtectedCredentialTransport, ApiError } = await loadModule('../src/api.ts');
 const { executionCapabilityForScript, scriptOriginLabel } = await loadModule('../src/capabilities.ts');
 let checks = 0;
@@ -218,6 +197,8 @@ async function checkWorkspaceApi() {
   assert.deepEqual(projected.authorPartial, { reason: 'checkpoint_saved' }); checks++;
   check(!Object.hasOwn(projected, 'workspaceSettings') && !Object.hasOwn(projected, 'error'));
   check(calls.at(-1).url === `/api/workspaces/${wid}/run-activity` && calls.at(-1).method === 'GET');
+  responseBody = { items: [{ ...activity, status: 'cancelling', error: 'corgi_stop_pending' }] };
+  check((await api.listWorkspaceRunActivity(wid))[0].error === 'corgi_stop_pending');
   responseBody = { items: [{ ...activity, status: 'running', authorPartial: null, progressEvents: ['author:model:1:started'] }] };
   const [hot] = await api.listWorkspaceRunActivity('workspace/a', [testId, 'case+ two']);
   const hotUrl = new URL(calls.at(-1).url, 'http://localhost');
