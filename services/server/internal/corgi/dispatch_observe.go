@@ -32,23 +32,47 @@ func (d *Dispatcher) accepted(ctx context.Context, a attemptRow, task *RemoteTas
 	if p.TaskID != "" && (p.TaskID != task.ID || p.ContextID != "" && task.ContextID != "" && p.ContextID != task.ContextID) {
 		return cur.view(), errPrincipal
 	}
-	if p.Phase.Terminal() && phase != p.Phase {
+	if p.CancelIntent == "" && p.Phase.Terminal() && phase != p.Phase && phase != PhaseCancelled {
 		return cur.view(), nil
 	}
 	first := p.TaskID == ""
 	p.HTTPStatus, p.TraceID, p.Gap = 0, "", ""
 	p.CancelAccepted = p.CancelAccepted || task.CancelAccepted
-	if task.Executor.Verified {
+	p.CancelLookup = false
+	if task.Executor.Verified && p.CancelIntent == "" && phase == PhaseCompleted {
 		p.Executor = task.Executor
 	}
-	p.TaskID, p.ContextID, p.A2AState, p.Phase, p.Reason, p.RetryAt = task.ID, firstNonEmpty(task.ContextID, p.ContextID), task.State, phase, "", nil
-	if d.scheduler != nil && !phase.Terminal() && (p.CancelIntent == "" || p.CancelAccepted) {
+	p.TaskID, p.ContextID, p.A2AState, p.Phase, p.RetryAt = task.ID, firstNonEmpty(task.ContextID, p.ContextID), task.State, phase, nil
+	if d.scheduler != nil && !phase.Terminal() && p.CancelIntent == "" {
 		delay := time.Second
-		if !first && p.CancelIntent == "" {
+		if !first {
 			delay = 2 * time.Second
 		}
 		at := d.now().Add(delay)
 		p.RetryAt = &at
+	}
+	if phase == PhaseCancelled && p.CancelIntent == "" {
+		p.CancelIntent = "corgi_cancelled"
+	}
+	if p.CancelIntent != "" {
+		reason := "corgi_cancel_requested"
+		if p.CancelAccepted {
+			reason = "corgi_stop_pending"
+		}
+		var check StopCheck
+		if phase == PhaseCancelled && !first && !task.CancelAccepted {
+			check, reason = checkStop(task.snapshot, *p)
+		} else if phase.Terminal() && phase != PhaseCancelled {
+			reason = "corgi_stop_conflict"
+		}
+		if err = d.holdStop(ctx, tx, &cur, reason, check); err != nil {
+			return AttemptView{}, err
+		}
+		if (!p.CancelAccepted && !phase.Terminal()) || (phase == PhaseCancelled && (first || task.CancelAccepted)) {
+			p.RetryAt = nil
+		}
+	} else {
+		p.Reason = ""
 	}
 	state := "running"
 	if p.CancelIntent != "" {
@@ -75,7 +99,7 @@ func (d *Dispatcher) accepted(ctx context.Context, a attemptRow, task *RemoteTas
 		return AttemptView{}, err
 	}
 	cur.State = state
-	if !phase.Terminal() {
+	if !phase.Terminal() || p.CancelIntent != "" {
 		if d.scheduler != nil && p.CancelIntent == "" {
 			d.scheduler.watch(cur)
 		}
@@ -108,9 +132,15 @@ func (d *Dispatcher) observe(ctx context.Context, a attemptRow) (AttemptView, er
 		}
 		return v, nil
 	}
+	cancel := p.CancelIntent != "" && !p.CancelAccepted && !p.CancelLookup && !p.Phase.Terminal()
 	lease, err := d.Runtime.Acquire(ctx, a.Workspace, p)
 	if err == nil {
-		cancel := p.CancelIntent != "" && !p.CancelAccepted && !p.Phase.Terminal()
+		// Crash after POST and loss of its reply both require a GET on takeover.
+		if cancel {
+			if _, err = d.update(ctx, a.ID, func(q *Progress) { q.CancelLookup = true; q.Reason = "corgi_cancel_requested" }); err != nil {
+				return a.view(), err
+			}
+		}
 		if err = d.claim.check(ctx, d.DB); err != nil {
 			return a.view(), err
 		}
@@ -126,6 +156,20 @@ func (d *Dispatcher) observe(ctx context.Context, a attemptRow) (AttemptView, er
 		f.Kind, f.Reason = sendRejected, ReasonPrincipal
 	}
 	return d.update(ctx, a.ID, func(q *Progress) {
+		if q.CancelIntent != "" {
+			q.CancelLookup = true
+			q.HTTPStatus = f.HTTPStatus
+			q.Reason = "corgi_stop_query_failed"
+			if cancel {
+				q.Reason = "corgi_cancel_unknown"
+			}
+			if errors.Is(err, errPrincipal) {
+				q.Reason = "corgi_stop_mismatch"
+			}
+			at := d.now().Add(max(30*time.Second, f.RetryAfter))
+			q.RetryAt = &at
+			return
+		}
 		if q.Phase.Terminal() {
 			return
 		}
@@ -166,10 +210,13 @@ func (d *Dispatcher) Cancel(ctx context.Context, runID, reason string) (AttemptV
 	if err != nil {
 		return AttemptView{}, err
 	}
-	if a.State == "closed" || a.P.Phase == PhaseReconciling && a.P.TaskID != "" {
+	if a.State == "closed" || a.P.CancelIntent != "" {
 		return a.view(), nil
 	}
 	a.P.CancelIntent = reason
+	if a.P.Phase == PhaseReconciling && a.P.TaskID != "" {
+		a.P.Phase = PhaseAccepted
+	}
 	if !a.P.Exposed {
 		a.P.Phase = PhaseCancelled
 		if err = saveProgress(ctx, tx, a.ID, a.P); err != nil {
@@ -199,7 +246,7 @@ func (d *Dispatcher) Cancel(ctx context.Context, runID, reason string) (AttemptV
  cancel_reason=COALESCE(cancel_reason,$2) WHERE attempt_id=$1`, a.ID, reason); err != nil {
 		return AttemptView{}, err
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE runs SET status='cancelling',cancellation_reason=COALESCE(cancellation_reason,$2) WHERE id=$1 AND status IN ('running','collecting')`, runID, reason); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE runs SET status='cancelling',error='corgi_cancel_requested',activity_xid=pg_current_xact_id(),cancellation_reason=COALESCE(cancellation_reason,$2) WHERE id=$1 AND status IN ('running','collecting','cancelling')`, runID, reason); err != nil {
 		return AttemptView{}, err
 	}
 	if err = recordAudit(ctx, tx, a.Workspace, "corgi.cancel_requested", a.ID, map[string]any{"runId": runID, "taskId": a.P.TaskID}); err != nil {

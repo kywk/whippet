@@ -296,7 +296,13 @@ func (d *Dispatcher) update(ctx context.Context, attemptID string, fn func(*Prog
 	if a.State == "closed" {
 		return a.view(), nil
 	}
+	previous, status := a.P.Reason, a.P.HTTPStatus
 	fn(&a.P)
+	if a.P.CancelIntent != "" && a.P.CancelLookup && (previous != a.P.Reason || status != a.P.HTTPStatus) {
+		if err = recordStop(ctx, tx, &a, a.P.Reason); err != nil {
+			return AttemptView{}, err
+		}
+	}
 	state := a.State
 	if a.P.Phase == PhaseReconciling {
 		state = "reconciling"
@@ -330,7 +336,7 @@ func RefuseEvidence() error    { return &BlockedError{Gap: GapG4, Reason: Reason
 
 const stopSQL = `SELECT a.run_id||'|'||CASE WHEN r.cancel_requested OR r.status='cancelling' THEN 'run_cancelled' ELSE 'grant_revoked' END
  FROM dispatch_attempts a JOIN agent_dispatches d ON d.run_id=a.run_id AND d.source_kind='corgi' JOIN runs r ON r.id=a.run_id
- WHERE a.corgi_operation_key IS NOT NULL AND a.state<>'closed' AND a.progress#>>'{corgi,phase}'<>'reconciling' AND (a.progress#>>'{corgi,cancelIntent}') IS NULL AND (r.cancel_requested OR r.status='cancelling' OR NOT EXISTS(
+ WHERE a.corgi_operation_key IS NOT NULL AND a.state<>'closed' AND (a.progress#>>'{corgi,phase}'<>'reconciling' OR a.remote_task_id IS NOT NULL) AND (a.progress#>>'{corgi,cancelIntent}') IS NULL AND (r.cancel_requested OR r.status='cancelling' OR NOT EXISTS(
   SELECT 1 FROM role_assignments ra JOIN agent_sources s ON s.id=ra.source_id AND s.id=d.source_id
-  WHERE ra.workspace_id=d.workspace_id AND ra.role=d.role AND ra.state='assigned' AND s.enabled AND d.role=ANY(s.roles)
+  WHERE ra.workspace_id=d.workspace_id AND ra.role=d.role AND ra.state='assigned' AND s.enabled AND s.current_version=d.source_version AND d.role=ANY(s.roles)
    AND EXISTS(SELECT 1 FROM source_grants g WHERE g.source_id=s.id AND g.workspace_id=d.workspace_id AND g.role=d.role))) LIMIT 20`

@@ -111,11 +111,14 @@ type Progress struct {
 	Sends             int        `json:"sends,omitempty"`
 	// Exposed: a request may have been accepted by Corgi (set before sending,
 	// cleared when Corgi definitely refused it).
-	Exposed        bool            `json:"exposed,omitempty"`
-	CancelAccepted bool            `json:"cancelAccepted,omitempty"`
-	CancelIntent   string          `json:"cancelIntent,omitempty"`
-	Input          json.RawMessage `json:"input,omitempty"`
-	Executor       Executor        `json:"executor"`
+	Exposed        bool              `json:"exposed,omitempty"`
+	Binding        *ExecutionBinding `json:"binding,omitempty"`
+	Stop           StopCheck         `json:"stop"`
+	CancelLookup   bool              `json:"cancelLookup,omitempty"`
+	CancelAccepted bool              `json:"cancelAccepted,omitempty"`
+	CancelIntent   string            `json:"cancelIntent,omitempty"`
+	Input          json.RawMessage   `json:"input,omitempty"`
+	Executor       Executor          `json:"executor"`
 }
 
 func A2APhase(state string) (Phase, bool) {

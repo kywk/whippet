@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { isActiveRun, isCustomReportPreviewRun } from './types';
+import { corgiStopLabel, isActiveRun, isCustomReportPreviewRun } from './types';
 import type { Run, RunActivity } from './types';
 import { CheckIcon, CloseIcon } from './icons';
 import { TypingDots } from './chat';
@@ -194,11 +194,11 @@ export function trailFromRuns(runs: RunActivity[], session: { id?: string; draft
   const activeAuthorProgress = aState === 'active' && author?.authorEngine !== 'external' ? parseAuthorProgress(author?.progressEvents, 'edit').headline : undefined;
   const externalAuthorDetail = author?.status === 'queued' || author?.status === 'dispatched' ? '等待外部助手接單'
     : author?.status === 'running' || author?.status === 'collecting' ? '外部助手正在處理需求'
-      : author?.status === 'cancelling' ? '取消中' : undefined;
+      : author?.status === 'cancelling' ? corgiStopLabel(author) ?? '取消中' : undefined;
   const stages: Stage[] = [
     { key: 'author', label: '改稿', state: author ? aState : 'done', detail: !author ? '腳本已儲存' : aState === 'active' ? (externalAuthorDetail ?? activeAuthorProgress ?? 'AI 分析與試跑中') : aState === 'done' ? (conversationalReply ? 'AI 已回覆，草稿維持原樣' : author.authorEngine === 'external' ? '外部助手已完成，請檢視草稿與正式驗證' : '試跑完成，已套用草稿') : '處理未成功', at: stamp(author), runId: author?.id },
     { key: 'validate', label: '驗證', state: vState, detail: !validation ? '尚未驗證目前草稿' : vState === 'active' ? '正在真實執行腳本' : vState === 'done' ? '驗證通過，報告已保存' : '驗證未通過', at: stamp(validation), runId: validation?.id },
-    { key: 'summary', label: '摘要', state: sState, detail: sState === 'todo' ? '驗證通過後自動產生' : sState === 'active' ? summary?.authorEngine === 'external' ? summary.status === 'queued' || summary.status === 'dispatched' ? '等待外部助手接單' : '外部助手正在撰寫摘要' : 'AI 撰寫驗收摘要' : sState === 'done' ? '版本說明已就緒' : '摘要未成功，可重試', at: stamp(summary), runId: summary?.id },
+    { key: 'summary', label: '摘要', state: sState, detail: corgiStopLabel(summary) ?? (sState === 'todo' ? '驗證通過後自動產生' : sState === 'active' ? summary?.authorEngine === 'external' ? summary.status === 'queued' || summary.status === 'dispatched' ? '等待外部助手接單' : '外部助手正在撰寫摘要' : 'AI 撰寫驗收摘要' : sState === 'done' ? '版本說明已就緒' : '摘要未成功，可重試'), at: stamp(summary), runId: summary?.id },
     { key: 'publish', label: '發佈', state: publishReady ? 'active' : 'todo', detail: publishReady ? '請核對發佈條件' : 'AI 不會自動發佈', at: undefined },
   ];
   // 若改稿正在進行，後面各站都屬於舊 revision，一律退回待辦。
@@ -209,7 +209,7 @@ export function trailFromRuns(runs: RunActivity[], session: { id?: string; draft
   const step = failedStage ? stages.indexOf(failedStage) + 1 : activeIndex >= 0 ? activeIndex + 1 : nextIndex >= 0 ? nextIndex + 1 : 4;
   const running = stages.some((stage) => stage.state === 'active' && stage.key !== 'publish');
   const headline = failedStage ? `${failedStage.label}未成功` : running ? `${stages[activeIndex].label}進行中` : publishReady ? '摘要完成，請檢視發佈資格' : validation?.status === 'succeeded' ? '驗證通過，產生摘要中' : conversationalReply ? 'AI 已回覆，草稿維持原樣' : author ? '改稿完成，待驗證' : '草稿進行中';
-  return { stages, headline, step, running, failed: Boolean(failedStage), awaitingPublish: publishReady && !failedStage };
+  return { stages, headline: corgiStopLabel(author) ?? corgiStopLabel(summary) ?? headline, step, running, failed: Boolean(failedStage), awaitingPublish: publishReady && !failedStage };
 }
 
 export const publishedTrail: Stage[] = (['author', 'validate', 'summary', 'publish'] as const).map((key, index) => ({ key, label: ['改稿', '驗證', '摘要', '發佈'][index], state: 'done' as const, detail: '' }));

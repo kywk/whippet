@@ -4,7 +4,7 @@ import { Loading, Notice, StatusBadge as SharedStatusBadge } from '@agent-gatewa
 import type { BackgroundCompletion } from './activity';
 import { resolveReportUrl } from './api';
 import { BellIcon } from './icons';
-import { isCustomReportPreviewRun, STATUS_LABELS } from './types';
+import { corgiStopLabel, isCustomReportPreviewRun, STATUS_LABELS } from './types';
 import type { Run, RunActivity, RunStatus } from './types';
 
 export { Loading, Notice };
@@ -68,6 +68,8 @@ export function StatusBadge({ status }: { status: RunStatus }) {
 }
 
 export function RunStatusBadge({ run }: { run: RunActivity }) {
+  const stop = corgiStopLabel(run);
+  if (stop) return <SharedStatusBadge tone="active" dot={false}>{stop}</SharedStatusBadge>;
   const partialReason = run.authorPartial?.reason ?? run.authorPartialReason;
   if (run.kind === 'author' && partialReason) return <SharedStatusBadge tone="active" dot={false}>部分完成 · {partialReason === 'checkpoint_saved' ? '已保存候選' : '預算耗盡'}</SharedStatusBadge>;
   return run.kind === 'author' && run.status === 'succeeded'

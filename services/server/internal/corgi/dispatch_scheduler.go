@@ -223,7 +223,7 @@ func (s *scheduler) execute(j job) error {
 	default:
 		v, err = s.d.advance(s.ctx, j.key)
 	}
-	if v.State == "closed" || v.State == "collecting" || v.State == "reconciling" {
+	if v.State == "cancelling" || v.State == "closed" || v.State == "collecting" || v.State == "reconciling" {
 		s.mu.Lock()
 		if cancel := s.streams[v.AttemptID]; cancel != nil {
 			cancel()

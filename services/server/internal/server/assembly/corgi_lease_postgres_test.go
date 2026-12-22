@@ -209,7 +209,7 @@ func TestCorgiWP02ExpiredTask(t *testing.T) {
 	if err := d.Tick(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if f.runState(t, run) != "timed_out" || f.assistantMessages(t) != 0 {
+	if f.runState(t, run) != "cancelling" || f.assistantMessages(t) != 0 {
 		t.Fatal("expired result applied")
 	}
 }

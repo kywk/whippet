@@ -735,6 +735,9 @@ ON CONFLICT(workspace_id,role) DO UPDATE SET source_id=NULL,state='unassigned',u
 			if !core.ValidID(*a.SourceID) {
 				return errNotFound("source")
 			}
+			if err := checkCorgiHold(ctx, tx, workspaceID, a.Role, *a.SourceID); err != nil {
+				return err
+			}
 			if _, err := eligible(ctx, tx, *a.SourceID, workspaceID, a.Role, true); err != nil {
 				return err
 			}
@@ -752,6 +755,23 @@ ON CONFLICT(workspace_id,role) DO UPDATE SET source_id=EXCLUDED.source_id,state=
 		return s.fillAssignments(ctx, tx, workspaceID, &out)
 	})
 	return out, err
+}
+
+// Never let a change of provider bypass the original project's capacity lock.
+// Removing a grant or unassigning a role remains possible.
+func checkCorgiHold(ctx context.Context, tx *sql.Tx, ws string, role Role, source string) error {
+	var held bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM agent_dispatches d
+ JOIN dispatch_attempts a ON a.run_id=d.run_id JOIN runs r ON r.id=d.run_id
+ WHERE d.workspace_id=$1 AND d.role=$2 AND a.corgi_operation_key IS NOT NULL AND a.state<>'closed'
+ AND (d.source_id<>$3 OR a.state IN ('cancelling','reconciling') OR r.cancel_requested OR r.status='cancelling'))`, ws, role, source).Scan(&held)
+	if err != nil {
+		return err
+	}
+	if held {
+		return errInstance("corgi_reconciliation_required", "Corgi 派工尚未對帳，請洽管理員")
+	}
+	return nil
 }
 
 // ---- routing ----
@@ -778,6 +798,9 @@ func (s *Service) ResolveRoute(ctx context.Context, tx *sql.Tx, req RouteRequest
 	}
 	if state != StateAssigned || !source.Valid {
 		return RouteSnapshot{}, errNotConfigured("role %s is %s", req.Role, state)
+	}
+	if err := checkCorgiHold(ctx, tx, req.WorkspaceID, req.Role, source.String); err != nil {
+		return RouteSnapshot{}, err
 	}
 	kind, err := eligible(ctx, tx, source.String, req.WorkspaceID, req.Role, true)
 	if err != nil {

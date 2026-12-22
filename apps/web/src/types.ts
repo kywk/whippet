@@ -411,7 +411,27 @@ export interface PlanSummary {
   candidates: { testId: string; versionId: string; name: string; slug: string; moduleKind: 'setup' | 'step' | 'page'; revision: number; bundleHash: string }[];
 }
 
+const stopLabels: Record<string, string> = {
+  corgi_cancel_requested: '已要求取消，等待回覆',
+  corgi_cancel_unknown: '取消結果不明，待查回原任務',
+  corgi_stop_pending: '取消中，程序停止待確認',
+  corgi_release_pending: '程序已停止，槽位回收待確認',
+  corgi_stop_confirmed: '已停止並回收槽位，請洽管理員對帳',
+  corgi_stop_missing: '缺少停止證據，請洽管理員查核',
+  corgi_stop_unbound: '缺少可信執行紀錄，請洽管理員對帳',
+  corgi_stop_mismatch: '執行識別不符，請洽管理員查核',
+  corgi_stop_invalid: '停止時間無效，請洽管理員核對時鐘',
+  corgi_stop_query_failed: '停止查詢失敗，請洽管理員檢查權限與連線',
+  corgi_stop_conflict: '取消與執行結果衝突，請洽管理員對帳',
+};
+
+export function corgiStopLabel(run?: RunActivity) {
+  return run?.status === 'cancelling' && run.error && Object.hasOwn(stopLabels, run.error)
+    ? stopLabels[run.error] : undefined;
+}
+
 export interface RunActivity {
+  error?: string;
   id: string;
   testId: string | null;
   status: RunStatus;
@@ -466,7 +486,6 @@ export interface Run extends RunActivity {
   customReportUrl?: string;
   customReportStatus?: string;
   workspaceId?: string;
-  error?: string;
   versionId?: string;
   workspaceSettings?: WorkspaceSettingsSnapshot;
   scriptOrigin: ScriptOrigin;

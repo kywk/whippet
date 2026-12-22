@@ -66,7 +66,8 @@ func runLatencyMatrix(t *testing.T, drive latencyDriver) {
 var errInterrupted = errors.New("interrupt before send")
 
 type latencyGateway struct {
-	mode, workspace                      string
+	mode                                 string
+	batch                                map[string]bool
 	interrupt                            bool
 	first                                func() error
 	mu                                   sync.Mutex
@@ -86,7 +87,7 @@ func (g *latencyGateway) Acquire(_ context.Context, ws string, p corgi.Progress)
 	if g.interrupt {
 		return nil, errInterrupted
 	}
-	return latencyLease{g, p.MessageID, ws == g.workspace}, nil
+	return latencyLease{g, p.MessageID, g.batch[ws]}, nil
 }
 
 func (l latencyLease) SendMessage(ctx context.Context, name string, input sdk.Object) (*corgi.RemoteTask, error) {
@@ -175,18 +176,22 @@ func measureCorgi(t *testing.T, mode string, drive latencyDriver) []time.Duratio
 			t.Fatal(err)
 		}
 	}
-	b, err := p.WorkspaceService.CreateWorkspace(ctx, "Control")
-	check(err)
-	for _, q := range []string{
-		"INSERT INTO source_grants(source_id,workspace_id,role) VALUES($1,$2,'qa-author')",
-		"INSERT INTO role_assignments(source_id,workspace_id,role,state) VALUES($1,$2,'qa-author','assigned')",
-	} {
-		_, err = p.DB.ExecContext(ctx, q, src, b.ID)
+	// Each simultaneous operation needs its own project under corgi_capacity.
+	project := func(name string) string {
+		b, err := p.WorkspaceService.CreateWorkspace(ctx, name)
 		check(err)
+		for _, q := range []string{
+			"INSERT INTO source_grants(source_id,workspace_id,role) VALUES($1,$2,'qa-author')",
+			"INSERT INTO role_assignments(source_id,workspace_id,role,state) VALUES($1,$2,'qa-author','assigned')",
+		} {
+			_, err = p.DB.ExecContext(ctx, q, src, b.ID)
+			check(err)
+		}
+		_, err = p.DB.ExecContext(ctx, `INSERT INTO corgi_links(workspace_id,source_id,parent_project_id,external_project_id,create_key,create_payload,project_id,status)
+ VALUES($1,$2,'testing',$3,$4,'{}',$5,'available')`, b.ID, src, corgi.ExternalProjectID(b.ID), core.NewID(), "prj_"+name)
+		check(err)
+		return b.ID
 	}
-	_, err = p.DB.ExecContext(ctx, `INSERT INTO corgi_links(workspace_id,source_id,parent_project_id,external_project_id,create_key,create_payload,project_id,status)
- VALUES($1,$2,'testing',$3,$4,'{}','prj_control','available')`, b.ID, src, corgi.ExternalProjectID(b.ID), core.NewID())
-	check(err)
 	enqueue := func(ws, name string) string {
 		test, err := p.TestcaseService.CreateTest(ctx, ws, name, "")
 		check(err)
@@ -196,7 +201,7 @@ func measureCorgi(t *testing.T, mode string, drive latencyDriver) []time.Duratio
 		check(err)
 		return sub.Run.ID
 	}
-	g := &latencyGateway{mode: mode, workspace: f.ws.ID}
+	g := &latencyGateway{mode: mode, batch: map[string]bool{f.ws.ID: true}}
 	dispatcher := func() *corgi.Dispatcher {
 		d := p.corgiDispatcher()
 		d.Runtime = g
@@ -206,7 +211,7 @@ func measureCorgi(t *testing.T, mode string, drive latencyDriver) []time.Duratio
 		return d
 	}
 	seed := dispatcher()
-	cancelRun, queryRun, resumeRun := enqueue(b.ID, "cancel"), enqueue(b.ID, "query"), enqueue(b.ID, "resume")
+	cancelRun, queryRun, resumeRun := enqueue(project("cancel"), "cancel"), enqueue(project("query"), "query"), enqueue(project("resume"), "resume")
 	v, err := seed.Dispatch(ctx, cancelRun)
 	check(err)
 	g.cancelID = v.Progress.TaskID
@@ -220,7 +225,12 @@ func measureCorgi(t *testing.T, mode string, drive latencyDriver) []time.Duratio
 	g.sends = make(map[string]time.Time)
 	var runs []string
 	for i := range 10 {
-		runs = append(runs, enqueue(f.ws.ID, fmt.Sprint(i)))
+		ws := f.ws.ID
+		if i > 0 {
+			ws = project(fmt.Sprintf("batch%d", i))
+			g.batch[ws] = true
+		}
+		runs = append(runs, enqueue(ws, fmt.Sprint(i)))
 	}
 	requested := make(chan struct{})
 	var intent time.Time
@@ -290,7 +300,7 @@ func measureCorgi(t *testing.T, mode string, drive latencyDriver) []time.Duratio
 	if len(g.sends) != 10 || g.retries != 0 || done+g.failures+g.timeouts != 10 {
 		t.Fatal("unexpected batch results")
 	}
-	if g.cancels != 1 || g.queried.IsZero() || g.recovered.IsZero() || bStates != [3]string{"cancelled", "succeeded", "succeeded"} {
+	if g.cancels != 1 || g.queried.IsZero() || g.recovered.IsZero() || bStates != [3]string{"cancelling", "succeeded", "succeeded"} {
 		t.Fatal("unexpected control results")
 	}
 	return waits

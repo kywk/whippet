@@ -35,7 +35,7 @@ function parseRunActivityFields(data: Record<string, unknown>): Omit<RunActivity
   }
   if (data.authorMode != null && data.authorMode !== 'edit' && data.authorMode !== 'summary' && data.authorMode !== 'workspace') throw new ApiError('authorMode 格式不符。', 'INVALID_RESPONSE');
   return {
-    id: string(data.id), status: parseStatus(data.status),
+    id: string(data.id), status: parseStatus(data.status), error: optionalString(data.error),
     createdAt: string(data.createdAt), startedAt: optionalString(data.startedAt),
     finishedAt: optionalString(data.finishedAt),
     reportUrl: optionalString(data.reportUrl),
@@ -78,7 +78,7 @@ export function parseRun(value: unknown): Run {
   const data = record(value);
   return {
     ...parseRunActivityFields(data),
-    testId: nullableString(data.testId), workspaceId: string(data.workspaceId), error: optionalString(data.error),
+    testId: nullableString(data.testId), workspaceId: string(data.workspaceId),
     versionId: optionalString(data.versionId), feedbackReportUrl: optionalString(data.feedbackReportUrl),
     customReportUrl: optionalString(data.customReportUrl),
     customReportStatus: optionalString(data.customReportStatus),

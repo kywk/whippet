@@ -26,6 +26,20 @@ func (d *Dispatcher) settle(ctx context.Context, attemptID string, outcome, why 
 	if update != nil {
 		update(&a.P)
 	}
+	if a.P.Exposed && (a.P.CancelIntent != "" || outcome == "cancelled" || outcome == "timed_out") {
+		a.P.CancelIntent = firstNonEmpty(a.P.CancelIntent, why)
+		if err = d.holdStop(ctx, tx, &a, "corgi_stop_conflict", StopCheck{}); err != nil {
+			return AttemptView{}, err
+		}
+		if err = saveProgress(ctx, tx, a.ID, a.P); err != nil {
+			return AttemptView{}, err
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE dispatch_attempts SET state='cancelling' WHERE attempt_id=$1`, a.ID); err != nil {
+			return AttemptView{}, err
+		}
+		a.State = "cancelling"
+		return a.view(), d.commitClaim(ctx, tx)
+	}
 	if a.P.CancelIntent != "" {
 		outcome = "cancelled"
 		if a.P.CancelIntent == ReasonTimedOut {

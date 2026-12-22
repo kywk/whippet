@@ -14,6 +14,7 @@ import (
 )
 
 type RemoteTask struct {
+	snapshot             corgisdk.Object
 	CancelAccepted       bool
 	ID, ContextID, State string
 	Output               any
@@ -59,10 +60,14 @@ func (l sdkLease) Snapshot(ctx context.Context, p Progress, cancel bool) (*Remot
 	if err != nil {
 		return nil, err
 	}
-	if task["id"] != p.TaskID {
+	if task["id"] != p.TaskID || p.ContextID != "" && str(task, "contextId") != "" && str(task, "contextId") != p.ContextID {
 		return nil, errPrincipal
 	}
-	return l.decode(ctx, task, wire.Bytes())
+	t, err := l.decode(ctx, task, wire.Bytes())
+	if err == nil && !cancel {
+		t.snapshot = task
+	}
+	return t, err
 }
 
 // RecoveryLease is optional. Ordinary sends and known-task polling do not

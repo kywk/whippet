@@ -39,13 +39,17 @@ func (d *Dispatcher) lockClaim(ctx context.Context, tx *sql.Tx, id string) (atte
 	if d.claim == nil || d.claim.id != id {
 		return attemptRow{}, ErrLeaseLost
 	}
-	var run string
-	if err := tx.QueryRowContext(ctx, `SELECT r.id FROM runs r JOIN dispatch_attempts a ON a.run_id=r.id WHERE a.attempt_id=$1 FOR UPDATE OF r`, id).Scan(&run); err != nil {
+	var stopping bool
+	if err := tx.QueryRowContext(ctx, `SELECT r.cancel_requested OR r.status IN ('cancelling','cancelled') FROM runs r JOIN dispatch_attempts a ON a.run_id=r.id WHERE a.attempt_id=$1 FOR UPDATE OF r`, id).Scan(&stopping); err != nil {
 		return attemptRow{}, err
 	}
 	a, err := scanAttemptRow(tx.QueryRowContext(ctx, attemptSelect+`WHERE a.attempt_id=$1 FOR UPDATE OF a`, id))
 	if err != nil {
 		return a, err
+	}
+	// A Run cancellation can commit before the scheduler sees it.
+	if stopping && a.P.Exposed && a.P.CancelIntent == "" {
+		a.P.CancelIntent = "run_cancelled"
 	}
 	return a, d.claim.check(ctx, tx)
 }
@@ -109,6 +113,9 @@ func (d Dispatcher) advance(ctx context.Context, id string) (AttemptView, error)
 	if err != nil {
 		return AttemptView{}, err
 	}
+	if a.P.Phase == PhaseReconciling {
+		return a.view(), nil
+	}
 	c := &dispatchClaim{id: id, owner: core.NewID()}
 	var expired bool
 	err = tx.QueryRowContext(ctx, `UPDATE dispatch_attempts SET corgi_owner=$2,corgi_epoch=corgi_epoch+1,
@@ -143,7 +150,7 @@ func (d Dispatcher) advance(ctx context.Context, id string) (AttemptView, error)
 	case expired && !a.P.Exposed:
 		return d.settle(call, id, "timed_out", ReasonTimedOut, func(p *Progress) { p.Phase, p.Reason = PhaseFailed, ReasonTimedOut })
 	case a.P.TaskID != "" && expired && a.P.CancelIntent == "":
-		// Preserve capacity until the original task reaches a terminal state.
+		// A deadline requests cancellation. Release still requires reconciliation.
 		v, err := d.update(call, id, func(p *Progress) { p.CancelIntent = ReasonTimedOut })
 		if err != nil {
 			return v, err
