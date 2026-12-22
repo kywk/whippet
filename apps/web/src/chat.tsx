@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent, ReactNode } from 'react';
 import type { AssistantAvatar } from './assistantAvatar';
 import { formatDate } from './components';
@@ -49,9 +49,9 @@ export function ChatScroll({ children, watch, label }: { children: ReactNode; wa
   </div>;
 }
 
-export function UserTurn({ message }: { message: Message }) {
+export const UserTurn = memo(function UserTurn({ message }: { message: Message }) {
   return <li className="turn user"><div className="bubble"><p className="message-content">{message.content}</p></div><time className="turn-time" dateTime={message.createdAt}>{formatDate(message.createdAt)}</time></li>;
-}
+});
 
 export function AssistantTurn({ name = 'Whippet', time, children, pending = false, avatar }: { name?: string; time?: string; children: ReactNode; pending?: boolean; avatar?: AssistantAvatar }) {
   return <li className={`turn assistant${pending ? ' pending' : ''}`}>
@@ -70,7 +70,7 @@ interface ComposerProps {
 }
 
 /** 底部固定的輸入區：Enter 送出、Shift+Enter 換行（輸入法組字中不送出）；AI 忙碌時仍可先輸入下一則。 */
-export function Composer({ id, value, onChange, onSubmit, placeholder, sending, canSend, reason, maxLength = 16_000, helper, extraActions, label, showVoice = true }: ComposerProps) {
+export function Composer({ id, value, onChange, onSubmit, placeholder, sending, canSend, reason, maxLength = 16_000, ariaDescribedBy, helper, extraActions, label, showVoice = true }: ComposerProps) {
   const field = useRef<HTMLTextAreaElement>(null);
   const count = Array.from(value).length;
   const over = count > maxLength;
@@ -87,10 +87,10 @@ export function Composer({ id, value, onChange, onSubmit, placeholder, sending, 
   }
   function submit(event: FormEvent) { event.preventDefault(); if (canSend && value.trim() && !over) onSubmit(); }
   return <form className="composer" onSubmit={submit}>
-    {reason ? <p className="composer-reason" role="status">{reason}</p> : null}
+    {reason ? <p id={`${id}-reason`} className="composer-reason" role="status">{reason}</p> : null}
     <div className="composer-box">
       <label className="sr-only" htmlFor={id}>{label}</label>
-      <textarea id={id} ref={field} rows={1} value={value} placeholder={placeholder} disabled={sending} onChange={(event) => onChange(event.target.value)} onKeyDown={key} aria-invalid={over} aria-describedby={`${id}-help`} />
+      <textarea id={id} ref={field} rows={1} value={value} placeholder={placeholder} disabled={sending} onChange={(event) => onChange(event.target.value)} onKeyDown={key} aria-invalid={over} aria-describedby={[`${id}-help`, reason && `${id}-reason`, ariaDescribedBy].filter(Boolean).join(' ')} />
       <div className="composer-row">
         <div className="composer-tools">{showVoice ? <VoiceInputButton disabled={sending} onTranscript={(text) => onChange(value.trim() ? `${value.trimEnd()} ${text}` : text)} /> : null}{extraActions}</div>
         <span id={`${id}-help`} className={`composer-help${over || count > maxLength - 2000 ? ' warn' : ''}`}>{count > maxLength - 2000 ? `${count.toLocaleString('zh-TW')} / ${maxLength.toLocaleString('zh-TW')} 字元` : helper ?? 'Enter 送出 · Shift+Enter 換行'}</span>

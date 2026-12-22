@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Button, DataTable } from '@agent-gateway/ui';
 import { formatDate, Loading, Notice, ReportLink, RunProblem, RunStatusBadge, runKindLabel } from './components';
 import { RunArtifacts } from './RunArtifacts';
-import { DelegatedEvidence } from './DelegatedEvidence';
+import { HistoryEvidence } from './DelegatedEvidence';
 import { CancelRunButton } from './TestActions';
 import { scriptOriginLabel } from './capabilities';
 import { RefreshIcon } from './icons';
@@ -84,7 +84,7 @@ export function RunHistory({ api, apiBase, runs, group, showReportChoice, loadin
               <ReportLink reportUrl={run.reportUrl} apiBase={apiBase} />
               <FeedbackReportLink url={run.feedbackReportUrl} />
               <RunArtifacts api={api} apiBase={apiBase} run={run} />
-              {run.kind === 'validation' ? <DelegatedEvidence api={api} runId={run.id} /> : null}
+              {run.kind === 'validation' ? <HistoryEvidence api={api} runId={run.id} /> : null}
             </>}
             {isActiveRun(run) ? <>
               {onWatch && canWatchRun(run) ? <button className="button secondary compact" aria-label={`開始監看任務 ${run.id}`} onClick={() => onWatch(run)}>開始監看</button> : null}

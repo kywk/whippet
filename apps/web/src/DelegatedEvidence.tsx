@@ -1,17 +1,29 @@
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { Loading, Notice } from './components';
 import { useResource } from './hooks';
 import { BLOCKED_REASON, EVIDENCE_REASON, EVIDENCE_STATUS } from './delegatedEvidenceText';
 import type { DelegatedEvidenceApi } from './delegatedEvidenceTypes';
 
+// Do not fetch evidence for every validation in a history page. The current
+// plan still shows its evidence immediately, independently of the history.
+export function HistoryEvidence({ api, runId }: { api: DelegatedEvidenceApi; runId: string }) {
+  const [open, setOpen] = useState(false);
+  if (!api.getRunEvidence) return null;
+  return <details className="error-details" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>驗證方式與證據</summary>
+    {open && <DelegatedEvidence api={api} runId={runId} showManaged />}
+  </details>;
+}
+
 /** Shows how Whippet judged a delegated formal validation. Nothing here can adopt or publish a result. */
-export function DelegatedEvidence({ api, runId }: { api: DelegatedEvidenceApi; runId: string }) {
+export function DelegatedEvidence({ api, runId, showManaged = false }: { api: DelegatedEvidenceApi; runId: string; showManaged?: boolean }) {
   const load = useCallback((signal: AbortSignal) => api.getRunEvidence ? api.getRunEvidence(runId, signal) : Promise.resolve(undefined), [api, runId]);
   const result = useResource(load);
   const view = result.data;
   if (result.loading) return <Loading text="讀取驗證證據" />;
-  if (result.error) return <Notice message="無法讀取驗證證據。" />;
-  if (!view || !view.delegated) return null;
+  if (result.error) return <Notice message="無法讀取驗證證據。" retry={result.retry} />;
+  if (!view) return null;
+  if (!view.delegated) return showManaged ? <p className="muted">此驗證未委派給外部 Agent，請參考執行結果與報告。</p> : null;
   const ev = view.evidence;
   const blocked = !view.evidenceAllowsPublish;
   return <section className="delegated-evidence" aria-label="指定 Agent 的正式驗證證據">

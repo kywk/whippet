@@ -6,23 +6,48 @@ export type DiffItem = DiffLine | { kind: 'skip'; count: number };
 export function diffLines(before: string, after: string, limit = 360_000): DiffLine[] | undefined {
   const a = before.split('\n');
   const b = after.split('\n');
-  if (a.length * b.length > limit) return undefined;
-  const width = b.length + 1;
-  const table = new Uint32Array((a.length + 1) * width);
-  for (let i = a.length - 1; i >= 0; i--) {
-    for (let j = b.length - 1; j >= 0; j--) {
-      table[i * width + j] = a[i] === b[j] ? table[(i + 1) * width + j + 1] + 1 : Math.max(table[(i + 1) * width + j], table[i * width + j + 1]);
+  // Edits often touch just one block of a long script. Only the changed
+  // middle needs the quadratic LCS table. Keep a separate output bound so
+  // inserting many blank lines cannot create an unbounded expanded diff.
+  if (a.length + b.length > 20_000) return undefined;
+  let prefix = 0;
+  while (prefix < a.length && prefix < b.length && a[prefix] === b[prefix]) prefix++;
+  let endA = a.length;
+  let endB = b.length;
+  while (endA > prefix && endB > prefix && a[endA - 1] === b[endB - 1]) { endA--; endB--; }
+
+  const height = endA - prefix;
+  const width = endB - prefix;
+  if (height * width > limit) return undefined;
+  const stride = width + 1;
+  const table = new Uint32Array((height + 1) * stride);
+  for (let i = height - 1; i >= 0; i--) {
+    for (let j = width - 1; j >= 0; j--) {
+      const cell = i * stride + j;
+      table[cell] = a[prefix + i] === b[prefix + j]
+        ? table[cell + stride + 1] + 1 : Math.max(table[cell + stride], table[cell + 1]);
     }
   }
+
   const lines: DiffLine[] = [];
   let i = 0; let j = 0;
-  while (i < a.length && j < b.length) {
-    if (a[i] === b[j]) { lines.push({ kind: 'same', text: a[i], before: i + 1, after: j + 1 }); i++; j++; }
-    else if (table[(i + 1) * width + j] >= table[i * width + j + 1]) { lines.push({ kind: 'del', text: a[i], before: i + 1 }); i++; }
-    else { lines.push({ kind: 'add', text: b[j], after: j + 1 }); j++; }
+  function same() {
+    lines.push({ kind: 'same', text: a[i], before: i + 1, after: j + 1 });
+    i++; j++;
   }
-  while (i < a.length) { lines.push({ kind: 'del', text: a[i], before: i + 1 }); i++; }
-  while (j < b.length) { lines.push({ kind: 'add', text: b[j], after: j + 1 }); j++; }
+  while (i < prefix) same();
+  while (i < endA || j < endB) {
+    const cell = (i - prefix) * stride + j - prefix;
+    if (i < endA && j < endB && a[i] === b[j]) same();
+    else if (j === endB || (i < endA && table[cell + stride] >= table[cell + 1])) {
+      lines.push({ kind: 'del', text: a[i], before: i + 1 });
+      i++;
+    } else {
+      lines.push({ kind: 'add', text: b[j], after: j + 1 });
+      j++;
+    }
+  }
+  while (i < a.length) same();
   return lines;
 }
 

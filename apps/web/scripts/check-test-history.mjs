@@ -354,6 +354,15 @@ try {
   await page.getByRole('tab', { name: /調整測試/ }).click();
   await page.getByRole('button', { name: '繼續調整', exact: true }).click();
   await page.getByRole('list', { name: 'AI 執行與分析步驟' }).getByText('正在讀取目前草稿內容…', { exact: true }).waitFor();
+  const evidenceRow = page.locator(`#side-panel-runs [data-run-id="${validation.id}"]`);
+  const toggle = evidenceRow.getByText('驗證方式與證據');
+  const evidenceReads = () => calls.filter(({ path }) => path === `/runs/${validation.id}/evidence`).length;
+  await toggle.waitFor();
+  assert.equal(evidenceReads(), 0);
+  await toggle.press('Enter');
+  await evidenceRow.getByText(/此驗證未委派/).waitFor();
+  assert.equal(evidenceReads(), 1);
+  await toggle.press('Enter');
   const previous = page.getByRole('region', { name: '續接驗證' });
   const refresh = previous.getByRole('button', { name: '重新整理驗證紀錄' });
   await refresh.waitFor();

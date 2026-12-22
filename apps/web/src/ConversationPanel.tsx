@@ -1,7 +1,7 @@
 import { diagnostic } from './AdvancedInfo';
 import { ConversationPlan } from './ConversationPlan';
 import { MessageReceipt, ReceiptHistory, receiptPending, useConversationInput } from './ConversationState';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ApiError, errorMessage, type MessageProgress } from './api';
 import { Loading, Notice, ReportLink, RunProblem, RunStatusBadge } from './components';
@@ -385,10 +385,10 @@ export function ConversationPanel({ workflowSequence, api, apiBase, testId, edit
     </span>
   </>;
 
-  function refreshConversation() {
+  const refreshConversation = useCallback(() => {
     setRefreshRevision((value) => value + 1);
     onRefreshRuns();
-  }
+  }, [onRefreshRuns]);
 
   const conversationId = conversation?.id;
   const reportApi = testKind === 'test' && draft.validationStatus === 'succeeded' && draft.validationRunId && !draftDirty ? api.draftCustomReport : undefined;
@@ -424,7 +424,8 @@ export function ConversationPanel({ workflowSequence, api, apiBase, testId, edit
         {messages.map((message, index) => message.role === 'user'
           ? <UserTurn key={message.id} message={message} />
           : <ConversationMessage key={message.id} avatar={avatar} message={message} latest={index === lastAssistantIndex} loadScript={loadScript}
-            run={runById(message.runId)} validation={runById(message.validationRunId)} apiBase={apiBase} onRefreshRuns={refreshConversation} onUseCandidate={onUseCandidate} onRequestRepair={() => { void send(repairPrompt); }} candidateDisabled={blocked || planMode || message !== lastMessage || message.baseRevision !== draft.revision} actions={message === lastMessage ? recommendationActions : null} />)}
+            run={runById(message.runId)} validation={runById(message.validationRunId)} apiBase={apiBase} onRefreshRuns={refreshConversation} onUseCandidate={onUseCandidate} onRequestRepair={index === lastAssistantIndex ? () => { void send(repairPrompt); } : undefined}
+            candidateDisabled={blocked || planMode || message !== lastMessage || message.baseRevision !== draft.revision} actions={message === lastMessage ? recommendationActions : null} />)}
         {similarTest ? <UserTurn message={{ id: similarTest.id, role: 'user', content: similarTest.content, createdAt: similarTest.createdAt }} /> : null}
         {similarTest ? <AssistantTurn avatar={avatar}>
           <section className="artifact" aria-label="相似測試確認">
@@ -546,10 +547,10 @@ function ScriptComparison({ messageId, loadScript, isCandidate, candidateDisable
   </>;
 }
 
-function ConversationMessage({ avatar, message, latest, loadScript, run, validation, apiBase, onRefreshRuns, onUseCandidate, onRequestRepair, candidateDisabled, actions }: {
+const ConversationMessage = memo(function ConversationMessage({ avatar, message, latest, loadScript, run, validation, apiBase, onRefreshRuns, onUseCandidate, onRequestRepair, candidateDisabled, actions }: {
   avatar: AssistantAvatar;
   message: ConversationPageMessage; latest: boolean; loadScript: LoadScript; run?: Run; validation?: Run; apiBase: string;
-  onRefreshRuns: () => void; onUseCandidate: (script: string) => boolean; onRequestRepair: () => void; candidateDisabled: boolean;
+  onRefreshRuns: () => void; onUseCandidate: (script: string) => boolean; onRequestRepair?: () => void; candidateDisabled: boolean;
   actions: ReactNode;
 }) {
   const hasScript = message.hasProposedScript || message.appliedRevision !== undefined;
@@ -568,4 +569,4 @@ function ConversationMessage({ avatar, message, latest, loadScript, run, validat
     </section> : null}
     {latest ? <span className="sr-only">最新一則 AI 回覆</span> : null}
   </AssistantTurn>;
-}
+});
