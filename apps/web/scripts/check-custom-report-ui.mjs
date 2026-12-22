@@ -99,6 +99,11 @@ async function useFixture(route) {
     if (query.get('view') === 'formal') return respond({ items: [], nextAfter: null, weekly: { total: 0, passed: 0, unsuccessful: 0 } });
     return respond({ items: [], testIds: [testId], cursor: 'fixture', nextAfter: null, completed: [], formalChanged: false, hasMore: false });
   }
+  if (method === 'GET' && path.endsWith('/events')) {
+    const receipt = receipts.get(path.slice(0, -'/events'.length));
+    assert.ok(receipt && receipt.sequence > Number(query.get('after')));
+    return respond({ type: 'receipt', id: receipt.requestId, sequence: receipt.sequence });
+  }
   if (receipts.has(path)) return respond(receipts.get(path));
   if (runs.some(run => path === `/api/runs/${run.id}`)) return respond(runs.find(run => path === `/api/runs/${run.id}`));
   if (path === testPath) return respond(test);

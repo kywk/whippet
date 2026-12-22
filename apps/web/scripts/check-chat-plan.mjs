@@ -393,6 +393,8 @@ async function checkWorkspace(instance, engine, width) {
         return reply({ user });
       }
       if (path === '/workspaces') return reply({ items: [{ ...workspace, permissions: { ...workspace.permissions, manageTests: allowed, manageSettings: true } }] });
+      if (path === '/workspaces/' + workspaceId + '/agent-assignments' && method === 'GET') return reply({ revision: 1, assignments: [] });
+      if (path === '/workspaces/' + workspaceId + '/agent-sources' && method === 'GET') return reply({ items: [] });
       if (path === '/workspaces/' + workspaceId + '/conversation') return reply({ id: workspace.conversationId, workspaceId, ownerType: 'workspace',
         contextRevision: 0, conversationSummary: null, messages: [], activeRunId: null, messageRequest: receipt });
       if (path === '/workspaces/' + workspaceId + '/messages') {
@@ -418,6 +420,14 @@ async function checkWorkspace(instance, engine, width) {
       }
       if (path.startsWith(requestPath)) {
         assert.ok(path.startsWith(requestPath + receipt.requestId));
+        if (path.endsWith('/events')) {
+          const id = receipt.requestId;
+          assert.equal(method, 'GET');
+          assert.equal(url.searchParams.get('after'), '1');
+          await new Promise(resolve => setTimeout(resolve, 50));
+          if (outcome === 'accepted' || receipt?.requestId !== id) return route.fulfill({ status: 204 }).catch(() => {});
+          return reply({ type: 'receipt', id, sequence: 2 });
+        }
         if (path.endsWith('/cancel')) outcome = 'cancelled';
         if (outcome === 'accepted') return reply(receipt);
         receipt = { ...receipt, state: outcome, sequence: 2, conversationId: useCase.conversationId };
@@ -440,13 +450,9 @@ async function checkWorkspace(instance, engine, width) {
         current = { ...proposal, status: 'running' };
         return reply({ plan: current });
       }
+      const evidenceRun = [moduleRun, expired, priorRun, failed, result].find(run => path === '/runs/' + run.id + '/evidence');
+      if (method === 'GET' && evidenceRun) return reply({ runId: evidenceRun.id, delegated: false, artifacts: [], evidenceAllowsPublish: false });
       if (path === '/runs/' + moduleRun.id) return reply(moduleRun);
-      if (path === '/plans/' + planId + '/stages/check/revalidate') {
-        assert.match(request.headers()['idempotency-key'], /^[a-f0-9-]{36}$/);
-        assert.deepEqual(body, { confirmed: true, planRevision: 1, sourceValidationRunId: moduleRun.id, candidateVersionId: uuid(534) });
-        workflow = { phase: 'reconciling', actions: ['refresh'], reasonCode: 'result_unknown' };
-        return reply({ run: { ...moduleRun, id: uuid(535), status: 'queued' } }, 202);
-      }
       if (path === '/runs/' + expired.id) return reply(expired);
       if (path === '/runs/' + saved.id) return reply(saved);
       if (path === '/plans/' + planId + '/stages/check/continue') {
@@ -454,12 +460,6 @@ async function checkWorkspace(instance, engine, width) {
         workflow = { phase: 'running', actions: ['view_progress'] };
         current = { ...proposal, status: 'running' };
         return reply({ plan: current });
-      }
-      if (path === '/plans/' + planId + '/revalidate') {
-        assert.match(request.headers()['idempotency-key'], /^[a-f0-9-]{36}$/);
-        assert.deepEqual(body, { confirmed: true, planRevision: 1, sourceValidationRunId: expired.id, bundleHash: 'e'.repeat(64) });
-        workflow = { phase: 'reconciling', actions: ['refresh'], reasonCode: 'result_unknown' };
-        return reply({ run: { ...result, id: uuid(530), status: 'queued' } }, 202);
       }
       if (path === summaryPath && method === 'POST') {
         assert.deepEqual(body, { planRevision: 1, validationRunId: result.id });
@@ -589,27 +589,23 @@ async function checkWorkspace(instance, engine, width) {
       workflow = { phase: 'blocked', actions: [], reasonCode: 'user_cancelled' };
       await query();
       await card.getByText(/已依要求停止/).waitFor();
+      // Older servers can still advertise the retired plan or stage action.
+      // Do not offer a confirmation or post to either obsolete endpoint.
       workflow = { phase: 'blocked', actions: ['revalidate'], reasonCode: 'lease_expired', bundleHash: 'e'.repeat(64) };
       await query();
-      page.once('dialog', dialog => dialog.dismiss());
-      await button('重新驗證').click();
-      assert.equal(posts.length, before);
+      await card.getByText(/無法辨識目前進度/).waitFor();
+      assert.equal(await button('重新驗證').count(), 0);
       await screenshot('expired');
-      page.once('dialog', dialog => dialog.accept());
-      await button('重新驗證').click();
+      workflow = { phase: 'reconciling', actions: ['refresh'], reasonCode: 'result_unknown' };
+      await query();
       await card.getByText(/正在核對這次執行結果/).waitFor();
-      assert.deepEqual(posts.slice(before), ['/plans/' + planId + '/revalidate']);
       current = { ...proposal, status: 'stopped', stages: [{ ...stage, status: 'failed', moduleTestId: saved.testId,
         draftRevision: 4, authorRunId: saved.id, candidateVersionId: uuid(534), validationRunId: moduleRun.id }] };
-      workflow = { phase: 'blocked', actions: ['revalidate'], reasonCode: 'lease_expired', runId: moduleRun.id, candidateVersionId: uuid(536) };
+      workflow = { phase: 'blocked', actions: ['revalidate'], reasonCode: 'lease_expired', runId: moduleRun.id, candidateVersionId: uuid(534) };
       await query();
-      await card.getByText(/租約已逾期/).waitFor();
+      await card.getByText(/無法辨識目前進度/).waitFor();
       assert.equal(await button('重新驗證').count(), 0);
-      workflow.candidateVersionId = uuid(534);
-      await query();
-      page.once('dialog', dialog => dialog.accept());
-      await button('重新驗證').click();
-      await card.getByText(/正在核對這次執行結果/).waitFor();
+      assert.equal(posts.length, before);
       workflow = { phase: 'blocked', actions: ['continue'], runId: saved.id };
       current = { ...proposal, status: 'stopped', stages: [{ ...stage, status: 'authoring', moduleTestId: saved.testId, draftRevision: 4, authorRunId: saved.id }] };
       await query();
@@ -621,8 +617,7 @@ async function checkWorkspace(instance, engine, width) {
       await query();
       await button('重新產生摘要').click();
       await card.getByText('正在整理摘要').waitFor();
-      assert.deepEqual(posts.slice(before + 1), ['/plans/' + planId + '/stages/check/revalidate',
-        '/plans/' + planId + '/stages/check/continue', summaryPath]);
+      assert.deepEqual(posts.slice(before), ['/plans/' + planId + '/stages/check/continue', summaryPath]);
       workflow = undefined;
       Object.assign(summary, { status: 'succeeded', publishReady: true });
       await query();

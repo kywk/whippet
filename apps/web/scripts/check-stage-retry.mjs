@@ -51,7 +51,8 @@ try{for(const [size,width]of [['desktop',1440],['narrow',390]].filter(([name])=>
  else if(path===`/tests/${tid}/editing-sessions`)data={items:[session()]};
  else if(path.endsWith('/conversation'))data={id:'chat',testId:tid,editingSessionId:sid,messages:[],nextCursor:null};
  else if(path===`/tests/${tid}/runs`){const items=query.get('scope')==='formal'||query.get('active')==='true'||(query.has('ids')&&!query.get('ids').split(',').includes(run.id))?[]:[run];data=query.get('view')==='summary'?{items,nextAfter:null}:{items};}
- else if(path===`/runs/${run.id}`)data=run;
+ else if(path===`/runs/${run.id}` && method==='GET')data=run;
+ else if(path===`/runs/${run.id}/evidence` && method==='GET')data={runId:run.id,delegated:false,artifacts:[],evidenceAllowsPublish:false};
  else if(path.endsWith('/artifacts'))data={items:[]};
  else if(path===`/tests/${tid}/plan`)data={plan:plan()};
  else if(path===`/plans/${pid}/summary`&&method==='GET')data={summary:null};

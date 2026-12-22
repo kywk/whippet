@@ -2,6 +2,14 @@
 
 需求與技術邊界見 [MVP 規格](../requirements/mvp.md) 與 [架構設計](../architecture/design.md)。
 
+## 工作台體驗與效能
+
+完成 · Codex · 2026-12-23 · 工作區狀態篩選、分頁、執行概覽、延後載入歷史證據與編輯器、腳本差異及活動查詢。相較 `31a6c12`，本機 1,000 筆案例的摘要請求由 40 降至 10 次，模擬 API 畫面就緒中位數 444 → 124 ms。PostgreSQL 16 的 1 萬筆紀錄集中／平均分布時，Go 整批讀取中位數分別為 710 → 32 ms、435 → 44 ms。
+
+Web 建置、Chromium／WebKit 選測、21 組模擬流程、Go 全套單元測試、活動查詢整合與競態檢查、Nginx 靜態檔壓縮通過。`ca5ded5` 已移除重新驗證，E12 過期情境只驗證拒絕舊動作與保留取消紀錄。本機比較報告見 `~/workspace/tests/whippet/ux-perf-1223/results/index.html`。
+
+Lab Masa 已部署 `31a6c12-ux-a634d5763c3f`。桌面與手機登入頁、靜態檔壓縮及 3 個工作區的活動查詢通過。切換前後資料筆數一致，Manager 維持離線，實際派工與多人併發待驗。
+
 ## Corgi stop/v1
 
 完成 · Codex · aa44ccd 保留取消派工至回收及人工對帳。SDK、PostgreSQL、上游 Gateway 與 Web 選測通過，實站待驗。見[交接](handoff/2026-12-23-corgi-stop.md)。

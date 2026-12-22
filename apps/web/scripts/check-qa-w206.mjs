@@ -1,16 +1,19 @@
 // W2-06 · docs/requirements/qa-workflow/{acceptance.md E01,E10–E12,qa-experience.md §W2-06}
-// Build apps/web from git archive fef41c6. PLAYWRIGHT_MODULE=/absolute/index.mjs
+// Build apps/web and set PLAYWRIGHT_MODULE=/absolute/index.mjs
 // node apps/web/scripts/check-qa-w206.mjs /absolute/apps/web/dist [scenario]
 // Synthetic Web rehearsal only. No listener, proxy, live mode or external credentials.
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 
 const pw = await import(process.env.PLAYWRIGHT_MODULE ?? 'playwright');
 const dist = resolve(process.argv[2] ?? new URL('../dist', import.meta.url).pathname);
 const index = await readFile(resolve(dist, 'index.html'));
-const out = await mkdtemp('/private/tmp/whippet-w206-round-');
+const root = resolve(process.env.WHIPPET_QA_LOCAL ?? resolve(homedir(), 'workspace/tests/whippet/qa-workflow'));
+await mkdir(root, { recursive: true });
+const out = await mkdtemp(resolve(root, 'whippet-w206-round-'));
 console.log(out);
 const origin = 'https://w206.invalid';
 const prompt = '訪客開啟晴日小舖，確認購物車是空的。柳橙氣泡飲一罐 60 元，加入一罐再增加一罐，每一步都檢查數量和合計。';
@@ -171,15 +174,6 @@ async function fixture(context, identity, log) {
         s.phase = 'cancelling';
         return reply({ plan: plan() });
       }
-      if (p === planPath + '/revalidate') {
-        assert.equal(s.phase, 'expired');
-        assert.deepEqual(body, { confirmed: true, planRevision: 1, sourceValidationRunId: id(10), bundleHash: batch });
-        assert.match(req.headers()['idempotency-key'], /^[a-f0-9-]{36}$/);
-        s.phase = 'waiting';
-        const run = { ...base, id: id(11), kind: 'validation', status: 'queued' };
-        s.runs.unshift(run);
-        return reply({ run }, 202);
-      }
       if (p === planPath + '/summary') {
         assert.equal(s.phase, 'summary');
         assert.deepEqual(body, { planRevision: 1, validationRunId: id(10) });
@@ -210,6 +204,12 @@ async function fixture(context, identity, log) {
     if (p === ws + '/tests') return reply({ items: s.created ? [resource()] : [] });
     if (p === ws + '/run-activity') return reply({ items: [], cursor: '1', testIds: s.created ? [testId] : [],
       completed: [], formalChanged: false, hasMore: false, nextAfter: null, weekly: { total: 0, passed: 0, unsuccessful: 0 } });
+    if (s.receipt && p === ws + '/message-requests/' + s.receipt.requestId + '/events') {
+      assert.equal(q.get('after'), '1');
+      await new Promise(resolve => setTimeout(resolve, 50));
+      if (!s.dispatch) return route.fulfill({ status: 204 }).catch(() => {});
+      return reply({ type: 'receipt', id: s.receipt.requestId, sequence: 2 });
+    }
     if (s.receipt && p === ws + '/message-requests/' + s.receipt.requestId) {
       if (s.dispatch && s.phase === 'empty') {
         s.phase = 'plan';
@@ -373,17 +373,19 @@ async function walk(browser, engine, width, scenario) {
       await see(/正在核對這次執行結果/);
       assert.ok(log.requests.slice(reads).some(r => r.p === test + '/plan'));
       if (scenario === 'E12-expired') {
+        // A stale server can advertise the removed revalidate action.
+        // Preserve the cancelled run and reject the unknown action even after reload.
         s.complete('expired');
         await act('查詢進度');
-        await see(/租約已逾期/);
+        await see(/無法辨識目前進度/);
+        assert.equal(await button('重新驗證').count(), 0);
         await blocked('expired');
-        page.once('dialog', dialog => dialog.accept());
-        await act('重新驗證');
-        expected.push(planPath + '/revalidate');
-        await see(/正在核對這次執行結果/);
+        await reload('重整過期驗證');
+        await see(/無法辨識目前進度/);
+        assert.equal(await button('重新驗證').count(), 0);
         assert.equal(s.runs.find(r => r.id === id(10)).status, 'cancelled');
-        assert.equal(s.runs[0].id, id(11));
-        return blocked('revalidate');
+        assert.equal(s.runs.filter(r => r.kind === 'validation').length, 1);
+        return blocked('expired-reload');
       }
     }
     s.complete(['E10','missing','summary'].includes(scenario) ? scenario : 'ready');
@@ -496,7 +498,7 @@ async function walk(browser, engine, width, scenario) {
   }
 }
 
-await save('scope.json', { candidate: 'fef41c6', indexSHA256: createHash('sha256').update(index).digest('hex'),
+await save('scope.json', { candidate: process.env.WHIPPET_QA_CANDIDATE ?? 'local', indexSHA256: createHash('sha256').update(index).digest('hex'),
   started: new Date().toLocaleString('zh-TW', { timeZone: 'Asia/Taipei' }), mode: 'synthetic UI only',
   human: 'UNVERIFIED', assistance: 'UNVERIFIED', realModel: 'BLOCKED', worker: 'UNVERIFIED', corgi: 'UNVERIFIED' });
 for (const engine of ['chromium','webkit']) {
