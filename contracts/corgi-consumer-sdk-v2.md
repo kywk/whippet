@@ -28,3 +28,11 @@ Server 使用[內附 SDK](../third_party/corgi-sdk-go/README.md)。Gateway 位�
 - 無 taskId 時，沿用凍結的來源版本、子案、別名及原 messageId。對 Agent HTTP base 呼叫 `GET /v1/tasks?pageSize=1`，以 `A2A-Extensions` 指定上述 URI，`Corgi-Message-Id` 為原 messageId 的 UTF-8 位元組經無填補的 base64url 編碼。
 - 回應須回顯該 extension，且 `Corgi-Lookup: found` 對應 `tasks` 恰一筆、`unknown` 對應空陣列。缺欄或不一致即拒絕。查件只回摘要。找回已完成的任務時，依 taskId 再取完整成果，核對 contextId 和終態，並沿用原始回條驗證。查無、已刪、查詢失敗都保留占用，僅補查至期限，仍無法確認則交人工對帳。
 - 已知 taskId 可直接以 `POST /v1/tasks/{id}:subscribe` 及 JSON 本文 `{}` 續訂 SSE。事件僅作通知，斷線可依原 taskId 補查，結算以 GetTask 取得的任務與回條為準。
+
+## 取消與回收 stop/v1
+
+內附 Go SDK 由上游 [87243496](https://github.com/kywk/corgi/tree/872434964e2efabc7c05486f423a22094f1c5d24/sdks/go) 的 sdks/go 原樣取得，Git tree 為 `51c592dae3144abf7e0edc851831dfa240321d9e`。前版對應 49b6ba0c。Server 的 go.mod 保留 v0.0.0 與相對 replace，沒有新增外部依賴或 go.sum 變動。可用 `git rev-parse HEAD:third_party/corgi-sdk-go` 核對。
+
+只使用原 Gateway 的 GetTask 回應。依[上游契約](https://github.com/kywk/corgi/blob/872434964e2efabc7c05486f423a22094f1c5d24/contracts/a2a.md#outbound-停止查證-stopv1)，Task.metadata 的 `https://corgi.internal/ext/stop/v1` 無離線簽章。使用 SDK ConfirmedStop 核對 TASK_STATE_CANCELED、Task.id、taskId、attemptId、nodeId，以及正整數 UTC 毫秒 canceledAtMs ≤ stoppedAtMs ≤ releasedAtMs ≤ 現在。預期 taskId 來自已保存的派工，執行識別來自獨立可信紀錄。單獨的停止時間只供顯示。
+
+Run 維持 cancelling，活動摘要可帶 error 原因碼。切換或重新指派受阻時回傳 HTTP 409 與 corgi_reconciliation_required。即使查證成功，仍須完成[人工對帳](../docs/guides/corgi-operations-runbook.md#取消與人工對帳)。

@@ -2,6 +2,10 @@
 
 需求與技術邊界見 [MVP 規格](../requirements/mvp.md) 與 [架構設計](../architecture/design.md)。
 
+## Corgi stop/v1
+
+完成 · Codex · aa44ccd 保留取消派工至回收及人工對帳。SDK、PostgreSQL、上游 Gateway 與 Web 選測通過，實站待驗。見[交接](handoff/2026-12-23-corgi-stop.md)。
+
 ## AI 執行效能 WP
 
 [規格](../requirements/ai-performance/spec.md) · [架構](../architecture/ai-performance.md) · [驗收](../requirements/ai-performance/acceptance.md) · [開工](../requirements/ai-performance/pm-prompt.md) · [任務卡](../requirements/ai-performance/tickets/README.md)

@@ -18,3 +18,12 @@ Server 的 [internal/corgi](../../services/server/internal/corgi/) 負責[SDK �
 - 完成時保留原始回應位元組以驗證 receipt/v1。Server 從 Task 或 Artifact metadata 取得回條，以 `/v1/.well-known/jwks.json` 的 Ed25519 公鑰核驗 JWS、taskId 與原始內容 SHA-256。通過後僅保存已核驗的節點、attempt 和摘要，候選內容仍依角色格式與工作區權限檢查。
 
 部署與疑難排解見[操作手冊](../guides/corgi-operations-runbook.md)。
+
+## 取消後的派工保護
+
+Whippet 是 B 類消費端。workspace-setup、qa-author 透過 Server 派工。內建 Worker、MCP 接單和第三方 Harness 都不負責 Corgi Outbound 領件，也不傳 execution.stop。Corgi 撰稿只收候選內容，不授予工具或正式發佈權限。
+
+- 未送出且可證明未受理時，可直接取消。可能送達後，Run 鎖、原操作鍵和租約版本阻擋舊結果。取消、逾時、撤權、遠端取消終態均保留原派工，延遲成功不套用。原來源版本或子案不符時不切換到新端點。
+- dispatch_attempts.progress.corgi 沿用既有 JSONB。cancelIntent 記錄要求，cancelLookup 表示下一次先查件，cancelAccepted 記錄取消回覆，a2aState 保存上游狀態。送取消前先持久化查回意圖。SSE 只喚醒查詢。無 taskId 時沿用 recovery/v1 與原 messageId，期限到仍不明則轉人工處理。
+- binding 來自管理員核對的獨立領件紀錄，與已驗簽的 executor 分開。一般取消沒有完成回條，無法只靠目前 SDK 自動取得可信執行身分。stop 記錄已核對時間，查核異常看 reason 和 agent_audit。只在狀態或證據變化時記錄，避免輪詢重複寫入。
+- 程序退出、槽位釋放及業務對帳分開判斷。完整證據轉入 reconciling 階段，派工仍為 cancelling。corgi_capacity 持續占用同來源子案，角色指派與新路由另查工作區同角色的未結派工，撤權仍可執行。逐筆對帳後才關閉，原 Run 不可重播。新工作仍須通過當前授權及輸入檢查。
