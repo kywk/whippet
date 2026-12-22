@@ -239,6 +239,10 @@ func TestWorkspaceRunActivityPostgres(t *testing.T) {
 		if older.Cursor != nil || len(older.TestIDs) != 1 || older.TestIDs[0] == base.TestIDs[0] {
 			t.Fatalf("bad snapshot continuation: %+v", older)
 		}
+		end, _ := snapshot("&limit=100&after=" + older.TestIDs[0])
+		if end.Cursor != nil || end.NextAfter != nil || len(end.TestIDs)+len(end.Items) != 0 {
+			t.Fatalf("expected empty final page with no new cursor: %+v", end)
+		}
 		hasLegacyReport := false
 		for _, run := range append(base.Items, older.Items...) {
 			hasLegacyReport = hasLegacyReport || run.ID == formal && run.ReportURL == "/api/runs/"+formal+"/artifacts/report.html"
@@ -367,6 +371,35 @@ func TestWorkspaceRunActivityPostgres(t *testing.T) {
 		}
 		if large.Total-small.Total != 14250 || large.Passed-small.Passed != 4750 || large.Unsuccessful-small.Unsuccessful != 4750 {
 			t.Fatalf("server seven-day metrics: 1k=%+v, 20k=%+v", small, large)
+		}
+		// One very busy test surrounded by tests with no runs. Empty tests
+		// must not inherit their neighbour's latest formal result.
+		existing, _ := snapshot("&limit=100")
+		if _, err := p.DB.ExecContext(ctx, `INSERT INTO tests(id,workspace_id,name)
+			SELECT md5('empty-'||i)::uuid,$1,'Empty test' FROM generate_series(1,$2::int) i`,
+			workspaceID, 100-len(existing.TestIDs)); err != nil {
+			t.Fatal(err)
+		}
+		full, _ := snapshot("&limit=100")
+		if len(full.TestIDs) != 100 || full.NextAfter != nil {
+			t.Fatalf("unexpected full snapshot page: %d tests, next %v", len(full.TestIDs), full.NextAfter)
+		}
+		var latest string
+		for _, item := range full.Items {
+			if item.Kind == "run" {
+				if item.TestID != publishedID {
+					t.Fatal("unexpected formal run in sparse snapshot")
+				}
+				// A separate latest-by-finish anchor can follow in queue order.
+				if latest == "" {
+					latest = item.ID
+				}
+			}
+		}
+		var expected string
+		if err := p.DB.QueryRowContext(ctx, `SELECT id FROM runs WHERE test_id=$1 AND kind='run'
+			ORDER BY queue_seq DESC LIMIT 1`, publishedID).Scan(&expected); err != nil || latest != expected {
+			t.Fatal("snapshot lost latest formal run", err, latest, expected)
 		}
 	})
 }

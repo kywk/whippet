@@ -182,47 +182,29 @@ func (p *store) WorkspaceRunActivitySnapshot(ctx context.Context, workspaceID st
 		return page, err
 	}
 	defer tx.Rollback()
-	if options.After == "" {
-		var snapshot string
-		if err := tx.QueryRowContext(ctx, `SELECT pg_current_snapshot()::text`).Scan(&snapshot); err != nil {
-			return page, err
-		}
-		cursor := (ActivityCursor{WorkspaceID: workspaceID, Since: snapshot}).Encode()
-		page.Cursor = &cursor
-	} else {
-		var exists bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM tests WHERE workspace_id=$1 AND id=$2)`,
-			workspaceID, options.After).Scan(&exists); err != nil {
-			return page, err
-		}
-		if !exists {
-			return page, core.ErrInvalid
-		}
-	}
-	rows, err := tx.QueryContext(ctx, `SELECT id FROM tests WHERE workspace_id=$1 AND deleted_at IS NULL
-	    AND ($2::uuid IS NULL OR id>$2::uuid) ORDER BY id LIMIT $3`,
-		workspaceID, nullableCursorID(options.After), options.Limit+1)
+	// Fetch the cursor (first page) or validate its anchor (later pages)
+	// together with the page IDs, even when the page is empty.
+	var snapshot string
+	var valid bool
+	err = tx.QueryRowContext(ctx, `SELECT
+	    CASE WHEN $2::uuid IS NULL THEN pg_current_snapshot()::text ELSE '' END,
+	    $2::uuid IS NULL OR EXISTS (SELECT 1 FROM tests WHERE workspace_id=$1 AND id=$2),
+	    ARRAY(SELECT id FROM tests WHERE workspace_id=$1 AND deleted_at IS NULL
+	        AND ($2::uuid IS NULL OR id>$2) ORDER BY id LIMIT $3)`,
+		workspaceID, nullableCursorID(options.After), options.Limit+1).Scan(&snapshot, &valid, pq.Array(&page.TestIDs))
 	if err != nil {
 		return page, err
 	}
-	defer rows.Close()
-	page.TestIDs = []string{}
-	for rows.Next() {
-		if len(page.TestIDs) == options.Limit {
-			page.NextAfter = &page.TestIDs[options.Limit-1]
-			break
-		}
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return page, err
-		}
-		page.TestIDs = append(page.TestIDs, id)
+	if !valid {
+		return page, core.ErrInvalid
 	}
-	if err := rows.Close(); err != nil {
-		return page, err
+	if options.After == "" {
+		cursor := (ActivityCursor{WorkspaceID: workspaceID, Since: snapshot}).Encode()
+		page.Cursor = &cursor
 	}
-	if err := rows.Err(); err != nil {
-		return page, err
+	if len(page.TestIDs) > options.Limit {
+		page.TestIDs = page.TestIDs[:options.Limit]
+		page.NextAfter = &page.TestIDs[options.Limit-1]
 	}
 	page.Items, err = readRunActivitySummary(ctx, tx, workspaceID, page.TestIDs)
 	if err != nil {
@@ -256,7 +238,11 @@ func readRunActivitySummary(ctx context.Context, db core.QueryDB, workspaceID st
     LEFT JOIN drafts d ON d.test_id=t.id
     LEFT JOIN editing_sessions s ON s.id=d.editing_session_id AND s.status IN ('active','discarding')
     CROSS JOIN LATERAL (
-        (SELECT id FROM runs WHERE test_id=t.id AND kind='run' ORDER BY queue_seq DESC LIMIT 1)
+        -- Keep both index keys in the ordering. With equality PostgreSQL can
+        -- drop test_id from the sort and scan the global queue backwards
+        -- for every empty test when one test owns most of the history.
+        (SELECT id FROM runs WHERE test_id BETWEEN t.id AND t.id AND kind='run'
+         ORDER BY test_id,queue_seq DESC LIMIT 1)
         UNION
         (SELECT id FROM runs WHERE test_id=t.id AND status IN ` + runActivityTerminal + `
          ORDER BY COALESCE(finished_at,created_at) DESC,queue_seq DESC LIMIT 1)
@@ -314,6 +300,12 @@ func (p *store) WorkspaceRunActivityChanges(ctx context.Context, workspaceID str
 	if cursor.Through == "" {
 		if err := tx.QueryRowContext(ctx, `SELECT pg_current_snapshot()::text`).Scan(&cursor.Through); err != nil {
 			return result, err
+		}
+		// Only compare against a fresh server snapshot, never a continuation
+		// supplied by the client. Equal snapshots have no newly visible XIDs.
+		if cursor.Through == cursor.Since {
+			result.Cursor = (ActivityCursor{WorkspaceID: workspaceID, Since: cursor.Since}).Encode()
+			return result, tx.Commit()
 		}
 		cursor.XID = "0"
 	}
