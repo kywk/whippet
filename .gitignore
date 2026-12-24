@@ -9,6 +9,7 @@ playwright-report/
 test-results/
 .DS_Store
 *.log
+/local/
 
 # Local Go build output
 /services/server/server
