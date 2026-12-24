@@ -28,6 +28,9 @@ const (
 	ReasonAssignmentChanged  = "assignment_changed"
 	ReasonGrantRevoked       = "grant_revoked"
 	ReasonRejected           = "gateway_rejected"
+	ReasonLocalRejected      = "local_rejected"
+	ReasonKeysUnavailable    = "receipt_keys_unavailable"
+	ReasonNotSent            = "not_sent"
 	ReasonUnavailable        = "alias_unavailable"
 	ReasonNoAccess           = "no_access"
 	ReasonOutputInvalid      = "output_invalid"
@@ -105,6 +108,7 @@ type Progress struct {
 	TraceID           string     `json:"traceId,omitempty"`
 	HTTPStatus        int        `json:"httpStatus,omitempty"`
 	RetryAt           *time.Time `json:"retryAt,omitempty"`
+	RetryStep         uint8      `json:"retryStep,omitempty"`
 	Sends             int        `json:"sends,omitempty"`
 	// Exposed: a request may have been accepted by Corgi (set before sending,
 	// cleared when Corgi definitely refused it).
@@ -116,6 +120,28 @@ type Progress struct {
 	CancelIntent   string            `json:"cancelIntent,omitempty"`
 	Input          json.RawMessage   `json:"input,omitempty"`
 	Executor       Executor          `json:"executor"`
+}
+
+// Persist the backoff across lease handoffs. At the deadline the dispatcher
+// times out an unsent request or starts cancellation for a known task.
+func (p *Progress) scheduleRetry(now, deadline time.Time, reason string, after time.Duration) {
+	if p.Reason != reason {
+		p.RetryStep = 0
+	}
+	delay := time.Second
+	switch reason {
+	case ReasonKeysUnavailable, ReasonNotSent:
+		p.RetryStep = min(p.RetryStep, 5)
+		delay <<= p.RetryStep
+		p.RetryStep = min(p.RetryStep+1, 5)
+	default:
+		p.RetryStep = 0
+	}
+	at := now.Add(max(delay, after))
+	if at.After(deadline) {
+		at = deadline
+	}
+	p.Reason, p.RetryAt = reason, &at
 }
 
 func A2APhase(state string) (Phase, bool) {
@@ -174,7 +200,7 @@ func classifySend(err error) sendFailure {
 	if errors.As(err, &delivery) {
 		switch delivery.status {
 		case rudy.StatusNotSent:
-			f.Kind, f.Reason = sendRetry, "not_sent"
+			f.Kind, f.Reason = sendRetry, ReasonNotSent
 			if reason, ok := refusalReason(agentError(delivery.cause)); ok {
 				f.Kind, f.Reason = sendRejected, reason
 			}

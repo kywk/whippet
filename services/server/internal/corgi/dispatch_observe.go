@@ -29,7 +29,7 @@ func (d *Dispatcher) accepted(ctx context.Context, a attemptRow, task *RemoteTas
 		return cur.view(), nil
 	}
 	p := &cur.P
-	if p.TaskID != "" && (p.TaskID != task.ID || p.ContextID != "" && task.ContextID != "" && p.ContextID != task.ContextID) {
+	if p.TaskID != "" && p.TaskID != task.ID {
 		return cur.view(), errPrincipal
 	}
 	if p.CancelIntent == "" && p.Phase.Terminal() && phase != p.Phase && phase != PhaseCancelled {
@@ -42,7 +42,9 @@ func (d *Dispatcher) accepted(ctx context.Context, a attemptRow, task *RemoteTas
 	if task.Executor.Verified && p.CancelIntent == "" && phase == PhaseCompleted {
 		p.Executor = task.Executor
 	}
-	p.TaskID, p.ContextID, p.A2AState, p.Phase, p.RetryAt = task.ID, firstNonEmpty(task.ContextID, p.ContextID), task.State, phase, nil
+	// contextId is historical audit data. Only taskId identifies the task.
+	p.TaskID, p.A2AState, p.Phase, p.RetryAt = task.ID, task.State, phase, nil
+	p.RetryStep = 0
 	if d.scheduler != nil && !phase.Terminal() && p.CancelIntent == "" {
 		delay := time.Second
 		if !first {
@@ -71,6 +73,8 @@ func (d *Dispatcher) accepted(ctx context.Context, a attemptRow, task *RemoteTas
 		if (!p.CancelAccepted && !phase.Terminal()) || (phase == PhaseCancelled && (first || task.CancelAccepted)) {
 			p.RetryAt = nil
 		}
+	} else if task.keysUnavailable {
+		p.scheduleRetry(d.now(), cur.Deadline, ReasonKeysUnavailable, 0)
 	} else {
 		p.Reason = ""
 	}
@@ -100,7 +104,7 @@ func (d *Dispatcher) accepted(ctx context.Context, a attemptRow, task *RemoteTas
 	}
 	cur.State = state
 	if !phase.Terminal() || p.CancelIntent != "" {
-		if first && d.scheduler != nil && p.CancelIntent == "" {
+		if first && d.scheduler != nil && p.CancelIntent == "" && !task.keysUnavailable {
 			d.scheduler.watch(cur)
 		}
 		return cur.view(), nil
@@ -171,6 +175,11 @@ func (d *Dispatcher) observe(ctx context.Context, a attemptRow) (AttemptView, er
 			return
 		}
 		if q.Phase.Terminal() {
+			return
+		}
+		if errors.Is(err, errReceiptKeys) {
+			q.TraceID, q.HTTPStatus = "", 0
+			q.scheduleRetry(d.now(), a.Deadline, ReasonKeysUnavailable, 0)
 			return
 		}
 		q.Reason, q.TraceID, q.HTTPStatus = f.Reason, f.TraceID, f.HTTPStatus

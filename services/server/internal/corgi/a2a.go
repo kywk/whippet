@@ -13,12 +13,15 @@ import (
 	managed "github.com/kywk/rudy/corgi"
 )
 
+var errReceiptKeys = errors.New("corgi: receipt keys unavailable")
+
 type RemoteTask struct {
-	snapshot             sdk.Object
-	CancelAccepted       bool
-	ID, ContextID, State string
-	Output               any
-	Executor             Executor
+	keysUnavailable bool
+	snapshot        sdk.Object
+	CancelAccepted  bool
+	ID, State       string
+	Output          any
+	Executor        Executor
 }
 
 type RecoveryLease interface {
@@ -96,8 +99,9 @@ func identified(result rudy.Result, err error) (*RemoteTask, error) {
 	if result.TaskID == "" {
 		return nil, err
 	}
-	if err != nil || result.Verification.Receipt.Reason == rudy.ReasonKeysUnavailable {
-		return &RemoteTask{ID: result.TaskID}, nil
+	keysUnavailable := result.Verification.Receipt.Reason == rudy.ReasonKeysUnavailable
+	if err != nil || keysUnavailable {
+		return &RemoteTask{ID: result.TaskID, keysUnavailable: keysUnavailable}, nil
 	}
 	return remoteTask(result), nil
 }
@@ -115,7 +119,7 @@ func (l managedLease) Snapshot(ctx context.Context, p Progress, cancel bool) (*R
 		return nil, err
 	}
 	if result.Verification.Receipt.Reason == rudy.ReasonKeysUnavailable {
-		return nil, errors.New("corgi: receipt keys unavailable")
+		return nil, errReceiptKeys
 	}
 	t := remoteTask(result)
 	if !cancel {

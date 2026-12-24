@@ -19,9 +19,11 @@ Server 使用 Rudy v0.1.1 與[Corgi Go SDK v0.1.0](https://github.com/kywk/corgi
 
 ## A2A 1.0 HTTP+JSON
 
-新派工由 Rudy Resolve 依正式子案 ID 與角色別名核對可用性、路由與名片。Send 再驗目錄、名片及業務契約，設定 `configuration.returnImmediately=true`，message 含固定 messageId、ROLE_USER 和單一 data part。任務以 taskId 識別。Whippet 不補件，新任務可不存 contextId，舊值原樣保留。既有任務依原來源版本、Gateway、子案與別名查件，不重新解析暫停的別名。以 Get 查件。Rudy 依任務的 `status.state` 產生 `a2a.state`，缺少狀態時不採用遠端 metadata 自填的同名欄位。先保存取消意圖與查件標記才呼叫 Cancel。取消回應不作為停止證據。
+新派工由 Rudy Resolve 依正式子案 ID 與角色別名核對可用性、路由與名片。Send 再驗目錄、名片及業務契約，設定 `configuration.returnImmediately=true`，message 含固定 messageId、ROLE_USER 和單一 data part。任務以 taskId 識別。Whippet 不補件，新任務可不存 contextId，舊值原樣保留。既有任務依原來源版本、Gateway、子案與別名查件，不重新解析暫停的別名。以 Get 查件。Rudy 依任務的 `status.state` 產生 `a2a.state`，缺少狀態時不採用遠端 metadata 自填的同名欄位。先保存取消意圖與查件標記才呼叫 Cancel。取消結果不明時先 Get，確認任務仍未結束才對同一 taskId 再送取消。取消回應不作為停止證據。
 
-Rudy 回報 `not_sent` 時清除 Exposed，確定拒絕即結束，暫時失敗可沿用原 messageId 再試。明確拒絕的送件只有限流可依 RetryAfter 延後重試。結果不明時只查回，無法確認時交人工對帳。`TASK_STATE_REJECTED` 是終態，不自動重送。
+Rudy 回報 `not_sent` 時清除 Exposed，確定拒絕即結束，暫時失敗可沿用原 messageId 再試。明確拒絕的送件只有限流可依 RetryAfter 延後重試。送件結果不明時只查回，無法確認時交人工對帳。`TASK_STATE_REJECTED` 是終態，不自動重送。
+
+本機契約或端點政策拒絕記為 `local_rejected`，Gateway 的一般拒絕記為 `gateway_rejected`。暫時未送出（`not_sent`）與驗簽金鑰暫缺（`receipt_keys_unavailable`）各自從 1 秒開始退避，連續失敗時倍增至 32 秒。沿用同一筆派工的 `retryStep`，原因改變或恢復正常時重設。若上游要求更久就依 RetryAfter 等待，原期限優先。到期時未送出的派工逾時結束，已受理的任務進入取消流程。
 
 完成任務只接受一個 Artifact，內含唯一的 part，且 `data` 必須為 JSON 物件。只從 Task metadata 的 `https://corgi.internal/ext/receipt/v1` 取得 JWS。Rudy 以 Gateway JWKS 驗證回條，核對任務、簽章、回條欄位及 `artifacts[0].parts[0].data` 值本身的原始位元組 SHA-256。不得重新編碼、簽署外層陣列、把回條放在 Artifact，或以文字包裝 JSON。缺件、竄改或無法驗證均不套用。金鑰暫時無法取得時保留任務稍後再查。workspace-setup 只接受 proposal 物件，qa-author 只接受 candidate 物件。回條不授予工具、秘密、正式驗證或發佈權限。
 

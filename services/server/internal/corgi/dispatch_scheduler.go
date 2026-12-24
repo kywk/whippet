@@ -256,7 +256,8 @@ func (s *scheduler) watch(a attemptRow) {
 		_ = r.Subscribe(ctx, func(ctx context.Context) error {
 			// Never apply stream data. Only expedite GET for this exact open task.
 			res, err := s.d.DB.ExecContext(ctx, `UPDATE dispatch_attempts SET corgi_due=now()
-    WHERE attempt_id=$1 AND remote_task_id=$2 AND state='running' AND corgi_due>now()`, a.ID, a.P.TaskID)
+    WHERE attempt_id=$1 AND remote_task_id=$2 AND state='running' AND corgi_due>now()
+    AND progress#>>'{corgi,reason}' IS DISTINCT FROM $3`, a.ID, a.P.TaskID, ReasonKeysUnavailable)
 			if err != nil {
 				return err
 			}

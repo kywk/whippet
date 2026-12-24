@@ -45,7 +45,7 @@ func TestRudyPinnedTarget(t *testing.T) {
 func TestRudyDispatch(t *testing.T) {
 	g, _, p, l := fixture(t)
 	task, err := l.SendMessage(t.Context(), p)
-	if err != nil || task.ID == "" || task.ContextID != "" || g.Count(rudytest.Send) != 1 {
+	if err != nil || task.ID == "" || g.Count(rudytest.Send) != 1 {
 		t.Fatal("initial send", err)
 	}
 	req := g.Requests(rudytest.Send)[0]

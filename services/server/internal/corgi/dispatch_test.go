@@ -80,13 +80,36 @@ func TestRefusalReason(t *testing.T) {
 		prefix string
 		ok     bool
 	}{
-		"unavailable": {&UnavailableError{Reason: "SUSPENDED"}, ReasonUnavailable + ":SUSPENDED", true},
-		"api 404":     {&rudy.Error{HTTPStatus: 404}, ReasonNoAccess, true},
-		"plain":       {errors.New("boom"), "", false},
+		"unavailable":           {&UnavailableError{Reason: "SUSPENDED"}, ReasonUnavailable + ":SUSPENDED", true},
+		"local endpoint policy": {rudy.EndpointDenied, ReasonLocalRejected, true},
+		"api 404":               {&rudy.Error{HTTPStatus: 404}, ReasonNoAccess, true},
+		"plain":                 {errors.New("boom"), "", false},
 	} {
 		got, ok := refusalReason(tc.err)
 		if ok != tc.ok || (ok && len(got) < len(tc.prefix)) || (ok && got[:len(tc.prefix)] != tc.prefix) {
 			t.Errorf("%s: %q %v", name, got, ok)
+		}
+	}
+}
+
+func TestDispatchRetrySchedule(t *testing.T) {
+	now := time.Now()
+	deadline := now.Add(time.Minute)
+	for _, reason := range []string{ReasonNotSent, ReasonKeysUnavailable} {
+		var p Progress
+		for _, seconds := range []int{1, 2, 4, 8, 16, 32, 32} {
+			p.scheduleRetry(now, deadline, reason, 0)
+			if got := p.RetryAt.Sub(now); got != time.Duration(seconds)*time.Second {
+				t.Fatal(reason, got)
+			}
+		}
+		p.scheduleRetry(now, deadline, reason, 45*time.Second)
+		if p.RetryAt.Sub(now) != 45*time.Second {
+			t.Fatal("shortened Retry-After")
+		}
+		p.scheduleRetry(now, now.Add(time.Second), reason, 0)
+		if p.RetryAt.Sub(now) != time.Second {
+			t.Fatal("extended deadline")
 		}
 	}
 }

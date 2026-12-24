@@ -32,9 +32,9 @@ type stubLease struct{ sends *int }
 func (l stubLease) SendMessage(_ context.Context, progress corgi.Progress) (*corgi.RemoteTask, error) {
 	*l.sends++
 	if progress.Alias == "qa-author" {
-		return &corgi.RemoteTask{ID: "task-draft", ContextID: "ctx-draft", State: "TASK_STATE_COMPLETED", Executor: corgi.Executor{Verified: true}, Output: map[string]any{"candidate": map[string]any{"message": "已加入標題檢查。", "script": "await page.title();", "requestValidation": false}}}, nil
+		return &corgi.RemoteTask{ID: "task-draft", State: "TASK_STATE_COMPLETED", Executor: corgi.Executor{Verified: true}, Output: map[string]any{"candidate": map[string]any{"message": "已加入標題檢查。", "script": "await page.title();", "requestValidation": false}}}, nil
 	}
-	return &corgi.RemoteTask{ID: "task-stub", ContextID: "ctx-stub", State: "TASK_STATE_COMPLETED", Executor: corgi.Executor{Verified: true},
+	return &corgi.RemoteTask{ID: "task-stub", State: "TASK_STATE_COMPLETED", Executor: corgi.Executor{Verified: true},
 		Output: map[string]any{"proposal": map[string]any{"message": "範圍已確認。"}}}, nil
 }
 
@@ -202,12 +202,17 @@ func TestCorgiRudyResume(t *testing.T) {
 		}
 	}
 	g.Pause()
-	g.Fail(rudytest.Keys, rudytest.Unavailable())
-	v, err = d.Query(f.ctx, run)
-	if err != nil || v.Progress.Phase != corgi.PhaseAccepted || v.Progress.RetryAt == nil || v.Progress.Executor.Verified {
-		t.Fatal("key outage", err, v.Progress.Phase)
+	g.Fail(rudytest.Keys, rudytest.Unavailable(), rudytest.Unavailable())
+	for _, delay := range []time.Duration{time.Second, 2 * time.Second} {
+		start := time.Now()
+		v, err = d.Query(f.ctx, run)
+		if err != nil || v.Progress.Phase != corgi.PhaseAccepted || v.Progress.RetryAt == nil || v.Progress.RetryAt.Before(start.Add(delay)) || v.Progress.Reason != "receipt_keys_unavailable" || v.Progress.Executor.Verified {
+			t.Fatal("key outage", err, v.Progress.Phase)
+		}
+		if _, err = f.p.DB.ExecContext(f.ctx, `UPDATE dispatch_attempts SET corgi_due=now() WHERE attempt_id=$1`, v.AttemptID); err != nil {
+			t.Fatal(err)
+		}
 	}
-	time.Sleep(time.Until(*v.Progress.RetryAt) + 20*time.Millisecond)
 	v, err = d.Query(f.ctx, run)
 	if err != nil || v.Outcome != "succeeded" || !v.Progress.Executor.Verified || g.Count(rudytest.Send) != 1 {
 		t.Fatal("resume", err, v.Outcome, v.Progress.Reason)
@@ -315,6 +320,9 @@ func TestCorgiRudyDelivery(t *testing.T) {
 				expected := 1
 				if name == "not_sent" {
 					expected = 0
+					if v.Progress.Reason != "local_rejected" {
+						t.Fatal(v.Progress.Reason)
+					}
 				}
 				if v.Progress.Phase != corgi.PhaseRejected || v.State != "closed" || g.Count(rudytest.Send) != expected {
 					t.Fatal(name, v.Progress.Phase, v.Progress.Reason)
@@ -342,15 +350,97 @@ func TestCorgiRudyDelivery(t *testing.T) {
 }
 
 func TestCorgiRudySubscription(t *testing.T) {
-	f, d, g, run := managedFlow(t)
-	g.Reply(rudytest.CorgiReply{TaskReply: rudytest.TaskReply{Working: 1, Data: []byte(`{"proposal":{"message":"完成。"}}`)}})
-	g.Fail(rudytest.Subscribe, rudytest.Interrupt(1))
-	startScheduler(t, f, d, "")
-	until := time.Now().Add(8 * time.Second)
-	for time.Now().Before(until) && f.runState(t, run) != "succeeded" {
-		time.Sleep(20 * time.Millisecond)
+	for _, events := range []int{0, 1} {
+		t.Run([]string{"poll_after_disconnect", "wake_before_poll"}[events], func(t *testing.T) {
+			f, d, g, run := managedFlow(t)
+			if events == 1 {
+				// The dispatcher writes retryAt using its clock. PostgreSQL tests due
+				// times against its own clock, so only an event can make the GET due here.
+				d.Now = func() time.Time { return time.Now().Add(time.Minute) }
+			}
+			g.Reply(rudytest.CorgiReply{TaskReply: rudytest.TaskReply{Data: []byte(`{"proposal":{"message":"完成。"}}`)}})
+			g.Fail(rudytest.Subscribe, rudytest.Interrupt(events))
+			startScheduler(t, f, d, "")
+			until := time.Now().Add(6 * time.Second)
+			for time.Now().Before(until) && f.runState(t, run) != "succeeded" {
+				time.Sleep(20 * time.Millisecond)
+			}
+			if f.runState(t, run) != "succeeded" || f.assistantMessages(t) != 1 || g.Count(rudytest.Send) != 1 || g.Count(rudytest.Subscribe) != 1 || g.Count(rudytest.Get) != 1 {
+				t.Fatal(f.runState(t, run), g.Count(rudytest.Subscribe), g.Count(rudytest.Get))
+			}
+		})
 	}
-	if f.runState(t, run) != "succeeded" || f.assistantMessages(t) != 1 || g.Count(rudytest.Send) != 1 || g.Count(rudytest.Subscribe) != 1 || g.Count(rudytest.Get) < 1 {
-		t.Fatal(f.runState(t, run), g.Count(rudytest.Subscribe), g.Count(rudytest.Get))
+}
+
+func TestCorgiInvalidReceiptNotApplied(t *testing.T) {
+	for name, state := range map[string]rudytest.ReceiptState{"missing": rudytest.ReceiptMissing, "tampered": rudytest.ReceiptTampered} {
+		t.Run(name, func(t *testing.T) {
+			f, d, g, run := managedFlow(t)
+			g.Reply(rudytest.CorgiReply{Receipt: state, TaskReply: rudytest.TaskReply{Data: []byte(`{"proposal":{"message":"不可採用"}}`)}})
+			if _, err := d.Dispatch(f.ctx, run); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := d.Query(f.ctx, run); err != nil {
+				t.Fatal(err)
+			}
+			v, err := d.Dispatch(f.ctx, run)
+			if err != nil || v.State != "closed" || v.Outcome != "failed" || v.Progress.Phase != corgi.PhaseFailed ||
+				v.Progress.Reason != "receipt_invalid" || v.Progress.Executor.Verified || f.runState(t, run) != "failed" || f.assistantMessages(t) != 0 || g.Count(rudytest.Send) != 1 {
+				t.Fatal(err, v.State, v.Outcome, v.Progress.Reason, f.assistantMessages(t))
+			}
+		})
+	}
+}
+
+func TestCorgiNotSentBackoff(t *testing.T) {
+	f, d, g, run := managedFlow(t)
+	// Resolve succeeds, but Send cannot complete its own discovery.
+	for range 2 {
+		g.Fail(rudytest.GetAgent, rudytest.Fault{}, rudytest.Unavailable())
+	}
+	g.Fail(rudytest.GetAgent, rudytest.Unavailable()) // subsequent Resolve fails before Send
+	var id string
+	for _, delay := range []time.Duration{time.Second, 2 * time.Second, 4 * time.Second} {
+		start := time.Now()
+		if err := d.Tick(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+		v, err := d.Dispatch(f.ctx, run)
+		if id == "" {
+			id = v.Progress.MessageID
+		}
+		if err != nil || id == "" || v.Progress.MessageID != id || v.Progress.Phase != corgi.PhaseRetryWait ||
+			v.Progress.Reason != "not_sent" || v.Progress.Exposed || v.Progress.RetryAt == nil || v.Progress.RetryAt.Before(start.Add(delay)) || g.Count(rudytest.Send) != 0 {
+			t.Fatal(err, v.Progress.Phase, v.Progress.Reason, v.Progress.RetryAt)
+		}
+		if _, err = f.p.DB.ExecContext(f.ctx, `UPDATE dispatch_attempts SET corgi_due=now() WHERE attempt_id=$1`, v.AttemptID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := d.Tick(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	v, err := d.Dispatch(f.ctx, run)
+	if err != nil || v.Progress.TaskID == "" || v.Progress.MessageID != id || v.Progress.RetryStep != 0 || g.Count(rudytest.Send) != 1 {
+		t.Fatal(err, v.Progress.Phase, g.Count(rudytest.Send))
+	}
+}
+
+func TestCorgiActionRequired(t *testing.T) {
+	for state, phase := range map[string]corgi.Phase{"TASK_STATE_INPUT_REQUIRED": corgi.PhaseInputRequired, "TASK_STATE_AUTH_REQUIRED": corgi.PhaseAuthRequired} {
+		t.Run(state, func(t *testing.T) {
+			f, d, g, run := managedFlow(t)
+			g.Reply(rudytest.CorgiReply{TaskReply: rudytest.TaskReply{State: state}})
+			if _, err := d.Dispatch(f.ctx, run); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := d.Query(f.ctx, run); err != nil {
+				t.Fatal(err)
+			}
+			v, err := d.Dispatch(f.ctx, run)
+			if err != nil || v.State != "running" || v.Progress.Phase != phase || v.Progress.A2AState != state || g.Count(rudytest.Send) != 1 || f.assistantMessages(t) != 0 {
+				t.Fatal(err, v.State, v.Progress.Phase)
+			}
+		})
 	}
 }

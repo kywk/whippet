@@ -96,3 +96,69 @@ func TestCorgiStopReconciliation(t *testing.T) {
 		})
 	}
 }
+
+func TestCorgiCancelRequestDisconnected(t *testing.T) {
+	f, d, g, run := managedFlow(t)
+	g.Reply(rudytest.CorgiReply{TaskReply: rudytest.TaskReply{Working: 10}})
+	sent, err := d.Dispatch(f.ctx, run)
+	if err != nil || sent.Progress.TaskID == "" {
+		t.Fatal(err)
+	}
+	g.Fail(rudytest.Cancel, rudytest.Disconnect())
+	v, err := d.Cancel(f.ctx, run, "user_cancelled")
+	if err != nil || !v.Progress.CancelLookup || v.Progress.CancelAccepted || v.Progress.Reason != "corgi_cancel_unknown" {
+		t.Fatal(err, v.Progress.Reason)
+	}
+	if _, err = f.p.DB.ExecContext(f.ctx, `UPDATE dispatch_attempts SET corgi_due=now() WHERE attempt_id=$1`, sent.AttemptID); err != nil {
+		t.Fatal(err)
+	}
+	v, err = d.Query(f.ctx, run)
+	if err != nil || v.State != "cancelling" || v.Progress.A2AState != "TASK_STATE_WORKING" || v.Progress.CancelLookup || v.Progress.CancelAccepted || g.Count(rudytest.Cancel) != 1 {
+		t.Fatal("must query before retry", err, v.Progress.Reason)
+	}
+	v, err = d.Query(f.ctx, run)
+	ops := g.Requests(rudytest.Cancel, rudytest.Get)
+	if err != nil || !v.Progress.CancelAccepted || v.State != "cancelling" || v.Progress.TaskID != sent.Progress.TaskID || v.Progress.Stop.Released != 0 || g.Count(rudytest.Send) != 1 {
+		t.Fatal("cancel must not release the task", err, v.State, v.Progress.Reason)
+	}
+	if len(ops) != 3 || ops[0].Operation != rudytest.Cancel || ops[1].Operation != rudytest.Get || ops[2].Operation != rudytest.Cancel ||
+		ops[0].Path != ops[2].Path || ops[0].Path != ops[1].Path+":cancel" {
+		t.Fatal("expected Cancel, Get, Cancel on the original task", err, v.State, v.Progress.Reason, len(ops))
+	}
+}
+
+func TestCorgiStopMismatchedExecution(t *testing.T) {
+	for _, field := range []string{"attempt", "node"} {
+		t.Run(field, func(t *testing.T) {
+			f, d, g, run := managedFlow(t)
+			if _, err := d.Dispatch(f.ctx, run); err != nil {
+				t.Fatal(err)
+			}
+			v, err := d.Cancel(f.ctx, run, "user_cancelled")
+			if err != nil || !v.Progress.CancelAccepted {
+				t.Fatal(err, v.Progress.Reason)
+			}
+			p := v.Progress
+			r := corgi.Reconciliation{Action: "bind", Ticket: "TEST-2", WorkspaceID: f.ws.ID, RunID: run, SourceID: p.SourceID, SourceVersion: p.SourceVersion, ProjectID: p.ProjectID, TaskID: p.TaskID, MessageID: p.MessageID,
+				ExecutionBinding: corgi.ExecutionBinding{AttemptID: "attempt-1", NodeID: "agent-1"}}
+			if field == "node" {
+				r.NodeID = "other"
+			} else {
+				r.AttemptID = "other"
+			}
+			if err = corgi.Reconcile(f.ctx, f.p.DB, r); err != nil {
+				t.Fatal(err)
+			}
+			g.ConfirmStop(p.TaskID, true)
+			v, err = d.Query(f.ctx, run)
+			if err != nil || v.State != "cancelling" || v.Progress.Reason != "corgi_stop_mismatch" || v.Progress.Stop.Released != 0 {
+				t.Fatal(err, v.State, v.Progress.Reason)
+			}
+			r.Action = "settle"
+			r.ChildrenSettled, r.EffectsSettled, r.ResultsReviewed = true, true, true
+			if !errors.Is(corgi.Reconcile(f.ctx, f.p.DB, r), core.ErrConflict) || f.runState(t, run) != "cancelling" {
+				t.Fatal("released mismatched execution")
+			}
+		})
+	}
+}

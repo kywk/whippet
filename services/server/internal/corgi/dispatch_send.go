@@ -42,7 +42,11 @@ func (d *Dispatcher) send(ctx context.Context, a attemptRow) (AttemptView, error
 func (d *Dispatcher) cannotSend(ctx context.Context, a attemptRow, err error) (AttemptView, error) {
 	reason, ok := refusalReason(err)
 	if !ok {
-		return a.view(), err // transport trouble: the next tick tries again
+		// A transient Resolve failure can also occur while retrying not_sent.
+		if !a.P.Exposed && (errors.Is(err, rudy.Unavailable) || errors.Is(err, rudy.Timeout) || errors.Is(err, rudy.RateLimited)) {
+			return d.sendFailed(ctx, a, classifySend(deliveryError{rudy.StatusNotSent, err}))
+		}
+		return a.view(), err
 	}
 	if a.P.Exposed {
 		return d.settleUnknown(ctx, a, reason, GapG1, 0, "")
@@ -110,8 +114,8 @@ func (d *Dispatcher) sendFailed(ctx context.Context, a attemptRow, f sendFailure
 		})
 	case sendRetry:
 		return d.update(ctx, a.ID, func(p *Progress) {
-			at := d.now().Add(max(f.RetryAfter, time.Second))
-			p.Phase, p.Reason, p.TraceID, p.HTTPStatus, p.RetryAt, p.Exposed = PhaseRetryWait, f.Reason, f.TraceID, f.HTTPStatus, &at, false
+			p.scheduleRetry(d.now(), a.Deadline, f.Reason, f.RetryAfter)
+			p.Phase, p.TraceID, p.HTTPStatus, p.Exposed = PhaseRetryWait, f.TraceID, f.HTTPStatus, false
 		})
 	default:
 		return d.settleUnknown(ctx, a, f.Reason, "", f.HTTPStatus, f.TraceID)
@@ -134,9 +138,10 @@ func refusalReason(err error) (string, bool) {
 	switch classify(err).status {
 	case 401, 403, 404:
 		return ReasonNoAccess, true
-	}
-	if errors.Is(err, rudy.InvalidRequest) || errors.Is(err, rudy.UnsupportedCapability) || errors.Is(err, rudy.EndpointDenied) {
-		return ReasonRejected, true
+	case 0:
+		if errors.Is(err, rudy.InvalidRequest) || errors.Is(err, rudy.UnsupportedCapability) || errors.Is(err, rudy.EndpointDenied) {
+			return ReasonLocalRejected, true
+		}
 	}
 	return "", false
 }
