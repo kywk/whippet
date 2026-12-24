@@ -1,6 +1,6 @@
 # Whippet 與 Corgi Go SDK v2 契約
 
-Server 使用 Rudy v0.1.0 與[Corgi Go SDK v0.1.0](https://github.com/kywk/corgi/tree/sdks/go/v0.1.0/sdks/go)。Gateway 位址包含部署前綴，省略 SDK 自動加入的 `/v1`。Server 以站台來源保存的 Workspace API Key 驗證。金鑰不進入任務、診斷或前端回應。
+Server 使用 Rudy v0.1.1 與[Corgi Go SDK v0.1.0](https://github.com/kywk/corgi/tree/sdks/go/v0.1.0/sdks/go)。Gateway 位址包含部署前綴，省略 SDK 自動加入的 `/v1`。Server 以站台來源保存的 Workspace API Key 驗證。金鑰不進入任務、診斷或前端回應。
 
 ## 站台與工作區
 
@@ -19,7 +19,7 @@ Server 使用 Rudy v0.1.0 與[Corgi Go SDK v0.1.0](https://github.com/kywk/corgi
 
 ## A2A 1.0 HTTP+JSON
 
-新派工由 Rudy Resolve 依正式子案 ID 與角色別名核對可用性、路由與名片。Send 再驗目錄、名片及業務契約，設定 `configuration.returnImmediately=true`，message 含固定 messageId、ROLE_USER 和單一 data part。任務以 taskId 識別。Whippet 不補件，新任務可不存 contextId，舊值原樣保留。既有任務依原來源版本、Gateway、子案與別名查件，不重新解析暫停的別名。以 Get 讀取 `a2a.state`，先保存取消意圖與查件標記才呼叫 Cancel。取消回應不作為停止證據。
+新派工由 Rudy Resolve 依正式子案 ID 與角色別名核對可用性、路由與名片。Send 再驗目錄、名片及業務契約，設定 `configuration.returnImmediately=true`，message 含固定 messageId、ROLE_USER 和單一 data part。任務以 taskId 識別。Whippet 不補件，新任務可不存 contextId，舊值原樣保留。既有任務依原來源版本、Gateway、子案與別名查件，不重新解析暫停的別名。以 Get 查件。Rudy 依任務的 `status.state` 產生 `a2a.state`，缺少狀態時不採用遠端 metadata 自填的同名欄位。先保存取消意圖與查件標記才呼叫 Cancel。取消回應不作為停止證據。
 
 Rudy 回報 `not_sent` 時清除 Exposed，確定拒絕即結束，暫時失敗可沿用原 messageId 再試。明確拒絕的送件只有限流可依 RetryAfter 延後重試。結果不明時只查回，無法確認時交人工對帳。`TASK_STATE_REJECTED` 是終態，不自動重送。
 

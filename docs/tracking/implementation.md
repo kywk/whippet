@@ -4,6 +4,7 @@
 
 ## Rudy 通訊遷移
 
+- 完成 · Codex · 2026-12-24 · 升級 Rudy v0.1.1（23e47e4）。模組校驗、Server 全套與競態、vet、PostgreSQL 競態選測 26 項（略過控制延遲實驗）、隔離 Gateway 1f1e4f76 與 df0f1632 各 4 項通過。實測缺少 status.state 時拒絕採用遠端自填的 a2a.state。
 - 完成 · Codex · 2026-12-24 · Server Go 1.26、SDK v0.1.0 與[切換手冊](../guides/corgi-operations-runbook.md)。模組校驗、Server 全套與競態、vet、PostgreSQL assembly 競態（略過效能與跨棧情境）、Worker adapter 35 項、Lab Masa 7 項及快照建置映像通過。隔離 Gateway 1f1e4f76 經 Whippet 驗證一次送件及驗簽，三項欄位突變均被攔下。上游 Gateway 測試 22 過，星號 targets 一項失敗。
 - 完成 · Codex · [模型清單](../../services/server/README.md#直連模型診斷與切換)改用 Rudy Discover，管理 API 實測拒絕零連線、放行一次 GET。重新導向仍封鎖，診斷採 endpoint_not_approved。工具測試獨立保留。
 - 完成 · Codex · Rudy Discover 探索母案與子案，EnsureSubproject 先查後建。封存保留官方 SDK。只驗 Task 回條與單一 JSON data。隔離 Gateway 1f1e4f76 完成探索、建案、沿用及一次派工驗簽。既有母案均使用正式 ID，Gateway 同步升級。
