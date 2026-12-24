@@ -6,6 +6,7 @@
 
 以下 PostgreSQL 數量只計 assembly 頂層測試，子案例不重複計入。派工切換與 v0.1.1 升級時的 26 項通過包含 18 項 `TestCorgi` 開頭的測試，另加管理 1、Bridge 回收 3、MCP 互動與接單及權限 3、直連撰稿 1。獨立驗收以 `-run Corgi` 篩選名稱任意位置含 Corgi 的測試，包含上述 18 項及 3 項 `WithoutCorgi`，共 21 項通過。兩種篩選都另有 1 項 `TestCorgiControlLatency` 需 RF07=1，預設略過。
 
+- 完成 · Claude Opus 5.6 · 2026-12-25 · 升級 Rudy v0.2.0（0844f25），程式不必修改。Rudy 新增的預設回應上限不影響 Whippet，Corgi 與模型檢查已各自設定上限。Server 全套、競態、vet、Lab Masa 檢查通過。PostgreSQL 競態 `-run Corgi` 26 過、1 略過。隔離 Gateway df0f1632 共 4 項通過。未重跑映像建置、Worker adapter 與 MCP 選測。
 - 完成 · Codex · 2026-12-24 · 升級 Rudy v0.1.2（7db7774）。隔離查件測試確認拒絕重複或大小寫衝突的協定欄位，保留合法 metadata。Server 全套、競態、vet、映像建置、Lab Masa 7 項、Worker adapter 35 項通過。PostgreSQL 競態 `-run Corgi` 26 過、1 略過，另驗管理、Bridge 與 MCP 7 項通過。隔離 Gateway 1f1e4f76、df0f1632 各 4 項通過。
 - 完成 · Codex · 2026-12-24 · RU-25 補驗回條拒絕、訂閱提前查件、取消未送達、停止證據不符、待補件與授權階段。暫時未送出及金鑰暫缺改用退避，區分本機拒絕與遠端拒絕。新增 5 項頂層測試後，PostgreSQL 競態 `-run Corgi` 共 26 過、1 略過。M02、M05、M08、M09 突變均被資料庫測試攔下。Server 全套、競態、vet、Worker adapter 35 項、兩版隔離 Gateway 各 4 項通過。
 - 完成 · Codex · 2026-12-24 · 升級 Rudy v0.1.1（23e47e4）。模組校驗、Server 全套與競態、vet、PostgreSQL 競態選測 26 項（略過控制延遲實驗）、隔離 Gateway 1f1e4f76 與 df0f1632 各 4 項通過。實測缺少 status.state 時拒絕採用遠端自填的 a2a.state。
