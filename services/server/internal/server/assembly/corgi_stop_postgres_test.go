@@ -55,7 +55,7 @@ func (g *stopTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 				extra = `,"releasedAtMs":3`
 			}
 			g.queries++
-			body = `{"id":"t","status":{"state":"TASK_STATE_CANCELED"},"metadata":{"https://corgi.internal/ext/stop/v1":{"taskId":"t","attemptId":"a","nodeId":"n","canceledAtMs":1,"stoppedAtMs":2` + extra + `}}}`
+			body = `{"id":"t","status":{"state":"TASK_STATE_CANCELED"},"metadata":{"https://corgi.internal/ext/stop/v1":{"taskId":"t","attemptId":"a","agentId":"n","canceledAtMs":1,"stoppedAtMs":2` + extra + `}}}`
 		}
 	default:
 		return nil, errors.New("unexpected request")

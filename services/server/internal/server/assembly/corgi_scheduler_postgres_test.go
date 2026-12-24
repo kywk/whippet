@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	sdk "github.com/whippet/corgi/sdks/go"
+	sdk "github.com/kywk/corgi/sdks/go"
 	"github.com/whippet/whippet/services/server/internal/core"
 	"github.com/whippet/whippet/services/server/internal/corgi"
 )

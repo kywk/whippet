@@ -4,7 +4,7 @@ Self-hosted Playwright 測試平台，讓 QA 透過對話建立、驗證與發�
 
 最近完成事項、下一個可執行任務、環境需求與驗收證據見 [實作計畫](docs/tracking/implementation.md)。
 
-Whippet 可獨立執行 Playwright 測試。若工作區要透過 Corgi 設定測試範圍或撰稿，請依序完成[部署與子路徑設定](deploy/README.md)、[母案診斷與工作區子案設定](docs/guides/corgi-operations-runbook.md)、[工作區驗收](docs/guides/agent-gateway-integration.md)。Server 使用[內附 Corgi v2 Go SDK](third_party/corgi-sdk-go/README.md)。
+Whippet 可獨立執行 Playwright 測試。若工作區要透過 Corgi 設定測試範圍或撰稿，請依序完成[部署與子路徑設定](deploy/README.md)、[母案診斷與工作區子案設定](docs/guides/corgi-operations-runbook.md)、[工作區驗收](docs/guides/agent-gateway-integration.md)。Server 使用[Corgi Go SDK v0.1.0](https://github.com/kywk/corgi/tree/sdks/go/v0.1.0/sdks/go)。
 
 [Lab Masa 離線部署](deploy/lab-masa/README.md)涵蓋 Lab CA 與封裝驗證。Corgi v2 透過 REST Discovery 探索角色，首次指派時自動建立工作區子案。Server 使用標準 A2A 1.0 派工，驗證 receipt/v1 後才處理候選內容。詳見[消費端架構](docs/architecture/corgi-consumer-sdk.md)。
 

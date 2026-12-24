@@ -13,7 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	sdk "github.com/whippet/corgi/sdks/go"
+	sdk "github.com/kywk/corgi/sdks/go"
 )
 
 func TestGatewayDiscovery(t *testing.T) {
@@ -108,7 +108,7 @@ func TestA2ATaskAndSignedArtifact(t *testing.T) {
 	}
 	encode := base64.RawURLEncoding.EncodeToString
 	const output = `{"candidate":{ "z":1,"a":2 }}`
-	receipt := sdk.Object{"receiptId": "r", "nodeId": "n", "attemptId": "a", "issuedAt": "2026-12-01T00:00:00Z", "taskId": "t", "outputSha256": fmt.Sprintf("%x", sha256.Sum256([]byte(output)))}
+	receipt := sdk.Object{"receiptId": "r", "agentId": "n", "attemptId": "a", "issuedAt": "2026-12-01T00:00:00Z", "taskId": "t", "outputSha256": fmt.Sprintf("%x", sha256.Sum256([]byte(output)))}
 	payload, _ := json.Marshal(receipt)
 	signed := encode([]byte(`{"kid":"k","alg":"EdDSA"}`)) + "." + encode(payload)
 	receipt["jws"] = signed + "." + encode(ed25519.Sign(key, []byte(signed)))
@@ -144,7 +144,7 @@ func TestA2ATaskAndSignedArtifact(t *testing.T) {
 		fmt.Fprint(w, `{"tasks":[{"id":"t","contextId":"c","status":{"state":"TASK_STATE_COMPLETED"}}]}`)
 	})
 	mux.HandleFunc("POST "+agent+"/http/v1/message:send", func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("A2A-Version") != "1.0" || r.Header.Get("A2A-Extensions") != sdk.ReceiptURI {
+		if r.Header.Get("A2A-Version") != "1.0" || r.Header.Get("A2A-Extensions") != sdk.ReceiptURI+", "+sdk.ResourcesURI+", "+sdk.UsageURI {
 			t.Error("missing extensions")
 		}
 		var body map[string]map[string]any

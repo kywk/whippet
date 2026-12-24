@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	corgisdk "github.com/whippet/corgi/sdks/go"
+	corgisdk "github.com/kywk/corgi/sdks/go"
 	"github.com/whippet/whippet/services/server/internal/access"
 	"github.com/whippet/whippet/services/server/internal/agentaccess"
 	"github.com/whippet/whippet/services/server/internal/core"

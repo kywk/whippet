@@ -1,5 +1,14 @@
 # 設定 Corgi v2 母案與工作區子案
 
+## 切換至 Corgi Go SDK v0.1.0
+
+1. 未設定 Corgi 的部署可略過 Gateway 步驟。其他部署先確認 Gateway 與 `1f1e4f76` 的 agentId 契約相符，保留前版 Server、Gateway 映像及設定。
+2. 暫停新派工，讓原服務完成查件。逐筆檢查未結派工、停止保留和子案建立操作。結果不明先用原 messageId 或 externalProjectId 查回，未對清前勿切換或重送。
+3. 核對正式 Project ID、Gateway 前綴、TLS 和金鑰範圍。targets 列出核准別名，全部開放才留空，勿填星號。既有資料庫與對帳 JSON 的 nodeId 保持原名，值對應上游 agentId。
+4. 同步切換 Server 與 Gateway。先做母案診斷、子案核對，再用合成任務驗證回條、取消和停止查證，通過後恢復收件。建案斷線時 SDK 不自動重送，查回後仍需建立時沿用原鍵與內容。
+5. 若驗證失敗，維持停收，使用產生任務的版本完成對帳。清空在途工作後成對回復映像與設定，重做上述檢查。不可重播原 Run。
+
+
 未選用 Corgi 的站台可直接使用直連模型或外部 Agent。升級前先結清舊派工，保留工作區映射與資料庫備份，並同步更新 Server 與 Web。
 
 ## 切換至 Corgi 4d7acc01

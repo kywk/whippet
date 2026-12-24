@@ -2,6 +2,13 @@
 
 需求與技術邊界見 [MVP 規格](../requirements/mvp.md) 與 [架構設計](../architecture/design.md)。
 
+## Rudy 通訊遷移
+
+- 完成 · Codex · 2026-12-24 · Server Go 1.26、SDK v0.1.0 與[切換手冊](../guides/corgi-operations-runbook.md)。模組校驗、Server 全套與競態、vet、PostgreSQL assembly 競態（略過效能與跨棧情境）、Worker adapter 35 項、Lab Masa 7 項及快照建置映像通過。隔離 Gateway 1f1e4f76 經 Whippet 驗證一次送件及驗簽，三項欄位突變均被攔下。上游 Gateway 測試 22 過，星號 targets 一項失敗。
+- 進行中 · Codex · 模型清單切換。既有母案均使用正式 ID，Gateway 同步升級。
+- 受阻 · Codex · Rudy 50e04434f154 的 model.Generate 對兩種協定都無法指定輸出 token 上限及推理強度。工具測試需保留 256、意圖判斷需保留 1024 與 low，Worker 依任務預算。需支援保留多輪角色順序及嚴格意圖回應檢查後再換。
+- 受阻 · Codex · 同版 corgi.Get 對單一 data 回條為 verified，將同一份成果改簽完整 parts 陣列則為 invalid_receipt。需支援原始 parts、JSON 文字和 Artifact 層回條，並補齊封存子案。保留 8 MiB 上限、SSE 僅喚醒查件、獨立停止綁定與原鍵查回。重現見 ~/workspace/tests/whippet/rudy-1224/gaps。
+
 ## Corgi 消費端 4d7acc01
 
 完成 · Codex · 2026-12-23 · 只向可用別名送件，拒絕後不重送，補上[重建切換步驟](../guides/corgi-operations-runbook.md#切換至-corgi-4d7acc01)。SDK、Server、Web、Bridge、隔離 PostgreSQL 競態選測通過。Worker 15 項失敗與 `9b92fb6` 相同。僅驗合成資料，未連實站。

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	corgisdk "github.com/whippet/corgi/sdks/go"
+	corgisdk "github.com/kywk/corgi/sdks/go"
 )
 
 func TestTaskState(t *testing.T) {

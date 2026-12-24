@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	sdk "github.com/whippet/corgi/sdks/go"
+	sdk "github.com/kywk/corgi/sdks/go"
 )
 
 // StopCheck contains only observations bound to an independent executor record.
@@ -31,7 +31,7 @@ func checkStop(task sdk.Object, p Progress) (StopCheck, string) {
 	if strings.TrimSpace(x.AttemptID) == "" || strings.TrimSpace(x.NodeID) == "" {
 		return check, "corgi_stop_unbound"
 	}
-	if e["attemptId"] != x.AttemptID || e["nodeId"] != x.NodeID {
+	if e["attemptId"] != x.AttemptID || e["agentId"] != x.NodeID {
 		return check, "corgi_stop_mismatch"
 	}
 	if sdk.ConfirmedStop(task, p.TaskID, x.AttemptID, x.NodeID) {

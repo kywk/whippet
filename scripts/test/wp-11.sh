@@ -20,10 +20,9 @@ cleanup() {
 }
 trap cleanup EXIT
 export TMPDIR="$work" GOCACHE="$work/cache" GOPROXY=off GOTOOLCHAIN=local GOWORK=off GOTELEMETRY=off
-mkdir -p "$work"/{services,third_party,deploy/db,docker/postgres}
+mkdir -p "$work"/{services,deploy/db,docker/postgres}
 export WHIPPET_SKILLS_PATH="$PWD/runtimes/worker/skills" WHIPPET_TOOL_REGISTRY_PATH="$PWD/contracts/tools/registry.json"
 cp -R services/server "$work/services/"
-cp -R third_party/corgi-sdk-go "$work/third_party/"
 cp -R deploy/db/seed-local "$work/deploy/db/"
 cp scripts/test/wp-11*.cjs "$work/"
 cd "$work/services/server"

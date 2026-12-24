@@ -4,7 +4,7 @@ Server 提供 HTTP API、PostgreSQL 工作佇列、Manager WebSocket、對話、
 
 ## 執行
 
-需求為 Go 1.23.12、已套用 Flyway V1 且可連線的 PostgreSQL，以及 Server 可寫入的附件目錄。依賴固定於 `go.mod`／`go.sum`。[本機 Compose 操作](../../README.md#本機啟動)
+需求為 Go 1.26.0 以上（映像使用 1.26.12）、已套用 Flyway V1 且可連線的 PostgreSQL，以及 Server 可寫入的附件目錄。依賴固定於 `go.mod`／`go.sum`。[本機 Compose 操作](../../README.md#本機啟動)
 
 獨立開發時，在 `services/server/` 執行：
 
@@ -323,7 +323,7 @@ M6 單一資料層測試為 `TestPostgresEvidenceArtifacts`，同樣只接受明
 - **受管直連**：Manager 設 `WHIPPET_MANAGED_AUTHOR=true`，Server 代轉模型請求，金鑰不離開 Server。
 - **受管瀏覽器席位**：Manager 設 `WHIPPET_MANAGED_BROWSER=true`（與 `WHIPPET_MANAGED_AUTHOR` 各自獨立），hello 欄位為 `managedBrowser`，用於 MCP／Bridge 的受管瀏覽器工具。
 - **外部（MCP 接單）**：`task_claim` 或 `author_start` 回傳 `task: null` 時，以原 `requestId` 重試。任務綁定的瀏覽器沿用該外部 attempt 的席位。
-- **Corgi 子案**：選用，依[站台來源與工作區子案](../../docs/guides/corgi-operations-runbook.md)設定。Server 使用[內附 Corgi v2 Go SDK](../../third_party/corgi-sdk-go/README.md)。
+- **Corgi 子案**：選用，依[站台來源與工作區子案](../../docs/guides/corgi-operations-runbook.md)設定。Server 使用[Corgi Go SDK v0.1.0](https://github.com/kywk/corgi/tree/sdks/go/v0.1.0/sdks/go)。
 
 兩個旗標都需 HTTPS `SERVER_URL`。Manager 可透過 `deploy/compose.runner.ca.yml` 與 `WHIPPET_SERVER_CA_PATH` 掛載自管 CA，並設定 `WHIPPET_AUTHOR_INTENT_BASE_URL`、`WHIPPET_AUTHOR_INTENT_MODEL` 與 `WHIPPET_AUTHOR_INTENT_API_KEY`。[Server 與 Web 的 Compose HTTPS 設定](#compose-https)
 

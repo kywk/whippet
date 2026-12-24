@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	corgisdk "github.com/whippet/corgi/sdks/go"
+	corgisdk "github.com/kywk/corgi/sdks/go"
 	"github.com/whippet/whippet/services/server/internal/core"
 )
 

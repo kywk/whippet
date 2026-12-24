@@ -70,10 +70,10 @@ class Commands(unittest.TestCase):
             provision.provision(dict(WORKSPACE=self.ws, MANAGER_ID="fixture"), True)
             self.assertFalse(writes)
 
-    def test_snapshot_includes_sdk(self):
+    def test_snapshot_includes_server_module(self):
         import bundle
         bundle.freeze(self.root, "HEAD", True)
-        for name in ("third_party/corgi-sdk-go/go.mod", "third_party/corgi-sdk-go/receipt.go",
+        for name in ("services/server/go.mod", "services/server/go.sum", "services/server/Dockerfile",
                      "runtimes/worker/skills/test-author/SKILL.md", "contracts/tools/registry.json"):
             self.assertTrue((self.root/name).is_file(), name)
 

@@ -1,6 +1,6 @@
 # Whippet 與 Corgi Go SDK v2 契約
 
-Server 使用[內附 SDK](../third_party/corgi-sdk-go/README.md)。Gateway 位址包含部署前綴，省略 SDK 自動加入的 `/v1`。Server 以站台來源保存的 Workspace API Key 驗證。金鑰不進入任務、診斷或前端回應。
+Server 使用[Corgi Go SDK v0.1.0](https://github.com/kywk/corgi/tree/sdks/go/v0.1.0/sdks/go)。Gateway 位址包含部署前綴，省略 SDK 自動加入的 `/v1`。Server 以站台來源保存的 Workspace API Key 驗證。金鑰不進入任務、診斷或前端回應。
 
 ## 站台與工作區
 
@@ -13,7 +13,7 @@ Server 使用[內附 SDK](../third_party/corgi-sdk-go/README.md)。Gateway 位�
 
 診斷以 ListAgents 逐頁核對母案的 workspace-setup 與 qa-author，再用 FetchJWKS 檢查 Ed25519 公鑰。子案獨立探索。aliases 每項為 `{name,available,reason?}`。只接受 `status=available`。暫停回報 `alias_paused`，未列出回報 `alias_not_published`，缺少狀態或值不明回報 `alias_status_unknown`。背景核對會重新探索未封存的子案。
 
-契約基準為 Corgi [4d7acc01](https://github.com/kywk/corgi/blob/4d7acc01/contracts/openapi-v1.json)。PublishedAgent 只列出 alias 與 cardUrl，同版 [Gateway](https://github.com/kywk/corgi/blob/4d7acc01/internal/catalog/discovery.go#L21-L29) 的清單與單筆回應還包含 status。內附 SDK 沒有這個欄位，Whippet 從同一次 SDK 回應讀取，不另外發出請求。
+契約基準為 Corgi `1f1e4f76588b2efd73f5cba9ca4ee2a244da7077`。清單與單筆查詢直接讀取 SDK 的 Agent.Status。
 
 首次指派寫入建立意圖，以 `whippet-<工作區 UUID>` 為 externalProjectId。CreateSubproject 沿用原名及 Idempotency-Key。結果不明時用 ListSubprojects 按 externalProjectId 查回，確認無結果才重送。GetSubproject 讀取正式 ID 與狀態。ArchiveSubproject 使用剛讀到的遠端 revision，衝突時重新核對。link.revision 屬於 Whippet。
 
@@ -35,8 +35,8 @@ Server 使用[內附 SDK](../third_party/corgi-sdk-go/README.md)。Gateway 位�
 
 ## 取消與回收 stop/v1
 
-內附 Go SDK 由上游 [87243496](https://github.com/kywk/corgi/tree/872434964e2efabc7c05486f423a22094f1c5d24/sdks/go) 的 sdks/go 原樣取得，Git tree 為 `51c592dae3144abf7e0edc851831dfa240321d9e`。前版對應 49b6ba0c。Server 的 go.mod 保留 v0.0.0 與相對 replace，沒有新增外部依賴或 go.sum 變動。可用 `git rev-parse HEAD:third_party/corgi-sdk-go` 核對。
+Server 以 go.mod 和 go.sum 固定正式 SDK。回條與停止證據讀取 agentId，既有進度、對帳輸入仍使用 nodeId。Gateway 與 Server 必須同步升級。
 
-只使用原 Gateway 的 GetTask 回應。依[上游契約](https://github.com/kywk/corgi/blob/872434964e2efabc7c05486f423a22094f1c5d24/contracts/a2a.md#outbound-停止查證-stopv1)，Task.metadata 的 `https://corgi.internal/ext/stop/v1` 無離線簽章。使用 SDK ConfirmedStop 核對 TASK_STATE_CANCELED、Task.id、taskId、attemptId、nodeId，以及正整數 UTC 毫秒 canceledAtMs ≤ stoppedAtMs ≤ releasedAtMs ≤ 現在。預期 taskId 來自已保存的派工，執行識別來自獨立可信紀錄。單獨的停止時間只供顯示。
+只使用原 Gateway 的 GetTask 回應。依[上游契約](https://github.com/kywk/corgi/blob/1f1e4f76588b2efd73f5cba9ca4ee2a244da7077/contracts/a2a.md#outbound-停止查證-stopv1)，Task.metadata 的 `https://corgi.internal/ext/stop/v1` 無離線簽章。使用 SDK ConfirmedStop 核對 TASK_STATE_CANCELED、Task.id、taskId、attemptId、agentId，以及正整數 UTC 毫秒 canceledAtMs ≤ stoppedAtMs ≤ releasedAtMs ≤ 現在。預期 taskId 來自已保存的派工，執行識別來自獨立可信紀錄。單獨的停止時間只供顯示。
 
 Run 維持 cancelling，活動摘要可帶 error 原因碼。切換或重新指派受阻時回傳 HTTP 409 與 corgi_reconciliation_required。即使查證成功，仍須完成[人工對帳](../docs/guides/corgi-operations-runbook.md#取消與人工對帳)。

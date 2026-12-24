@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	corgisdk "github.com/whippet/corgi/sdks/go"
+	corgisdk "github.com/kywk/corgi/sdks/go"
 	"github.com/whippet/whippet/services/server/internal/core"
 )
 
@@ -138,12 +138,7 @@ type ParentReport struct {
 
 var aliases = [...]string{"workspace-setup", "qa-author"}
 
-// The pinned SDK omits status. Read it from the same discovery response,
-// without a second request or a separate cache of published aliases.
-type discoveredAgent struct {
-	Alias  string `json:"alias"`
-	Status string `json:"status"`
-}
+type discoveredAgent corgisdk.Agent
 
 func (a discoveredAgent) availability() (bool, string) {
 	switch {
@@ -160,7 +155,7 @@ func (a discoveredAgent) availability() (bool, string) {
 
 func listAliases(ctx context.Context, c *corgisdk.Client, project string) (map[string]discoveredAgent, error) {
 	found, seen := map[string]discoveredAgent{}, map[string]bool{}
-	client, wire := captureClient(c)
+	client, _ := captureClient(c)
 	for cursor := ""; !seen[cursor]; {
 		seen[cursor] = true
 		page, err := client.ListAgents(ctx, project, "", cursor)
@@ -170,14 +165,8 @@ func listAliases(ctx context.Context, c *corgisdk.Client, project string) (map[s
 		if page.Data == nil {
 			break
 		}
-		var discovery struct {
-			Items []discoveredAgent `json:"items"`
-		}
-		if err := json.Unmarshal(wire.Bytes(), &discovery); err != nil {
-			return nil, err
-		}
-		for _, a := range discovery.Items {
-			found[a.Alias] = a
+		for _, a := range page.Data.Items {
+			found[a.Alias] = discoveredAgent(a)
 		}
 		cursor = page.Data.NextCursor
 		if cursor == "" {

@@ -10,7 +10,7 @@ import (
 	"net/url"
 	"strings"
 
-	corgisdk "github.com/whippet/corgi/sdks/go"
+	corgisdk "github.com/kywk/corgi/sdks/go"
 )
 
 type RemoteTask struct {
@@ -27,7 +27,7 @@ type sdkLease struct {
 }
 
 func resolveAgent(ctx context.Context, c *corgisdk.Client, project, alias string, newSend bool) (DispatchLease, error) {
-	client, wire := captureClient(c)
+	client, _ := captureClient(c)
 	a, err := client.GetAgent(ctx, project, alias)
 	if err != nil {
 		return nil, err
@@ -37,11 +37,7 @@ func resolveAgent(ctx context.Context, c *corgisdk.Client, project, alias string
 		return nil, errPrincipal
 	}
 	if newSend {
-		var current discoveredAgent
-		if err := json.Unmarshal(wire.Bytes(), &current); err != nil {
-			return nil, err
-		}
-		if ok, reason := current.availability(); !ok {
+		if ok, reason := discoveredAgent(a).availability(); !ok {
 			return nil, &UnavailableError{Reason: reason}
 		}
 	}
@@ -222,7 +218,7 @@ func (l sdkLease) decode(ctx context.Context, obj corgisdk.Object, wire []byte) 
 	if !corgisdk.VerifyReceipt(receipt, keys, t.ID, encoded) && !corgisdk.VerifyReceipt(receipt, keys, t.ID, raw) {
 		return t, nil
 	}
-	t.Executor = Executor{NodeID: str(receipt, "nodeId"), AttemptID: str(receipt, "attemptId"), ResultDigest: str(receipt, "outputSha256"), Verified: true}
+	t.Executor = Executor{NodeID: str(receipt, "agentId"), AttemptID: str(receipt, "attemptId"), ResultDigest: str(receipt, "outputSha256"), Verified: true}
 	t.Output = data
 	return t, nil
 }
