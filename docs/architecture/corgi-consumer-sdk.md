@@ -10,6 +10,16 @@ Server 的 [internal/corgi](../../services/server/internal/corgi/) 負責[SDK �
 - corgi_links 以工作區為單位保存建立意圖、原始名稱、母案、外部代號和建立鍵。背景程序取得短租約後才呼叫 Rudy EnsureSubproject 查找或建立子案。目錄及建案回應限制為 8 MiB，停用額外讀取重試，重查由 Whippet 排程。封存沿用官方 SDK 的 GetSubproject 與 ArchiveSubproject。已知正式 ID 後只核對既有案，封存後停止週期查詢。
 - 子案狀態先依 GetSubproject 判斷封存或暫停，其餘由 ListAgents 的兩個角色別名決定可用性。只有 `status=available` 可送件，派工前再用 GetAgent 確認狀態和路由。別名 `paused` 不會移除映射，背景核對或手動重新核對會更新可用性。既有任務仍沿用原路由查件與取消。
 
+## 切換 Rudy 任務 API 的保存條件
+
+目前派工仍使用官方 SDK。切換前須確認 Rudy 能保留原始 `contextId`，並讓以下三個寫入點依同一 `messageId` 更新同一筆派工。
+
+1. 送件前用 `Resolve` 核對並保存目標、來源及版本、原訊息識別碼，狀態記為 `unknown`。寫入失敗即停止送件。
+2. 使用有 `OnTask` 的入口時，在回呼中先保存任務編號與紀錄，再等待。送件結果不明時沒有回呼。
+3. 呼叫返回時先處理 `Result.Status` 和非空的 `Result.Task`，即使同時有錯誤也要保存。沒有紀錄時保留既有識別資訊。遇到 `UnknownOutcome` 只依原鍵查回，不重新送件。
+
+重啟時重新核對原目的地與目前權限。已知 taskId 直接查件，否則以原 messageId 查回。不得改用新版本來源的端點。
+
 ## 標準 A2A 1.0 HTTP+JSON 與 receipt/v1
 
 在正式子案的 `/projects/{id}/agents/{alias}/http/v1/` 下使用 `POST message:send`、`GET tasks/{taskId}` 和 `POST tasks/{taskId}:cancel`。要求 `A2A-Version: 1.0` 與 `A2A-Extensions` 中的 receipt/v1，SDK 同時宣告 resources/v1 與 usage/v1。
