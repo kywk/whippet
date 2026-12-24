@@ -10,10 +10,13 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
 	corgisdk "github.com/kywk/corgi/sdks/go"
+	"github.com/kywk/rudy"
+	managed "github.com/kywk/rudy/corgi"
 	"github.com/whippet/whippet/services/server/internal/core"
 )
 
@@ -153,27 +156,47 @@ func (a discoveredAgent) availability() (bool, string) {
 	}
 }
 
-func listAliases(ctx context.Context, c *corgisdk.Client, project string) (map[string]discoveredAgent, error) {
-	found, seen := map[string]discoveredAgent{}, map[string]bool{}
-	client, _ := captureClient(c)
-	for cursor := ""; !seen[cursor]; {
-		seen[cursor] = true
-		page, err := client.ListAgents(ctx, project, "", cursor)
-		if err != nil {
-			return nil, err
-		}
-		if page.Data == nil {
-			break
-		}
-		for _, a := range page.Data.Items {
-			found[a.Alias] = discoveredAgent(a)
-		}
-		cursor = page.Data.NextCursor
-		if cursor == "" {
-			return found, nil
+// The site administrator approves the exact Gateway, including its prefix.
+// Only loopback may use HTTP. Whippet owns the retry schedule.
+func (s ParentSettings) managedClient(config rudy.CorgiConfig) (*managed.Client, error) {
+	if err := ValidateGatewayURL(s.Endpoint); err != nil {
+		return nil, err
+	}
+	u, _ := url.Parse(s.Endpoint)
+	network := rudy.NetworkPolicy{MaxResponseBytes: 8 << 20}
+	if u.Scheme == "http" {
+		network.PrivateHTTPEndpoints = []string{s.Endpoint}
+	} else {
+		network.Allowlist = []string{u.Hostname()}
+	}
+	runtime := rudy.Runtime{Credentials: rudy.MemoryResolver{"workspace": s.APIKey}}
+	if s.HTTPClient != nil {
+		if tr, ok := s.HTTPClient.Transport.(*http.Transport); ok && tr.TLSClientConfig != nil {
+			runtime.RootCAs = tr.TLSClientConfig.RootCAs
 		}
 	}
-	return nil, errors.New("invalid agent page")
+	retries := 0
+	return managed.New(rudy.Source{
+		ID: firstNonEmpty(s.SourceID, "parent-diagnostic"), Version: strconv.Itoa(s.Version),
+		Kind: rudy.SourceCorgi, Endpoint: s.Endpoint, CredentialRef: "workspace", Corgi: &config,
+		Network: network, Runtime: runtime, MaxReadRetries: &retries,
+	})
+}
+
+func listAliases(ctx context.Context, s ParentSettings, project string) (map[string]discoveredAgent, error) {
+	client, err := s.managedClient(rudy.CorgiConfig{ProjectID: project, Alias: aliases[0]})
+	if err != nil {
+		return nil, err
+	}
+	directory, err := client.Discover(ctx)
+	if err != nil {
+		return nil, err
+	}
+	found := make(map[string]discoveredAgent, len(directory.Agents))
+	for _, a := range directory.Agents {
+		found[a.Alias] = discoveredAgent{Alias: a.Alias, Status: a.Status}
+	}
+	return found, nil
 }
 
 func DiagnoseParent(ctx context.Context, s ParentSettings) ParentReport {
@@ -192,7 +215,7 @@ func DiagnoseParent(ctx context.Context, s ParentSettings) ParentReport {
 		return r
 	}
 	c := s.client()
-	found, err := listAliases(ctx, c, s.Project)
+	found, err := listAliases(ctx, s, s.Project)
 	check("ListAgents", err == nil, "discovery_failed")
 	if err == nil {
 		for _, name := range aliases {

@@ -5,9 +5,10 @@
 ## Rudy 通訊遷移
 
 - 完成 · Codex · 2026-12-24 · Server Go 1.26、SDK v0.1.0 與[切換手冊](../guides/corgi-operations-runbook.md)。模組校驗、Server 全套與競態、vet、PostgreSQL assembly 競態（略過效能與跨棧情境）、Worker adapter 35 項、Lab Masa 7 項及快照建置映像通過。隔離 Gateway 1f1e4f76 經 Whippet 驗證一次送件及驗簽，三項欄位突變均被攔下。上游 Gateway 測試 22 過，星號 targets 一項失敗。
-- 進行中 · Codex · 模型清單切換。既有母案均使用正式 ID，Gateway 同步升級。
-- 受阻 · Codex · Rudy 50e04434f154 的 model.Generate 對兩種協定都無法指定輸出 token 上限及推理強度。工具測試需保留 256、意圖判斷需保留 1024 與 low，Worker 依任務預算。需支援保留多輪角色順序及嚴格意圖回應檢查後再換。
-- 受阻 · Codex · 同版 corgi.Get 對單一 data 回條為 verified，將同一份成果改簽完整 parts 陣列則為 invalid_receipt。需支援原始 parts、JSON 文字和 Artifact 層回條，並補齊封存子案。保留 8 MiB 上限、SSE 僅喚醒查件、獨立停止綁定與原鍵查回。重現見 ~/workspace/tests/whippet/rudy-1224/gaps。
+- 完成 · Codex · [模型清單](../../services/server/README.md#直連模型診斷與切換)改用 Rudy Discover，管理 API 實測拒絕零連線、放行一次 GET。重新導向仍封鎖，診斷採 endpoint_not_approved。工具測試獨立保留。
+- 完成 · Codex · Rudy Discover 探索母案與子案，EnsureSubproject 先查後建。封存保留官方 SDK。只驗 Task 回條與單一 JSON data。隔離 Gateway 1f1e4f76 完成探索、建案、沿用及一次派工驗簽。既有母案均使用正式 ID，Gateway 同步升級。
+- 受阻 · Codex · 一般推論與工具測試保留原限制，等待隔離 LLM Gateway 別名上限及 fitContext 驗證、Rudy 多輪使用者訊息順序新版。嚴格意圖檢查留在 Whippet。
+- 受阻 · Codex · Rudy 50e04434f154 的 corgi.Get 收到帶 contextId 的已完成任務，回條 verified，但序列化 Result（含 TaskRecord）找不到該值。最小重現見 ~/workspace/tests/whippet/rudy-1224/gaps/gap_test.go。需讓 Send、Get、Recover 保留原始 contextId，才能檢查同一 taskId 換錯對話及查回摘要與成果不一致。先保留 SDK 派工、查件、取消與原鍵查回，SSE 只喚醒查件，停止證據仍須獨立綁定。
 
 ## Corgi 消費端 4d7acc01
 

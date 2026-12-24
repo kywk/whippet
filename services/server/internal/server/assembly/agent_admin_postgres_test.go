@@ -3,7 +3,6 @@
 package assembly
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/json"
 	"io"
@@ -12,12 +11,13 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/whippet/whippet/services/server/internal/access"
 	"github.com/whippet/whippet/services/server/internal/agentaccess"
 	"github.com/whippet/whippet/services/server/internal/httpapi"
+	"github.com/whippet/whippet/services/server/internal/modelchannel"
 	"github.com/whippet/whippet/services/server/internal/workspace"
 )
 
@@ -29,6 +29,18 @@ func TestAgentAdminFlowPostgres(t *testing.T) {
 	if err != nil || vault == nil {
 		t.Fatal(err)
 	}
+	var hits atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		if r.Method != "GET" || r.URL.Path != "/v1/models" || r.Header.Get("Authorization") != "Bearer sk-integration-secret" {
+			t.Error("unexpected provider request")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"data":[{"id":"m"}]}`)
+	}))
+	defer provider.Close()
 	deps := p.httpDependencies(nil)
 	deps.Sessions = access.NewSessions()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -36,7 +48,7 @@ func TestAgentAdminFlowPostgres(t *testing.T) {
 	api = api.WithAgentAdmin(httpapi.AgentAdmin{
 		Admin:   agentaccess.NewService(p.DB),
 		Secrets: agentSecretStore{db: p.DB, vault: func() *workspace.SecretVault { return vault }},
-		Prober:  stubProber{},
+		Prober:  modelProber{store: modelchannel.PGStore{DB: p.DB, Keys: vault}},
 	})
 	handler := api.Handler(nil)
 
@@ -88,7 +100,7 @@ func TestAgentAdminFlowPostgres(t *testing.T) {
 
 	// 1. Superadmin creates a direct source with a secret; replay creates one row.
 	create := map[string]any{"requestId": "req-it-create", "name": "it direct", "kind": "direct", "enabled": true,
-		"config": map[string]any{"baseURL": "https://api.example.test/v1", "protocol": "responses", "model": "m", "secret": "sk-integration-secret"}}
+		"config": map[string]any{"baseURL": provider.URL + "/v1", "protocol": "responses", "model": "m", "secret": "sk-integration-secret"}}
 	code, body := call(super, "POST", "/api/admin/agent-sources", create)
 	if code != 201 || strings.Contains(body, "sk-integration-secret") {
 		t.Fatalf("create %d %s", code, body)
@@ -130,7 +142,7 @@ func TestAgentAdminFlowPostgres(t *testing.T) {
 	var pv struct{ Policy struct{ Revision int64 } }
 	_ = json.Unmarshal([]byte(pol), &pv)
 	grant := func(req string, rev int64, workspaces []map[string]any) (int, string) {
-		return call(super, "PUT", "/api/admin/agent-policy", map[string]any{"requestId": req, "expectedRevision": rev, "allowedOrigins": []string{},
+		return call(super, "PUT", "/api/admin/agent-policy", map[string]any{"requestId": req, "expectedRevision": rev, "allowedOrigins": []string{provider.URL},
 			"defaults": map[string]any{}, "grants": []map[string]any{{"sourceId": src.ID, "workspaces": workspaces}}})
 	}
 	if c, b := grant("req-it-grant", pv.Policy.Revision, []map[string]any{{"workspaceId": wsA.ID, "roles": []string{"qa-author"}}}); c != 200 {
@@ -180,7 +192,12 @@ func TestAgentAdminFlowPostgres(t *testing.T) {
 	}
 
 	// 5. Probe results persist in agent_source_health and show on the next read.
-	if c, b := call(super, "POST", "/api/admin/agent-sources/"+src.ID+"/probe", map[string]any{"requestId": "req-it-probe"}); c != 200 {
+	probePath := "/api/admin/agent-sources/" + src.ID + "/probe"
+	probe := map[string]any{"requestId": "req-it-probe", "checks": []string{"model"}}
+	if c, _ := call(qa, "POST", probePath, probe); c != 403 || hits.Load() != 0 {
+		t.Fatalf("unauthorized probe %d hits=%d", c, hits.Load())
+	}
+	if c, b := call(super, "POST", probePath, probe); c != 200 || hits.Load() != 1 || strings.Contains(b, "sk-integration-secret") {
 		t.Fatalf("probe %d %s", c, b)
 	}
 	var status string
@@ -190,14 +207,4 @@ func TestAgentAdminFlowPostgres(t *testing.T) {
 	if _, b := call(super, "GET", "/api/admin/agent-sources/"+src.ID, nil); !strings.Contains(b, `"health":"ok"`) {
 		t.Fatalf("health not read back: %s", b)
 	}
-}
-
-type stubProber struct{}
-
-func (stubProber) ProbeSource(_ context.Context, _ agentaccess.Source, checks []string) (httpapi.AgentProbeResult, error) {
-	items := []httpapi.AgentProbeItem{}
-	for _, c := range checks {
-		items = append(items, httpapi.AgentProbeItem{Check: c, Status: "ok"})
-	}
-	return httpapi.AgentProbeResult{TraceID: "trace-it", CheckedAt: time.Now(), Items: items}, nil
 }

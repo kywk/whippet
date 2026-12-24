@@ -77,6 +77,9 @@ func (f *fake) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
+	case r.Method == "GET" && r.URL.Path == "/v1/models" && len(body) == 0:
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"data":[{"id":"m-1"}]}`)
 	case strings.HasSuffix(r.URL.Path, "/chat/completions"):
 		f.chat(w, req)
 	case strings.HasSuffix(r.URL.Path, "/responses"):
@@ -149,7 +152,7 @@ func TestProbeModelAndToolBothProtocols(t *testing.T) {
 					t.Fatalf("%s %s: %+v", p, k, res)
 				}
 			}
-			if f.hits.Load() != 2 {
+			if f.hits.Load() != 2 || f.requests[0] != nil || f.requests[1]["tools"] == nil {
 				t.Fatalf("hits=%d", f.hits.Load())
 			}
 		})
@@ -163,12 +166,13 @@ func TestProbeErrorClassification(t *testing.T) {
 		mutate     func(*Config)
 		want       Kind
 	}{
+		{"unlisted", "", ProbeModel, func(c *Config) { c.Model = "m-2" }, KindModel},
 		{"credential", "", ProbeModel, func(c *Config) { c.APIKey = "wrong" }, KindCredential},
 		{"model", "nomodel", ProbeModel, nil, KindModel},
 		{"tool 400", "notools", ProbeTool, nil, KindToolUnsupported},
 		{"tool ignored", "textonly", ProbeTool, nil, KindToolUnsupported},
 		{"timeout", "slow", ProbeModel, func(c *Config) { c.Timeout = 150 * time.Millisecond }, KindTimeout},
-		{"redirect", "redirect", ProbeModel, nil, KindRedirect},
+		{"redirect", "redirect", ProbeModel, nil, KindEndpointNotApproved},
 		{"wrong path", "wrongpath", ProbeModel, nil, KindProtocol},
 		{"undeclared tool", "rogue", ProbeTool, nil, KindInvalidResponse},
 	}
@@ -182,7 +186,7 @@ func TestProbeErrorClassification(t *testing.T) {
 					tc.mutate(&cfg)
 				}
 				res := Probe(context.Background(), cfg, f.pol(), tc.kind)
-				if res.OK || res.ErrorKind != tc.want {
+				if res.OK || res.ErrorKind != tc.want || f.hits.Load() != 1 {
 					t.Fatalf("want %s, got %+v", tc.want, res)
 				}
 				raw, _ := json.Marshal(res)
@@ -306,6 +310,9 @@ func TestInternalAddressNeedsExplicitListing(t *testing.T) {
 	hp := strings.TrimPrefix(f.srv.URL, "http://")
 	// Loopback literal approved as a base URL but not listed internal: refused.
 	pol := Policy{ApprovedBaseURLs: []string{f.srv.URL + "/v1"}}
+	if r := Probe(context.Background(), f.cfg(ProtocolResponses), pol, ProbeModel); r.ErrorKind != KindEndpointNotApproved || f.hits.Load() != 0 {
+		t.Fatal(r)
+	}
 	_, err := mustClient(t, f.cfg(ProtocolChatCompletions), pol).Complete(context.Background(), simpleRequest())
 	if KindOf(err) != KindEndpointNotApproved || f.hits.Load() != 0 {
 		t.Fatalf("err=%v hits=%d", err, f.hits.Load())

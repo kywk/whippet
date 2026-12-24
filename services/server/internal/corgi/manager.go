@@ -6,10 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"time"
 
 	corgisdk "github.com/kywk/corgi/sdks/go"
+	"github.com/kywk/rudy"
+	managed "github.com/kywk/rudy/corgi"
 	"github.com/whippet/whippet/services/server/internal/core"
 )
 
@@ -160,6 +161,13 @@ type upstream struct {
 
 func classify(err error) upstream {
 	u := upstream{}
+	var detail *rudy.Error
+	if errors.As(err, &detail) {
+		u.status, u.trace = detail.HTTPStatus, detail.TraceID
+		if detail.RetryAfter != nil && *detail.RetryAfter > 0 && *detail.RetryAfter <= 24*time.Hour {
+			u.retryAfter = *detail.RetryAfter
+		}
+	}
 	var api *corgisdk.ProblemDetail
 	if errors.As(err, &api) {
 		u.status = api.Status
@@ -194,34 +202,24 @@ func (m *Subprojects) createOne(ctx context.Context, workspaceID string) error {
 		rt.LastError = ReasonAssignmentChanged
 		return m.links.Save(ctx, l, LinkNoAccess, "", rt)
 	}
-	sc, _, err := m.client(ctx, l.SourceID)
+	settings, err := m.Settings(ctx, l.SourceID)
 	rt := l.Runtime
 	rt.RetryAt = nil
-	if err != nil {
+	var client *managed.Client
+	if err == nil && settings.Configured() && settings.Project == l.ParentProjectID {
+		client, err = settings.managedClient(rudy.CorgiConfig{ParentProjectID: l.ParentProjectID, ExternalProjectID: l.ExternalProjectID, Alias: aliases[0]})
+	}
+	if err != nil || client == nil {
 		rt.Attempts++
 		rt.LastError = "not_configured"
 		at := time.Now().UTC().Add(backoff(rt.Attempts))
 		rt.RetryAt = &at
 		return m.links.Save(ctx, l, LinkCreating, "", rt)
 	}
-	if rt.Attempts > 0 || rt.LastError == "unknown_result" {
-		if found, ferr := lookup(ctx, sc, l); ferr == nil && found != nil {
-			return m.adopt(ctx, l, found, rt)
-		} else if ferr != nil {
-			// A lost response or expired lease does not prove the child is absent.
-			u := classify(ferr)
-			rt.TraceID = u.trace
-			if u.status == 401 || u.status == 403 || u.status == 404 {
-				return m.links.Save(ctx, l, LinkNoAccess, "", rt)
-			}
-			rt.Attempts++
-			at := time.Now().UTC().Add(max(u.retryAfter, backoff(rt.Attempts)))
-			rt.RetryAt = &at
-			return m.links.Save(ctx, l, LinkCreating, "", rt)
-		}
-	}
-	created, err := sc.CreateSubproject(ctx, l.ParentProjectID, l.ExternalProjectID, l.Name, l.CreateKey)
-	if err == nil {
+	// EnsureSubproject looks up the original external ID before every create
+	// and reconciles a lost response without repeating the POST.
+	created, err := client.EnsureSubproject(ctx, managed.SubprojectRequest{Name: l.Name, IdempotencyKey: l.CreateKey})
+	if err == nil || created.Status == "ARCHIVED" && created.ID != "" {
 		return m.adopt(ctx, l, created, rt)
 	}
 	u := classify(err)
@@ -243,49 +241,24 @@ func (m *Subprojects) createOne(ctx context.Context, workspaceID string) error {
 		rt.LastError = "parent_not_visible"
 		return m.links.Save(ctx, l, LinkNoAccess, "", rt)
 	case u.status == 409:
-		if found, ferr := lookup(ctx, sc, l); ferr == nil && found != nil {
-			return m.adopt(ctx, l, found, rt)
-		}
 		rt.LastError = "create_conflict"
 		return m.links.Save(ctx, l, LinkUnavailable, "", rt)
-	default: // unknown result: look up before any retry
-		if found, ferr := lookup(ctx, sc, l); ferr == nil && found != nil {
-			return m.adopt(ctx, l, found, rt)
-		}
+	default:
 		at := time.Now().UTC().Add(backoff(rt.Attempts))
 		rt.RetryAt, rt.LastError = &at, "unknown_result"
 		return m.links.Save(ctx, l, LinkCreating, "", rt)
 	}
 }
 
-func lookup(ctx context.Context, c *corgisdk.Client, l Link) (corgisdk.Object, error) {
-	page, err := c.ListSubprojects(ctx, l.ParentProjectID, url.Values{"externalProjectId": {l.ExternalProjectID}})
-	if err != nil {
-		return nil, err
-	}
-	items, ok := page["subprojects"].([]any)
-	if !ok || len(items) > 1 || str(page, "nextCursor") != "" {
-		return nil, core.ErrConflict
-	}
-	if len(items) == 0 {
-		return nil, nil
-	}
-	obj, ok := items[0].(map[string]any)
-	if !ok || obj == nil {
-		return nil, core.ErrConflict
-	}
-	return obj, nil
-}
-
 func str(o map[string]any, k string) string { v, _ := o[k].(string); return v }
 
-func (m *Subprojects) adopt(ctx context.Context, l Link, s corgisdk.Object, rt LinkRuntime) error {
-	if str(s, "id") == "" || s["externalProjectId"] != l.ExternalProjectID || s["name"] != l.Name {
+func (m *Subprojects) adopt(ctx context.Context, l Link, s managed.Subproject, rt LinkRuntime) error {
+	if s.ID == "" || s.ParentID != l.ParentProjectID || s.ExternalID != l.ExternalProjectID || s.Name != l.Name {
 		rt.LastError = "create_conflict"
 		return m.links.Save(ctx, l, LinkUnavailable, "", rt)
 	}
 	rt.LastError, rt.RetryAt, rt.TraceID = "", nil, ""
-	status, err := mapCorgiStatus(str(s, "status"))
+	status, err := mapCorgiStatus(s.Status)
 	if err != nil {
 		status = LinkUnavailable
 		rt.LastError = "invalid_status"
@@ -293,7 +266,7 @@ func (m *Subprojects) adopt(ctx context.Context, l Link, s corgisdk.Object, rt L
 	if status == LinkAvailable || status == LinkPartial {
 		status = LinkPendingSet
 	}
-	return m.links.Save(ctx, l, status, str(s, "id"), rt)
+	return m.links.Save(ctx, l, status, s.ID, rt)
 }
 
 func (m *Subprojects) Process(ctx context.Context) error {
@@ -331,7 +304,7 @@ func (m *Subprojects) Reconcile(ctx context.Context, workspaceID string) (Link, 
 		}
 		return m.links.Read(ctx, m.db, workspaceID)
 	}
-	sc, _, err := m.client(ctx, l.SourceID)
+	sc, settings, err := m.client(ctx, l.SourceID)
 	if err != nil {
 		return l, err
 	}
@@ -357,7 +330,7 @@ func (m *Subprojects) Reconcile(ctx context.Context, workspaceID string) (Link, 
 	}
 	rt = LinkRuntime{Total: len(aliases)}
 	if status != LinkArchived && status != LinkPaused {
-		found, e := listAliases(ctx, sc, l.ProjectID)
+		found, e := listAliases(ctx, settings, l.ProjectID)
 		if e != nil {
 			status = LinkUnavailable
 			rt.LastError = "discovery_failed"

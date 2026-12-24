@@ -102,7 +102,7 @@ func TestCorgiAdminHTTPPostgres(t *testing.T) {
 	var creates, archives atomic.Int32
 	var resumed atomic.Bool
 	external := corgi.ExternalProjectID(ws.ID)
-	child := fmt.Sprintf(`{"id":"child","name":"corgi http","externalProjectId":"%s","status":"AVAILABLE","revision":7}`, external)
+	child := fmt.Sprintf(`{"id":"child","parentProjectId":"testing","name":"corgi http","externalProjectId":"%s","status":"AVAILABLE","revision":7}`, external)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/projects/testing/agents", func(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, `{"items":[{"alias":"workspace-setup","status":"available","cardUrl":"https://example.invalid/setup"},{"alias":"qa-author","status":"available","cardUrl":"https://example.invalid/qa"}]}`)
@@ -121,6 +121,10 @@ func TestCorgiAdminHTTPPostgres(t *testing.T) {
 	mux.HandleFunc("GET /v1/projects/testing/subprojects", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("externalProjectId") != external {
 			t.Error("missing external id")
+		}
+		if creates.Load() == 0 {
+			io.WriteString(w, `{"subprojects":[]}`)
+			return
 		}
 		fmt.Fprintf(w, `{"subprojects":[%s]}`, child)
 	})

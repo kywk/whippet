@@ -11,11 +11,11 @@ Server 使用[Corgi Go SDK v0.1.0](https://github.com/kywk/corgi/tree/sdks/go/v0
 | POST /api/workspaces/{id}/corgi-link/reconcile | 管理工作區設定者送 `{requestId}`，回更新後的 link。 |
 | POST /api/workspaces/{id}/corgi-link/archive | 同一權限送 `{requestId,projectId,reason}`。正式 ID 須符合工作區映射。永久封存後保留映射。 |
 
-診斷以 ListAgents 逐頁核對母案的 workspace-setup 與 qa-author，再用 FetchJWKS 檢查 Ed25519 公鑰。子案獨立探索。aliases 每項為 `{name,available,reason?}`。只接受 `status=available`。暫停回報 `alias_paused`，未列出回報 `alias_not_published`，缺少狀態或值不明回報 `alias_status_unknown`。背景核對會重新探索未封存的子案。
+診斷以 Rudy Discover 逐頁核對母案的 workspace-setup 與 qa-author，再用 FetchJWKS 檢查 Ed25519 公鑰。子案獨立探索。aliases 每項為 `{name,available,reason?}`。只接受 `status=available`。暫停回報 `alias_paused`，未列出回報 `alias_not_published`，缺少狀態或值不明回報 `alias_status_unknown`。背景核對會重新探索未封存的子案。
 
 契約基準為 Corgi `1f1e4f76588b2efd73f5cba9ca4ee2a244da7077`。清單與單筆查詢直接讀取 SDK 的 Agent.Status。
 
-首次指派寫入建立意圖，以 `whippet-<工作區 UUID>` 為 externalProjectId。CreateSubproject 沿用原名及 Idempotency-Key。結果不明時用 ListSubprojects 按 externalProjectId 查回，確認無結果才重送。GetSubproject 讀取正式 ID 與狀態。ArchiveSubproject 使用剛讀到的遠端 revision，衝突時重新核對。link.revision 屬於 Whippet。
+首次指派寫入建立意圖，以 `whippet-<工作區 UUID>` 為 externalProjectId。Rudy EnsureSubproject 先按 externalProjectId 查找，確認不存在才用原名及 Idempotency-Key 建案。回應遺失時先查回，未確認則由 Whippet 排程同鍵核對。子案必須符合母案、外部代號與原名。封存繼續使用官方 SDK。GetSubproject 讀取正式 ID 與狀態。ArchiveSubproject 使用剛讀到的遠端 revision，衝突時重新核對。link.revision 屬於 Whippet。
 
 ## A2A 1.0 HTTP+JSON
 
@@ -23,7 +23,7 @@ Server 使用[Corgi Go SDK v0.1.0](https://github.com/kywk/corgi/tree/sdks/go/v0
 
 429 可沿用 messageId 延後再試。預算拒絕可能只回 A2A 內部錯誤，沒有專屬原因碼。結果不明時只查件，無法確認時交人工對帳。`TASK_STATE_REJECTED` 是終態，不會自動重送。確認拒絕並由管理員查明原因、核對預算後，才能由使用者另開新任務取得新的 messageId。
 
-完成任務只接受一個 Artifact 的單一 JSON data 或 JSON 文字 part。以 Task 或 Artifact metadata 的 `https://corgi.internal/ext/receipt/v1` 取得 JWS。Server 以 Gateway JWKS 在本機呼叫 VerifyReceipt，核對任務、簽章、回條欄位及原始 parts 或輸出位元組的 SHA-256。缺件、竄改或無法驗證均不套用。workspace-setup 只接受 proposal 物件，qa-author 只接受 candidate 物件。回條不授予工具、秘密、正式驗證或發佈權限。
+完成任務只接受一個 Artifact，內含唯一的 part，且 `data` 必須為 JSON 物件。只從 Task metadata 的 `https://corgi.internal/ext/receipt/v1` 取得 JWS。Server 以 Gateway JWKS 在本機呼叫 VerifyReceipt，核對任務、簽章、回條欄位及 `artifacts[0].parts[0].data` 值本身的原始位元組 SHA-256。不得重新編碼、簽署外層陣列、把回條放在 Artifact，或以文字包裝 JSON。缺件、竄改或無法驗證均不套用。workspace-setup 只接受 proposal 物件，qa-author 只接受 candidate 物件。回條不授予工具、秘密、正式驗證或發佈權限。
 
 ## 長任務斷線恢復（WP-03）
 

@@ -27,7 +27,7 @@ Whippet 可以單獨部署，也可以使用 Corgi。管理員為每個工作區
 
 ## R2　直連與受管執行（Q4、Q7）
 
-Server 保管供應商金鑰。設定 base URL、模型、Responses 或 Chat Completions、引擎與額度。分開測試模型回應與工具呼叫，錯誤可定位到協定、憑證、模型或工具支援。僅使用核准端點，禁止由對話或模型提供替代網址。直連模型沒有檔案系統或瀏覽器，預設由 Whippet Manager 啟動 Worker。沒有模型需求的正式 Run 不經模型服務。
+Server 保管供應商金鑰。設定 base URL、模型、Responses 或 Chat Completions、引擎與額度。「測試模型」以 Rudy 查詢一次 `GET /models`，核對指定模型 ID，清單不支援或找不到模型時回報失敗，不改送推論。「測試工具」仍獨立執行限額推論。若管理 API 省略 checks，仍會做這兩項測試，錯誤可定位到協定、憑證、模型或工具支援。僅使用核准端點，禁止由對話或模型提供替代網址。直連模型沒有檔案系統或瀏覽器，預設由 Whippet Manager 啟動 Worker。沒有模型需求的正式 Run 不經模型服務。
 
 ## R3　外部接單（Q5–Q6、Q10）
 

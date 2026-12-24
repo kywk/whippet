@@ -161,61 +161,44 @@ func (l sdkLease) decode(ctx context.Context, obj corgisdk.Object, wire []byte) 
 	if t.State != "TASK_STATE_COMPLETED" {
 		return t, nil
 	}
-	// Missing or invalid evidence leaves Output nil, so collection fails closed.
+	// Fail closed: only a signed Task receipt covering the exact data value
+	// may authorize collection. Artifact metadata is never evidence.
+	receipt := receiptFrom(obj)
+	if receipt == nil {
+		return t, nil
+	}
 	artifacts, _ := obj["artifacts"].([]any)
 	if len(artifacts) != 1 {
 		return t, nil
 	}
 	artifact, _ := artifacts[0].(map[string]any)
-	var envelope struct {
-		Task      json.RawMessage `json:"task"`
-		Artifacts []struct {
-			Parts json.RawMessage `json:"parts"`
-		} `json:"artifacts"`
-	}
-	if json.Unmarshal(wire, &envelope) != nil {
+	parts, _ := artifact["parts"].([]any)
+	if len(parts) != 1 {
 		return t, nil
 	}
-	if envelope.Task != nil {
-		task := envelope.Task
-		envelope.Artifacts = nil
-		if json.Unmarshal(task, &envelope) != nil {
+	part, _ := parts[0].(map[string]any)
+	if _, ok := part["data"].(map[string]any); !ok {
+		return t, nil
+	}
+	for _, field := range []string{"text", "url", "raw", "file"} {
+		if _, present := part[field]; present {
 			return t, nil
 		}
 	}
-	if len(envelope.Artifacts) != 1 {
+	values, err := corgisdk.OutputData(wire)
+	if err != nil || len(values) != 1 {
 		return t, nil
 	}
-	encoded := envelope.Artifacts[0].Parts
-	var parts []struct {
-		Data json.RawMessage `json:"data"`
-		Text string          `json:"text"`
-	}
-	if json.Unmarshal(encoded, &parts) != nil || len(parts) != 1 {
-		return t, nil
-	}
-	raw := parts[0].Data
-	if len(raw) == 0 {
-		raw = []byte(parts[0].Text)
-	} else if parts[0].Text != "" {
-		return t, nil
-	}
-	var data map[string]any
-	if json.Unmarshal(raw, &data) != nil || data == nil {
-		return t, nil
-	}
-	receipt := receiptFrom(obj)
-	if receipt == nil {
-		receipt = receiptFrom(artifact)
-	}
-	if receipt == nil {
-		return t, nil
-	}
+	raw := values[0]
 	keys, err := l.client.FetchJWKS(ctx)
 	if err != nil {
 		return t, nil
 	}
-	if !corgisdk.VerifyReceipt(receipt, keys, t.ID, encoded) && !corgisdk.VerifyReceipt(receipt, keys, t.ID, raw) {
+	if !corgisdk.VerifyReceipt(receipt, keys, t.ID, raw) {
+		return t, nil
+	}
+	var data map[string]any
+	if json.Unmarshal(raw, &data) != nil || data == nil {
 		return t, nil
 	}
 	t.Executor = Executor{NodeID: str(receipt, "agentId"), AttemptID: str(receipt, "attemptId"), ResultDigest: str(receipt, "outputSha256"), Verified: true}

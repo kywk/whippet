@@ -6,6 +6,7 @@ import (
 	"time"
 
 	corgisdk "github.com/kywk/corgi/sdks/go"
+	"github.com/kywk/rudy"
 )
 
 func TestGatewayURLAndParentConfigValidation(t *testing.T) {
@@ -43,6 +44,10 @@ func TestStatusMappingCoversTheSixCorgiStates(t *testing.T) {
 }
 
 func TestClassifyUpstreamErrors(t *testing.T) {
+	delay := 7 * time.Second
+	if u := classify(&rudy.Error{Kind: rudy.RateLimited, HTTPStatus: 429, TraceID: "tr", RetryAfter: &delay}); u.status != 429 || u.retryAfter != delay || u.trace != "tr" || u.unknown {
+		t.Fatalf("Rudy rate limit: %+v", u)
+	}
 	api := func(code int, after time.Duration) error {
 		return &corgisdk.ProblemDetail{Status: code, Body: corgisdk.Object{"traceId": "tr", "retryAfter": after.Seconds()}}
 	}

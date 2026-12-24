@@ -2,6 +2,13 @@
 
 Server 提供 HTTP API、PostgreSQL 工作佇列、Manager WebSocket、對話、報告附件與即時監看。通訊格式見 [Whippet 契約](../../contracts/whippet-v1.md)。
 
+## 直連模型診斷與切換
+
+- 管理 API 的 `checks: ["model"]` 讓 Rudy 向核准的基底網址請求一次 `GET /models`，以模型 ID 核對可見性。沒有清單不回退推論。重新導向會被封鎖並回報 `endpoint_not_approved`，請檢查最終網址、路徑與核准範圍。
+- `checks: ["tool"]` 仍做一次限額工具推論。省略 checks 會同時執行兩項，可能產生推論費用。
+- 切換一般推論前，在隔離 LLM Gateway 設定各用途別名，使用合成上游核對實際轉送的 128、256、1024（low）、8192、16384 輸出上限及推理強度。驗證省略上限仍套用別名設定、較高要求不會放寬上限、Worker 的 fitContext 預留值一致。截斷時不得執行不完整的工具呼叫。
+- 以上驗證和多輪訊息順序測試通過前，保留既有推論程式與限制。Whippet 持續控管模型輪數、工具次數、總時限及意圖回應格式。
+
 ## 執行
 
 需求為 Go 1.26.0 以上（映像使用 1.26.12）、已套用 Flyway V1 且可連線的 PostgreSQL，以及 Server 可寫入的附件目錄。依賴固定於 `go.mod`／`go.sum`。[本機 Compose 操作](../../README.md#本機啟動)

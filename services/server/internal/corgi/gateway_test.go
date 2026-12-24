@@ -10,10 +10,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 
 	sdk "github.com/kywk/corgi/sdks/go"
+	"github.com/kywk/rudy"
 )
 
 func TestGatewayDiscovery(t *testing.T) {
@@ -39,7 +41,7 @@ func TestGatewayDiscovery(t *testing.T) {
 			if r.URL.Query().Get("externalProjectId") != "whippet-w" {
 				t.Error("missing filter")
 			}
-			fmt.Fprint(w, `{"subprojects":[{"id":"child","externalProjectId":"whippet-w"}]}`)
+			fmt.Fprint(w, `{"subprojects":[{"id":"child","parentProjectId":"parent","externalProjectId":"whippet-w"}]}`)
 		default:
 			t.Error(r.URL.Path)
 			http.NotFound(w, r)
@@ -59,8 +61,12 @@ func TestGatewayDiscovery(t *testing.T) {
 	if report := DiagnoseParent(ctx, s); !report.OK {
 		t.Fatal(report)
 	}
-	child, err := lookup(ctx, s.client(), Link{ParentProjectID: s.Project, ExternalProjectID: "whippet-w"})
-	if err != nil || child["id"] != "child" {
+	client, err := s.managedClient(rudy.CorgiConfig{ParentProjectID: s.Project, ExternalProjectID: "whippet-w", Alias: "qa-author"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, found, err := client.FindSubproject(ctx)
+	if err != nil || !found || child.ID != "child" {
 		t.Fatal(child, err)
 	}
 	s.Project = "child"
@@ -86,7 +92,7 @@ func TestDiscoveryBlocksNewSendsWithoutAvailableStatus(t *testing.T) {
 			defer srv.Close()
 			ctx := context.Background()
 			c := sdk.NewClient(srv.URL, "")
-			found, err := listAliases(ctx, c, "child")
+			found, err := listAliases(ctx, ParentSettings{Endpoint: srv.URL, APIKey: "synthetic"}, "child")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -108,11 +114,15 @@ func TestA2ATaskAndSignedArtifact(t *testing.T) {
 	}
 	encode := base64.RawURLEncoding.EncodeToString
 	const output = `{"candidate":{ "z":1,"a":2 }}`
-	receipt := sdk.Object{"receiptId": "r", "agentId": "n", "attemptId": "a", "issuedAt": "2026-12-01T00:00:00Z", "taskId": "t", "outputSha256": fmt.Sprintf("%x", sha256.Sum256([]byte(output)))}
-	payload, _ := json.Marshal(receipt)
-	signed := encode([]byte(`{"kid":"k","alg":"EdDSA"}`)) + "." + encode(payload)
-	receipt["jws"] = signed + "." + encode(ed25519.Sign(key, []byte(signed)))
-	meta, _ := json.Marshal(sdk.Object{sdk.ReceiptURI: receipt})
+	sign := func(raw string) (sdk.Object, []byte) {
+		receipt := sdk.Object{"receiptId": "r", "agentId": "n", "attemptId": "a", "issuedAt": "2026-12-01T00:00:00Z", "taskId": "t", "outputSha256": fmt.Sprintf("%x", sha256.Sum256([]byte(raw)))}
+		payload, _ := json.Marshal(receipt)
+		signed := encode([]byte(`{"kid":"k","alg":"EdDSA"}`)) + "." + encode(payload)
+		receipt["jws"] = signed + "." + encode(ed25519.Sign(key, []byte(signed)))
+		meta, _ := json.Marshal(sdk.Object{sdk.ReceiptURI: receipt})
+		return receipt, meta
+	}
+	receipt, meta := sign(output)
 	const agent = "/v1/projects/child/agents/qa-author"
 	mux := http.NewServeMux()
 	srv := httptest.NewServer(mux)
@@ -163,7 +173,7 @@ func TestA2ATaskAndSignedArtifact(t *testing.T) {
 			fmt.Fprint(w, `{"id":"failed","status":{"state":"TASK_STATE_FAILED"}}`)
 			return
 		}
-		fmt.Fprintf(w, `{"id":"%s","contextId":"c","status":{"state":"TASK_STATE_COMPLETED"},"artifacts":[{"metadata":%s,"parts":[{"data":%s}]}]}`, id, meta, output)
+		fmt.Fprintf(w, `{"id":"%s","contextId":"c","status":{"state":"TASK_STATE_COMPLETED"},"metadata":%s,"artifacts":[{"parts":[{"data":%s}]}]}`, id, meta, output)
 	})
 	mux.HandleFunc("POST "+agent+"/http/v1/tasks/t:cancel", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `{"id":"t","status":{"state":"TASK_STATE_CANCELED"}}`)
@@ -172,6 +182,32 @@ func TestA2ATaskAndSignedArtifact(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Run("only task receipt over single JSON data", func(t *testing.T) {
+		parts := `[{"data":` + output + `}]`
+		_, outer := sign(parts)
+		text, _ := json.Marshal(output)
+		for _, tc := range []struct{ name, taskMeta, artifactMeta, parts string }{
+			{"missing", "{}", "{}", parts},
+			{"artifact only", "{}", string(meta), parts},
+			{"outer signature", string(outer), "{}", parts},
+			{"text", string(meta), "{}", `[{"text":` + string(text) + `}]`},
+			{"mixed", string(meta), "{}", `[{"data":` + output + `,"text":""}]`},
+			{"extra part", string(meta), "{}", `[{"data":` + output + `},{"text":"more"}]`},
+			{"changed data", string(meta), "{}", strings.Replace(parts, "1", "3", 1)},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				wire := []byte(fmt.Sprintf(`{"id":"t","status":{"state":"TASK_STATE_COMPLETED"},"metadata":%s,"artifacts":[{"metadata":%s,"parts":%s}]}`, tc.taskMeta, tc.artifactMeta, tc.parts))
+				var obj sdk.Object
+				if err := json.Unmarshal(wire, &obj); err != nil {
+					t.Fatal(err)
+				}
+				got, err := l.(sdkLease).decode(ctx, obj, wire)
+				if err != nil || got.Output != nil || got.Executor.Verified {
+					t.Fatalf("invalid evidence adopted: %+v %v", got, err)
+				}
+			})
+		}
+	})
 	task, err := l.SendMessage(ctx, "qa-author", dispatchMessage("m", map[string]any{"prompt": "test"}))
 	if err != nil || task.ID != "t" || task.ContextID != "c" || task.State != "TASK_STATE_WORKING" {
 		t.Fatal(task, err)
