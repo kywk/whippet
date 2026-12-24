@@ -5,7 +5,7 @@ go 1.26.0
 require (
 	github.com/gorilla/websocket v1.5.3
 	github.com/kywk/corgi/sdks/go v0.1.0
-	github.com/kywk/rudy v0.1.1
+	github.com/kywk/rudy v0.1.2
 	github.com/lib/pq v1.10.9
 	github.com/modelcontextprotocol/go-sdk v1.3.1
 	golang.org/x/net v0.62.0
