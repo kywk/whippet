@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	corgisdk "github.com/kywk/corgi/sdks/go"
 	"github.com/whippet/whippet/services/server/internal/bridge"
 	"github.com/whippet/whippet/services/server/internal/corgi"
 )
@@ -27,13 +26,13 @@ func (g *pausedGateway) Acquire(context.Context, string, corgi.Progress) (corgi.
 	}
 	return g, nil
 }
-func (g *pausedGateway) SendMessage(ctx context.Context, name string, in corgisdk.Object) (*corgi.RemoteTask, error) {
+func (g *pausedGateway) SendMessage(ctx context.Context, progress corgi.Progress) (*corgi.RemoteTask, error) {
 	g.calls.Add(1)
 	if !g.before {
 		close(g.paused)
 		<-g.resume
 	}
-	return stubLease{new(int)}.SendMessage(ctx, name, in)
+	return stubLease{new(int)}.SendMessage(ctx, progress)
 }
 func (*pausedGateway) Snapshot(context.Context, corgi.Progress, bool) (*corgi.RemoteTask, error) {
 	panic("no remote ID")
@@ -129,11 +128,7 @@ type lookupGateway struct {
 func (g *lookupGateway) Acquire(context.Context, string, corgi.Progress) (corgi.DispatchLease, error) {
 	return g, nil
 }
-func (g *lookupGateway) SendMessage(_ context.Context, _ string, body corgisdk.Object) (*corgi.RemoteTask, error) {
-	cfg, _ := body["configuration"].(corgisdk.Object)
-	if cfg["returnImmediately"] != true {
-		return nil, errors.New("missing returnImmediately")
-	}
+func (g *lookupGateway) SendMessage(_ context.Context, progress corgi.Progress) (*corgi.RemoteTask, error) {
 	g.sends.Add(1)
 	return &corgi.RemoteTask{ID: "task-stub", State: "TASK_STATE_WORKING"}, nil
 }
@@ -145,7 +140,7 @@ func (g *lookupGateway) Snapshot(ctx context.Context, p corgi.Progress, cancel b
 		close(g.paused)
 		<-g.resume
 	}
-	return stubLease{new(int)}.SendMessage(ctx, p.Alias, nil)
+	return stubLease{new(int)}.SendMessage(ctx, p)
 }
 
 func TestCorgiWP02KnownTask(t *testing.T) {

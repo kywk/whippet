@@ -5,15 +5,12 @@ package assembly
 import (
 	"context"
 	"database/sql"
-	"encoding/base64"
 	"encoding/json"
-	"errors"
-	"io"
-	"net/http"
-	"strings"
 	"testing"
+	"time"
 
-	corgisdk "github.com/kywk/corgi/sdks/go"
+	"github.com/kywk/rudy/rudytest"
+
 	"github.com/whippet/whippet/services/server/internal/access"
 	"github.com/whippet/whippet/services/server/internal/agentaccess"
 	"github.com/whippet/whippet/services/server/internal/core"
@@ -32,9 +29,9 @@ func (r stubRuntime) Acquire(context.Context, string, corgi.Progress) (corgi.Dis
 
 type stubLease struct{ sends *int }
 
-func (l stubLease) SendMessage(_ context.Context, name string, _ corgisdk.Object) (*corgi.RemoteTask, error) {
+func (l stubLease) SendMessage(_ context.Context, progress corgi.Progress) (*corgi.RemoteTask, error) {
 	*l.sends++
-	if name == "qa-author" {
+	if progress.Alias == "qa-author" {
 		return &corgi.RemoteTask{ID: "task-draft", ContextID: "ctx-draft", State: "TASK_STATE_COMPLETED", Executor: corgi.Executor{Verified: true}, Output: map[string]any{"candidate": map[string]any{"message": "已加入標題檢查。", "script": "await page.title();", "requestValidation": false}}}, nil
 	}
 	return &corgi.RemoteTask{ID: "task-stub", ContextID: "ctx-stub", State: "TASK_STATE_COMPLETED", Executor: corgi.Executor{Verified: true},
@@ -46,6 +43,9 @@ func (stubLease) Snapshot(context.Context, corgi.Progress, bool) (*corgi.RemoteT
 }
 
 func newCorgiFlow(t *testing.T) (*bridgeFlow, string) {
+	return corgiFlowAt(t, "http://127.0.0.1:9", "prj_stub")
+}
+func corgiFlowAt(t *testing.T, endpoint, project string) (*bridgeFlow, string) {
 	t.Helper()
 	p, ctx := workspaceTestDB(t)
 	ctx = withActor(ctx, platformActor{user: access.PresentUser(access.DevelopmentAdmin, "Super Admin", core.SuperAdmin)})
@@ -60,7 +60,7 @@ func newCorgiFlow(t *testing.T) (*bridgeFlow, string) {
 	super := agentaccess.Actor{ID: "fx-super", Site: core.SuperAdmin}
 	extra, _ := json.Marshal(corgi.ParentExtra{Project: "testing", AccessClient: "ac_erp"})
 	src, err := router.CreateSource(ctx, super, agentaccess.CreateSourceInput{Kind: agentaccess.KindCorgi, Name: "corgi", Enabled: true, Roles: agentaccess.Roles,
-		Config: agentaccess.SourceConfig{Endpoint: "http://127.0.0.1:9", CredentialRef: core.NewID(), Extra: extra}})
+		Config: agentaccess.SourceConfig{Endpoint: endpoint, CredentialRef: core.NewID(), Extra: extra}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func newCorgiFlow(t *testing.T) (*bridgeFlow, string) {
 	}
 	// The workspace's subproject mapping (AA-12 creates it for real).
 	if _, err := p.DB.ExecContext(ctx, `INSERT INTO corgi_links(workspace_id,source_id,parent_project_id,external_project_id,create_key,create_payload,project_id,status)
- VALUES($1,$2,'testing',$3,$4,'{}','prj_stub','available')`, ws.ID, src.ID, corgi.ExternalProjectID(ws.ID), core.NewID()); err != nil {
+ VALUES($1,$2,'testing',$3,$4,'{}',$5,'available')`, ws.ID, src.ID, corgi.ExternalProjectID(ws.ID), core.NewID(), project); err != nil {
 		t.Fatal(err)
 	}
 	return &bridgeFlow{p: p, ctx: ctx, ws: ws, src: src.ID, super: super}, src.ID
@@ -109,106 +109,136 @@ func TestCorgiRouteIsAcceptedAndQueuedForTheDispatcher(t *testing.T) {
 	}
 }
 
-// A priced Outbound task can be rejected without a budget-specific code.
-// Only the recovery lookup may reuse the message ID after an internal error.
-type rejectionTransport struct {
-	paused        bool
-	internalError bool
-	messageID     string
-	sends, finds  int
+// Rudy's signed fixture publishes only "summary". Keep the business role on
+// the attempt and select that fixture alias at the test runtime boundary.
+type fixtureRuntime struct {
+	corgi.DispatchRuntime
+	alias string
 }
 
-func (g *rejectionTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	const agent = "/v1/projects/prj_stub/agents/workspace-setup"
-	const rejected = `{"id":"declined","status":{"state":"TASK_STATE_REJECTED"}}`
-	const recovery = "https://corgi.internal/ext/recovery/v1"
-	reply := &http.Response{StatusCode: 200, Header: http.Header{}}
-	var body string
-	switch r.Method + " " + r.URL.Path {
-	case "GET " + agent:
-		status := "available"
-		if g.paused || g.sends > 0 {
-			status = "paused"
-		}
-		body = `{"alias":"workspace-setup","status":"` + status + `","cardUrl":"http://127.0.0.1:9` + agent + `/.well-known/agent-card.json"}`
-	case "POST " + agent + "/http/v1/message:send":
-		g.sends++
-		var req struct{ Message struct{ MessageID string } }
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			return nil, err
-		}
-		g.messageID = req.Message.MessageID
-		body = `{"task":` + rejected + `}`
-		if g.internalError {
-			reply.StatusCode, body = 500, `{"title":"Internal error"}`
-		}
-	case "GET " + agent + "/.well-known/agent-card.json":
-		body = `{"capabilities":{"extensions":[{"uri":"` + recovery + `","params":{"lookupByMessageId":true,"retention":"taskLifetime"}}]}}`
-	case "GET " + agent + "/http/v1/tasks":
-		if r.Header.Get("Corgi-Message-Id") != base64.RawURLEncoding.EncodeToString([]byte(g.messageID)) {
-			return nil, errors.New("incorrect recovery ID")
-		}
-		g.finds++
-		reply.Header.Set("A2A-Extensions", recovery)
-		reply.Header.Set("Corgi-Lookup", "found")
-		body = `{"tasks":[` + rejected + `]}`
-	default:
-		return nil, errors.New("unexpected request")
-	}
-	reply.Body = io.NopCloser(strings.NewReader(body))
-	return reply, nil
+func (r fixtureRuntime) Acquire(ctx context.Context, ws string, p corgi.Progress) (corgi.DispatchLease, error) {
+	p.Alias = r.alias
+	return r.DispatchRuntime.Acquire(ctx, ws, p)
+}
+func managedFlow(t *testing.T) (*bridgeFlow, *corgi.Dispatcher, *rudytest.Corgi, string) {
+	t.Helper()
+	g := rudytest.NewCorgi(t)
+	s := g.Source()
+	f, _ := corgiFlowAt(t, s.Endpoint, s.Corgi.ProjectID)
+	f.p.Subprojects = corgi.NewSubprojects(f.p.DB, func(ctx context.Context, _, _ string) (string, error) {
+		return s.Runtime.Credentials.Resolve(ctx, s.CredentialRef)
+	})
+	d := f.p.corgiDispatcher()
+	d.Runtime = fixtureRuntime{d.Runtime, s.Corgi.Alias}
+	return f, d, g, f.interview(t, "確認測試範圍")
 }
 
 func TestCorgiPauseAfterLastRefreshBlocksSend(t *testing.T) {
-	f, _ := newCorgiFlow(t)
-	g := &rejectionTransport{paused: true}
-	f.p.Subprojects = corgi.NewSubprojects(f.p.DB, func(context.Context, string, string) (string, error) { return core.NewID(), nil })
-	f.p.Subprojects.HTTPClient = &http.Client{Transport: g}
-	run := f.interview(t, "確認測試範圍")
-	v, err := f.p.corgiDispatcher().Dispatch(f.ctx, run)
-	if err != nil || v.Progress.Phase != corgi.PhaseRefused || v.Progress.Reason != corgi.ReasonUnavailable+":alias_paused" || g.sends != 0 {
-		t.Fatal("stale availability allowed a send", err, v.Progress.Phase, v.Progress.Reason, g.sends)
+	f, d, g, run := managedFlow(t)
+	g.Pause()
+	v, err := d.Dispatch(f.ctx, run)
+	if err != nil || v.Progress.Phase != corgi.PhaseRefused || v.Progress.Reason != corgi.ReasonUnavailable+":alias_paused" || g.Count(rudytest.Send) != 0 {
+		t.Fatal(err, v.Progress.Phase, v.Progress.Reason)
 	}
 }
 
 func TestCorgiRejectedTaskNeverResent(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		lookups int
-	}{{"immediate", 0}, {"internal error then rejected", 1}} {
-		t.Run(tc.name, func(t *testing.T) {
-			f, _ := newCorgiFlow(t)
-			g := &rejectionTransport{internalError: tc.lookups == 1}
-			f.p.Subprojects = corgi.NewSubprojects(f.p.DB, func(context.Context, string, string) (string, error) { return core.NewID(), nil })
-			f.p.Subprojects.HTTPClient = &http.Client{Transport: g}
-			run := f.interview(t, "確認測試範圍")
-			v, err := f.p.corgiDispatcher().Dispatch(f.ctx, run)
-			if err != nil || g.messageID == "" || v.Progress.MessageID != g.messageID {
-				t.Fatal("expected one initial send", err)
+	for _, name := range []string{"accepted", "lost"} {
+		t.Run(name, func(t *testing.T) {
+			f, d, g, run := managedFlow(t)
+			g.Reply(rudytest.CorgiReply{TaskReply: rudytest.TaskReply{State: "TASK_STATE_REJECTED"}})
+			lookups := 0
+			if name == "lost" {
+				lookups = 1
+				g.Fail(rudytest.Send, rudytest.LoseResponse())
 			}
-			if g.internalError {
-				if v.Progress.Phase != corgi.PhaseUnknown || !v.Progress.Exposed || v.Progress.RetryAt != nil {
-					t.Fatal("expected lookup only", v.Progress.Phase)
-				}
-				if _, err := f.p.DB.ExecContext(f.ctx, `UPDATE corgi_links SET status='unavailable' WHERE workspace_id=$1`, f.ws.ID); err != nil {
-					t.Fatal(err)
-				}
+			v, err := d.Dispatch(f.ctx, run)
+			if err != nil || v.Progress.MessageID == "" || g.Count(rudytest.Send) != 1 {
+				t.Fatal("initial send", err, v.Progress.Phase, v.Progress.Reason)
 			}
-			d := f.p.corgiDispatcher()
+			if lookups == 1 && (v.Progress.Phase != corgi.PhaseUnknown || !v.Progress.Exposed || v.Progress.RetryAt != nil) {
+				t.Fatal("expected lookup only", v.Progress.Phase)
+			}
+			g.Pause()
+			if _, err := f.p.DB.ExecContext(f.ctx, `UPDATE corgi_links SET status='unavailable' WHERE workspace_id=$1`, f.ws.ID); err != nil {
+				t.Fatal(err)
+			}
 			for range 2 {
 				if err := d.Tick(f.ctx); err != nil {
 					t.Fatal(err)
 				}
 			}
 			again, err := d.Dispatch(f.ctx, run)
-			if err != nil || again.State != "closed" || again.Progress.Phase != corgi.PhaseRejected || again.Progress.MessageID != g.messageID ||
-				g.sends != 1 || g.finds != tc.lookups || f.runState(t, run) != "failed" || f.assistantMessages(t) != 0 {
-				t.Fatal("rejection must be terminal", err, again.State, again.Progress.Phase, g.sends, g.finds)
+			if err != nil || again.State != "closed" || again.Progress.Phase != corgi.PhaseRejected || again.Progress.MessageID != v.Progress.MessageID || again.Progress.TaskID != g.TaskIDs()[0] || g.Count(rudytest.Send) != 1 || g.Count(rudytest.Lookup) != lookups || f.runState(t, run) != "failed" || f.assistantMessages(t) != 0 {
+				t.Fatal("rejection must be terminal", err, again.State, again.Progress.Phase, g.Count(rudytest.Send), g.Count(rudytest.Lookup))
 			}
 		})
 	}
 }
 
+func TestCorgiRudyResume(t *testing.T) {
+	f, d, g, run := managedFlow(t)
+	g.Reply(rudytest.CorgiReply{TaskReply: rudytest.TaskReply{Data: []byte(`{"proposal":{"message":"範圍已確認。"}}`)}})
+	v, err := d.Dispatch(f.ctx, run)
+	if err != nil || v.Progress.TaskID == "" || v.Progress.ContextID != "" {
+		t.Fatal(err, v.Progress.Phase)
+	}
+	var id string
+	if err = f.p.DB.QueryRowContext(f.ctx, `UPDATE dispatch_attempts SET progress=jsonb_set(progress,'{corgi,contextId}','"legacy"') WHERE attempt_id=$1 RETURNING remote_task_id`, v.AttemptID).Scan(&id); err != nil || id != v.Progress.TaskID {
+		t.Fatal(err, id)
+	}
+	before := len(g.Requests())
+	for _, field := range []string{"version", "child"} {
+		p := v.Progress
+		p.TaskID = ""
+		p.Exposed = false
+		if field == "version" {
+			p.SourceVersion++
+		} else {
+			p.ProjectID += "x"
+		}
+		if _, err := d.Runtime.Acquire(f.ctx, f.ws.ID, p); err == nil || err.Error() != corgi.ReasonPrincipal || len(g.Requests()) != before {
+			t.Fatal("invalid binding", field, err)
+		}
+	}
+	g.Pause()
+	g.Fail(rudytest.Keys, rudytest.Unavailable())
+	v, err = d.Query(f.ctx, run)
+	if err != nil || v.Progress.Phase != corgi.PhaseAccepted || v.Progress.RetryAt == nil || v.Progress.Executor.Verified {
+		t.Fatal("key outage", err, v.Progress.Phase)
+	}
+	time.Sleep(time.Until(*v.Progress.RetryAt) + 20*time.Millisecond)
+	v, err = d.Query(f.ctx, run)
+	if err != nil || v.Outcome != "succeeded" || !v.Progress.Executor.Verified || g.Count(rudytest.Send) != 1 {
+		t.Fatal("resume", err, v.Outcome, v.Progress.Reason)
+	}
+	var old string
+	if err = f.p.DB.QueryRowContext(f.ctx, `SELECT progress#>>'{corgi,contextId}' FROM dispatch_attempts WHERE attempt_id=$1`, v.AttemptID).Scan(&old); err != nil || old != "legacy" {
+		t.Fatal(err, old)
+	}
+}
+
+func TestCorgiRudyMissing(t *testing.T) {
+	f, d, g, run := managedFlow(t)
+	g.Fail(rudytest.Send, rudytest.Disconnect())
+	v, err := d.Dispatch(f.ctx, run)
+	if err != nil || v.Progress.Phase != corgi.PhaseUnknown {
+		t.Fatal(err, v.Progress.Phase)
+	}
+	if err = d.Tick(f.ctx); err != nil || g.Count(rudytest.Lookup) != 1 {
+		t.Fatal(err, g.Count(rudytest.Lookup))
+	}
+	if _, err = f.p.DB.ExecContext(f.ctx, `UPDATE dispatch_attempts SET deadline_at=now(),corgi_due=now() WHERE attempt_id=$1`, v.AttemptID); err != nil {
+		t.Fatal(err)
+	}
+	if err = d.Tick(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	v, err = d.Dispatch(f.ctx, run)
+	if err != nil || v.Progress.Phase != corgi.PhaseReconciling || !v.Progress.Exposed || g.Count(rudytest.Send) != 1 {
+		t.Fatal(err, v.Progress.Phase)
+	}
+}
 func TestCorgiQADraft(t *testing.T) {
 	f, _ := newCorgiFlow(t)
 	p, ctx := f.p, f.ctx
@@ -259,4 +289,68 @@ func TestCorgiDispatcherIgnoresOtherSources(t *testing.T) {
 		t.Fatal("dispatcher accepted a Run of another source")
 	}
 	_ = src
+}
+
+func TestCorgiRudyDelivery(t *testing.T) {
+	for _, name := range []string{"limited", "forbidden", "not_sent"} {
+		t.Run(name, func(t *testing.T) {
+			f, d, g, run := managedFlow(t)
+			switch name {
+			case "limited":
+				g.Fail(rudytest.Send, rudytest.RateLimited(4*time.Second))
+			case "forbidden":
+				g.Fail(rudytest.Send, rudytest.Forbidden())
+			case "not_sent":
+				g.SetInputContract([]byte(`{"type":"object","required":["missing"]}`))
+			}
+			start := time.Now()
+			v, err := d.Dispatch(f.ctx, run)
+			if err != nil || v.Progress.Exposed || v.Progress.MessageID == "" {
+				t.Fatal(err, v.Progress.Phase)
+			}
+			if err = d.Tick(f.ctx); err != nil {
+				t.Fatal(err)
+			}
+			if name != "limited" {
+				expected := 1
+				if name == "not_sent" {
+					expected = 0
+				}
+				if v.Progress.Phase != corgi.PhaseRejected || v.State != "closed" || g.Count(rudytest.Send) != expected {
+					t.Fatal(name, v.Progress.Phase, v.Progress.Reason)
+				}
+				return
+			}
+			if v.Progress.Phase != corgi.PhaseRetryWait || v.Progress.RetryAt == nil || v.Progress.RetryAt.Before(start.Add(4*time.Second)) || g.Count(rudytest.Send) != 1 {
+				t.Fatal(v.Progress.Phase, v.Progress.RetryAt)
+			}
+			time.Sleep(time.Until(*v.Progress.RetryAt) + 20*time.Millisecond)
+			if err = d.Tick(f.ctx); err != nil {
+				t.Fatal(err)
+			}
+			if g.Count(rudytest.Send) != 2 {
+				t.Fatal("retry count", g.Count(rudytest.Send))
+			}
+			for _, req := range g.Requests(rudytest.Send) {
+				var body struct{ Message struct{ MessageID string } }
+				if json.Unmarshal(req.Body, &body) != nil || body.Message.MessageID != v.Progress.MessageID {
+					t.Fatal("retry changed message ID")
+				}
+			}
+		})
+	}
+}
+
+func TestCorgiRudySubscription(t *testing.T) {
+	f, d, g, run := managedFlow(t)
+	g.Reply(rudytest.CorgiReply{TaskReply: rudytest.TaskReply{Working: 1, Data: []byte(`{"proposal":{"message":"完成。"}}`)}})
+	g.Fail(rudytest.Subscribe, rudytest.Interrupt(1))
+	startScheduler(t, f, d, "")
+	until := time.Now().Add(8 * time.Second)
+	for time.Now().Before(until) && f.runState(t, run) != "succeeded" {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if f.runState(t, run) != "succeeded" || f.assistantMessages(t) != 1 || g.Count(rudytest.Send) != 1 || g.Count(rudytest.Subscribe) != 1 || g.Count(rudytest.Get) < 1 {
+		t.Fatal(f.runState(t, run), g.Count(rudytest.Subscribe), g.Count(rudytest.Get))
+	}
 }

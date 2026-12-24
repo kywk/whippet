@@ -4,10 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
-	corgisdk "github.com/kywk/corgi/sdks/go"
+	"github.com/kywk/rudy"
 )
 
 // Operations without a safe fallback.
@@ -58,7 +57,7 @@ type Phase string
 const (
 	PhasePrepared      Phase = "prepared"       // attempt and messageId stored, nothing sent
 	PhaseSending       Phase = "sending"        // the request may be on the wire
-	PhaseRetryWait     Phase = "retry_wait"     // 429: same messageId after RetryAt
+	PhaseRetryWait     Phase = "retry_wait"     // not sent or rate limited: same messageId after RetryAt
 	PhaseUnknown       Phase = "unknown_result" // send outcome unknown
 	PhaseReconciling   Phase = "reconciling"    // unknown and cannot be settled (G1)
 	PhaseAccepted      Phase = "accepted"       // taskId known, not terminal
@@ -142,7 +141,7 @@ func A2APhase(state string) (Phase, bool) {
 // Outcome kinds of one send.
 const (
 	sendRejected = "rejected" // Gateway answered 4xx: never resend
-	sendRetry    = "retry"    // 429: same messageId after Retry-After
+	sendRetry    = "retry"    // not sent or rate limited: retry with the same messageId
 	sendUnknown  = "unknown"  // transport error or 5xx: the request may have been accepted
 )
 
@@ -154,16 +153,45 @@ type sendFailure struct {
 	RetryAfter time.Duration
 }
 
+type deliveryError struct {
+	status rudy.Status
+	cause  error
+}
+
+func (e deliveryError) Error() string { return "corgi: " + string(e.status) }
+func (e deliveryError) Unwrap() error { return e.cause }
+
 func classifySend(err error) sendFailure {
 	var f sendFailure
 	u := classify(err)
 	f.HTTPStatus, f.TraceID, f.RetryAfter = u.status, u.trace, u.retryAfter
-	var api *corgisdk.ProblemDetail
+	var detail *rudy.Error
+	var delivery deliveryError
 	code := ""
-	if errors.As(err, &api) {
-		code = str(api.Body, "code")
-		if code == "" {
-			code = api.Type[strings.LastIndex(api.Type, "/")+1:]
+	if errors.As(err, &detail) {
+		code = detail.SourceCode
+	}
+	if errors.As(err, &delivery) {
+		switch delivery.status {
+		case rudy.StatusNotSent:
+			f.Kind, f.Reason = sendRetry, "not_sent"
+			if reason, ok := refusalReason(agentError(delivery.cause)); ok {
+				f.Kind, f.Reason = sendRejected, reason
+			}
+			return f
+		case rudy.StatusRejected:
+			if detail != nil && detail.Kind == rudy.RateLimited {
+				f.Kind, f.Reason = sendRetry, "rate_limited"
+				return f
+			}
+			f.Kind, f.Reason = sendRejected, ReasonRejected
+			if reason, ok := refusalReason(err); ok {
+				f.Reason = reason
+			}
+			return f
+		default:
+			f.Kind, f.Reason = sendUnknown, "unknown_result"
+			return f
 		}
 	}
 	switch {

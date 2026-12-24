@@ -46,7 +46,7 @@ Gateway URL 保留部署前綴，省略 SDK 自動加入的 `/v1`。從 Server �
 
 用 `GET /api/workspaces/{id}/corgi-link` 核對來源、正式子案 ID 與別名。重新核對使用同一路徑加 `/reconcile`，以 POST 送出含唯一 `requestId` 的 JSON。結果不明時保留原請求識別碼。
 
-分別送出設定與撰稿任務，記錄 A2A 的 taskId 和 contextId。Agent 必須交付單一 JSON `data` 物件，回條置於 Task metadata。遇到 `receipt_invalid` 時核對 Gateway JWKS、簽署金鑰識別碼、任務 ID 和原始輸出摘要。缺少或無法驗證 receipt/v1 時停止套用，勿手動重送結果不明的派工。
+分別送出設定與撰稿任務，記錄 messageId 與 taskId。新任務的 contextId 可留空，舊值保留。Agent 必須交付單一 JSON `data` 物件，回條置於 Task metadata。金鑰暫時取不到時等待自動補查。遇到 `receipt_invalid` 時核對 Gateway JWKS、簽署金鑰識別碼、任務 ID 和原始輸出摘要。缺少或無法驗證 receipt/v1 時停止套用，勿手動重送結果不明的派工。
 
 預算拒絕可能只顯示 A2A 內部錯誤，不能據此判定額度不足。先查回原任務，結果不明時繼續對帳。確認 `TASK_STATE_REJECTED` 後，請管理員核對適用預算、幣別與額度。問題排除後由使用者另開新任務，沿用原 messageId 只能取回已拒絕的任務。
 

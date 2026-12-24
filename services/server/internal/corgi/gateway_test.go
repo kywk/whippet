@@ -91,7 +91,7 @@ func TestDiscoveryBlocksNewSendsWithoutAvailableStatus(t *testing.T) {
 			}))
 			defer srv.Close()
 			ctx := context.Background()
-			c := sdk.NewClient(srv.URL, "")
+			c := ParentSettings{Endpoint: srv.URL, APIKey: "synthetic"}
 			found, err := listAliases(ctx, ParentSettings{Endpoint: srv.URL, APIKey: "synthetic"}, "child")
 			if err != nil {
 				t.Fatal(err)
@@ -99,13 +99,12 @@ func TestDiscoveryBlocksNewSendsWithoutAvailableStatus(t *testing.T) {
 			if ok, _ := found["qa-author"].availability(); ok {
 				t.Fatal("unavailable alias listed as ready")
 			}
-			if lease, err := resolveAgent(ctx, c, "child", "qa-author", true); lease != nil || !errors.Is(err, ErrSubprojectUnavailable) {
+			if lease, err := resolveAgent(ctx, c, Progress{ProjectID: "child", Alias: "qa-author"}, true); lease != nil || !errors.Is(err, ErrSubprojectUnavailable) {
 				t.Fatal("new dispatch allowed", err)
 			}
 		})
 	}
 }
-
 func TestA2ATaskAndSignedArtifact(t *testing.T) {
 	ctx := context.Background()
 	pub, key, err := ed25519.GenerateKey(nil)
@@ -122,22 +121,15 @@ func TestA2ATaskAndSignedArtifact(t *testing.T) {
 		meta, _ := json.Marshal(sdk.Object{sdk.ReceiptURI: receipt})
 		return receipt, meta
 	}
-	receipt, meta := sign(output)
+	_, meta := sign(output)
 	const agent = "/v1/projects/child/agents/qa-author"
 	mux := http.NewServeMux()
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
-	mux.HandleFunc("GET "+agent, func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `{"alias":"qa-author","status":"available","cardUrl":"%s%s/.well-known/agent-card.json"}`, srv.URL, agent)
-	})
 	mux.HandleFunc("GET /v1/.well-known/jwks.json", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, `{"keys":[{"kid":"k","kty":"OKP","crv":"Ed25519","x":"%s"}]}`, encode(pub))
 	})
 	const recoveryURI = "https://corgi.internal/ext/recovery/v1"
-	var lost atomic.Int32
-	mux.HandleFunc("GET "+agent+"/.well-known/agent-card.json", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `{"capabilities":{"extensions":[{"uri":"%s","params":{"lookupByMessageId":true,"retention":"taskLifetime"}}]}}`, recoveryURI)
-	})
 	mux.HandleFunc("GET "+agent+"/http/v1/tasks", func(w http.ResponseWriter, r *http.Request) {
 		mid := r.Header.Get("Corgi-Message-Id")
 		if mid != encode([]byte("no-echo")) {
@@ -153,32 +145,22 @@ func TestA2ATaskAndSignedArtifact(t *testing.T) {
 		}
 		fmt.Fprint(w, `{"tasks":[{"id":"t","contextId":"c","status":{"state":"TASK_STATE_COMPLETED"}}]}`)
 	})
-	mux.HandleFunc("POST "+agent+"/http/v1/message:send", func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("A2A-Version") != "1.0" || r.Header.Get("A2A-Extensions") != sdk.ReceiptURI+", "+sdk.ResourcesURI+", "+sdk.UsageURI {
-			t.Error("missing extensions")
+	s := ParentSettings{SourceID: "source", Version: 1, Endpoint: srv.URL, APIKey: "synthetic"}
+	p := Progress{SourceID: s.SourceID, SourceVersion: 1, ProjectID: "child", Alias: "qa-author", Exposed: true}
+	for _, id := range []string{"no-echo", "no-lookup", "unknown"} {
+		p.MessageID = id
+		l, err := resolveAgent(ctx, s, p, false)
+		if err != nil {
+			t.Fatal(err)
 		}
-		var body map[string]map[string]any
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body["configuration"]["returnImmediately"] != true {
-			t.Error("expected configuration.returnImmediately=true")
+		if got, err := l.(RecoveryLease).GetTaskByMessageID(ctx, id); err == nil || got != nil {
+			t.Fatal(id, got, err)
 		}
-		if body["message"]["messageId"] == "lost" {
-			lost.Add(1)
-			panic(http.ErrAbortHandler)
-		}
-		fmt.Fprint(w, `{"task":{"id":"t","contextId":"c","status":{"state":"TASK_STATE_WORKING"}}}`)
-	})
-	mux.HandleFunc("GET "+agent+"/http/v1/tasks/{id}", func(w http.ResponseWriter, r *http.Request) {
-		id := r.PathValue("id")
-		if id == "failed" {
-			fmt.Fprint(w, `{"id":"failed","status":{"state":"TASK_STATE_FAILED"}}`)
-			return
-		}
-		fmt.Fprintf(w, `{"id":"%s","contextId":"c","status":{"state":"TASK_STATE_COMPLETED"},"metadata":%s,"artifacts":[{"parts":[{"data":%s}]}]}`, id, meta, output)
-	})
-	mux.HandleFunc("POST "+agent+"/http/v1/tasks/t:cancel", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, `{"id":"t","status":{"state":"TASK_STATE_CANCELED"}}`)
-	})
-	l, err := resolveAgent(ctx, sdk.NewClient(srv.URL, ""), "child", "qa-author", true)
+	}
+	p.TaskID = "t"
+	var response atomic.Value
+	mux.HandleFunc("GET "+agent+"/http/v1/tasks/t", func(w http.ResponseWriter, r *http.Request) { w.Write(response.Load().([]byte)) })
+	l, err := resolveAgent(ctx, s, p, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,6 +169,7 @@ func TestA2ATaskAndSignedArtifact(t *testing.T) {
 		_, outer := sign(parts)
 		text, _ := json.Marshal(output)
 		for _, tc := range []struct{ name, taskMeta, artifactMeta, parts string }{
+			{"valid", string(meta), "{}", parts},
 			{"missing", "{}", "{}", parts},
 			{"artifact only", "{}", string(meta), parts},
 			{"outer signature", string(outer), "{}", parts},
@@ -197,58 +180,18 @@ func TestA2ATaskAndSignedArtifact(t *testing.T) {
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				wire := []byte(fmt.Sprintf(`{"id":"t","status":{"state":"TASK_STATE_COMPLETED"},"metadata":%s,"artifacts":[{"metadata":%s,"parts":%s}]}`, tc.taskMeta, tc.artifactMeta, tc.parts))
-				var obj sdk.Object
-				if err := json.Unmarshal(wire, &obj); err != nil {
-					t.Fatal(err)
+				response.Store(wire)
+				got, err := l.Snapshot(ctx, p, false)
+				if tc.name == "valid" {
+					if err != nil || got.Output == nil || !got.Executor.Verified {
+						t.Fatal("valid evidence rejected", err)
+					}
+					return
 				}
-				got, err := l.(sdkLease).decode(ctx, obj, wire)
-				if err != nil || got.Output != nil || got.Executor.Verified {
-					t.Fatalf("invalid evidence adopted: %+v %v", got, err)
+				if err == nil && (got.Output != nil || got.Executor.Verified) {
+					t.Fatal("invalid evidence adopted")
 				}
 			})
 		}
 	})
-	task, err := l.SendMessage(ctx, "qa-author", dispatchMessage("m", map[string]any{"prompt": "test"}))
-	if err != nil || task.ID != "t" || task.ContextID != "c" || task.State != "TASK_STATE_WORKING" {
-		t.Fatal(task, err)
-	}
-	t.Run("recover lost response", func(t *testing.T) {
-		if _, err := l.SendMessage(ctx, "qa-author", dispatchMessage("lost", nil)); err == nil {
-			t.Fatal("expected disconnect")
-		}
-		recovery := l.(RecoveryLease)
-		if ok, err := recovery.SupportsRecovery(ctx); err != nil || !ok {
-			t.Fatal(ok, err)
-		}
-		for _, mid := range []string{"no-echo", "no-lookup"} {
-			if got, err := recovery.GetTaskByMessageID(ctx, mid); err == nil || got != nil {
-				t.Fatal(mid, got, err)
-			}
-		}
-		if got, err := recovery.GetTaskByMessageID(ctx, "unknown"); err != nil || got != nil {
-			t.Fatal(got, err)
-		}
-		got, err := recovery.GetTaskByMessageID(ctx, "lost")
-		if err != nil || got == nil || got.ID != "t" || got.ContextID != "c" || !got.Executor.Verified || got.Output == nil || lost.Load() != 1 {
-			t.Fatal(got, err, lost.Load())
-		}
-	})
-	for _, id := range []string{task.ID, "other"} {
-		task, err = l.Snapshot(ctx, Progress{TaskID: id}, false)
-		if err != nil || task.State != "TASK_STATE_COMPLETED" || task.Executor.Verified != (id == "t") || (task.Output != nil) != (id == "t") {
-			t.Fatal(task, err)
-		}
-		if id == "t" && (task.Executor.NodeID != "n" || task.Executor.AttemptID != "a" ||
-			task.Executor.ResultDigest != receipt["outputSha256"]) {
-			t.Fatal("incomplete signed task result")
-		}
-	}
-	task, err = l.Snapshot(ctx, Progress{TaskID: "failed"}, false)
-	if err != nil || task.State != "TASK_STATE_FAILED" || task.Output != nil {
-		t.Fatal(task, err)
-	}
-	task, err = l.Snapshot(ctx, Progress{TaskID: "t"}, true)
-	if err != nil || task.State != "TASK_STATE_CANCELED" {
-		t.Fatal(task, err)
-	}
 }

@@ -100,7 +100,7 @@ func (d *Dispatcher) accepted(ctx context.Context, a attemptRow, task *RemoteTas
 	}
 	cur.State = state
 	if !phase.Terminal() || p.CancelIntent != "" {
-		if d.scheduler != nil && p.CancelIntent == "" {
+		if first && d.scheduler != nil && p.CancelIntent == "" {
 			d.scheduler.watch(cur)
 		}
 		return cur.view(), nil

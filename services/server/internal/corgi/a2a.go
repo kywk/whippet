@@ -1,207 +1,149 @@
 package corgi
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
-	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
-	corgisdk "github.com/kywk/corgi/sdks/go"
+	sdk "github.com/kywk/corgi/sdks/go"
+	"github.com/kywk/rudy"
+	managed "github.com/kywk/rudy/corgi"
 )
 
 type RemoteTask struct {
-	snapshot             corgisdk.Object
+	snapshot             sdk.Object
 	CancelAccepted       bool
 	ID, ContextID, State string
 	Output               any
 	Executor             Executor
 }
 
-type sdkLease struct {
-	client *corgisdk.Client
-	agent  corgisdk.Agent
+type RecoveryLease interface {
+	GetTaskByMessageID(context.Context, string) (*RemoteTask, error)
+	Subscribe(context.Context, func(context.Context) error) error
 }
 
-func resolveAgent(ctx context.Context, c *corgisdk.Client, project, alias string, newSend bool) (DispatchLease, error) {
-	client, _ := captureClient(c)
-	a, err := client.GetAgent(ctx, project, alias)
+type managedLease struct {
+	client *managed.Client
+	record rudy.TaskRecord
+}
+
+func resolveAgent(ctx context.Context, s ParentSettings, p Progress, newSend bool) (DispatchLease, error) {
+	c, err := s.managedClient(rudy.CorgiConfig{ProjectID: p.ProjectID, Alias: p.Alias})
 	if err != nil {
 		return nil, err
-	}
-	// The SDK checks the Gateway and prefix. Also pin the canonical child.
-	if a.Alias != alias || !strings.HasSuffix(a.CardURL, "/projects/"+url.PathEscape(project)+"/agents/"+url.PathEscape(alias)+"/.well-known/agent-card.json") {
-		return nil, errPrincipal
 	}
 	if newSend {
-		if ok, reason := discoveredAgent(a).availability(); !ok {
-			return nil, &UnavailableError{Reason: reason}
+		if _, err = c.Resolve(ctx); err != nil {
+			return nil, agentError(err)
 		}
 	}
-	return sdkLease{c, a}, nil
+	return managedLease{c, taskRecord(s, p)}, nil
 }
 
-func (l sdkLease) SendMessage(ctx context.Context, alias string, body corgisdk.Object) (*RemoteTask, error) {
-	if alias != l.agent.Alias {
+func agentError(err error) error {
+	var e *rudy.Error
+	if errors.As(err, &e) {
+		switch e.SourceCode {
+		case managed.CodeAgentPaused:
+			return &UnavailableError{Reason: "alias_paused"}
+		case managed.CodeAgentStatusUnknown:
+			return &UnavailableError{Reason: "alias_status_unknown"}
+		}
+	}
+	return err
+}
+
+// Reconstruct the pinned target without resolving a possibly paused alias.
+func taskRecord(s ParentSettings, p Progress) rudy.TaskRecord {
+	status := rudy.StatusAccepted
+	if p.TaskID == "" {
+		status = rudy.StatusUnknown
+	}
+	return rudy.TaskRecord{
+		SourceID: p.SourceID, SourceVersion: strconv.Itoa(p.SourceVersion),
+		Target: rudy.Target{
+			Kind: rudy.SourceCorgi, Protocol: rudy.A2AHTTPJSON, Gateway: s.Endpoint,
+			Endpoint: strings.TrimRight(s.Endpoint, "/") + "/v1/projects/" + url.PathEscape(p.ProjectID) +
+				"/agents/" + url.PathEscape(p.Alias) + "/http/v1",
+			ProjectID: p.ProjectID, Alias: p.Alias,
+		},
+		MessageID: p.MessageID, TaskID: p.TaskID, Status: status,
+	}
+}
+
+func (l managedLease) SendMessage(ctx context.Context, p Progress) (*RemoteTask, error) {
+	result, err := l.client.Send(ctx, rudy.Request{MessageID: p.MessageID, Input: rudy.Input{JSON: p.Input}})
+	if result.TaskID == "" {
+		return nil, deliveryError{result.Status, err}
+	}
+	return identified(result, err)
+}
+
+func (l managedLease) GetTaskByMessageID(ctx context.Context, id string) (*RemoteTask, error) {
+	if id != l.record.MessageID {
 		return nil, errPrincipal
 	}
-	client, wire := captureClient(l.client)
-	result, err := client.SendMessage(ctx, l.agent, body)
-	if err != nil {
+	return identified(l.client.Recover(ctx, l.record))
+}
+
+// Send and Recover may discover a task before a subsequent read fails.
+// Persist the ID now and defer collection to the next Get.
+func identified(result rudy.Result, err error) (*RemoteTask, error) {
+	if result.TaskID == "" {
 		return nil, err
 	}
-	task, _ := result["task"].(map[string]any)
-	return l.decode(ctx, task, wire.Bytes())
+	if err != nil || result.Verification.Receipt.Reason == rudy.ReasonKeysUnavailable {
+		return &RemoteTask{ID: result.TaskID}, nil
+	}
+	return remoteTask(result), nil
 }
-func (l sdkLease) Snapshot(ctx context.Context, p Progress, cancel bool) (*RemoteTask, error) {
-	client, wire := captureClient(l.client)
-	call := client.GetTask
+
+func (l managedLease) Snapshot(ctx context.Context, p Progress, cancel bool) (*RemoteTask, error) {
+	if p.TaskID != l.record.TaskID {
+		return nil, errPrincipal
+	}
+	call := l.client.Get
 	if cancel {
-		call = client.CancelTask
+		call = l.client.Cancel
 	}
-	task, err := call(ctx, l.agent, p.TaskID)
+	result, err := call(ctx, l.record)
 	if err != nil {
 		return nil, err
 	}
-	if task["id"] != p.TaskID || p.ContextID != "" && str(task, "contextId") != "" && str(task, "contextId") != p.ContextID {
-		return nil, errPrincipal
+	if result.Verification.Receipt.Reason == rudy.ReasonKeysUnavailable {
+		return nil, errors.New("corgi: receipt keys unavailable")
 	}
-	t, err := l.decode(ctx, task, wire.Bytes())
-	if err == nil && !cancel {
-		t.snapshot = task
-	}
-	return t, err
-}
-
-// RecoveryLease is optional. Ordinary sends and known-task polling do not
-// require recovery/v1. SSE notifications only prompt a fresh Snapshot.
-type RecoveryLease interface {
-	SupportsRecovery(context.Context) (bool, error)
-	GetTaskByMessageID(context.Context, string) (*RemoteTask, error)
-	SubscribeToTask(context.Context, string) (*corgisdk.EventStream, error)
-}
-
-func (l sdkLease) SupportsRecovery(ctx context.Context) (bool, error) {
-	return l.client.SupportsRecovery(ctx, l.agent)
-}
-
-func (l sdkLease) SubscribeToTask(ctx context.Context, id string) (*corgisdk.EventStream, error) {
-	return l.client.SubscribeToTask(ctx, l.agent, id)
-}
-
-func (l sdkLease) GetTaskByMessageID(ctx context.Context, mid string) (*RemoteTask, error) {
-	// Recovery lists only the summary. Fetch signed artifacts via the original ID.
-	task, err := l.client.GetTaskByMessageID(ctx, l.agent, mid)
-	if err != nil || task == nil {
-		return nil, err
-	}
-	status, _ := task["status"].(map[string]any)
-	if str(status, "state") != "TASK_STATE_COMPLETED" {
-		return l.decode(ctx, task, nil)
-	}
-	result, err := l.Snapshot(ctx, Progress{TaskID: str(task, "id")}, false)
-	if err != nil {
-		return nil, err
-	}
-	if result.ContextID != str(task, "contextId") || result.State != "TASK_STATE_COMPLETED" {
-		return nil, errPrincipal
-	}
-	return result, nil
-}
-
-// The SDK decodes objects into maps. Keep the wire bytes for signature
-// verification, since re-encoding can change key order and number formatting.
-type captureTransport struct {
-	base http.RoundTripper
-	buf  *bytes.Buffer
-}
-
-func (t captureTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	res, err := t.base.RoundTrip(r)
-	if err == nil && res.StatusCode >= 200 && res.StatusCode < 300 {
-		t.buf.Reset()
-		res.Body = struct {
-			io.Reader
-			io.Closer
-		}{io.TeeReader(io.LimitReader(res.Body, 8<<20), t.buf), res.Body}
-	}
-	return res, err
-}
-
-func captureClient(client *corgisdk.Client) (*corgisdk.Client, *bytes.Buffer) {
-	c := *client
-	h := http.Client{}
-	if c.HTTPClient != nil {
-		h = *c.HTTPClient
-	}
-	if h.Transport == nil {
-		h.Transport = http.DefaultTransport
-	}
-	buf := new(bytes.Buffer)
-	h.Transport = captureTransport{h.Transport, buf}
-	c.HTTPClient = &h
-	return &c, buf
-}
-
-func receiptFrom(obj map[string]any) corgisdk.Object {
-	meta, _ := obj["metadata"].(map[string]any)
-	r, _ := meta[corgisdk.ReceiptURI].(map[string]any)
-	return r
-}
-
-func (l sdkLease) decode(ctx context.Context, obj corgisdk.Object, wire []byte) (*RemoteTask, error) {
-	status, _ := obj["status"].(map[string]any)
-	t := &RemoteTask{ID: str(obj, "id"), ContextID: str(obj, "contextId"), State: str(status, "state")}
-	if t.ID == "" || t.State == "" {
-		return nil, errors.New("invalid A2A task")
-	}
-	if t.State != "TASK_STATE_COMPLETED" {
-		return t, nil
-	}
-	// Fail closed: only a signed Task receipt covering the exact data value
-	// may authorize collection. Artifact metadata is never evidence.
-	receipt := receiptFrom(obj)
-	if receipt == nil {
-		return t, nil
-	}
-	artifacts, _ := obj["artifacts"].([]any)
-	if len(artifacts) != 1 {
-		return t, nil
-	}
-	artifact, _ := artifacts[0].(map[string]any)
-	parts, _ := artifact["parts"].([]any)
-	if len(parts) != 1 {
-		return t, nil
-	}
-	part, _ := parts[0].(map[string]any)
-	if _, ok := part["data"].(map[string]any); !ok {
-		return t, nil
-	}
-	for _, field := range []string{"text", "url", "raw", "file"} {
-		if _, present := part[field]; present {
-			return t, nil
+	t := remoteTask(result)
+	if !cancel {
+		var stop map[string]any
+		if json.Unmarshal(result.Metadata[sdk.StopURI], &stop) == nil && stop != nil {
+			t.snapshot = sdk.Object{"id": t.ID, "status": map[string]any{"state": t.State}, "metadata": map[string]any{sdk.StopURI: stop}}
 		}
 	}
-	values, err := corgisdk.OutputData(wire)
-	if err != nil || len(values) != 1 {
-		return t, nil
-	}
-	raw := values[0]
-	keys, err := l.client.FetchJWKS(ctx)
-	if err != nil {
-		return t, nil
-	}
-	if !corgisdk.VerifyReceipt(receipt, keys, t.ID, raw) {
-		return t, nil
-	}
-	var data map[string]any
-	if json.Unmarshal(raw, &data) != nil || data == nil {
-		return t, nil
-	}
-	t.Executor = Executor{NodeID: str(receipt, "agentId"), AttemptID: str(receipt, "attemptId"), ResultDigest: str(receipt, "outputSha256"), Verified: true}
-	t.Output = data
 	return t, nil
+}
+
+func remoteTask(result rudy.Result) *RemoteTask {
+	t := &RemoteTask{ID: result.TaskID}
+	_ = json.Unmarshal(result.Metadata["a2a.state"], &t.State)
+	if result.Status != rudy.StatusCompleted || result.Verification.Receipt.Status != rudy.Verified {
+		return t
+	}
+	var receipt struct{ AgentID, AttemptID, OutputSHA256 string }
+	var data map[string]any
+	if json.Unmarshal(result.Receipt, &receipt) != nil || json.Unmarshal(result.RawOutput, &data) != nil || data == nil {
+		return t
+	}
+	t.Executor = Executor{NodeID: receipt.AgentID, AttemptID: receipt.AttemptID, ResultDigest: receipt.OutputSHA256, Verified: true}
+	t.Output = data
+	return t
+}
+
+func (l managedLease) Subscribe(ctx context.Context, wake func(context.Context) error) error {
+	_, err := l.client.Subscribe(ctx, l.record, func(ctx context.Context, _ rudy.Event) error { return wake(ctx) })
+	return err
 }

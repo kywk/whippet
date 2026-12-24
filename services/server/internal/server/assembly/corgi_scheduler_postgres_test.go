@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	sdk "github.com/kywk/corgi/sdks/go"
 	"github.com/whippet/whippet/services/server/internal/core"
 	"github.com/whippet/whippet/services/server/internal/corgi"
 )
@@ -23,13 +22,12 @@ type recoveryGateway struct {
 func (g *recoveryGateway) Acquire(context.Context, string, corgi.Progress) (corgi.DispatchLease, error) {
 	return g, nil
 }
-func (g *recoveryGateway) SendMessage(context.Context, string, sdk.Object) (*corgi.RemoteTask, error) {
+func (g *recoveryGateway) SendMessage(context.Context, corgi.Progress) (*corgi.RemoteTask, error) {
 	g.sends.Add(1)
 	return nil, errors.New("lost response")
 }
-func (g *recoveryGateway) SupportsRecovery(context.Context) (bool, error) { return true, nil }
-func (g *recoveryGateway) SubscribeToTask(context.Context, string) (*sdk.EventStream, error) {
-	return nil, errors.New("lost notification")
+func (g *recoveryGateway) Subscribe(context.Context, func(context.Context) error) error {
+	return errors.New("lost notification")
 }
 func (g *recoveryGateway) GetTaskByMessageID(_ context.Context, key string) (*corgi.RemoteTask, error) {
 	if key != g.key {
@@ -39,7 +37,7 @@ func (g *recoveryGateway) GetTaskByMessageID(_ context.Context, key string) (*co
 	return &corgi.RemoteTask{ID: "task-stub", State: "TASK_STATE_WORKING"}, nil
 }
 func (g *recoveryGateway) Snapshot(ctx context.Context, p corgi.Progress, _ bool) (*corgi.RemoteTask, error) {
-	return stubLease{new(int)}.SendMessage(ctx, p.Alias, nil)
+	return stubLease{new(int)}.SendMessage(ctx, p)
 }
 
 func startScheduler(t *testing.T, f *bridgeFlow, d *corgi.Dispatcher, dsn string) {
@@ -106,7 +104,7 @@ type controlGateway struct {
 func (g *controlGateway) Acquire(context.Context, string, corgi.Progress) (corgi.DispatchLease, error) {
 	return g, nil
 }
-func (g *controlGateway) SendMessage(ctx context.Context, _ string, _ sdk.Object) (*corgi.RemoteTask, error) {
+func (g *controlGateway) SendMessage(ctx context.Context, progress corgi.Progress) (*corgi.RemoteTask, error) {
 	close(g.started)
 	<-ctx.Done()
 	return nil, ctx.Err()

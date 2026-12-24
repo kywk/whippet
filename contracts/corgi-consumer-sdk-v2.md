@@ -1,6 +1,6 @@
 # Whippet 與 Corgi Go SDK v2 契約
 
-Server 使用[Corgi Go SDK v0.1.0](https://github.com/kywk/corgi/tree/sdks/go/v0.1.0/sdks/go)。Gateway 位址包含部署前綴，省略 SDK 自動加入的 `/v1`。Server 以站台來源保存的 Workspace API Key 驗證。金鑰不進入任務、診斷或前端回應。
+Server 使用 Rudy v0.1.0 與[Corgi Go SDK v0.1.0](https://github.com/kywk/corgi/tree/sdks/go/v0.1.0/sdks/go)。Gateway 位址包含部署前綴，省略 SDK 自動加入的 `/v1`。Server 以站台來源保存的 Workspace API Key 驗證。金鑰不進入任務、診斷或前端回應。
 
 ## 站台與工作區
 
@@ -19,19 +19,19 @@ Server 使用[Corgi Go SDK v0.1.0](https://github.com/kywk/corgi/tree/sdks/go/v0
 
 ## A2A 1.0 HTTP+JSON
 
-每次派工、查詢與取消均以正式子案 ID 和角色別名呼叫 GetAgent，限定同一 Gateway、部署前綴與子案。新送件前重新確認 `status=available`。暫停期間仍可查回或取消原任務。SendMessage 在 message 同層設定 `configuration.returnImmediately=true`，讓長任務先回傳識別碼。message 含穩定的 messageId、ROLE_USER 和單一 data part。回應取 task.id 和 contextId。以 GetTask 觀察 TASK_STATE_*，取消先保存意圖再呼叫 CancelTask。
+新派工由 Rudy Resolve 依正式子案 ID 與角色別名核對可用性、路由與名片。Send 再驗目錄、名片及業務契約，設定 `configuration.returnImmediately=true`，message 含固定 messageId、ROLE_USER 和單一 data part。任務以 taskId 識別。Whippet 不補件，新任務可不存 contextId，舊值原樣保留。既有任務依原來源版本、Gateway、子案與別名查件，不重新解析暫停的別名。以 Get 讀取 `a2a.state`，先保存取消意圖與查件標記才呼叫 Cancel。取消回應不作為停止證據。
 
-429 可沿用 messageId 延後再試。預算拒絕可能只回 A2A 內部錯誤，沒有專屬原因碼。結果不明時只查件，無法確認時交人工對帳。`TASK_STATE_REJECTED` 是終態，不會自動重送。確認拒絕並由管理員查明原因、核對預算後，才能由使用者另開新任務取得新的 messageId。
+Rudy 回報 `not_sent` 時清除 Exposed，確定拒絕即結束，暫時失敗可沿用原 messageId 再試。明確拒絕的送件只有限流可依 RetryAfter 延後重試。結果不明時只查回，無法確認時交人工對帳。`TASK_STATE_REJECTED` 是終態，不自動重送。
 
-完成任務只接受一個 Artifact，內含唯一的 part，且 `data` 必須為 JSON 物件。只從 Task metadata 的 `https://corgi.internal/ext/receipt/v1` 取得 JWS。Server 以 Gateway JWKS 在本機呼叫 VerifyReceipt，核對任務、簽章、回條欄位及 `artifacts[0].parts[0].data` 值本身的原始位元組 SHA-256。不得重新編碼、簽署外層陣列、把回條放在 Artifact，或以文字包裝 JSON。缺件、竄改或無法驗證均不套用。workspace-setup 只接受 proposal 物件，qa-author 只接受 candidate 物件。回條不授予工具、秘密、正式驗證或發佈權限。
+完成任務只接受一個 Artifact，內含唯一的 part，且 `data` 必須為 JSON 物件。只從 Task metadata 的 `https://corgi.internal/ext/receipt/v1` 取得 JWS。Rudy 以 Gateway JWKS 驗證回條，核對任務、簽章、回條欄位及 `artifacts[0].parts[0].data` 值本身的原始位元組 SHA-256。不得重新編碼、簽署外層陣列、把回條放在 Artifact，或以文字包裝 JSON。缺件、竄改或無法驗證均不套用。金鑰暫時無法取得時保留任務稍後再查。workspace-setup 只接受 proposal 物件，qa-author 只接受 candidate 物件。回條不授予工具、秘密、正式驗證或發佈權限。
 
 ## 長任務斷線恢復（WP-03）
 
-正常首送維持原流程。啟用可恢復長任務前，以正式子案與別名的 Agent Card 驗證 `capabilities.extensions[]`。同一項須含 `uri=https://corgi.internal/ext/recovery/v1` 與 `params={"lookupByMessageId":true,"retention":"taskLifetime"}`。這項宣告只適用於本地 outbound。SDK 的 `GetTaskByMessageID` 會先驗能力，缺能力不得使用原鍵追查，也不能據此推定送件失敗。
+Rudy Recover 直接依原目標及 messageId 查回，不重新讀取名片。Gateway 必須支援 `https://corgi.internal/ext/recovery/v1`。不支援或查回失敗均不能據此判定未受理。
 
 - 無 taskId 時，沿用凍結的來源版本、子案、別名及原 messageId。對 Agent HTTP base 呼叫 `GET /v1/tasks?pageSize=1`，以 `A2A-Extensions` 指定上述 URI，`Corgi-Message-Id` 為原 messageId 的 UTF-8 位元組經無填補的 base64url 編碼。
-- 回應須回顯該 extension，且 `Corgi-Lookup: found` 對應 `tasks` 恰一筆、`unknown` 對應空陣列。缺欄或不一致即拒絕。查件只回摘要。找回已完成的任務時，依 taskId 再取完整成果，核對 contextId 和終態，並沿用原始回條驗證。查無、已刪、查詢失敗都保留占用，僅補查至期限，仍無法確認則交人工對帳。
-- 已知 taskId 可直接以 `POST /v1/tasks/{id}:subscribe` 及 JSON 本文 `{}` 續訂 SSE。事件僅作通知，斷線可依原 taskId 補查，結算以 GetTask 取得的任務與回條為準。
+- 回應須回顯該 extension，且 `Corgi-Lookup: found` 對應 `tasks` 恰一筆、`unknown` 對應空陣列。缺欄或不一致即拒絕。查件只回摘要。找回 taskId 即保存，依該 ID 查件及驗證完成回條。即使讀取成果失敗也保留已知 ID。查無、已刪、查詢失敗都保留占用，僅補查至期限，仍無法確認則交人工對帳。
+- 已知 taskId 由 Rudy Subscribe 以 `POST /v1/tasks/{id}:subscribe` 及 JSON 本文 `{}` 續訂 SSE。事件僅作通知，斷線後依到期時間查原 taskId，結算以 GetTask 取得的任務與回條為準。
 
 ## 取消與回收 stop/v1
 

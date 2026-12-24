@@ -9,7 +9,7 @@
 - 完成 · Codex · Rudy Discover 探索母案與子案，EnsureSubproject 先查後建。封存保留官方 SDK。只驗 Task 回條與單一 JSON data。隔離 Gateway 1f1e4f76 完成探索、建案、沿用及一次派工驗簽。既有母案均使用正式 ID，Gateway 同步升級。
 - 完成 · Codex · 2026-12-24 · 固定 Rudy v0.1.0（aa26e2a）。全新公開模組下載與校驗、Server 全套與競態、vet、映像建置、Lab Masa 7 項、Worker adapter 35 項、PostgreSQL 競態選測 22 項（略過控制延遲實驗）、隔離 Gateway 4 項通過。Rudy model 與 runner 114 項通過，含兩種協定的 Turn.Input 順序及結果不明時不呼叫 OnTask。已記錄[任務保存條件](../architecture/corgi-consumer-sdk.md#切換-rudy-任務-api-的保存條件)。
 - 受阻 · Codex · 一般推論與工具測試保留原限制，等待隔離 LLM Gateway 別名上限及 fitContext 驗證。嚴格意圖檢查留在 Whippet。
-- 受阻 · Codex · Rudy v0.1.0 的 corgi.Get 收到帶 contextId 的已完成任務，回條 verified，但序列化 Result（含 TaskRecord）找不到該值。在 services/server 下以 `go test -v ~/workspace/tests/whippet/rudy-1224/gaps/gap_test.go` 核對輸出的 context retained。需讓 Send、Get、Recover 保留原始 contextId，才能檢查同一 taskId 換錯對話及查回摘要與成果不一致。先保留 SDK 派工、查件、取消與原鍵查回，SSE 只喚醒查件，停止證據仍須獨立綁定。
+- 完成 · Codex · 2026-12-24 · Rudy v0.1.0 接手送件、查件、取消、查回與訂閱。以 taskId 識別，舊 contextId 保留。派工 12 項驗收、Server 全套與競態、vet、PostgreSQL 競態選測 26 項（略過控制延遲實驗）、Worker adapter 35 項通過。隔離 Gateway 1f1e4f76 與 df0f1632 各通過 4 項。誤重送、跳過驗簽與略過來源版本核對的突變均被測試攔下。
 
 ## Corgi 消費端 4d7acc01
 

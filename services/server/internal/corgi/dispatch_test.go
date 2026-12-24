@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	corgisdk "github.com/kywk/corgi/sdks/go"
+	"github.com/kywk/rudy"
 )
 
 func TestTaskState(t *testing.T) {
@@ -22,7 +22,7 @@ func TestTaskState(t *testing.T) {
 
 func TestClassifySend(t *testing.T) {
 	api := func(status int, code string, retry time.Duration) error {
-		return &corgisdk.ProblemDetail{Status: status, Body: corgisdk.Object{"code": code, "traceId": "trace_x", "retryAfter": retry.Seconds()}}
+		return &rudy.Error{HTTPStatus: status, SourceCode: code, TraceID: "trace_x", RetryAfter: &retry}
 	}
 	cases := []struct {
 		name     string
@@ -32,7 +32,7 @@ func TestClassifySend(t *testing.T) {
 		trace    string
 		retryFor time.Duration
 	}{
-		{"A2A internal error", &corgisdk.ProblemDetail{Status: 500}, sendUnknown, "unknown_result", "", 0},
+		{"A2A internal error", &rudy.Error{HTTPStatus: 500}, sendUnknown, "unknown_result", "", 0},
 		{"rate limit", api(429, "rate_limited", 3*time.Second), sendRetry, "rate_limited", "trace_x", 3 * time.Second},
 		{"server error", api(503, "transport_error", 0), sendUnknown, "unknown_result", "trace_x", 0},
 		{"plain network error", fmt.Errorf("connection reset"), sendUnknown, "unknown_result", "", 0},
@@ -81,7 +81,7 @@ func TestRefusalReason(t *testing.T) {
 		ok     bool
 	}{
 		"unavailable": {&UnavailableError{Reason: "SUSPENDED"}, ReasonUnavailable + ":SUSPENDED", true},
-		"api 404":     {&corgisdk.ProblemDetail{Status: 404}, ReasonNoAccess, true},
+		"api 404":     {&rudy.Error{HTTPStatus: 404}, ReasonNoAccess, true},
 		"plain":       {errors.New("boom"), "", false},
 	} {
 		got, ok := refusalReason(tc.err)

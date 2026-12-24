@@ -90,7 +90,7 @@ func (g *latencyGateway) Acquire(_ context.Context, ws string, p corgi.Progress)
 	return latencyLease{g, p.MessageID, g.batch[ws]}, nil
 }
 
-func (l latencyLease) SendMessage(ctx context.Context, name string, input sdk.Object) (*corgi.RemoteTask, error) {
+func (l latencyLease) SendMessage(ctx context.Context, progress corgi.Progress) (*corgi.RemoteTask, error) {
 	g := l.g
 	if g.sends == nil { // Seed the two existing B tasks before timing A.
 		return &corgi.RemoteTask{ID: l.id, State: "TASK_STATE_WORKING"}, nil
@@ -136,7 +136,7 @@ func (l latencyLease) SendMessage(ctx context.Context, name string, input sdk.Ob
 		}
 	}
 	n := 0
-	task, err := (stubLease{&n}).SendMessage(ctx, name, input)
+	task, err := (stubLease{&n}).SendMessage(ctx, progress)
 	task.ID = l.id
 	return task, err
 }
@@ -159,7 +159,7 @@ func (l latencyLease) Snapshot(ctx context.Context, p corgi.Progress, cancel boo
 		g.queried = time.Now()
 	}
 	n := 0
-	task, err := (stubLease{&n}).SendMessage(ctx, p.Alias, nil)
+	task, err := (stubLease{&n}).SendMessage(ctx, p)
 	task.ID = p.TaskID
 	return task, err
 }

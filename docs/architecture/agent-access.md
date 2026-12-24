@@ -115,9 +115,10 @@ sequenceDiagram
     A->>G: 預覽、配置當地 Agent 並啟用
     W->>G: GetSubproject 與 ListAgents
     G-->>W: 子案狀態與別名可用性
-    W->>G: GetAgent 後 SendMessage 固定 messageId
-    G-->>W: taskId、contextId 與狀態
-    W->>G: GetTask 或 CancelTask
+    W->>G: Rudy Resolve 後 Send 固定 messageId
+    G-->>W: taskId 與狀態
+    W->>G: 回應遺失時以原 messageId Recover
+    W->>G: 依 taskId Get 或 Cancel
     W->>W: 完成時驗證 receipt/v1
 ```
 

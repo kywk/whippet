@@ -2,11 +2,10 @@ package corgi
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"time"
 
-	corgisdk "github.com/kywk/corgi/sdks/go"
+	"github.com/kywk/rudy"
 	"github.com/whippet/whippet/services/server/internal/core"
 )
 
@@ -23,10 +22,6 @@ func (d *Dispatcher) send(ctx context.Context, a attemptRow) (AttemptView, error
 		return view, err
 	}
 	p = view.Progress
-	var in map[string]any
-	if err = json.Unmarshal(p.Input, &in); err != nil {
-		return d.settle(ctx, a.ID, "failed", ReasonOutputInvalid, func(q *Progress) { q.Phase, q.Reason = PhaseFailed, ReasonOutputInvalid })
-	}
 	timeout := d.SendTimeout
 	if timeout <= 0 {
 		timeout = 60 * time.Second
@@ -36,21 +31,11 @@ func (d *Dispatcher) send(ctx context.Context, a attemptRow) (AttemptView, error
 	if err = d.claim.check(ctx, d.DB); err != nil {
 		return view, err
 	}
-	task, err := lease.SendMessage(callCtx, p.Alias, dispatchMessage(p.MessageID, in))
-	if err != nil {
-		return d.sendFailed(ctx, a, classifySend(err))
+	task, err := lease.SendMessage(callCtx, p)
+	if task != nil && task.ID != "" {
+		return d.accepted(ctx, a, task)
 	}
-	return d.accepted(ctx, a, task)
-}
-
-func dispatchMessage(messageID string, input map[string]any) corgisdk.Object {
-	return corgisdk.Object{
-		// Get the task ID before the SDK timeout and poll for the signed result.
-		"configuration": corgisdk.Object{"returnImmediately": true},
-		"message": corgisdk.Object{
-			"messageId": messageID, "role": "ROLE_USER", "parts": []corgisdk.Object{{"data": input}},
-		},
-	}
+	return d.sendFailed(ctx, a, classifySend(err))
 }
 
 // cannotSend handles a failure before any request was made.
@@ -149,6 +134,9 @@ func refusalReason(err error) (string, bool) {
 	switch classify(err).status {
 	case 401, 403, 404:
 		return ReasonNoAccess, true
+	}
+	if errors.Is(err, rudy.InvalidRequest) || errors.Is(err, rudy.UnsupportedCapability) || errors.Is(err, rudy.EndpointDenied) {
+		return ReasonRejected, true
 	}
 	return "", false
 }

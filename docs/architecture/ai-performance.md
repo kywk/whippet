@@ -62,7 +62,7 @@ flowchart TD
 
 [既有排程](refactor.md#rf-07-的條件式試驗)每輪逐筆等待後再睡 2 秒。改由入列、釋放名額及到期計時喚醒，補掃只負責漏件。取消、逾時、續租、結果查詢有獨立容量。新件依工作區輪替、區內 queue_seq 順序認領，滿載留在資料庫。比較 1、2、4 個送件槽，採達標的最小值，與跨副本共用的專案執行名額分開。
 
-保留 REST Discovery、自動 Subproject、A2A 1.0 與 receipt/v1。長任務以 SDK 傳 `configuration.returnImmediately=true`，固定 messageId、來源版本、快照與總期限。受理即存 taskId、contextId 並釋放送件槽。即時終態走同一結算。通知後 GET 原 Task，無通知時依到期時間退避補查。用原始位元組核驗回條再解析候選。回條錯誤隔離，禁止套用。
+保留 REST Discovery、自動 Subproject、A2A 1.0 與 receipt/v1。長任務由 Rudy Send 傳 `configuration.returnImmediately=true`，固定 messageId、來源版本、快照與總期限。受理即存 taskId 並釋放送件槽。即時終態走同一結算。通知後 GET 原 Task，無通知時依到期時間退避補查。用原始位元組核驗回條再解析候選。金鑰暫時不可用時延後查件，回條錯誤時禁止套用。
 
 送件斷線且無 taskId 時依 W2 提供的子案與 messageId 查受理紀錄。查不到且無確定否定證明時維持待對帳，達期限交人工。缺能力時阻擋啟用。Gateway 回報實際模型區間、政策排隊理由、用量和版本，Whippet 串起本地時間線。
 

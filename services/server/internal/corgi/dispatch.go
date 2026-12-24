@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	corgisdk "github.com/kywk/corgi/sdks/go"
 	"github.com/whippet/whippet/services/server/internal/core"
 )
 
@@ -41,7 +40,7 @@ type Dispatcher struct {
 }
 
 type DispatchLease interface {
-	SendMessage(context.Context, string, corgisdk.Object) (*RemoteTask, error)
+	SendMessage(context.Context, Progress) (*RemoteTask, error)
 	Snapshot(context.Context, Progress, bool) (*RemoteTask, error)
 }
 
@@ -107,11 +106,11 @@ func (r subprojectRuntime) Acquire(ctx context.Context, ws string, p Progress) (
 			}
 		}
 	}
-	sc, _, err := r.m.clientForVersion(ctx, p.SourceID, p.SourceVersion)
+	_, s, err := r.m.clientForVersion(ctx, p.SourceID, p.SourceVersion)
 	if err != nil {
 		return nil, err
 	}
-	return resolveAgent(ctx, sc, p.ProjectID, p.Alias, newSend)
+	return resolveAgent(ctx, s, p, newSend)
 }
 
 var errPrincipal = errors.New(ReasonPrincipal)

@@ -253,27 +253,17 @@ func (s *scheduler) watch(a attemptRow) {
 		if err != nil || !ok {
 			return
 		}
-		if supported, err := r.SupportsRecovery(ctx); err != nil || !supported {
-			return
-		}
-		stream, err := r.SubscribeToTask(ctx, a.P.TaskID)
-		if err != nil {
-			return
-		}
-		defer stream.Close()
-		for {
-			if _, err := stream.Next(); err != nil {
-				return
-			}
+		_ = r.Subscribe(ctx, func(ctx context.Context) error {
 			// Never apply stream data. Only expedite GET for this exact open task.
 			res, err := s.d.DB.ExecContext(ctx, `UPDATE dispatch_attempts SET corgi_due=now()
     WHERE attempt_id=$1 AND remote_task_id=$2 AND state='running' AND corgi_due>now()`, a.ID, a.P.TaskID)
 			if err != nil {
-				return
+				return err
 			}
 			if n, _ := res.RowsAffected(); n > 0 {
 				s.signal()
 			}
-		}
+			return nil
+		})
 	}()
 }
