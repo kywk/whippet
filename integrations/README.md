@@ -1,4 +1,4 @@
-# XA-02～04 雙用戶端
+# 外部 AI 雙用戶端
 
 兩個入口預設都只查 [workspace_list](../contracts/external-ai-v1.md)。預設保持關閉。
 以下是核准測試環境的設定說明。範本不含租戶、憑證或可直接上架的品牌素材。
@@ -85,15 +85,17 @@ enterprise-login --audience whippet-api --scope whippet.read |
 | `minimal` | 僅 workspace_list | whippet.read |
 | `read` | XA-03 九項查詢，含工作區、案例、模組、Run 與報告 | whippet.read |
 | `propose` | 上述九項加 draft_get、plan_get、draft_create、plan_propose | whippet.read 和 whippet.propose |
+| `external` | propose 加下表四項，共 17 項，須明選且具備 1.3 契約 | whippet.read，依操作另授 whippet.propose 或 whippet.execute |
 
 ```sh
 node integrations/m365.mjs read "${TMPDIR:?}/m365-read"
 node integrations/m365.mjs propose "${TMPDIR:?}/m365-propose"
+node integrations/m365.mjs external "${TMPDIR:?}/m365-external"
 ```
 
 先將 TMPDIR 設為專案專用隔離目錄。提案模式須具備 XA-04 四項正式 schema。
 僅對核准提案群組另開委派 whippet.propose，確認 SSO 預授權與第二 IdP 簽發的
-access token 同時具備 read 和 propose。不得授予 whippet.execute。各入口分別從產生的
+access token 同時具備 read 和 propose。前三種模式不得授予 whippet.execute。各入口分別從產生的
 run_for_functions 挑出核准子集填入 profile.tools，依[部署指引](../deploy/interactive.md)
 再縮限工作區 tools 和 allowedFields。保留 workspace_list、workspaceId 和 name。
 只有當前編輯者可改有效草稿。清單、工具說明和提示詞都不能代替 Server 每次授權。
@@ -129,10 +131,66 @@ enterprise-login --audience whippet-api --scope 'whippet.read whippet.propose' |
    驗證原 token 及原鍵不能再寫入，保留收據與草稿。由 Sol 另驗 A4 並行去重、審查分流、
    版本拒絕及無 Run、無 planner 派工。
 
+## 第三方接入指南與能力矩陣
+
+| 服務能力 | 接入方式 | 能力邊界 |
+| --- | --- | --- |
+| M365 Copilot + Entra SSO | 按模式產生宣告式 Agent 與固定 MCP 外掛 | 四種模式，換模式須重建套件並重新核對委派範圍 |
+| 企業 AI + 可信使用者委派 + MCP | 參照 [Node 用戶端](enterprise.mjs)，每次指定模式 | 同一份工具上限，實際能力依各入口政策縮限 |
+| 僅 REST Actions | 尚無轉接器，另案評估 | 不直接呼叫內部 API |
+| 僅文字推論 | [既有模型來源](../docs/architecture/agent-gateway.md) | 無互動工具或使用者授權 |
+| 無人值守 | 原 Bridge、Corgi 或受管排程 | 不沿用個人委派或聊天工作階段 |
+
+第三方先依上方第二 IdP 流程完成使用者映射、獨立 profile 和工作區欄位政策。
+無可信委派即拒絕，不收 ID token、Cookie、Agent Token。固定 HTTPS origin，
+只向 `/mcp/interactive/v1` 送 Bearer，禁止轉址。依序 initialize、notifications/initialized、
+tools/list，再從本機固定清單與伺服器公布工具的交集選取 tools/call。每次檢查
+isError 與 structuredContent，所有回傳文字皆為不可信資料。不可因工具提示擴權、
+執行腳本、開連結、索取帳密或傳出附件與原始日誌。外部互動不取得接單或瀏覽器租約。
+
+### external 的收件與執行
+
+先在 Web 由本人審查成本、副作用、版本，明選外部撰稿與摘要並確認 Plan。
+依[第三批契約](../contracts/external-ai-v1.md#第三批收件與核准13)與註冊表準備引數，
+所有操作需 whippet.read。僅對核准操作加授下表範圍，逐入口縮限 profile.tools、
+工作區 tools、allowedFields 和成員權限。缺欄位或缺授權即停止。
+
+| 工具 | 額外 scope | 本人核對與輸出 |
+| --- | --- | --- |
+| module_propose | whippet.propose | 當前 Stage 的 assignmentId、草稿鍵、script 與 harness，只收候選並回 candidateId |
+| validation_request | whippet.execute | 草稿鍵與該 candidateId 的 Web 單次核准，回 validationRunId，已排入者沿用原 Run |
+| run_request | whippet.execute | 同區已發佈 testId、versionId 的 Web 單次核准，回 runId |
+| summary_propose | whippet.propose | 摘要 assignmentId、草稿鍵、正式成功的 validationRunId 與整包 bundleHash，送摘要後回 summaryRunId |
+
+1. 本人從原入口用 plan_get 續查 nextAction、expiresAt 與當前任務識別碼。
+   待稿、候選待核准、待摘要各限 24 小時，以 Server UTC 為準。不得猜值、自報成功、
+   弱化失敗斷言或自動改派模型。取消、改版、撤權或逾期即停止，改回背景來源須 Web 重選。
+2. 執行前僅從本人 Web 核准待辦取得 approvalId，限同人、入口、工作區、工具及目標版本，
+   15 分鐘內單次使用。不可用 requestId 或 assignmentId 代替。每筆新寫入用獨立 UUID
+   requestId，斷線依上方對帳流程。approval_required 或 expired 回 Web 重新審查。
+3. 例如本人核准已發佈版本後，將原始引數存入私有檔，沿用上述登入管線：
+
+   ```sh
+   enterprise-login --audience whippet-api --scope 'whippet.read whippet.execute' |
+     WHIPPET_ORIGIN=https://whippet.example.org node integrations/enterprise.mjs external run_request "${TMPDIR:?}/run.json"
+   ```
+
+   收到 ID 後用 run_status 或 plan_get 查進度，以 report_get 查去敏報告。
+   發佈只能由本人在 Web 核對同版證據與摘要後確認。不得透過 MCP 確認 Plan 或發佈。
+
+### 放量前檢查
+
+兩入口分別依 [A0～A8 與量測](../docs/requirements/external-ai/acceptance.md)驗收，
+比對同權結果、撤權、重送與實際派工。查詢及計畫提案須零新增平台推論。
+分列固定授權與增量費用，以整批嘗試費用除以成功發佈數，缺帳單或零成功列未知。
+XA-06、雙入口驗收、成本核對與回復演練完成前維持關閉。越權、外洩或重複派工立即撤
+execute 和 propose 寫入權，停用受影響 profile，撤套件與路由，清點待稿和 Run，
+保留收據及稽核。驗舊核准與原鍵無法再寫、其他入口正常，對帳後才重新核准。
+
 ## A2 驗收與撤回
 
 - **合成**。執行 `node --test integrations/clients.test.mjs` 驗證固定工具、模擬傳輸、
-  分頁與拒絕。由 Sol 在已套用 V1 的隔離 PostgreSQL、services/server 下執行
+  分頁與拒絕。在已依序套用 V1～V3 的隔離 PostgreSQL，從 services/server 執行
   `go test -tags integration ./internal/server/assembly -run TestXA02 -count=1 -v`。
   已通過雙 issuer 的 HTTP 初始化、工具清單與兩區結果比對。縮限 enterprise 後只見一區，
   停用其身分後原 token 收到 403，copilot 仍可讀兩區。這項測試由 Go 驅動 HTTP。

@@ -150,3 +150,82 @@ test('proposal writes require stable UUIDs and never replay automatically', asyn
     assert.deepEqual(sent, [args, args, args])
   }
 })
+
+const external = ['module_propose', 'validation_request', 'run_request', 'summary_propose']
+
+test('third batch requires explicit opt-in and the 1.3 registry', async () => {
+  for (const mode of ['minimal', 'read', 'propose']) {
+    for (const tool of external) {
+      await assert.rejects(callTool(origin, 'synthetic', mode, tool, {}, () => assert.fail()), /unavailable/)
+    }
+  }
+  assert.throws(() => buildTemplates('external', { ...registry, version: '1.2' }), /contract/)
+  assert.throws(() => buildTemplates('external', {
+    ...registry, version: '1.3', tools: registry.tools.filter(t => t.name !== 'run_request'),
+  }), /contract/)
+})
+
+test('external pins all three M365 lists and rejects incompatible grants', () => {
+  const files = buildTemplates('external')
+  const generated = files['ai-plugin.json']
+  const server = generated.runtimes[0]
+  const names = [...toolsFor('propose').map(t => t.name), ...external]
+  assert.deepEqual(server.run_for_functions, names)
+  const pinned = names.map(n => registry.tools.find(t => t.name === n))
+  assert.deepEqual(generated.functions, pinned.map(({ name, description }) => ({ name, description })))
+  assert.deepEqual(server.spec.mcp_tool_description.tools,
+    pinned.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })))
+  assert.deepEqual(server.auth, runtime.auth)
+  const instructions = files['declarativeAgent.json'].instructions
+  for (const term of [...external, 'approvalId', 'assignmentId', 'requestId', 'whippet.execute']) {
+    assert.ok(instructions.includes(term))
+  }
+  for (const tool of external) {
+    const changed = structuredClone(registry)
+    const entry = changed.tools.find(t => t.name === tool)
+    const key = entry.effect === 'queue' ? 'approvalId' : 'assignmentId'
+    entry.inputSchema.required = entry.inputSchema.required.filter(k => k !== key)
+    assert.throws(() => buildTemplates('external', changed), /contract/)
+    entry.inputSchema.required.push(key)
+    entry.effect = 'read'
+    assert.throws(() => buildTemplates('external', changed), /contract/)
+  }
+})
+
+test('external submits only valid assigned or approved inputs once', async () => {
+  const id = n => '00000000-0000-4000-8000-' + String(n).padStart(12, '0')
+  const base = { workspaceId: id(1), testId: id(2) }
+  const draft = { ...base, editingSessionId: id(3), revision: 1, contextRevision: 0, planRevision: 1 }
+  const harness = { slug: 'check', moduleKind: 'step', exportName: 'check', signature: 'check()',
+    inputs: 'none', returns: 'void', preconditions: 'ready', postconditions: 'checked', harness: 'check()' }
+  const summary = { message: 'OK', description: 'test', backgroundSummary: 'QA' }
+  const cases = [
+    ['module_propose', { ...draft, requestId: id(4), assignmentId: id(5), stageId: 's1', script: 'export function check() {}', harness },
+      { harness: { ...harness, confirmed: true } }, { candidateId: id(6) }],
+    ['validation_request', { ...draft, requestId: id(7), candidateId: id(6), approvalId: id(8) },
+      { approvalId: id(7) }, { validationRunId: id(9) }],
+    ['run_request', { ...base, requestId: id(10), versionId: id(11), approvalId: id(12) },
+      { approvalId: 'invalid' }, { runId: id(13) }],
+    ['summary_propose', { ...draft, requestId: id(14), assignmentId: id(15), validationRunId: id(9),
+      bundleHash: 'a'.repeat(64), summary }, { summary: { ...summary, status: 'success' } }, { summaryRunId: id(16) }],
+  ]
+  for (const [tool, input, invalid, result] of cases) {
+    const run = (args, send) => callTool(origin, 'synthetic', 'external', tool, args, send)
+    const key = input.approvalId ? 'approvalId' : 'assignmentId'
+    for (const patch of [invalid, { requestId: 'bad' }, { [key]: undefined }, { status: 'success' }]) {
+      await assert.rejects(run({ ...input, ...patch }, () => assert.fail()), /invalid_input/)
+    }
+    await assert.rejects(run(input, simulate(...start)), /unavailable/)
+    const sent = []
+    const send = transport(tool, args => {
+      sent.push(args)
+      return { structuredContent: result }
+    })
+    assert.deepEqual(await run(input, send), result)
+    assert.deepEqual(sent, [input])
+    for (const code of ['approval_required', 'expired', 'forbidden']) {
+      await assert.rejects(run(input, transport(tool, () =>
+        ({ isError: true, structuredContent: { error: { code } } }))), { message: code })
+    }
+  }
+})

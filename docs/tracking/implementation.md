@@ -6,7 +6,7 @@
 
 [開工交接](handoff/2026-12-26-external-ai.md) · [任務與前置](../requirements/external-ai/tickets/README.md) · [分工](delegation.md) · [議題 #1](https://github.com/kywk/whippet/issues/1)
 
-2026-12-26 · 功能分支 `feature/external-ai` · [接續驗收](handoff/2026-12-26-external-ai-local.md)
+2026-12-27 · 本機功能整合 · [企業試行交接](handoff/2026-12-27-external-ai-rollout.md)
 
 - 完成 · Codex · 2026-12-26 · Flyway V1 還原至 d4a3b67，V2 新增外部 MCP。隔離 PostgreSQL 16.16、Flyway 13.13.0 驗證原地升級保留舊資料、空庫結構相同與重跑無差異。啟動及健康檢查 8/8、A0/A1 PostgreSQL、Lab 封裝 9/9、通用部署預檢 3/3 通過。
 - 完成 · Server 整合 · XA-01 預設關閉的委派入口、身分與工作區政策。隔離 PostgreSQL A0/A1 2/2、既有 MCP 基準 16/16、Lab 打包 7/7 通過。[停用與 V1 升級方式](../../deploy/interactive.md)。
@@ -16,7 +16,9 @@
 - 完成 · Web · XA-05 審查連結、來源、費用與缺件提示。Web 建置、1280/390 合成瀏覽器與 Chromium/WebKit 對話回歸通過。A5 關閉入口後仍能審查，全複用重複確認只排一筆正式驗證。A6 本機 Bridge 真 Chromium 成功與斷言失敗、人工發佈放行與拒絕通過。未走真實租戶全流程。
 - 受阻 · 整合 QA · XA-06 已提供[本機驗收與量測缺漏檢查](../../scripts/test/external-ai/README.md)。本機 A8 代表案例通過，涵蓋 builtin、vercel、pi、Bridge、舊 MCP 互動與接單、直連、Corgi 及新入口。模型端使用替身。待核准租戶、企業 IdP、試行工作區、HTTPS、套件權限及計量，重跑雙入口 A0～A6、A8 與成本及關閉演練。未部署。
 - 完成 · Server、Web · XA-07 Web 明選外部撰稿、切回背景、核准與待辦已整合。隔離建置及 Chromium 1280/390 合成審查與原流程通過。原生階段保留 pending，審查另顯示核准狀態。V2 升 V3 保留資料與歷史，與空庫同結構，重跑無差異。預設關閉。Go 單元、vet、Plan 回歸、A7 合成 Worker 與 PostgreSQL 14/14 通過，涵蓋逾時、取消、撤權、失敗修復、重送、切回背景及正式版本執行。
-- 進行中 · 企業整合與 QA · XA-08 接入指南、雙入口與隔離驗收。租戶放量另依 XA-06。
+- 完成 · 企業整合與 QA · XA-08 [第三方指南與能力矩陣](../../integrations/README.md)、M365 與企業用戶端明選 external 共 17 項，原模式維持 1/9/13 項。工具契約 1.3 離線 9/9，量測 5/5。
+- 完成 · 整合 QA · 2026-12-27 · PostgreSQL 16.16、Flyway 13.13.0、Go 1.26.12 隔離整合。verify.py --browser 組裝 26/26，無略過或缺項，涵蓋雙 issuer 權限縮限、XA-07、原生 Plan、既有 MCP、直連、Corgi、真 Chromium 跨堆疊成功與斷言失敗、人工發佈門檻。匯入 6/6、Lab 封裝 9/9、Release 預檢 3/3。Web 回歸採合成 API，外部收件流程使用合成 Worker 證據。
+- 受阻 · 試行負責人 · XA-08 真實放量待 XA-02、XA-06 前置。取得核准後，從測試環境部署驗證開始，重跑雙入口 A0～A8、同批成本及關閉回復演練。未公開服務或發佈套件。
 
 ## 通用部署
 
