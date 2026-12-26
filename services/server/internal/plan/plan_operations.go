@@ -62,6 +62,14 @@ func (p *Service) ConfirmPlanThrough(ctx context.Context, id string, revision in
 	if err != nil {
 		return nil, err
 	}
+	result, err := p.ConfirmLocked(ctx, tx, plan, d, s, revision, through)
+	if err != nil {
+		return nil, err
+	}
+	return result, tx.Commit()
+}
+func (p *Service) ConfirmLocked(ctx context.Context, tx *sql.Tx, plan *Plan, d testcase.DraftState, s testcase.EditingSession, revision int, through string) (*Plan, error) {
+	id := plan.ID
 	prior, err := priorPlanOperation(ctx, tx, id, "confirm", revision)
 	if err != nil {
 		return nil, err
@@ -70,7 +78,7 @@ func (p *Service) ConfirmPlanThrough(ctx context.Context, id string, revision in
 		if core.StringValue(prior.ThroughStageID) != through {
 			return nil, core.ErrConflict
 		}
-		return prior, tx.Commit()
+		return prior, nil
 	}
 	if plan.Revision != revision || (plan.Status != "draft" && plan.Status != "confirmed") || plan.BaseRevision != d.Revision || plan.ContextRevision != s.ContextRevision {
 		return nil, core.ErrConflict
@@ -108,7 +116,7 @@ func (p *Service) ConfirmPlanThrough(ctx context.Context, id string, revision in
 	if err = savePlanOperation(ctx, tx, plan, "confirm", revision); err != nil {
 		return nil, err
 	}
-	return plan, tx.Commit()
+	return plan, nil
 }
 func (p *Service) CancelPlan(ctx context.Context, id string, revision int) (*Plan, error) {
 	if revision < 1 {
@@ -133,6 +141,15 @@ func (p *Service) CancelPlan(ctx context.Context, id string, revision int) (*Pla
 	if plan.Revision != revision || plan.Status == "done" || plan.Status == "stopped" && core.StringValue(plan.Error) != StageCheckpointPause {
 		return nil, core.ErrConflict
 	}
+	result, err := p.CancelLocked(ctx, tx, plan)
+	if err != nil {
+		return nil, err
+	}
+	return result, tx.Commit()
+}
+func (p *Service) CancelLocked(ctx context.Context, tx *sql.Tx, plan *Plan) (*Plan, error) {
+	id, revision := plan.ID, plan.Revision
+	var err error
 	runs := []string{}
 	if plan.ValidationRunID != nil {
 		runs = append(runs, *plan.ValidationRunID)
@@ -182,7 +199,8 @@ func (p *Service) CancelPlan(ctx context.Context, id string, revision int) (*Pla
 	if err = savePlanOperation(ctx, tx, plan, "cancel", revision); err != nil {
 		return nil, err
 	}
-	return plan, tx.Commit()
+	_, err = tx.ExecContext(ctx, "UPDATE interactive_execution SET state='cancelled',assignment_id=NULL,expires_at=NULL WHERE plan_id=$1", id)
+	return plan, err
 }
 
 // No run lock is taken: completion commits before invoking this seam. Cancel

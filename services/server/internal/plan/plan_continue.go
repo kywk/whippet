@@ -62,6 +62,11 @@ func (p *Service) ContinuePlanStage(ctx context.Context, id, stageID string, req
 	if err = core.AuthorizeWorkspace(ctx, session.WorkspaceID); err != nil {
 		return nil, err
 	}
+	if active, e := externalPlan(ctx, tx, id); e != nil {
+		return nil, e
+	} else if active {
+		return nil, core.ErrConflict
+	}
 	var oldStage string
 	var oldRequest, result []byte
 	err = readContinuation(ctx, tx, id, request.SourceRunID).Scan(&oldStage, &oldRequest, &result)

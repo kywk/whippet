@@ -363,7 +363,7 @@ export interface PlanStageInput {
 }
 export interface PlanStage extends PlanStageInput {
   decomposition?: { sourceStageId: string; ordinal: number; count: number; budget: { maxModelRequests: number; maxToolCalls: number; maxDurationMs: number; maxOutputTokens?: number } };
-  status: 'pending' | 'authoring' | 'waiting_approval' | 'validating' | 'ready' | 'failed';
+  status: 'pending' | 'authoring' | 'validating' | 'ready' | 'failed';
   draftRevision?: number;
   candidateVersionId?: string;
   authorRunId?: string;

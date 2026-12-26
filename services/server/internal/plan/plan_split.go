@@ -94,6 +94,11 @@ func (p *Service) SplitPlanStage(ctx context.Context, id, stageID string, reques
 	if err != nil {
 		return nil, err
 	}
+	if active, e := externalPlan(ctx, tx, id); e != nil {
+		return nil, e
+	} else if active {
+		return nil, core.ErrConflict
+	}
 	var oldStage string
 	var priorRequest, result []byte
 	err = readSplitOperation(ctx, tx, id, request.PlanRevision).Scan(&oldStage, &priorRequest, &result)

@@ -249,6 +249,9 @@ func (p *Service) saveInTx(ctx context.Context, tx *sql.Tx, test, session string
 			return nil, core.ErrConflict
 		}
 		id = current.ID
+		if _, err = tx.ExecContext(ctx, "DELETE FROM interactive_execution WHERE plan_id=$1", id); err != nil {
+			return nil, err
+		}
 		if split, e := hasStageSplits(ctx, tx, id); e != nil {
 			return nil, e
 		} else if split {

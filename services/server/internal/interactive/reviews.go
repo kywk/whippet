@@ -8,19 +8,24 @@ import (
 
 	"github.com/whippet/whippet/services/server/internal/agentaccess"
 	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/identity"
 	"github.com/whippet/whippet/services/server/internal/plan"
+	"github.com/whippet/whippet/services/server/internal/run"
 	"github.com/whippet/whippet/services/server/internal/testcase"
 	domain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
 type Reviews struct {
-	db    *sql.DB
-	tests *testcase.Service
-	plans *plan.Service
+	db       *sql.DB
+	tests    *testcase.Service
+	plans    *plan.Service
+	runs     *run.Service
+	Profiles []identity.Profile
+	Version  string
 }
 
-func NewReviews(db *sql.DB, tests *testcase.Service, plans *plan.Service) *Reviews {
-	return &Reviews{db, tests, plans}
+func NewReviews(db *sql.DB, tests *testcase.Service, plans *plan.Service, runs *run.Service) *Reviews {
+	return &Reviews{db: db, tests: tests, plans: plans, runs: runs}
 }
 
 // An editing session has one external creator. Native sessions do not imply
@@ -61,6 +66,7 @@ func snapshot(ctx context.Context, tx *sql.Tx, user, w, test, session string) (f
 	out["reviewUrl"] = reviewURL(w, id)
 	return out, nil
 }
+
 func reviewURL(w, id string) string { return "/?workspaceId=" + w + "&interactiveReviewId=" + id }
 
 func review(ctx context.Context, tx *sql.Tx, user, w, id, session string) (fields, error) {
@@ -137,6 +143,9 @@ func (v *Reviews) Web(ctx context.Context, w, id, session, choice string) (map[s
 		}
 	}
 	out["effects"], out["missing"], out["sources"] = effects, missing, sources
+	if err = v.webExecution(ctx, tx, user, w, out); err != nil {
+		return nil, err
+	}
 	return out, tx.Commit()
 }
 

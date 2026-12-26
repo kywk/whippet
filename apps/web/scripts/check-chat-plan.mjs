@@ -853,7 +853,7 @@ async function checkReview(browser, width) {
     await page.goto(link.href);
     await button('確認外部撰稿與摘要').click();
     await card.getByRole('heading', { name: '等待外部撰稿' }).waitFor();
-    current = { ...plan, status: 'running', stages: [{ ...stage, status: 'waiting_approval', candidateVersionId: uuid(885) }] };
+    current = { ...plan, status: 'running', stages: [{ ...stage, status: 'pending', candidateVersionId: uuid(885) }] };
     review = { ...review, externalStatus: 'waiting_approval', candidateId: uuid(885), externalActions: ['approve_validation', 'cancel'] };
     await button('查看待辦').click();
     await card.getByText(/待核准驗證/).first().waitFor();

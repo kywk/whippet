@@ -155,6 +155,11 @@ func (p *Service) workflow(ctx context.Context, tx *sql.Tx, s testcase.EditingSe
 				return w.set("blocked")
 			}
 			if pl != nil && w.Stage != "" {
+				if active, err := externalPlan(ctx, tx, pl.ID); err != nil {
+					return nil, err
+				} else if active {
+					return w.set("blocked", "view_difference")
+				}
 				if retry, e := p.inspectStageRetry(ctx, tx, pl, w.Stage); e == nil && retry.Eligible {
 					return w.set("blocked", "retry_author")
 				}

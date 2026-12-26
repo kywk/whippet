@@ -35,6 +35,9 @@ flowchart TB
 | external_identity | 唯一 issuer、tenant、subject，關聯現有 userId、enabled、revision。Entra 使用 tid、oid，其他 issuer 使用固定租戶與穩定 sub。禁止依 Email 自動合併 |
 | interactive_policy | workspaceId、profileId 唯一，enabled、tools、允許欄位、預算、revision。缺設定拒絕，停用保留歷史 |
 | interactive_receipt | actor、profile、workspace、tool、requestId 唯一，保存輸入摘要、資源引用、狀態、時間。與寫入及派工意圖同交易，保留至資源清除，清除後保留防重送墓碑 |
+| interactive_execution | 每個 Plan 一筆，記錄入口、使用者、政策及計畫版本、目前階段、期限、輸入快照雜湊與收件狀態 |
+| interactive_approval | 綁定操作者、工作區、入口、操作、目標與快照，記錄到期與消耗時間 |
+| interactive_execution_receipt | 按操作者、工作區、入口、工具及 requestId 防重送，只存輸入雜湊和結果引用 |
 | interactive_event | 操作者、入口、工具版本、資源及版本、政策版次、關聯 ID、耗時、結果與拒絕碼。沿用稽核保存期限，無原文、憑證或完整工具參數 |
 
 採專案 Flyway 規則新增結構與唯一索引，預設無授權。驗證 access token 的簽章、時間、issuer、audience、租戶、授權用戶端及 delegated scope，僅從預設可信金鑰來源取鑰。未知金鑰更新失敗即拒絕。以可信 claims 決定 profile，不能由模型指定。工具清單依入口篩選，每次呼叫包含讀回收據都重驗目前成員資格、資源歸屬及政策。寫入交易鎖定有效關聯，沿用既有領域鎖序。撤權後禁止新送件與讀取，排隊工作派送前複驗，執行中依現有取消與回收機制處理，結果未知不重派。已由 Web 獨立核准的 Run 維持其授權邊界。
@@ -70,7 +73,9 @@ sequenceDiagram
 
 XA 第二批沿用既有背景來源處理新建、修改與 acceptance-summary。Web 確認前顯示所需來源及可能費用，缺來源就指明缺件，允許先存計畫。全複用仍需正式驗證及發佈摘要。外部對話只保存必要結構與來源，不依賴模型記憶。相似案例命中先回選擇連結，Web 處理沿用或繼續，外部路徑不得連帶啟動 planner。
 
-第三批才增加明選的外部撰稿與摘要模式。確認時固定操作者、入口、Plan 版本、目標 Stage、工具版本、期限及輸入快照。待稿 → 已收件 → 驗證中 → 完成或停止。一次只接受當前 Stage，過期、取消或改版關閉收件。等待不占用 Worker。外部稿走 AI 來源檢查及既有獨立驗證，失敗保留原斷言。摘要綁成功證據與整包候選雜湊，經共用摘要驗收建立可追蹤的 summary Run，不能偽造完成狀態。切回背景來源須由 Web 明確重選並作廢舊收件資格。
+第三批由本人在 Web 明選外部撰稿與摘要模式，預設關閉。確認時固定操作者、入口、Plan 版本、目標 Stage、工具版本、期限及輸入快照。待稿 → 已收件 → 驗證中 → 完成或停止。一次只接受當前 Stage，過期、取消或改版關閉收件。等待不占用 Worker。外部稿走 AI 來源檢查及既有獨立驗證，失敗保留原斷言。摘要綁成功證據與整包候選雜湊，經共用摘要驗收建立可追蹤的 summary Run，不能偽造完成狀態。切回背景來源須由 Web 明確重選並作廢舊收件資格。
+
+V3 將等待狀態、單次核准與收據分開保存。Web 本人核准綁定當前候選稿或已發佈版本，MCP 只可消耗核准。核准消耗、Run 入列與收據在同一交易完成，逾時重送先查權限再讀原引用。期限與欄位見[第三批契約](../../contracts/external-ai-v1.md#第三批收件與核准13)。
 
 ## 部署與回復
 

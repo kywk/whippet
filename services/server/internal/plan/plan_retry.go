@@ -266,6 +266,11 @@ func (p *Service) StageRetry(ctx context.Context, id, stage string) (StageRetry,
 	if err != nil {
 		return r, err
 	}
+	if active, e := externalPlan(ctx, tx, id); e != nil {
+		return r, e
+	} else if active {
+		r.Eligible = false
+	}
 	return r, tx.Commit()
 }
 
@@ -325,6 +330,11 @@ func (p *Service) RetryPlanStage(ctx context.Context, id, stageID string, reques
 		return nil, core.ErrNotFound
 	}
 	if plan.Revision != request.PlanRevision {
+		return nil, core.ErrConflict
+	}
+	if active, e := externalPlan(ctx, tx, id); e != nil {
+		return nil, e
+	} else if active {
 		return nil, core.ErrConflict
 	}
 	if err = p.lockModules(ctx, tx, plan); err != nil {

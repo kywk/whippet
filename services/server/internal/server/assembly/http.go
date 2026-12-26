@@ -72,7 +72,7 @@ func (s *services) httpAPI(artifacts run.ArtifactStorage, engine *server.Engine,
 	} else {
 		api = httpapi.New(deps, artifacts, engine, token, log)
 	}
-	api.Reviews = interactive.NewReviews(s.DB, s.TestcaseService, s.PlanService)
+	api.Reviews = interactive.NewReviews(s.DB, s.TestcaseService, s.PlanService, s.RunService)
 	return s.withAgentBridge(s.withAgentAdmin(api, s.agentProber()))
 }
 

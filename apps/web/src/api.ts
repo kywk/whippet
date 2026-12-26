@@ -76,7 +76,7 @@ function parsePlanStage(value: unknown): PlanStage {
     return [key, parsed];
   }));
   return { id: string(data.id), title: string(data.title), decomposition, action: choice(data.action, ['reuse', 'modify', 'create'] as const),
-    status: choice(data.status, ['pending', 'authoring', 'waiting_approval', 'validating', 'ready', 'failed'] as const),
+    status: choice(data.status, ['pending', 'authoring', 'validating', 'ready', 'failed'] as const),
     moduleTestId: optionalString(data.moduleTestId), moduleVersionId: optionalString(data.moduleVersionId),
     module: module ? { slug: string(module.slug), moduleKind: choice(module.moduleKind, ['setup', 'step', 'page'] as const), description: string(module.description) } : undefined,
     args, bind: optionalString(data.bind), draftRevision: data.draftRevision == null ? undefined : revision(data.draftRevision),

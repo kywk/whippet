@@ -187,6 +187,9 @@ func (a *API) Handler(managerConnect http.Handler) http.Handler {
 		workspace("GET /api/workspaces/{id}/interactive-reviews", core.UseTests, a.interactiveReview)
 		workspace("GET /api/workspaces/{id}/interactive-reviews/{reviewId}", core.UseTests, a.interactiveReview)
 		workspace("POST /api/workspaces/{id}/interactive-reviews/{reviewId}", core.UseTests, a.interactiveReview)
+		workspace("POST /api/workspaces/{id}/interactive-reviews/{reviewId}/execution", core.UseTests, a.interactiveExecution)
+		workspace("GET /api/workspaces/{id}/interactive-approvals", core.UseTests, a.interactiveExecution)
+		workspace("POST /api/workspaces/{id}/interactive-approvals", core.UseTests, a.interactiveExecution)
 	}
 	workspace("GET /api/workspaces/{id}/tests", core.UseTests, a.tests)
 	workspace("GET /api/workspaces/{id}/run-activity", core.UseTests, a.runActivity)

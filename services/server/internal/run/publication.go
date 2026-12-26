@@ -2,6 +2,7 @@ package run
 
 import (
 	"context"
+	"database/sql"
 
 	"github.com/whippet/whippet/services/server/internal/access/audit"
 	"github.com/whippet/whippet/services/server/internal/core"
@@ -39,7 +40,21 @@ func (p *Service) createPublishedRun(ctx context.Context, testID string, options
 			return Run{ID: prior}, tx.Commit()
 		}
 	}
-	if _, err = p.tests.LockForRun(ctx, tx, testID); err != nil {
+	r, err := p.queuePublished(ctx, tx, testID, options, extension)
+	if err != nil {
+		return r, err
+	}
+	return r, tx.Commit()
+}
+
+func (p *Service) QueueApproved(ctx context.Context, tx *sql.Tx, testID, version string) (Run, error) {
+	if !core.ValidID(version) {
+		return Run{}, core.ErrInvalid
+	}
+	return p.queuePublished(ctx, tx, testID, RunOptions{VersionID: version}, nil)
+}
+func (p *Service) queuePublished(ctx context.Context, tx *sql.Tx, testID string, options RunOptions, extension publishedRunExtension) (Run, error) {
+	if _, err := p.tests.LockForRun(ctx, tx, testID); err != nil {
 		return Run{}, err
 	}
 	w, err := p.workspaces.ForTest(ctx, tx, testID)
@@ -139,9 +154,7 @@ func (p *Service) createPublishedRun(ctx context.Context, testID string, options
 	if err != nil {
 		return run, err
 	}
-	if err = tx.Commit(); err != nil {
-		return run, err
-	}
+
 	return run, nil
 }
 

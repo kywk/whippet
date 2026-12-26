@@ -25,7 +25,7 @@ go mod download all
 go run -mod=readonly ./cmd/server
 ```
 
-部署時由 Flyway 依序套用 db/migration 下的版本檔。V1 建立基線，V2 新增外部 MCP 資料表。Server 啟動和健康檢查逐版比對 flyway_schema_history 與內嵌檔案，漏版、錯序、失敗或 checksum 不符均拒絕。
+部署時由 Flyway 依序套用 db/migration 下的版本檔。V1 建立基線，V2 新增外部 MCP 資料表，V3 新增外部收件、核准與執行收據。Server 啟動和健康檢查逐版比對 flyway_schema_history 與內嵌檔案，漏版、錯序、失敗或 checksum 不符均拒絕。
 
 | 環境變數 | 預設／用途 |
 | --- | --- |

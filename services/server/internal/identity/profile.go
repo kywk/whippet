@@ -65,7 +65,10 @@ func LoadProfiles(path string) ([]Profile, error) {
 // Keep the deployment and importer allowlists identical. The server additionally
 // requires an explicit handler and a matching registry definition.
 var ReadTools = []string{"workspace_list", "workspace_get_context", "test_search", "test_get", "catalog_search", "catalog_get", "run_search", "run_status", "report_get", "draft_get", "plan_get"}
-var WriteTools = []string{"draft_create", "plan_propose"}
+var ExecutionTools = []string{"module_propose", "summary_propose", "validation_request", "run_request"}
+var WriteTools = slices.Concat([]string{"draft_create", "plan_propose"}, ExecutionTools)
+
+func Executes(tool string) bool { return tool == "validation_request" || tool == "run_request" }
 
 func ValidTools(tools []string) bool {
 	return validSet(tools, slices.Concat(ReadTools, WriteTools), "workspace_list")
@@ -74,7 +77,7 @@ func ValidTools(tools []string) bool {
 func ValidFields(fields []string) bool {
 	return validSet(fields, []string{"workspaceId", "name", "purpose", "roles", "approvedScope", "settingsRevision",
 		"testId", "description", "tags", "versionId", "version", "moduleTestId", "moduleVersionId", "moduleKind", "signature", "preconditions", "postconditions",
-		"runId", "status", "createdAt", "startedAt", "finishedAt", "reportAvailable", "result", "stages", "errorCategory", "reportUrl", "editingSessionId", "revision", "contextRevision", "planRevision", "planId", "reviewUrl", "nextAction"}, "workspaceId", "name")
+		"runId", "status", "createdAt", "startedAt", "finishedAt", "reportAvailable", "result", "stages", "errorCategory", "reportUrl", "editingSessionId", "revision", "contextRevision", "planRevision", "planId", "reviewUrl", "nextAction", "assignmentId", "candidateId", "validationRunId", "summaryRunId", "expiresAt", "stageId", "bundleHash"}, "workspaceId", "name")
 }
 
 func validSet(values, allowed []string, required ...string) bool {

@@ -28,11 +28,11 @@ scripts/doctor.sh --config "$C" --json
 scripts/smoke.sh --config "$C" --workspace "$TEST_WS" --site "$FIXED_SITE" --operator "$OPERATOR" --confirm-write
 ```
 
-build 預設固定 HEAD，可選 --commit 或 --worktree。快照只納入元件建置來源、內附 Corgi SDK 與工具註冊表，勿在來源樹存放私密資料。清單記錄 Docker image ID。僅含 V1 的舊版快照沿用 `sql` 單一 SHA-256。新版 `sql` 以檔名對應 SHA-256，包含 `V1__schema.sql` 和 `V2__interactive_mcp.sql`。Lab 與工作站都要帶完整 sql 目錄，缺檔、多檔或雜湊不符即停止。
+build 預設固定 HEAD，可選 --commit 或 --worktree。快照只納入元件建置來源、內附 Corgi SDK 與工具註冊表，勿在來源樹存放私密資料。清單記錄 Docker image ID。僅含 V1 的舊版快照沿用 `sql` 單一 SHA-256。新版 `sql` 以檔名對應 SHA-256，包含 `V1__schema.sql`、`V2__interactive_mcp.sql` 與 `V3__interactive_execution.sql`。Lab 與工作站都要帶完整 sql 目錄，缺檔、多檔或雜湊不符即停止。
 
 - 新環境使用 `--empty`，要求空庫、空報告及新專案。Flyway 依序套用封裝內全部版本。
-- 既有庫省略 `--empty`，先排空寫入，保留前一版封裝與私有設定。原始 V1 可直接用新版封裝執行 migrate，已達 V2 可重跑。部署前按安裝順序逐筆核對版號、SQL 類型、檔名、成功狀態與 checksum。未知、失敗、重複、跳版或 checksum 不符即停止，禁止 repair。部署自動備份並以無網路暫存容器還原驗讀。migrate 後須完整符合封裝才啟動 Server 與 Web。
-- 可用 `scripts/backup.sh --config "$C"` 單獨備份。失敗時停止新寫入、保留產物並對帳。舊封裝不可直接套用到 V2 庫。若須回退，先核對 verified.json，將升級前的 database.dump 用 pg_restore 還原至另一空庫並解開 reports.tar，恢復原設定與金鑰，以相符封裝驗收健康與舊報告後再授權切換。
+- 既有庫省略 `--empty`，先排空寫入，保留前一版封裝與私有設定。原始 V1 與 V2 可直接用新版封裝執行 migrate，已達 V3 可重跑。部署前按安裝順序逐筆核對版號、SQL 類型、檔名、成功狀態與 checksum。未知、失敗、重複、跳版或 checksum 不符即停止，禁止 repair。部署自動備份並以無網路暫存容器還原驗讀。migrate 後須完整符合封裝才啟動 Server 與 Web。
+- 可用 `scripts/backup.sh --config "$C"` 單獨備份。失敗時停止新寫入、保留產物並對帳。舊封裝不可直接套用到比封裝更新的庫。若須回退，先核對 verified.json，將升級前的 database.dump 用 pg_restore 還原至另一空庫並解開 reports.tar，恢復原設定與金鑰，以相符封裝驗收健康與舊報告後再授權切換。
 
 ## 工作區與 Corgi v2
 

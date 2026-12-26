@@ -61,10 +61,16 @@ func New(db *sql.DB, v *identity.Verifier, registry *toolregistry.ToolRegistry, 
 		}
 	})
 	for _, name := range slices.Concat(identity.ReadTools, identity.WriteTools) {
+		if registry.Version == "1.2" && slices.Contains(identity.ExecutionTools, name) {
+			continue
+		}
 		write := slices.Contains(identity.WriteTools, name)
 		effect := "read"
 		if write {
 			effect = "candidate"
+			if identity.Executes(name) {
+				effect = "queue"
+			}
 		}
 		def, ok := registry.Tool(name)
 		if !ok || def.Side != "server" || def.Effect != effect {
@@ -211,7 +217,7 @@ func (s *service) ServeHTTP(w http.ResponseWriter, h *http.Request) {
 		}
 		r.tool = "initialize"
 	case "tools/call":
-		if !slices.Contains(p.Profile.Tools, envelope.Params.Name) || (!p.Propose && slices.Contains(identity.WriteTools, envelope.Params.Name)) {
+		if !slices.Contains(p.Profile.Tools, envelope.Params.Name) || !allowsScope(envelope.Params.Name, p.Propose, p.Execute) {
 			deny(403, "forbidden")
 			return
 		}

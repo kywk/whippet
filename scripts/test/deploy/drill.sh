@@ -1,7 +1,7 @@
 #!/bin/sh
 # AA-14b deployment drill on the isolated test DB container (whippet-aa-testdb). Creates and drops only its own
 # random databases. Usage: IMAGE_TAG=aa14b-clean sh scripts/test/deploy/drill.sh
-#  1 empty DB: Flyway migrate + validate (V1 + V2)   2 server starts, healthy on the right DB
+#  1 empty DB: Flyway migrate + validate (V1 + V2 + V3)   2 server starts, healthy on the right DB
 #  3 wrong DB (empty) refused  4 tampered checksum refused (validate fails, server refuses)  5 old-checksum history refused
 #  6 stop intake -> snapshot -> restore into a fresh DB -> new server healthy, old server stopped (no dual claim)
 set -eu
@@ -32,10 +32,10 @@ wait_state() { # name want(healthy|exited) seconds
     sleep 1; i=$((i+1)); done; return 1; }
 
 # 1
-flyway $A migrate >/dev/null 2>&1 && flyway $A validate >/dev/null 2>&1 && [ "$(psqlc $A "select string_agg(version, ',' order by installed_rank) from flyway_schema_history where success")" = "1,2" ] \
-  && ok "1 empty DB migrate+validate, history = V1 + V2" || bad "1 migrate/validate"
+flyway $A migrate >/dev/null 2>&1 && flyway $A validate >/dev/null 2>&1 && [ "$(psqlc $A "select string_agg(version, ',' order by installed_rank) from flyway_schema_history where success")" = "1,2,3" ] \
+  && ok "1 empty DB migrate+validate, history = V1 + V2 + V3" || bad "1 migrate/validate"
 # 2
-server aa14b-srv-$ID $A; wait_state aa14b-srv-$ID healthy 40 && ok "2 server healthy on V2 DB" || { bad "2 server healthy"; docker logs aa14b-srv-$ID 2>&1 | tail -3; }
+server aa14b-srv-$ID $A; wait_state aa14b-srv-$ID healthy 40 && ok "2 server healthy on V3 DB" || { bad "2 server healthy"; docker logs aa14b-srv-$ID 2>&1 | tail -3; }
 # 3 wrong DB: no schema at all
 server aa14b-srv-wrong-$ID $E; if wait_state aa14b-srv-wrong-$ID exited 30; then ok "3 server refuses empty/wrong DB (exit $(docker inspect -f '{{.State.ExitCode}}' aa14b-srv-wrong-$ID))"; else bad "3 wrong DB not refused"; fi
 docker logs aa14b-srv-wrong-$ID 2>&1 | tail -2; docker rm -f aa14b-srv-wrong-$ID >/dev/null
@@ -45,6 +45,7 @@ psqlc $B "insert into platform_users(id,display_name,site_role) values ('upgrade
 flyway $B migrate >/dev/null 2>&1 && flyway $B validate >/dev/null 2>&1 \
   && [ "$(psqlc $B "select count(*) from platform_users where id='upgrade-probe'")" = 1 ] \
   && [ "$(psqlc $B "select count(*) from interactive_policy")" = 0 ] \
+  && [ "$(psqlc $B "select count(*) from interactive_approval")" = 0 ] \
   && ok "V1 upgrade preserves users without granting MCP access" || bad "V1 upgrade"
 psqlc $B "update flyway_schema_history set checksum=checksum+1 where version='1'" >/dev/null
 flyway $B validate >/dev/null 2>&1 && bad "4a flyway validate accepted tampered checksum" || ok "4a flyway validate rejects tampered checksum"

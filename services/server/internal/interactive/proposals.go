@@ -27,6 +27,8 @@ var conflict = errors.New("request_conflict")
 
 func proposalError(err error) string {
 	switch {
+	case errors.Is(err, expired), errors.Is(err, approvalRequired):
+		return err.Error()
 	case err == nil:
 		return ""
 	case errors.Is(err, conflict):
@@ -55,10 +57,15 @@ func (s *service) proposal(r *request, raw []byte, write bool) (any, []resource,
 		}
 		var result fields
 		var err error
-		if write {
+		if write && r.tool != "draft_create" && r.tool != "plan_propose" {
+			result, err = s.reviews.execute(r, &w, raw)
+		} else if write {
 			result, err = s.reviews.submit(r, &w, a, core.ScriptHash(string(raw)))
 		} else {
 			result, err = snapshot(r.ctx, r.tx, r.user, w.ID, a.TestID, a.EditingSessionID)
+			if err == nil && r.tool == "plan_get" && result["profileId"] == r.profile {
+				err = s.reviews.projectExecution(r, &w, result)
+			}
 		}
 		ref := w.resource
 		if err != nil {
@@ -68,6 +75,7 @@ func (s *service) proposal(r *request, raw []byte, write bool) (any, []resource,
 		if ref.ObjectID == "" {
 			ref.ObjectID, _ = result["reviewId"].(string)
 		}
+		ref.VersionID, _ = result["versionId"].(string)
 		ref.DraftRevision, _ = result["revision"].(int)
 		ref.PlanID, _ = result["planId"].(string)
 		ref.PlanRevision, _ = result["planRevision"].(int)

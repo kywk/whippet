@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 PARTS = dict(server="services/server", web="apps/web", manager="services/manager",
              worker="runtimes/worker")
-MIGRATIONS = ("V1__schema.sql", "V2__interactive_mcp.sql")
+MIGRATIONS = ("V1__schema.sql", "V2__interactive_mcp.sql", "V3__interactive_execution.sql")
 FLYWAY = "flyway/flyway:13.13.0"
 
 
@@ -83,7 +83,7 @@ def migration_files(directory):
     require(directory.is_dir() and not directory.is_symlink(), "invalid migration directory")
     files = sorted(directory.iterdir())
     names = tuple(path.name for path in files)
-    require(names in (MIGRATIONS[:1], MIGRATIONS) and
+    require(names and names == MIGRATIONS[:len(names)] and
             all(path.is_file() and not path.is_symlink() for path in files),
             "unsupported migration set")
     return files

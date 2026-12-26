@@ -11,7 +11,7 @@ import { StageSplitForm } from './StageSplitForm';
 import { VersionMarkdown } from './VersionMarkdown';
 
 const planLabels = { draft: '待確認', confirmed: '已暫停，等待繼續確認', running: '逐階段執行中', composed: '已組合，等待驗證／摘要', done: '整批已發佈', stopped: '已停止' };
-const stageLabels = { pending: '等待前一階段', authoring: '作者任務中', waiting_approval: '待核准驗證', validating: '驗證中', ready: '就緒', failed: '失敗' };
+const stageLabels = { pending: '等待中', authoring: '作者任務中', validating: '驗證中', ready: '就緒', failed: '失敗' };
 const actionLabels = { reuse: '複用', modify: '修改', create: '新建' };
 function hasPlanActivity(plan: Plan | null | undefined, summary?: PlanSummary | null, validation?: Run) {
   return (plan?.workflow && ['preparing', 'running', 'reconciling'].includes(plan.workflow.phase)) || plan?.status === 'running' || [summary, validation].some((run) => run && isActiveRun(run));

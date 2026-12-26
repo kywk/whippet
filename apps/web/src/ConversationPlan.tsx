@@ -303,7 +303,7 @@ export function ConversationPlan({ workflowSequence, api, apiBase, draft, name, 
 }
 
 const actions = { reuse: '沿用', create: '新增', modify: '修改' };
-const states = { pending: '等待中', authoring: '製作中', waiting_approval: '待核准驗證', validating: '驗證中', ready: '完成', failed: '失敗' };
+const states = { pending: '等待中', authoring: '製作中', validating: '驗證中', ready: '完成', failed: '失敗' };
 function Steps({ plan }: { plan: Plan }) {
   return <ol>{plan.stages.map(stage => <li key={stage.id}>
     <strong>{stage.title}</strong>
