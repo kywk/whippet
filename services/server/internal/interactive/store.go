@@ -33,7 +33,7 @@ type request struct {
 	ctx                     context.Context
 	tx                      *sql.Tx
 	subject, issuer, tenant string
-	propose                 bool
+	propose, execute        bool
 	profileTools            []string
 	id, user, profile, tool string
 	started                 time.Time
@@ -48,6 +48,7 @@ func (s *service) authorize(ctx context.Context, p identity.Principal, r *reques
 		return 503
 	}
 	r.issuer, r.tenant, r.propose = p.Profile.Issuer, p.Profile.Tenant, p.Propose
+	r.execute = p.Execute
 	r.subject, r.profileTools = p.Subject, p.Profile.Tools
 	var err error
 	opts := &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}
@@ -114,7 +115,7 @@ func (s *service) event(ctx context.Context, q core.Execer, r *request, code str
 }
 
 func (r *request) permits(tool string) bool {
-	return (r.propose || !slices.Contains(identity.WriteTools, tool)) && slices.Contains(r.profileTools, tool) && slices.ContainsFunc(r.visible, func(w workspace) bool { return slices.Contains(w.tools, tool) })
+	return allowsScope(tool, r.propose, r.execute) && slices.Contains(r.profileTools, tool) && slices.ContainsFunc(r.visible, func(w workspace) bool { return slices.Contains(w.tools, tool) })
 }
 
 type fields map[string]any

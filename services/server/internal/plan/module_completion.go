@@ -14,6 +14,9 @@ import (
 )
 
 func (p *Service) CompleteModule(ctx context.Context, tx *sql.Tx, run, attempt string, input author.AuthorInput, d testcase.DraftState, session testcase.EditingSession, externalOutput []byte) error {
+	return p.completeModule(ctx, tx, run, attempt, input, d, session, externalOutput, false)
+}
+func (p *Service) completeModule(ctx context.Context, tx *sql.Tx, run, attempt string, input author.AuthorInput, d testcase.DraftState, session testcase.EditingSession, externalOutput []byte, hold bool) error {
 	kind, slug, err := p.tests.ReadPlanTestKind(ctx, tx, d.TestID)
 	if err != nil {
 		return err
@@ -85,6 +88,9 @@ func (p *Service) CompleteModule(ctx context.Context, tx *sql.Tx, run, attempt s
 		if err = insertModuleCandidate(ctx, tx, core.NewID(), *input.Platform.PlanID, *input.Platform.StageID, run, d.TestID, session.ID, next, session.ContextRevision+1, hash); err != nil {
 			return err
 		}
+	}
+	if hold {
+		return nil
 	}
 	if *out.RequestValidation || input.Platform.PlanID != nil {
 		status, err := p.workspaces.LockWorkStatus(ctx, tx, session.WorkspaceID)

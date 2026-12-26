@@ -242,6 +242,7 @@ func listRecoveryWork(ctx context.Context, q core.QueryDB, id string, kind, limi
     AND EXISTS (SELECT 1 FROM runs r WHERE r.id=p.validation_run_id AND r.status='succeeded' AND r.slot_released)
     AND NOT EXISTS (SELECT 1 FROM plan_summaries ps JOIN runs sr ON sr.id=ps.run_id
       WHERE ps.plan_id=p.id AND sr.author_payload->'batch'->>'planRevision'=p.revision::text)))
+    AND NOT EXISTS (SELECT 1 FROM interactive_execution e WHERE e.plan_id=p.id AND e.state IN ('waiting_module','waiting_approval','waiting_summary'))
     AND p.id>=k.id AND (p.id,0)>(k.id,k.kind) ORDER BY p.id LIMIT $3)
  UNION ALL
  (SELECT q.source_run_id,1 AS kind FROM module_validation_requests q CROSS JOIN cursor_key k

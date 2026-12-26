@@ -63,6 +63,11 @@ func (p *Service) advancePlanInTx(ctx context.Context, tx *sql.Tx, plan *Plan, d
 			if archiveStatus != workspace.Active {
 				return stop("workspace_archiving")
 			}
+			if external, e := externalPlan(ctx, tx, plan.ID); e != nil {
+				return e
+			} else if external {
+				return waitModule(ctx, tx, plan, stage)
+			}
 			if err := startStageDispatch(ctx, tx); err != nil {
 				return err
 			}
@@ -196,7 +201,8 @@ func (p *Service) advancePlanInTx(ctx context.Context, tx *sql.Tx, plan *Plan, d
 		return stop("Compose scope, candidate or validation binding unavailable")
 	}
 	*plan = *composed
-	return nil
+	_, err = tx.ExecContext(ctx, `UPDATE interactive_execution SET state='validating',plan_revision=$2,validation_run_id=$3,stage_id=NULL,assignment_id=NULL,candidate_id=NULL,expires_at=NULL WHERE plan_id=$1 AND state!='cancelled'`, plan.ID, plan.Revision, plan.ValidationRunID)
+	return err
 }
 
 type planRunWork struct {

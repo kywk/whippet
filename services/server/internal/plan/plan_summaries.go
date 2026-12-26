@@ -107,6 +107,15 @@ func (p *Service) ensureSummary(ctx context.Context, tx *sql.Tx, plan *Plan, d t
 	if err != nil {
 		return empty, err
 	}
+	if external, e := externalPlan(ctx, tx, id); e != nil {
+		return empty, e
+	} else if external {
+		if manual {
+			return empty, core.ErrConflict
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE interactive_execution SET state='waiting_summary',assignment_id=$2,bundle_hash=$3,expires_at=now()+interval '24 hours' WHERE plan_id=$1 AND state='validating' AND plan_revision=$4`, id, core.NewID(), batch.BatchHash, plan.Revision)
+		return empty, err
+	}
 	var existing, status string
 	var released bool
 	var raw, output []byte

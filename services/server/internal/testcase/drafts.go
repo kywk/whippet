@@ -162,6 +162,19 @@ func (s *Service) EnqueueValidation(ctx context.Context, tx *sql.Tx, d DraftStat
 
 // Compose calls this only after its own Plan and candidate checks.
 func (s *Service) EnqueueValidationSnapshot(ctx context.Context, tx *sql.Tx, d DraftState, bundle ValidationBundle, source ValidationSource) (string, error) {
+	// A pending external candidate cannot be dispatched by another draft endpoint.
+	if d.Module != nil {
+		var held bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM plan_module_candidates c
+ JOIN interactive_execution e ON e.candidate_id=c.id AND e.plan_id=c.plan_id
+ WHERE c.test_id=$1 AND c.editing_session_id=$2 AND c.revision=$3 AND e.state IN ('waiting_approval','cancelled')
+ AND c.source_run_id::text<>$4)`, d.TestID, d.EditingSessionID, d.Revision, source.AuthorRunID).Scan(&held); err != nil {
+			return "", err
+		}
+		if held {
+			return "", core.ErrConflict
+		}
+	}
 	run := ValidationRun{Draft: d, Script: d.Script, Hash: d.Hash, Origin: d.ScriptOrigin}
 	if bundle != nil {
 		digest, err := bundle.Hash()

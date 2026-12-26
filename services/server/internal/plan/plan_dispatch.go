@@ -16,6 +16,9 @@ import (
 // Called only with the owning Plan locked. Never adopts an existing Module
 // editing session, and modify starts from the exact requested version.
 func (p *Service) DispatchModule(ctx context.Context, tx *sql.Tx, plan *Plan, workspaceID string, index int) (string, error) {
+	return p.prepareModule(ctx, tx, plan, workspaceID, index, nil)
+}
+func (p *Service) prepareModule(ctx context.Context, tx *sql.Tx, plan *Plan, workspaceID string, index int, external *ExternalModule) (string, error) {
 	if index < 0 || index >= len(plan.Stages) || plan.Status != "running" {
 		return "", core.ErrConflict
 	}
@@ -84,6 +87,10 @@ func (p *Service) DispatchModule(ctx context.Context, tx *sql.Tx, plan *Plan, wo
 	if err != nil {
 		return "", err
 	}
+	if external != nil {
+		stage.ModuleTestID = test
+		return p.receiveModule(ctx, tx, plan, stage, d, s, external)
+	}
 	message := "Implement this Module for the approved Use Case stage: " + stage.Title
 	if stage.Module != nil {
 		message += "\n" + stage.Module.Description
@@ -103,6 +110,12 @@ func (p *Service) DispatchModule(ctx context.Context, tx *sql.Tx, plan *Plan, wo
 }
 
 func (p *Service) enqueuePlanModuleAuthor(ctx context.Context, tx *sql.Tx, plan *Plan, stage *PlanStage, d testcase.DraftState, s testcase.EditingSession, message string) (rundomain.Run, error) {
+	if external, err := externalPlan(ctx, tx, plan.ID); err != nil || external {
+		if err != nil {
+			return rundomain.Run{}, err
+		}
+		return rundomain.Run{}, core.ErrConflict
+	}
 	contextData, err := p.planAuthorContext(ctx, tx, plan, stage)
 	if err != nil {
 		return rundomain.Run{}, err
