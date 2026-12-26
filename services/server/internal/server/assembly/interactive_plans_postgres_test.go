@@ -25,11 +25,13 @@ func TestXA04A4Postgres(t *testing.T) {
 		}
 	}
 	tools := slices.Concat(identity.ReadTools, identity.WriteTools)
-	exec(`UPDATE workspaces SET lifecycle='active',scope_status='confirmed',canonical_config='{"purpose":"Checkout","targets":[]}' WHERE id=$1`, admWorkspaceID)
+	exec(`UPDATE workspaces SET lifecycle='active',scope_status='confirmed',authorization_revision=1,canonical_config=$2 WHERE id=$1`, admWorkspaceID, core.JSONText(workspaceConfigFixture()))
 	exec(`INSERT INTO external_identity(issuer,tenant,subject,user_id,enabled) VALUES ('https://issuer.example','tenant','user','dev-qa',true)`)
 	exec(`INSERT INTO interactive_policy(workspace_id,profile_id,enabled,tools,allowed_fields)
  VALUES($1,'enterprise',true,$2,ARRAY['workspaceId','name','description','testId','editingSessionId','revision','contextRevision','planRevision','planId','stages','status','reviewUrl','nextAction'])`, admWorkspaceID, pq.Array(tools))
-	api := newFixtureAPI(p, nil, nil, "manager", slog.Default()).WithAdminAccess(fixtureAdminKey, fixtureOrigin)
+	engine := newFixtureEngine(p, slog.Default())
+	defer engine.Close()
+	api := newFixtureAPI(p, nil, engine, "manager", slog.Default()).WithAdminAccess(fixtureAdminKey, fixtureOrigin)
 	issuer := newXAIssuer(t)
 	issuer.enableTools(t, api, p.DB, tools)
 	h := api.Handler(nil)
@@ -221,5 +223,32 @@ func TestXA04A4Postgres(t *testing.T) {
 	var drafts, plans, runs, receipts int
 	if err := p.DB.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM tests WHERE workspace_id=$1 AND kind='usecase'),(SELECT count(*) FROM plans WHERE script_origin='ai'),(SELECT count(*) FROM runs),(SELECT count(*) FROM interactive_receipt)`, admWorkspaceID).Scan(&drafts, &plans, &runs, &receipts); err != nil || drafts != 2 || plans != 1 || runs != 0 || receipts != 5 {
 		t.Fatal(err, drafts, plans, runs, receipts)
+	}
+
+	// XA-05: only an explicit Web confirmation can compose the all-reuse plan.
+	confirm := func() string {
+		t.Helper()
+		body := core.JSONText(obj{"confirmed": true, "planRevision": updated["planRevision"]})
+		req := httptest.NewRequest("POST", fixtureOrigin+"/api/plans/"+updated["planId"].(string)+"/confirm", strings.NewReader(body))
+		req.AddCookie(response.Result().Cookies()[0])
+		req.Header.Set("Origin", fixtureOrigin)
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		var out struct {
+			Plan struct{ Status, ValidationRunID string }
+		}
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Plan.Status != "composed" || !core.ValidID(out.Plan.ValidationRunID) {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		return out.Plan.ValidationRunID
+	}
+	validation := confirm()
+	if confirm() != validation {
+		t.Fatal("confirmation replay changed validation")
+	}
+	var queued int
+	if err := p.DB.QueryRowContext(ctx, `SELECT count(*),count(*) FILTER (WHERE id=$1 AND kind='validation' AND status='queued' AND test_id=$2 AND editing_session_id=$3 AND script_origin='ai' AND bundle_hash IS NOT NULL) FROM runs`, validation, d["testId"], d["editingSessionId"]).Scan(&runs, &queued); err != nil || runs != 1 || queued != 1 {
+		t.Fatal(err, runs, queued)
 	}
 }
