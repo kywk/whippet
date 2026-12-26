@@ -113,10 +113,36 @@ def compare(batches):
                 missingScenarios=[s for s in SCENARIOS if s not in baseline[2].values()])
 
 
+def gaps(report):
+    """Flag incomplete measurements separately from the zero-call constraint."""
+    issues = []
+    for entry, data in report["entries"].items():
+        absent = [key for key in METRICS if data["batch"][key] is None]
+        if data["fixedLicense"] is None:
+            absent.append("fixedLicense")
+        if data["batch"]["publishedCases"] == 0:
+            absent.append("publication")
+        if entry != "native":
+            absent.extend(stage for stage in ZERO_CALL if stage not in data["stages"])
+        successful = {}
+        for row in data["details"]:
+            if row["success"] and row["scenario"] != "report":
+                successful.setdefault(row["attempt"], set()).add(row["stage"])
+        for attempt, stages in successful.items():
+            absent.extend(f"{attempt}.{stage}" for stage in ("validation", "summary", "publish")
+                          if stage not in stages)
+        if absent:
+            issues.append(dict(entry=entry, missing=absent))
+    return issues
+
+
 def main():
     parser = argparse.ArgumentParser(description="Compare native and external XA batches from stdin")
     parser.add_argument("--template", action="store_true", help="print blank native worksheet")
-    if parser.parse_args().template:
+    parser.add_argument("--require-complete", action="store_true",
+                        help="fail when entries, scenarios, usage or costs are missing")
+    args = parser.parse_args()
+    if args.template:
         attempts = [dict(case=i, scenario=s, success=None,
                          stages=[dict(requestId=None, stage=None, **dict.fromkeys(METRICS))])
                     for i, s in enumerate(SCENARIOS, 1)]
@@ -128,7 +154,11 @@ def main():
     except (ValueError, TypeError, AttributeError, ArithmeticError, RecursionError):
         print("Invalid XA batch. Check schema, duplicate requests and baseline alignment.", file=sys.stderr)
         return 2
+    if args.require_complete:
+        report["measurementGaps"] = gaps(report)
     print(json.dumps(report, default=str, indent=2))
+    if args.require_complete and any(report[k] for k in ("missingEntries", "missingScenarios", "measurementGaps")):
+        return 1
     return int(bool(report["zeroCallIssues"]))
 
 

@@ -11,10 +11,10 @@
 - 完成 · Codex · 2026-12-26 · Flyway V1 還原至 d4a3b67，V2 新增外部 MCP。隔離 PostgreSQL 16.16、Flyway 13.13.0 驗證原地升級保留舊資料、空庫結構相同與重跑無差異。啟動及健康檢查 8/8、A0/A1 PostgreSQL、Lab 封裝 9/9、通用部署預檢 3/3 通過。
 - 完成 · Server 整合 · XA-01 預設關閉的委派入口、身分與工作區政策。隔離 PostgreSQL A0/A1 2/2、既有 MCP 基準 16/16、Lab 打包 7/7 通過。[停用與 V1 升級方式](../../deploy/interactive.md)。
 - 受阻 · 企業整合 · XA-02 [套件與用戶端](../../integrations/README.md)已交付。最小 M365 schema 3/3、正式契約 Node 6/6、A2 合成雙 issuer 與 Node 對 Go TLS 實測通過。未取得核准 M365 測試租戶，真實登入與上架待驗。
-- 完成 · 平台工具 · XA-03 八項唯讀工具、欄位政策與分頁。A3 通過原生 Run 比對、去敏、跨區拒絕及限流。[成本比較工具](../../scripts/test/external-ai/README.md)合成測試 4/4，真實費用未知。
+- 完成 · 平台工具 · XA-03 八項唯讀工具、欄位政策與分頁。A3 通過原生 Run 比對、去敏、跨區拒絕及限流。[成本比較工具](../../scripts/test/external-ai/README.md)合成測試 5/5，真實費用未知。
 - 完成 · Server 工作流 · XA-04 收據、相似分流、草稿與 Plan 提案。A4、原生 Plan 與相似案例 28/28、匯入整合 6/6、Server 單元 11 套件通過。確認前零 Run，換版重送保留原版號。
 - 完成 · Web · XA-05 審查連結、來源、費用與缺件提示。Web 建置、1280/390 合成瀏覽器與 Chromium/WebKit 對話回歸通過。A5 關閉入口後仍能審查，全複用重複確認只排一筆正式驗證。A6 本機 Bridge 真 Chromium 成功與斷言失敗、人工發佈放行與拒絕通過。未走真實租戶全流程。
-- 受阻 · 整合 QA · XA-06 本機 A8 代表案例通過，涵蓋 builtin、vercel、pi、Bridge、舊 MCP 互動與接單、直連、Corgi 及新入口。模型端使用替身。待核准租戶、企業 IdP、試行工作區、HTTPS、套件權限及計量，重跑雙入口 A0～A6、A8 與成本及關閉演練。未部署。
+- 受阻 · 整合 QA · XA-06 已提供[本機驗收與量測缺漏檢查](../../scripts/test/external-ai/README.md)。本機 A8 代表案例通過，涵蓋 builtin、vercel、pi、Bridge、舊 MCP 互動與接單、直連、Corgi 及新入口。模型端使用替身。待核准租戶、企業 IdP、試行工作區、HTTPS、套件權限及計量，重跑雙入口 A0～A6、A8 與成本及關閉演練。未部署。
 - 進行中 · Server、Web · XA-07 依第三批契約開發，預設關閉。
 - 進行中 · 企業整合與 QA · XA-08 接入指南、雙入口與隔離驗收。租戶放量另依 XA-06。
 
