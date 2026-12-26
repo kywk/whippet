@@ -7,7 +7,8 @@
 [開工交接](handoff/2026-12-26-external-ai.md) · [任務與前置](../requirements/external-ai/tickets/README.md) · [分工](delegation.md) · [議題 #1](https://github.com/kywk/whippet/issues/1)
 
 - 完成 · Codex · 2026-12-26 · XA 規格、架構、契約與交接。核對現行 MCP、Plan、文件連結與差異。未實作或連線租戶。
-- 待辦 · 第 0 批 XA-01、XA-02 身分與雙用戶端。
+- 進行中 · Codex · 2026-12-26 · XA-01 身分與工作區清單，先驗 A0、A1。
+- 待辦 · 第 0 批 XA-02 雙用戶端。
 - 待辦 · 第 1 批 XA-03 唯讀與基線。
 - 待辦 · 第 2 批 XA-04、XA-05、XA-06 計畫 MVP 與試行。
 - 待辦 · 第 3 批 XA-07、XA-08 外部撰稿、執行與擴充驗收。
