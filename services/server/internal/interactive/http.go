@@ -29,13 +29,15 @@ type service struct {
 	cursors cipher.AEAD
 	stream  http.Handler
 	mu      sync.Mutex
+	reviews *Reviews
+	writes  map[string][]time.Time
 	reads   map[string][]time.Time
 }
 
 type requestKey struct{}
 
-func New(db *sql.DB, v *identity.Verifier, registry *toolregistry.ToolRegistry) (http.Handler, error) {
-	s := &service{db: db, verifier: v, version: registry.Version, reads: map[string][]time.Time{}}
+func New(db *sql.DB, v *identity.Verifier, registry *toolregistry.ToolRegistry, reviews *Reviews) (http.Handler, error) {
+	s := &service{reviews: reviews, writes: map[string][]time.Time{}, db: db, verifier: v, version: registry.Version, reads: map[string][]time.Time{}}
 	secret := make([]byte, 32)
 	rand.Read(secret)
 	block, err := aes.NewCipher(secret)
@@ -58,9 +60,14 @@ func New(db *sql.DB, v *identity.Verifier, registry *toolregistry.ToolRegistry) 
 			return result, err
 		}
 	})
-	for _, name := range identity.ReadTools {
+	for _, name := range slices.Concat(identity.ReadTools, identity.WriteTools) {
+		write := slices.Contains(identity.WriteTools, name)
+		effect := "read"
+		if write {
+			effect = "candidate"
+		}
 		def, ok := registry.Tool(name)
-		if !ok || def.Side != "server" || def.Effect != "read" {
+		if !ok || def.Side != "server" || def.Effect != effect {
 			return nil, core.ErrInvalid
 		}
 		server.AddTool(&sdk.Tool{Name: name, Description: def.Description, InputSchema: def.InputSchema}, func(ctx context.Context, call *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
@@ -75,21 +82,28 @@ func New(db *sql.DB, v *identity.Verifier, registry *toolregistry.ToolRegistry) 
 			var refs []resource
 			var code string
 			switch {
-			case !s.allow(r.user):
+			case !s.allow(r.user, write):
 				code = "rate_limited"
 			case !r.permits(name):
 				code = "not_found"
 			case err != nil:
 				code = "invalid_input"
+			case write || name == "plan_get" || name == "draft_get":
+				out, refs, code = s.proposal(r, canonical, write)
 			default:
 				out, refs, code = s.read(r, canonical)
 			}
-			_ = r.tx.Rollback()
 			if len(core.JSONText(out)) > def.Limits.MaxOutputBytes || !fits(out) {
 				code = "temporarily_unavailable"
 				refs = nil
 			}
-			if s.record(ctx, r, code, refs) != nil {
+			if write && code == "" {
+				if s.event(ctx, r.tx, r, code, refs) != nil || r.tx.Commit() != nil {
+					code = "temporarily_unavailable"
+				}
+			}
+			_ = r.tx.Rollback()
+			if (!write || code != "") && s.event(ctx, s.db, r, code, refs) != nil {
 				code = "temporarily_unavailable"
 			}
 			if code != "" {
@@ -106,24 +120,28 @@ func New(db *sql.DB, v *identity.Verifier, registry *toolregistry.ToolRegistry) 
 	return s, nil
 }
 
-func (s *service) allow(user string) bool {
+func (s *service) allow(user string, write bool) bool {
+	bucket, limit := s.reads, 60
+	if write {
+		bucket, limit = s.writes, 10
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now()
-	for id, times := range s.reads {
+	for id, times := range bucket {
 		for len(times) > 0 && now.Sub(times[0]) >= time.Minute {
 			times = times[1:]
 		}
 		if len(times) == 0 {
-			delete(s.reads, id)
+			delete(bucket, id)
 		} else {
-			s.reads[id] = times
+			bucket[id] = times
 		}
 	}
-	if len(s.reads[user]) >= 60 {
+	if len(bucket[user]) >= limit {
 		return false
 	}
-	s.reads[user] = append(s.reads[user], now)
+	bucket[user] = append(bucket[user], now)
 	return true
 }
 
@@ -143,7 +161,7 @@ func (s *service) ServeHTTP(w http.ResponseWriter, h *http.Request) {
 		if status == 401 {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="whippet"`)
 		}
-		_ = s.record(ctx, r, code, nil)
+		_ = s.event(ctx, s.db, r, code, nil)
 		http.Error(w, code, status)
 	}
 	if len(h.Header.Values("Origin")) > 0 {
@@ -193,7 +211,7 @@ func (s *service) ServeHTTP(w http.ResponseWriter, h *http.Request) {
 		}
 		r.tool = "initialize"
 	case "tools/call":
-		if !slices.Contains(p.Profile.Tools, envelope.Params.Name) {
+		if !slices.Contains(p.Profile.Tools, envelope.Params.Name) || (!p.Propose && slices.Contains(identity.WriteTools, envelope.Params.Name)) {
 			deny(403, "forbidden")
 			return
 		}
@@ -218,7 +236,7 @@ func (s *service) ServeHTTP(w http.ResponseWriter, h *http.Request) {
 	if envelope.Method != "tools/call" {
 		_ = r.tx.Rollback()
 	}
-	if envelope.Method != "tools/call" && s.record(ctx, r, "", nil) != nil {
+	if envelope.Method != "tools/call" && s.event(ctx, s.db, r, "", nil) != nil {
 		http.Error(w, "temporarily_unavailable", 503)
 		return
 	}

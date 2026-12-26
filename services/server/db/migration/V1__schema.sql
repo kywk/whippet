@@ -2298,3 +2298,32 @@ CREATE TABLE public.interactive_event (
     denial_code text
 );
 CREATE INDEX interactive_event_actor ON public.interactive_event (user_id, occurred_at DESC);
+
+-- XA-04. Retain operation keys even after the referenced resource disappears.
+CREATE TABLE public.interactive_receipt (
+    id uuid PRIMARY KEY,
+    user_id text NOT NULL,
+    profile_id text NOT NULL,
+    workspace_id uuid NOT NULL,
+    tool text NOT NULL CHECK (tool IN ('draft_create','plan_propose')),
+    request_id uuid NOT NULL,
+    input_hash text NOT NULL,
+    status text NOT NULL DEFAULT 'pending',
+    test_id uuid,
+    editing_session_id uuid,
+    plan_id uuid,
+    plan_revision integer,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (user_id,profile_id,workspace_id,tool,request_id)
+);
+CREATE UNIQUE INDEX interactive_editor ON public.interactive_receipt(editing_session_id)
+    WHERE tool='draft_create';
+CREATE INDEX interactive_session ON public.interactive_receipt(editing_session_id,plan_revision DESC);
+
+-- Keep user text only while the Web choice is pending, outside audit/receipts.
+CREATE TABLE public.interactive_review (
+    receipt_id uuid PRIMARY KEY REFERENCES public.interactive_receipt(id),
+    similar_test_id uuid NOT NULL,
+    name text NOT NULL,
+    description text NOT NULL
+);

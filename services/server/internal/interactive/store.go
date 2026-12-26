@@ -14,8 +14,11 @@ import (
 )
 
 type resource struct {
-	ObjectID  string `json:"resourceId,omitempty"`
-	VersionID string `json:"versionId,omitempty"`
+	DraftRevision int    `json:"draftRevision,omitempty"`
+	PlanID        string `json:"planId,omitempty"`
+	PlanRevision  int    `json:"planRevision,omitempty"`
+	ObjectID      string `json:"resourceId,omitempty"`
+	VersionID     string `json:"versionId,omitempty"`
 
 	ID       string `json:"workspaceId"`
 	Revision int64  `json:"revision"`
@@ -29,7 +32,8 @@ type workspace struct {
 type request struct {
 	ctx                     context.Context
 	tx                      *sql.Tx
-	subject                 string
+	subject, issuer, tenant string
+	propose                 bool
 	profileTools            []string
 	id, user, profile, tool string
 	started                 time.Time
@@ -37,15 +41,20 @@ type request struct {
 	visible                 []workspace
 }
 
-// Use one snapshot for the identity, membership, policy and projected fields.
+// Reads share one snapshot. Writes lock and recheck grants before reserving a receipt.
 // Site-wide administrative rights never replace membership on this endpoint.
 func (s *service) authorize(ctx context.Context, p identity.Principal, r *request) int {
 	if s.db == nil {
 		return 503
 	}
+	r.issuer, r.tenant, r.propose = p.Profile.Issuer, p.Profile.Tenant, p.Propose
 	r.subject, r.profileTools = p.Subject, p.Profile.Tools
 	var err error
-	r.tx, err = s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+	opts := &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}
+	if slices.Contains(identity.WriteTools, r.tool) {
+		opts = nil
+	}
+	r.tx, err = s.db.BeginTx(ctx, opts)
 	if err != nil {
 		return 503
 	}
@@ -83,7 +92,7 @@ func (s *service) authorize(ctx context.Context, p identity.Principal, r *reques
 	return 200
 }
 
-func (s *service) record(ctx context.Context, r *request, code string, resources []resource) error {
+func (s *service) event(ctx context.Context, q core.Execer, r *request, code string, resources []resource) error {
 	if s.db == nil {
 		return core.ErrInvalid
 	}
@@ -97,7 +106,7 @@ func (s *service) record(ctx context.Context, r *request, code string, resources
 	if resources == nil {
 		resources = []resource{}
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO interactive_event
+	_, err := q.ExecContext(ctx, `INSERT INTO interactive_event
  (correlation_id,user_id,profile_id,tool,tool_version,resources,elapsed_ms,outcome,denial_code)
  VALUES ($1,NULLIF($2,''),NULLIF($3,''),$4,$5,$6,$7,$8,NULLIF($9,''))`,
 		r.id, r.user, r.profile, r.tool, s.version, core.JSONText(resources), time.Since(r.started).Milliseconds(), outcome, code)
@@ -105,7 +114,7 @@ func (s *service) record(ctx context.Context, r *request, code string, resources
 }
 
 func (r *request) permits(tool string) bool {
-	return slices.Contains(r.profileTools, tool) && slices.ContainsFunc(r.visible, func(w workspace) bool { return slices.Contains(w.tools, tool) })
+	return (r.propose || !slices.Contains(identity.WriteTools, tool)) && slices.Contains(r.profileTools, tool) && slices.ContainsFunc(r.visible, func(w workspace) bool { return slices.Contains(w.tools, tool) })
 }
 
 type fields map[string]any

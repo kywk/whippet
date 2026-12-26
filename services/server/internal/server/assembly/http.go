@@ -6,6 +6,7 @@ import (
 	"log/slog"
 
 	"github.com/whippet/whippet/services/server/internal/httpapi"
+	"github.com/whippet/whippet/services/server/internal/interactive"
 	"github.com/whippet/whippet/services/server/internal/run"
 	"github.com/whippet/whippet/services/server/internal/server"
 	"github.com/whippet/whippet/services/server/internal/testcase"
@@ -65,10 +66,14 @@ func (s *services) httpDependencies(engine *server.Engine) httpapi.Dependencies 
 
 func (s *services) httpAPI(artifacts run.ArtifactStorage, engine *server.Engine, token string, log *slog.Logger) *httpapi.API {
 	deps := s.httpDependencies(engine)
+	var api *httpapi.API
 	if engine == nil {
-		return s.withAgentBridge(s.withAgentAdmin(httpapi.New(deps, artifacts, nil, token, log), s.agentProber()))
+		api = httpapi.New(deps, artifacts, nil, token, log)
+	} else {
+		api = httpapi.New(deps, artifacts, engine, token, log)
 	}
-	return s.withAgentBridge(s.withAgentAdmin(httpapi.New(deps, artifacts, engine, token, log), s.agentProber()))
+	api.Reviews = interactive.NewReviews(s.DB, s.TestcaseService, s.PlanService)
+	return s.withAgentBridge(s.withAgentAdmin(api, s.agentProber()))
 }
 
 type testcaseHTTP struct{ *testcase.Service }

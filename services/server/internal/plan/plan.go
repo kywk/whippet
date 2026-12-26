@@ -204,12 +204,31 @@ func (p *Service) SavePlan(ctx context.Context, test, session string, revision, 
 		return nil, err
 	}
 	defer tx.Rollback()
+	result, err := p.saveInTx(ctx, tx, test, session, revision, planRevision, inputs, nil)
+	if err != nil {
+		return nil, err
+	}
+	return result, tx.Commit()
+}
+
+// ProposeInTx shares manual edit guards but binds AI provenance and context.
+func (p *Service) ProposeInTx(ctx context.Context, tx *sql.Tx, test, session string, revision, planRevision int, contextRevision int64, inputs []PlanStageInput) (*Plan, error) {
+	return p.saveInTx(ctx, tx, test, session, revision, planRevision, inputs, &contextRevision)
+}
+func (p *Service) saveInTx(ctx context.Context, tx *sql.Tx, test, session string, revision, planRevision int, inputs []PlanStageInput, expected *int64) (*Plan, error) {
 	d, s, err := p.tests.RequireEditingDraft(ctx, tx, test, session)
 	if err != nil {
 		return nil, err
 	}
 	if err = p.requireUseCase(ctx, tx, test); err != nil {
 		return nil, err
+	}
+	origin := "manual"
+	if expected != nil {
+		if d.ScriptOrigin != "ai" || s.ContextRevision != *expected {
+			return nil, core.ErrConflict
+		}
+		origin = "ai"
 	}
 	if err = core.CheckRevision(revision, d.Revision); err != nil {
 		return nil, err
@@ -236,6 +255,23 @@ func (p *Service) SavePlan(ctx context.Context, test, session string, revision, 
 			return nil, core.ErrConflict
 		}
 	}
+	if expected != nil {
+		// The delegated catalog excludes archived and deleted modules, even for reuse.
+		for _, stage := range inputs {
+			if stage.Action == "create" {
+				continue
+			}
+			var module string
+			if err = tx.QueryRowContext(ctx, `SELECT t.id FROM tests t JOIN test_versions v ON v.test_id=t.id
+ WHERE v.id=$1 AND t.workspace_id=$2 AND t.kind='module' AND t.deleted_at IS NULL
+ AND t.archived_at IS NULL AND v.module IS NOT NULL FOR SHARE OF t`, stage.ModuleVersionID, s.WorkspaceID).Scan(&module); err != nil {
+				return nil, core.DBError(err)
+			}
+			if stage.ModuleTestID != "" && !strings.EqualFold(module, stage.ModuleTestID) {
+				return nil, core.ErrInvalid
+			}
+		}
+	}
 	stages, err := p.PrepareStages(ctx, tx, s.WorkspaceID, inputs)
 	if err != nil {
 		return nil, err
@@ -243,14 +279,14 @@ func (p *Service) SavePlan(ctx context.Context, test, session string, revision, 
 	if err = p.tests.AdvancePlanContext(ctx, tx, session); err != nil {
 		return nil, err
 	}
-	plan, err := saveManualPlan(ctx, tx, id, test, session, planRevision+1, d.Revision, s.ContextRevision+1, core.JSONText(stages))
+	plan, err := saveEditedPlan(ctx, tx, id, test, session, planRevision+1, d.Revision, s.ContextRevision+1, core.JSONText(stages), origin)
 	if err != nil {
 		return nil, err
 	}
 	if err = p.tests.ClearDraftSummary(ctx, tx, test); err != nil {
 		return nil, err
 	}
-	return plan, tx.Commit()
+	return plan, nil
 }
 
 // Stable identifier-free templates: only JSON literals or generated local names

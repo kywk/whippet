@@ -253,3 +253,34 @@ func (p *Service[R]) DecideSimilarTest(ctx context.Context, testID, sessionID, r
 	}
 	return SimilarTestDecision[R]{Run: &submission.Run}, tx.Commit()
 }
+
+// SimilarPublishedTest uses the native purpose vocabulary without model calls.
+// A recency-only shortlist entry is insufficient to interrupt draft creation.
+func SimilarPublishedTest(ctx context.Context, tx *sql.Tx, workspace, name, description string) (string, error) {
+	rows, err := querySimilarTestCandidates(ctx, tx, workspace, "")
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	terms := purposeTerms(name + " " + description)
+	best, match := 0, ""
+	for rows.Next() {
+		var id, title, detail string
+		var tags []byte
+		if err = rows.Scan(&id, &title, &detail, &tags); err != nil {
+			return "", err
+		}
+		if strings.EqualFold(strings.TrimSpace(title), name) {
+			return id, nil
+		}
+		var labels []string
+		if err = json.Unmarshal(tags, &labels); err != nil {
+			return "", err
+		}
+		score := purposeOverlap(terms, title+" "+detail+" "+strings.Join(labels, " "))
+		if score > best && score*2 >= len(terms) {
+			best, match = score, id
+		}
+	}
+	return match, rows.Err()
+}
