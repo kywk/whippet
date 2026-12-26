@@ -6,16 +6,15 @@
 
 [開工交接](handoff/2026-12-26-external-ai.md) · [任務與前置](../requirements/external-ai/tickets/README.md) · [分工](delegation.md) · [議題 #1](https://github.com/kywk/whippet/issues/1)
 
-- 完成 · Codex · 2026-12-26 · XA 規格、架構、契約與交接。核對現行 MCP、Plan、文件連結與差異。未實作或連線租戶。
-- 完成 · Codex · 2026-12-26 · XA-01 預設關閉的委派入口、政策匯入及工作區清單。隔離 PostgreSQL A0/A1 2/2、既有 MCP 基準 16/16、Server 單元與 Lab 打包通過。[停用與 V1 切換限制](../../deploy/interactive.md)。
-- 完成 · 整合 QA · XA-01 匯入 CLI 已在套用 V1 的一次性庫通過 4/4，含交易與稽核。
-- 受阻 · 企業整合 · XA-02 [套件與用戶端](../../integrations/README.md)已交付。M365 schema 3/3、Node 3/3、A2 雙 issuer 合成 PostgreSQL 1/1 通過。未取得核准租戶、Entra、上架及 HTTPS 路徑，先推進 XA-03～05。撤回依接入手冊。
-- 完成 · 平台工具 · XA-03 [成本比較工具](../../scripts/test/external-ai/README.md)合成測試 4/4，原生與租戶實際費用未知。
-- 完成 · 平台工具 · XA-03 新增八項唯讀工具、欄位政策與分頁。PostgreSQL A3 與原生 Run 比對、XA-01 回歸通過。可縮回 workspace_list 政策。
-- 完成 · Server 工作流 · XA-04 收據、相似分流、草稿與 Plan 提案。A4、原生 Plan 與相似案例 28/28、匯入整合 6/6、用戶端 7/7 通過。確認前零 Run，換版重送保留原版號。可撤回 propose 權限。
-- 完成 · Web · XA-05 審查連結、相似案例分流、來源、費用與缺件提示。Web 建置、1280/390 合成瀏覽器與 Chromium/WebKit 對話回歸通過。A5 隔離 HTTP 確認全複用兩次僅一筆正式驗證、無模組撰稿，關閉入口後仍能審查。A6 正式成功及失敗另驗。
-- 進行中 · 整合 QA · XA-06 本機 A8 及正式成功與失敗流程，租戶試行仍待核准。
-- 待辦 · 第 3 批 XA-07、XA-08 外部撰稿、執行與擴充驗收。
+2026-12-26 · 功能分支 `feature/external-ai` · [接續驗收](handoff/2026-12-26-external-ai-local.md)
+
+- 完成 · Server 整合 · XA-01 預設關閉的委派入口、身分與工作區政策。隔離 PostgreSQL A0/A1 2/2、既有 MCP 基準 16/16、Lab 打包 7/7 通過。[停用與 V1 切換限制](../../deploy/interactive.md)。
+- 受阻 · 企業整合 · XA-02 [套件與用戶端](../../integrations/README.md)已交付。最小 M365 schema 3/3、正式契約 Node 6/6、A2 合成雙 issuer 與 Node 對 Go TLS 實測通過。未取得核准 M365 測試租戶，真實登入與上架待驗。
+- 完成 · 平台工具 · XA-03 八項唯讀工具、欄位政策與分頁。A3 通過原生 Run 比對、去敏、跨區拒絕及限流。[成本比較工具](../../scripts/test/external-ai/README.md)合成測試 4/4，真實費用未知。
+- 完成 · Server 工作流 · XA-04 收據、相似分流、草稿與 Plan 提案。A4、原生 Plan 與相似案例 28/28、匯入整合 6/6、Server 單元 11 套件通過。確認前零 Run，換版重送保留原版號。
+- 完成 · Web · XA-05 審查連結、來源、費用與缺件提示。Web 建置、1280/390 合成瀏覽器與 Chromium/WebKit 對話回歸通過。A5 關閉入口後仍能審查，全複用重複確認只排一筆正式驗證。A6 本機 Bridge 真 Chromium 成功與斷言失敗、人工發佈放行與拒絕通過。未走真實租戶全流程。
+- 受阻 · 整合 QA · XA-06 本機 A8 代表案例通過，涵蓋 builtin、vercel、pi、Bridge、舊 MCP 互動與接單、直連、Corgi 及新入口。模型端使用替身。待核准租戶、企業 IdP、試行工作區、HTTPS、套件權限及計量，重跑雙入口 A0～A6、A8 與成本及關閉演練。未部署。
+- 待辦 · 第 3 批 XA-07、XA-08 依賴 XA-06 放量驗收。先凍結收件 schema 與期限，再開發外部撰稿與執行。
 
 ## 通用部署
 

@@ -2,7 +2,7 @@
 
 本頁定義產品行為與最低驗收條件。功能細節依下列專題規格，資料與服務邊界見[架構](../architecture/design.md)，既有介面見[平台契約](../../contracts/whippet-v1.md)。[實作計畫](../tracking/implementation.md)記錄完成度與驗證缺口，歷次開工指令與交接快照只供追溯。
 
-擴充規劃見[外部 AI 互動入口（M365 Copilot 首發）](external-ai/spec.md)，交付邊界見[分批任務](external-ai/tickets/README.md)。
+[外部 AI 互動入口](external-ai/spec.md)支援企業帳號查詢及提交測試計畫。使用者可在 Web 審查相似案例、預期操作和費用，再決定是否執行。見[用戶端接入](../../integrations/README.md)與[分批任務](external-ai/tickets/README.md)。
 
 ## 目標
 

@@ -75,7 +75,7 @@ XA-03 的 interactive-v1.json 1.1 與 XA-01 共用 V1。升級至 XA-04 時請�
 - reviewUrl 為相對於核准 Web 站台的 `/?workspaceId=W&interactiveReviewId=R`。交由本人登入，模型不得代開。相似判斷以工作區已發佈案例同名或需求詞彙重疊至少一半為準。review_required 時只暫存待選名稱與說明。Web 選擇後清除此暫存，原鍵重送即可取回結果。
 - 由 Web 登入呼叫 `GET /api/workspaces/{id}/interactive-reviews/{reviewId}`，或用 `GET /api/workspaces/{id}/interactive-reviews?editingSessionId=S` 取該週期最近一次提案。無可見資料回 404。待選時對第一條路徑 POST `{"choice":"reuse"}` 沿用既有案例，或 `{"choice":"continue"}` 建立新草稿。兩者都回完整審查資料，不派 planner。
 - plan_propose 回 awaiting_confirmation 與直達連結。Web 以原生 Plan 狀態、profileId、userId、sources、effects、missing 核對來源與影響，另讀原生 Plan 查看詳細變更。新建或修改需 module-authoring、module-validation。全部計畫都需 e2e、acceptance-summary。缺少可用 qa-author 仍可存稿。背景撰稿與摘要可能計費，須經 Web 確認才開始。
-- 在 services/server 設定隔離 TEST_DATABASE_URL，執行 `go test -tags integration ./internal/server/assembly -run '^TestXA04A4Postgres$' -count=1 -v`。確認無 Run。回復時先撤政策寫入工具，再移除 profile 寫入工具與委派 scope。Web 審查依平台登入與工作區權限獨立提供，關閉外部入口後仍保留收據、待選、草稿和事件。清除資源後仍保留操作鍵防止重建。回退映像需配對先前 V1 資料庫。
+- 在 services/server 設定隔離 TEST_DATABASE_URL，執行 `go test -tags integration ./internal/server/assembly -run '^TestXA04A4Postgres$' -count=1 -v`。確認前應無 Run。關閉外部入口後，從 Web 重複確認全複用計畫，應只排入一筆正式驗證。回復時先撤政策寫入工具，再移除 profile 寫入工具與委派 scope。Web 審查依平台登入與工作區權限獨立提供，關閉外部入口後仍保留收據、待選、草稿和事件。清除資源後仍保留操作鍵防止重建。回退映像需配對先前 V1 資料庫。
 
 ## 核對與撤回
 

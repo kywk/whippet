@@ -1,5 +1,7 @@
 # Whippet 架構與協定
 
+企業 AI 以使用者身分存取[外部互動入口](external-ai.md)。入口預設關閉，讀取與提案由 Server 處理，確認及發佈沿用 Web。設定與回復見[部署手冊](../../deploy/interactive.md)。
+
 [Agent 接入與委派執行架構](agent-access.md)為三種來源與 Corgi Go SDK v2 的整合設計。另見[來源與派工](agent-gateway.md)。
 
 [QA 測試流程](qa-workflow.md)說明非同步受理、對帳與復原。介面以[平台契約](../../contracts/whippet-v1.md)為準，實作與驗收見[實作計畫](../tracking/implementation.md)。

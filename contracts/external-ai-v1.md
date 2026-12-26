@@ -1,4 +1,6 @@
-# 外部 AI 互動 v1 目標契約
+# 外部 AI 互動 v1 契約
+
+目前 [1.2 工具註冊表](tools/interactive-v1.json)涵蓋第 0～2 批。第 3 批與 execute 權限為後續設計，尚未註冊。兩種[用戶端](../integrations/README.md)預設僅要求工作區清單。部署與工作區政策可再縮小可見範圍。
 
 [架構](../docs/architecture/external-ai.md) · [平台既有規則](whippet-v1.md) · [驗收](../docs/requirements/external-ai/acceptance.md)
 
@@ -42,6 +44,8 @@
 assignmentId 由 plan_get 只向指定撰稿者回傳，綁[收件快照](../docs/architecture/external-ai.md)。approvalId 由 Web 核准後的待辦取得，綁操作者、入口、工具、目標版本及期限，交易內單次消耗。不能授權 Plan 確認或發佈。已自動入列的相同驗證只回既有 Run。所有長任務先回 ID，後續查狀態，不等待模型輪詢才推進已授權的工作。
 
 ## 重送與錯誤
+
+已被新版取代的提案用原鍵重送時，回傳原計畫引用、原版號、`status=superseded` 和 `nextAction=plan_get`。重新讀取後再由本人核對。審查連結相對於核准的 Web 站台，見[審查與相似案例選擇](../deploy/interactive.md#xa-04-草稿與計畫)。
 
 先驗當前授權，再查收據。相同操作鍵及規範化輸入回原資源引用，依現行政策重投影，不重跑或重耗核准。相同鍵異內容回 request_conflict。新鍵舊版本回 stale_revision，須重讀及人工處理差異。平行送件靠唯一鍵與版本條件只接受一次。連線中斷用原鍵對帳，禁止改鍵盲重試。
 

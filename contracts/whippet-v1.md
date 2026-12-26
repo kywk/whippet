@@ -4,6 +4,8 @@
 
 HTTP 使用 /api，MCP 使用 Streamable HTTP /mcp，Manager WSS 使用 protocolVersion 1。JSON 欄位採 camelCase，識別碼為字串，時間採 RFC 3339。HTTP 錯誤格式為 `{error:{code,message}}`。每次操作重新核對角色、Workspace 及資源歸屬。
 
+另有預設關閉的 [MCP 使用者委派入口](external-ai-v1.md) `/mcp/interactive/v1`。其工具、憑證與原有 Agent Token 分開管理。
+
 ## 開發登入
 
 登入頁提供四個固定身分，預選 **QA User**。
