@@ -1,3 +1,4 @@
+import { checkPage } from './check-layout.mjs';
 // Browser regression with an intercepted API. Serve the built web app on port 5187.
 import assert from 'node:assert/strict';
 
@@ -236,9 +237,15 @@ await page.context().route('**/api/**', async (route) => {
 
 try {
   await page.goto(web.href);
+  await checkPage(page, 'login');
+  await page.route('**/api/dev-login', route => route.fulfill({ status: 401, json: { error: { message: '登入失敗' } } }), { times: 1 });
+  await page.locator('.login-button').click();
+  await page.locator('#login-error').waitFor();
+  await checkPage(page, 'error');
   await page.getByRole('button', { name: '登入', exact: true }).click();
   await page.locator('.test-item').filter({ hasText: test.name }).click();
   await page.getByText('覆寫後的完整說明 26', { exact: true }).waitFor();
+  await checkPage(page, 'detail');
   const versionsPath = `/tests/${testId}/versions`;
   assert.deepEqual(calls.filter(({ path }) => path.startsWith(`${versionsPath}/`)).map(({ path }) => path), [`${versionsPath}/${test.publishedVersionId}`]);
   const history = page.locator('.versions-section');
@@ -384,6 +391,7 @@ try {
   await page.getByRole('button', { name: '已封存測試', exact: true }).click();
   await page.getByRole('button', { name: new RegExp(archived.name) }).click();
   await page.getByText('覆寫後的完整說明 26', { exact: true }).waitFor();
+  await checkPage(page, 'archive');
   await page.locator(`[data-run-id="${archivedPartial.id}"]`).getByText('部分完成 · 預算耗盡').waitFor();
   await formal.getByRole('button', { name: '載入更多執行紀錄' }).click();
   await row(archivedRuns.at(-1).id).waitFor();

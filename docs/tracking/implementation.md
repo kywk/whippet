@@ -2,6 +2,10 @@
 
 需求與技術邊界見 [MVP 規格](../requirements/mvp.md) 與 [架構設計](../architecture/design.md)。
 
+## Web 介面整合
+
+- 完成 · Codex · 2026-12-26 · Whippet UI 1.0.0 整合登入、工作區與全站管理側欄。Web 建置、工作區、版本歷史、對話、客製報告與 W2-06 合成回歸（Chromium 18、WebKit 3）通過。未連實站。
+
 ## 文件整理
 
 - 完成 · Codex · 2026-12-26 · 精簡 README 與 Agent 入口，依角色指派、兩次確認與 E12 取消行為校正規格。核對 Web、Server、契約、文件連結與差異，未執行產品測試。

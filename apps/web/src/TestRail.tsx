@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import type { TestActivity } from './activity';
 import { Loading, Notice } from './components';
 import { BellIcon, ChevronRightIcon, CloseIcon, FilterIcon, RefreshIcon, SearchIcon } from './icons';
@@ -16,6 +16,7 @@ const filters = [
 type Filter = typeof filters[number][0];
 
 interface Props {
+  field: RefObject<HTMLInputElement | null>;
   tests: Test[];
   tags: string[];
   activity: Record<string, TestActivity>;
@@ -31,13 +32,12 @@ interface Props {
 }
 
 // Keep keystrokes local: typing here must not render the open editor or report.
-export function TestRail({ tests, tags, activity, selectedId, creating, loading, initializing, activityError, error, onPick, onRefresh, children }: Props) {
+export function TestRail({ field, tests, tags, activity, selectedId, creating, loading, initializing, activityError, error, onPick, onRefresh, children }: Props) {
   const [search, setSearch] = useState('');
   const [tag, setTag] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [page, setPage] = useState(0);
   const scroller = useRef<HTMLDivElement>(null);
-  const field = useRef<HTMLInputElement>(null);
   const activeTag = tags.includes(tag) ? tag : '';
   const query = search.trim().toLocaleLowerCase();
   const narrowed = Boolean(query || activeTag || filter !== 'all');

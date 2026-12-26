@@ -502,7 +502,7 @@ await save('scope.json', { candidate: process.env.WHIPPET_QA_CANDIDATE ?? 'local
   started: new Date().toLocaleString('zh-TW', { timeZone: 'Asia/Taipei' }), mode: 'synthetic UI only',
   human: 'UNVERIFIED', assistance: 'UNVERIFIED', realModel: 'BLOCKED', worker: 'UNVERIFIED', corgi: 'UNVERIFIED' });
 for (const engine of ['chromium','webkit']) {
-  const browser = await pw[engine].launch();
+  const browser = await pw[engine].launch({ executablePath: engine === 'webkit' ? process.env.WEBKIT_EXECUTABLE : process.env.CHROMIUM_EXECUTABLE });
   try {
     await save(engine + '.json', { version: browser.version() });
     if (!selected) await walk(browser, engine, 1280, 'admin');

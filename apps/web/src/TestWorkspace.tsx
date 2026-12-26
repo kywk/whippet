@@ -9,7 +9,7 @@ import { ConfirmScriptEditDialog } from './ConfirmScriptEditDialog';
 import { LiveView } from './LiveView';
 import { RunHistory } from './RunHistory';
 import { DiscardSessionDialog } from './DiscardSessionDialog';
-import { BellIcon, ScriptIcon, SidebarIcon } from './icons';
+import { BellIcon, ScriptIcon } from './icons';
 import { ManualRunControls } from './TestActions';
 import { TestOverview } from './TestOverview';
 import { VersionHistory } from './VersionHistory';
@@ -31,9 +31,6 @@ interface Props {
   onConversationVisibilityChange?: (visible: boolean) => void;
   unreadAuthor?: string;
   activityRuns?: WorkspaceRunActivity[];
-  railCollapsed?: boolean;
-  onExpandRail?: () => void;
-  unreadCount?: number;
   tags: string[];
   workspaceTags: string[];
   capabilities: WorkspaceCapabilities | undefined;
@@ -48,7 +45,7 @@ interface Props {
   onEditSimilarTest: (test: Test, content: string) => void;
 }
 
-export function TestWorkspace({ testId, api, apiBase, initialEditing, resumeSessionId, editHandoff, preferredMode, onModeChange, onConversationVisibilityChange, unreadAuthor, activityRuns, railCollapsed, onExpandRail, unreadCount, tags, workspaceTags, capabilities, settingsRefresh, onDirtyChange, confirmReload, onTestUpdated, onTestRemoved, onArchived, onTestCreated, onEditSimilarTest }: Props) {
+export function TestWorkspace({ testId, api, apiBase, initialEditing, resumeSessionId, editHandoff, preferredMode, onModeChange, onConversationVisibilityChange, unreadAuthor, activityRuns, tags, workspaceTags, capabilities, settingsRefresh, onDirtyChange, confirmReload, onTestUpdated, onTestRemoved, onArchived, onTestCreated, onEditSimilarTest }: Props) {
   const loadTest = useCallback((signal: AbortSignal) => api.getTest(testId, signal), [api, testId]);
   const test = useResource(loadTest);
   const loadedTest = useRef(test.data);
@@ -440,12 +437,6 @@ export function TestWorkspace({ testId, api, apiBase, initialEditing, resumeSess
     {sessionError ? <Notice message={sessionError} retry={() => { test.retry(); void refreshSession().catch((cause: unknown) => setSessionError(errorMessage(cause))); }} retryLabel="重新載入編輯狀態" /> : null}
     <header className="test-head">
       <div className="test-title">
-        {railCollapsed && onExpandRail ? (
-          <button type="button" className="rail-icon-button light small rail-expand-btn" aria-label="展開左側測試列表" title="展開左側欄" onClick={onExpandRail}>
-            <SidebarIcon />
-            {unreadCount ? <span className="unread-light inline" aria-hidden="true" /> : null}
-          </button>
-        ) : null}
         <h1>{test.data?.name ?? '測試詳情'}</h1>
         <div className="test-chips">{statusChips}</div>
       </div>

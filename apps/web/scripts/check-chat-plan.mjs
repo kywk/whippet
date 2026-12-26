@@ -335,7 +335,7 @@ try {
 // W2-02 exercises the production HTTP adapter, including receipt recovery.
 if (process.argv.includes('--workspace')) {
   for (const engine of [chromium, webkit]) {
-    const instance = await engine.launch();
+    const instance = await engine.launch({ executablePath: engine === webkit ? process.env.WEBKIT_EXECUTABLE : process.env.CHROMIUM_EXECUTABLE });
     try {
       for (const width of [1280, 390]) await checkWorkspace(instance, engine.name(), width);
     } finally { await instance.close(); }
@@ -498,7 +498,7 @@ async function checkWorkspace(instance, engine, width) {
     assert.equal(await page.locator('[href*="preview"]').count(), 0);
     const measure = selector => page.locator(selector).evaluateAll(elements => elements.map(el => el.getBoundingClientRect().height));
     const login = await measure('.login-form select, #login-key, .login-button');
-    assert.deepEqual(login, [44, 44, 44]);
+    assert.deepEqual(login, [48, 48, 48]);
     await screenshot('login');
     await button('登入').press('Enter');
     if (width < 600) await button('測試列表').first().click();

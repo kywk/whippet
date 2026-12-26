@@ -9,13 +9,14 @@ import { SiteWorkspaceDetail } from './SiteWorkspaceDetail';
 import { SiteUsers, WorkspaceMembers } from './UserAccess';
 import { WorkspaceNameForm } from './WorkspaceNameForm';
 import type { DevUser, ManagedWorkspaceApi, WhippetApi, WorkspaceDetail, WorkspaceManagementState } from './types';
-import brandIcon from './assets/whippet-icon.png';
+import { RailBar, RailHead, RailTools, type Rail } from './Rail';
 import { AdminHealth } from './AdminHealth';
 import { ManagerList } from './ManagerList';
 import { SiteAgentSources } from './SiteAgentSources';
 import './access.css';
 
 interface Props {
+  rail: Rail;
   api: WhippetApi;
   apiBase: string;
   user: DevUser;
@@ -36,7 +37,7 @@ function followLink(event: MouseEvent<HTMLAnchorElement>, navigate: () => void) 
   navigate();
 }
 
-export function SiteManagement({ api, apiBase, user, route, workspaces, onNavigate, onLogout, onCreated, onAccessChanged, onOpenWorkspace }: Props) {
+export function SiteManagement({ rail, api, apiBase, user, route, workspaces, onNavigate, onLogout, onCreated, onAccessChanged, onOpenWorkspace }: Props) {
   const { manageSiteWorkspaces: workspaceAccess, manageSiteRoles: rolesAccess, manageExecutionNodes: aiAccess } = user.permissions;
   const adminApi = api.adminWorkspaces;
   const aiRoute = { page: 'managers' } as const;
@@ -83,26 +84,28 @@ export function SiteManagement({ api, apiBase, user, route, workspaces, onNaviga
 
   const workspaceSection = route.page !== 'roles' && route.page !== 'managers' && route.page !== 'agents';
   const sectionLabel = workspaceSection ? 'Workspace 管理' : route.page === 'roles' ? '全站角色' : route.page === 'agents' ? 'Agent 來源' : '受管 Manager';
-  return <div className="admin-shell">
-    <aside className="admin-sidebar">
-      <div className="admin-brand"><img src={brandIcon} alt="" width="38" height="38" /><div><strong>Whippet</strong><span>全站管理</span></div></div>
+  return <div className={rail.shell + ' admin-shell'}>
+    {rail.open && <div className="rail-backdrop" aria-hidden="true" onClick={rail.close} />}
+    <aside id="app-rail" className="rail" onKeyDown={rail.onKeyDown}>
+      <RailHead rail={rail} name="Whippet" onHome={() => { rail.close(); onNavigate(); }} />
       <nav aria-label="全站管理導覽" className="admin-nav">
-        {workspaceAccess && <a href={siteManagementHref(workspaceListRoute)} aria-current={workspaceSection ? route.page === 'workspaces' ? 'page' : 'location' : undefined}
-          onClick={(event) => followLink(event, () => onNavigate(workspaceListRoute))}><PanelIcon />Workspace 管理</a>}
-        {rolesAccess && <a href={siteManagementHref(rolesRoute)} aria-current={route.page === 'roles' ? 'page' : undefined}
-          onClick={(event) => followLink(event, () => onNavigate(rolesRoute))}><UsersIcon />全站角色</a>}
-        {workspaceAccess && <a href={siteManagementHref(agentsRoute)} aria-current={route.page === 'agents' ? 'page' : undefined}
-          onClick={(event) => followLink(event, () => onNavigate(agentsRoute))}><GearIcon />Agent 來源</a>}
-        {aiAccess && <a href={siteManagementHref(aiRoute)} aria-current={(route.page === 'managers') ? 'location' : undefined}
-          onClick={(event) => followLink(event, () => onNavigate(aiRoute))}><GearIcon />受管 Manager</a>}
+        {workspaceAccess && <a aria-label="Workspace 管理" href={siteManagementHref(workspaceListRoute)} aria-current={workspaceSection ? route.page === 'workspaces' ? 'page' : 'location' : undefined}
+          onClick={(event) => followLink(event, () => { rail.close(); onNavigate(workspaceListRoute); })}><PanelIcon /><span>Workspace 管理</span></a>}
+        {rolesAccess && <a aria-label="全站角色" href={siteManagementHref(rolesRoute)} aria-current={route.page === 'roles' ? 'page' : undefined}
+          onClick={(event) => followLink(event, () => { rail.close(); onNavigate(rolesRoute); })}><UsersIcon /><span>全站角色</span></a>}
+        {workspaceAccess && <a aria-label="Agent 來源" href={siteManagementHref(agentsRoute)} aria-current={route.page === 'agents' ? 'page' : undefined}
+          onClick={(event) => followLink(event, () => { rail.close(); onNavigate(agentsRoute); })}><GearIcon /><span>Agent 來源</span></a>}
+        {aiAccess && <a aria-label="受管 Manager" href={siteManagementHref(aiRoute)} aria-current={(route.page === 'managers') ? 'location' : undefined}
+          onClick={(event) => followLink(event, () => { rail.close(); onNavigate(aiRoute); })}><GearIcon /><span>受管 Manager</span></a>}
       </nav>
-      <a className="admin-return" href={siteManagementHref()} onClick={(event) => followLink(event, () => onNavigate())}><ExternalIcon />返回測試工作台</a>
+      <a aria-label="返回測試工作台" className="admin-return" href={siteManagementHref()} onClick={(event) => followLink(event, () => { rail.close(); onNavigate(); })}><ExternalIcon /><span>返回測試工作台</span></a>
+      <div className="rail-foot"><RailTools user={user} onLogout={onLogout} panel={rail.tools} /></div>
     </aside>
-    <div className="admin-canvas">
-      <header className="admin-topbar"><span>全站管理 <span aria-hidden="true">／</span> <strong>{sectionLabel}</strong></span>
+    <div className="admin-canvas" inert={rail.open}>
+      <RailBar rail={rail} name={'全站管理 ／ ' + sectionLabel}>
         <div className="admin-identity"><span>{user.name}{user.name !== siteRoleNames[user.role] && <small>{siteRoleNames[user.role]}</small>}</span>
           <button type="button" onClick={onLogout}><LogOutIcon />登出</button></div>
-      </header>
+      </RailBar>
       {content}
     </div>
   </div>;

@@ -1,0 +1,98 @@
+import assert from 'node:assert/strict';
+
+const sizes = [[1440, 900], [390, 844], [1280, 800], [1024, 768], [1920, 1080]];
+
+async function capture(page, scene) {
+  const { width } = page.viewportSize();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), scene + width);
+  if (process.env.UI_SCREENS) await page.screenshot({
+    path: process.env.UI_SCREENS + '/whippet-' + scene + '-' + width + '.png',
+    animations: 'disabled',
+  });
+}
+
+export async function checkPage(page, scene) {
+  const initial = page.viewportSize();
+  // Reflow at the effective CSS viewport of a 1440 × 900 screen at 200%.
+  await page.setViewportSize({width: 720, height: 450});
+  if (scene === 'login') {
+    assert.ok(await page.locator('.login-brand').isHidden());
+    assert.ok(await page.locator('.login-button').isVisible());
+  }
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  for (const [width, height] of sizes) {
+    await page.setViewportSize({ width, height });
+    if (scene === 'login') {
+      const image = page.locator('.login-illustration');
+      await image.evaluate(img => img.decode());
+      const form = await page.locator('.login-form').boundingBox();
+      assert.ok(form.width <= 400 && form.y + form.height <= height);
+      assert.equal((await page.locator('.login-button').boundingBox()).height, 48);
+      assert.equal(form.x > (await image.boundingBox()).x, width > 800);
+    }
+    await capture(page, scene);
+  }
+  await page.setViewportSize(initial);
+}
+
+export async function checkNavigation(page) {
+  const trigger = page.locator('.rail-tools-trigger');
+  const panel = page.locator('#rail-tools');
+  const toggle = page.locator('.rail-toggle');
+  const rail = page.locator('#app-rail');
+  const drawer = page.locator('.drawer-trigger');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({width: 720, height: 450});
+  await drawer.click();
+  await trigger.click();
+  await panel.waitFor();
+  const bounds = await panel.boundingBox();
+  assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= 450);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await rail.waitFor({state: 'hidden'});
+  for (const [width, height] of sizes) {
+    await page.setViewportSize({ width, height });
+    const mobile = width <= 960;
+    if (mobile) await rail.waitFor({ state: 'hidden' });
+    else await page.waitForFunction(w => document.querySelector('#app-rail').clientWidth === w, width >= 1280 ? 248 : 68);
+    await capture(page, 'home');
+    if (mobile) await drawer.click();
+    await capture(page, 'rail');
+    await trigger.click();
+    await panel.waitFor();
+    assert.equal(await panel.getByText('全站管理').count(), 0);
+    assert.ok(await panel.getByText('工作區設定').isVisible());
+    const box = await panel.boundingBox();
+    assert.ok(box.y >= 0 && box.x + box.width <= width);
+    await capture(page, 'menu');
+    await page.keyboard.press('Escape');
+    await panel.waitFor({ state: 'hidden' });
+    assert.ok(await trigger.evaluate(el => el === document.activeElement));
+    if (mobile) {
+      await page.keyboard.press('Escape');
+      await rail.waitFor({ state: 'hidden' });
+      assert.ok(await drawer.evaluate(el => el === document.activeElement));
+    }
+  }
+  await page.setViewportSize({width: 1440, height: 900});
+  await toggle.click();
+  assert.equal((await rail.boundingBox()).width, 68);
+  await capture(page, 'collapsed');
+  const shortcut = page.getByRole('button', { name: '測試案例', exact: true });
+  await shortcut.hover();
+  const tooltip = () => shortcut.evaluate(el => getComputedStyle(el, '::after').content);
+  assert.match(await tooltip(), /測試案例/);
+  await page.mouse.move(700, 24);
+  await page.locator('.rail-home').focus();
+  await page.keyboard.press('Tab');
+  assert.match(await tooltip(), /測試案例/);
+  await trigger.click();
+  await page.mouse.click(700, 24);
+  await panel.waitFor({ state: 'hidden' });
+  await shortcut.click();
+  await page.waitForFunction(() => document.activeElement.type === 'search');
+  await page.setViewportSize({width: 1024, height: 768});
+  assert.equal((await rail.boundingBox()).width, 248);
+  await page.setViewportSize({width: 1440, height: 900});
+}

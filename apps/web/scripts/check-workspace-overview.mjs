@@ -1,3 +1,4 @@
+import { checkNavigation } from './check-layout.mjs';
 // Run against a local production preview. All API responses are synthetic.
 import assert from 'node:assert/strict';
 const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE ?? new URL('../../../runtimes/worker/node_modules/playwright/index.mjs', import.meta.url));
@@ -40,6 +41,7 @@ await page.route('**/api/**', async route => {
   const {pathname, searchParams:q} = new URL(route.request().url());
   const reply = json => route.fulfill({json});
   if (pathname === '/api/me') return reply({user});
+  if (pathname === '/api/admin/workspaces') return reply({items:[workspace], nextAfter:null});
   if (pathname === '/api/workspaces') return reply({items:[workspace]});
   if (pathname === path + '/tests') return reply({items:tests});
   if (pathname === path + '/run-activity') {
@@ -101,6 +103,7 @@ try {
   await button('更新執行紀錄').click();
   await refreshed;
   assert.equal(formalReads, initialReads + 1);
+  await checkNavigation(page);
   for (const width of [1440, 1280, 1024, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });
     const overflow = await page.locator('.workspace-overview, .workspace-metrics, .workspace-home-panel-head, .workspace-recent-list').evaluateAll(nodes =>
@@ -120,6 +123,27 @@ try {
   await page.keyboard.press('Escape');
   await trigger.waitFor();
   assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
+  // A separate session verifies the allowed route and the shared desktop preference.
+  await page.setViewportSize({width: 1024, height: 768});
+  await page.route('**/api/me', route => route.fulfill({json: {user: {
+    ...user, id: 'dev-site-admin', name: 'Site Manager', role: 'site_admin',
+    permissions: {...user.permissions, manageSiteWorkspaces: true},
+  }}}));
+  await page.reload();
+  await input.waitFor();
+  assert.equal((await page.locator('#app-rail').boundingBox()).width, 248);
+  await button('更多功能').click();
+  await button('全站管理').click();
+  await page.getByText('本頁 1 個工作區').waitFor();
+  await button('收合左側欄').click();
+  assert.equal((await page.locator('#app-rail').boundingBox()).width, 68);
+  assert.equal(await page.getByRole('link', {name: '全站角色'}).count(), 0);
+  await page.setViewportSize({width: 390, height: 844});
+  await button('選單').click();
+  await page.locator('.rail-backdrop').click({position: {x: 370, y: 120}});
+  await button('選單').click();
+  await page.locator('.rail-home').click();
+  await page.locator('.workspace-overview').waitFor();
   assert.deepEqual(errors, []);
   console.log('PASS 1,000 tests, pagination, search, filters, refresh, mobile keyboard and 320–1440px layouts');
 } finally {

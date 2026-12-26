@@ -39,7 +39,7 @@ function BackgroundNotice({ completion, onExpire }: { completion: BackgroundComp
     let timer: number | undefined;
     function startTimer() {
       if (document.hidden || timer !== undefined) return;
-      timer = window.setTimeout(() => onExpire(completion.id), 5_000);
+      timer = window.setTimeout(() => onExpire(completion.id), 3_000);
     }
     startTimer();
     document.addEventListener('visibilitychange', startTimer);

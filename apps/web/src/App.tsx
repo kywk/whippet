@@ -1,8 +1,8 @@
 import { ConversationInputs } from './ConversationState';
 import { lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent, ReactNode, RefObject } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import { AppFrame, EmptyState } from '@agent-gateway/ui';
-import { DEFAULT_DEV_USER, DEV_IDENTITIES, readSiteManagementRoute, siteManagementHref, siteRoleNames } from './access';
+import { DEFAULT_DEV_USER, DEV_IDENTITIES, readSiteManagementRoute, siteManagementHref } from './access';
 import type { SiteManagementRoute } from './access';
 import { ApiError, errorMessage } from './api';
 import { BackgroundNotices, Loading, Notice, SurfaceBoundary } from './components';
@@ -11,9 +11,9 @@ import { TestRail } from './TestRail';
 import { useActivity } from './activity';
 import type { BackgroundCompletion, WorkspaceActivityCheckpoints } from './activity';
 import { useResource } from './hooks';
-import { ArchiveIcon, ArrowRightIcon, BellIcon, BookIcon, CheckIcon, ChevronDownIcon, CloseIcon, GearIcon, LogOutIcon, MenuIcon, PlusIcon, SidebarIcon, UsersIcon } from './icons';
-import whippetIcon from './assets/whippet-icon.png';
-import whippetIllustration from './assets/whippet-illustration.webp';
+import { ArchiveIcon, ArrowRightIcon, BellIcon, BookIcon, CheckIcon, GearIcon, PlusIcon, ReportIcon, UsersIcon } from './icons';
+import { RailHead, RailTools, RailBar, useRailDrawer } from './Rail';
+import whippetIllustration from './assets/brand/login-art.webp';
 import type { DevUser, Test, WhippetApi, WorkspaceDetail, WorkspacePermissions } from './types';
 
 const TestWorkspace = lazy(() => import('./TestWorkspace').then(({ TestWorkspace }) => ({ default: TestWorkspace })));
@@ -110,12 +110,11 @@ export function App({ api, apiBase }: AppProps) {
         <main id="main" className="login-layout">
           <section className="login-brand" aria-hidden="true">
             <img className="login-illustration" src={whippetIllustration} width={640} height={640} alt="" />
-            <ol className="login-trail">
-              {['改稿', '驗證', '摘要', '發佈'].map((label, index) => <li key={label} style={{ ['--i' as string]: index }}><span className="node">{index + 1}</span><span>{label}</span></li>)}
-            </ol>
+            <strong>Whippet</strong>
+            <span>自動化測試工作台</span>
           </section>
           <section className="login-panel" aria-labelledby="login-title">
-            <h1 id="login-title">Whippet</h1>
+            <h1 id="login-title">登入 Whippet</h1>
             <p>用對話建立測試案例，核對測試步驟與驗證結果後，再確認發佈。</p>
             <form className="login-form" onSubmit={(event) => { event.preventDefault(); void login(); }}>
               <div className="settings-field">
@@ -365,7 +364,7 @@ function WorkspaceView({ api, apiBase, user, onLogout, onUserUpdated, onSessionC
 
   if (siteRoute) return <main id="main" className="site-management" tabIndex={-1}>
     <SurfaceBoundary loadingText="正在開啟全站管理…" confirmReload={confirmNavigation}>
-      <SiteManagement api={api} apiBase={apiBase} user={user} route={siteRoute} workspaces={workspaces}
+      <SiteManagement rail={rail} api={api} apiBase={apiBase} user={user} route={siteRoute} workspaces={workspaces}
         onNavigate={navigateSiteManagement} onLogout={onLogout} onCreated={addWorkspace} onAccessChanged={refreshAccess}
         onOpenWorkspace={(id) => { setSelectedId(id); setSurface('overview'); navigateSiteManagement(); }} />
     </SurfaceBoundary>
@@ -382,13 +381,11 @@ function WorkspaceView({ api, apiBase, user, onLogout, onUserUpdated, onSessionC
   </SurfaceBoundary> : null;
 
   if (!workspace) {
-    return <AppFrame className={`app-shell${rail.open ? ' rail-open' : ''}`}>
+    return <AppFrame className={rail.shell}>
       {rail.open ? <div className="rail-backdrop" aria-hidden="true" onClick={rail.close} /> : null}
       <nav id="app-rail" className="rail" aria-label="導覽" onKeyDown={rail.onKeyDown}>
-        <RailHead name="工作區" onHome={() => { openSurface('overview'); rail.close(); }}>
-          <button type="button" ref={rail.dismiss} className="rail-icon-button small rail-mobile-close" aria-label="關閉選單" onClick={rail.close}><CloseIcon /></button>
-        </RailHead>
-        {user.permissions.createWorkspace ? <button type="button" className="button rail-primary" onClick={() => { openSetup(true); rail.close(); }}><PlusIcon />建立工作區</button> : null}
+        <RailHead rail={rail} name="工作區" onHome={() => { openSurface('overview'); rail.close(); }} />
+        {user.permissions.createWorkspace ? <button type="button" className="button rail-primary" aria-label="建立工作區" onClick={() => { openSetup(true); rail.close(); }}><PlusIcon /><span>建立工作區</span></button> : null}
         <div className="rail-foot">
           <RailTools user={user} onLogout={onLogout} panel={rail.tools}>
             {canOpenSiteManagement ? <div className="rail-tools-section">
@@ -398,7 +395,7 @@ function WorkspaceView({ api, apiBase, user, onLogout, onUserUpdated, onSessionC
         </div>
       </nav>
       <main id="main" className="main-pane" tabIndex={-1} inert={rail.open}>
-        <div className="mobile-bar"><button type="button" ref={rail.trigger} className="button quiet compact" aria-expanded={rail.open} aria-controls="app-rail" onClick={rail.show}><MenuIcon />選單</button><span>{user.name}</span></div>
+        <RailBar rail={rail} name={user.name} />
         {workspaces.loading ? <Loading text="正在載入工作區…" /> : null}
         {workspaceNotice}
         {setupView}
@@ -417,61 +414,6 @@ function WorkspaceView({ api, apiBase, user, onLogout, onUserUpdated, onSessionC
       activityCheckpoints={activityCheckpoints.current} onBackgroundCompletion={addCompletions} />
     {canManageTests && <BackgroundNotices completions={completions} onExpire={expireCompletion} />}
   </ConversationInputs.Provider>;
-}
-
-function useRailDrawer() {
-  const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const dismiss = useRef<HTMLButtonElement>(null);
-  const tools = useRef<HTMLDivElement>(null);
-  const close = useCallback(() => {
-    tools.current?.hidePopover();
-    setOpen(false);
-  }, []);
-
-  useEffect(() => {
-    if (!open) return;
-    const narrow = window.matchMedia('(max-width: 960px)');
-    const closeOnDesktop = (event: MediaQueryListEvent) => { if (!event.matches) close(); };
-    dismiss.current?.focus();
-    narrow.addEventListener('change', closeOnDesktop);
-    return () => {
-      narrow.removeEventListener('change', closeOnDesktop);
-      if (narrow.matches) trigger.current?.focus();
-    };
-  }, [open, close]);
-
-  function onKeyDown(event: KeyboardEvent<HTMLElement>) {
-    if (open && event.key === 'Escape' && !event.defaultPrevented && !tools.current?.matches(':popover-open')) {
-      event.preventDefault();
-      close();
-    }
-  }
-
-  return { open, trigger, dismiss, tools, show: () => setOpen(true), close, onKeyDown };
-}
-
-function RailHead({ name, children, onHome }: { name: string; children: ReactNode; onHome: () => void }) {
-  return <div className="rail-head">
-    <button type="button" className="rail-home" aria-label={`${name} · 工作區首頁`} title={`${name} · 工作區首頁`} onClick={onHome}>
-      <img className="rail-logo" src={whippetIcon} width={24} height={24} alt="" />
-      <span>{name}</span>
-    </button>
-    {children}
-  </div>;
-}
-
-function RailTools({ user, onLogout, panel, children }: { user: DevUser; onLogout: () => void; panel: RefObject<HTMLDivElement | null>; children: ReactNode }) {
-  return <>
-    <button type="button" className="rail-link rail-tools-trigger" popoverTarget="rail-tools">更多功能<ChevronDownIcon /></button>
-    <div id="rail-tools" className="rail-tools-panel" role="group" aria-label="更多功能" popover="auto" ref={panel}>
-      {children}
-      <div className="rail-tools-section rail-tools-account">
-        <p className="rail-identity"><span className="sr-only">登入身分 </span>{user.name}{user.role !== 'none' && siteRoleNames[user.role] !== user.name ? ` · ${siteRoleNames[user.role]}` : ''}</p>
-        <button type="button" className="rail-link" onClick={onLogout}><LogOutIcon />登出</button>
-      </div>
-    </div>
-  </>;
 }
 
 interface BrowserProps extends Pick<AppProps, 'api' | 'apiBase'>, EditingGuard {
@@ -500,17 +442,12 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, user,
     return surface === 'tests' && saved?.userId === user.id && saved.workspaceId === workspace.id ? saved.testId : undefined;
   });
   const [archivedTest, setArchivedTest] = useState<Test>();
+  const searchField = useRef<HTMLInputElement>(null);
+  function showCases() {
+    rail.toggle();
+    requestAnimationFrame(() => searchField.current?.focus());
+  }
   const [railRevision, setRailRevision] = useState(0);
-  const [railCollapsed, setRailCollapsed] = useState(() => {
-    try { return localStorage.getItem('whippet.railCollapsed.v1') === '1'; } catch { return false; }
-  });
-  const toggleRailCollapsed = useCallback((next?: boolean) => {
-    setRailCollapsed((current) => {
-      const value = next ?? !current;
-      try { localStorage.setItem('whippet.railCollapsed.v1', value ? '1' : '0'); } catch { /* ignore */ }
-      return value;
-    });
-  }, []);
   const [creating, setCreating] = useState(false);
   const [moduleForm, setModuleForm] = useState(false);
   const [moduleInput, setModuleInput] = useState({ slug: '', name: '', description: '' });
@@ -650,14 +587,17 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, user,
   );
 
   return (
-    <AppFrame className={`app-shell${rail.open ? ' rail-open' : ''}${railCollapsed ? ' rail-collapsed' : ''}`}>
+    <AppFrame className={rail.shell}>
       {rail.open ? <div className="rail-backdrop" aria-hidden="true" onClick={rail.close} /> : null}
       <nav id="app-rail" className="rail" aria-label="工作區與測試" onKeyDown={rail.onKeyDown}>
-        <RailHead name={workspace.name} onHome={() => openRailSurface('overview')}>
-          <button type="button" className="rail-icon-button small rail-collapse-btn" aria-label="收合左側欄" title="收合左側欄" onClick={() => toggleRailCollapsed(true)}><SidebarIcon /></button>
-          <button type="button" ref={rail.dismiss} className="rail-icon-button small rail-mobile-close" aria-label="關閉測試選單" onClick={rail.close}><CloseIcon /></button>
-        </RailHead>
-        {manageTests ? <TestRail key={railRevision} tests={allTests} tags={workspaceTags} activity={activity} initializing={initializing} activityError={activityError}
+        <RailHead rail={rail} closeLabel="關閉測試選單" name={workspace.name} onHome={() => openRailSurface('overview')} />
+        {manageTests && <div className="rail-shortcuts">
+          <button className="rail-link" aria-label="測試案例" aria-current={surface === 'tests' ? 'page' : undefined}
+            onClick={showCases}><ReportIcon /><span>測試案例</span></button>
+          <button className="rail-link" aria-label="共用步驟庫" aria-current={surface === 'catalog' ? 'page' : undefined} onClick={() => openRailSurface('catalog')}><BookIcon /><span>共用步驟庫</span></button>
+          <button className="rail-link" aria-label="已封存測試" aria-current={surface === 'archive' ? 'page' : undefined} onClick={() => openRailSurface('archive')}><ArchiveIcon /><span>已封存測試</span></button>
+        </div>}
+        {manageTests ? <TestRail key={railRevision} field={searchField} tests={allTests} tags={workspaceTags} activity={activity} initializing={initializing} activityError={activityError}
           selectedId={viewedTestId} creating={creating} loading={tests.loading} error={tests.error}
           onPick={pick} onRefresh={() => { if (confirmNavigation()) tests.retry(); }}>
           {createError && !showOverview && surface !== 'catalog' ? <Notice message={createError} /> : null}
@@ -673,16 +613,19 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, user,
               </li>)}</ul>
             </div>
             {manageTests ? <div className="rail-tools-section" role="group" aria-label="測試資產">
+              <p>測試資產</p>
               <button type="button" className="rail-link wide" aria-current={surface === 'catalog' ? 'page' : undefined} onClick={() => openRailSurface('catalog')}><BookIcon />共用步驟庫</button>
               <button type="button" className="rail-link wide" aria-current={surface === 'archive' ? 'page' : undefined} onClick={() => openRailSurface('archive')}><ArchiveIcon />已封存測試</button>
             </div> : null}
             {manageSettings || manageMembers || onOpenSiteManagement || user.permissions.createWorkspace ? <div className="rail-tools-section" role="group" aria-label="管理">
+              <p>管理</p>
               {manageSettings ? <button type="button" className="rail-link wide" aria-current={surface === 'settings' && setupTarget !== 'create' ? 'page' : undefined} onClick={() => { openSetup(); rail.close(); }}><GearIcon />工作區設定</button> : null}
               {manageMembers ? <button type="button" className="rail-link wide" aria-current={surface === 'members' ? 'page' : undefined} onClick={() => openRailSurface('members')}><UsersIcon />工作區成員管理</button> : null}
               {onOpenSiteManagement ? <button type="button" className="rail-link wide" onClick={onOpenSiteManagement}><UsersIcon />全站管理</button> : null}
-              {user.permissions.createWorkspace ? <button type="button" className="rail-link wide" onClick={() => { openSetup(true); rail.close(); }}><PlusIcon />建立工作區</button> : null}
+              {user.permissions.createWorkspace ? <button type="button" className="rail-link wide" onClick={() => { openSetup(true); rail.close(); }}><PlusIcon /><span>建立工作區</span></button> : null}
             </div> : null}
             {permission === 'default' || permission === 'granted' ? <div className="rail-tools-section">
+              <p>個人</p>
               {permission === 'default' ? <button type="button" className="rail-link wide" onClick={() => { void enableNotifications(); }}><BellIcon />啟用瀏覽器通知</button>
                 : <p className="rail-note"><BellIcon />瀏覽器通知已開啟</p>}
             </div> : null}
@@ -691,22 +634,11 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, user,
             {running ? <span>{running} 項進行中</span> : null}
             {unread ? <span className="rail-new-results">{unread} 項新結果</span> : null}
           </p>
-          {manageTests ? <button type="button" className="button rail-primary" disabled={creating} onClick={() => { void createTest(); }}><PlusIcon />{creating ? '建立中…' : '新增測試'}</button> : null}
+          {manageTests ? <button type="button" className="button rail-primary" aria-label={creating ? '建立中…' : '新增測試'} disabled={creating} onClick={() => { void createTest(); }}><PlusIcon /><span>{creating ? '建立中…' : '新增測試'}</span></button> : null}
         </div>
       </nav>
       <main id="main" className="main-pane" tabIndex={-1} inert={rail.open}>
-        <div className="mobile-bar">
-          <button type="button" ref={rail.trigger} className="button quiet compact" aria-expanded={rail.open} aria-controls="app-rail" onClick={rail.show}><MenuIcon />測試列表{unread ? <span className="unread-light inline" aria-label={`${unread} 項新結果`} /> : null}</button>
-          <button type="button" className="mobile-workspace" aria-label={`${workspace.name} · 工作區首頁`} title={workspace.name} onClick={() => openRailSurface('overview')}>{workspace.name}</button>
-        </div>
-        {railCollapsed && (surface !== 'tests' || !selected) ? (
-          <div className="rail-collapsed-bar">
-            <button type="button" className="button secondary compact" onClick={() => toggleRailCollapsed(false)}>
-              <SidebarIcon />展開測試列表{unread ? <span className="unread-light inline" aria-label={`${unread} 項新結果`} /> : null}
-            </button>
-            <span className="muted">{workspace.name}</span>
-          </div>
-        ) : null}
+        <RailBar rail={rail} name={workspace.name} unread={unread} onHome={() => openRailSurface('overview')} />
         {workspaceNotice}
         {administration}
         {showOverview ? <WorkspaceOverview
@@ -769,9 +701,6 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, user,
               onConversationVisibilityChange={reportConversationVisibility}
               unreadAuthor={selectedInfo?.unreadAuthor}
               activityRuns={runsByTest[selected.id]}
-              railCollapsed={railCollapsed}
-              onExpandRail={() => toggleRailCollapsed(false)}
-              unreadCount={unread}
               tags={selected.tags}
               workspaceTags={workspaceTags}
               capabilities={workspace.capabilities}

@@ -2,6 +2,7 @@
 
 使用繁體中文與台灣用語。優先交付可操作的 MVP。
 
+- 修改 Web 介面先讀 [DESIGN.md](DESIGN.md)，依設計版本與聯動範圍更新共用樣式、權限入口及瀏覽器回歸。
 - 功能範圍與驗收從 [MVP 規格](docs/requirements/mvp.md)進入。變更資料、API、Worker 或通訊時核對[架構](docs/architecture/design.md)與[平台契約](contracts/whippet-v1.md)。
 - 修改 Use Case、模組、MCP、Agent 或 adapter 前讀[共用 Harness](docs/requirements/usecase-agent-platform.md#agent-harness)。規則變更須同步涵蓋內建、MCP 互動與接單、所有支援的 adapter，依[驗證原則](.agent-rules/verification.md)逐入口驗收。
 - 開工與交接查[實作計畫](docs/tracking/implementation.md)及[追蹤規則](.agent-rules/tracking.md)。派工、並行或改共同介面先查[分工](docs/tracking/delegation.md)，同一檔案同時只由一人修改。
