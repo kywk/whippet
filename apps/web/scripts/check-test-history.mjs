@@ -92,6 +92,7 @@ async function fixture(path, method, query, body) {
   if (path === '/dev-login') { signedIn = true; return { user }; }
   if (path === '/me') return { user };
   if (path === '/workspaces') return { items: [workspace] };
+  if (path === workspacePath + '/interactive-approvals') return { items: [], runProfiles: [] };
   if (path === workspacePath) return workspace;
   if (path === `${workspacePath}/tests`) return { items: [test] };
   if (path === `${workspacePath}/archived-tests`) return { items: [archived] };

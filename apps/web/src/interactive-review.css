@@ -22,3 +22,7 @@
   border-block: 1px solid var(--color-border);
 }
 .plan-review p { margin: 4px 0; }
+.plan-review .button, .plan-review select { min-height: 44px; }
+.plan-review select { max-width: 100%; }
+.plan-review summary { cursor: pointer; font-weight: 600; }
+.plan-review code { user-select: all; }

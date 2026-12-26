@@ -144,7 +144,8 @@ export function ConversationPlan({ workflowSequence, api, apiBase, draft, name, 
   useEffect(() => { onRunning(visible && hold); return () => onRunning(false); }, [visible, hold, onRunning]);
   const matching = plan && plan.baseRevision === draft.revision && plan.contextRevision === contextRevision;
   const locked = !!failure || !controls?.current || !fresh || offline || blocked || !!pending || !visible || session.status !== 'active' || !!snapshot?.problem;
-  const external = usePlanReview(api, session, snapshot === null ? null : plan, visible);
+  const external = usePlanReview(api, session, snapshot === null ? null : plan, visible,
+    locked || editing || session.reclaimPending, () => { setFresh(false); setQuery(n => n + 1); onRefresh(); });
   const disabled = external.blocked || locked || editing || session.reclaimPending;
   const review = controls?.confirm;
   const verified = matching && validation && validation.status === 'succeeded' && draft.validationRunId === validation.id &&
@@ -216,6 +217,7 @@ export function ConversationPlan({ workflowSequence, api, apiBase, draft, name, 
   const title = pending === 'publish' ? '發佈中' : pending === 'cancel' ? '取消中' : pending ? '正在確認進度'
     : !controls.known || problem || offline ? '等待確認進度'
     : plan.workflow?.phase === 'reconciling' ? plan.workflow.reasonCode === 'user_cancelled' ? '取消中' : '正在取得結果'
+    : external.waitingLabel ? external.waitingLabel
     : plan.workflow?.phase === 'preparing' && plan.status !== 'composed' ? '正在準備測試'
     : controls.active && plan.status === 'composed' && verified ? '正在整理摘要'
     : controls.active && controls.stage?.status === 'validating' ? '驗證中'
@@ -301,7 +303,7 @@ export function ConversationPlan({ workflowSequence, api, apiBase, draft, name, 
 }
 
 const actions = { reuse: '沿用', create: '新增', modify: '修改' };
-const states = { pending: '等待中', authoring: '製作中', validating: '驗證中', ready: '完成', failed: '失敗' };
+const states = { pending: '等待中', authoring: '製作中', waiting_approval: '待核准驗證', validating: '驗證中', ready: '完成', failed: '失敗' };
 function Steps({ plan }: { plan: Plan }) {
   return <ol>{plan.stages.map(stage => <li key={stage.id}>
     <strong>{stage.title}</strong>
