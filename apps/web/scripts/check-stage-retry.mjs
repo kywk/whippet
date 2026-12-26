@@ -31,7 +31,7 @@ try{for(const [size,width]of [['desktop',1440],['narrow',390]].filter(([name])=>
  await page.route('**/api/**',async route=>{const req=route.request(),url=new URL(req.url()),path=url.pathname.replace('/api',''),query=url.searchParams,method=req.method();calls.push({method,path,at:Date.now(),body:req.postDataJSON()});let data,code=200;
  if(path==='/dev-login'){signedIn=true;data={user};}
  else if(path==='/me'){if(signedIn)data={user};else{code=401;data={error:{message:'請先登入'}};}}
- else if(path===`/workspaces/${wid}/interactive-reviews`){code=404;data={};}
+ else if(path===`/workspaces/${wid}/interactive-reviews`||path===`/workspaces/${wid}/interactive-approvals`){code=404;data={};}
  else if(path==='/workspaces')data={items:[workspace]};
  else if(path===`/workspaces/${wid}`||path===`/workspaces/${wid}/settings`)data=workspace;
  else if(path===`/workspaces/${wid}/tests`)data={items:[test()]};

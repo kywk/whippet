@@ -93,6 +93,7 @@ async function useFixture(route) {
   if (path === '/api/dev-login') { signedIn = true; return respond({ user }); }
   if (path === '/api/users') return items([user]);
   if (path === '/api/workspaces') return items([workspace]);
+  if (path === workspacePath + '/interactive-approvals') return respond({ items: [], runProfiles: [] });
   if (path === workspacePath) return respond(workspace);
   if (path === `${workspacePath}/tests`) return items([test]);
   if (path === `${workspacePath}/run-activity`) {

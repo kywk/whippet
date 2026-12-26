@@ -22,6 +22,11 @@ export { ApiError, errorMessage } from './api/errors';
 export { isProtectedCredentialTransport } from './api/transport';
 export type { MessageProgress } from './api/messages';
 
+function parseApproval(value: unknown) {
+  const data = record(value);
+  return { approvalId: string(data.approvalId), approvalExpiresAt: string(data.approvalExpiresAt) };
+}
+
 function parseUser(value: unknown): DevUser {
   const data = record(value);
   const permissions = record(data.permissions);
@@ -71,7 +76,7 @@ function parsePlanStage(value: unknown): PlanStage {
     return [key, parsed];
   }));
   return { id: string(data.id), title: string(data.title), decomposition, action: choice(data.action, ['reuse', 'modify', 'create'] as const),
-    status: choice(data.status, ['pending', 'authoring', 'validating', 'ready', 'failed'] as const),
+    status: choice(data.status, ['pending', 'authoring', 'waiting_approval', 'validating', 'ready', 'failed'] as const),
     moduleTestId: optionalString(data.moduleTestId), moduleVersionId: optionalString(data.moduleVersionId),
     module: module ? { slug: string(module.slug), moduleKind: choice(module.moduleKind, ['setup', 'step', 'page'] as const), description: string(module.description) } : undefined,
     args, bind: optionalString(data.bind), draftRevision: data.draftRevision == null ? undefined : revision(data.draftRevision),
@@ -305,11 +310,27 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
       if (user.id !== userId || user.role !== role) throw new ApiError('全站角色儲存回應不符。', 'INVALID_RESPONSE');
       return user;
     },
+    async interactiveApprovals(workspaceId, signal) {
+      const data = record(await request(`/workspaces/${id(workspaceId)}/interactive-approvals`, 'GET', signal, undefined, 'ai', 200));
+      return {
+        runProfiles: array(data.runProfiles ?? [], string),
+        items: array(data.items ?? [], value => {
+          const item = record(value);
+          return { ...parseApproval(item), profileId: string(item.profileId), tool: string(item.tool), testId: string(item.testId),
+            versionId: optionalString(item.versionId), candidateId: optionalString(item.candidateId) };
+        }),
+      };
+    },
+    async approveRun(workspaceId, target, signal) {
+      return parseApproval(await request(`/workspaces/${id(workspaceId)}/interactive-approvals`, 'POST', signal, target, 'ai', 200));
+    },
     async interactiveReview(workspaceId, userId, target, signal) {
       const root = `/workspaces/${id(workspaceId)}/interactive-reviews`;
       const path = 'reviewId' in target ? `${root}/${id(target.reviewId)}` : `${root}?editingSessionId=${id(target.editingSessionId)}`;
       const decision = 'choice' in target && target.choice;
-      const data = record(await request(path, decision ? 'POST' : 'GET', signal, decision ? { choice: decision } : undefined, 'ai', 200));
+      const execution = 'execution' in target ? target.execution : undefined;
+      const body = execution ?? (decision ? { choice: decision } : undefined);
+      const data = record(await request(execution ? path + '/execution' : path, body ? 'POST' : 'GET', signal, body, 'ai', 200));
       if (data.workspaceId !== workspaceId || data.userId !== userId ||
           ('reviewId' in target ? data.reviewId !== target.reviewId : data.editingSessionId !== target.editingSessionId)) {
         throw new ApiError('審查資料與目前身分或編輯週期不符。', 'INVALID_RESPONSE');
@@ -317,6 +338,10 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
       return {
         workspaceId, userId, reviewId: string(data.reviewId), profileId: string(data.profileId),
         status: string(data.status), name: string(data.name), description: string(data.description),
+        externalActions: array(data.externalActions ?? [], string), externalStatus: optionalString(data.externalStatus),
+        stageId: optionalString(data.stageId), candidateId: optionalString(data.candidateId),
+        validationRunId: optionalString(data.validationRunId), expiresAt: optionalString(data.expiresAt),
+        approvalId: optionalString(data.approvalId), approvalExpiresAt: optionalString(data.approvalExpiresAt),
         similarTestId: optionalString(data.similarTestId), similarName: optionalString(data.similarName),
         testId: optionalString(data.testId), editingSessionId: optionalString(data.editingSessionId), planId: optionalString(data.planId),
         revision: data.revision == null ? undefined : revision(data.revision),

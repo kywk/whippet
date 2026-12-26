@@ -11,7 +11,7 @@ import { StageSplitForm } from './StageSplitForm';
 import { VersionMarkdown } from './VersionMarkdown';
 
 const planLabels = { draft: '待確認', confirmed: '已暫停，等待繼續確認', running: '逐階段執行中', composed: '已組合，等待驗證／摘要', done: '整批已發佈', stopped: '已停止' };
-const stageLabels = { pending: '等待前一階段', authoring: '作者任務中', validating: '驗證中', ready: '就緒', failed: '失敗' };
+const stageLabels = { pending: '等待前一階段', authoring: '作者任務中', waiting_approval: '待核准驗證', validating: '驗證中', ready: '就緒', failed: '失敗' };
 const actionLabels = { reuse: '複用', modify: '修改', create: '新建' };
 function hasPlanActivity(plan: Plan | null | undefined, summary?: PlanSummary | null, validation?: Run) {
   return (plan?.workflow && ['preparing', 'running', 'reconciling'].includes(plan.workflow.phase)) || plan?.status === 'running' || [summary, validation].some((run) => run && isActiveRun(run));
@@ -132,10 +132,11 @@ export function PlanPanel({ api, apiBase, testId, session, draft, runs, blocked,
   const editable = (plan === null && !activeRuns && !session.pendingRunIds.length) || controls?.edit && plan?.status === 'draft';
   const locked = !visible || blocked || pending || loading || !fresh || conflict || !navigator.onLine ||
     session.status !== 'active' || (plan !== null && !controls?.current) || !!summaryError;
-  const external = usePlanReview(api, session, plan, visible);
+  const editing = !!(editor || splitEditor);
+  const external = usePlanReview(api, session, plan, visible, locked || editing || session.reclaimPending,
+    () => { refreshNow.current?.(true); onRefresh(); });
   const disabled = external.blocked || locked || session.reclaimPending;
   const saveDisabled = locked || session.reclaimPending || (external.blocked && !external.canSave);
-  const editing = !!(editor || splitEditor);
   const editorStale = Boolean(editor && (editor.planId !== plan?.id || editor.contextRevision !== session.contextRevision || editor.planRevision !== (plan?.revision ?? 0) || editor.draftRevision !== draft.revision));
   const splitStale = Boolean(splitEditor && (splitEditor.plan.revision !== plan?.revision || splitEditor.plan.id !== plan?.id || !controls?.edit));
   const report = validation?.status === 'succeeded' && validation.id === plan?.validationRunId &&

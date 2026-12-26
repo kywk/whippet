@@ -236,6 +236,7 @@ function WorkspaceView({ api, apiBase, user, onLogout, onUserUpdated, onSessionC
     const saved = history.state?.whippet;
     return saved?.userId === user.id ? saved : undefined;
   });
+  const [reviewEpoch, setReviewEpoch] = useState(0);
   const [reviewSession, setReviewSession] = useState<string | undefined>(resume?.reviewSession);
   const [selectedId, setSelectedId] = useState<string>(link?.workspaceId ?? resume?.workspaceId ?? '');
   const [surface, setSurface] = useState<Surface>(resume?.testId ? 'tests' : resume?.setup ? 'settings' : 'overview');
@@ -425,7 +426,7 @@ function WorkspaceView({ api, apiBase, user, onLogout, onUserUpdated, onSessionC
   }
   if (!inputs.current.has(workspace.id)) inputs.current.set(workspace.id, new Map());
   return <ConversationInputs.Provider value={inputs.current.get(workspace.id)!}>
-    <ReviewContext.Provider value={{ userId: user.id, reviewSession }}>
+    <ReviewContext.Provider value={{ userId: user.id, reviewSession, reviewEpoch, refreshReviews: () => setReviewEpoch(n => n + 1) }}>
       <TestBrowser key={`${workspace.id}:${canManageTests}`} api={api} apiBase={apiBase} user={user} onLogout={onLogout}
         workspace={workspace} workspaces={allWorkspaces} overviewTitle={overviewTitle} switchWorkspace={switchWorkspace} openSetup={openSetup} rail={rail}
         surface={visibleSurface} setSurface={setSurface} setupTarget={setupTarget} onDirtyChange={onDirtyChange} confirmNavigation={confirmTestNavigation} confirmReload={confirmNavigation}

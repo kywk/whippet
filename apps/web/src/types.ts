@@ -363,7 +363,7 @@ export interface PlanStageInput {
 }
 export interface PlanStage extends PlanStageInput {
   decomposition?: { sourceStageId: string; ordinal: number; count: number; budget: { maxModelRequests: number; maxToolCalls: number; maxDurationMs: number; maxOutputTokens?: number } };
-  status: 'pending' | 'authoring' | 'validating' | 'ready' | 'failed';
+  status: 'pending' | 'authoring' | 'waiting_approval' | 'validating' | 'ready' | 'failed';
   draftRevision?: number;
   candidateVersionId?: string;
   authorRunId?: string;
@@ -735,7 +735,34 @@ export function canWatchRun(run: Run): boolean {
   return isActiveRun(run) && run.authorMode !== 'summary' && run.authorEngine !== 'external';
 }
 
-export interface InteractiveReview {
+export type ExternalAction = 'confirm' | 'cancel' | 'background' | 'approve_validation';
+export type ReviewTarget = { reviewId: string; choice?: 'reuse' | 'continue' } | { editingSessionId: string } | {
+  reviewId: string;
+  execution: {
+    action: ExternalAction;
+    planId: string;
+    planRevision: number;
+    revision: number;
+    contextRevision: number;
+    candidateId?: string;
+  };
+};
+export interface ExternalApproval {
+  approvalId: string;
+  approvalExpiresAt: string;
+}
+export interface RunTarget {
+  profileId: string;
+  testId: string;
+  versionId: string;
+}
+export interface InteractiveReview extends Partial<ExternalApproval> {
+  externalActions?: string[];
+  externalStatus?: string;
+  stageId?: string;
+  candidateId?: string;
+  validationRunId?: string;
+  expiresAt?: string;
   reviewId: string;
   workspaceId: string;
   profileId: string;
@@ -757,7 +784,12 @@ export interface InteractiveReview {
 }
 
 export interface WhippetApi {
-  interactiveReview: (workspaceId: string, userId: string, target: { reviewId: string; choice?: 'reuse' | 'continue' } | { editingSessionId: string }, signal: AbortSignal) => Promise<InteractiveReview>;
+  interactiveApprovals(workspaceId: string, signal: AbortSignal): Promise<{
+    runProfiles: string[];
+    items: (ExternalApproval & { profileId: string; tool: string; testId: string; versionId?: string; candidateId?: string })[];
+  }>;
+  approveRun(workspaceId: string, target: RunTarget, signal: AbortSignal): Promise<ExternalApproval>;
+  interactiveReview(workspaceId: string, userId: string, target: ReviewTarget, signal: AbortSignal): Promise<InteractiveReview>;
   setAdminToken: (token: string) => void;
   logout: (signal?: AbortSignal) => Promise<void>;
   listAgentTokens: (workspaceId: string, signal?: AbortSignal) => Promise<AgentToken[]>;

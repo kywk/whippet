@@ -1,3 +1,4 @@
+import { RunApprovals } from './ExternalApproval';
 import { trackProgress } from './api/progress';
 import { EditorContext } from './ConversationState';
 import { lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -460,6 +461,9 @@ export function TestWorkspace({ testId, api, apiBase, initialEditing, resumeSess
     <div className="test-mode general-mode overview" hidden={mode !== 'general'} role="tabpanel" aria-label="測試概覽" data-mode="general">
       <TestOverview test={test.data} version={publishedVersion} loading={test.loading || release.loading} versionError={release.error} executionCapability={formalCapability} onRefreshVersion={release.retry} tags={tags} workspaceTags={workspaceTags} onSaveMetadata={saveMetadata}
         runHistory={<>
+          {mode === 'general' && test.data && !test.data.archived && test.data.kind !== 'module' && publishedVersion &&
+            <RunApprovals key={publishedVersion.id} api={api} workspaceId={test.data.workspaceId} testId={testId}
+              versionId={publishedVersion.id} disabled={!executionAvailable || submitting || sessionBusy} />}
           {submitError ? <Notice message={submitError.message} retry={history.formal.refresh} retryLabel="重新整理正式執行紀錄" /> : null}
           <RunHistory {...runHistoryProps(history.formal)} group="formal" showReportChoice={loadedTest.current?.kind === 'test'} liveView={mode === 'general' ? liveView : null} />
         </>}

@@ -85,6 +85,7 @@ function serve(path, method, query, body) {
   if (path === '/me') return { user };
   if (path === '/workspaces') return { items: [workspace] };
   const workspacePath = `/workspaces/${workspaceId}`;
+  if (path === workspacePath + '/interactive-approvals') return { items: [], runProfiles: [] };
   if (path === workspacePath || path === `${workspacePath}/settings`) return workspace;
   if (path === `${workspacePath}/tests`) return { items: [chat.resource(), useCase.resource()] };
   if (path === `${workspacePath}/archived-tests`) return { items: [] };
@@ -163,7 +164,7 @@ function serve(path, method, query, body) {
 
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_EXECUTABLE });
 try {
-  if (process.argv.includes('--workspace')) {
+  if (process.argv.includes('--workspace') || process.argv.includes('--review')) {
     for (const width of [1280, 390]) await checkReview(browser, width);
   }
   const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, reducedMotion: 'reduce' });
@@ -743,7 +744,13 @@ async function checkReview(browser, width) {
   const draft = { ...base, status: 'draft', testId: useCase.id, editingSessionId: useCase.sessionId,
     revision: 7, contextRevision: 1, planRevision: 0 };
   const writes = [], faults = [];
-  let review = base, current = null, signed = false;
+  const execution = root + '/' + uuid(881) + '/execution';
+  const approvals = '/workspaces/' + workspaceId + '/interactive-approvals';
+  const expiresAt = new Date(Date.now() + 900000).toISOString();
+  const release = { ...useCase.draft, id: uuid(889), validationRunId: uuid(886), summaryRunId: uuid(887),
+    createdAt: at, description: '正式版', backgroundSummary: '合成' };
+  const items = [];
+  let review = base, current = null, signed = false, published = false;
   page.on('pageerror', error => faults.push(error.message));
   await page.route('**/*', async route => {
     const req = route.request(), url = new URL(req.url());
@@ -755,6 +762,28 @@ async function checkReview(browser, width) {
       if (path === '/me' && !signed) return reply({}, 401);
       if (path === '/dev-login') { signed = true; return reply({ user }); }
       if (method !== 'GET') writes.push([path, body]);
+      if (path === execution) {
+        if (body.action === 'approve_validation' && !writes.slice(0, -1).some(([, b]) => b.action === 'approve_validation')) {
+          return reply({ error: { code: 'stale_revision' } }, 409);
+        }
+        review = { ...review, reviewId: uuid(881), ...({
+          confirm: { externalStatus: 'waiting_module', stageId: stage.id, expiresAt, externalActions: ['cancel', 'background'] },
+          approve_validation: { approvalId: uuid(888), approvalExpiresAt: expiresAt, externalActions: ['cancel'] },
+          background: { externalStatus: undefined, externalActions: [] },
+          cancel: { externalStatus: 'cancelled', externalActions: ['confirm'], approvalId: undefined },
+        })[body.action] };
+        return reply(review);
+      }
+      if (path === approvals) {
+        if (method === 'GET') return reply({ items, runProfiles: [base.profileId] });
+        const approval = { approvalId: uuid(891), approvalExpiresAt: expiresAt };
+        items.push({ ...body, ...approval, tool: 'run_request' });
+        return reply(approval);
+      }
+      if (path === '/runs/' + release.validationRunId) return reply({ ...validation, id: release.validationRunId,
+        testId: useCase.id, editingSessionId: useCase.sessionId });
+      if (published && path === '/tests/' + useCase.id) return reply({ ...useCase.resource(), publishedVersionId: release.id });
+      if (path === '/tests/' + useCase.id + '/versions/' + release.id) return reply(release);
       if (path === root + '/' + reviewId) {
         if (method === 'POST') review = body.choice === 'reuse' ? { ...base, status: 'reused', testId: chat.id } : draft;
         return reply(review);
@@ -818,12 +847,56 @@ async function checkReview(browser, width) {
     await page.reload();
     await card.getByText(/核對總額失敗/).first().waitFor();
     assert.deepEqual(writes.slice(2), [['/plans/' + planId + '/confirm', { planRevision: 1, confirmed: true }]]);
+    current = plan;
+    published = true;
+    review = { ...review, externalActions: ['confirm'], missing: ['qa-author'] };
+    await page.goto(link.href);
+    await button('確認外部撰稿與摘要').click();
+    await card.getByRole('heading', { name: '等待外部撰稿' }).waitFor();
+    current = { ...plan, status: 'running', stages: [{ ...stage, status: 'waiting_approval', candidateVersionId: uuid(885) }] };
+    review = { ...review, externalStatus: 'waiting_approval', candidateId: uuid(885), externalActions: ['approve_validation', 'cancel'] };
+    await button('查看待辦').click();
+    await card.getByText(/待核准驗證/).first().waitFor();
+    await button('核准此稿驗證').click();
+    await card.getByText(/不會自動重送/).waitFor();
+    assert.equal(writes.length, 5);
+    await button('查看待辦').click();
+    await button('核准此稿驗證').click();
+    await button('顯示核准 ID').waitFor();
+    assert.ok(!(await page.content()).includes(uuid(888)));
+    await button('顯示核准 ID').click();
+    await card.getByText(uuid(888)).waitFor();
+    await button('取消外部收件').click();
+    await card.getByText(/已取消/).first().waitFor();
+    const snapshot = { planId, planRevision: 1, revision: 7, contextRevision: 1 };
+    review = { ...review, missing: [], externalStatus: 'waiting_summary', externalActions: ['background'] };
+    await button('查看待辦').click();
+    await button('切回背景來源').click();
+    await card.getByText(/切回背景來源會作廢/).waitFor({ state: 'hidden' });
+    assert.deepEqual(writes.slice(3), [
+      [execution, { ...snapshot, action: 'confirm' }],
+      [execution, { ...snapshot, action: 'approve_validation', candidateId: uuid(885) }],
+      [execution, { ...snapshot, action: 'approve_validation', candidateId: uuid(885) }],
+      [execution, { ...snapshot, action: 'cancel' }],
+      [execution, { ...snapshot, action: 'background' }],
+    ]);
+    await page.getByRole('tab', { name: '概覽', exact: true }).click();
+    await page.getByText('外部 AI 執行核准與待辦').click();
+    assert.ok(await button('核准單次執行').isDisabled());
+    await page.getByLabel('外部 AI 入口').selectOption(base.profileId);
+    await button('核准單次執行').click();
+    await button('顯示核准 ID').waitFor();
+    await button('查看待辦').click();
+    await button('顯示核准 ID').click();
+    await page.getByText(uuid(891)).waitFor();
+    assert.deepEqual(writes.slice(8), [[approvals, { profileId: base.profileId, testId: useCase.id, versionId: release.id }]]);
+    assert.equal(await page.evaluate(id => [location.href, JSON.stringify(localStorage), JSON.stringify(sessionStorage)].some(s => s.includes(id)), uuid(891)), false);
     review = { ...review, userId: 'other' };
     await page.goto(link.href);
     await page.getByText(/審查資料與目前身分/).waitFor();
     assert.doesNotMatch(await page.locator('body').innerText(), /核對總額/);
     assert.deepEqual(faults, []);
-    console.log('PASS XA-05', width);
+    console.log('PASS XA-05/07', width);
   } catch (error) {
     console.error(faults, (await page.locator('body').innerText()).slice(-700));
     throw error;
