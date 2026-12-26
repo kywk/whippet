@@ -1,11 +1,13 @@
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
+import { toolsFor } from './modes.mjs'
 
 const protocol = '2025-06-18'
-const tool = 'workspace_list'
+const safeCodes = new Set(['request_conflict', 'stale_revision', 'review_required', 'forbidden',
+  'not_found', 'invalid_input', 'rate_limited', 'temporarily_unavailable', 'expired', 'approval_required'])
 
 // XA-01 uses stateless Streamable HTTP with JSON responses.
-export async function listWorkspaces(origin, token, send = fetch) {
+async function connect(origin, token, send, tool) {
   const url = new URL(origin)
   if (url.protocol !== 'https:' || url.origin !== origin || !token || /\s/.test(token)) {
     throw new Error('Invalid configuration')
@@ -40,22 +42,65 @@ export async function listWorkspaces(origin, token, send = fetch) {
   headers['MCP-Protocol-Version'] = protocol
   await rpc('notifications/initialized', {})
   const { tools } = await rpc('tools/list', {})
-  if (!tools.some(entry => entry.name === tool)) throw new Error('Tool unavailable')
+  if (!tools.some(entry => entry.name === tool.name)) throw new Error('Tool unavailable')
+  return async args => {
+    const result = await rpc('tools/call', { name: tool.name, arguments: args })
+    const data = result.structuredContent
+    if (result.isError || !data || typeof data !== 'object' || Array.isArray(data) || data.error) {
+      const code = data?.error?.code
+      throw new Error(safeCodes.has(code) ? code : 'Tool failed')
+    }
+    if (Buffer.byteLength(JSON.stringify(data)) > tool.limits.maxOutputBytes) throw new Error('Tool failed')
+    return data
+  }
+}
 
+// Parse once before connecting. Count source keys too, since JSON.parse collapses duplicates.
+export function parseArguments(raw) {
+  let keys = 0
+  const args = JSON.parse(raw, (_, value) => {
+    if (value && typeof value === 'object' && !Array.isArray(value)) keys += Object.keys(value).length
+    return value
+  })
+  const strings = raw.match(/"(?:[^"\\]|\\.)*"\s*:?/g) ?? []
+  if (strings.filter(s => s.endsWith(':')).length !== keys) throw new Error('Duplicate key')
+  return args
+}
+
+export async function callTool(origin, token, mode, name, args, send = fetch, registry) {
+  const tool = toolsFor(mode, registry).find(t => t.name === name)
+  if (!tool) throw new Error('Tool unavailable')
+  // Snapshot before the first await. Never generate or replace a receipt key on retry.
+  const raw = JSON.stringify(args)
+  if (!raw || Buffer.byteLength(raw) > tool.limits.maxInputBytes) throw new Error('invalid_input')
+  const input = JSON.parse(raw)
+  const { properties, required = [] } = tool.inputSchema
+  if (!input || typeof input !== 'object' || Array.isArray(input) ||
+      Object.keys(input).some(key => !Object.hasOwn(properties, key)) ||
+      required.some(key => !Object.hasOwn(input, key)) ||
+      (tool.effect === 'candidate' && (typeof input.requestId !== 'string' ||
+        !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(input.requestId)))) {
+    throw new Error('invalid_input')
+  }
+  const call = await connect(origin, token, send, tool)
+  return call(input)
+}
+
+export async function listWorkspaces(origin, token, send = fetch) {
+  const call = await connect(origin, token, send, toolsFor()[0])
   const items = []
   let cursor
   const seen = new Set()
   do {
-    const result = await rpc('tools/call', { name: tool, arguments: { limit: 25, cursor } })
-    const page = result.structuredContent
-    if (result.isError || page?.error || !Array.isArray(page?.items)) throw new Error('Tool failed')
+    const page = await call({ limit: 25, cursor })
+    if (!Array.isArray(page.items)) throw new Error('Tool failed')
     for (const { workspaceId, name } of page.items) {
       if (typeof workspaceId !== 'string' || typeof name !== 'string') throw new Error('Invalid item')
       items.push({ workspaceId, name })
     }
     cursor = page.nextCursor
     if (cursor == null || cursor === '') break
-    if (typeof cursor !== 'string' || !/^[a-f0-9]{64}$/.test(cursor) || seen.has(cursor) || seen.size >= 59) {
+    if (typeof cursor !== 'string' || seen.has(cursor) || seen.size >= 59) {
       throw new Error('Invalid or excessive pagination')
     }
     seen.add(cursor)
@@ -67,9 +112,16 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     if (process.stdin.isTTY) throw new Error('Pipe required')
     const token = readFileSync(0, 'utf8').trim()
-    console.log(JSON.stringify(await listWorkspaces(process.env.WHIPPET_ORIGIN, token)))
+    const origin = process.env.WHIPPET_ORIGIN
+    const [mode, name, file] = process.argv.slice(2)
+    if (process.argv.length === 2) console.log(JSON.stringify(await listWorkspaces(origin, token)))
+    else if (process.argv.length === 5) {
+      const args = parseArguments(readFileSync(file, 'utf8'))
+      console.log(JSON.stringify(await callTool(origin, token, mode, name, args)))
+    } else throw new Error('Invalid configuration')
   } catch (error) {
-    console.error(/^HTTP \d{3}$/.test(error.message) ? error.message : '工作區查詢失敗')
+    const safe = /^HTTP \d{3}$/.test(error.message) || safeCodes.has(error.message)
+    console.error(safe ? error.message : '工具呼叫失敗')
     process.exitCode = 1
   }
 }

@@ -1,6 +1,6 @@
-# XA-02 雙用戶端
+# XA-02～04 雙用戶端
 
-兩個入口都只查 [workspace_list](../contracts/external-ai-v1.md)。預設保持關閉。
+兩個入口預設都只查 [workspace_list](../contracts/external-ai-v1.md)。預設保持關閉。
 以下是核准測試環境的設定說明。範本不含租戶、憑證或可直接上架的品牌素材。
 
 ## M365 Copilot 與 Entra
@@ -69,9 +69,65 @@ enterprise-login --audience whippet-api --scope whippet.read |
   WHIPPET_ORIGIN=https://whippet.example.org node integrations/enterprise.mjs
 ```
 
-程式只支援 XA-01 無狀態 JSON 回應，協商 2025-06-18，每頁最多 25 筆。
+無參數時沿用 XA-01 無狀態 JSON 回應，協商 2025-06-18，每頁最多 25 筆。
 成功輸出 JSON 陣列，名稱視為不可信資料。失敗不輸出部分結果，不自動重送。
 401 重新登入，403 核對成員與政策，404 核對開關，不回退到 /mcp。
+
+## 選擇模式與重建 M365 範本
+
+兩個入口共用 [工具契約](../contracts/tools/interactive-v1.json) 和 [模式清單](modes.mjs)。
+最小模式可直接沿用版控中的三份 JSON。若要重建，在隔離測試目錄下指定尚不存在的子目錄。
+每次從同版契約重建 functions、run_for_functions 和 MCP 工具描述，逐項比對後再代換變數。
+不連線、不安裝、不發佈。缺工具、重名或權限不符會中止，禁止手補或用萬用字元。
+
+| 模式 | 工具上限 | 委派 scope |
+| --- | --- | --- |
+| `minimal` | 僅 workspace_list | whippet.read |
+| `read` | XA-03 九項查詢，含工作區、案例、模組、Run 與報告 | whippet.read |
+| `propose` | 上述九項加 draft_get、plan_get、draft_create、plan_propose | whippet.read 和 whippet.propose |
+
+```sh
+node integrations/m365.mjs read "${TMPDIR:?}/m365-read"
+node integrations/m365.mjs propose "${TMPDIR:?}/m365-propose"
+```
+
+先將 TMPDIR 設為專案專用隔離目錄。提案模式須具備 XA-04 四項正式 schema。
+僅對核准提案群組另開委派 whippet.propose，確認 SSO 預授權與第二 IdP 簽發的
+access token 同時具備 read 和 propose。不得授予 whippet.execute。各入口分別從產生的
+run_for_functions 挑出核准子集填入 profile.tools，依[部署指引](../deploy/interactive.md)
+再縮限工作區 tools 和 allowedFields。保留 workspace_list、workspaceId 和 name。
+只有當前編輯者可改有效草稿。清單、工具說明和提示詞都不能代替 Server 每次授權。
+
+### 企業用戶端單次呼叫
+
+沿用上述固定 origin 與登入管線，參數依序為模式、工具名、私有 JSON 引數檔路徑。
+檔案權限設 0600，不含憑證。唯讀範例的 search.json 只填 workspaceId 與 query。
+
+```sh
+enterprise-login --audience whippet-api --scope whippet.read |
+  WHIPPET_ORIGIN=https://whippet.example.org node integrations/enterprise.mjs read test_search "${TMPDIR:?}/search.json"
+enterprise-login --audience whippet-api --scope 'whippet.read whippet.propose' |
+  WHIPPET_ORIGIN=https://whippet.example.org node integrations/enterprise.mjs propose draft_create "${TMPDIR:?}/create.json"
+```
+
+每次重新協商並核對 tools/list，只送一次，成功只輸出 Server 依政策投影的 structuredContent。
+勿記錄引數或結果。下一頁把 nextCursor 原樣填入 cursor，保持身分、工作區、條件與 limit，
+不解析、不跨查詢沿用。比較報告分兩次讀 report_get，連結只交本人登入 Web 檢視。
+
+### 提案與對帳
+
+1. 讀背景、查相似案例，經本人要求才在 create.json 填 workspaceId、name、description
+   和新 UUID requestId。送出前安全保留原檔。收到 review_required 即交人工審查，停止後續寫入。
+2. 用 draft_get 和 plan_get 讀取同區 testId、editingSessionId 的版本。依
+   [提案契約](../contracts/external-ai-v1.md#計畫與收件)另備 plan_propose 引數檔，
+   使用新的 requestId、workspaceId、完整草稿鍵及 stages。只引用同區固定模組版本
+   與前序輸出。成功後交 Web 人工確認，禁止派工、執行或發佈。
+3. 逾時或斷線先查已知資源。結果不明時，僅在本人要求對帳後以相同入口、身分、
+   工作區、工具與原檔重送。遺失原鍵或原文就停手。request_conflict 核對原件，
+   stale_revision 重讀版本並交人工處理。撤權、拒絕或其他失敗不自動重試。
+4. 回退時先撤寫入政策和 propose scope，再縮回唯讀或最小 profile，重啟並換回對應範本。
+   驗證原 token 及原鍵不能再寫入，保留收據與草稿。由 Sol 另驗 A4 並行去重、審查分流、
+   版本拒絕及無 Run、無 planner 派工。
 
 ## A2 驗收與撤回
 
@@ -84,7 +140,7 @@ enterprise-login --audience whippet-api --scope whippet.read |
   上述情境，核對 SSO、工具結果與稽核，分入口記錄關聯 ID、版本、延遲及授權費用，
   確認無模型呼叫或派工，依 [A2](../docs/requirements/external-ai/acceptance.md) 另存證據。
   未取得帳單的費用列未知。
-- **撤回**。先關寫入（本卡無寫入），按目前 revision 將受影響入口所有政策明列
+- **撤回**。先撤回提案寫入權限，按目前 revision 將受影響入口所有政策明列
   enabled=false，必要時停用對應外部身分。重送舊 token 驗 403，同時驗另一入口。
   移除該 profile 並重啟，撤回測試套件、SSO 註冊與專屬預授權，或撤銷第二 IdP 的用戶端授權。
   最後一個入口停用時移除環境設定並重啟，驗新路徑 404、舊 /mcp 照常後移除閘道路由。
