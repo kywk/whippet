@@ -11,18 +11,8 @@ const manifest = read('m365/manifest.json')
 const agent = read('m365/' + manifest.copilotAgents.declarativeAgents[0].file)
 const plugin = read('m365/' + agent.actions[0].file)
 const runtime = plugin.runtimes[0]
-const { name, description, inputSchema } = read('../contracts/tools/interactive-v1.json')
-  .tools.find(t => t.name === 'workspace_list')
-
-test('M365 pins only the delegated workspace_list contract', () => {
-  assert.equal(plugin.runtimes.length, 1)
-  assert.equal(runtime.type, 'RemoteMCPServer')
-  assert.equal(runtime.auth.type, 'OAuthPluginVault')
-  assert.equal(runtime.spec.url, 'https://${{WHIPPET_DOMAIN}}/mcp/interactive/v1')
-  assert.deepEqual(runtime.run_for_functions, [name])
-  assert.deepEqual(plugin.functions, [{ name, description }])
-  assert.deepEqual(runtime.spec.mcp_tool_description.tools, [{ name, description, inputSchema }])
-})
+const registry = read('../contracts/tools/interactive-v1.json')
+const name = 'workspace_list'
 
 const init = { protocolVersion: '2025-06-18', capabilities: { tools: {} } }
 const cursor = 'opaque+/token=='
@@ -68,46 +58,27 @@ test('stop on unsafe origin, incompatible version, denial, tool failure or repea
   await assert.rejects(run(...start, page, page), /pagination/)
 })
 
-const registry = read('../contracts/tools/interactive-v1.json')
-const reads = ['workspace_list', 'workspace_get_context', 'test_search', 'test_get',
+const reads = [name, 'workspace_get_context', 'test_search', 'test_get',
   'catalog_search', 'catalog_get', 'run_search', 'run_status', 'report_get']
 const proposals = ['draft_create', 'draft_get', 'plan_get', 'plan_propose']
-const hasProposal = registry.tools.some(t => proposals.includes(t.name))
-
-// Exercise receipt handling in XA-03 checkouts too. A partial XA-04 registry must fail.
-const complete = structuredClone(registry)
-if (!hasProposal) {
-  for (const name of proposals) {
-    const tool = structuredClone(registry.tools.find(t => t.name === 'test_get'))
-    tool.name = name
-    if (name === 'draft_create' || name === 'plan_propose') {
-      tool.effect = 'candidate'
-      const required = name === 'draft_create' ? ['workspaceId', 'requestId', 'name', 'description']
-        : ['workspaceId', 'requestId', 'testId', 'editingSessionId', 'revision', 'contextRevision', 'planRevision', 'stages']
-      tool.inputSchema.required = required
-      tool.inputSchema.properties = Object.fromEntries(required.map(key => [key, {}]))
-    }
-    complete.tools.push(tool)
-  }
-}
 
 test('templates pin matching names, descriptions and schemas without auto-discovery', () => {
-  assert.deepEqual(buildTemplates(), { 'manifest.json': manifest, 'ai-plugin.json': plugin,
+  const minimal = buildTemplates()
+  assert.deepEqual(minimal, { 'manifest.json': manifest, 'ai-plugin.json': plugin,
     'declarativeAgent.json': agent })
-  for (const mode of ['read', 'propose']) {
-    if (mode === 'propose' && !hasProposal) {
-      assert.throws(() => buildTemplates(mode), /contract/)
-    }
-    const expanded = structuredClone(complete)
-    expanded.tools.push({ ...registry.tools[0], name: 'run_request' })
+  const expanded = { ...registry, tools: [...registry.tools, { ...registry.tools[0], name: 'run_request' }] }
+  for (const [mode, names] of [['minimal', [name]], ['read', reads], ['propose', [...reads, ...proposals]]]) {
     const files = buildTemplates(mode, expanded)
+    if (mode === 'minimal') assert.deepEqual(files, minimal)
     const generated = files['ai-plugin.json']
     const server = generated.runtimes[0]
-    const names = mode === 'read' ? reads : [...reads, ...proposals]
+    assert.equal(generated.runtimes.length, 1)
+    assert.equal(server.type, 'RemoteMCPServer')
+    assert.equal(server.auth.type, 'OAuthPluginVault')
+    assert.equal(server.spec.url, 'https://${{WHIPPET_DOMAIN}}/mcp/interactive/v1')
     assert.deepEqual(server.run_for_functions.toSorted(), names.toSorted())
     assert.deepEqual(server.auth, runtime.auth)
-    assert.equal(server.spec.url, runtime.spec.url)
-    const pinned = server.run_for_functions.map(n => complete.tools.find(t => t.name === n))
+    const pinned = server.run_for_functions.map(n => registry.tools.find(t => t.name === n))
     assert.deepEqual(generated.functions, pinned.map(({ name, description }) => ({ name, description })))
     assert.deepEqual(server.spec.mcp_tool_description.tools,
       pinned.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })))
@@ -166,7 +137,7 @@ test('proposal writes require stable UUIDs and never replay automatically', asyn
       transport(tool, body => {
         sent.push(body)
         return receive()
-      }), complete)
+      }))
     for (const requestId of [undefined, 'wrong']) {
       await assert.rejects(run({ ...args, requestId }), /invalid_input/)
     }

@@ -3,24 +3,34 @@
 package assembly
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
+	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 func TestXA02DelegatedClientsPostgres(t *testing.T) {
 	p, ctx := WorkspaceTestDB(t)
-	exec := func(q string) {
+	execSQL := func(q string) {
 		t.Helper()
 		if _, err := p.DB.ExecContext(ctx, q); err != nil {
 			t.Fatal(err)
 		}
 	}
-	exec(`INSERT INTO workspaces(id,name) VALUES ('00000000-0000-4000-8000-000000000002','second');
+	execSQL(`INSERT INTO workspaces(id,name) VALUES ('00000000-0000-4000-8000-000000000002','second');
  INSERT INTO workspace_memberships(workspace_id,user_id,role) VALUES ('00000000-0000-4000-8000-000000000002','dev-qa','qa');
  INSERT INTO external_identity(issuer,tenant,subject,user_id,enabled) VALUES
  ('https://issuer.example','tenant','user','dev-qa',true),('https://other.example','company','employee','dev-qa',true);
@@ -73,12 +83,60 @@ func TestXA02DelegatedClientsPostgres(t *testing.T) {
 		}
 	}
 	both := []item{{admWorkspaceID, "預設 Workspace"}, {"00000000-0000-4000-8000-000000000002", "second"}}
+	checkEnterprise := func(want []item) {
+		t.Helper()
+		var mu sync.Mutex
+		var methods []string
+		server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body, err := io.ReadAll(r.Body)
+			var rpc struct {
+				Method string
+				ID     json.RawMessage
+			}
+			if err != nil || json.Unmarshal(body, &rpc) != nil || r.URL.Path != xaPath {
+				t.Error("invalid enterprise request")
+				http.Error(w, "invalid request", http.StatusBadRequest)
+				return
+			}
+			if rpc.Method == "notifications/initialized" && rpc.ID != nil {
+				t.Error("initialized notification must omit id")
+			}
+			mu.Lock()
+			methods = append(methods, rpc.Method)
+			mu.Unlock()
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			h.ServeHTTP(w, r)
+		}))
+		defer server.Close()
+		cert := filepath.Join(t.TempDir(), "server.pem")
+		if err := os.WriteFile(cert, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0600); err != nil {
+			t.Fatal(err)
+		}
+		runCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(runCtx, "node", "../../../../../integrations/enterprise.mjs")
+		cmd.Env = []string{"WHIPPET_ORIGIN=" + server.URL, "NODE_EXTRA_CA_CERTS=" + cert, "TMPDIR=" + t.TempDir()}
+		cmd.Stdin = strings.NewReader(second)
+		out, err := cmd.Output()
+		mu.Lock()
+		defer mu.Unlock()
+		if err != nil {
+			t.Fatalf("enterprise client: %v after %v", err, methods)
+		}
+		if !reflect.DeepEqual(methods, []string{"initialize", "notifications/initialized", "tools/list", "tools/call"}) {
+			t.Fatalf("unexpected enterprise methods: %v", methods)
+		}
+		var got []item
+		if err := json.Unmarshal(out, &got); err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("enterprise workspace_list: %v, want %v", got, want)
+		}
+	}
 	check(ms, both)
-	check(second, both)
-	exec(`UPDATE interactive_policy SET enabled=false,revision=revision+1 WHERE profile_id='enterprise' AND workspace_id='00000000-0000-4000-8000-000000000002'`)
-	check(second, both[:1])
+	checkEnterprise(both)
+	execSQL(`UPDATE interactive_policy SET enabled=false,revision=revision+1 WHERE profile_id='enterprise' AND workspace_id='00000000-0000-4000-8000-000000000002'`)
+	checkEnterprise(both[:1])
 	check(ms, both)
-	exec(`UPDATE external_identity SET enabled=false,revision=revision+1 WHERE issuer='https://other.example'`)
+	execSQL(`UPDATE external_identity SET enabled=false,revision=revision+1 WHERE issuer='https://other.example'`)
 	if w := xaRequest(h, xaPath, second, xaCall); w.Code != 403 || strings.Contains(w.Body.String(), admWorkspaceID) {
 		t.Fatalf("revoked identity HTTP %d", w.Code)
 	}
