@@ -3,6 +3,8 @@ package interactive
 import (
 	"bytes"
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/rand"
 	"database/sql"
 	"encoding/json"
@@ -23,21 +25,40 @@ type service struct {
 	db       *sql.DB
 	verifier *identity.Verifier
 	version  string
-	secret   []byte
-	stream   http.Handler
-	mu       sync.Mutex
-	reads    map[string][]time.Time
+
+	cursors cipher.AEAD
+	stream  http.Handler
+	mu      sync.Mutex
+	reads   map[string][]time.Time
 }
 
 type requestKey struct{}
-type operation func(*request, []byte) (any, []resource, string)
 
 func New(db *sql.DB, v *identity.Verifier, registry *toolregistry.ToolRegistry) (http.Handler, error) {
-	s := &service{db: db, verifier: v, version: registry.Version, secret: make([]byte, 32), reads: map[string][]time.Time{}}
-	rand.Read(s.secret)
+	s := &service{db: db, verifier: v, version: registry.Version, reads: map[string][]time.Time{}}
+	secret := make([]byte, 32)
+	rand.Read(secret)
+	block, err := aes.NewCipher(secret)
+	if err != nil {
+		return nil, err
+	}
+	s.cursors, err = cipher.NewGCMWithRandomNonce(block)
+	if err != nil {
+		return nil, err
+	}
 	server := sdk.NewServer(&sdk.Implementation{Name: "whippet-interactive", Version: s.version}, nil)
 	// Only this allowlist is reachable. No automatic exposure of registry entries.
-	for name, run := range map[string]operation{"workspace_list": s.list} {
+	server.AddReceivingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
+		return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
+			result, err := next(ctx, method, req)
+			if list, ok := result.(*sdk.ListToolsResult); ok && list != nil {
+				r := ctx.Value(requestKey{}).(*request)
+				list.Tools = slices.DeleteFunc(slices.Clone(list.Tools), func(t *sdk.Tool) bool { return !r.permits(t.Name) })
+			}
+			return result, err
+		}
+	})
+	for _, name := range identity.ReadTools {
 		def, ok := registry.Tool(name)
 		if !ok || def.Side != "server" || def.Effect != "read" {
 			return nil, core.ErrInvalid
@@ -54,14 +75,17 @@ func New(db *sql.DB, v *identity.Verifier, registry *toolregistry.ToolRegistry) 
 			var refs []resource
 			var code string
 			switch {
-			case err != nil:
-				code = "invalid_input"
 			case !s.allow(r.user):
 				code = "rate_limited"
+			case !r.permits(name):
+				code = "not_found"
+			case err != nil:
+				code = "invalid_input"
 			default:
-				out, refs, code = run(r, canonical)
+				out, refs, code = s.read(r, canonical)
 			}
-			if len(core.JSONText(out)) > min(def.Limits.MaxOutputBytes, 32768) {
+			_ = r.tx.Rollback()
+			if len(core.JSONText(out)) > def.Limits.MaxOutputBytes || !fits(out) {
 				code = "temporarily_unavailable"
 				refs = nil
 			}
@@ -69,7 +93,11 @@ func New(db *sql.DB, v *identity.Verifier, registry *toolregistry.ToolRegistry) 
 				code = "temporarily_unavailable"
 			}
 			if code != "" {
-				out = map[string]any{"error": map[string]any{"code": code, "correlationId": r.id, "retryable": code == "temporarily_unavailable" || code == "rate_limited"}}
+				detail := fields{"code": code, "correlationId": r.id, "retryable": code == "temporarily_unavailable" || code == "rate_limited"}
+				if code == "rate_limited" {
+					detail["retryAfterSeconds"] = 60
+				}
+				out = fields{"error": detail}
 			}
 			return &sdk.CallToolResult{IsError: code != "", StructuredContent: out, Content: []sdk.Content{&sdk.TextContent{Text: core.JSONText(out)}}}, nil
 		})
@@ -101,7 +129,14 @@ func (s *service) allow(user string) bool {
 
 func (s *service) ServeHTTP(w http.ResponseWriter, h *http.Request) {
 	r := &request{id: core.NewID(), started: time.Now(), tool: "unknown"}
-	ctx := h.Context()
+	ctx, cancel := context.WithTimeout(h.Context(), 10*time.Second)
+	defer cancel()
+	r.ctx = ctx
+	defer func() {
+		if r.tx != nil {
+			_ = r.tx.Rollback()
+		}
+	}()
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Correlation-ID", r.id)
 	deny := func(status int, code string) {
@@ -170,12 +205,18 @@ func (s *service) ServeHTTP(w http.ResponseWriter, h *http.Request) {
 		return
 	}
 	if status = s.authorize(ctx, p, r); status != 200 {
+		if r.tx != nil {
+			_ = r.tx.Rollback()
+		}
 		if status == 503 {
 			deny(status, "temporarily_unavailable")
 		} else {
 			deny(status, "forbidden")
 		}
 		return
+	}
+	if envelope.Method != "tools/call" {
+		_ = r.tx.Rollback()
 	}
 	if envelope.Method != "tools/call" && s.record(ctx, r, "", nil) != nil {
 		http.Error(w, "temporarily_unavailable", 503)

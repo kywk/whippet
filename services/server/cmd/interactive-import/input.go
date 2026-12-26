@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/whippet/whippet/services/server/internal/core"
@@ -72,14 +73,10 @@ func readBatch(input io.Reader) (batch, error) {
 
 func (b batch) checkProfiles(profiles []identity.Profile) error {
 	trusted := make(map[[2]string]bool)
-	allowed := make(map[string]bool)
+	allowed := make(map[string][]string)
 	for _, p := range profiles {
 		trusted[[2]string{p.Issuer, p.Tenant}] = true
-		for _, tool := range p.Tools {
-			if tool == "workspace_list" {
-				allowed[p.ID] = true
-			}
-		}
+		allowed[p.ID] = p.Tools
 	}
 	for i, m := range b.Identities {
 		if !trusted[[2]string{m.Issuer, m.Tenant}] {
@@ -87,8 +84,10 @@ func (b batch) checkProfiles(profiles []identity.Profile) error {
 		}
 	}
 	for i, p := range b.Policies {
-		if !allowed[p.ProfileID] {
-			return fmt.Errorf("policies[%d] 入口未授權 workspace_list", i)
+		for _, tool := range p.Tools {
+			if !slices.Contains(allowed[p.ProfileID], tool) {
+				return fmt.Errorf("policies[%d] 入口未授權工具", i)
+			}
 		}
 	}
 	return nil
@@ -108,9 +107,6 @@ func validPolicy(raw []byte, p *policy) bool {
 	if !core.RequiredJSONFields(raw, "workspaceId", "profileId", "enabled", "tools", "allowedFields", "budget", "expectedRevision") || json.Unmarshal(raw, p) != nil {
 		return false
 	}
-	// XA-01 has one projection and no configurable budget overrides.
-	f := p.AllowedFields
 	return core.ValidID(p.WorkspaceID) && validText(p.ProfileID) && p.ExpectedRevision >= 0 &&
-		len(p.Tools) == 1 && p.Tools[0] == "workspace_list" && len(p.Budget) == 0 &&
-		len(f) == 2 && ((f[0] == "workspaceId" && f[1] == "name") || (f[1] == "workspaceId" && f[0] == "name"))
+		identity.ValidTools(p.Tools) && len(p.Budget) == 0 && p.Budget != nil && identity.ValidFields(p.AllowedFields)
 }

@@ -1,71 +1,113 @@
 package interactive
 
 import (
-	"crypto/hmac"
-	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
-	"regexp"
+	"slices"
+	"strings"
 
 	"github.com/whippet/whippet/services/server/internal/core"
 )
 
-var displayName = regexp.MustCompile(`^[\p{L}\p{N} _().-]{1,100}$`)
-var sensitive = regexp.MustCompile(`(?i)password|secret|token|bearer|密碼|金鑰|[0-9]{7}|[a-z0-9_-]{24}`)
-
-func safeName(name string) string {
-	if !displayName.MatchString(name) || sensitive.MatchString(name) {
-		return "[redacted]"
-	}
-	return name
+type arguments struct {
+	WorkspaceID, TestID, ModuleVersionID, RunID, Query, Cursor string
+	Limit                                                      int
 }
 
-type item struct {
-	ID   string `json:"workspaceId"`
-	Name string `json:"name"`
-}
 type page struct {
-	Items []item `json:"items"`
-	Next  string `json:"nextCursor,omitempty"`
+	Items []fields `json:"items"`
+	Next  string   `json:"nextCursor,omitempty"`
 }
 
-func (s *service) list(r *request, raw []byte) (any, []resource, string) {
-	args := struct {
-		Limit  int
-		Cursor string
-	}{Limit: 10}
-	if json.Unmarshal(raw, &args) != nil {
+// MCP repeats the projection as text. Reserve room for the envelope and cursor.
+func fits(out any) bool {
+	raw := core.JSONText(out)
+	return len(raw)+len(core.JSONText(raw)) <= 31<<10
+}
+
+type pagination struct {
+	page
+	refs    []resource
+	limit   int
+	after   string
+	binding []byte
+	service *service
+}
+
+func (s *service) paginate(r *request, a arguments, scope any) (*pagination, error) {
+	token := a.Cursor
+	a.Cursor = ""
+	binding := []byte(core.JSONText([]any{r.user, r.subject, r.identityRevision, r.profile, r.tool, scope, a}))
+	p := &pagination{page: page{Items: []fields{}}, limit: a.Limit, binding: binding, service: s}
+	if token != "" {
+		b, err := hex.DecodeString(token)
+		if err != nil {
+			return nil, err
+		}
+		id, err := s.cursors.Open(nil, nil, b, binding)
+		if err != nil {
+			return nil, err
+		}
+		p.after = string(id)
+	}
+	return p, nil
+}
+
+// The cursor marks the last emitted key. It never contains plaintext resource IDs.
+func (p *pagination) add(key string, data fields, ref resource) bool {
+	candidate := append(p.Items, data)
+	if len(candidate) > p.limit || !fits(page{Items: candidate}) {
+		p.Next = hex.EncodeToString(p.service.cursors.Seal(nil, nil, []byte(p.after), p.binding))
+		return false
+	}
+	p.Items = candidate
+	p.refs = append(p.refs, ref)
+	p.after = key
+	return true
+}
+
+func (s *service) read(r *request, raw []byte) (any, []resource, string) {
+	a := arguments{Limit: 10}
+	if json.Unmarshal(raw, &a) != nil || a.Limit < 1 || a.Limit > 25 {
 		return nil, nil, "invalid_input"
 	}
-	resources := make([]resource, len(r.visible))
-	for i, w := range r.visible {
-		resources[i] = w.resource
-	}
-	binding := core.JSONText([]any{r.user, r.profile, r.identityRevision, resources})
-	mac := hmac.New(sha256.New, s.secret)
-	mac.Write([]byte(binding))
-	key := mac.Sum(nil)
-	cursor := func(id string) string {
-		m := hmac.New(sha256.New, key)
-		m.Write([]byte(id))
-		return hex.EncodeToString(m.Sum(nil))
-	}
-	start := 0
-	if args.Cursor != "" {
-		for start < len(resources) && cursor(resources[start].ID) != args.Cursor {
-			start++
+	if r.tool == "workspace_list" {
+		scope := make([]resource, len(r.visible))
+		for i, w := range r.visible {
+			scope[i] = w.resource
 		}
-		if start == len(resources) {
+		p, err := s.paginate(r, a, scope)
+		if err != nil {
 			return nil, nil, "invalid_input"
 		}
+		// The binding includes the ordered workspace set. A four-byte
+		// position keeps the XA-01 64-hex-character cursor format.
+		for i, w := range r.visible {
+			key := string(binary.BigEndian.AppendUint32(nil, uint32(i+1)))
+			if key > p.after && !p.add(key, w.project(fields{"name": safeName(w.Name)}), w.resource) {
+				break
+			}
+		}
+		return p.page, p.refs, ""
 	}
-	end := min(start+args.Limit, len(resources))
-	var result page
-	for _, w := range r.visible[start:end] {
-		result.Items = append(result.Items, item{w.ID, safeName(w.Name)})
+	for _, w := range r.visible {
+		if !strings.EqualFold(w.ID, a.WorkspaceID) || !slices.Contains(w.tools, r.tool) {
+			continue
+		}
+		if r.tool == "workspace_get_context" {
+			return contextRead(r, w)
+		}
+		p, err := s.paginate(r, a, w.resource)
+		if err != nil {
+			return nil, nil, "invalid_input"
+		}
+		switch r.tool {
+		case "test_search", "test_get", "catalog_search", "catalog_get":
+			return p.tests(r, w, a)
+		case "run_search", "run_status", "report_get":
+			return p.runs(r, w, a)
+		}
 	}
-	if end < len(resources) {
-		result.Next = cursor(resources[end].ID)
-	}
-	return result, resources[start:end], ""
+	return nil, nil, "not_found"
 }

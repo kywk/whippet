@@ -78,3 +78,24 @@ func TestPolicyAndProfiles(t *testing.T) {
 		}
 	}
 }
+
+func TestReadPolicySubset(t *testing.T) {
+	raw := strings.NewReplacer(`"workspace_list"`, `"workspace_list","report_get"`, `"name"`, `"name","result","stages"`).Replace(exampleBatch)
+	b, err := readBatch(strings.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile := identity.Profile{ID: "enterprise", Issuer: "https://id.example.org", Tenant: "example", Tools: []string{"workspace_list"}}
+	if b.checkProfiles([]identity.Profile{profile}) == nil {
+		t.Fatal("policy widened profile")
+	}
+	profile.Tools = identity.ReadTools
+	if err = b.checkProfiles([]identity.Profile{profile}); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{strings.Replace(raw, "report_get", "workspace_list", 1), strings.Replace(raw, "stages", "result", 1), strings.Replace(raw, "result", "error", 1)} {
+		if _, err = readBatch(strings.NewReader(bad)); err == nil {
+			t.Fatal("invalid read policy")
+		}
+	}
+}
