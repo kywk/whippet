@@ -1,6 +1,6 @@
 # 外部 AI 互動 v1 契約
 
-目前 [1.2 工具註冊表](tools/interactive-v1.json)涵蓋第 0～2 批。第 3 批與 execute 權限為後續設計，尚未註冊。兩種[用戶端](../integrations/README.md)預設僅要求工作區清單。部署與工作區政策可再縮小可見範圍。
+[互動工具註冊表](tools/interactive-v1.json) 1.2 涵蓋第 0～2 批，1.3 增加第三批明選工具。兩種[用戶端](../integrations/README.md)預設僅要求工作區清單。部署與工作區政策可再縮小可見範圍。
 
 [架構](../docs/architecture/external-ai.md) · [平台既有規則](whippet-v1.md) · [驗收](../docs/requirements/external-ai/acceptance.md)
 
@@ -50,3 +50,13 @@ assignmentId 由 plan_get 只向指定撰稿者回傳，綁[收件快照](../doc
 先驗當前授權，再查收據。相同操作鍵及規範化輸入回原資源引用，依現行政策重投影，不重跑或重耗核准。相同鍵異內容回 request_conflict。新鍵舊版本回 stale_revision，須重讀及人工處理差異。平行送件靠唯一鍵與版本條件只接受一次。連線中斷用原鍵對帳，禁止改鍵盲重試。
 
 協定錯誤沿用 SDK。工具失敗回 isError=true，structuredContent.error 含 code、retryable、correlationId，文字只給安全摘要。跨區或不可見統一 not_found。invalid_input、forbidden、stale_revision、request_conflict、approval_required、expired 不自動重試。rate_limited、temporarily_unavailable 可依 retryAfterSeconds 退避，未知執行結果先查狀態。任何錯誤均不得自動改派模型。
+
+## 第三批收件與核准（1.3）
+
+沿用上表參數、草稿鍵、UUID、嚴格輸入與收據規則。部署端須明列工具，工作區政策再次放行，未配置維持既有流程。propose 與 execute 分別需要 whippet.propose 與 whippet.execute，皆須 whippet.read。等待、核准與收件由平台保存，不建立等待中的 Worker 工作，不向模型下發敏感資料。所有時間為 Server UTC，過期以交易時點判斷。
+
+- Web 在本人審查頁明選外部撰稿及摘要，沿用人工確認。一次只開放目前 Stage。待稿與摘要各限 24 小時，候選稿待核准限 24 小時，單次執行核准限 15 分鐘。綁定使用者、profile、工作區、工具版本、操作、資源版本及輸入快照。取消、改版、撤權或逾期拒收，切回背景工作須 Web 明選。不能由 MCP 確認 Plan 或發佈。
+- plan_get 可依欄位政策額外回 assignmentId、stageId、candidateId、validationRunId、bundleHash、expiresAt、nextAction。僅本人及原入口可取得。核准 ID 只由 Web 人工核准後交付。requestId 與 approvalId 不可互代。
+- module_propose 的 script 為非空字串，harness 為與 update_module_candidate.module 同形的物件（含 slug、moduleKind、exportName、signature、inputs、returns、preconditions、postconditions、harness）。沿用共用模組輸入限制與 AI 來源驗收。只收候選，回 candidateId、status。不得提供驗證結果。
+- validation_request 使用 Web 對該 candidateId 核發的 approvalId，排入獨立正式驗證並回 validationRunId。run_request 僅執行 Web 核准的同區已發佈 testId、versionId，回 runId。核准消耗與入列、收據同交易，重送只讀原引用。
+- summary_propose 的 bundleHash 是平台核對正式成功驗證及候選集合後提供的雜湊。summary 沿用外部 SummaryOutput，必要字串 message、description、backgroundSummary，可選 name、suggestedTags 字串陣列。通過共用驗收後回 summaryRunId、status。發佈仍須核對完整證據與人工確認。
