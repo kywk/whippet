@@ -1,0 +1,23 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/teams/v1.24/MicrosoftTeams.schema.json",
+  "manifestVersion": "1.24",
+  "version": "1.0.0",
+  "id": "${{TEAMS_APP_ID}}",
+  "developer": {
+    "name": "${{PUBLISHER_NAME}}",
+    "websiteUrl": "https://${{PUBLISHER_DOMAIN}}",
+    "privacyUrl": "https://${{PUBLISHER_DOMAIN}}/privacy",
+    "termsOfUseUrl": "https://${{PUBLISHER_DOMAIN}}/terms"
+  },
+  "name": { "short": "惠比特測試助理" },
+  "description": {
+    "short": "查詢目前帳號可用的惠比特工作區。",
+    "full": "使用企業帳號登入惠比特，唯讀列出獲准工作區的名稱與識別碼。"
+  },
+  "icons": { "color": "color.png", "outline": "outline.png" },
+  "accentColor": "#18505A",
+  "validDomains": ["${{WHIPPET_DOMAIN}}"],
+  "copilotAgents": {
+    "declarativeAgents": [{ "id": "whippet", "file": "declarativeAgent.json" }]
+  }
+}
