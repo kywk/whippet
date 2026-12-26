@@ -305,6 +305,30 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
       if (user.id !== userId || user.role !== role) throw new ApiError('全站角色儲存回應不符。', 'INVALID_RESPONSE');
       return user;
     },
+    async interactiveReview(workspaceId, userId, target, signal) {
+      const root = `/workspaces/${id(workspaceId)}/interactive-reviews`;
+      const path = 'reviewId' in target ? `${root}/${id(target.reviewId)}` : `${root}?editingSessionId=${id(target.editingSessionId)}`;
+      const decision = 'choice' in target && target.choice;
+      const data = record(await request(path, decision ? 'POST' : 'GET', signal, decision ? { choice: decision } : undefined, 'ai', 200));
+      if (data.workspaceId !== workspaceId || data.userId !== userId ||
+          ('reviewId' in target ? data.reviewId !== target.reviewId : data.editingSessionId !== target.editingSessionId)) {
+        throw new ApiError('審查資料與目前身分或編輯週期不符。', 'INVALID_RESPONSE');
+      }
+      return {
+        workspaceId, userId, reviewId: string(data.reviewId), profileId: string(data.profileId),
+        status: string(data.status), name: string(data.name), description: string(data.description),
+        similarTestId: optionalString(data.similarTestId), similarName: optionalString(data.similarName),
+        testId: optionalString(data.testId), editingSessionId: optionalString(data.editingSessionId), planId: optionalString(data.planId),
+        revision: data.revision == null ? undefined : revision(data.revision),
+        contextRevision: data.contextRevision == null ? undefined : revision(data.contextRevision),
+        planRevision: data.planRevision == null ? undefined : revision(data.planRevision),
+        sources: array(data.sources, value => {
+          const source = record(value);
+          return { role: string(source.role), sourceId: string(source.sourceId), kind: string(source.kind), name: string(source.name) };
+        }),
+        effects: array(data.effects, string), missing: array(data.missing, string),
+      };
+    },
     async getPlan(testId, editingSessionId, signal) {
       const data = record(await request(`/tests/${id(testId)}/plan?editingSessionId=${id(editingSessionId)}`, 'GET', signal, undefined, false, 200));
       if (data.plan === null) return null;

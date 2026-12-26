@@ -1,3 +1,4 @@
+import { readReviewLink, ReviewContext, ReviewEntry } from './InteractiveReview';
 import { ConversationInputs } from './ConversationState';
 import { lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
@@ -229,11 +230,14 @@ function WorkspaceView({ api, apiBase, user, onLogout, onUserUpdated, onSessionC
     return () => { clearInterval(timer); window.removeEventListener('focus', refresh); };
   }, [refreshWorkspaces]);
   const inputs = useRef(new Map<string, Map<string, string>>());
+  const [link, setLink] = useState(readReviewLink);
   const [resume] = useState(() => {
+    if (link) return undefined;
     const saved = history.state?.whippet;
     return saved?.userId === user.id ? saved : undefined;
   });
-  const [selectedId, setSelectedId] = useState<string>(resume?.workspaceId ?? '');
+  const [reviewSession, setReviewSession] = useState<string | undefined>(resume?.reviewSession);
+  const [selectedId, setSelectedId] = useState<string>(link?.workspaceId ?? resume?.workspaceId ?? '');
   const [surface, setSurface] = useState<Surface>(resume?.testId ? 'tests' : resume?.setup ? 'settings' : 'overview');
   const [siteRoute, setSiteRoute] = useState(readSiteManagementRoute);
   const [setupTarget, setSetupTarget] = useState<string | undefined>(resume?.setup);
@@ -380,6 +384,20 @@ function WorkspaceView({ api, apiBase, user, onLogout, onUserUpdated, onSessionC
     <WorkspaceMembers api={api} workspace={workspace} userId={user.id} onAccessChanged={workspaces.retry} />
   </SurfaceBoundary> : null;
 
+  if (link && workspaces.data) {
+    const allowed = workspace?.id === link.workspaceId && canManageTests;
+    return <ReviewEntry key={String(allowed)} api={api} userId={user.id} {...link}
+      workspaceName={allowed ? workspace.name : undefined} onClose={review => {
+        const url = new URL(location.href);
+        url.searchParams.delete('interactiveReviewId');
+        url.searchParams.delete('workspaceId');
+        const whippet = { userId: user.id, workspaceId: link.workspaceId, testId: review?.testId, sessionId: review?.editingSessionId, reviewSession: review?.editingSessionId };
+        history.replaceState({ ...history.state, whippet }, '', url);
+        setReviewSession(review?.editingSessionId);
+        setSurface(review ? 'tests' : 'overview');
+        setLink(undefined);
+      }} />;
+  }
   if (!workspace) {
     return <AppFrame className={rail.shell}>
       {rail.open ? <div className="rail-backdrop" aria-hidden="true" onClick={rail.close} /> : null}
@@ -407,11 +425,13 @@ function WorkspaceView({ api, apiBase, user, onLogout, onUserUpdated, onSessionC
   }
   if (!inputs.current.has(workspace.id)) inputs.current.set(workspace.id, new Map());
   return <ConversationInputs.Provider value={inputs.current.get(workspace.id)!}>
-    <TestBrowser key={`${workspace.id}:${canManageTests}`} api={api} apiBase={apiBase} user={user} onLogout={onLogout}
-      workspace={workspace} workspaces={allWorkspaces} overviewTitle={overviewTitle} switchWorkspace={switchWorkspace} openSetup={openSetup} rail={rail}
-      surface={visibleSurface} setSurface={setSurface} setupTarget={setupTarget} onDirtyChange={onDirtyChange} confirmNavigation={confirmTestNavigation} confirmReload={confirmNavigation}
-      workspaceNotice={workspaceNotice} administration={<>{setupView}{membersView}</>} onOpenSurface={openSurface} onOpenSiteManagement={canOpenSiteManagement ? openSiteManagement : undefined}
-      activityCheckpoints={activityCheckpoints.current} onBackgroundCompletion={addCompletions} />
+    <ReviewContext.Provider value={{ userId: user.id, reviewSession }}>
+      <TestBrowser key={`${workspace.id}:${canManageTests}`} api={api} apiBase={apiBase} user={user} onLogout={onLogout}
+        workspace={workspace} workspaces={allWorkspaces} overviewTitle={overviewTitle} switchWorkspace={switchWorkspace} openSetup={openSetup} rail={rail}
+        surface={visibleSurface} setSurface={setSurface} setupTarget={setupTarget} onDirtyChange={onDirtyChange} confirmNavigation={confirmTestNavigation} confirmReload={confirmNavigation}
+        workspaceNotice={workspaceNotice} administration={<>{setupView}{membersView}</>} onOpenSurface={openSurface} onOpenSiteManagement={canOpenSiteManagement ? openSiteManagement : undefined}
+        activityCheckpoints={activityCheckpoints.current} onBackgroundCompletion={addCompletions} />
+    </ReviewContext.Provider>
     {canManageTests && <BackgroundNotices completions={completions} onExpire={expireCompletion} />}
   </ConversationInputs.Provider>;
 }
@@ -479,6 +499,7 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, user,
   useEffect(() => {
     if (surface === 'tests' && tests.loading && !selected) return;
     const whippet = { userId: user.id, workspaceId: workspace.id,
+      reviewSession: history.state?.whippet?.reviewSession === selected?.activeEditingSession?.id ? selected?.activeEditingSession?.id : undefined,
       sessionId: surface === 'tests' && selected && visibleConversationTestId === selected.id ? selected.activeEditingSession?.id : undefined,
       testId: surface === 'tests' ? selected?.id : undefined,
       setup: surface === 'settings' && setupTarget !== 'create' ? setupTarget : undefined };

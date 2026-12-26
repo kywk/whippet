@@ -163,6 +163,9 @@ function serve(path, method, query, body) {
 
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_EXECUTABLE });
 try {
+  if (process.argv.includes('--workspace')) {
+    for (const width of [1280, 390]) await checkReview(browser, width);
+  }
   const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, reducedMotion: 'reduce' });
   page.setDefaultTimeout(10_000);
   page.on('pageerror', (error) => errors.push(error.message));
@@ -178,6 +181,7 @@ try {
     const path = url.pathname.slice(4), method = request.method(), query = url.searchParams;
     calls.push({ path, method, query });
     if (path === '/me' && !signedIn) return route.fulfill({ status: 401, json: { error: { message: '請先登入' } } });
+    if (path === `/workspaces/${workspaceId}/interactive-reviews`) return route.fulfill({ status: 404, json: {} });
     let json;
     try { json = serve(path, method, query, request.postDataJSON()); }
     catch (error) { errors.push(error.message); return route.fulfill({ status: 503, json: { error: { message: error.message } } }); }
@@ -392,6 +396,7 @@ async function checkWorkspace(instance, engine, width) {
         loggedIn = true;
         return reply({ user });
       }
+      if (path === '/workspaces/' + workspaceId + '/interactive-reviews') return reply({}, 404);
       if (path === '/workspaces') return reply({ items: [{ ...workspace, permissions: { ...workspace.permissions, manageTests: allowed, manageSettings: true } }] });
       if (path === '/workspaces/' + workspaceId + '/agent-assignments' && method === 'GET') return reply({ revision: 1, assignments: [] });
       if (path === '/workspaces/' + workspaceId + '/agent-sources' && method === 'GET') return reply({ items: [] });
@@ -722,6 +727,105 @@ async function checkWorkspace(instance, engine, width) {
   } catch (error) {
     await screenshot('failure');
     console.error(tag, faults, posts, (await page.locator('body').innerText()).slice(-850));
+    throw error;
+  } finally { await page.close(); }
+}
+
+// XA-05 uses the normal test, session and Plan resources after resolving the link.
+async function checkReview(browser, width) {
+  const page = await browser.newPage({ viewport: { width, height: 820 } });
+  page.setDefaultTimeout(6500);
+  const reviewId = uuid(880);
+  const link = new URL(`/?workspaceId=${workspaceId}&interactiveReviewId=${reviewId}`, web);
+  const root = `/workspaces/${workspaceId}/interactive-reviews`;
+  const base = { workspaceId, reviewId, userId: user.id, profileId: '企業助理', name: '購物車金額', description: '核對總額',
+    status: 'review_required', similarName: '原購物車', similarTestId: chat.id, sources: [], effects: [], missing: [] };
+  const draft = { ...base, status: 'draft', testId: useCase.id, editingSessionId: useCase.sessionId,
+    revision: 7, contextRevision: 1, planRevision: 0 };
+  const writes = [], faults = [];
+  let review = base, current = null, signed = false;
+  page.on('pageerror', error => faults.push(error.message));
+  await page.route('**/*', async route => {
+    const req = route.request(), url = new URL(req.url());
+    if (url.origin !== web.origin) return route.abort();
+    if (!url.pathname.startsWith('/api/')) return route.continue();
+    const path = url.pathname.slice(4), method = req.method(), body = req.postDataJSON();
+    const reply = (json, status = 200) => route.fulfill({ json, status }).catch(() => {});
+    try {
+      if (path === '/me' && !signed) return reply({}, 401);
+      if (path === '/dev-login') { signed = true; return reply({ user }); }
+      if (method !== 'GET') writes.push([path, body]);
+      if (path === root + '/' + reviewId) {
+        if (method === 'POST') review = body.choice === 'reuse' ? { ...base, status: 'reused', testId: chat.id } : draft;
+        return reply(review);
+      }
+      if (path === root) {
+        assert.equal(url.searchParams.get('editingSessionId'), useCase.sessionId);
+        return reply({ ...review, reviewId: uuid(881) });
+      }
+      if (path === planPath) return reply({ plan: projected(current) });
+      if (path === '/plans/' + planId + '/confirm') {
+        current = { ...current, status: 'stopped', stages: [{ ...stage, status: 'failed', error: '核對總額失敗' }] };
+        return reply({ plan: projected(current) });
+      }
+      return reply(serve(path, method, url.searchParams, body));
+    } catch (error) { faults.push(error.message); return reply({}, 500); }
+  });
+  const button = name => page.getByRole('button', { name, exact: true });
+  const card = page.locator('.conversation-plan');
+  try {
+    await page.goto(link.href);
+    await button('登入').click();
+    await page.getByText(/原購物車/).waitFor();
+    await button('沿用既有案例').click();
+    await button('開啟既有案例').waitFor();
+    review = base;
+    await page.goto(link.href);
+    await button('繼續新增草稿').click();
+    await page.getByText(/尚未取得計畫/).waitFor();
+    current = { ...plan, stages: [{ ...stage, action: 'reuse', module: undefined, moduleVersionId: uuid(890) }] };
+    review = { ...draft, planId, planRevision: 1, effects: ['e2e', 'acceptance-summary'],
+      sources: [{ role: 'qa-author', sourceId: uuid(882), name: '測試撰稿服務', kind: 'builtin' }] };
+    await page.goto(link.href);
+    await card.getByText(/全部沿用/).waitFor();
+    assert.match(await card.innerText(), /測試撰稿服務/);
+    assert.match(await card.innerText(), /額外 AI 費用/);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    current = plan;
+    review = { ...review, sources: [], missing: ['qa-author'], effects: ['module-authoring','module-validation','e2e','acceptance-summary'] };
+    await page.reload();
+    await card.getByText(/未設定測試撰稿來源/).waitFor();
+    assert.equal(await button('開始製作測試').isDisabled(), true);
+    assert.match(await card.innerText(), /撰寫共用步驟、驗證共用步驟/);
+    assert.deepEqual(writes, [[root + '/' + reviewId, { choice: 'reuse' }], [root + '/' + reviewId, { choice: 'continue' }]]);
+    if (width === 1280) {
+      await button('進階資訊').click();
+      await page.getByRole('tab', { name: '驗證與發佈' }).click();
+      const panel = page.locator('.plan-panel');
+      await panel.getByText(/未設定測試撰稿來源/).waitFor();
+      assert.equal(await panel.getByRole('button', { name: '確認 Plan 並開始' }).isDisabled(), true);
+      assert.equal(await panel.getByRole('button', { name: '修訂 Stage' }).isEnabled(), true);
+      await button('收合右側面板').click();
+    }
+    review = { ...review, missing: [], planRevision: 2 };
+    await button('重新檢查來源').click();
+    await card.getByText(/版本不同/).waitFor();
+    assert.equal(await button('開始製作測試').isDisabled(), true);
+    review = { ...review, planRevision: 1 };
+    await page.reload();
+    await button('開始製作測試').click();
+    await card.getByText(/核對總額失敗/).first().waitFor();
+    await page.reload();
+    await card.getByText(/核對總額失敗/).first().waitFor();
+    assert.deepEqual(writes.slice(2), [['/plans/' + planId + '/confirm', { planRevision: 1, confirmed: true }]]);
+    review = { ...review, userId: 'other' };
+    await page.goto(link.href);
+    await page.getByText(/審查資料與目前身分/).waitFor();
+    assert.doesNotMatch(await page.locator('body').innerText(), /核對總額/);
+    assert.deepEqual(faults, []);
+    console.log('PASS XA-05', width);
+  } catch (error) {
+    console.error(faults, (await page.locator('body').innerText()).slice(-700));
     throw error;
   } finally { await page.close(); }
 }
