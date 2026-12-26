@@ -592,10 +592,10 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, user,
       <nav id="app-rail" className="rail" aria-label="工作區與測試" onKeyDown={rail.onKeyDown}>
         <RailHead rail={rail} closeLabel="關閉測試選單" name={workspace.name} onHome={() => openRailSurface('overview')} />
         {manageTests && <div className="rail-shortcuts">
-          <button className="rail-link" aria-label="測試案例" aria-current={surface === 'tests' ? 'page' : undefined}
+          <button tabIndex={0} className="rail-link" aria-label="測試案例" aria-current={surface === 'tests' ? 'page' : undefined}
             onClick={showCases}><ReportIcon /><span>測試案例</span></button>
-          <button className="rail-link" aria-label="共用步驟庫" aria-current={surface === 'catalog' ? 'page' : undefined} onClick={() => openRailSurface('catalog')}><BookIcon /><span>共用步驟庫</span></button>
-          <button className="rail-link" aria-label="已封存測試" aria-current={surface === 'archive' ? 'page' : undefined} onClick={() => openRailSurface('archive')}><ArchiveIcon /><span>已封存測試</span></button>
+          <button tabIndex={0} className="rail-link" aria-label="共用步驟庫" aria-current={surface === 'catalog' ? 'page' : undefined} onClick={() => openRailSurface('catalog')}><BookIcon /><span>共用步驟庫</span></button>
+          <button tabIndex={0} className="rail-link" aria-label="已封存測試" aria-current={surface === 'archive' ? 'page' : undefined} onClick={() => openRailSurface('archive')}><ArchiveIcon /><span>已封存測試</span></button>
         </div>}
         {manageTests ? <TestRail key={railRevision} field={searchField} tests={allTests} tags={workspaceTags} activity={activity} initializing={initializing} activityError={activityError}
           selectedId={viewedTestId} creating={creating} loading={tests.loading} error={tests.error}

@@ -135,7 +135,8 @@ p { line-height: 1.7; }
   }
   .rail-collapsed .rail :is(.rail-tools-trigger, .rail-primary, .rail-shortcuts button, .admin-nav a, .admin-return) .icon { width: 22px; height: 22px; }
   .rail-collapsed .rail :is(button, a)[aria-label]:is(:hover, :focus-visible):not(.rail-tools-panel *):not(.rail-foot:has(:popover-open) *)::after {
-    content: attr(aria-label); position: absolute; left: 100%; z-index: 60; background: var(--rail);
+    /* Keep the flex item's vertical alignment outside the short rail's scroll clip. */
+    content: attr(aria-label); position: fixed; left: calc(var(--rail-width) - var(--rail-inset)); z-index: 60; background: var(--rail);
     color: white; font-size: 14px; font-weight: 500; padding: 6px 12px; border-radius: var(--radius); white-space: nowrap;
     max-width: 50vw; overflow: hidden; text-overflow: ellipsis; pointer-events: none;
   }

@@ -35,11 +35,35 @@ export async function checkPage(page, scene) {
   await page.setViewportSize(initial);
 }
 
+async function checkRailTooltip(page, rail, shortcut) {
+  const home = rail.getByRole('button', { name: /^Whippet · .+ · 工作區首頁$/ });
+  // Hit-test the label outside the scrollport. Generated text alone can still be clipped.
+  const probe = await page.addStyleTag({ content: '.rail-shortcuts button::after { pointer-events: auto !important; }' });
+  const checkTooltip = async () => {
+    const label = await shortcut.evaluate(el => {
+      const { right, top, height } = el.getBoundingClientRect();
+      return document.elementFromPoint(right + 56, top + height / 2) === el
+        ? getComputedStyle(el, '::after').content : '';
+    });
+    assert.match(label, /測試案例/);
+  };
+  await shortcut.hover();
+  await checkTooltip();
+  await page.mouse.move(700, 24);
+  await home.focus();
+  assert.ok(await home.evaluate(el => el === document.activeElement));
+  await page.keyboard.press('Tab');
+  assert.ok(await shortcut.evaluate(el => el === document.activeElement && el.matches(':focus-visible') && !el.matches(':hover')));
+  await checkTooltip();
+  await probe.evaluate(el => el.remove());
+}
+
 export async function checkNavigation(page) {
   const trigger = page.locator('.rail-tools-trigger');
   const panel = page.locator('#rail-tools');
   const toggle = page.locator('.rail-toggle');
   const rail = page.locator('#app-rail');
+  const shortcut = page.getByRole('button', { name: '測試案例', exact: true });
   const drawer = page.locator('.drawer-trigger');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({width: 720, height: 450});
@@ -57,8 +81,15 @@ export async function checkNavigation(page) {
     if (mobile) await rail.waitFor({ state: 'hidden' });
     else await page.waitForFunction(w => document.querySelector('#app-rail').clientWidth === w, width >= 1280 ? 248 : 68);
     await capture(page, 'home');
-    if (mobile) await drawer.click();
-    await capture(page, 'rail');
+    if (width === 1024) {
+      await page.setViewportSize({ width, height: 450 });
+      await checkRailTooltip(page, rail, shortcut);
+      await page.setViewportSize({ width, height });
+    }
+    if (mobile) {
+      await drawer.click();
+      await capture(page, 'rail');
+    }
     await trigger.click();
     await panel.waitFor();
     assert.equal(await panel.getByText('全站管理').count(), 0);
@@ -79,14 +110,7 @@ export async function checkNavigation(page) {
   await toggle.click();
   assert.equal((await rail.boundingBox()).width, 68);
   await capture(page, 'collapsed');
-  const shortcut = page.getByRole('button', { name: '測試案例', exact: true });
-  await shortcut.hover();
-  const tooltip = () => shortcut.evaluate(el => getComputedStyle(el, '::after').content);
-  assert.match(await tooltip(), /測試案例/);
-  await page.mouse.move(700, 24);
-  await page.locator('.rail-home').focus();
-  await page.keyboard.press('Tab');
-  assert.match(await tooltip(), /測試案例/);
+  await checkRailTooltip(page, rail, shortcut);
   await trigger.click();
   await page.mouse.click(700, 24);
   await panel.waitFor({ state: 'hidden' });
