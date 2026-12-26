@@ -95,6 +95,9 @@ func Run(cfg Config, log *slog.Logger) error {
 	engine.SetLiveHub(liveHub)
 	defer liveHub.Close()
 	api := store.httpAPI(artifacts, engine, cfg.ManagerToken, log)
+	if err := configureInteractive(api, db, os.Getenv("WHIPPET_INTERACTIVE_PROFILES"), nil); err != nil {
+		return fmt.Errorf("interactive configuration: %w", err)
+	}
 	api.WithAdminAccess(cfg.AdminToken, cfg.PublicOrigin).WithInspectionConfig(cfg.InspectionConfig)
 	api.Health = store.health(cfg)
 	stopProgress := listenProgress(ctx, cfg.DatabaseURL, log, api.NotifyProgress)

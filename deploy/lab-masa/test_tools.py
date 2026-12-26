@@ -74,7 +74,8 @@ class Commands(unittest.TestCase):
         import bundle
         bundle.freeze(self.root, "HEAD", True)
         for name in ("services/server/go.mod", "services/server/go.sum", "services/server/Dockerfile",
-                     "runtimes/worker/skills/test-author/SKILL.md", "contracts/tools/registry.json"):
+                     "runtimes/worker/skills/test-author/SKILL.md", "contracts/tools/registry.json",
+                     "contracts/tools/interactive-v1.json"):
             self.assertTrue((self.root/name).is_file(), name)
 
     def test_lab_ca_guard(self):

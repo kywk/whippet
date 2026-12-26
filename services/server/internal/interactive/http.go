@@ -1,0 +1,186 @@
+package interactive
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/json"
+	"io"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/identity"
+	"github.com/whippet/whippet/services/server/internal/toolregistry"
+)
+
+type service struct {
+	db       *sql.DB
+	verifier *identity.Verifier
+	version  string
+	secret   []byte
+	stream   http.Handler
+	mu       sync.Mutex
+	reads    map[string][]time.Time
+}
+
+type requestKey struct{}
+type operation func(*request, []byte) (any, []resource, string)
+
+func New(db *sql.DB, v *identity.Verifier, registry *toolregistry.ToolRegistry) (http.Handler, error) {
+	s := &service{db: db, verifier: v, version: registry.Version, secret: make([]byte, 32), reads: map[string][]time.Time{}}
+	rand.Read(s.secret)
+	server := sdk.NewServer(&sdk.Implementation{Name: "whippet-interactive", Version: s.version}, nil)
+	// Only this allowlist is reachable. No automatic exposure of registry entries.
+	for name, run := range map[string]operation{"workspace_list": s.list} {
+		def, ok := registry.Tool(name)
+		if !ok || def.Side != "server" || def.Effect != "read" {
+			return nil, core.ErrInvalid
+		}
+		server.AddTool(&sdk.Tool{Name: name, Description: def.Description, InputSchema: def.InputSchema}, func(ctx context.Context, call *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+			r := ctx.Value(requestKey{}).(*request)
+			r.tool = name
+			args := call.Params.Arguments
+			if len(args) == 0 {
+				args = []byte("{}")
+			}
+			canonical, err := toolregistry.ValidateArguments(def, args)
+			var out any
+			var refs []resource
+			var code string
+			switch {
+			case err != nil:
+				code = "invalid_input"
+			case !s.allow(r.user):
+				code = "rate_limited"
+			default:
+				out, refs, code = run(r, canonical)
+			}
+			if len(core.JSONText(out)) > min(def.Limits.MaxOutputBytes, 32768) {
+				code = "temporarily_unavailable"
+				refs = nil
+			}
+			if s.record(ctx, r, code, refs) != nil {
+				code = "temporarily_unavailable"
+			}
+			if code != "" {
+				out = map[string]any{"error": map[string]any{"code": code, "correlationId": r.id, "retryable": code == "temporarily_unavailable" || code == "rate_limited"}}
+			}
+			return &sdk.CallToolResult{IsError: code != "", StructuredContent: out, Content: []sdk.Content{&sdk.TextContent{Text: core.JSONText(out)}}}, nil
+		})
+	}
+	s.stream = sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, &sdk.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+	return s, nil
+}
+
+func (s *service) allow(user string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	for id, times := range s.reads {
+		for len(times) > 0 && now.Sub(times[0]) >= time.Minute {
+			times = times[1:]
+		}
+		if len(times) == 0 {
+			delete(s.reads, id)
+		} else {
+			s.reads[id] = times
+		}
+	}
+	if len(s.reads[user]) >= 60 {
+		return false
+	}
+	s.reads[user] = append(s.reads[user], now)
+	return true
+}
+
+func (s *service) ServeHTTP(w http.ResponseWriter, h *http.Request) {
+	r := &request{id: core.NewID(), started: time.Now(), tool: "unknown"}
+	ctx := h.Context()
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Correlation-ID", r.id)
+	deny := func(status int, code string) {
+		if status == 401 {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="whippet"`)
+		}
+		_ = s.record(ctx, r, code, nil)
+		http.Error(w, code, status)
+	}
+	if len(h.Header.Values("Origin")) > 0 {
+		deny(403, "forbidden")
+		return
+	}
+	auth := h.Header.Values("Authorization")
+	if len(auth) != 1 || !strings.HasPrefix(auth[0], "Bearer ") || len(h.Header.Values("X-Whippet-Admin-Token")) != 0 {
+		deny(401, "unauthorized")
+		return
+	}
+	p, status := s.verifier.Verify(ctx, strings.TrimPrefix(auth[0], "Bearer "))
+	r.profile = p.Profile.ID
+	if status == 401 {
+		deny(status, "unauthorized")
+		return
+	}
+	if status == 403 {
+		deny(status, "insufficient_scope")
+		return
+	}
+	if h.Method != http.MethodPost {
+		w.WriteHeader(405)
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, h.Body, 128<<10))
+	if err != nil {
+		deny(413, "invalid_input")
+		return
+	}
+	var envelope struct {
+		Method string `json:"method"`
+		Params struct {
+			ProtocolVersion string `json:"protocolVersion"`
+			Name            string `json:"name"`
+		} `json:"params"`
+	}
+	if core.StrictJSONNoDuplicates(body) != nil || json.Unmarshal(body, &envelope) != nil {
+		deny(400, "invalid_input")
+		return
+	}
+	switch envelope.Method {
+	case "initialize":
+		if !slices.Contains([]string{"2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"}, envelope.Params.ProtocolVersion) {
+			deny(400, "invalid_input")
+			return
+		}
+		r.tool = "initialize"
+	case "tools/call":
+		if !slices.Contains(p.Profile.Tools, envelope.Params.Name) {
+			deny(403, "forbidden")
+			return
+		}
+		r.tool = envelope.Params.Name
+	case "tools/list", "notifications/initialized", "ping":
+		r.tool = envelope.Method
+	default:
+		deny(400, "invalid_input")
+		return
+	}
+	if status = s.authorize(ctx, p, r); status != 200 {
+		if status == 503 {
+			deny(status, "temporarily_unavailable")
+		} else {
+			deny(status, "forbidden")
+		}
+		return
+	}
+	if envelope.Method != "tools/call" && s.record(ctx, r, "", nil) != nil {
+		http.Error(w, "temporarily_unavailable", 503)
+		return
+	}
+	h.Body = io.NopCloser(bytes.NewReader(body))
+	s.stream.ServeHTTP(w, h.WithContext(context.WithValue(ctx, requestKey{}, r)))
+}

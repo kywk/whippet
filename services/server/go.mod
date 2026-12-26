@@ -3,6 +3,7 @@ module github.com/whippet/whippet/services/server
 go 1.26.0
 
 require (
+	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/gorilla/websocket v1.5.3
 	github.com/kywk/corgi/sdks/go v0.1.0
 	github.com/kywk/rudy v0.2.0

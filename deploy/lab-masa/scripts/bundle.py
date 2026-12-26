@@ -36,7 +36,7 @@ def freeze(dest, ref, working):
         return run("git", "-C", ROOT, *args)
 
     commit = git("rev-parse", "--verify", "--end-of-options", ref+"^{commit}").decode().strip()
-    roots = [*PARTS.values(), "contracts/tools/registry.json"]
+    roots = [*PARTS.values(), "contracts/tools/registry.json", "contracts/tools/interactive-v1.json"]
     listing = (git("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *roots)
                if working else git("ls-tree", "-rz", "--name-only", commit, "--", *roots))
     digest = hashlib.sha256()
