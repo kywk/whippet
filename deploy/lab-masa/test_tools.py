@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent/"scripts"))
+import bundle
 import checks
 import provision
 import operations
@@ -71,12 +72,62 @@ class Commands(unittest.TestCase):
             self.assertFalse(writes)
 
     def test_snapshot_includes_server_module(self):
-        import bundle
         bundle.freeze(self.root, "HEAD", True)
         for name in ("services/server/go.mod", "services/server/go.sum", "services/server/Dockerfile",
                      "runtimes/worker/skills/test-author/SKILL.md", "contracts/tools/registry.json",
                      "contracts/tools/interactive-v1.json"):
             self.assertTrue((self.root/name).is_file(), name)
+
+    def test_migration_bundle(self):
+        source = bundle.ROOT/"services/server/db/migration"
+        for count in (1, 2):
+            folder = self.root/str(count)
+            folder.mkdir()
+            for name in bundle.MIGRATIONS[:count]:
+                (folder/name).write_bytes((source/name).read_bytes())
+            target = folder/"sql"
+            hashes = bundle.package_sql(folder, target)
+            self.assertIsInstance(hashes, str if count == 1 else dict)
+            manifest = folder/"manifest.json"
+            manifest.write_text(json.dumps(dict(sql=hashes)))
+            trusted = bundle.sha(manifest)
+            _, files = bundle.verified_manifest(folder, trusted)
+            self.assertEqual([f.name for f in files], list(bundle.MIGRATIONS[:count]))
+            for path in files:
+                original = path.read_bytes()
+                path.write_bytes(original+b" ")
+                with self.assertRaises(ValueError):
+                    bundle.verified_manifest(folder, trusted)
+                path.write_bytes(original)
+            extra = bundle.MIGRATIONS[1] if count == 1 else "V3__unknown.sql"
+            (target/extra).touch()
+            with self.assertRaises(ValueError):
+                bundle.verified_manifest(folder, trusted)
+
+    def test_migration_history(self):
+        db = Database.__new__(Database)
+        files = bundle.migration_files(bundle.ROOT/"services/server/db/migration")
+        v1 = ["1", "SQL", "V1__schema.sql", True, -1803812396]
+        v2 = ["2", "SQL", "V2__interactive_mcp.sql", True, -507970979]
+        db.empty = True
+        db.baseline(files)
+        db.empty = False
+        with patch.object(db, "query") as query:
+            query.return_value = json.dumps([v1])
+            db.baseline(files[:1], complete=True)
+            db.baseline(files)
+            with self.assertRaisesRegex(ValueError, "incomplete"):
+                db.baseline(files, complete=True)
+            query.return_value = json.dumps([v1, v2])
+            db.baseline(files, complete=True)
+            with self.assertRaises(ValueError):
+                db.baseline(files[:1])
+            for rows in ([], [v2], [v1, v1], [v2, v1], [v1, ["3", *v2[1:]]],
+                         [v1, [*v2[:3], False, v2[-1]]], [[*v1[:-1], 0], v2],
+                         [v1, [*v2[:-1], 0]], [v1, v2, ["3", *v2[1:]]]):
+                query.return_value = json.dumps(rows)
+                with self.subTest(rows=rows), self.assertRaises(ValueError):
+                    db.baseline(files)
 
     def test_lab_ca_guard(self):
         ca = self.root/"ca.pem"

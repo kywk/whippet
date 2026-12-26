@@ -16,4 +16,4 @@
 - 尚未定案：具體 Go router、前端元件庫、串流實作套件。由對應 owner 選擇最小可用方案。
 
 
-Flyway 以單一 baseline 建立 PostgreSQL schema。Server 啟動只核對 schema 版本。Server MCP 使用 Go SDK 的 Streamable HTTP，瀏覽器租約獨立於傳輸連線。
+Flyway 從 V1 起按連續整數版號遞增，部署端執行 migrate 與 validate。Server 啟動及健康檢查逐版核對歷史順序、成功狀態與 checksum，不自行遷移。Server MCP 使用 Go SDK 的 Streamable HTTP，瀏覽器租約獨立於傳輸連線。

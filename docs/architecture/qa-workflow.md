@@ -64,7 +64,7 @@ sequenceDiagram
 
 ## 三、資料與競態
 
-以現有 PostgreSQL 單一 V1 baseline 建立下列資料。先在隔離空庫做 Flyway 與同源建置。已套用舊 V1 的 Lab 不直接覆寫 checksum，依[部署手冊](../requirements/qa-workflow/operations.md)切換獨立新庫。
+以下資料以 PostgreSQL V1 為基線，後續變更依序追加 Flyway 遷移。先在隔離空庫做 Flyway 與同源建置。既有庫依[部署手冊](../requirements/qa-workflow/operations.md)核對歷史，checksum 相符才可升級。
 
 | 資料 | 最小欄位與限制 |
 | --- | --- |

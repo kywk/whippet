@@ -10,7 +10,7 @@ import uuid
 import zlib
 from pathlib import Path
 
-from bundle import run, require, SQL, sha
+from bundle import run, require, sha
 
 
 def docker(*args, **opts):
@@ -65,14 +65,19 @@ class Database:
     def query(self, query):
         return sql(self.container, self.owner, self.db, query)
 
-    def baseline(self, folder):
-        if not self.empty:
-            actual = self.query("SELECT checksum FROM public.flyway_schema_history "
-                                "WHERE version='1' AND success")
-            require(actual == checksum(folder/"sql"/SQL), "V1 mismatch: use isolated new database")
-            require(self.query("SELECT count(*) FROM public.flyway_schema_history "
-                               "WHERE NOT success OR version IS DISTINCT FROM '1'") == "0",
-                    "unsupported schema")
+    def baseline(self, files, *, complete=False):
+        if self.empty and not complete:
+            return
+        history = json.loads(self.query("""
+            SELECT coalesce(json_agg(json_build_array(version, type, script, success, checksum)
+                                     ORDER BY installed_rank), '[]'::json)
+            FROM public.flyway_schema_history
+        """))
+        require(0 < len(history) <= len(files), "unsupported schema")
+        for version, (row, path) in enumerate(zip(history, files), 1):
+            require(row == [str(version), "SQL", path.name, True, int(checksum(path))],
+                    f"V{version} mismatch: check Flyway history")
+        require(not complete or len(history) == len(files), "incomplete migration")
 
     def backup(self, config):
         dest = Path(tempfile.mkdtemp(prefix="backup-", dir=self.root))

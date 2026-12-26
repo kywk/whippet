@@ -4,42 +4,50 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strconv"
 )
 
-// CheckSchemaVersion verifies the Flyway baseline before the server accepts work.
+// CheckSchemaVersion verifies every installed migration, ignoring successful
+// unversioned callbacks. A matching latest version alone cannot prove V1 is intact.
 func CheckSchemaVersion(ctx context.Context, conn *sql.DB) error {
-	expected := ExpectedVersion()
-	var actual sql.NullString
-	var failed bool
-	var versioned int
-	var checksum sql.NullInt32
-	err := conn.QueryRowContext(ctx, `SELECT
- (SELECT version FROM public.flyway_schema_history WHERE version IS NOT NULL ORDER BY installed_rank DESC LIMIT 1),
- EXISTS (SELECT FROM public.flyway_schema_history WHERE NOT success),
- (SELECT count(*) FROM public.flyway_schema_history WHERE version IS NOT NULL),
- (SELECT checksum FROM public.flyway_schema_history WHERE version IS NOT NULL ORDER BY installed_rank DESC LIMIT 1)`).Scan(&actual, &failed, &versioned, &checksum)
+	rows, err := conn.QueryContext(ctx, `SELECT version, checksum, success
+ FROM public.flyway_schema_history WHERE version IS NOT NULL OR NOT success
+ ORDER BY installed_rank`)
 	if err != nil {
-		return fmt.Errorf("schema version: expected %s, actual unavailable: %w", expected, err)
+		return fmt.Errorf("schema version: expected %s, actual unavailable: %w", ExpectedVersion(), err)
 	}
-	if !actual.Valid {
-		return fmt.Errorf("schema version: expected %s, actual none", expected)
+	defer rows.Close()
+	last := "none"
+	count := 0
+	for rows.Next() {
+		var version sql.NullString
+		var checksum sql.NullInt32
+		var success bool
+		if err := rows.Scan(&version, &checksum, &success); err != nil {
+			return err
+		}
+		if !success {
+			return fmt.Errorf("schema version: expected %s, actual %s (failed migration: true)", ExpectedVersion(), version.String)
+		}
+		if count >= len(checksums) || version.String != strconv.Itoa(count+1) {
+			return fmt.Errorf("schema version: expected V1 through V%s, actual %s at position %d", ExpectedVersion(), version.String, count+1)
+		}
+		if !checksum.Valid || checksum.Int32 != checksums[count] {
+			return fmt.Errorf("schema checksum V%s: expected %d, actual %v", version.String, checksums[count], checksum.Int32)
+		}
+		last = version.String
+		count++
 	}
-	if actual.String != expected || failed {
-		return fmt.Errorf("schema version: expected %s, actual %s (failed migration: %t)", expected, actual.String, failed)
+	if err := rows.Err(); err != nil {
+		return err
 	}
-	if versioned != 1 {
-		return fmt.Errorf("schema version: expected exactly one versioned migration, actual %d", versioned)
-	}
-	if want := ExpectedChecksum(); !checksum.Valid || checksum.Int32 != want {
-		return fmt.Errorf("schema checksum: expected %d, actual %v", want, checksum.Int32)
+	if count != len(checksums) {
+		return fmt.Errorf("schema version: expected %s, actual %s", ExpectedVersion(), last)
 	}
 	return nil
 }
 
-// MatchesBaseline compares only versioned migrations, excluding Flyway callbacks.
+// MatchesBaseline keeps health checks consistent with startup validation.
 func MatchesBaseline(ctx context.Context, conn *sql.DB, checksum int32) bool {
-	var match bool
-	err := conn.QueryRowContext(ctx, `SELECT count(*)=1 AND bool_and(version=$1 AND success AND checksum=$2)
- FROM public.flyway_schema_history WHERE version IS NOT NULL`, ExpectedVersion(), checksum).Scan(&match)
-	return err == nil && match
+	return checksum == ExpectedChecksum() && CheckSchemaVersion(ctx, conn) == nil
 }

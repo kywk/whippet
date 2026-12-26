@@ -11,7 +11,7 @@ Server 提供 HTTP API、PostgreSQL 工作佇列、Manager WebSocket、對話、
 
 ## 執行
 
-需求為 Go 1.26.0 以上（映像使用 1.26.12）、已套用 Flyway V1 且可連線的 PostgreSQL，以及 Server 可寫入的附件目錄。依賴固定於 `go.mod`／`go.sum`。[本機 Compose 操作](../../README.md#本機啟動)
+需求為 Go 1.26.0 以上（映像使用 1.26.12）、已套用全部 Flyway 遷移 且可連線的 PostgreSQL，以及 Server 可寫入的附件目錄。依賴固定於 `go.mod`／`go.sum`。[本機 Compose 操作](../../README.md#本機啟動)
 
 獨立開發時，在 `services/server/` 執行：
 
@@ -25,7 +25,7 @@ go mod download all
 go run -mod=readonly ./cmd/server
 ```
 
-部署時由 Flyway 套用 db/migration/V1__schema.sql。Server 啟動時檢查 flyway_schema_history，版本不符即拒絕啟動。
+部署時由 Flyway 依序套用 db/migration 下的版本檔。V1 建立基線，V2 新增外部 MCP 資料表。Server 啟動和健康檢查逐版比對 flyway_schema_history 與內嵌檔案，漏版、錯序、失敗或 checksum 不符均拒絕。
 
 | 環境變數 | 預設／用途 |
 | --- | --- |

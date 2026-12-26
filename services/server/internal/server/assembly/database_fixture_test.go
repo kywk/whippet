@@ -164,7 +164,10 @@ func TestStartupSchemaVersion(t *testing.T) {
 	for _, tc := range []struct{ name, statement, want string }{
 		{"matching", "", ""}, {"mismatch", "UPDATE flyway_schema_history SET version='42'", "actual 42"},
 		{"empty", "DELETE FROM flyway_schema_history", "actual none"}, {"failed", "UPDATE flyway_schema_history SET success=false", "failed migration: true"},
-		{"checksum", "UPDATE flyway_schema_history SET checksum=checksum+1 WHERE version IS NOT NULL", "schema checksum"},
+		{"missing baseline", "DELETE FROM flyway_schema_history WHERE version='1'", "actual 2"},
+		{"pending upgrade", "DELETE FROM flyway_schema_history WHERE version<>'1'", "actual 1"},
+		{"baseline checksum", "UPDATE flyway_schema_history SET checksum=checksum+1 WHERE version='1'", "schema checksum V1"},
+		{"MCP checksum", "UPDATE flyway_schema_history SET checksum=NULL WHERE version='2'", "schema checksum V2"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, ctx := workspaceTestDB(t)

@@ -76,7 +76,9 @@ def validate(role, v):
     require(v["WEB_PORT"] != v["SERVER_PORT"], "連接埠重複")
     for name in ("server.crt", "server.key"):
         require((Path(v["WHIPPET_SERVER_TLS_DIR"]) / name).is_file(), name)
-    require((HERE.parent / "services/server/db/migration/V1__schema.sql").is_file(), "Flyway V1")
+    migrations = HERE.parent / "services/server/db/migration"
+    for script in ("V1__schema.sql", "V2__interactive_mcp.sql"):
+        require((migrations / script).is_file(), f"Flyway {script}")
 
 
 def run(role, path, apply):

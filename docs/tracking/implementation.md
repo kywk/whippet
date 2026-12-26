@@ -8,7 +8,8 @@
 
 2026-12-26 · 功能分支 `feature/external-ai` · [接續驗收](handoff/2026-12-26-external-ai-local.md)
 
-- 完成 · Server 整合 · XA-01 預設關閉的委派入口、身分與工作區政策。隔離 PostgreSQL A0/A1 2/2、既有 MCP 基準 16/16、Lab 打包 7/7 通過。[停用與 V1 切換限制](../../deploy/interactive.md)。
+- 完成 · Codex · 2026-12-26 · Flyway V1 還原至 d4a3b67，V2 新增外部 MCP。隔離 PostgreSQL 16.16、Flyway 13.13.0 驗證原地升級保留舊資料、空庫結構相同與重跑無差異。啟動及健康檢查 8/8、A0/A1 PostgreSQL、Lab 封裝 9/9、通用部署預檢 3/3 通過。
+- 完成 · Server 整合 · XA-01 預設關閉的委派入口、身分與工作區政策。隔離 PostgreSQL A0/A1 2/2、既有 MCP 基準 16/16、Lab 打包 7/7 通過。[停用與 V1 升級方式](../../deploy/interactive.md)。
 - 受阻 · 企業整合 · XA-02 [套件與用戶端](../../integrations/README.md)已交付。最小 M365 schema 3/3、正式契約 Node 6/6、A2 合成雙 issuer 與 Node 對 Go TLS 實測通過。未取得核准 M365 測試租戶，真實登入與上架待驗。
 - 完成 · 平台工具 · XA-03 八項唯讀工具、欄位政策與分頁。A3 通過原生 Run 比對、去敏、跨區拒絕及限流。[成本比較工具](../../scripts/test/external-ai/README.md)合成測試 4/4，真實費用未知。
 - 完成 · Server 工作流 · XA-04 收據、相似分流、草稿與 Plan 提案。A4、原生 Plan 與相似案例 28/28、匯入整合 6/6、Server 單元 11 套件通過。確認前零 Run，換版重送保留原版號。

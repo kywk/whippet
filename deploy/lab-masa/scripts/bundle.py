@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 PARTS = dict(server="services/server", web="apps/web", manager="services/manager",
              worker="runtimes/worker")
-SQL = "V1__schema.sql"
+MIGRATIONS = ("V1__schema.sql", "V2__interactive_mcp.sql")
 FLYWAY = "flyway/flyway:13.13.0"
 
 
@@ -79,16 +79,34 @@ def inspect_image(tag):
     return raw["Id"], raw["Os"]+"/"+raw["Architecture"]
 
 
+def migration_files(directory):
+    require(directory.is_dir() and not directory.is_symlink(), "invalid migration directory")
+    files = sorted(directory.iterdir())
+    names = tuple(path.name for path in files)
+    require(names in (MIGRATIONS[:1], MIGRATIONS) and
+            all(path.is_file() and not path.is_symlink() for path in files),
+            "unsupported migration set")
+    return files
+
+
+def package_sql(source, target):
+    files = migration_files(source)
+    target.mkdir()
+    for path in files:
+        shutil.copyfile(path, target/path.name)
+    hashes = {path.name: sha(target/path.name) for path in files}
+    return hashes[MIGRATIONS[0]] if len(files) == 1 else hashes
+
+
 def build(args):
     out = args.bundle
     out.mkdir(mode=0o700, parents=True)
     with tempfile.TemporaryDirectory() as tmp:
         src = Path(tmp)
         commit, snapshot = freeze(src, args.commit or "HEAD", args.worktree)
-        (out/"sql").mkdir()
-        shutil.copyfile(src/"services/server/db/migration"/SQL, out/"sql"/SQL)
+        hashes = package_sql(src/"services/server/db/migration", out/"sql")
         info = dict(commit=commit, snapshot=snapshot, platform=args.platform,
-                    mode="worktree" if args.worktree else "commit", sql=sha(out/"sql"/SQL), images={})
+                    mode="worktree" if args.worktree else "commit", sql=hashes, images={})
         for part, folder in PARTS.items():
             tag = f"whippet-masa-{part}:v2-{snapshot[:20]}-{args.platform.split('/')[-1]}"
             print("building", part, flush=True)
@@ -107,12 +125,22 @@ def build(args):
         print(json.dumps(info))
 
 
-def load(folder, group, expected):
+def verified_manifest(folder, expected):
     manifest = folder/"manifest.json"
     require(sha(manifest) == expected, "untrusted manifest")
     info = json.loads(manifest.read_text())
+    files = migration_files(folder/"sql")
+    hashes = info["sql"]
+    if isinstance(hashes, str):
+        hashes = {MIGRATIONS[0]: hashes}
+    require(hashes == {path.name: sha(path) for path in files}, "migration bundle damaged")
+    return info, files
+
+
+def load(folder, group, expected):
+    info, _ = verified_manifest(folder, expected)
     archive = folder/(group+".tar")
-    require(sha(archive) == info[group] and sha(folder/"sql"/SQL) == info["sql"], "bundle damaged")
+    require(sha(archive) == info[group], "bundle damaged")
     run("docker", "load", "-i", archive, timeout=900)
     images = {}
     for key in (["server", "web", "flyway"] if group == "lab" else ["manager", "worker"]):

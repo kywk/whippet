@@ -63,7 +63,7 @@ func run(dsn string, m *testing.M) (int, error) {
 	return m.Run(), nil
 }
 
-// migrateTemplate applies only the single V1 baseline: no seed callback, so
+// migrateTemplate applies all versioned migrations: no seed callback, so
 // every identity in these tests comes from the fixtures below.
 func migrateTemplate() error {
 	migrations, err := filepath.Abs("../../db/migration")

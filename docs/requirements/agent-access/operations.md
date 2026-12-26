@@ -4,8 +4,8 @@
 
 ## 部署順序
 
-1. 準備專用 PostgreSQL 空庫、Flyway、附件目錄、加密金鑰、TLS 信任鏈及可稽核的管理身分。固定 Server、Web、Worker、Manager、Bridge、技能、工具與 SDK 版本。不得用舊資料庫測試新版 V1。
-2. 執行單一 V1 migrate 與 validate，核對建置時的版本與 checksum。啟動 Server、Web，驗證無 Corgi 設定仍可管理來源。明確分開平台登入、管理、MCP、Bridge、節點與供應商身分。
+1. 準備專用 PostgreSQL 空庫、Flyway、附件目錄、加密金鑰、TLS 信任鏈及可稽核的管理身分。固定 Server、Web、Worker、Manager、Bridge、技能、工具與 SDK 版本。升級演練使用既有資料庫的隔離副本。
+2. 以完整版本目錄執行 Flyway migrate 與 validate，核對建置時的版本與 checksum。啟動 Server、Web，驗證無 Corgi 設定仍可管理來源。明確分開平台登入、管理、MCP、Bridge、節點與供應商身分。
 3. 先跑獨立部署。受管方式預載 Manager、Worker 映像與 Chromium，指定可用工作區和席位，核准內網模型端點及受測站。無網際網路環境需預備依賴、瀏覽器及本地服務。外部模式在 Agent 主機安裝 Bridge、設定受控根目錄與宿主後配對。若無受管節點，僅能使用已驗證可委派的階段，要求受管代登入或複驗的工作須明確阻擋。
 4. 再跑混合部署。依 [Corgi 清單](corgi.md) 設定母案，測試兩個工作區。接入後關閉測試 Gateway，確認未選用 Corgi 的任務仍可完成。
 5. 每批記錄部署版本、相依服務、測試資料、回收狀態及未驗項。測試帳號、實際金鑰、配對碼、瀏覽器狀態與原始機密報告不得寫入版控。

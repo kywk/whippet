@@ -4,7 +4,8 @@ Server 提供 `POST /mcp/interactive/v1`。預設回 404。XA-01 設定仍只開
 
 ## 部署前
 
-1. Server 與 Flyway 使用同一份 `services/server/db/migration/V1__schema.sql`。XA-01 新增身分、政策與事件表，XA-04 再加入 interactive_receipt 與 interactive_review，變更單一基線的 checksum。先在空的隔離庫套用並驗證。既有庫若不符，Server 會拒絕啟動，即使入口關閉也一樣。保留原庫與原映像，待核准的資料移轉完成再切換。勿直接改 Flyway 歷史或清空既有庫。
+1. 使用與 Server 同版的 `services/server/db/migration/`。空庫依序套用 V1 與 V2，已有 XA 前 V1（checksum `-1803812396`）的庫可保留資料升級。先排空工作、停止舊寫入端並驗證備份，再執行 Flyway migrate 與 validate。V2__interactive_mcp.sql 只新增身分、政策、事件、收據、待審查資料表與索引。即使入口未啟用，新 Server 也需要 V2。舊 Server 只接受 V1，回切須配對升級前的備份並先對帳。
+   若資料庫已套用含 XA 資料表的開發版 V1，或既有 checksum 不符，停止升級並保留原庫，先在副本核對結構與資料。不得直接修改 Flyway 歷史、repair 或清庫。
 2. 僅允許核准的服務端 MCP 用戶端經 HTTPS 連到這條路徑。入口拒絕帶 Origin 的請求。代理須保留 Authorization、Accept 及 MCP 協定標頭，不記錄憑證、本文或回應。限制入口流量，勿對外開放其他路徑。
 3. 確認 Server 能透過受信任 TLS 讀取指定的 JWKS。只接受 RS256 及帶有 kid 的簽章，金鑰至少 2048 位元，不跟隨重新導向。快取五分鐘，未知 kid 最快每十秒重新取鑰，驗證失敗即拒絕。
 4. 使用同版 Server 映像。自訂 `WHIPPET_TOOL_REGISTRY_PATH` 時，將 `contracts/tools/interactive-v1.json` 一起放在該註冊表旁。
@@ -50,7 +51,7 @@ services:
 
 ## XA-03 唯讀政策
 
-XA-03 的 interactive-v1.json 1.1 與 XA-01 共用 V1。升級至 XA-04 時請依部署前說明更換基線與註冊表。先在 profile 的 tools 加入核准工具，再由管理員按[匯入手冊](../services/server/cmd/interactive-import/README.md)先試算後套用。下面是完整可選清單，部署時只選必要項目。每次呼叫依當前工作區成員資格、入口與政策重新判斷。欄位名稱在同一政策的所有工具共用。
+使用 V2 與 interactive-v1.json 1.2。先在 profile 的 tools 加入核准工具，再由管理員按[匯入手冊](../services/server/cmd/interactive-import/README.md)先試算後套用。下面是完整可選清單，部署時只選必要項目。每次呼叫依當前工作區成員資格、入口與政策重新判斷。欄位名稱在同一政策的所有工具共用。
 
 | 可加開工具 | 可增加的 allowedFields |
 | --- | --- |
@@ -67,7 +68,7 @@ XA-03 的 interactive-v1.json 1.1 與 XA-01 共用 V1。升級至 XA-04 時請�
 
 ## XA-04 草稿與計畫
 
-先在隔離庫安裝本版 V1，搭配 Server、匯入工具及 interactive-v1.json 1.2。先驗唯讀，再逐工作區開放提案。Web 審查頁尚未部署時只做隔離驗收。無須設定 planner 或模型。
+先在隔離庫遷移至 V2，搭配 Server、匯入工具及 interactive-v1.json 1.2。先驗唯讀，再逐工作區開放提案。Web 審查頁尚未部署時只做隔離驗收。無須設定 planner 或模型。
 
 - 在 profile 與政策的 tools 同時加入 draft_get、plan_get。核准寫入時再加入 draft_create、plan_propose。保留 workspace_list。身分需為現有 QA 或工作區管理員。寫入另需委派 whippet.propose 與 whippet.read，工作區須已確認範圍。每人每分鐘最多十次寫入，重送也計入。
 - 政策 allowedFields 建議包含 workspaceId、name、testId、editingSessionId、revision、contextRevision、planRevision、planId、status、reviewUrl、nextAction。依核准範圍加 description、stages。缺少欄位就不回傳，請先驗證草稿鍵和連結齊全。stages 只回去敏識別、標題、動作與進度，詳細參數在 Web 核對。

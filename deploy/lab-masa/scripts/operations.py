@@ -8,7 +8,7 @@ import ssl
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from bundle import load, require, sha
+from bundle import load, require, sha, verified_manifest
 from database import Database, docker, inspect
 
 HERE = Path(__file__).resolve().parents[1]
@@ -65,9 +65,9 @@ def services(cfg):
 def deploy(cfg, db, args, old):
     require(db.empty == args.empty and (not db.empty or not old), "empty target requires explicit new stack")
     require(re.fullmatch("[a-zA-Z0-9_-]{12,}", cfg["PASSWORD"]), "DB password format")
-    require(sha(args.bundle/"manifest.json") == args.manifest_sha256, "untrusted manifest")
+    _, files = verified_manifest(args.bundle, args.manifest_sha256)
     require(not db.empty or not any(db.reports.iterdir()), "new stack needs empty reports")
-    db.baseline(args.bundle)
+    db.baseline(files)
     images = load(args.bundle, "lab", args.manifest_sha256)
     db.backup(args.config)
     state = db.root/"current.json"
@@ -85,7 +85,7 @@ def deploy(cfg, db, args, old):
     compose("config", "-q")
     compose("run", "--rm", "--no-deps", "migrate")
     db.empty = False
-    db.baseline(args.bundle)
+    db.baseline(files, complete=True)
     try:
         compose("up", "-d", "--wait", "--wait-timeout", "120", "server", "web")
         live = services(cfg)

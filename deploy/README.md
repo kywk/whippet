@@ -55,7 +55,7 @@ docker compose --env-file deploy/.env -f deploy/compose.server.yml \
 docker compose --env-file deploy/.env -f deploy/compose.server.yml up -d --no-build --wait
 ```
 
-Flyway 在空資料庫建立 V1，正式環境的 Workspace、測試與開發身分起始為空。切換 profile 不會清除既有資料。要清除本機範例環境的資料庫並重新載入種子，請先停止 Manager，再執行 `sh scripts/db/reset-local.sh`。此指令會清空目前 `deploy/.env` 指向的資料庫。
+Flyway 在空庫依序建立 V1 與 V2，已有相符 V1 的資料庫只套用 V2。正式環境的 Workspace、測試與開發身分起始為空。切換 profile 不會清除既有資料。要清除本機範例環境的資料庫並重新載入種子，請先停止 Manager，再執行 `sh scripts/db/reset-local.sh`。此指令會清空目前 `deploy/.env` 指向的資料庫。
 
 Manager 若與 Server 共用 Docker daemon，沿用上方本機 runner 啟動指令。部署在其他主機時，設定該主機的 `SERVER_URL`、相同的 `MANAGER_TOKEN` 與可寫入的 `WORK_DIR`，只使用 `compose.runner.yml`。使用私有 CA 時加上 `compose.runner.ca.yml`。 [Manager 部署](../services/manager/README.md#建置與啟動) · [Compose HTTPS 設定](../services/server/README.md#compose-https)
 

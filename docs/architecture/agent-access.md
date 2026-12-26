@@ -68,7 +68,7 @@ flowchart TD
 | delivery_receipts / audit | 依已驗證主體、工作區、動作、冪等鍵唯一，保存請求摘要、結果參照與錯誤。記錄配對、權限、檢查、帳密交付、工具、取消、採認與發佈，不記秘密 |
 | execution_evidence | 每次正式 attempt 一個終態證據清單，保存腳本、bundle、角色與環境摘要、附件雜湊、驗證結論及失效原因。保留不通過紀錄 |
 
-V1 直接建立上述最終形狀。移除對 dev-workspace-admin 與 dev-qa 的無條件外鍵寫入，測試身分由隔離 fixture 提供。Server 啟動與健康檢查同驗單一成功 V1 及建置 checksum。禁止自動 repair 或 clean。
+V1 直接建立上述最終形狀。移除對 dev-workspace-admin 與 dev-qa 的無條件外鍵寫入，測試身分由隔離 fixture 提供。後續結構由新版遷移追加。Server 啟動與健康檢查逐版核對成功紀錄及建置 checksum。禁止自動 repair 或 clean。
 
 ## 4. Bridge 配對、探測與接單
 

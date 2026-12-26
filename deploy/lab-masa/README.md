@@ -9,7 +9,7 @@
 - HOST 取自 socket.gethostname()，ENGINE 取自 `docker info --format '{{.ID}}'`。CA 為絕對路徑，CA_SHA256 由獨立可信管道核對。ORIGIN 填 Whippet HTTPS origin，僅支援根路徑。ADMIN_TOKEN 對應 WHIPPET_ADMIN_TOKEN。
 - POSTGRES 填容器名稱，DB_PROJECT 與 PG_MOUNT 對照 Compose 專案標籤及 /var/lib/postgresql/data 的 Source。服務標籤須為 postgres，容器本機須能以 OWNER 執行 psql、pg_dump。DB 以 whippet_ 開頭，PASSWORD 至少 12 碼英數、底線或連字號。REPORTS 指向 UID 65532 可寫入的專屬 artifacts 絕對目錄。既有代理導向 PROJECT-web-1 的 80 埠並保留 WebSocket。
 - 同目錄 server.env 使用原始 KEY=value，提供 MANAGER_TOKEN、WHIPPET_ADMIN_TOKEN、WHIPPET_SECRET_MASTER_KEY。tls/server.crt 的 SAN 包含 PROJECT-server-1，tls/server.key 僅給 Server 讀取，CA 須涵蓋內外部信任鏈。key-recovery.md 記錄獨立保管的原金鑰版本與復原程序。備份包含私有設定，須使用加密受限儲存區。
-- Super Admin 從「受管 Manager」查看系統健康狀態。Server 以內嵌 V1 計算 checksum。私有 server.env 設定 `WHIPPET_HEALTH_WORKSPACE_ID` 和 `WHIPPET_HEALTH_MANAGER_ID`（不含 `manager:`）。健康狀態涵蓋 Server、DB、Flyway、儲存、保管庫、Manager、容量、Worker 與站點。超過 90 秒或缺少證據時顯示未知。
+- Super Admin 從「受管 Manager」查看系統健康狀態。部署工具逐版核對 Flyway checksum。私有 server.env 設定 `WHIPPET_HEALTH_WORKSPACE_ID` 和 `WHIPPET_HEALTH_MANAGER_ID`（不含 `manager:`）。健康狀態涵蓋 Server、DB、Flyway、儲存、保管庫、Manager、容量、Worker 與站點。超過 90 秒或缺少證據時顯示未知。
 - CA 使用公開 PEM 憑證包，包含入口、Server、Gateway 及意圖分類服務所需的信任根，勿混入私鑰。Compose 將同一檔案唯讀掛入 Server 的 `/run/lab-ca.pem`（`SSL_CERT_FILE`）和 Web 的 `/ca.pem`。Runner 以 `SERVER_CA_FILE` 和 `WHIPPET_AUTHOR_INTENT_CA_FILE` 讀取。確保容器使用者可讀。換發時重核 CA_SHA256，重建相關容器並重新診斷。
 
 ## 指令順序
@@ -28,7 +28,11 @@ scripts/doctor.sh --config "$C" --json
 scripts/smoke.sh --config "$C" --workspace "$TEST_WS" --site "$FIXED_SITE" --operator "$OPERATOR" --confirm-write
 ```
 
-build 預設固定 HEAD，可選 --commit 或 --worktree。快照只納入元件建置來源、內附 Corgi SDK 與工具註冊表，勿在來源樹存放私密資料。清單記錄 Docker image ID。新環境 --empty 無歷史，要求空庫、空報告及新專案。可用 `scripts/backup.sh --config "$C"` 單獨備份。一般更新省略 --empty，先排空寫入，保留前一版封裝與私有設定。部署自動備份並以無網路暫存容器還原驗讀。V1 不符時維持舊環境，禁止 repair。先驗收隔離新庫，再授權切換。失敗先停止新寫入、保留產物並對帳，恢復原設定與金鑰，用原封裝對原庫重新部署，核對健康與舊報告。需要資料復原時先將 database.dump 用 pg_restore 還原至另一空庫並解開 reports.tar，核對 verified.json 後才切換。
+build 預設固定 HEAD，可選 --commit 或 --worktree。快照只納入元件建置來源、內附 Corgi SDK 與工具註冊表，勿在來源樹存放私密資料。清單記錄 Docker image ID。僅含 V1 的舊版快照沿用 `sql` 單一 SHA-256。新版 `sql` 以檔名對應 SHA-256，包含 `V1__schema.sql` 和 `V2__interactive_mcp.sql`。Lab 與工作站都要帶完整 sql 目錄，缺檔、多檔或雜湊不符即停止。
+
+- 新環境使用 `--empty`，要求空庫、空報告及新專案。Flyway 依序套用封裝內全部版本。
+- 既有庫省略 `--empty`，先排空寫入，保留前一版封裝與私有設定。原始 V1 可直接用新版封裝執行 migrate，已達 V2 可重跑。部署前按安裝順序逐筆核對版號、SQL 類型、檔名、成功狀態與 checksum。未知、失敗、重複、跳版或 checksum 不符即停止，禁止 repair。部署自動備份並以無網路暫存容器還原驗讀。migrate 後須完整符合封裝才啟動 Server 與 Web。
+- 可用 `scripts/backup.sh --config "$C"` 單獨備份。失敗時停止新寫入、保留產物並對帳。舊封裝不可直接套用到 V2 庫。若須回退，先核對 verified.json，將升級前的 database.dump 用 pg_restore 還原至另一空庫並解開 reports.tar，恢復原設定與金鑰，以相符封裝驗收健康與舊報告後再授權切換。
 
 ## 工作區與 Corgi v2
 
