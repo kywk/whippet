@@ -35,6 +35,8 @@ stdin 限一個 16 KiB 以內的 UTF-8 JSON 物件。兩個陣列都必填，可
 
 XA-03 依[部署欄位表](../../../../deploy/interactive.md#xa-03-唯讀政策)選取工具及欄位。tools 必含 workspace_list 且不得超出 profile，allowedFields 必含 workspaceId、name。兩者都拒絕重複值。若只增加報告摘要，可在 profile 與政策的 tools 同時加入 report_get，並在政策的 allowedFields 增加 runId、result、stages、errorCategory。更新時送完整清單。
 
+XA-04 的草稿與計畫依[部署說明](../../../../deploy/interactive.md#xa-04-草稿與計畫)選擇工具與欄位。先以同版 profile 和註冊表核對，只有取得寫入核准的工作區才加入 draft_create、plan_propose。政策不會授予 OAuth scope。budget 維持空物件。
+
 預設唯讀核對操作人（site_admin 或 superadmin）、入口、ID 和版本。
 套用時重驗，整批異動和每筆 interactive_event 稽核一起提交，版本各加一。
 若連線中斷導致提交結果不明，先核對版本與稽核再重試。

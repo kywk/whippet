@@ -19,6 +19,7 @@ import (
 type Principal struct {
 	Profile Profile
 	Subject string
+	Propose bool
 }
 
 type Verifier struct {
@@ -133,7 +134,7 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (Principal, int) {
 		if !now.Before(c.Expiry.Time()) || c.ValidateWithLeeway(jwt.Expected{Time: now}, 0) != nil {
 			return deny, 401
 		}
-		principal := Principal{p, subject}
+		principal := Principal{p, subject, slices.Contains(strings.Fields(scope), "whippet.propose")}
 		if !slices.Contains(strings.Fields(scope), "whippet.read") {
 			return principal, 403
 		}

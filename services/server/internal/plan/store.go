@@ -78,9 +78,9 @@ func lockBySessionID(ctx context.Context, q *sql.Tx, session string) (*Plan, err
 	return scanPlan(q.QueryRowContext(ctx, `SELECT `+planColumns+` FROM plans WHERE editing_session_id=$1 FOR UPDATE`, session))
 }
 
-func saveManualPlan(ctx context.Context, q core.QueryDB, id, test, session string, revision, baseRevision int, contextRevision int64, stages string) (*Plan, error) {
-	return scanPlan(q.QueryRowContext(ctx, `INSERT INTO plans(id,test_id,editing_session_id,revision,base_revision,context_revision,status,stages,script_origin) VALUES($1,$2,$3,$4,$5,$6,'draft',$7,'manual')
- ON CONFLICT(editing_session_id) DO UPDATE SET revision=EXCLUDED.revision,base_revision=EXCLUDED.base_revision,context_revision=EXCLUDED.context_revision,status='draft',stages=EXCLUDED.stages,validation_run_id=NULL,error=NULL,through_stage_id=NULL,script_origin='manual' RETURNING `+planColumns, id, test, session, revision, baseRevision, contextRevision, stages))
+func saveEditedPlan(ctx context.Context, q core.QueryDB, id, test, session string, revision, baseRevision int, contextRevision int64, stages, origin string) (*Plan, error) {
+	return scanPlan(q.QueryRowContext(ctx, `INSERT INTO plans(id,test_id,editing_session_id,revision,base_revision,context_revision,status,stages,script_origin) VALUES($1,$2,$3,$4,$5,$6,'draft',$7,$8)
+ ON CONFLICT(editing_session_id) DO UPDATE SET revision=EXCLUDED.revision,base_revision=EXCLUDED.base_revision,context_revision=EXCLUDED.context_revision,status='draft',stages=EXCLUDED.stages,validation_run_id=NULL,error=NULL,through_stage_id=NULL,script_origin=EXCLUDED.script_origin RETURNING `+planColumns, id, test, session, revision, baseRevision, contextRevision, stages, origin))
 }
 
 func insertStageBinding(ctx context.Context, q core.Execer, run, plan, stage, binding string) error {

@@ -99,3 +99,19 @@ func TestReadPolicySubset(t *testing.T) {
 		}
 	}
 }
+
+func TestProposalPolicyRequiresProfile(t *testing.T) {
+	raw := strings.NewReplacer(`"workspace_list"`, `"workspace_list","draft_get","plan_get","draft_create","plan_propose"`, `"name"`, `"name","testId","editingSessionId","revision","contextRevision","planRevision","planId","status","stages","reviewUrl","nextAction"`).Replace(exampleBatch)
+	b, err := readBatch(strings.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile := identity.Profile{ID: "enterprise", Issuer: "https://id.example.org", Tenant: "example", Tools: identity.ReadTools}
+	if b.checkProfiles([]identity.Profile{profile}) == nil {
+		t.Fatal("write enabled on read profile")
+	}
+	profile.Tools = b.Policies[0].Tools
+	if err = b.checkProfiles([]identity.Profile{profile}); err != nil {
+		t.Fatal(err)
+	}
+}

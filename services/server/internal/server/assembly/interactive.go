@@ -29,6 +29,6 @@ func configureInteractive(api *httpapi.API, db *sql.DB, path string, transport h
 	if err != nil {
 		return err
 	}
-	api.Interactive, err = interactive.New(db, identity.NewVerifier(profiles, transport), registry)
+	api.Interactive, err = interactive.New(db, identity.NewVerifier(profiles, transport), registry, api.Reviews)
 	return err
 }

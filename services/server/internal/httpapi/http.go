@@ -17,6 +17,7 @@ import (
 	"github.com/whippet/whippet/services/server/internal/author"
 	"github.com/whippet/whippet/services/server/internal/core"
 	"github.com/whippet/whippet/services/server/internal/customreport"
+	"github.com/whippet/whippet/services/server/internal/interactive"
 	"github.com/whippet/whippet/services/server/internal/node"
 	"github.com/whippet/whippet/services/server/internal/run"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
@@ -46,6 +47,7 @@ type HealthConfig struct {
 
 type API struct {
 	Interactive       http.Handler
+	Reviews           *interactive.Reviews
 	progress          progressHub
 	Health            HealthConfig
 	services          Dependencies
@@ -181,6 +183,11 @@ func (a *API) Handler(managerConnect http.Handler) http.Handler {
 	workspace("PATCH /api/workspaces/{id}", core.ManageSettings, a.patchWorkspace)
 	workspace("GET /api/workspaces/{id}/members", core.ManageMembers, a.workspaceMembers)
 	workspace("PUT /api/workspaces/{id}/members/{userId}", core.ManageMembers, a.updateWorkspaceMember)
+	if a.Reviews != nil {
+		workspace("GET /api/workspaces/{id}/interactive-reviews", core.UseTests, a.interactiveReview)
+		workspace("GET /api/workspaces/{id}/interactive-reviews/{reviewId}", core.UseTests, a.interactiveReview)
+		workspace("POST /api/workspaces/{id}/interactive-reviews/{reviewId}", core.UseTests, a.interactiveReview)
+	}
 	workspace("GET /api/workspaces/{id}/tests", core.UseTests, a.tests)
 	workspace("GET /api/workspaces/{id}/run-activity", core.UseTests, a.runActivity)
 	workspace("GET /api/workspaces/{id}/archived-tests", core.UseTests, a.archivedTests)
