@@ -1,6 +1,6 @@
 # Whippet 部署
 
-[本機啟動](#本機啟動) · [Server TLS](../services/server/README.md#compose-https) · [Manager](../services/manager/README.md) · [Corgi 設定](../docs/guides/corgi-operations-runbook.md)
+[通用人工發布與預檢](release.md) · [本機啟動](#本機啟動) · [Server TLS](../services/server/README.md#compose-https) · [Manager](../services/manager/README.md) · [Corgi 設定](../docs/guides/corgi-operations-runbook.md)
 
 ## 準備與啟動
 

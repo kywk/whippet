@@ -2,6 +2,10 @@
 
 需求與技術邊界見 [MVP 規格](../requirements/mvp.md) 與 [架構設計](../architecture/design.md)。
 
+## 通用部署
+
+- 完成 · Codex · 2026-12-26 · [通用人工發布](../../deploy/release.md)與回復指南。隔離副本本機測試 3/3 通過，實跑兩端 Compose config，模擬映像檢查與啟動，未部署或還原。
+
 ## Web 介面整合
 
 - 完成 · Codex · 2026-12-26 · Whippet UI 1.0.0 修正低高度收合提示、首頁按鈕名稱與 WebKit 快捷鍵焦點順序，合併桌面重複截圖。Web 正式建置、RailHead 單元 2/2 及 Chromium、WebKit 工作區合成回歸通過，涵蓋 1024×450 與 1440×900 的滑鼠及 Tab 提示、手機管理抽屜返回首頁。
