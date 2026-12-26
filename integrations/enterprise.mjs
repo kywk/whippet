@@ -67,6 +67,34 @@ export function parseArguments(raw) {
   return args
 }
 
+function isUUID(value) {
+  return typeof value === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(value)
+}
+
+// Check the subset of registry keywords used by the four 1.3 writes before sending.
+function matchesInput(value, schema) {
+  switch (schema.type) {
+    case 'object':
+      return value !== null && typeof value === 'object' && !Array.isArray(value) &&
+        schema.required.every(key => Object.hasOwn(value, key)) &&
+        Object.entries(value).every(([key, item]) => Object.hasOwn(schema.properties, key) &&
+          matchesInput(item, schema.properties[key]))
+    case 'array':
+      return Array.isArray(value) && value.every(item => matchesInput(item, schema.items))
+    case 'integer':
+      return Number.isSafeInteger(value) && value >= schema.minimum
+    case 'string':
+      return typeof value === 'string' && (schema.format !== 'uuid' || isUUID(value)) &&
+        (!schema.pattern || new RegExp(schema.pattern).test(value)) &&
+        (!schema.enum || schema.enum.includes(value)) &&
+        (!schema.minLength || value.length >= schema.minLength) &&
+        (!schema.maxLength || [...value].length <= schema.maxLength) &&
+        (!schema['x-maxUtf8Bytes'] || Buffer.byteLength(value) <= schema['x-maxUtf8Bytes'])
+    default:
+      return false
+  }
+}
+
 export async function callTool(origin, token, mode, name, args, send = fetch, registry) {
   const tool = toolsFor(mode, registry).find(t => t.name === name)
   if (!tool) throw new Error('Tool unavailable')
@@ -78,8 +106,9 @@ export async function callTool(origin, token, mode, name, args, send = fetch, re
   if (!input || typeof input !== 'object' || Array.isArray(input) ||
       Object.keys(input).some(key => !Object.hasOwn(properties, key)) ||
       required.some(key => !Object.hasOwn(input, key)) ||
-      (tool.effect === 'candidate' && (typeof input.requestId !== 'string' ||
-        !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(input.requestId)))) {
+      (tool.effect !== 'read' && !isUUID(input.requestId)) ||
+      ((tool.effect === 'queue' || required.includes('assignmentId')) && !matchesInput(input, tool.inputSchema)) ||
+      (tool.effect === 'queue' && input.approvalId.toLowerCase() === input.requestId.toLowerCase())) {
     throw new Error('invalid_input')
   }
   const call = await connect(origin, token, send, tool)
