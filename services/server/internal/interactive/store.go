@@ -1,0 +1,88 @@
+// Package interactive serves only explicitly registered delegated-user tools.
+package interactive
+
+import (
+	"context"
+	"time"
+
+	"github.com/whippet/whippet/services/server/internal/access"
+	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/identity"
+)
+
+type resource struct {
+	ID       string `json:"workspaceId"`
+	Revision int64  `json:"revision"`
+	Policy   int64  `json:"policyRevision"`
+}
+type workspace struct {
+	resource
+	Name string
+}
+type request struct {
+	id, user, profile, tool string
+	started                 time.Time
+	identityRevision        int64
+	visible                 []workspace
+}
+
+// Use one snapshot for the identity, membership, policy and projected fields.
+// Site-wide administrative rights never replace membership on this endpoint.
+func (s *service) authorize(ctx context.Context, p identity.Principal, r *request) int {
+	if s.db == nil {
+		return 503
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT i.user_id,i.revision,i.enabled,
+ COALESCE(m.role,''),COALESCE(w.id::text,''),COALESCE(w.management_name,w.name,''),
+ COALESCE(w.management_revision,0),COALESCE(pol.revision,0)
+ FROM external_identity i
+ LEFT JOIN workspace_memberships m ON m.user_id=i.user_id AND i.enabled
+ LEFT JOIN interactive_policy pol ON pol.workspace_id=m.workspace_id AND pol.profile_id=$4
+ AND pol.enabled AND 'workspace_list'=ANY(pol.tools)
+ AND pol.allowed_fields @> ARRAY['workspaceId','name']
+ LEFT JOIN workspaces w ON w.id=pol.workspace_id AND w.archive_status='active'
+ WHERE i.issuer=$1 AND i.tenant=$2 AND i.subject=$3 ORDER BY w.id`, p.Profile.Issuer, p.Profile.Tenant, p.Subject, p.Profile.ID)
+	if err != nil {
+		return 503
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var role access.MemberRole
+		var item workspace
+		var enabled bool
+		if rows.Scan(&r.user, &r.identityRevision, &enabled, &role, &item.ID, &item.Name, &item.Revision, &item.Policy) != nil {
+			return 503
+		}
+		if enabled && item.ID != "" && access.AllowsWorkspace(access.PermissionsForWorkspace(core.NoSiteRole, role), core.UseTests) {
+			r.visible = append(r.visible, item)
+		}
+	}
+	if rows.Err() != nil {
+		return 503
+	}
+	if len(r.visible) == 0 {
+		return 403
+	}
+	return 200
+}
+
+func (s *service) record(ctx context.Context, r *request, code string, resources []resource) error {
+	if s.db == nil {
+		return core.ErrInvalid
+	}
+	outcome := "allowed"
+	if code != "" {
+		outcome = "denied"
+	}
+	if code == "temporarily_unavailable" {
+		outcome = "failed"
+	}
+	if resources == nil {
+		resources = []resource{}
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO interactive_event
+ (correlation_id,user_id,profile_id,tool,tool_version,resources,elapsed_ms,outcome,denial_code)
+ VALUES ($1,NULLIF($2,''),NULLIF($3,''),$4,$5,$6,$7,$8,NULLIF($9,''))`,
+		r.id, r.user, r.profile, r.tool, s.version, core.JSONText(resources), time.Since(r.started).Milliseconds(), outcome, code)
+	return err
+}

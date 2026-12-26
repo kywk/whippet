@@ -65,6 +65,7 @@ def main():
         shutil.copy2(REPO / 'scripts/local-mcp' / name, ROOT / 'transport' / name)
     shutil.copy2(REPO / 'deploy/local-mcp-service.py', ROOT / 'service.py')
     shutil.copy2(REPO / 'contracts/tools/registry.json', ROOT / 'registry.json')
+    shutil.copy2(REPO / "contracts/tools/interactive-v1.json", ROOT / "interactive-v1.json")
     shutil.copytree(REPO / 'runtimes/worker/skills', ROOT / 'skills', dirs_exist_ok=True)
     # Docker receives only the new database password through process environment.
     env = {'PATH': os.environ['PATH'], 'HOME': str(Path.home()),

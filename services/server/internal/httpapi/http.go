@@ -45,6 +45,7 @@ type HealthConfig struct {
 }
 
 type API struct {
+	Interactive       http.Handler
 	progress          progressHub
 	Health            HealthConfig
 	services          Dependencies
@@ -128,6 +129,9 @@ func (a *API) Handler(managerConnect http.Handler) http.Handler {
 		writeJSON(w, 200, map[string]string{"status": "ready"})
 	})
 	mux.Handle("/mcp", boundedRequest(a.mcpHandler()))
+	if a.Interactive != nil {
+		mux.Handle("/mcp/interactive/v1", boundedRequest(a.Interactive))
+	}
 	a.registerManagementRoutes(mux)
 	a.registerAgentAdminRoutes(mux)
 	a.registerCorgiRoutes(mux)
