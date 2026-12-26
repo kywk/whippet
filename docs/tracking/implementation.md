@@ -2,6 +2,16 @@
 
 需求與技術邊界見 [MVP 規格](../requirements/mvp.md) 與 [架構設計](../architecture/design.md)。
 
+## 外部 AI 互動入口 XA
+
+[開工交接](handoff/2026-12-26-external-ai.md) · [任務與前置](../requirements/external-ai/tickets/README.md) · [分工](delegation.md) · [議題 #1](https://github.com/kywk/whippet/issues/1)
+
+- 完成 · Codex · 2026-12-26 · XA 規格、架構、契約與交接。核對現行 MCP、Plan、文件連結與差異。未實作或連線租戶。
+- 待辦 · 第 0 批 XA-01、XA-02 身分與雙用戶端。
+- 待辦 · 第 1 批 XA-03 唯讀與基線。
+- 待辦 · 第 2 批 XA-04、XA-05、XA-06 計畫 MVP 與試行。
+- 待辦 · 第 3 批 XA-07、XA-08 外部撰稿、執行與擴充驗收。
+
 ## 通用部署
 
 - 完成 · Codex · 2026-12-26 · [通用人工發布](../../deploy/release.md)與回復指南。隔離副本本機測試 3/3 通過，實跑兩端 Compose config，模擬映像檢查與啟動，未部署或還原。

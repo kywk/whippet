@@ -2,6 +2,20 @@
 
 依任務編號查詢負責角色與寫入範圍。各任務進度與驗收結果統一記錄於 [實作計畫](implementation.md)。
 
+## 外部 AI 互動入口 XA
+
+[任務卡](../requirements/external-ai/tickets/README.md) · [交接](handoff/2026-12-26-external-ai.md)。整合負責人獨寫進度、共用契約與組裝註冊，按卡號移交。各角色包含相應測試，同檔不得並寫。
+
+| 任務 | 角色 | 寫入範圍 |
+| --- | --- | --- |
+| XA-01 | Server 整合 | 身分、遷移、政策及 MCP 路由 |
+| XA-02 | 企業整合 | integrations 下 M365 套件、參考用戶端與部署手冊 |
+| XA-03 | 平台工具 | interactive 查詢、報告投影及工具定義 |
+| XA-04 | Server 工作流 | 編輯週期、Plan、收據與提案工具 |
+| XA-05 | Web | apps/web 審查與回歸，先讀 DESIGN.md 與產品線聯動規則 |
+| XA-06、08 | 整合 QA | scripts/test 的 XA 驗收、量測及接入指南 |
+| XA-07 | 執行與 Harness | author、plan、run、收件工具及 Web 核准，分段移交 |
+
 ## AI 執行效能 WP
 
 [規格](../requirements/ai-performance/spec.md) · [架構](../architecture/ai-performance.md) · [驗收](../requirements/ai-performance/acceptance.md) · [開工](../requirements/ai-performance/pm-prompt.md) · [任務卡](../requirements/ai-performance/tickets/README.md)

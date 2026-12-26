@@ -2,6 +2,8 @@
 
 本頁定義產品行為與最低驗收條件。功能細節依下列專題規格，資料與服務邊界見[架構](../architecture/design.md)，既有介面見[平台契約](../../contracts/whippet-v1.md)。[實作計畫](../tracking/implementation.md)記錄完成度與驗證缺口，歷次開工指令與交接快照只供追溯。
 
+擴充規劃見[外部 AI 互動入口（M365 Copilot 首發）](external-ai/spec.md)，交付邊界見[分批任務](external-ai/tickets/README.md)。
+
 ## 目標
 
 讓不懂 Playwright 的 QA 在 self-hosted 網頁平台透過對話建立 Playwright 測試，實際驗證、確認發佈後，由遠端執行節點執行並查看報告與即時畫面。
