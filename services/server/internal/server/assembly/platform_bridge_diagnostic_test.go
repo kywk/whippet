@@ -6,8 +6,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
-	"net/http"
-	"strings"
 	"testing"
 
 	"github.com/whippet/whippet/services/server/internal/author"
@@ -43,46 +41,6 @@ func bridgeRequestClass(raw []byte, registry *toolregistry.ToolRegistry) (string
 		return name, "REQUEST_GUARD"
 	}
 	return name, "DECODE_ACCEPTED"
-}
-
-type bridgeStatusWriter struct {
-	http.ResponseWriter
-	status int
-}
-
-func (w *bridgeStatusWriter) WriteHeader(status int) {
-	w.status = status
-	w.ResponseWriter.WriteHeader(status)
-}
-
-func observeBridgeTools(t *testing.T, next http.Handler, registry *toolregistry.ToolRegistry, workspace string) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "POST" || !strings.HasSuffix(r.URL.Path, "/tools") {
-			next.ServeHTTP(w, r)
-			return
-		}
-		raw, err := io.ReadAll(io.LimitReader(r.Body, author.MaxHarnessFrameBytes+1))
-		if err != nil || len(raw) > author.MaxHarnessFrameBytes {
-			// Preserve unread bytes and the original reader's behavior.
-			r.Body = struct {
-				io.Reader
-				io.Closer
-			}{io.MultiReader(bytes.NewReader(raw), r.Body), r.Body}
-			next.ServeHTTP(w, r)
-			return
-		}
-		r.Body = struct {
-			io.Reader
-			io.Closer
-		}{bytes.NewReader(raw), r.Body}
-		name, reason := bridgeRequestClass(raw, registry)
-		status := &bridgeStatusWriter{ResponseWriter: w, status: 200}
-		next.ServeHTTP(status, r)
-		if status.status == 400 && reason == "DECODE_ACCEPTED" {
-			reason = "STORE_SEMANTIC"
-		}
-		t.Logf("serverToolDiagnostic tool=%s reason=%s status=%d", name, reason, status.status)
-	})
 }
 
 func TestM106BridgeRequestDiagnostics(t *testing.T) {

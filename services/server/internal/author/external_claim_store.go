@@ -8,20 +8,8 @@ import (
 	"github.com/whippet/whippet/services/server/internal/core"
 )
 
-func findClaimByRun(ctx context.Context, q core.QueryDB, run string) *sql.Row {
-	return q.QueryRowContext(ctx, `SELECT `+externalClaimColumns+` FROM external_author_claims WHERE run_id=$1`, run)
-}
-
-func findClaimForToken(ctx context.Context, q core.QueryDB, run string, token string) *sql.Row {
-	return q.QueryRowContext(ctx, `SELECT `+externalClaimColumns+` FROM external_author_claims WHERE run_id=$1 AND token_id=$2`, run, token)
-}
-
 func findScopedClaim(ctx context.Context, q core.QueryDB, run string, token string, workspace string) *sql.Row {
 	return q.QueryRowContext(ctx, `SELECT `+externalClaimColumns+` FROM external_author_claims WHERE run_id=$1 AND token_id=$2 AND workspace_id=$3`, run, token, workspace)
-}
-
-func findClaimForRequest(ctx context.Context, q core.QueryDB, run string, token string, request string) *sql.Row {
-	return q.QueryRowContext(ctx, `SELECT `+externalClaimColumns+` FROM external_author_claims WHERE run_id=$1 AND token_id=$2 AND request_id=$3`, run, token, request)
 }
 
 func readExternalTaskSnapshot(ctx context.Context, q core.QueryDB, run string, attempt string, workspace string) *sql.Row {

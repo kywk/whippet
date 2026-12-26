@@ -296,18 +296,6 @@ func validWorkspaceOwner(workspaceID string, testID, raw json.RawMessage, a *Aut
 	return nil
 }
 
-func authorCanEditWithoutExecution(a *AuthorTask) bool {
-	if a.AllowedTools == nil {
-		return false
-	}
-	for _, tool := range *a.AllowedTools {
-		if tool != "read_draft" && tool != "read_author_snapshot" && tool != "read_validation_report" && tool != "update_draft" {
-			return false
-		}
-	}
-	return true
-}
-
 func validScriptOrigin(value string) bool {
 	return value == "ai" || value == "manual"
 }

@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/whippet/whippet/services/server/internal/author"
 	"github.com/whippet/whippet/services/server/internal/core"
 	"github.com/whippet/whippet/services/server/internal/toolregistry"
 )

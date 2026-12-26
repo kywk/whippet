@@ -47,7 +47,7 @@ type intentReply struct {
 }
 
 func (b *ManagerIntentBroker) Gates() (AuthorIntentGate, NewTestReviewGate) {
-	gate := authorIntentClient{manager: b}
+	gate := authorIntentClient{classify: b.request}
 	return gate.check, gate.reviewNewTest
 }
 

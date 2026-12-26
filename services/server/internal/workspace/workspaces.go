@@ -131,21 +131,6 @@ func DecodeSettings(data []byte) (*WorkspaceSettings, error) {
 	return &settings, nil
 }
 
-const workspaceColumns = `id,name,settings`
-
-func scanWorkspace(row core.Scanner) (Workspace, error) {
-	var w Workspace
-	var data []byte
-	if err := row.Scan(&w.ID, &w.Name, &data); err != nil {
-		return w, core.DBError(err)
-	}
-	s, err := DecodeSettings(data)
-	if err == nil {
-		w.WorkspaceSettings = *s
-	}
-	return w, err
-}
-
 func (s *Service) Workspace(ctx context.Context, id string) (Workspace, error) {
 	tx, err := s.store.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {

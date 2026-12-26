@@ -62,10 +62,6 @@ type Link struct {
 // ExternalProjectID is the stable Corgi external id of a workspace.
 func ExternalProjectID(workspaceID string) string { return "whippet-" + workspaceID }
 
-// LinkID is the public handle of a link; one link per workspace, so it is the
-// workspace-scoped create key, which is already random and unique.
-func (l Link) publicID() string { return l.CreateKey }
-
 type linkStore struct{ db *sql.DB }
 
 const linkCols = `workspace_id,source_id,parent_project_id,external_project_id,create_key,create_payload,COALESCE(project_id,''),status,revision,last_checked_at`

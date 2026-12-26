@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"os"
-	"path/filepath"
 	"sync"
 	"testing"
 )
@@ -26,18 +24,6 @@ func liveWorkerClass(raw []byte) string {
 		}
 	}
 	return "UNKNOWN"
-}
-func liveWorkerFileClass(work string) string {
-	f, e := os.Open(filepath.Join(work, "output", "result.json"))
-	if e != nil {
-		return "UNKNOWN"
-	}
-	defer f.Close()
-	b, e := io.ReadAll(io.LimitReader(f, 4097))
-	if e != nil {
-		return "UNKNOWN"
-	}
-	return liveWorkerClass(b)
 }
 
 type liveHTTPObservation struct {

@@ -18,8 +18,3 @@ func (a platformActor) identity() core.Actor {
 func withActor(ctx context.Context, actor platformActor) context.Context {
 	return core.WithActor(ctx, actor.identity())
 }
-
-func actorFromContext(ctx context.Context) platformActor {
-	actor := core.ActorFromContext(ctx)
-	return platformActor{user: actor.User, bootstrap: actor.Bootstrap}
-}

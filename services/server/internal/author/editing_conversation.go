@@ -28,17 +28,6 @@ func CreateEditingConversation(ctx context.Context, tx *sql.Tx, testID, sessionI
 	return err
 }
 
-func ReadExternalClaim(ctx context.Context, q core.QueryDB, run, token string) (ExternalClaim, error) {
-	if token == "" {
-		return scanExternalClaim(findClaimByRun(ctx, q, run))
-	}
-	return scanExternalClaim(findClaimForToken(ctx, q, run, token))
-}
-
 func ReadScopedExternalClaim(ctx context.Context, q core.QueryDB, run, token, workspace string) (ExternalClaim, error) {
 	return scanExternalClaim(findScopedClaim(ctx, q, run, token, workspace))
-}
-
-func readExternalClaimForRequest(ctx context.Context, q core.QueryDB, run, token, request string) (ExternalClaim, error) {
-	return scanExternalClaim(findClaimForRequest(ctx, q, run, token, request))
 }

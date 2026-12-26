@@ -542,17 +542,6 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
   return api;
 }
 
-export function resolveMcpEndpoint(apiBase: string, pageUrl: string): string | null {
-  try {
-    const endpoint = new URL(apiBase, pageUrl);
-    if (!['http:', 'https:'].includes(endpoint.protocol) || endpoint.username || endpoint.password || !/\/api\/?$/.test(endpoint.pathname)) return null;
-    endpoint.pathname = endpoint.pathname.replace(/\/api\/?$/, '/mcp');
-    endpoint.search = '';
-    endpoint.hash = '';
-    return endpoint.href;
-  } catch { return null; }
-}
-
 export function resolveReportUrl(reportUrl: string | undefined, apiBase: string, pageUrl: string): string | null {
   if (!reportUrl) return null;
   try {

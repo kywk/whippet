@@ -9,8 +9,6 @@ import (
 	"github.com/whippet/whippet/services/server/internal/core"
 )
 
-const browserLoginAccountTool = core.BrowserLoginAccountTool
-
 type AccountDescriptor struct {
 	AccountID string                  `json:"accountId"`
 	Name      string                  `json:"name"`

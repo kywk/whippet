@@ -96,18 +96,17 @@ func (a *acctTasks) Load(ctx context.Context, tx *sql.Tx, c ClaimInfo) (Task, er
 
 type credEnv struct {
 	*env
-	vault   *fakeVault
-	tasks   *acctTasks
-	admin   string
-	acct    string // account id
-	secret  string // synthetic password (must never leave the delivery response)
-	user    string
-	lease   *Lease
-	runID   string
-	login   *fakeLogin
-	logs    *bytes.Buffer
-	approve string
-	site    string
+	vault  *fakeVault
+	tasks  *acctTasks
+	admin  string
+	acct   string // account id
+	secret string // synthetic password (must never leave the delivery response)
+	user   string
+	lease  *Lease
+	runID  string
+	login  *fakeLogin
+	logs   *bytes.Buffer
+	site   string
 }
 
 func setupCred(t *testing.T) *credEnv {

@@ -3,8 +3,6 @@ package author
 import (
 	"encoding/json"
 	"slices"
-	"strings"
-	"unicode/utf8"
 )
 
 // CompanyAuthorSettings pins the harness engine (and optional company text) a
@@ -13,10 +11,6 @@ type CompanyAuthorSettings struct {
 	ID                 string `json:"id"`
 	Harness            string `json:"harness"`
 	DomainInstructions string `json:"domainInstructions"`
-}
-
-func ValidCompanyAuthorText(value string) bool {
-	return len(value) <= 32768 && utf8.ValidString(value) && !strings.ContainsRune(value, 0)
 }
 
 // The enqueue-time author_payload still owns all Whippet policy and is shared

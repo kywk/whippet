@@ -3,7 +3,6 @@ package modelchannel
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net"
 	"net/netip"
@@ -117,13 +116,6 @@ func (s PGStore) Policy(ctx context.Context) (Policy, error) {
 		return Policy{}, err
 	}
 	return PolicyFromOrigins(origins), nil
-}
-
-// SourceConfig reads the non-secret fields of one version (probe and tests).
-func SourceConfig(ctx context.Context, db *sql.DB, sourceID string, version int) (json.RawMessage, error) {
-	var raw json.RawMessage
-	err := db.QueryRowContext(ctx, `SELECT to_jsonb(v)-'credential_ref' FROM agent_source_versions v WHERE source_id=$1 AND version=$2`, sourceID, version).Scan(&raw)
-	return raw, err
 }
 
 // CancelRevoked cancels managed direct Runs whose source was disabled, lost

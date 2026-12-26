@@ -1,11 +1,7 @@
 package assembly
 
 import (
-	"encoding/json"
-	"net/http"
-
 	"github.com/whippet/whippet/services/server/internal/author"
-	"github.com/whippet/whippet/services/server/internal/toolregistry"
 )
 
 type (
@@ -30,12 +26,4 @@ var (
 	effectiveOutputTokens       = author.EffectiveOutputTokens
 	containsHistoryTool         = author.ContainsHistoryTool
 	historyPosition             = author.HistoryPosition
-	workspaceAuthorToolsValid   = author.WorkspaceAuthorToolsValid
-	matchesToolSchema           = toolregistry.MatchesToolSchema
 )
-
-func writeJSON(w http.ResponseWriter, status int, value any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(value)
-}

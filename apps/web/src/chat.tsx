@@ -6,17 +6,6 @@ import { ChevronDownIcon, SendIcon } from './icons';
 import { VoiceInputButton } from './VoiceInputButton';
 import type { Message } from './types';
 
-/** 未送出的訊息保存在本機，離開、換測試或重新整理後仍在；送出成功後清除。 */
-export function useStoredText(key: string): [string, (value: string) => void] {
-  const storageKey = `whippet.composer.v1.${key}`;
-  const [value, setValue] = useState(() => { try { return localStorage.getItem(storageKey) ?? ''; } catch { return ''; } });
-  const update = useCallback((next: string) => {
-    setValue(next);
-    try { if (next) localStorage.setItem(storageKey, next); else localStorage.removeItem(storageKey); } catch { /* 本機儲存不可用時，只是不保留草稿。 */ }
-  }, [storageKey]);
-  return [value, update];
-}
-
 export function TypingDots({ label = 'AI 處理中' }: { label?: string }) {
   return <span className="typing" role="status" aria-label={label}><i /><i /><i /></span>;
 }

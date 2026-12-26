@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/whippet/whippet/services/server/internal/author"
 	rundomain "github.com/whippet/whippet/services/server/internal/run"
 	"github.com/whippet/whippet/services/server/internal/toolregistry"
 )

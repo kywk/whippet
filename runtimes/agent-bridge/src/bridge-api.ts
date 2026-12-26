@@ -165,5 +165,4 @@ export function parseClaim(body: Record<string, any>): Claim {
     input: object(task.contextBundle), raw: body,
   };
 }
-export const newId = () => randomUUID();
 export { strictJSON };
