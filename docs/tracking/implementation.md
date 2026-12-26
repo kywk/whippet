@@ -2,6 +2,10 @@
 
 需求與技術邊界見 [MVP 規格](../requirements/mvp.md) 與 [架構設計](../architecture/design.md)。
 
+## 文件整理
+
+- 完成 · Codex · 2026-12-26 · 精簡 README 與 Agent 入口，依角色指派、兩次確認與 E12 取消行為校正規格。核對 Web、Server、契約、文件連結與差異，未執行產品測試。
+
 ## Rudy 通訊遷移
 
 以下 PostgreSQL 數量只計 assembly 頂層測試，子案例不重複計入。派工切換與 v0.1.1 升級時的 26 項通過包含 18 項 `TestCorgi` 開頭的測試，另加管理 1、Bridge 回收 3、MCP 互動與接單及權限 3、直連撰稿 1。獨立驗收以 `-run Corgi` 篩選名稱任意位置含 Corgi 的測試，包含上述 18 項及 3 項 `WithoutCorgi`，共 21 項通過。兩種篩選都另有 1 項 `TestCorgiControlLatency` 需 RF07=1，預設略過。
@@ -214,6 +218,8 @@ W1 交付可恢復的受理與派工，W2 交付兩次主要決策的 QA 流程�
 
 ## 下一步
 
+以下為 2026-12-11 第 1 波紀錄。接續工作請查對應專題的狀態與驗收缺口。
+
 [第 1 波交接與下一位 PM 的 Prompt](../requirements/next-steps/pm-prompt.md)（前一輪：[單軌收斂結案交接](../requirements/single-track-consolidation/pm-prompt.md)）。開工時在本表登記承接者。第 1 波（2026-12-11）整合分支 `ops/next-steps` 已合併至 `develop`（`ca0cf30`）並刪除。
 
 | 任務 | 狀態 | 依賴 | 完成條件 |
@@ -244,4 +250,4 @@ W1 交付可恢復的受理與派工，W2 交付兩次主要決策的 QA 流程�
 
 ## 現行能力摘要
 
-Whippet 管理 Workspace、成員、測試帳號與受管 Manager。測試與 Module 經草稿驗證及人工發佈後可執行並查看報告。Corgi 負責 AI 目標、模型與配額；Whippet 負責 MCP 授權、腳本驗證與執行資源回收。
+Whippet 管理 Workspace、成員、測試帳號與受管 Manager。測試與 Module 經草稿驗證及人工發佈後可執行並查看報告。工作區依角色選用直連模型、外部 Agent 或 Corgi。Whippet 負責 MCP 授權、腳本驗證與執行資源回收。

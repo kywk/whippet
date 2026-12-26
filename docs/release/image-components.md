@@ -120,3 +120,25 @@ python3 scripts/release/inventory-images.py whippet-worker:m9-qa
 Docker 不可用、缺映像或探測框架失敗時，該映像標為 `unverified`，程序 exit 1；未完成的授權清查及單項 runtime 非零 exit code 均保留在 JSON，不會以總 exit 0 宣稱法律合規。版本命令未找到是 127，與成功版本證據區分。自訂 tag 若不是這五個命名系列，Distroless／Go 路徑可能需另行適配。
 
 實際驗證：Python 語法與 `--help` 通過；預設五映像主程式實跑 exit 0，五映像套件紀錄及上述授權雜湊可取得；headless shell、Firefox archive 授權頁已實跑確認。Docker 不可用的隔離模擬亦通過：五映像皆 `unverified`、exit 1，原始錯誤內容未洩漏。未安裝、下載、建置、部署、重啟既有服務或操作 Git，未更新 README／進度文件。
+
+## 直接依賴與授權盤點
+
+2026-11-11 依專案 manifest、已安裝套件 LICENSE 與 Go module cache 核對。此表是直接依賴盤點，未涵蓋全部傳遞依賴或容器組件，也不取代各套件原始 LICENSE／NOTICE。
+
+| 模組 | 依賴與版本 | 授權 |
+| --- | --- | --- |
+| Web | react、react-dom 19.2.0 | MIT |
+| Web 開發 | @types/node 22.18.6、@types/react／@types/react-dom 19.2.2 | MIT |
+| Web 開發 | @vitejs/plugin-react 5.0.4、vite 7.1.9（core） | MIT |
+| Web 開發 | typescript 5.9.3 | Apache-2.0 |
+| Server | github.com/gorilla/websocket v1.5.3 | BSD-2-Clause |
+| Server | github.com/lib/pq v1.10.9 | MIT |
+| Manager | golang.org/x/net v0.56.0 | BSD-3-Clause |
+| Worker | @playwright/test 1.64.1 | Apache-2.0 |
+| Worker 開發 | @types/node 22.10.2 | MIT |
+| Worker 開發 | typescript 5.7.3 | Apache-2.0 |
+
+Dockerfile 宣告的 runtime 基底包括 Playwright v1.64.1-noble、distroless static-debian12、Alpine 3.23.2（另含 docker-cli／ca-certificates）、Nginx 1.28.0-alpine 與 PostgreSQL 16.11-bookworm。映像內 OS、瀏覽器、FFmpeg、Node.js／npm 與其他組件各有授權；本輪未完成逐項核實，不能以 Playwright 的 Apache-2.0 概括整張映像。發布映像前仍須補齊適用的第三方聲明。Whippet 本身的 LICENSE 仍待使用者選定。
+
+
+[離線盤點腳本](../../scripts/release/inventory-images.py)

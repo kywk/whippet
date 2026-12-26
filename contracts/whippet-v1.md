@@ -11,7 +11,7 @@ HTTP 使用 /api，MCP 使用 Streamable HTTP /mcp，Manager WSS 使用 protocol
 | `userId` | 登入選項 | 初始全站角色 | Workspace 初始成員角色 |
 | --- | --- | --- | --- |
 | `dev-admin` | Super Admin | `superadmin` | — |
-| `dev-site-admin` | Admin | `site_admin` | — |
+| `dev-site-admin` | Site Manager | `site_admin` | — |
 | `dev-workspace-admin` | Workspace Admin | `none` | `workspace_admin` |
 | `dev-qa` | QA User | `none` | `qa` |
 
@@ -247,9 +247,7 @@ version_dependencies(version_id,module_version_id) 是不可變集合，stages �
 
 - `Workflow` 包含 `testId, editingSessionId, revision, contextRevision, sequence, phase, actions, completedStages, lastProgressAt, delayed`。適用時附 `requestId, planId, planRevision, stageId, runId, validationRunId, taskId, attemptId, reasonCode, candidateVersionId, bundleHash`。
 - `reconciling` 僅供查詢與檢視證據，逾 60 秒顯示延遲與追蹤 ID。用原 task 對帳，Manager 依相同 Run、attempt 重送已回收的 journal 結果。缺少成功驗證的報告時保留名額。
-- `blocked` 且 actions 包含 `revalidate` 時才提供重驗。限有權限的 QA 明確核對外部寫入後確認。僅接受可證明 `lease_expired`、已結算回收、同 attempt 的成功 Worker 證據完整及原快照仍有效的驗證。`user_cancelled`、`result_unknown`、`missing_report` 及過期版本均不得重驗。
-- 模組使用 POST `/api/plans/{id}/stages/{stageId}/revalidate`，傳入 `{planRevision,sourceValidationRunId,candidateVersionId,confirmed:true}`。整體使用 POST `/api/plans/{id}/revalidate`，傳入 `{planRevision,sourceValidationRunId,bundleHash,confirmed:true}`。
-- 兩者需單一 UUID `Idempotency-Key`，回 202 `{run:Run}`。同 Plan、使用者、鍵與相同內容重放取得同一 Run。異內容、舊版本或來源不符回 409，格式錯誤或未確認回 400。遺失回覆可 GET 原 Plan 查詢綁定。原 Run、attempt、候選、報告及歷史摘要保留。新驗證沿用原草稿與派送目標，原摘要不得發佈。既有 retry、continue 和 split 維持各自語義。
+- 只提供目前 `actions` 允許的操作。租約逾期或取消保留原紀錄，拒絕過期操作，不自動續跑。Plan 與 Stage 不提供 `revalidate` 路由。修改草稿後仍須驗證新 revision。
 
 ## HTTP 與帳密版本
 

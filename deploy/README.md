@@ -1,6 +1,6 @@
 # Whippet 部署
 
-[本機啟動與基本 Compose 指令](../README.md#本機啟動) · [Server TLS](../services/server/README.md#compose-https) · [Manager](../services/manager/README.md) · [Corgi 設定](../docs/guides/corgi-operations-runbook.md)
+[本機啟動](#本機啟動) · [Server TLS](../services/server/README.md#compose-https) · [Manager](../services/manager/README.md) · [Corgi 設定](../docs/guides/corgi-operations-runbook.md)
 
 ## 準備與啟動
 
@@ -11,6 +11,55 @@
 5. 選用 Corgi 時，另確認 Server 信任 Gateway 憑證，再按[新工作區流程](../docs/guides/corgi-operations-runbook.md)建立來源並檢查兩個 A2A 別名與 JWKS。Gateway、母案和 Key 由站台管理。未選用的工作區不用建立子案。
 
 Web 到 Server 使用 TLS 時，設定 `WHIPPET_SERVER_TLS_DIR` 和 `WHIPPET_SERVER_CA_PATH`，在基本 Compose 檔後疊加 `compose.server.tls.yml`。憑證須涵蓋 Web 使用的上游名稱。Manager 使用私有 CA 時加上 `compose.runner.ca.yml`。外層入口另配公開 HTTPS。
+
+## 本機啟動
+
+需求：Docker Engine／Docker Desktop／OrbStack、Docker Compose v2 以上及 `openssl`。從 repo 根目錄執行：
+
+```sh
+# 產生部署 token、資料庫密碼、保管庫金鑰與持久工作目錄，保留既有 .env。
+sh deploy/init-local.sh
+
+# 建置正式服務映像。程式更新後請重跑建置。
+docker compose --env-file deploy/.env -f deploy/compose.server.yml build server web
+docker compose --env-file deploy/.env -f deploy/compose.runner.yml build manager worker
+docker compose --env-file deploy/.env -f deploy/compose.server.yml pull postgres migrate
+
+# 啟動本機範例環境。用 local 覆寫檔讓 Server 等到種子資料載入成功。
+docker compose --env-file deploy/.env -f deploy/compose.server.yml \
+  -f deploy/compose.server.local.yml --profile local up -d --no-build --wait
+docker compose --env-file deploy/.env -f deploy/compose.runner.yml -f deploy/compose.runner.local.yml up -d --no-build manager
+```
+
+首次建置需要 Docker 基底映像與鎖定依賴。啟動順序為 PostgreSQL 就緒 → Flyway `migrate` 成功 → local `seed-local` 成功 → Server 就緒 → Web。Server 啟動時核對 Flyway schema 版本，Manager 依任務啟動 Worker。
+
+開啟 **http://localhost:18080**，以預選的 **QA User** 登入，選擇「固定頁面：成功範例」並執行。要管理角色、Workspace 或 MCP Token，請在登入前切換身分。Server readiness 為 **http://localhost:18081/readyz**。Web／Server 綁定 `127.0.0.1`，PostgreSQL 留在 Compose 網路。[角色與權限](../contracts/whippet-v1.md)
+
+「固定頁面：斷言失敗範例」會刻意產生 `failed`，用於確認失敗狀態與報告。兩份腳本都透過 `page.setContent` 使用本機 HTML。固定開發身分來自 local 種子資料，預設選擇身分即可登入。若設定 `WHIPPET_ADMIN_TOKEN`，登入時需輸入該管理 key。撰稿需指派可用的 Agent 來源。已發佈的 Playwright 測試可直接執行。
+
+停止時保留資料庫、報告與 runner journal。再次啟動可重跑上方兩條 `up` 指令。
+
+```sh
+docker compose --env-file deploy/.env -f deploy/compose.runner.yml -f deploy/compose.runner.local.yml stop manager
+docker compose --env-file deploy/.env -f deploy/compose.server.yml \
+  -f deploy/compose.server.local.yml --profile local stop
+```
+
+`deploy/.env` 與 `deploy/.local/` 留在本機。保留原本的資料庫密碼、部署 token、保管庫金鑰、Manager ID 與 journal。需要隔離另一套部署時，可在首次初始化指定 `WHIPPET_PROJECT_NAME`、`WHIPPET_RUNNER_PROJECT_NAME` 與 `WHIPPET_IMAGE_TAG`。兩個專案透過 `<WHIPPET_PROJECT_NAME>-control` 連線。共用同一主機時，每套部署也須使用各自的連接埠。
+
+## 正式 Compose 部署
+
+下列指令適用於根路徑、獨立 Web 的基本部署。對外開放、使用子路徑或設定 Corgi 前，先依[部署指南](#準備與啟動)準備 TLS、機密及建置參數。
+
+```sh
+docker compose --env-file deploy/.env -f deploy/compose.server.yml up -d --no-build --wait
+```
+
+Flyway 在空資料庫建立 V1，正式環境的 Workspace、測試與開發身分起始為空。切換 profile 不會清除既有資料。要清除本機範例環境的資料庫並重新載入種子，請先停止 Manager，再執行 `sh scripts/db/reset-local.sh`。此指令會清空目前 `deploy/.env` 指向的資料庫。
+
+Manager 若與 Server 共用 Docker daemon，沿用上方本機 runner 啟動指令。部署在其他主機時，設定該主機的 `SERVER_URL`、相同的 `MANAGER_TOKEN` 與可寫入的 `WORK_DIR`，只使用 `compose.runner.yml`。使用私有 CA 時加上 `compose.runner.ca.yml`。 [Manager 部署](../services/manager/README.md#建置與啟動) · [Compose HTTPS 設定](../services/server/README.md#compose-https)
+
+若由同一個 Server 程序提供 Web，可將前端建置輸出放進應用映像，並以 `WHIPPET_WEB_ROOT` 指定靜態檔案目錄。`WHIPPET_WEB_PORT` 預設為 80；API 仍使用既有的 `PORT` 與 TLS 設定。啟用 Web 後，內建健康檢查會一併檢查首頁與 API readiness。
 
 ## Gateway 使用 Lab CA
 

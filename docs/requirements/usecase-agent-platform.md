@@ -9,7 +9,7 @@
 
 ## Agent Harness
 
-> [Agent 接入規格](agent-access/spec.md)與[正式驗證決策](../adr/0006-delegated-validation.md)增加經核准的 Playwright 委派執行。以下受管瀏覽器與一般 MCP 接單沿用原限制。僅在指定工作區、執行能力和目標存取檢查通過，且管理員批准交付後，委派的 Agent 可取得必要測試帳密。此為目標行為，尚未實作。
+> [Agent 接入規格](agent-access/spec.md)與[正式驗證決策](../adr/0006-delegated-validation.md)增加經核准的 Playwright 委派執行。以下受管瀏覽器與一般 MCP 接單沿用原限制。僅在指定工作區、執行能力和目標存取檢查通過，且管理員批准交付後，委派的 Agent 可取得必要測試帳密。委派資格與實作進度分見上述規格與[驗收紀錄](../tracking/implementation.md#agent-接入與委派執行)。
 
 - 內建 Agent、MCP 互動／接單與第三方框架共用 Whippet 的權限與結果檢查。Server 核對對話意圖、任務和 Workspace 綁定、工具額度、租約、腳本來源與發佈資格。Worker 核對模型和工具輸入、機密、執行預算、網站範圍及自試證據。網頁、報告和工具文字均為資料。
 - 第三方框架可使用 Worker 的 Agent adapter，或透過 MCP 接入。受管 adapter 使用 Whippet 的模型傳輸、工具執行與取消機制。自管 MCP 客戶端的本機工具、模型用量及憑證由操作者管理，平台工具與候選稿仍受相同的授權與驗證。
@@ -69,13 +69,13 @@
 - Server 提供 MCP Streamable HTTP 端點。每個 Agent Token 只屬於一個 Workspace，由 Superadmin 在 UI 建立與撤銷；明文只顯示一次，撤銷立即生效，並有速率限制。
 - MCP 工具由 G4 註冊表產生，與內建引擎是同一份定義；skill 以 MCP prompts 或 resources 提供。
 - **互動模式**：開發者用自己的 Agent 連線，搜尋 Catalog、建立 Module 與 Use Case 草稿、提出 Plan、要求驗證、讀取報告、租用瀏覽器 session 探索。寫入一律成為草稿，`scriptOrigin` 設為 `"ai"`（套用 AI 來源的網站範圍規則），Token 識別另記於稽核欄位；發佈只能由人在 UI 確認。
-- **接單模式**：命中 Corgi 的 externalTarget 時，UI 對話產生的 author 任務由外部 Agent 以 `task_claim` 領取。領取時拿到與內建引擎相同的 context bundle（skill、背景、允許工具、預算）；工具呼叫綁定這次 attempt；最後以 `task_submit` 交回結果，交回內容用同一套 parser 驗證。租約要有心跳；逾時、取消或交回失效都要正確收斂，不重複寫入。
+- **接單模式**：工作區指派外部 Agent 並開放接單時，UI 對話產生的 author 任務由外部 Agent 以 `task_claim` 領取。領取時拿到與內建引擎相同的 context bundle（skill、背景、允許工具、預算）；工具呼叫綁定這次 attempt；最後以 `task_submit` 交回結果，交回內容用同一套 parser 驗證。租約要有心跳；逾時、取消或交回失效都要正確收斂，不重複寫入。
 - **瀏覽器租用 session**：Worker 以 `session` 模式啟動，佔用既有容量名額，閒置 10 分鐘或總時長 30 分鐘回收，回收完成才釋放名額。沿用範圍守衛、登入工具（只傳 roleId）與 LiveView。
 - **安全邊界**：Whippet 無法控制外部 Agent 本機上的環境，因此只保證 Whippet 這一側：一般接單的外部 Agent 拿不到模型金鑰、憑證明文、Manager token 或其他 Workspace 的資源；所有寫入都要經過驗證與人工發佈；每次工具呼叫都寫入稽核紀錄。
 
 ## Agent Adapter
 
-受管 Worker 依 Corgi Assignment 的 companyAgent.harness 執行 builtin、Vercel 或 Pi，三者共用 Harness 與工具註冊表。外部 agent-bridge 經 MCP 接單。
+受管 Worker 依 Assignment 的 companyAgent.harness 執行 builtin、Vercel 或 Pi，三者共用 Harness 與工具註冊表。外部 agent-bridge 經 MCP 接單。
 
 ## 不包含
 

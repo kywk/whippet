@@ -1,6 +1,6 @@
 # 工作區 Agent 接入與 Playwright 委派執行
 
-[架構與流程](../../architecture/agent-access.md) · [契約](../../../contracts/agent-access-v1.md) · [任務卡](tickets/README.md) · [驗收](acceptance.md) · [部署與復原](operations.md) · [首批開工](pm-prompt.md) · [進度](../../tracking/implementation.md#agent-接入與委派執行)
+[架構與流程](../../architecture/agent-access.md) · [目標契約](../../../contracts/agent-access-v1.md) · [現行 Corgi 介面](../../../contracts/corgi-consumer-sdk-v2.md) · [任務卡](tickets/README.md) · [驗收](acceptance.md) · [部署與復原](operations.md) · [首批開工](pm-prompt.md) · [進度](../../tracking/implementation.md#agent-接入與委派執行)
 
 ## 目的與邊界
 
@@ -13,7 +13,7 @@ Whippet 可以單獨部署，也可以使用 Corgi。管理員為每個工作區
 - 全站可同時啟用直連模型、外部 Agent 與一組 Corgi。未設定的來源不影響其他路徑。安裝、啟動、健康檢查、撰稿、驗證、正式執行不得要求未選用的 Corgi 服務或金鑰。
 - Superadmin 建立共用來源，限定工作區與角色。每種來源可限制工作區自行新增。預設允許工作區管理員在全站核准的端點內新增私有直連及配對外部 Agent。Corgi 連線只由全站設定。可使用來源不代表可查看憑證。
 - 建立工作區時複製可用的全站預設指派，略過未授權來源並顯示待設定。全站預設日後改動不追溯，授權撤回立即生效。無 Agent 仍可建工作區、手動編輯與使用可用的執行環境。不得藉預設指派複製測試帳號授權。
-- QA 可使用已指派角色及讀取獲授權的結果。工作區管理員可設定角色與獲准的工作區資源。共用來源的設定與跨區授權、Corgi 密鑰限全站端管理，沿用現有 Superadmin 機密與節點管理權限。Site Admin 可在上限內指派已核准的來源。實際權限取全站上限、工作區授權、使用者及當次任務的交集。
+- QA 可使用已指派角色及讀取獲授權的結果。工作區管理員可設定角色與獲准的工作區資源。共用來源的設定與跨區授權、Corgi 密鑰限全站端管理，沿用現有 Superadmin 機密與節點管理權限。Site Manager 可在上限內指派已核准的來源。實際權限取全站上限、工作區授權、使用者及當次任務的交集。
 
 | 業務角色 | 主 Skill | 輔助 Skill 與限制 |
 | --- | --- | --- |

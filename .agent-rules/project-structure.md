@@ -39,3 +39,7 @@
 | runtimes/agent-bridge/ | 參考外部 Worker（MCP 接單客戶端） |
 | scripts/test/golden/ | M10 起的黃金任務集，供各階段完整驗證與引擎比較 |
 | deploy/ | Compose、映像與設定範本 |
+
+## Worktree
+
+在 `~/workspace/worktree/whippet/<name>` 建立，名稱用分支或任務短名。合併後以 `git worktree remove <path>` 移除，再執行 `git worktree prune`，用 `git branch -d` 刪除已併入 main 的分支。

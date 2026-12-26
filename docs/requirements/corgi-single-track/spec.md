@@ -1,5 +1,7 @@
 # Corgi 單軌串接與消費端治理規格
 
+> 歷史規格。Corgi 必經與逐工作區 Project Key 已由[多來源指派](../agent-access/spec.md)及[母案與子案契約](../../../contracts/corgi-consumer-sdk-v2.md)取代。
+
 Whippet 後端與內嵌執行節點對齊 Corgi 單軌架構（`Workspace ⊃ Project`、消費端調度 v1、消費端治理與對外常駐連線，基準 `../corgi` `7f273b2`）。[契約介面](../../../contracts/corgi-single-track-v1.md) · [實作計畫](../../tracking/implementation.md#corgi-單軌串接與消費端治理) · [分工任務](../../tracking/delegation.md#corgi-單軌串接與消費端治理) · [維運手冊](../../guides/corgi-operations-runbook.md)
 
 ## 解決方案

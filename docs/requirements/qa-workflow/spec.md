@@ -15,7 +15,7 @@
 | R1 受理 | 設定訪談與測試訊息送出後可查詢。斷線、雙擊、跨分頁重送都只產生一個邏輯請求。意圖未核准不得派工。 | W1-01 |
 | R2 復原 | 重新整理、Worker 中斷、回報遺失後，能看見最後可信進度及下一個安全操作。使用者取消不會自行復跑。 | W1-02、W2-04 |
 | R3 AI 回覆 | 格式錯誤能在剩餘預算內更正一次，不能重播工具、猜測設定或直接寫入不合格候選。 | W1-03 |
-| R4 跨服務 | 受管工作有可追蹤的 Whippet Run、Corgi task、attempt 與回收收據。治理慢查詢不應拖垮心跳或其他 Project。 | W1-04 |
+| R4 跨服務 | 選用 Corgi 的工作可追蹤 Whippet Run、Corgi task、attempt 與回收收據。治理慢查詢不應拖垮心跳或其他 Project。 | W1-04 |
 | R5 環境 | 新建、更新、檢查、備份、復原與清庫分開，管理員能找出失效元件且不接觸明文機密。 | W1-05、W1-06 |
 | R6 操作 | 已授權、需求完整的正常情境，描述後只需「開始製作測試」和「確認發佈」兩次主要決策。頁面關閉不影響背景工作。 | W2-01、W2-02、W2-05 |
 | R7 自動推進 | 計畫確認後依序產稿、自試、模組驗證、組合、整體驗證、自動摘要。任一步資料過期即停止使用舊證據。 | W2-03 |
@@ -23,7 +23,7 @@
 
 ## 使用情境與決策邊界
 
-1. Workspace 管理員設定站點、登入方式及允許範圍，Super Admin 綁定有效 Project 與目標。缺少條件時告知 QA 要請哪個角色處理，不要求貼上金鑰。
+1. Workspace 管理員設定站點、登入方式及允許範圍，依[角色指派](../agent-access/spec.md)設定可用來源。只有選用 Corgi 時才需要子案與對應別名。缺少條件時告知 QA 要請哪個角色處理，不要求貼上金鑰。
 2. QA 輸入「訪客加購一罐應為 60 元，再加一罐應為 120 元」。AI 將可觀察的動作、預期、會改動的外部資料及未確認事項列在計畫。相似案例、資訊不足或需新範圍時先詢問。
 3. 確認只適用當下計畫、預期與授權。流程可自動搜尋、複用固定版本及製作新候選。技術性定位修正僅在原意可驗證、站點允許重試且仍有預算時進行。無法證明保留原意就請 QA 判斷。
 4. 報告顯示 100 元時，必須呈現「預期 120，實際 100」。若 QA 改變需求，產生新版本並重新確認與驗證。測試通過後呈現覆蓋範圍、未測限制、受影響共用步驟及同一版本報告。
@@ -41,4 +41,4 @@
 
 ## 文件效力
 
-本規格與[系統設計](../../architecture/qa-workflow.md)、[QA 互動](qa-experience.md)、[跨產品與部署](operations.md)描述目標行為。實作時原子更新[現行 Whippet 契約](../../../contracts/whippet-v1.md)、[Corgi 契約](../../../contracts/corgi-single-track-v1.md)及相關呼叫端。沿用 [MVP](../mvp.md)、[共用 Harness](../usecase-agent-platform.md#agent-harness)與[單軌決策](../single-track-consolidation/spec.md)。本期不新建通用流程引擎、模型直連捷徑、平行舊 API 或自動發佈機制。
+本規格與[系統設計](../../architecture/qa-workflow.md)、[QA 互動](qa-experience.md)、[跨產品與部署](operations.md)描述目標行為。來源與執行資格依[Agent 接入](../agent-access/spec.md)，所有入口遵守[共用 Harness](../usecase-agent-platform.md#agent-harness)。介面變更同步更新[平台契約](../../../contracts/whippet-v1.md)、受影響的[Corgi 契約](../../../contracts/corgi-consumer-sdk-v2.md)及呼叫端。本期不新建通用流程引擎、平行舊 API 或自動發佈機制。

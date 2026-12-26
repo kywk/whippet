@@ -1,10 +1,22 @@
 # Whippet MCP 接入設定
 
+## 加入外部 AI Worker
+
+使用 Node.js 22.20 以上，在要使用 Agent 的專案目錄執行下列命令。若 CLI 顯示客戶端清單，選擇要使用的 Agent。指令會從 GitHub 安裝 `whippet-worker`，執行環境需有讀取 `kywk/whippet` 的權限。
+
+```sh
+npx skills add kywk/whippet --skill whippet-worker
+```
+
+可用 `--agent` 指定客戶端，例如 `--agent cursor`。使用 `--agent '*'` 可安裝到所有 `skills` CLI 支援的客戶端。預設只在目前專案安裝，需跨專案使用時可加上 `--global`。 [skills CLI 指令與支援的 Agent](https://github.com/vercel-labs/skills/blob/main/docs/commands.md#skills-add)
+
+若已有本機原始碼，可將 `kywk/whippet` 換成該目錄的路徑，例如 `npx skills add /path/to/whippet --skill whippet-worker`。安裝後執行 `npx skills list` 確認目前專案的安裝結果，再重新開啟 Agent 工作階段。
+
 ## 向管理員取得資料
 
 1. 完整 MCP URL。一般部署使用 `/mcp`，有反向代理前綴時使用完整路徑，例如 `/whippet/mcp`。遠端使用 HTTPS，若部署使用私有 CA，請依客戶端設定信任管理員提供的 CA。
 2. 由 Super Admin 在目標 Workspace 的「外部 Agent 存取」建立專用 Agent Token，明文只顯示一次。從秘密儲存把它注入啟動客戶端的程序環境 `WHIPPET_AGENT_TOKEN`。設定檔只記錄變數名，憑證留在秘密儲存。
-3. Workspace 管理者在「正式設定與能力」的「AI 撰寫引擎」選擇「外部 Agent」。此選擇套用於之後新建立的 Run。由有權限的使用者在 Whippet 建立一筆外部作者任務，瀏覽器工具需有該 Workspace 已確認的驗測範圍。
+3. Workspace 管理者在「Agent 來源與角色指派」為「QA 撰寫」指派外部 Agent，確認該工作區已開放 MCP 接單。此選擇套用於之後新建立的 Run。由有權限的使用者在 Whippet 建立一筆外部作者任務，瀏覽器工具需有該 Workspace 已確認的驗測範圍。
 
 ## 設定 MCP 客戶端
 

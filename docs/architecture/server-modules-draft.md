@@ -1,6 +1,6 @@
 # Server 領域拆分對照草案
 
-待使用者確認。基準為 STC-8 的 `a408e72`。套件根目錄建議採 `services/server/internal/`。領域職責、介面及搬移驗證見 [架構設計](design.md#server-模組邊界草案)。
+拆分前的歷史快照。基準為 STC-8 的 `a408e72`。套件根目錄建議採 `services/server/internal/`。領域職責、介面及搬移驗證見 [架構設計](design.md#server-模組邊界)。
 
 ## 跨群呼叫
 

@@ -2,7 +2,7 @@
 
 [Agent 接入與委派執行架構](agent-access.md)為三種來源與 Corgi Go SDK v2 的整合設計。另見[來源與派工](agent-gateway.md)。
 
-下一階段的[QA 測試流程設計](qa-workflow.md)說明待實作的非同步訊息、對帳與安全復原。上線介面以現行契約為準。
+[QA 測試流程](qa-workflow.md)說明非同步受理、對帳與復原。介面以[平台契約](../../contracts/whippet-v1.md)為準，實作與驗收見[實作計畫](../tracking/implementation.md)。
 
 ## 執行邊界
 
@@ -16,10 +16,7 @@ Web 經 Server HTTP API 管理 Workspace、Test、Module、Plan 與版本。Serv
 
 ## 即時畫面
 
-Worker 擷取瀏覽器畫面 → 媒體傳輸元件 → 前端；Server／Manager 提供 session 與 signaling。
-WebRTC 作主要方向，預留 TURN；受限環境可用 WSS 畫面轉送備援。控制連線可用不代表媒體連線可用。
-先以可替換 LiveView 介面串出畫面；套件由執行 Agent 在功能實作時選擇，不設獨立長期研究階段。
-只讀、不要求音訊／滑鼠鍵盤接管。無人觀看可停止串流；觀看中斷不影響測試。WebRTC 未完成時明列狀態，備援不能被回報成 WebRTC 已驗證。
+Worker 擷取瀏覽器畫面，Server 與 Manager 處理連線協商。每個 Run 同時一位觀看者，僅能觀看。WebRTC 無法連線時由 Server 經 WebSocket 轉送 JPEG。斷開監看不影響測試。網路、TURN 與兩條路徑的驗收見[即時監看](../guides/live-view.md)。
 
 [Whippet 通訊契約](../../contracts/whippet-v1.md) · [派工與對帳](agent-gateway.md) · [客製報告](custom-report.md)
 
@@ -65,6 +62,8 @@ Server 使用獨立、無工具的 Responses 請求判斷最新對話是否與�
 - 同一使用案例由最外層 service 決定 commit。跨領域操作由組裝層提供綁定同一交易的窄介面，各 store 只執行其 SQL。HTTP、MCP 與 WSS 分別注入所需 service；共用領域授權與去重檢查。HTTP handler 不取得 DB，WSS Engine 不持有全域 Store。
 
 ### 混合符號與搬移順序
+
+以下保留 STC-9 拆分前的搬移計畫，供追溯當時的驗證順序。
 
 Postgres.DB 留在啟動組裝；Artifacts 注入 run；Secrets、CredentialTLS、WorkspaceLoginEnabled 歸 workspace；nodeConnections 歸 node；gateway 歸 corgi；AuthorIntent、NewTestReview 由 author 接收。model.go 的 Store 依實際消費者拆開，DTO 隨資料主責移動；postgres.go 的各方法見對照表。tool_registry 的契約讀取應抽為 author 與 mcp 共用的唯讀元件，保持 contracts 中單一註冊表。execution_gate 的範圍判定由 workspace 提供，撰稿輸入整理由 author 接手。Manager 的 WSS 與 Worker 的 builtin、Vercel、Pi 邊界沿用；本草案未提出跨程序協定變更。
 

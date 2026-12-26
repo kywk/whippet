@@ -2,7 +2,7 @@
 
 [需求 R1–R8](../requirements/qa-workflow/spec.md) · [現行架構](design.md) · [任務分工](../tracking/delegation.md#qa-測試流程與執行可靠性)
 
-以下為開工設計。欄位與路徑是預定的契約差異，尚未上線。W1-01 同次修改 Web、HTTP、測試工具、fixture 與現行契約。
+本頁描述設計與復原條件。HTTP 欄位、可用操作與狀態依[平台契約](../../contracts/whippet-v1.md)，交付狀態見[實作計畫](../tracking/implementation.md#qa-測試流程與執行可靠性)。
 
 ## 一、領域邊界
 
@@ -12,11 +12,10 @@ sequenceDiagram
     participant A as Server 訊息受理
     participant P as 計畫與執行
     participant C as 工作區指派的 Agent 來源
-    participant W as Manager 與 Worker
     QA->>A: 帶請求識別碼送出訊息
     A->>A: 授權、去重、提交受理紀錄
     A-->>QA: 202 與查詢位置
-    A->>W: 既有意圖判定（交易外）
+    A->>A: 獨立意圖判定（交易外）
     alt 需澄清、相似或拒絕
         A-->>QA: 查詢取得結果，不派工
     else 放行
@@ -31,15 +30,15 @@ sequenceDiagram
     end
 ```
 
-圖中省略節點轉接細節。Server 的 `author` 管理受理與意圖，`plan` 依既有 `ProgressWork / ProgressPlan / RunRecovery` 推進，`run` 管理容量、attempt、報告與回收，`corgi` 管理遠端對帳，`testcase` 管理草稿和發佈。組裝留在 `server/assembly`，HTTP 層不碰 SQL。既有 Manager 意圖判定只做分類，撰稿依角色選擇來源，Corgi 子案使用 A2A。正式 Run、retest、inspection、登入驗證保留本地佇列。
+圖中省略節點轉接細節。Server 的 `author` 管理受理與意圖，`plan` 依既有 `ProgressWork / ProgressPlan / RunRecovery` 推進，`run` 管理容量、attempt、報告與回收，`corgi` 管理遠端對帳，`testcase` 管理草稿和發佈。組裝留在 `server/assembly`，HTTP 層不碰 SQL。Server 依[意圖與資料邊界](design.md#網站與機密邊界)分類，撰稿依角色選擇來源，Corgi 子案使用 A2A。正式 Run、retest、inspection、登入驗證保留本地佇列。
 
 ## 二、非同步訊息契約
 
-目前 `POST /api/tests/{id}/messages` 可能直接回相似案例或 Run，Workspace 訪談也同步等待意圖。Web 12 秒、Manager 意圖上限 15 秒。改成先受理再分類，不能只延長前端等待。
+測試對話與 Workspace 訪談先受理再分類。Web 可用收據查詢，無需保持送出請求直到分類完成。
 
 | 操作 | 預定行為 |
 | --- | --- |
-| 上述 Test POST 與 `POST /api/workspaces/{id}/messages` | 必填 `Idempotency-Key` UUID。保留原 body，測試含 editingSessionId、revision、content，訪談含 revision、contextRevision、content。新受理回 202、Location 和收據。 |
+| `POST /api/tests/{id}/messages` 與 `POST /api/workspaces/{id}/messages` | 必填 `Idempotency-Key` UUID。保留原 body，測試含 editingSessionId、revision、content，訪談含 revision、contextRevision、content。新受理回 202、Location 和收據。 |
 | `GET /api/workspaces/{wid}/message-requests/{key}` | 用送出前已知的 key 查自己的收據。相同身分、Workspace 與目標存取權缺一不可。404 不揭露其他人是否存在。 |
 | `POST /api/workspaces/{wid}/message-requests/{key}/cancel` | 未派工以條件更新取消，傳回 200 最新收據。若已綁 Run，改走原 Run 取消服務，回 202 等回收。終態重送回現況。 |
 | 既有聊天讀取端 | 加入本人尚在處理或最近一筆未顯示結果的收據，依 key 合併。重新登入可恢復，不依賴前端暫存。 |
@@ -75,7 +74,7 @@ sequenceDiagram
 
 1. 授權、機密檢查、輸入大小與本地路由檢查後，在短交易保存請求和快照版本。hash 包含方法、路徑、完整已驗證欄位，不自行裁切使用者內容。收據與冪等指紋隨所屬資產保留；原文依對話存取規則保護，轉入正式訊息後移除暫存副本，拒絕或取消即清除原文。
 2. 背景工作以 `FOR UPDATE SKIP LOCKED` 短交易取得 claim，預設租期 30 秒，分類上限 15 秒。網路 I/O 全在交易外。到期僅重取未建立 Run 的工作，舊 generation 不能寫回。分類重試最多一次且記帳，結果不明又無法查證用量時停止並顯示恢復選項。
-3. 寫回時重驗 actor、角色、範圍、Project、會話、版本與取消狀態。按領域既有鎖序鎖目標再鎖收據。允許時在同一交易寫訊息、建立 Run、保存派工快照與收據關聯。commit 後喚醒排程，漏通知由掃描補齊。取消與派工競爭由這筆交易分勝負。意圖拒絕、相似或待澄清不建立 author Run。
+3. 寫回時重驗 actor、角色、範圍、角色指派、會話、版本與取消狀態。按領域既有鎖序鎖目標再鎖收據。允許時在同一交易寫訊息、建立 Run、保存派工快照與收據關聯。commit 後喚醒排程，漏通知由掃描補齊。取消與派工競爭由這筆交易分勝負。意圖拒絕、相似或待澄清不建立 author Run。
 4. 平台只保證單次狀態提交。跨服務以既有冪等鍵、task ID、lease version、attempt ID 對帳。無法證實是否產生外部效果時禁止盲目重送。資料不足、缺回收或未完成取消都不釋放容量。
 
 ## 四、復原決策
@@ -86,14 +85,14 @@ sequenceDiagram
 | --- | --- | --- |
 | 尚未派送或遠端明確 not_sent | 依原鍵退避重送，最多 2 次，預設 1、2 秒加抖動，供應商要求更久時從其規定 | 401/403 自動重試、無限重試 |
 | 遠端在途、網路斷線、收據或報告未齊 | 查原 task、查 Manager journal、取回同 attempt 產物。沿用現有 collecting 與對帳退避。超過 60 秒顯示延遲和追蹤 ID，仍持續對帳 | 新建 Worker、僅靠心跳宣告成功 |
-| 逾期取消且已回收，候選完整 | 保留原失敗。顯示可能副作用，由 QA 明確要求同快照重新驗證，產生新 Run | 把已取消 Run 改成功、重跑前置步驟 |
+| 逾期取消且已回收，候選完整 | 保留取消紀錄與可能的副作用，拒絕過期動作 | 把已取消 Run 改成功、重跑前置步驟 |
 | 使用者取消、要求停止或撤權 | 取消後續、等待回收。使用者日後另行明確開啟工作，撤權須重新授權 | 自動續跑、用舊許可執行 |
 | 原因未知、外部寫入結果不明 | 顯示最後完成步驟與可能影響，先確認外部狀態、回收及人工決策 | 把未知當成未執行 |
 | 定位失敗 | 可證明原斷言、順序、範圍與副作用不變時，限一次候選修復及重新驗證；缺少結構化證據預設人工處理 | 移除檢查、改值、跳步、擴大站點 |
 | 業務斷言不符 | 呈現預期、實際、截圖與報告，保存失敗；需求修改另建 revision | 自動改預期、僅重跑到綠燈 |
 | 模型輸出格式無效 | 同一輪附最小欄位錯誤，剩餘預算內只修正一次，關閉工具並重新驗 schema、機密與來源 | 重播工具、套用部分 JSON、補造證據 |
 
-新增 `POST /api/plans/{id}/stages/{stageId}/revalidate`，帶 Idempotency-Key、planRevision、sourceValidationRunId、candidateVersionId、confirmed。只處理系統中斷且具完整可用候選的模組驗證。整體中斷用同語義的 `POST /api/plans/{id}/revalidate`，以 bundleHash 取代 candidateVersionId。回 202 和新 Run，重放回原綁定。驗證角色、原計畫、來源終態、全數回收、目標與內容快照未變，鎖定後清除失效摘要關聯，保存舊證據。回收不全或無法區分取消原因時拒絕。原有 retry（重新產稿）、continue（沿剩餘額度續接）和 split 保持各自語義。
+原有 retry（重新產稿）、continue（沿剩餘額度續接）和 split 保持各自語義。
 
 ## 五、自動摘要與發佈
 
@@ -112,7 +111,7 @@ W1-02 在既有編輯週期與 Plan 讀取回覆加入 workflow 投影。W1-01 �
 | awaiting_input | reply、open_similar | 缺資訊，或有可選的相似案例 |
 | awaiting_confirmation | confirm_plan、edit_plan | 有可檢視且與目前版本一致的計畫 |
 | reconciling | refresh、view_evidence | 取消中、回收未完成、遠端結果不明或證據未齊 |
-| blocked | revalidate、retry_author、continue、retry_summary、view_difference | 逐項計算資格，允許空集合，不得一次無條件開放 |
+| blocked | retry_author、continue、retry_summary、view_difference | 逐項計算資格，允許空集合，不得一次無條件開放 |
 | ready_to_publish | review、publish | 完整證據且有權限，發佈另需當次人工確認 |
 | published | run_version、edit | 已固定的正式版本，另行執行 |
 

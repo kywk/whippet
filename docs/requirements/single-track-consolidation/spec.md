@@ -1,5 +1,7 @@
 # 單軌收斂與架構重構規格
 
+> 歷史規格。Corgi 必經與逐工作區 Project Key 已由[多來源指派](../agent-access/spec.md)及[母案與子案契約](../../../contracts/corgi-consumer-sdk-v2.md)取代。Server 拆分結果見[模組邊界](../../architecture/design.md#server-模組邊界)。
+
 Whippet 以 Corgi 單軌為唯一 AI 派工路徑，刪除探索期留下的並行機制、相容分支與 dead code。資料庫改由 Flyway 從單一 baseline 建立，最後依領域重整 Server 架構。[實作計畫](../../tracking/implementation.md#單軌收斂與架構重構) · [分工任務](../../tracking/delegation.md#單軌收斂與架構重構) · [任務卡](tickets/) · [開工交接](pm-prompt.md)
 
 決策來源：2026-12-10～11 與使用者兩輪確認（Q1–Q13），結論見文末〈已確認決策〉。

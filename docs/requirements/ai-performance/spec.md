@@ -4,7 +4,7 @@
 
 ## 目標與適用範圍
 
-2026-12-21 設計，全部 WP 待實作、待量測。依 Corgi 的 `docs/requirements/consumer-performance.md` 共通決策，延續 [RF-07 試驗](../../tracking/handoff/2026-12-20-refactor.md#rf-07-排程決策)、[QA 工作流](../../architecture/qa-workflow.md)與[共用 Harness](../usecase-agent-platform.md#agent-harness)。既有試驗不能替代本案驗收。
+2026-12-21 設計。依 Corgi 的 `docs/requirements/consumer-performance.md` 共通決策，延續 [RF-07 試驗](../../tracking/handoff/2026-12-20-refactor.md#rf-07-排程決策)、[QA 工作流](../../architecture/qa-workflow.md)與[共用 Harness](../usecase-agent-platform.md#agent-harness)。既有試驗不能替代本案驗收。
 
 QA 送出需求取得收據後可以關頁。後端依已確認範圍持續工作，缺資訊或授權時停下，回來可見同一筆進度、證據與下一步。正式執行固定已發佈版本，即使模型故障仍能執行。
 
