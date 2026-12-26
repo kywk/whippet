@@ -11,8 +11,9 @@
 - 完成 · 整合 QA · XA-01 匯入 CLI 已在套用 V1 的一次性庫通過 4/4，含交易與稽核。
 - 受阻 · 企業整合 · XA-02 [套件與用戶端](../../integrations/README.md)已交付。M365 schema 3/3、Node 3/3、A2 雙 issuer 合成 PostgreSQL 1/1 通過。未取得核准租戶、Entra、上架及 HTTPS 路徑，先推進 XA-03～05。撤回依接入手冊。
 - 完成 · 平台工具 · XA-03 [成本比較工具](../../scripts/test/external-ai/README.md)合成測試 4/4，原生與租戶實際費用未知。
-- 進行中 · 平台工具 · XA-03 唯讀與基線。
-- 待辦 · 第 2 批 XA-04、XA-05、XA-06 計畫 MVP 與試行。
+- 完成 · 平台工具 · XA-03 新增八項唯讀工具、欄位政策與分頁。PostgreSQL A3 與原生 Run 比對、XA-01 回歸通過。可縮回 workspace_list 政策。
+- 進行中 · Server 工作流 · XA-04 草稿、提案與收據。
+- 待辦 · 第 2 批 XA-05、XA-06 人工確認與試行。
 - 待辦 · 第 3 批 XA-07、XA-08 外部撰稿、執行與擴充驗收。
 
 ## 通用部署

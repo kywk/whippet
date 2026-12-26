@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -47,7 +48,7 @@ func LoadProfiles(path string) ([]Profile, error) {
 	for _, p := range profiles {
 		key := [3]string{p.Issuer, p.Audience, p.ClientID}
 		if ids[p.ID] || bindings[key] || !httpsURL(p.Issuer) || !httpsURL(p.JWKSURL) ||
-			(p.Kind != "entra" && p.Kind != "oidc") || len(p.Tools) != 1 || p.Tools[0] != "workspace_list" {
+			(p.Kind != "entra" && p.Kind != "oidc") || !ValidTools(p.Tools) {
 			return nil, core.ErrInvalid
 		}
 		for _, s := range []string{p.ID, p.Tenant, p.Audience, p.ClientID} {
@@ -59,4 +60,34 @@ func LoadProfiles(path string) ([]Profile, error) {
 		bindings[key] = true
 	}
 	return profiles, nil
+}
+
+// Keep the deployment and importer allowlists identical. The server additionally
+// requires an explicit handler and a matching read-only registry definition.
+var ReadTools = []string{"workspace_list", "workspace_get_context", "test_search", "test_get", "catalog_search", "catalog_get", "run_search", "run_status", "report_get"}
+
+func ValidTools(tools []string) bool {
+	return validSet(tools, ReadTools, "workspace_list")
+}
+
+func ValidFields(fields []string) bool {
+	return validSet(fields, []string{"workspaceId", "name", "purpose", "roles", "approvedScope", "settingsRevision",
+		"testId", "description", "tags", "versionId", "version", "moduleTestId", "moduleVersionId", "moduleKind", "signature", "preconditions", "postconditions",
+		"runId", "status", "createdAt", "startedAt", "finishedAt", "reportAvailable", "result", "stages", "errorCategory", "reportUrl"}, "workspaceId", "name")
+}
+
+func validSet(values, allowed []string, required ...string) bool {
+	seen := map[string]bool{}
+	for _, v := range values {
+		if seen[v] || !slices.Contains(allowed, v) {
+			return false
+		}
+		seen[v] = true
+	}
+	for _, v := range required {
+		if !seen[v] {
+			return false
+		}
+	}
+	return true
 }

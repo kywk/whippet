@@ -1,4 +1,4 @@
-# XA-01 受管匯入
+# 外部 AI 受管匯入
 
 只在可信管理環境使用。由部署端注入 PostgreSQL 的 `DATABASE_URL`，將
 `WHIPPET_INTERACTIVE_PROFILES` 指向與 Server 相同的 JSON 設定檔。
@@ -17,7 +17,7 @@ stdin 限一個 16 KiB 以內的 UTF-8 JSON 物件。兩個陣列都必填，可
 
 以下為合成範例。以實際的 issuer、租戶、穩定 subject（Entra 使用 oid）及既有平台 ID 取代。
 外部身分按 issuer、tenant、subject 共用，會影響符合該組合的所有入口。
-政策按工作區和 profile ID 套用。XA-01 僅接受下列工具與兩個欄位，`budget` 填空物件，沿用預設限制。
+政策按工作區和 profile ID 套用。下例保留 XA-01 最小授權，`budget` 填空物件，沿用預設限制。
 
 ```json
 {
@@ -32,6 +32,8 @@ stdin 限一個 16 KiB 以內的 UTF-8 JSON 物件。兩個陣列都必填，可
   }]
 }
 ```
+
+XA-03 依[部署欄位表](../../../../deploy/interactive.md#xa-03-唯讀政策)選取工具及欄位。tools 必含 workspace_list 且不得超出 profile，allowedFields 必含 workspaceId、name。兩者都拒絕重複值。若只增加報告摘要，可在 profile 與政策的 tools 同時加入 report_get，並在政策的 allowedFields 增加 runId、result、stages、errorCategory。更新時送完整清單。
 
 預設唯讀核對操作人（site_admin 或 superadmin）、入口、ID 和版本。
 套用時重驗，整批異動和每筆 interactive_event 稽核一起提交，版本各加一。

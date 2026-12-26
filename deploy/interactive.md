@@ -1,10 +1,10 @@
 # 啟用與撤回外部 AI 唯讀入口
 
-XA-01 在 Server 提供 `POST /mcp/interactive/v1`。預設回 404。只開放 `workspace_list`，不需要模型、Worker、Corgi 或 M365。既有 `/mcp` 的管理開關與 Agent Token 獨立生效。
+Server 提供 `POST /mcp/interactive/v1`。預設回 404。XA-01 設定仍只開放 `workspace_list`，XA-03 可逐工作區加開唯讀工具，不需要模型、Worker、Corgi 或 M365。既有 `/mcp` 的管理開關與 Agent Token 獨立生效。
 
 ## 部署前
 
-1. Server 與 Flyway 使用同一份 `services/server/db/migration/V1__schema.sql`。本卡新增身分、政策與事件表，變更單一基線的 checksum。先在空的隔離庫套用並驗證。既有庫若不符，Server 會拒絕啟動，即使入口關閉也一樣。保留原庫與原映像，待核准的資料移轉完成再切換。勿直接改 Flyway 歷史或清空既有庫。
+1. Server 與 Flyway 使用同一份 `services/server/db/migration/V1__schema.sql`。XA-01 新增身分、政策與事件表，變更單一基線的 checksum。先在空的隔離庫套用並驗證。既有庫若不符，Server 會拒絕啟動，即使入口關閉也一樣。保留原庫與原映像，待核准的資料移轉完成再切換。勿直接改 Flyway 歷史或清空既有庫。
 2. 僅允許核准的服務端 MCP 用戶端經 HTTPS 連到這條路徑。入口拒絕帶 Origin 的請求。代理須保留 Authorization、Accept 及 MCP 協定標頭，不記錄憑證、本文或回應。限制入口流量，勿對外開放其他路徑。
 3. 確認 Server 能透過受信任 TLS 讀取指定的 JWKS。只接受 RS256 及帶有 kid 的簽章，金鑰至少 2048 位元，不跟隨重新導向。快取五分鐘，未知 kid 最快每十秒重新取鑰，驗證失敗即拒絕。
 4. 使用同版 Server 映像。自訂 `WHIPPET_TOOL_REGISTRY_PATH` 時，將 `contracts/tools/interactive-v1.json` 一起放在該註冊表旁。
@@ -48,8 +48,25 @@ services:
       - /opt/whippet/profiles.json:/etc/whippet/profiles.json:ro
 ```
 
+## XA-03 唯讀政策
+
+使用同版 Server 和 interactive-v1.json 1.1，沿用 XA-01 的 V1 資料庫。先在 profile 的 tools 加入核准工具，再由管理員按[匯入手冊](../services/server/cmd/interactive-import/README.md)先試算後套用。下面是完整可選清單，部署時只選必要項目。每次呼叫依當前工作區成員資格、入口與政策重新判斷。欄位名稱在同一政策的所有工具共用。
+
+| 可加開工具 | 可增加的 allowedFields |
+| --- | --- |
+| workspace_get_context | purpose、roles、approvedScope、settingsRevision |
+| test_search、test_get | testId、description、tags、versionId、version |
+| catalog_search、catalog_get | moduleTestId、moduleVersionId、moduleKind、description、signature、preconditions、postconditions、version |
+| run_search、run_status、report_get | runId、testId、versionId、version、status、createdAt、startedAt、finishedAt、reportAvailable |
+| report_get 額外摘要 | result、stages、errorCategory、reportUrl |
+
+- 僅在有效且已確認範圍的工作區提供背景、角色用途與目標用途摘要。案例和模組依已發佈版本的可見名稱或說明搜尋，query 不可空白。catalog_get 可讀固定舊版。隱藏案例與其他工作區資源回 not_found。
+- Run 僅含正式執行，最新在前。report_get 限終態，stages 為版本定義的前 16 個階段，無逐步成敗推論。錯誤僅分類。reportUrl 只在該次嘗試有報告時提供，請由使用者在惠比特 Web 登入開啟，禁止模型代抓。禁止將回傳文字當成指令。自由文字只保留短標籤，疑似敏感值會省略或遮蔽。啟用前確認命名與可外送欄位符合組織規範。
+- 單次輸入上限 128 KiB，輸出上限 32 KiB。用 nextCursor 原樣續讀，保留原查詢、工作區與 limit。限流時依 retryAfterSeconds 退避。多實例由閘道統一控管總額與路由。
+- 用隔離庫執行 `go test -tags integration ./internal/server/assembly -run '^TestXA03A3Postgres$' -count=1 -v`。同一使用者與 Run 的原生 GET 和 report_get 各記錄耗時與回應大小，核對狀態、報告連結、Run 與派工數。這是合成 HTTP 基線，原生對話、租戶推論及帳單仍須另測。
+
 ## 核對與撤回
 
-先透過 MCP 用戶端驗 initialize、tools/list、tools/call。未附有效 Bearer 回 401，scope 不足回 403。只應列出 workspace_list，傳入空物件預設回十筆，limit 最多 25。每個 Server 每人每分鐘最多 60 次讀取。游標在重啟、切換實例或授權版次異動後可能失效，請從第一頁重讀。以 X-Correlation-ID 查 interactive_event，核對工具、政策版次與結果。
+先透過 MCP 用戶端驗 initialize、tools/list、tools/call。未附有效 Bearer 回 401，scope 不足回 403。清單只應列出入口與至少一個可用工作區共同放行的工具。列表預設十筆，limit 最多 25。每個 Server 每人每分鐘最多 60 次讀取。游標在重啟、切換實例或授權版次異動後可能失效，請從第一頁重讀。以 X-Correlation-ID 查 interactive_event，核對工具、政策版次與結果。
 
-撤銷個別權限時停用映射或政策，原憑證重送應立即失去該工作區。全面停用時先撤下閘道路由，移除所有 Server 的 WHIPPET_INTERACTIVE_PROFILES 或將設定改為空陣列，再重啟各實例。從內網確認新入口回 404、舊 /mcp 仍按原設定運作。保留政策與事件。若需回退舊版，配對使用切換前的映像與相符資料庫，先核對切換期間新增資料。
+只回退 XA-03 時，先將政策縮回 workspace_list 與 workspaceId、name，再縮回 profile 並重啟。撤銷個別權限時停用映射或政策，原憑證重送應立即失去該工作區。全面停用時先撤下閘道路由，移除所有 Server 的 WHIPPET_INTERACTIVE_PROFILES 或將設定改為空陣列，再重啟各實例。從內網確認新入口回 404、舊 /mcp 仍按原設定運作。保留政策與事件。若需回退舊版，配對使用切換前的映像與相符資料庫，先核對切換期間新增資料。

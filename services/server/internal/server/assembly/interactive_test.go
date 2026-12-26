@@ -83,12 +83,19 @@ func newXAIssuer(t *testing.T) xaIssuer {
 	return xaIssuer{key: k, server: s}
 }
 func (i xaIssuer) enable(t *testing.T, api *httpapi.API, db *sql.DB) {
+	i.enableTools(t, api, db, []string{"workspace_list"})
+}
+func (i xaIssuer) enableTools(t *testing.T, api *httpapi.API, db *sql.DB, tools []string) {
+	names, err := json.Marshal(tools)
+	if err != nil {
+		t.Fatal(err)
+	}
 	path := t.TempDir() + "/profiles.json"
 	kind := "entra"
 	if i.oidc {
 		kind = "oidc"
 	}
-	if err := os.WriteFile(path, []byte(`[{"id":"enterprise","kind":"`+kind+`","issuer":"https://issuer.example","tenant":"tenant","audience":"api","clientId":"client","jwksUrl":"`+i.server.URL+`","tools":["workspace_list"]}]`), 0600); err != nil {
+	if err := os.WriteFile(path, []byte(`[{"id":"enterprise","kind":"`+kind+`","issuer":"https://issuer.example","tenant":"tenant","audience":"api","clientId":"client","jwksUrl":"`+i.server.URL+`","tools":`+string(names)+`}]`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := configureInteractive(api, db, path, i.server.Client().Transport); err != nil {
