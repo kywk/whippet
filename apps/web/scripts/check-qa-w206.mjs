@@ -199,6 +199,7 @@ async function fixture(context, identity, log) {
     }
     assert.equal(method, 'GET', p);
     if (p === '/me') return reply({ user });
+    if (p === ws + '/interactive-reviews') return reply({}, 404);
     if (p === '/workspaces') return reply({ items: [workspace] });
     if ([ws, ws + '/settings'].includes(p)) return reply(workspace);
     if (p === ws + '/tests') return reply({ items: s.created ? [resource()] : [] });

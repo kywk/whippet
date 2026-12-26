@@ -735,7 +735,29 @@ export function canWatchRun(run: Run): boolean {
   return isActiveRun(run) && run.authorMode !== 'summary' && run.authorEngine !== 'external';
 }
 
+export interface InteractiveReview {
+  reviewId: string;
+  workspaceId: string;
+  profileId: string;
+  userId: string;
+  status: string;
+  name: string;
+  description: string;
+  similarTestId?: string;
+  similarName?: string;
+  testId?: string;
+  editingSessionId?: string;
+  revision?: number;
+  contextRevision?: number;
+  planRevision?: number;
+  planId?: string;
+  sources: { role: string; sourceId: string; kind: string; name: string }[];
+  effects: string[];
+  missing: string[];
+}
+
 export interface WhippetApi {
+  interactiveReview: (workspaceId: string, userId: string, target: { reviewId: string; choice?: 'reuse' | 'continue' } | { editingSessionId: string }, signal: AbortSignal) => Promise<InteractiveReview>;
   setAdminToken: (token: string) => void;
   logout: (signal?: AbortSignal) => Promise<void>;
   listAgentTokens: (workspaceId: string, signal?: AbortSignal) => Promise<AgentToken[]>;

@@ -1,3 +1,4 @@
+import { usePlanReview } from './InteractiveReview';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, errorMessage, resolveReportUrl } from './api';
 import { Notice, ReportLink, RunStatusBadge, StatusBadge, SuggestedTags } from './components';
@@ -131,7 +132,9 @@ export function PlanPanel({ api, apiBase, testId, session, draft, runs, blocked,
   const editable = (plan === null && !activeRuns && !session.pendingRunIds.length) || controls?.edit && plan?.status === 'draft';
   const locked = !visible || blocked || pending || loading || !fresh || conflict || !navigator.onLine ||
     session.status !== 'active' || (plan !== null && !controls?.current) || !!summaryError;
-  const disabled = locked || session.reclaimPending;
+  const external = usePlanReview(api, session, plan, visible);
+  const disabled = external.blocked || locked || session.reclaimPending;
+  const saveDisabled = locked || session.reclaimPending || (external.blocked && !external.canSave);
   const editing = !!(editor || splitEditor);
   const editorStale = Boolean(editor && (editor.planId !== plan?.id || editor.contextRevision !== session.contextRevision || editor.planRevision !== (plan?.revision ?? 0) || editor.draftRevision !== draft.revision));
   const splitStale = Boolean(splitEditor && (splitEditor.plan.revision !== plan?.revision || splitEditor.plan.id !== plan?.id || !controls?.edit));
@@ -191,7 +194,7 @@ export function PlanPanel({ api, apiBase, testId, session, draft, runs, blocked,
   }
 
   async function mutate(action: 'save' | 'confirm' | 'cancel' | 'summary' | 'publish', throughStageId?: string) {
-    if (lock.current || locked || splitEditor || (action !== 'cancel' && disabled)) return;
+    if (lock.current || locked || splitEditor || (action !== 'cancel' && (action === 'save' ? saveDisabled : disabled))) return;
     const currentPlan = plan;
     if (action === 'save' && (!editor || editorStale || !editable)) return;
     if (action !== 'save' && !currentPlan) return;
@@ -243,7 +246,8 @@ export function PlanPanel({ api, apiBase, testId, session, draft, runs, blocked,
     {session.reclaimPending && !controls?.active && <p>正在等待回收，請稍後重新載入。</p>}
     {activeRuns || hasPlanActivity(plan, summary, validation) ? <p className="inline-hint">任務會在背景繼續，返回時會同步目前進度。</p> : null}
     {loading && plan === undefined ? <p role="status">正在讀取 Plan…</p> : null}
-    {plan === null && fresh ? <p>在對話中描述測試流程，AI 擬定的步驟會顯示在這裡。</p> : null}
+    {external.content}
+    {plan === null && fresh && !external.content ? <p>在對話中描述測試流程，AI 擬定的步驟會顯示在這裡。</p> : null}
     {plan && controls ? <><p className="identifier">{planLabels[plan.status]} · Plan r{plan.revision} · 草稿基底 r{plan.baseRevision}</p>
       <p>{plan.stages.filter(stage => stage.status === 'ready').length} / {plan.stages.length} 階段就緒</p>
       {visible && <PlanRecovery plan={plan} controls={controls} disabled={disabled || editing} validation={validation}
@@ -267,12 +271,12 @@ export function PlanPanel({ api, apiBase, testId, session, draft, runs, blocked,
     {splitEditor ? <StageSplitForm plan={splitEditor.plan} index={splitEditor.index} disabled={disabled || splitStale} onSubmit={splitStage} onClose={() => setSplitEditor(undefined)} /> : null}
     {splitStale ? <p className="blocked-hint">Server 的 Plan 已更新。請保留需要的內容，再以目前 Plan 開啟拆分。</p> : null}
     {plan?.stages.some(stage => stage.decomposition) ? <p className="inline-hint">此 Plan 已固定拆分額度，保留各段進度；整份重寫與子段重試不會重新分配額度。可繼續確認未執行且尚未拆分的工作，或停止 Plan。</p> : null}
-    {editor || (editable && fresh && !plan?.stages.some(stage => stage.decomposition)) ? <div className="plan-editor">{!editor ? <button className="button secondary" disabled={disabled || Boolean(splitEditor)} onClick={() => setEditor({ planId: plan?.id, contextRevision: session.contextRevision, text: JSON.stringify(plan?.stages.map(editableStage) ?? [], null, 2), planRevision: plan?.revision ?? 0, draftRevision: draft.revision })}>{plan ? '修訂 Stage' : '建立 Plan'}</button> : <>
+    {editor || (editable && fresh && !plan?.stages.some(stage => stage.decomposition)) ? <div className="plan-editor">{!editor ? <button className="button secondary" disabled={saveDisabled || Boolean(splitEditor)} onClick={() => setEditor({ planId: plan?.id, contextRevision: session.contextRevision, text: JSON.stringify(plan?.stages.map(editableStage) ?? [], null, 2), planRevision: plan?.revision ?? 0, draftRevision: draft.revision })}>{plan ? '修訂 Stage' : '建立 Plan'}</button> : <>
       <label className="platform-field">Stage JSON（未儲存）<textarea rows={14} value={editor.text} disabled={pending} onChange={(event) => setEditor({ ...editor, text: event.target.value })} /></label>
       <p className="inline-hint">1–32 個線性 Stage；欄位 id、title、action（reuse/modify/create）、args、bind。複用／修改指定 moduleVersionId；新建指定 module（slug/moduleKind/description）。儲存不會開始執行。</p>
       <p className="muted">編輯基底：Plan r{editor.planRevision} / 草稿 r{editor.draftRevision}；重新載入不會替換這份編輯的 CAS 值。</p>
       {editorStale || !editable ? <p className="blocked-hint">Server 的 Plan 或草稿已更新。本機輸入仍保留，請核對目前版本再編輯。</p> : null}
-      <div className="action-row"><button className="button primary" disabled={disabled || editorStale || !editable || Boolean(splitEditor)} onClick={() => { void mutate('save'); }}>儲存 Plan</button><button className="button quiet" disabled={pending} onClick={() => setEditor(undefined)}>放棄本機 Plan 編輯</button></div>
+      <div className="action-row"><button className="button primary" disabled={saveDisabled || editorStale || !editable || Boolean(splitEditor)} onClick={() => { void mutate('save'); }}>儲存 Plan</button><button className="button quiet" disabled={pending} onClick={() => setEditor(undefined)}>放棄本機 Plan 編輯</button></div>
     </>}</div> : null}
     {plan ? <section className="platform-card"><h3>整批驗證與摘要</h3>
       {validation ? <RunStatusBadge run={validation} /> : <p>尚未取得 Use Case 真實驗證結果。</p>}

@@ -1,3 +1,4 @@
+import { usePlanReview } from './InteractiveReview';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AdvancedInfo, diagnostic } from './AdvancedInfo';
 import { ApiError, errorMessage, resolveReportUrl } from './api';
@@ -143,7 +144,8 @@ export function ConversationPlan({ workflowSequence, api, apiBase, draft, name, 
   useEffect(() => { onRunning(visible && hold); return () => onRunning(false); }, [visible, hold, onRunning]);
   const matching = plan && plan.baseRevision === draft.revision && plan.contextRevision === contextRevision;
   const locked = !!failure || !controls?.current || !fresh || offline || blocked || !!pending || !visible || session.status !== 'active' || !!snapshot?.problem;
-  const disabled = locked || editing || session.reclaimPending;
+  const external = usePlanReview(api, session, snapshot === null ? null : plan, visible);
+  const disabled = external.blocked || locked || editing || session.reclaimPending;
   const review = controls?.confirm;
   const verified = matching && validation && validation.status === 'succeeded' && draft.validationRunId === validation.id &&
     draft.validationStatus === 'succeeded' && resolveReportUrl(validation.reportUrl, apiBase, location.href);
@@ -208,7 +210,8 @@ export function ConversationPlan({ workflowSequence, api, apiBase, draft, name, 
   if (!visible) return null;
   const queryButton = <button className="button secondary" disabled={!!pending || offline}
     onClick={() => { setFailure(undefined); setFresh(false); setQuery(n => n + 1); onRefresh(); }}>查詢進度</button>;
-  if (!plan || !controls) return problem ? <div><Notice message={problem} />{queryButton}</div> : null;
+  if (!plan || !controls) return problem ? <div><Notice message={problem} />{queryButton}</div>
+    : external.content && <div>{external.content}{queryButton}</div>;
   const completed = plan.stages.filter(stage => stage.status === 'ready').length;
   const title = pending === 'publish' ? '發佈中' : pending === 'cancel' ? '取消中' : pending ? '正在確認進度'
     : !controls.known || problem || offline ? '等待確認進度'
@@ -235,6 +238,7 @@ export function ConversationPlan({ workflowSequence, api, apiBase, draft, name, 
     {snapshot?.problem && <Notice message={snapshot.problem} />}
     <p>{draft.workspaceSettings?.defaultTestUrl || name || '目前測試案例'} · 目前草稿版本 {draft.revision}</p>
 
+    {external.content}
     <details key={String(review)} open>
       <summary>測試步驟與資料</summary>
       <Steps plan={plan} />
