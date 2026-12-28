@@ -1,0 +1,848 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#182b56" />
+    <meta
+      name="description"
+      content="Whippet 是自架的 Playwright 測試工作台。QA 用自然語言對話建立與修改測試，透過三聯單追蹤改稿、驗證、摘要與發佈，核對真實報告後親自簽收。"
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Whippet · 自架 Playwright 對話式測試工作台" />
+    <meta
+      property="og:description"
+      content="QA 用對話描述情境與預期結果，核對真實 Run 報告後親自簽收發佈。已發佈腳本由遠端 Worker 獨立執行，不依賴模型。"
+    />
+    <link rel="icon" href="./assets/brand/mark.svg" type="image/svg+xml" sizes="any" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+TC:wght@400;500;600;700&display=swap"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+    <title>Whippet · 自架 Playwright 對話式測試工作台</title>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">跳至主要內容</a>
+
+    <!-- Top Site Navigation (Modern Web Guidance responsive popover navbar) -->
+    <header class="site-header" id="site-header">
+      <div class="header-inner">
+        <a class="site-logo" href="#top" aria-label="Whippet 首頁">
+          <img
+            src="./assets/brand/mark.svg"
+            alt=""
+            width="32"
+            height="32"
+            class="site-logo-mark"
+          />
+          <span>Whippet</span>
+        </a>
+
+        <nav class="site-nav" aria-label="主導覽">
+          <button
+            class="menu-button button secondary"
+            type="button"
+            popovertarget="site-menu"
+            popovertargetaction="toggle"
+            aria-controls="site-menu"
+          >
+            <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3.5 6h13M3.5 10h13M3.5 14h13" />
+            </svg>
+            <span>選單</span>
+          </button>
+
+          <ul id="site-menu" class="site-menu" popover="auto">
+            <li><a href="#workbench" aria-current="page">互動工作台</a></li>
+            <li><a href="#workflow">三聯單工作流</a></li>
+            <li><a href="#principles">不可破壞的規則</a></li>
+            <li><a href="#architecture">系統架構</a></li>
+            <li><a href="#quickstart">本機啟動</a></li>
+            <li class="nav-cta-item">
+              <a
+                class="button secondary compact"
+                href="https://github.com/kywk/whippet"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                GitHub
+                <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M11 4h5v5m0-5-8 8M8 4H4v12h12v-4" />
+                </svg>
+              </a>
+            </li>
+          </ul>
+        </nav>
+      </div>
+    </header>
+
+    <!-- Background Completion Notice (Whippet native toast) -->
+    <div class="background-notices" id="background-notices" aria-live="polite" aria-atomic="true"></div>
+
+    <main id="main-content">
+      <!-- Hero Section: inspired by Whippet's 55/45 split login & calm desk aesthetic -->
+      <section class="hero" id="top" aria-labelledby="hero-heading">
+        <div class="container hero-grid">
+          <div class="hero-copy">
+            <div class="hero-eyebrow">
+              <span class="chip ok">Self-Hosted</span>
+              <span class="chip neutral">Playwright 測試平台</span>
+              <span class="chip tag-chip">Design v1.1</span>
+            </div>
+            <h1 id="hero-heading">對話產出的，是真實可驗證的測試資產</h1>
+            <p class="hero-lead">
+              Whippet 是自架的 Playwright 測試工作台。不懂程式的 QA 用自然語言描述驗測情境，看著工作依「改稿 → 驗證 → 摘要 → 發佈」過站，核對 Server 保存的真實報告後親自簽收。已發佈的不可變版本由遠端 Worker 獨立執行，不依賴模型。
+            </p>
+            <div class="hero-actions">
+              <a class="button primary hero-btn" href="#workbench">
+                <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M6 4.5v11l9-5.5z" />
+                </svg>
+                體驗實際 UI 互動工作台
+              </a>
+              <a class="button secondary hero-btn" href="#quickstart">
+                本機 Docker 啟動
+              </a>
+              <a
+                class="button quiet hero-btn"
+                href="https://github.com/kywk/whippet/blob/main/SPEC.md"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                閱讀 SPEC.md
+                <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M11 4h5v5m0-5-8 8M8 4H4v12h12v-4" />
+                </svg>
+              </a>
+            </div>
+            <dl class="hero-facts" aria-label="核心特性">
+              <div>
+                <dt>主線互動</dt>
+                <dd>單一對話時間軸</dd>
+              </div>
+              <div>
+                <dt>驗證依據</dt>
+                <dd>綁定修訂的真實 Run</dd>
+              </div>
+              <div>
+                <dt>發佈把關</dt>
+                <dd>Server 同交易人工簽收</dd>
+              </div>
+              <div>
+                <dt>正式執行</dt>
+                <dd>Worker 離線獨立重跑</dd>
+              </div>
+            </dl>
+          </div>
+
+          <figure class="hero-art-panel">
+            <img
+              src="./assets/brand/login-art.webp"
+              alt="Whippet 品牌插畫：靈緹犬與通過驗證的瀏覽器測試清單"
+              width="464"
+              height="464"
+              class="hero-illustration"
+              fetchpriority="high"
+            />
+            <figcaption class="hero-art-caption">
+              <div class="hero-art-brand">
+                <strong>Whippet</strong>
+                <span class="status-badge success"><span class="status-dot"></span>真實 Run 證據</span>
+              </div>
+              <p>像追蹤一件有託運單的包裹：每一步改稿、驗證與報告都留存可追溯紀錄。</p>
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <!-- Section 1: Interactive Whippet Workbench Preview (Actual UI/UX) -->
+      <section class="section" id="workbench" aria-labelledby="workbench-heading">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <span class="section-kicker">實際介面互動預覽</span>
+              <h2 id="workbench-heading">直接操作 Whippet 工作台</h2>
+              <p class="section-desc">
+                下方工作台沿用 Whippet 實際的色票、深靛藍側欄、三聯複寫單與檢視面板。試著切換左側案例、篩選未讀、在對話框補充需求，或在右側「驗證與發佈」勾選簽收發佈。
+              </p>
+            </div>
+            <div class="workbench-legend" aria-label="三聯單色標說明">
+              <span class="legend-item"><i class="swatch yellow" aria-hidden="true"></i>進度追蹤</span>
+              <span class="legend-item"><i class="swatch blue" aria-hidden="true"></i>腳本變更</span>
+              <span class="legend-item"><i class="swatch pink" aria-hidden="true"></i>驗證結果</span>
+            </div>
+          </div>
+
+          <!-- Embedded Real Whippet App Shell -->
+          <div class="workbench-frame" id="demo-shell" data-rail="expanded">
+            <div class="demo-rail-backdrop" id="demo-rail-backdrop" hidden></div>
+
+            <!-- Deep Indigo Navigation Rail -->
+            <aside class="rail" id="demo-rail" aria-label="測試案例側欄">
+              <div class="rail-head">
+                <button type="button" class="rail-home" id="demo-rail-home" aria-label="Whippet 工作區首頁">
+                  <img src="./assets/brand/mark.svg" alt="" width="28" height="28" class="rail-logo" />
+                  <span>Whippet</span>
+                </button>
+                <button
+                  type="button"
+                  class="rail-icon-button rail-mobile-close"
+                  id="demo-rail-close"
+                  aria-label="關閉側欄"
+                >
+                  <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M5 5 10 10 15 5M5 15 10 10 15 15" />
+                  </svg>
+                </button>
+              </div>
+
+              <div class="rail-test-controls">
+                <div class="rail-filters">
+                  <label class="search-label" for="demo-search">
+                    <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <circle cx="9" cy="9" r="5" />
+                      <path d="m13 13 3.5 3.5" />
+                    </svg>
+                    <input
+                      id="demo-search"
+                      type="search"
+                      placeholder="搜尋測試案例"
+                      autocomplete="off"
+                    />
+                    <kbd aria-hidden="true">⌘K</kbd>
+                  </label>
+                </div>
+
+                <div class="rail-states" role="group" aria-label="依狀態篩選案例">
+                  <button type="button" data-filter="all" aria-pressed="true">全部</button>
+                  <button type="button" data-filter="running" aria-pressed="false">進行中</button>
+                  <button type="button" data-filter="failed" aria-pressed="false">未通過</button>
+                  <button type="button" data-filter="unread" aria-pressed="false">未讀</button>
+                </div>
+              </div>
+
+              <div class="rail-scroll">
+                <ul class="test-list" id="demo-test-list" aria-label="測試案例清單">
+                  <!-- Populated and updated by app.js, with initial static fallback rendered inside -->
+                  <li>
+                    <button type="button" class="test-item selected" data-case-id="checkout" aria-current="true">
+                      <span class="test-name">
+                        <span>會員結帳與折扣碼驗證</span>
+                        <span class="case-result-bell" title="有未讀結果" aria-label="有未讀結果">
+                          <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 14V9a5 5 0 0 1 10 0v5l1.5 1.5h-13zM8.5 17.5h3" /></svg>
+                        </span>
+                      </span>
+                      <span class="test-state">驗證已通過，待簽收發佈</span>
+                      <span class="test-meta">
+                        <span class="mini-trail" aria-label="進度 3 之 4 站完成">
+                          <span class="seg done"></span><span class="seg done"></span><span class="seg done"></span><span class="seg active"></span>
+                        </span>
+                        <time>12/29 05:38</time>
+                      </span>
+                    </button>
+                  </li>
+                  <li>
+                    <button type="button" class="test-item" data-case-id="fixture-ok">
+                      <span class="test-name"><span>固定頁面：成功範例</span></span>
+                      <span class="test-state">已發佈 v2 · 正式執行通過</span>
+                      <span class="test-meta">
+                        <span class="mini-trail" aria-label="進度 4 之 4 站完成">
+                          <span class="seg done"></span><span class="seg done"></span><span class="seg done"></span><span class="seg done"></span>
+                        </span>
+                        <time>12/28 19:12</time>
+                      </span>
+                    </button>
+                  </li>
+                  <li>
+                    <button type="button" class="test-item" data-case-id="fixture-fail">
+                      <span class="test-name"><span>固定頁面：斷言失敗範例</span></span>
+                      <span class="test-state bad">正式執行未通過 · 保留 trace</span>
+                      <span class="test-meta">
+                        <span class="mini-trail" aria-label="進度 失敗">
+                          <span class="seg done"></span><span class="seg done"></span><span class="seg failed"></span><span class="seg"></span>
+                        </span>
+                        <time>12/28 18:45</time>
+                      </span>
+                    </button>
+                  </li>
+                </ul>
+                <p class="rail-empty" id="demo-rail-empty" hidden>沒有符合條件的測試案例。</p>
+              </div>
+
+              <div class="rail-foot">
+                <div class="rail-activity" id="demo-rail-activity">
+                  <span class="rail-new-results">1 筆待簽收結果</span>
+                </div>
+                <span class="rail-identity">QA User · qa</span>
+                <button type="button" class="rail-link rail-primary" id="demo-reset-btn">
+                  <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M16 10a6 6 0 1 1-1.8-4.3M16 3.5v3h-3" />
+                  </svg>
+                  <span>重設展示</span>
+                </button>
+              </div>
+            </aside>
+
+            <!-- Main Pane -->
+            <div class="main-pane">
+              <div class="rail-bar">
+                <button
+                  type="button"
+                  class="rail-icon-button light rail-toggle"
+                  id="demo-rail-toggle"
+                  aria-label="收合或展開側欄"
+                  aria-expanded="true"
+                >
+                  <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="4" width="14" height="12" rx="2" />
+                    <path d="M7.5 4v12" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  class="rail-icon-button light drawer-trigger"
+                  id="demo-drawer-trigger"
+                  aria-label="開啟案例側欄"
+                >
+                  <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M3.5 6h13M3.5 10h13M3.5 14h13" />
+                  </svg>
+                </button>
+                <span class="workspace-link-text">電商前台驗測工作區</span>
+                <span class="chip neutral mono" id="demo-url-chip">?workspace=shop&amp;test=checkout</span>
+              </div>
+
+              <!-- Test Header -->
+              <div class="test-head">
+                <div class="test-title">
+                  <h3 id="demo-case-title">會員結帳與折扣碼驗證</h3>
+                  <div class="test-chips" id="demo-case-badges">
+                    <span class="status-badge active"><span class="status-dot"></span>草稿 rev 3 · 待簽收</span>
+                    <span class="chip tag-chip">checkout</span>
+                    <span class="chip tag-chip">coupon</span>
+                  </div>
+                </div>
+
+                <div class="mode-tabs" role="tablist" focusgroup="tablist nomemory" aria-label="測試檢視模式">
+                  <button
+                    type="button"
+                    role="tab"
+                    id="mode-tab-edit"
+                    aria-selected="true"
+                    focusgroupstart
+                    data-mode="edit"
+                  >
+                    調整測試
+                    <span class="tab-dot warm" id="demo-mode-dot" aria-hidden="true"></span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    id="mode-tab-overview"
+                    aria-selected="false"
+                    data-mode="overview"
+                  >
+                    概覽
+                  </button>
+                </div>
+
+                <div class="test-actions">
+                  <button type="button" class="button primary" id="demo-header-action">
+                    前往簽收發佈
+                  </button>
+                </div>
+              </div>
+
+              <!-- Mode Panel 1: Editing Mode (Chat + Triplicate Slips + Inspector) -->
+              <div
+                class="test-mode editing-mode"
+                id="mode-panel-edit"
+                role="tabpanel"
+                aria-labelledby="mode-tab-edit"
+              >
+                <div class="studio">
+                  <div class="studio-chat">
+                    <div class="chat-bar">
+                      <span class="chat-bar-title">對話工作區</span>
+                      <span class="chip ok" id="demo-run-chip">驗證通過</span>
+                      <span class="chat-bar-spacer"></span>
+                      <span class="muted mono" id="demo-rev-label">rev 3</span>
+                    </div>
+
+                    <div class="chat-scroll" id="demo-chat-scroll">
+                      <div class="chat-column">
+                        <ol class="turns" id="demo-turns">
+                          <!-- Rendered dynamically by app.js, with initial static content for checkout case -->
+                        </ol>
+                      </div>
+                    </div>
+
+                    <div class="composer-dock">
+                      <form class="composer" id="demo-composer-form">
+                        <div class="composer-box">
+                          <label class="sr-only" for="demo-composer-input">描述要驗證的流程或調整項目</label>
+                          <textarea
+                            id="demo-composer-input"
+                            rows="2"
+                            placeholder="輸入測試需求（例如：補測無效折扣碼時要顯示錯誤訊息）"
+                          ></textarea>
+                          <div class="composer-row">
+                            <div class="composer-tools">
+                              <button
+                                type="button"
+                                class="button quiet compact demo-starter-btn"
+                                data-prompt="請補測輸入無效折扣碼 SAVE99 時，頁面上要顯示「折扣碼無效」錯誤訊息，且金額不變。"
+                              >
+                                範例：補測無效折扣碼
+                              </button>
+                            </div>
+                            <span class="composer-help">Enter 送出 · 互動展示模式</span>
+                            <button type="submit" class="send-button" aria-label="送出測試需求">
+                              <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M10 16V4m-5 5 5-5 5 5" />
+                              </svg>
+                            </button>
+                          </div>
+                        </div>
+                      </form>
+                    </div>
+                  </div>
+
+                  <!-- Right Inspector Panel -->
+                  <aside class="studio-side" aria-label="檢視面板">
+                    <div class="side-tabs" role="tablist" focusgroup="tablist nomemory" aria-label="檢視面板頁籤">
+                      <button
+                        type="button"
+                        role="tab"
+                        id="side-tab-publish"
+                        aria-selected="true"
+                        focusgroupstart
+                        data-side-tab="publish"
+                      >
+                        驗證與發佈
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        id="side-tab-script"
+                        aria-selected="false"
+                        data-side-tab="script"
+                      >
+                        腳本
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        id="side-tab-live"
+                        aria-selected="false"
+                        data-side-tab="live"
+                      >
+                        紀錄與畫面
+                      </button>
+                    </div>
+
+                    <div
+                      class="side-panel"
+                      id="side-panel-publish"
+                      role="tabpanel"
+                      aria-labelledby="side-tab-publish"
+                    >
+                      <div class="side-panel-inner" id="demo-publish-content"></div>
+                    </div>
+
+                    <div
+                      class="side-panel"
+                      id="side-panel-script"
+                      role="tabpanel"
+                      aria-labelledby="side-tab-script"
+                      hidden="until-found"
+                    >
+                      <div class="side-panel-inner" id="demo-script-content"></div>
+                    </div>
+
+                    <div
+                      class="side-panel"
+                      id="side-panel-live"
+                      role="tabpanel"
+                      aria-labelledby="side-tab-live"
+                      hidden="until-found"
+                    >
+                      <div class="side-panel-inner" id="demo-live-content"></div>
+                    </div>
+                  </aside>
+                </div>
+              </div>
+
+              <!-- Mode Panel 2: Overview Mode -->
+              <div
+                class="test-mode general-mode"
+                id="mode-panel-overview"
+                role="tabpanel"
+                aria-labelledby="mode-tab-overview"
+                hidden="until-found"
+              >
+                <div class="overview">
+                  <div class="overview-frame" id="demo-overview-content"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 2: Triplicate Slip Workflow -->
+      <section class="section section-alt" id="workflow" aria-labelledby="workflow-heading">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <span class="section-kicker">設計主張</span>
+              <h2 id="workflow-heading">快遞追蹤 × 三聯複寫單：每份產物都在對話主線裡</h2>
+              <p class="section-desc">
+                不同於一般 AI 聊天把程式碼與結果散落在多處，Whippet 將進度、腳本差異與驗證報告收斂成三種色標單據，平放在安靜的白底工作桌上。
+              </p>
+            </div>
+          </div>
+
+          <div class="slip-grid">
+            <article class="artifact trail-card slip-feature">
+              <div class="artifact-head">
+                <strong>進度追蹤單</strong>
+                <span class="trail-pill running">4 站過站</span>
+              </div>
+              <div class="artifact-body">
+                <p>
+                  工作依序通過「改稿 → 驗證 → 摘要 → 發佈」四個站點。AI 與 Worker 在背景執行，切換頁面不中斷、不彈出阻擋警告；完成後以側欄黃色未讀鈴鐺帶回結果。
+                </p>
+                <ol class="mini-station-preview">
+                  <li class="done"><span class="dot"></span>改稿與自試</li>
+                  <li class="done"><span class="dot"></span>受管瀏覽器驗證</li>
+                  <li class="done"><span class="dot"></span>驗收摘要與標籤</li>
+                  <li class="active"><span class="dot"></span>人工確認簽收</li>
+                </ol>
+              </div>
+            </article>
+
+            <article class="artifact script-change slip-feature">
+              <div class="artifact-head">
+                <strong>腳本變更單</strong>
+                <span class="artifact-meta">
+                  <span class="add">+14</span>
+                  <span class="del">−3</span>
+                </span>
+              </div>
+              <div class="artifact-body">
+                <p>
+                  以可收合的行級差異呈現 Playwright 變更，QA 不必讀程式碼也能掌握影響範圍；工程師需要微調時，手動腳本編輯器收在明確的進階入口，不干擾主流程。
+                </p>
+                <pre class="diff compact-diff" aria-label="腳本差異範例"><span class="diff-line"><i>18</i><b> </b>await page.getByLabel('折扣碼').fill('WELCOME10');</span><span class="diff-line del"><i>19</i><b>-</b>await page.click('.apply-btn');</span><span class="diff-line add"><i>19</i><b>+</b>await page.getByRole('button', { name: '套用' }).click();</span><span class="diff-line add"><i>20</i><b>+</b>await expect(page.getByTestId('total')).toHaveText('NT$ 900');</span></pre>
+              </div>
+            </article>
+
+            <article class="artifact validation slip-feature">
+              <div class="artifact-head">
+                <strong>驗證與簽收單</strong>
+                <span class="status-badge success"><span class="status-dot"></span>真實 Run</span>
+              </div>
+              <div class="artifact-body">
+                <p>
+                  「已通過」一定對應到 Server 保存的正式驗證 Run、Playwright HTML 報告、trace 與截圖。腳本或工作區設定任一異動，舊驗證立即失效，確保證據與版本嚴格一致。
+                </p>
+                <dl class="meta-list compact-meta">
+                  <div>
+                    <dt>驗證 Run</dt>
+                    <dd class="mono">run_01JGF9K2W8</dd>
+                  </div>
+                  <div>
+                    <dt>修訂綁定</dt>
+                    <dd class="mono">rev 3 · sha256 相符</dd>
+                  </div>
+                  <div>
+                    <dt>發佈授權</dt>
+                    <dd>僅限人工明確確認</dd>
+                  </div>
+                </dl>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 3: Non-negotiable Engineering Rules from SPEC.md -->
+      <section class="section" id="principles" aria-labelledby="principles-heading">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <span class="section-kicker">SPEC.md 核心契約</span>
+              <h2 id="principles-heading">不可破壞的平台規則</h2>
+              <p class="section-desc">
+                不論透過內建引擎、MCP、外部 Agent 或手動修改，Server 端共用同一組 Harness 與權限邊界，從架構層保證測試資產可信。
+              </p>
+            </div>
+          </div>
+
+          <div class="rules-grid">
+            <article class="rule-card">
+              <div class="rule-head">
+                <svg class="icon rule-icon-inline" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m4.5 10.5 3.5 3.5 7.5-8" />
+                </svg>
+                <h3>發佈由人決定</h3>
+              </div>
+              <p>AI、MCP 與外部 Agent 都不能代為發佈。Server 在同一交易中核對所有條件，且必須由使用者明確勾選簽收。</p>
+            </article>
+
+            <article class="rule-card">
+              <div class="rule-head">
+                <svg class="icon rule-icon-inline" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M5 3h7l3 3v11H5z" />
+                  <path d="M12 3v3h3M8 10h4M8 13h4" />
+                </svg>
+                <h3>只認真實證據</h3>
+              </div>
+              <p>AI 回覆文字、自試結果或客戶端自報皆不算通過。任何通過狀態都能追溯至 Server 保存的真實 Run 與報告。</p>
+            </article>
+
+            <article class="rule-card">
+              <div class="rule-head">
+                <svg class="icon rule-icon-inline" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M10 3 2.5 16.5h15z" />
+                  <path d="M10 8v4m0 2.5v.01" />
+                </svg>
+                <h3>不得改預期換取通過</h3>
+              </div>
+              <p>自動修復可調整元素定位與等待條件，絕不弱化斷言或改寫預期值；修訂一有變動，舊驗證與摘要立即失效。</p>
+            </article>
+
+            <article class="rule-card">
+              <div class="rule-head">
+                <svg class="icon rule-icon-inline" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="4.5" y="9" width="11" height="8" rx="1.5" />
+                  <path d="M7 9V6.5a3 3 0 0 1 6 0V9" />
+                </svg>
+                <h3>機密不進模型</h3>
+              </div>
+              <p>測試帳號與密碼只走專用欄位與可信登入工具，不會出現在對話紀錄、腳本、日誌、報告或模型提示中。</p>
+            </article>
+
+            <article class="rule-card">
+              <div class="rule-head">
+                <svg class="icon rule-icon-inline" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10Z" />
+                  <circle cx="10" cy="10" r="2.2" />
+                </svg>
+                <h3>唯讀即時畫面</h3>
+              </div>
+              <p>正式執行或驗證過程中可透過 WebRTC（JPEG 轉送備援）即時監看瀏覽器畫面；關閉監看視窗不影響背景執行。</p>
+            </article>
+
+            <article class="rule-card">
+              <div class="rule-head">
+                <svg class="icon rule-icon-inline" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m7 6-4 4 4 4m6-8 4 4-4 4M11 4 9 16" />
+                </svg>
+                <h3>離線獨立執行</h3>
+              </div>
+              <p>已發佈版本採不可變快照保存。即使 AI 模型或 Corgi 離線，遠端 Worker 仍可獨立執行 Playwright 測試並產出報告。</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 4: Architecture & Authoring Sources -->
+      <section class="section section-alt" id="architecture" aria-labelledby="architecture-heading">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <span class="section-kicker">系統架構與接入方式</span>
+              <h2 id="architecture-heading">控制面與執行面分離，彈性指派 AI 來源</h2>
+              <p class="section-desc">
+                Whippet 由四個核心服務組成，並允許每個 Workspace 為「工作區設定」與「QA 撰稿」分別指派不同的 Agent 來源。
+              </p>
+            </div>
+          </div>
+
+          <div class="arch-layout">
+            <div class="panel-box">
+              <div class="panel-box-head">
+                <h3>平台元件</h3>
+                <span class="chip neutral">Docker Compose 自架</span>
+              </div>
+              <div class="table-scroll">
+                <table class="spec-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">模組</th>
+                      <th scope="col">技術棧</th>
+                      <th scope="col">職責</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td class="mono">apps/web</td>
+                      <td>React 19 · Vite · TypeScript</td>
+                      <td>對話工作台、三聯單追蹤、版本歷史、唯讀即時監看與全站管理</td>
+                    </tr>
+                    <tr>
+                      <td class="mono">services/server</td>
+                      <td>Go · PostgreSQL · Flyway</td>
+                      <td>權限控管、編輯週期、同交易發佈閘門、Run 狀態機與共用 Harness</td>
+                    </tr>
+                    <tr>
+                      <td class="mono">services/manager</td>
+                      <td>Go · Docker Engine</td>
+                      <td>派發受管任務、容器生命週期管理與回收確認</td>
+                    </tr>
+                    <tr>
+                      <td class="mono">runtimes/worker</td>
+                      <td>Node.js · Playwright</td>
+                      <td>隔離執行驗證與正式測試、收集 HTML 報告／trace／截圖與畫面串流</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="panel-box">
+              <div class="panel-box-head">
+                <h3>三種 AI 撰稿來源</h3>
+                <span class="chip tag-chip">共用同一 Harness</span>
+              </div>
+              <ul class="source-list">
+                <li>
+                  <div class="source-title">
+                    <strong>直連模型</strong>
+                    <span class="chip neutral mono">builtin · vercel · pi</span>
+                  </div>
+                  <p>由 Server 保管金鑰並在受管 Worker 內執行，適合快速自架與受控網路環境。</p>
+                </li>
+                <li>
+                  <div class="source-title">
+                    <strong>外部 Agent 接單</strong>
+                    <span class="chip neutral mono">MCP · A2A · CLI</span>
+                  </div>
+                  <p>外部開發者 Agent 主動連入接單，受相同工具白名單、預算與網站範圍約束。</p>
+                </li>
+                <li>
+                  <div class="source-title">
+                    <strong>Corgi（選用）</strong>
+                    <span class="chip neutral mono">A2A Gateway</span>
+                  </div>
+                  <p>每個 Workspace 對應一個子專案，支援企業級 Gateway 憑證與 JWKS 驗證。</p>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 5: Local Quickstart from deploy/README.md -->
+      <section class="section" id="quickstart" aria-labelledby="quickstart-heading">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <span class="section-kicker">本機快速體驗</span>
+              <h2 id="quickstart-heading">三步啟動本機範例環境</h2>
+              <p class="section-desc">
+                準備 Docker、Compose v2 以上與 <code class="inline-code">openssl</code>，在專案根目錄執行下列指令即可啟動含種子範例的完整平台。
+              </p>
+            </div>
+          </div>
+
+          <div class="quickstart-grid">
+            <div class="panel-box">
+              <div class="panel-box-head">
+                <h3>1. 初始化設定、建置並啟動</h3>
+                <button
+                  type="button"
+                  class="button secondary compact copy-btn"
+                  data-copy-target="quickstart-cmd"
+                >
+                  複製指令
+                </button>
+              </div>
+              <div class="code-block-wrap">
+                <pre class="code-block" id="quickstart-cmd"><code># 產生部署 token、資料庫密碼、保管庫金鑰與持久工作目錄
+sh deploy/init-local.sh
+
+# 建置正式服務映像
+docker compose --env-file deploy/.env -f deploy/compose.server.yml build server web
+docker compose --env-file deploy/.env -f deploy/compose.runner.yml build manager worker
+docker compose --env-file deploy/.env -f deploy/compose.server.yml pull postgres migrate
+
+# 啟動本機範例環境（含種子範例資料）
+docker compose --env-file deploy/.env -f deploy/compose.server.yml \
+  -f deploy/compose.server.local.yml --profile local up -d --no-build --wait
+docker compose --env-file deploy/.env -f deploy/compose.runner.yml \
+  -f deploy/compose.runner.local.yml up -d --no-build manager</code></pre>
+              </div>
+              <p class="copy-status sr-only" id="copy-status" aria-live="polite"></p>
+            </div>
+
+            <div class="panel-box">
+              <div class="panel-box-head">
+                <h3>2. 登入並驗證範例案例</h3>
+                <span class="chip ok mono">localhost:18080</span>
+              </div>
+              <ol class="step-list">
+                <li>
+                  <strong>開啟工作台</strong>
+                  <p>瀏覽器前往 <code class="inline-code">http://localhost:18080</code>，直接以預選的 <strong>QA User</strong> 身分登入。</p>
+                </li>
+                <li>
+                  <strong>執行「固定頁面：成功範例」</strong>
+                  <p>確認 Worker 產出 <span class="status-badge success"><span class="status-dot"></span>succeeded</span> 並開啟 Playwright HTML 報告。</p>
+                </li>
+                <li>
+                  <strong>執行「固定頁面：斷言失敗範例」</strong>
+                  <p>確認失敗狀態為 <span class="status-badge danger"><span class="status-dot"></span>failed</span>，並保留可供檢視的 trace 與截圖證據。</p>
+                </li>
+              </ol>
+              <div class="quickstart-links">
+                <a
+                  class="button secondary compact"
+                  href="https://github.com/kywk/whippet/blob/main/deploy/README.md"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  正式部署指南
+                </a>
+                <a
+                  class="button quiet compact"
+                  href="https://github.com/kywk/whippet/blob/main/DESIGN.md"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  設計規範 DESIGN.md
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div class="footer-brand">
+          <img src="./assets/brand/mark.svg" alt="" width="24" height="24" />
+          <div>
+            <strong>Whippet</strong>
+            <p>自架 Playwright 測試工作台 · 授權尚未定案，詳見專案文件。</p>
+          </div>
+        </div>
+        <nav class="footer-links" aria-label="專案文件連結">
+          <a href="https://github.com/kywk/whippet" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a href="https://github.com/kywk/whippet/blob/main/SPEC.md" target="_blank" rel="noopener noreferrer">產品規格</a>
+          <a href="https://github.com/kywk/whippet/blob/main/DESIGN.md" target="_blank" rel="noopener noreferrer">介面設計</a>
+          <a href="https://github.com/kywk/whippet/blob/main/PRODUCT.md" target="_blank" rel="noopener noreferrer">產品原則</a>
+          <a href="https://github.com/kywk/whippet/blob/main/deploy/README.md" target="_blank" rel="noopener noreferrer">部署文件</a>
+        </nav>
+      </div>
+    </footer>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
