@@ -15,6 +15,15 @@
 
 ## 開發
 
-[產品規格與驗收](docs/requirements/mvp.md) · [架構](docs/architecture/design.md) · [Agent 工作規範](AGENTS.md) · [實作進度](docs/tracking/implementation.md) · [CodeGraph](scripts/codegraph/README.md)
+| 模組 | 開發與測試 |
+| --- | --- |
+| Web `apps/web` | `npm ci`、`npm run dev`、`npm test` |
+| Server `services/server` | `go test ./...`，獨立啟動見[Server 說明](services/server/README.md#執行) |
+| Manager `services/manager` | `go test ./...`，見[Manager 說明](services/manager/README.md) |
+| Worker `runtimes/worker` | `npm ci`、`npm run build`、`npm test`，見[Worker 說明](runtimes/worker/README.md) |
+
+整合測試與隔離環境見[驗證原則](.agent-rules/verification.md)。
+
+[產品規格](SPEC.md) · [介面設計](DESIGN.md) · [架構](docs/architecture/design.md) · [平台契約](contracts/whippet-v1.md) · [實作進度](docs/tracking/implementation.md) · [Agent 規範](AGENTS.md) · [CodeGraph](scripts/codegraph/README.md)
 
 Whippet 授權尚未定案。[第三方組件盤點](docs/release/image-components.md)記錄已核對的映像、依賴與待補聲明。

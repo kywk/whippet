@@ -27,15 +27,15 @@ Whippet 是 self-hosted 的 Playwright 測試工作台：QA 透過對話建立�
 
 ## Capabilities and Constraints
 
-- 已確認需求見 docs/requirements/mvp.md 與 docs/requirements/ai-workspace.md；前端位於 apps/web（React + Vite + TypeScript），後端契約見 contracts/。
+- 產品行為見 SPEC.md；前端位於 apps/web（React + Vite + TypeScript），後端契約見 contracts/。
 - 使用者要求（2026-11-13）：對話編輯工作區的互動應像 ChatGPT／Claude 等 AI 聊天，一來一往，過程產物（腳本變更、驗證、報告、摘要）以對話中的產物呈現；AI 任務可在背景等候與完成，使用者不必停留在前景。
 - 發佈規則不可弱化：最新 revision 成功驗證、報告保存、摘要有效、無未儲存變更，且 QA 明確確認。
 - 工程師手動修改腳本保留，置於明確進階入口。
-- MVP 不含：平台真實登入／RBAC、多人即時協作、Workspace 刪除、排程／CI 觸發。
+- MVP 不含：平台真實登入、多人即時協作、Workspace 刪除、排程／CI 觸發。
 
 ## Brand Commitments
 
-只保留名稱 Whippet。現有綠色 logo 與主色 #285c46 不受保留約束，視覺世界可完全重來（使用者確認）。語言為繁體中文（台灣用語）。
+名稱為 Whippet，視覺與品牌素材依 DESIGN.md。語言為繁體中文（台灣用語）。
 
 ## Evidence on Hand
 

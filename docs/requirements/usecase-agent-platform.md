@@ -1,6 +1,6 @@
 # Use Case 與 Agent 平台化規格
 
-2026-11-13 使用者已同意方向；本文件定義目標行為，不表示已實作。進度只在 [實作計畫](../tracking/implementation.md) 維護；技術設計見 [架構設計](../architecture/design.md)。既有 [AI 對話工作區規格](ai-workspace.md) 的範圍、機密、人工發佈與 Workspace 隔離規則全部沿用。
+[產品規格](../../SPEC.md)的 Module、Use Case 與 Agent 細節。範圍、機密、人工發佈與隔離規則沿用主規格。進度見[實作計畫](../tracking/implementation.md)，技術設計見[架構設計](../architecture/design.md)。
 
 ## 目標
 

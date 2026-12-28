@@ -72,4 +72,4 @@ python3 -B deploy/release.py runner "$RUNNER_SETTINGS" --apply
 - **代理與即時監看**　[子路徑部署](README.md#部署在子路徑)或代理重載可能中斷串流。長時間監看期間重載代理，驗證路由、WebRTC 重連與備援，確認敏感畫面暫停時不傳影像，越權下載報告遭拒。
 - **受管能力**　來源指派錯誤或模型中斷可能導致越權與額外費用。啟用前依[共用 Harness](../docs/requirements/usecase-agent-platform.md#agent-harness)驗證 MCP 與外部 Agent 只可使用獲授權的來源，模擬中斷與預算耗盡，確認可追查失敗且不再發出超額請求。
 
-產品端沿用[實作計畫](../docs/tracking/implementation.md)的 W2-06、W3-02 至 W3-05 與 AA-14／15，進度與證據統一記在該處。依 [MVP 主要流程](../docs/requirements/mvp.md#主要流程)走查時，確認草稿可恢復、修改後舊證據失效、同批模組全數提交或全數回退。部署預檢通過不能取代這些驗收。
+產品端沿用[實作計畫](../docs/tracking/implementation.md)的 W2-06、W3-02 至 W3-05 與 AA-14／15，進度與證據統一記在該處。依 [主要流程](../SPEC.md#5-主要流程)走查時，確認草稿可恢復、修改後舊證據失效、同批模組全數提交或全數回退。部署預檢通過不能取代這些驗收。
