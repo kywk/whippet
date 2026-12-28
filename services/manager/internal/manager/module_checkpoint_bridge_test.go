@@ -1,4 +1,4 @@
-//go:build m12module
+//go:build workerbridge
 
 package manager
 

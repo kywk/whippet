@@ -1,4 +1,4 @@
-//go:build integration && m12reference
+//go:build integration && workerbridge
 
 package assembly
 

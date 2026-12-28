@@ -1,11 +1,10 @@
-//go:build integration && m12memory
+//go:build integration && workerbridge
 
 package assembly
 
 import (
 	"bytes"
 	"encoding/json"
-	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -20,7 +19,7 @@ func TestConversationMemoryPostgresWorkerPersistAndReadBack(t *testing.T) {
 	cleanRuntimeEnv(t)
 	p, ctx := workspaceTestDB(t)
 
-	w, err := p.WorkspaceService.CreateWorkspace(ctx, "memory fixture")
+	w, err := managedAuthorTestWorkspace(t, ctx, p, "memory fixture")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,14 +36,14 @@ func TestConversationMemoryPostgresWorkerPersistAndReadBack(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	sub, err := p.AuthorService.CreateAuthor(ctx, item.ID, s.ID, "依原限制整理對話，不自動發佈", s.Draft.Revision)
+	sub, err := p.AuthorService.CreateAuthor(ctx, item.ID, s.ID, "修改目前測試：依原限制整理對話，不自動發佈", s.Draft.Revision)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err = p.Nodes.RegisterManager(ctx, "memory-manager", 1); err != nil {
 		t.Fatal(err)
 	}
-	a, err := p.managerWork().Claim(ctx, "memory-manager", 1)
+	a, err := claimFixtureAssignment(ctx, p, "memory-manager", 1)
 	if err != nil || a == nil || a.ID != sub.Run.ID {
 		t.Fatal("claim", err)
 	}
@@ -56,9 +55,9 @@ func TestConversationMemoryPostgresWorkerPersistAndReadBack(t *testing.T) {
 	if err != nil {
 		t.Fatal("frozen source", err)
 	}
-	worker := map[string]any{"kind": "author", "runId": a.ID, "attemptId": a.AttemptID, "script": a.Script, "timeoutMs": a.TimeoutMS, "workspaceId": a.WorkspaceID, "testId": a.TestID, "workspaceContext": a.WorkspaceContext, "scriptOrigin": a.ScriptOrigin, "author": a.Author}
-	command := exec.CommandContext(ctx, "node", toolregistry.RepositoryFile("scripts", "test", "m12-conversation-memory-worker.mjs"))
-	command.Env = []string{"PATH=" + os.Getenv("PATH"), "WHIPPET_SKILLS_PATH=" + toolregistry.RepositoryFile("runtimes", "worker", "skills")}
+	worker := bridgeWorkerInput(a)
+	command := exec.CommandContext(ctx, "node", toolregistry.RepositoryFile("scripts", "test", "worker-bridge", "conversation-memory.mjs"))
+	command.Env = bridgeWorkerEnv()
 	command.Stdin = strings.NewReader(core.JSONText(map[string]any{"input": worker, "page": page}))
 	var diagnostics bytes.Buffer
 	command.Stderr = &diagnostics
@@ -95,7 +94,7 @@ func TestConversationMemoryPostgresWorkerPersistAndReadBack(t *testing.T) {
 	if _, err = p.AuthorService.CreateAuthor(ctx, item.ID, s.ID, "繼續原任務", s.Draft.Revision); err != nil {
 		t.Fatal(err)
 	}
-	next, err := p.managerWork().Claim(ctx, "memory-manager", 1)
+	next, err := claimFixtureAssignment(ctx, p, "memory-manager", 1)
 	if err != nil || next == nil || next.Author.ConversationSummary == nil || *next.Author.ConversationSummary != *out.ConversationSummary {
 		t.Fatal("next immutable input", err)
 	}

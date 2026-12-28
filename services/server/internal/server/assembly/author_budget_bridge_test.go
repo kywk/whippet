@@ -1,11 +1,10 @@
-//go:build integration && m12bridge
+//go:build integration && workerbridge
 
 package assembly
 
 import (
 	"bytes"
 	"encoding/json"
-	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -35,24 +34,24 @@ func TestM12ContinuationPostgresRealWorkerReceiptBridge(t *testing.T) {
 					t.Fatal(err)
 				}
 				setFixtureEngine(t, f.p, f.ctx, w.ID, engine)
-				if _, err = f.p.AuthorService.CreateAuthor(f.ctx, f.testID, f.sessionID, "continue fixture", f.revision); err != nil {
+				if _, err = f.p.AuthorService.CreateAuthor(f.ctx, f.testID, f.sessionID, "修改目前測試", f.revision); err != nil {
 					t.Fatal(err)
 				}
-				f.assignment, err = f.p.managerWork().Claim(f.ctx, "m10-partial", 1)
+				f.assignment, err = claimFixtureAssignment(f.ctx, f.p, "m10-partial", 1)
 				if err != nil || f.assignment == nil {
 					t.Fatal("claim", err)
 				}
 			}
 			input := m12ReadAuthorBudget(t, f, f.assignment.ID)
-			worker := map[string]any{"kind": "author", "runId": f.assignment.ID, "attemptId": f.assignment.AttemptID, "script": f.assignment.Script, "timeoutMs": f.assignment.TimeoutMS,
-				"workspaceId": f.assignment.WorkspaceID, "testId": f.assignment.TestID, "workspaceContext": f.assignment.WorkspaceContext, "scriptOrigin": f.assignment.ScriptOrigin, "author": input}
+			worker := bridgeWorkerInput(f.assignment)
+			worker["author"] = input
 			payload, err := json.Marshal(worker)
 			if err != nil {
 				t.Fatal(err)
 			}
-			command := exec.CommandContext(f.ctx, "node", toolregistry.RepositoryFile("scripts", "test", "m12-continuation-worker.mjs"))
+			command := exec.CommandContext(f.ctx, "node", toolregistry.RepositoryFile("scripts", "test", "worker-bridge", "continuation.mjs"))
 			// No inherited provider key or user model configuration reaches Node.
-			command.Env = []string{"PATH=" + os.Getenv("PATH"), "WHIPPET_SKILLS_PATH=" + toolregistry.RepositoryFile("runtimes", "worker", "skills")}
+			command.Env = bridgeWorkerEnv()
 			command.Stdin = bytes.NewReader(payload)
 			var diagnostic bytes.Buffer
 			command.Stderr = &diagnostic

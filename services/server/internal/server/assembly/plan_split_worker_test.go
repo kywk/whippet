@@ -1,4 +1,4 @@
-//go:build integration && m12split
+//go:build integration && workerbridge
 
 package assembly
 
@@ -28,12 +28,13 @@ func TestStageSplitRealWorkerBudget(t *testing.T) {
 			if err = p.Nodes.RegisterManager(ctx, "split-worker", 1); err != nil {
 				t.Fatal(err)
 			}
-			a, err := p.managerWork().Claim(ctx, "split-worker", 1)
+			a, err := claimFixtureAssignment(ctx, p, "split-worker", 1)
 			if err != nil || a == nil || a.Author == nil || a.Author.Runtime.Engine != engine {
 				t.Fatal("worker assignment", err)
 			}
-			input := map[string]any{"kind": "author", "runId": a.ID, "attemptId": a.AttemptID, "script": a.Script, "timeoutMs": a.TimeoutMS, "author": a.Author, "workspaceId": a.WorkspaceID, "testId": a.TestID, "workspaceContext": a.WorkspaceContext, "workspaceSettings": a.WorkspaceSettings, "scriptOrigin": a.ScriptOrigin}
-			cmd := exec.Command("node", toolregistry.RepositoryFile("scripts", "test", "m12-stage-split-worker.mjs"))
+			input := bridgeWorkerInput(a)
+			cmd := exec.Command("node", toolregistry.RepositoryFile("scripts", "test", "worker-bridge", "stage-split.mjs"))
+			cmd.Env = bridgeWorkerEnv()
 			cmd.Stdin = strings.NewReader(core.JSONText(input))
 			raw, err := cmd.CombinedOutput()
 			if err != nil {

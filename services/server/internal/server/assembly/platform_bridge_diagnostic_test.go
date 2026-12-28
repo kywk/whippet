@@ -1,4 +1,4 @@
-//go:build integration && m10bridge
+//go:build integration
 
 package assembly
 

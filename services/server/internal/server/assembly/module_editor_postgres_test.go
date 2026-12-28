@@ -1,11 +1,10 @@
-//go:build integration && m12module && m12edit
+//go:build integration && workerbridge
 
 package assembly
 
 import (
 	"bytes"
 	"encoding/json"
-	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -19,9 +18,9 @@ import (
 func moduleEditWorker(t *testing.T, f moduleCheckpointFixture, pause bool, mode string, reads int) []byte {
 	t.Helper()
 	a := f.a
-	input := map[string]any{"kind": "author", "runId": a.ID, "attemptId": a.AttemptID, "script": a.Script, "timeoutMs": a.TimeoutMS, "workspaceId": a.WorkspaceID, "testId": a.TestID, "workspaceContext": a.WorkspaceContext, "workspaceSettings": a.WorkspaceSettings, "scriptOrigin": a.ScriptOrigin, "author": a.Author}
-	command := exec.CommandContext(f.ctx, "node", toolregistry.RepositoryFile("scripts", "test", "m12-module-edit-worker.mjs"))
-	command.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "TMPDIR=" + os.Getenv("TMPDIR")}
+	input := bridgeWorkerInput(a)
+	command := exec.CommandContext(f.ctx, "node", toolregistry.RepositoryFile("scripts", "test", "worker-bridge", "module-edit.mjs"))
+	command.Env = bridgeWorkerEnv()
 	command.Stdin = strings.NewReader(core.JSONText(map[string]any{"input": input, "pause": pause, "mode": mode, "readsBefore": reads}))
 	var diagnostic bytes.Buffer
 	command.Stderr = &diagnostic
@@ -38,7 +37,7 @@ func TestModuleEditorPostgresOneSlotContinuation(t *testing.T) {
 			f := setupModuleCheckpoint(t, engine)
 			mode := "synthetic"
 			if engine == "builtin" {
-				mode = "real"
+				mode = selfTestMode()
 			}
 			var before string
 			if err := f.p.DB.QueryRowContext(f.ctx, `SELECT author_payload::text FROM runs WHERE id=$1`, f.a.ID).Scan(&before); err != nil {
@@ -95,6 +94,7 @@ func TestModuleEditorPostgresFailedRealSelfTest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	requireRealSelfTest(t)
 	raw := moduleEditWorker(t, f, true, "fail", 0)
 	var result struct {
 		ExpectedFailure   bool `json:"expectedFailure"`

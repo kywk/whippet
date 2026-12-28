@@ -1,4 +1,4 @@
-//go:build integration && m12module && m12edit
+//go:build integration && workerbridge
 
 package assembly
 
@@ -48,7 +48,7 @@ func stageCheckpointFixture(t *testing.T, engine string, reads int, real bool) (
 	if err = p.Nodes.RegisterManager(ctx, "split-manager", 1); err != nil {
 		t.Fatal(err)
 	}
-	a, err := p.managerWork().Claim(ctx, "split-manager", 1)
+	a, err := claimFixtureAssignment(ctx, p, "split-manager", 1)
 	if err != nil || a == nil || a.ID != core.StringValue(plan.Stages[1].AuthorRunID) {
 		t.Fatal("Stage claim", err)
 	}
@@ -63,7 +63,7 @@ func stageCheckpointFixture(t *testing.T, engine string, reads int, real bool) (
 	f := moduleCheckpointFixture{p: p, ctx: ctx, item: testcase.Test{ID: core.StringValue(a.TestID), WorkspaceID: item.WorkspaceID}, session: ms, a: a, files: files, artifactDir: fixtureArtifactLocation(t, artifactDir)}
 	mode := "synthetic"
 	if real {
-		mode = "real"
+		mode = selfTestMode()
 	}
 	raw := moduleEditWorker(t, f, true, mode, reads)
 	f.manager(t, raw)
@@ -130,7 +130,7 @@ func TestPlanCheckpointPostgresSplitOneSlotContinuation(t *testing.T) {
 			f.a = a
 			mode := "synthetic"
 			if engine == "builtin" {
-				mode = "real"
+				mode = selfTestMode()
 			}
 			raw := moduleEditWorker(t, f, false, mode, 0)
 			f.manager(t, raw)
@@ -307,6 +307,7 @@ func TestPlanCheckpointPostgresFailedRealRepair(t *testing.T) {
 		t.Fatal("repair child", err)
 	}
 	f.a = a
+	requireRealSelfTest(t)
 	raw := moduleEditWorker(t, f, true, "fail", 0)
 	var receipt struct {
 		ExpectedFailure   bool `json:"expectedFailure"`
