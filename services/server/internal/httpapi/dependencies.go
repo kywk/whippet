@@ -42,7 +42,6 @@ type Dependencies struct {
 	Workspace interface {
 		Workspaces(context.Context) ([]workspacedomain.Workspace, error)
 		Workspace(context.Context, string) (workspacedomain.Workspace, error)
-		PatchWorkspace(context.Context, string, workspacedomain.WorkspacePatch) (workspacedomain.Workspace, error)
 		CreateWorkspace(context.Context, string) (workspacedomain.Workspace, error)
 		WorkspaceProposal(context.Context, string, string) (workspacedomain.WorkspaceProposal, error)
 		ActWorkspaceProposal(context.Context, string, string, string, int) (workspacedomain.Workspace, workspacedomain.WorkspaceProposal, error)

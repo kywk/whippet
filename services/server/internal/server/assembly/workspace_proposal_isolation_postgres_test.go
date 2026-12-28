@@ -202,9 +202,6 @@ func TestWorkspaceProposalIsolationAndSnapshots(t *testing.T) {
 	if _, err := p.DB.ExecContext(ctx, `UPDATE draft_revisions SET workspace_context='{}' WHERE test_id=$1`, test.ID); err == nil {
 		t.Fatal("draft context mutable")
 	}
-	if _, err := p.WorkspaceService.PatchWorkspace(ctx, w1.ID, workspacedomain.WorkspacePatch{Revision: 2}); !errors.Is(err, workspacedomain.ErrProposalRequired) {
-		t.Fatal("PATCH bypass remains")
-	}
 	if _, err := p.TestcaseService.Publish(ctx, test.ID, afterDraft.EditingSessionID, afterDraft.Revision, core.NewID(), true); !errors.Is(err, core.ErrConflict) {
 		t.Fatalf("new publish not gated: %v", err)
 	}

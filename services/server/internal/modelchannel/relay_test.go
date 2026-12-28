@@ -2,8 +2,10 @@ package modelchannel
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -111,7 +113,7 @@ func TestRelayRefusesInactiveOrForeignAttempt(t *testing.T) {
 	if _, err := r.Model(ctx, managerID, runID, attemptID, req1, json.RawMessage(chatBody)); !errors.Is(err, ErrNoAttempt) {
 		t.Fatalf("revoked: %v", err)
 	}
-	if _, err := r.ToolGrant(ctx, managerID, runID, attemptID, req1, "browser_navigate", Digest([]byte("{}"))); !errors.Is(err, ErrNoAttempt) {
+	if _, err := r.ToolGrant(ctx, managerID, runID, attemptID, req1, "browser_navigate", argumentDigest([]byte("{}"))); !errors.Is(err, ErrNoAttempt) {
 		t.Fatalf("tool after revoke: %v", err)
 	}
 	if err := r.Check(ctx, managerID, runID, attemptID); !errors.Is(err, ErrNoAttempt) {
@@ -134,7 +136,7 @@ func TestRelayUpstreamFailureIsClassifiedWithoutBody(t *testing.T) {
 func TestRelayToolGrant(t *testing.T) {
 	r, _, _ := newRelay(t, ProtocolChatCompletions)
 	ctx := context.Background()
-	d := Digest([]byte(`{"url":"x"}`))
+	d := argumentDigest([]byte(`{"url":"x"}`))
 	if out, err := r.ToolGrant(ctx, managerID, runID, attemptID, req1, "browser_navigate", d); err != nil || string(out) != `{"authorized":true}` {
 		t.Fatalf("%s %v", out, err)
 	}
@@ -143,7 +145,7 @@ func TestRelayToolGrant(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Same id with different arguments is refused.
-	if _, err := r.ToolGrant(ctx, managerID, runID, attemptID, req1, "browser_navigate", Digest([]byte(`{}`))); KindOf(err) != KindInvalidRequest {
+	if _, err := r.ToolGrant(ctx, managerID, runID, attemptID, req1, "browser_navigate", argumentDigest([]byte(`{}`))); KindOf(err) != KindInvalidRequest {
 		t.Fatalf("changed digest: %v", err)
 	}
 	// A second distinct call exceeds the budget.
@@ -173,4 +175,9 @@ func TestPolicyFromOrigins(t *testing.T) {
 			t.Fatalf("unexpected internal %s", h)
 		}
 	}
+}
+
+// The Worker sends the SHA-256 of the tool arguments with each grant request.
+func argumentDigest(arguments []byte) string {
+	return fmt.Sprintf("%x", sha256.Sum256(arguments))
 }

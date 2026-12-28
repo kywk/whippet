@@ -1,7 +1,6 @@
 package workspace
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -29,30 +28,6 @@ type WorkspaceSettings struct {
 	TimeoutMS      int             `json:"timeoutMs"`
 }
 
-type WorkspacePatch struct {
-	Revision       int              `json:"revision"`
-	Sites          *[]WorkspaceSite `json:"sites,omitempty"`
-	DefaultTestURL *string          `json:"defaultTestUrl,omitempty"`
-	TimeoutMS      *int             `json:"timeoutMs,omitempty"`
-}
-
-func (p *WorkspacePatch) UnmarshalJSON(data []byte) error {
-	// Optional fields may be omitted; explicit null is not a setting value.
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return err
-	}
-	for _, value := range raw {
-		if bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
-			return fmt.Errorf("workspace fields cannot be null")
-		}
-	}
-	type fields WorkspacePatch
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	return decoder.Decode((*fields)(p))
-}
-
 func ValidWebsiteURL(raw string) bool {
 	if !utf8.ValidString(raw) || utf8.RuneCountInString(raw) > 2048 || strings.IndexFunc(raw, unicode.IsSpace) >= 0 ||
 		strings.IndexFunc(raw, unicode.IsControl) >= 0 {
@@ -67,47 +42,6 @@ func ValidWebsiteURL(raw string) bool {
 		return err == nil && n > 0 && n <= 65535
 	}
 	return !strings.HasSuffix(u.Host, ":")
-}
-
-func ApplyPatch(current WorkspaceSettings, patch WorkspacePatch) (WorkspaceSettings, bool, error) {
-	if err := core.CheckRevision(patch.Revision, current.Revision); err != nil {
-		return WorkspaceSettings{}, false, err
-	}
-	next := current
-	next.Sites = slices.Clone(current.Sites)
-	if patch.Sites != nil {
-		next.Sites = slices.Clone(*patch.Sites)
-	}
-	if next.Sites == nil {
-		next.Sites = []WorkspaceSite{}
-	}
-	if patch.DefaultTestURL != nil {
-		next.DefaultTestURL = *patch.DefaultTestURL
-	}
-	if patch.TimeoutMS != nil {
-		next.TimeoutMS = *patch.TimeoutMS
-	}
-	if len(next.Sites) > 20 {
-		return WorkspaceSettings{}, false, fmt.Errorf("%w: at most 20 sites are allowed", core.ErrInvalid)
-	}
-	for i := range next.Sites {
-		next.Sites[i].Name = strings.TrimSpace(next.Sites[i].Name)
-		if next.Sites[i].Name == "" || !utf8.ValidString(next.Sites[i].Name) || utf8.RuneCountInString(next.Sites[i].Name) > 100 ||
-			strings.IndexFunc(next.Sites[i].Name, unicode.IsControl) >= 0 || !ValidWebsiteURL(next.Sites[i].URL) {
-			return WorkspaceSettings{}, false, fmt.Errorf("%w: each site needs a name (1..100 characters) and an HTTP(S) URL without userinfo (max 2048 characters)", core.ErrInvalid)
-		}
-	}
-	if next.DefaultTestURL != "" && !ValidWebsiteURL(next.DefaultTestURL) {
-		return WorkspaceSettings{}, false, fmt.Errorf("%w: defaultTestUrl must be empty or an HTTP(S) URL without userinfo (max 2048 characters)", core.ErrInvalid)
-	}
-	if next.TimeoutMS < 1 || next.TimeoutMS > 3600000 {
-		return WorkspaceSettings{}, false, fmt.Errorf("%w: timeoutMs must be an integer in 1..3600000", core.ErrInvalid)
-	}
-	changed := !SameSettings(&current, &next)
-	if changed {
-		next.Revision++
-	}
-	return next, changed, nil
 }
 
 func SameSettings(a, b *WorkspaceSettings) bool {
@@ -150,10 +84,6 @@ func (s *Service) Workspace(ctx context.Context, id string) (Workspace, error) {
 	}
 	return w, nil
 }
-func (s *Service) PatchWorkspace(context.Context, string, WorkspacePatch) (Workspace, error) {
-	return Workspace{}, ErrProposalRequired
-}
-
 func Present(workspace Workspace, permissions core.WorkspacePermissions) Workspace {
 	workspace.Permissions = &permissions
 	if !permissions.ManageSettings {

@@ -31,7 +31,7 @@ func (p *Service) prepareModule(ctx context.Context, tx *sql.Tx, plan *Plan, wor
 	if stage.Status != "pending" || (stage.Action != "create" && stage.Action != "modify") {
 		return "", core.ErrConflict
 	}
-	test := stage.ModuleTestID
+	var test string
 	var source *string
 	var script string
 	var module *testcase.Module

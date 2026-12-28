@@ -77,7 +77,6 @@ func timedFixtureEngine(work server.ManagerWork, log *slog.Logger, now func() ti
 type fixtureWorkspace interface {
 	Workspaces(context.Context) ([]workspace.Workspace, error)
 	Workspace(context.Context, string) (workspace.Workspace, error)
-	PatchWorkspace(context.Context, string, workspace.WorkspacePatch) (workspace.Workspace, error)
 	CreateWorkspace(context.Context, string) (workspace.Workspace, error)
 	WorkspaceProposal(context.Context, string, string) (workspace.WorkspaceProposal, error)
 	ActWorkspaceProposal(context.Context, string, string, string, int) (workspace.Workspace, workspace.WorkspaceProposal, error)

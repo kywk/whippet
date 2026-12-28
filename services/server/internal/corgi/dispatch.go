@@ -330,11 +330,6 @@ func (d *Dispatcher) update(ctx context.Context, attemptID string, fn func(*Prog
 	return a.view(), nil
 }
 
-// RefuseCredentials and RefuseEvidence are the answers for the paths Corgi
-// cannot serve: no secret channel to a verified executor (G4).
-func RefuseCredentials() error { return &BlockedError{Gap: GapG4, Reason: ReasonCredentialsBlocked} }
-func RefuseEvidence() error    { return &BlockedError{Gap: GapG4, Reason: ReasonEvidenceBlocked} }
-
 const stopSQL = `SELECT a.run_id||'|'||CASE WHEN r.cancel_requested OR r.status='cancelling' THEN 'run_cancelled' ELSE 'grant_revoked' END
  FROM dispatch_attempts a JOIN agent_dispatches d ON d.run_id=a.run_id AND d.source_kind='corgi' JOIN runs r ON r.id=a.run_id
  WHERE a.corgi_operation_key IS NOT NULL AND a.state<>'closed' AND (a.progress#>>'{corgi,phase}'<>'reconciling' OR a.remote_task_id IS NOT NULL) AND (a.progress#>>'{corgi,cancelIntent}') IS NULL AND (r.cancel_requested OR r.status='cancelling' OR NOT EXISTS(

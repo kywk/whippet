@@ -64,10 +64,9 @@ func TestCandidateOf(t *testing.T) {
 }
 
 func TestBlockedPaths(t *testing.T) {
-	for _, err := range []error{RefuseCredentials(), RefuseEvidence()} {
-		if b, ok := IsBlocked(err); !ok || b.Gap != GapG4 || b.Reason == "" {
-			t.Errorf("%v", err)
-		}
+	err := fmt.Errorf("dispatch: %w", &BlockedError{Gap: GapG4, Reason: ReasonCredentialsBlocked})
+	if b, ok := IsBlocked(err); !ok || b.Gap != GapG4 || b.Reason != ReasonCredentialsBlocked {
+		t.Errorf("%v", err)
 	}
 	if _, ok := IsBlocked(errors.New("other")); ok {
 		t.Error("plain error reported as blocked")

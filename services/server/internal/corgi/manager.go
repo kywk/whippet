@@ -309,11 +309,10 @@ func (m *Subprojects) Reconcile(ctx context.Context, workspaceID string) (Link, 
 		return l, err
 	}
 	detail, err := sc.GetSubproject(ctx, l.ParentProjectID, l.ProjectID)
-	rt := l.Runtime
 	if err != nil {
 		u := classify(err)
 		if u.status == 401 || u.status == 403 || u.status == 404 {
-			rt = LinkRuntime{LastError: "no_access", TraceID: u.trace}
+			rt := LinkRuntime{LastError: "no_access", TraceID: u.trace}
 			if err := m.links.Save(ctx, l, LinkNoAccess, "", rt); err != nil {
 				return l, err
 			}
@@ -328,7 +327,7 @@ func (m *Subprojects) Reconcile(ctx context.Context, workspaceID string) (Link, 
 	if err != nil {
 		return l, err
 	}
-	rt = LinkRuntime{Total: len(aliases)}
+	rt := LinkRuntime{Total: len(aliases)}
 	if status != LinkArchived && status != LinkPaused {
 		found, e := listAliases(ctx, settings, l.ProjectID)
 		if e != nil {

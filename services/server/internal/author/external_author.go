@@ -242,7 +242,7 @@ func (p *Service[R]) ClaimExternalAuthor(ctx context.Context, token core.AgentTo
 	if err := status.WorkError(); err != nil {
 		return nil, err
 	}
-	c, err = scanExternalClaim(findActiveClaim(ctx, tx, token.ID))
+	_, err = scanExternalClaim(findActiveClaim(ctx, tx, token.ID))
 	if err != nil && !errors.Is(err, core.ErrNotFound) {
 		return nil, err
 	}

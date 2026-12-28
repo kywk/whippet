@@ -62,10 +62,6 @@ func (p *services) modulePublicationEvidence(ctx context.Context, tx *sql.Tx, d 
 	return hash, err
 }
 
-func validateModule(m *testcase.Module, slug string) error {
-	return testcase.ValidateModule(m, slug, author.ValidateModuleArguments)
-}
-
 func readPinnedModule(ctx context.Context, q core.QueryDB, workspace, test, version, plan string) (testcase.PinnedModule, error) {
 	return testcase.ReadPinnedModule(ctx, q, workspace, test, version, plan, author.ValidateModuleArguments, func(m testcase.PinnedModule) (string, error) {
 		return run.ModuleBundleHash(&m.Module, m.Script, m.Origin, author.ValidateModuleArguments)

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/whippet/whippet/services/server/internal/author"
 	"github.com/whippet/whippet/services/server/internal/core"
 	"github.com/whippet/whippet/services/server/internal/testcase"
 )
@@ -35,6 +36,9 @@ func TestM10StageBindingAndPinnedVersion(t *testing.T) {
 	}
 }
 func TestM10ModuleIdentity(t *testing.T) {
+	validateModule := func(m *testcase.Module, slug string) error {
+		return testcase.ValidateModule(m, slug, author.ValidateModuleArguments)
+	}
 	module := &testcase.Module{Slug: "login", ModuleKind: "setup", ExportName: "login", Harness: "test('login', async ({page}) => {});"}
 	if err := validateModule(module, "login"); err != nil {
 		t.Fatal(err)

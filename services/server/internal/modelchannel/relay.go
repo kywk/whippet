@@ -3,7 +3,6 @@ package modelchannel
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"regexp"
@@ -204,15 +203,4 @@ func (r *Relay) ToolGrant(ctx context.Context, managerID, runID, attemptID, reqI
 	}
 	s.tools[reqID] = [2]string{name, digest}
 	return json.RawMessage(`{"authorized":true}`), nil
-}
-
-// Digest is the argument digest the Worker computes (sha256 hex of the JSON).
-func Digest(arguments []byte) string {
-	sum := sha256.Sum256(arguments)
-	const hex = "0123456789abcdef"
-	out := make([]byte, 0, 64)
-	for _, b := range sum {
-		out = append(out, hex[b>>4], hex[b&15])
-	}
-	return string(out)
 }
