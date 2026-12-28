@@ -5,6 +5,12 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   return {
     plugins: [react()],
+    build: {
+      rollupOptions: {
+        // React changes far less often than the app; keep it cached across releases.
+        output: { manualChunks: (id) => /node_modules\/(react|react-dom|scheduler)\//.test(id) ? 'react' : undefined },
+      },
+    },
     server: {
       port: 5173,
       strictPort: true,

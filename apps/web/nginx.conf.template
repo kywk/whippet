@@ -29,6 +29,14 @@ server {
         proxy_read_timeout 60s;
         proxy_send_timeout 60s;
         proxy_buffering off;
+        # JSON and HTML reports only. Media and event streams keep their
+        # original encoding and are flushed as they arrive.
+        gzip on;
+        gzip_types application/json;
+        gzip_proxied any;
+        gzip_min_length 1024;
+        gzip_comp_level 5;
+        gzip_vary on;
         proxy_set_header Host $http_host;
         proxy_set_header X-Forwarded-Host $http_host;
         proxy_set_header X-Real-IP $remote_addr;
@@ -56,10 +64,13 @@ server {
         gzip_vary on;
         try_files $uri =404;
         add_header Cache-Control "public, max-age=31536000, immutable";
+        add_header X-Content-Type-Options nosniff;
     }
 
     location / {
         try_files $uri $uri/ /index.html;
         add_header Cache-Control "no-cache";
+        add_header X-Content-Type-Options nosniff;
+        add_header Referrer-Policy same-origin;
     }
 }
