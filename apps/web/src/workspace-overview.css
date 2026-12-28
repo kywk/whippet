@@ -43,7 +43,7 @@
 .workspace-metric dt { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: .85rem; font-weight: 650; }
 .workspace-metric dt .icon { width: 16px; height: 16px; color: var(--blue); }
 .workspace-metric dd, .workspace-scope-meta dd { margin: 0; }
-.workspace-metric .workspace-metric-value { margin-block: 7px 2px; font: 650 clamp(1.45rem, 3.7cqw, 2.1rem)/1.15 var(--font-mono); letter-spacing: -.035em; overflow-wrap: anywhere; }
+.workspace-metric .workspace-metric-value { margin-block: 7px 2px; font: 650 clamp(1.45rem, 3.7cqw, 2.1rem)/1.15 var(--font-sans); font-variant-numeric: tabular-nums; letter-spacing: -.02em; overflow-wrap: anywhere; }
 .workspace-metric-detail { color: var(--muted); font-size: .79rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .workspace-outcome .workspace-metric-value { display: flex; align-items: center; gap: 12px; }
 .workspace-outcome .workspace-metric-detail { display: flex; flex-wrap: wrap; gap: 2px 12px; }

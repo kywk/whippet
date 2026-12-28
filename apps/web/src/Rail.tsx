@@ -63,7 +63,7 @@ export function useRailDrawer() {
   }
 
   const shell = `app-shell${open ? ' rail-open' : ''}${collapsed ? ' rail-collapsed' : ''}`;
-  return { shell, collapsed, toggle, open, trigger, dismiss, tools, show: () => setOpen(true), close, onKeyDown };
+  return { shell, collapsed, toggle, open, trigger, dismiss, tools, show: useCallback(() => setOpen(true), []), close, onKeyDown };
 }
 
 export function RailBar({ rail, name, unread, onHome, children }: { rail: Rail; children?: ReactNode; name: string; unread?: number; onHome?: () => void }) {

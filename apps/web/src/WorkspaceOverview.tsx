@@ -4,6 +4,7 @@ import { Button, EmptyState } from '@agent-gateway/ui';
 import { Loading, Notice, ReportLink, RunStatusBadge } from './components';
 import { useResource } from './hooks';
 import { BookIcon, ChevronRightIcon, GearIcon, PlayIcon, PlusIcon, RefreshIcon, ReportIcon } from './icons';
+import { formatMinute } from './time';
 import { WorkspaceAvailability } from './WorkspaceSettings';
 import { WorkspaceAccountDescriptions } from './WorkspaceTestAccounts';
 import { WORKSPACE_FORMAL_RUN_PAGE_SIZE } from './types';
@@ -29,7 +30,6 @@ interface Props {
 }
 
 const runsPerPage = WORKSPACE_FORMAL_RUN_PAGE_SIZE;
-const runDate = new Intl.DateTimeFormat('zh-TW', { dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23' });
 const number = new Intl.NumberFormat('zh-TW');
 const scopeLabels = { confirmed: '範圍已確認', unconfirmed: '範圍待確認', revoking: '正在撤回範圍' };
 
@@ -139,10 +139,9 @@ export function WorkspaceOverview({ workspace, titleRef, tests, testsLoading, te
           {recent.length ? <ol className="workspace-recent-list" start={pageStart + 1} aria-label={`每頁 ${runsPerPage} 筆，最新在前`} aria-busy={formalRuns.loading}>
             {recent.map((run) => {
               const test = testsById.get(run.testId);
-              const timestamp = Date.parse(run.createdAt);
               return <li key={run.id}>
                 {test ? <button type="button" className="workspace-run-test" disabled={creating} onClick={() => onOpenTest(test)}><span>{test.name}</span><ChevronRightIcon /></button> : <span className="workspace-run-name">{run.testName}</span>}
-                {Number.isFinite(timestamp) ? <time className="workspace-run-time" dateTime={run.createdAt}>{runDate.format(timestamp)}</time> : <span className="workspace-run-time">時間未知</span>}
+                <time className="workspace-run-time" dateTime={run.createdAt}>{formatMinute(run.createdAt)}</time>
                 <RunStatusBadge run={run} />
                 <div className="workspace-run-report">{run.reportUrl ? <ReportLink reportUrl={run.reportUrl} apiBase={apiBase} label="報告" /> : null}</div>
               </li>;

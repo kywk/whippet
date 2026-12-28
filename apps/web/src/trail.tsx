@@ -4,6 +4,7 @@ import { corgiStopLabel, isActiveRun, isCustomReportPreviewRun } from './types';
 import type { Run, RunActivity } from './types';
 import { CheckIcon, CloseIcon } from './icons';
 import { TypingDots } from './chat';
+import { formatClock } from './time';
 
 export type StageState = 'done' | 'active' | 'todo' | 'failed';
 export interface Stage { key: 'author' | 'validate' | 'summary' | 'publish'; label: string; state: StageState; detail: string; at?: string; runId?: string }
@@ -219,13 +220,6 @@ export function isBadStatus(status: string): boolean { return BAD.includes(statu
 /** 左欄用的四段迷你軌跡。 */
 export function MiniTrail({ stages, bad }: { stages: Stage[]; bad?: boolean }) {
   return <span className={`mini-trail${bad ? ' bad' : ''}`} aria-hidden="true">{stages.map((stage) => <span key={stage.key} className={`seg ${stage.state}`} />)}</span>;
-}
-
-const timeFormatter = new Intl.DateTimeFormat('zh-TW', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
-export function formatClock(value?: string): string {
-  if (!value) return '';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '' : timeFormatter.format(date);
 }
 
 /** 對話中的「貨態軌跡」卡：一輪工作停在哪一站、各站時間與下一步。 */

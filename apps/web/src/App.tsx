@@ -10,6 +10,8 @@ import { BackgroundNotices, Loading, Notice, SurfaceBoundary } from './component
 import { WorkspaceOverview } from './WorkspaceOverview';
 import { TestRail } from './TestRail';
 import { useActivity } from './activity';
+import { readWorkspaceRoute, workspaceHref } from './navigation';
+import type { WorkspaceRoute } from './navigation';
 import type { BackgroundCompletion, WorkspaceActivityCheckpoints } from './activity';
 import { useResource } from './hooks';
 import { ArchiveIcon, ArrowRightIcon, BellIcon, BookIcon, CheckIcon, GearIcon, PlusIcon, ReportIcon, UsersIcon } from './icons';
@@ -37,6 +39,12 @@ interface EditingGuard {
 
 type Surface = 'overview' | 'tests' | 'settings' | 'catalog' | 'members' | 'archive';
 type NavigationSurface = Exclude<Surface, 'tests' | 'settings'>;
+
+const currentHref = () => location.pathname + location.search;
+/** 清除目前位置，避免下一個登入身分沿用上一位的畫面。 */
+function forgetLocation() {
+  history.replaceState({ ...history.state, whippet: undefined }, '', workspaceHref(location.pathname, location.search));
+}
 
 export function App({ api, apiBase }: AppProps) {
   const [user, setUser] = useState<DevUser | null>();
@@ -81,7 +89,7 @@ export function App({ api, apiBase }: AppProps) {
   }
 
   const sessionChanged = useCallback(() => {
-    history.replaceState({ ...history.state, whippet: undefined }, '');
+    forgetLocation();
     setUser(null);
     setIdentity(DEFAULT_DEV_USER);
     setLoginError('登入身分已變更或過期。請重新選擇開發身分登入。');
@@ -92,7 +100,7 @@ export function App({ api, apiBase }: AppProps) {
 
   async function logout() {
     if (!confirmNavigation()) return;
-    history.replaceState({ ...history.state, whippet: undefined }, '');
+    forgetLocation();
     setUser(null);
     setIdentity(DEFAULT_DEV_USER);
     setAdminKeyInput('');
@@ -236,12 +244,15 @@ function WorkspaceView({ api, apiBase, user, onLogout, onUserUpdated, onSessionC
     const saved = history.state?.whippet;
     return saved?.userId === user.id ? saved : undefined;
   });
+  // 網址可分享；history.state 另存同一身分才可恢復的編輯週期。
+  const [route] = useState(() => link ? undefined : readWorkspaceRoute(location.search));
   const [reviewEpoch, setReviewEpoch] = useState(0);
   const [reviewSession, setReviewSession] = useState<string | undefined>(resume?.reviewSession);
-  const [selectedId, setSelectedId] = useState<string>(link?.workspaceId ?? resume?.workspaceId ?? '');
-  const [surface, setSurface] = useState<Surface>(resume?.testId ? 'tests' : resume?.setup ? 'settings' : 'overview');
+  const [selectedId, setSelectedId] = useState<string>(link?.workspaceId ?? route?.workspaceId ?? resume?.workspaceId ?? '');
+  const [surface, setSurface] = useState<Surface>(route ? route.view ?? 'overview' : resume?.testId ? 'tests' : resume?.setup ? 'settings' : 'overview');
+  const [selectedTestId, setSelectedTestId] = useState<string | undefined>(route ? route.testId : resume?.testId);
   const [siteRoute, setSiteRoute] = useState(readSiteManagementRoute);
-  const [setupTarget, setSetupTarget] = useState<string | undefined>(resume?.setup);
+  const [setupTarget, setSetupTarget] = useState<string | undefined>(route?.view === 'settings' ? route.workspaceId : resume?.setup);
   const [completions, setCompletions] = useState<BackgroundCompletion[]>([]);
   const activityCheckpoints = useRef<WorkspaceActivityCheckpoints>(new Map());
   const addCompletions = useCallback((batch: BackgroundCompletion[]) => setCompletions(current => [...current, ...batch]), []);
@@ -296,23 +307,36 @@ function WorkspaceView({ api, apiBase, user, onLogout, onUserUpdated, onSessionC
     if (!surfaceAllowed) setSurface('overview');
     if (setupTarget && !canShowSetup) setSetupTarget(undefined);
   }, [workspaces.data, surfaceAllowed, setupTarget, canShowSetup]);
+  // 目前這筆瀏覽紀錄。第一次同步補上網址，之後換位置才新增紀錄。
+  const entry = useRef<{ href: string; state: unknown; ready: boolean }>({ href: currentHref(), state: history.state, ready: false });
+  const syncLocation = useCallback((whippet: object, next: WorkspaceRoute, replace: boolean) => {
+    const href = workspaceHref(location.pathname, location.search, next);
+    const state = { ...history.state, whippet };
+    if (href === currentHref() || replace || !entry.current.ready) history.replaceState(state, '', href);
+    else history.pushState(state, '', href);
+    entry.current = { href, state, ready: true };
+  }, []);
   useEffect(() => {
-    function syncSiteRoute() {
-      const next = readSiteManagementRoute();
-      if (next && !siteRoute) {
-        if (!confirmNavigation()) {
-          window.history.pushState(null, '', siteManagementHref());
-          return;
-        }
-        rail.close();
-        setSetupTarget(undefined);
-        setSurface('overview');
+    function restoreLocation() {
+      // 頁內錨點（例如「跳至主要內容」）也會觸發 popstate。
+      if (link || currentHref() === entry.current.href) return;
+      if (!siteRoute && !confirmNavigation()) {
+        history.pushState(entry.current.state, '', entry.current.href);
+        return;
       }
-      setSiteRoute(next);
+      rail.close();
+      const nextSite = readSiteManagementRoute();
+      const next = nextSite ? undefined : readWorkspaceRoute(location.search);
+      entry.current = { href: currentHref(), state: history.state, ready: !nextSite };
+      setSiteRoute(nextSite);
+      if (next) setSelectedId(next.workspaceId);
+      setSelectedTestId(next?.testId);
+      setSetupTarget(next?.view === 'settings' ? next.workspaceId : undefined);
+      setSurface(next?.view ?? 'overview');
     }
-    window.addEventListener('popstate', syncSiteRoute);
-    return () => window.removeEventListener('popstate', syncSiteRoute);
-  }, [siteRoute, confirmNavigation, rail.close]);
+    window.addEventListener('popstate', restoreLocation);
+    return () => window.removeEventListener('popstate', restoreLocation);
+  }, [link, siteRoute, confirmNavigation, rail.close]);
 
   const updateWorkspace = useCallback((next: WorkspaceDetail) => {
     workspaces.updateData((items) => items?.map((item) => item.id === next.id ? { ...next, permissions: item.permissions } : item));
@@ -325,6 +349,7 @@ function WorkspaceView({ api, apiBase, user, onLogout, onUserUpdated, onSessionC
     setupReturnSurface.current = 'overview';
     addWorkspace(next);
     setSelectedId(next.id);
+    setSelectedTestId(undefined);
     setSetupTarget(next.id);
     setSurface('settings');
   }, [addWorkspace]);
@@ -347,6 +372,7 @@ function WorkspaceView({ api, apiBase, user, onLogout, onUserUpdated, onSessionC
     if (!confirmNavigation()) return;
     rail.close();
     setSelectedId(id);
+    setSelectedTestId(undefined);
     setSetupTarget(undefined);
     setSurface('overview');
   }
@@ -356,6 +382,8 @@ function WorkspaceView({ api, apiBase, user, onLogout, onUserUpdated, onSessionC
   function navigateSiteManagement(next?: SiteManagementRoute) {
     const href = siteManagementHref(next);
     if (new URL(href, window.location.href).href !== window.location.href) window.history.pushState(null, '', href);
+    // 返回工作區時沿用剛建立的紀錄補上位置，不多留一筆。
+    entry.current = { href: currentHref(), state: history.state, ready: false };
     setSiteRoute(next);
   }
   function openSiteManagement() {
@@ -371,7 +399,7 @@ function WorkspaceView({ api, apiBase, user, onLogout, onUserUpdated, onSessionC
     <SurfaceBoundary loadingText="正在開啟全站管理…" confirmReload={confirmNavigation}>
       <SiteManagement rail={rail} api={api} apiBase={apiBase} user={user} route={siteRoute} workspaces={workspaces}
         onNavigate={navigateSiteManagement} onLogout={onLogout} onCreated={addWorkspace} onAccessChanged={refreshAccess}
-        onOpenWorkspace={(id) => { setSelectedId(id); setSurface('overview'); navigateSiteManagement(); }} />
+        onOpenWorkspace={(id) => { setSelectedId(id); setSelectedTestId(undefined); setSurface('overview'); navigateSiteManagement(); }} />
     </SurfaceBoundary>
   </main>;
 
@@ -395,6 +423,7 @@ function WorkspaceView({ api, apiBase, user, onLogout, onUserUpdated, onSessionC
         const whippet = { userId: user.id, workspaceId: link.workspaceId, testId: review?.testId, sessionId: review?.editingSessionId, reviewSession: review?.editingSessionId };
         history.replaceState({ ...history.state, whippet }, '', url);
         setReviewSession(review?.editingSessionId);
+        setSelectedTestId(review?.testId);
         setSurface(review ? 'tests' : 'overview');
         setLink(undefined);
       }} />;
@@ -429,7 +458,7 @@ function WorkspaceView({ api, apiBase, user, onLogout, onUserUpdated, onSessionC
     <ReviewContext.Provider value={{ userId: user.id, reviewSession, reviewEpoch, refreshReviews: () => setReviewEpoch(n => n + 1) }}>
       <TestBrowser key={`${workspace.id}:${canManageTests}`} api={api} apiBase={apiBase} user={user} onLogout={onLogout}
         workspace={workspace} workspaces={allWorkspaces} overviewTitle={overviewTitle} switchWorkspace={switchWorkspace} openSetup={openSetup} rail={rail}
-        surface={visibleSurface} setSurface={setSurface} setupTarget={setupTarget} onDirtyChange={onDirtyChange} confirmNavigation={confirmTestNavigation} confirmReload={confirmNavigation}
+        surface={visibleSurface} setSurface={setSurface} selectedId={selectedTestId} setSelectedId={setSelectedTestId} syncLocation={syncLocation} setupTarget={setupTarget} onDirtyChange={onDirtyChange} confirmNavigation={confirmTestNavigation} confirmReload={confirmNavigation}
         workspaceNotice={workspaceNotice} administration={<>{setupView}{membersView}</>} onOpenSurface={openSurface} onOpenSiteManagement={canOpenSiteManagement ? openSiteManagement : undefined}
         activityCheckpoints={activityCheckpoints.current} onBackgroundCompletion={addCompletions} />
     </ReviewContext.Provider>
@@ -437,11 +466,15 @@ function WorkspaceView({ api, apiBase, user, onLogout, onUserUpdated, onSessionC
   </ConversationInputs.Provider>;
 }
 
+const surfaceTitles = { settings: '工作區設定', catalog: '共用步驟庫', members: '工作區成員管理', archive: '已封存測試' } as const;
+
 interface BrowserProps extends Pick<AppProps, 'api' | 'apiBase'>, EditingGuard {
   user: DevUser; onLogout: () => void; workspace: WorkspaceDetail; workspaces: WorkspaceDetail[];
   overviewTitle: RefObject<HTMLHeadingElement | null>;
   switchWorkspace: (id: string) => void; openSetup: (create?: boolean) => void;
   surface: Surface; setSurface: (surface: Surface) => void; setupTarget?: string;
+  selectedId?: string; setSelectedId: (id: string | undefined) => void;
+  syncLocation: (whippet: object, route: WorkspaceRoute, replace: boolean) => void;
   confirmReload: () => boolean;
   workspaceNotice: ReactNode; administration: ReactNode; onOpenSurface: (surface: NavigationSurface) => void;
   onOpenSiteManagement?: () => void;
@@ -450,7 +483,7 @@ interface BrowserProps extends Pick<AppProps, 'api' | 'apiBase'>, EditingGuard {
   activityCheckpoints: WorkspaceActivityCheckpoints;
 }
 
-function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, user, onLogout, switchWorkspace, openSetup, surface, setSurface, setupTarget, onDirtyChange, confirmNavigation, confirmReload, workspaceNotice, administration, onOpenSurface, onOpenSiteManagement, rail, activityCheckpoints, onBackgroundCompletion }: BrowserProps) {
+function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, user, onLogout, switchWorkspace, openSetup, surface, setSurface, selectedId, setSelectedId, syncLocation, setupTarget, onDirtyChange, confirmNavigation, confirmReload, workspaceNotice, administration, onOpenSurface, onOpenSiteManagement, rail, activityCheckpoints, onBackgroundCompletion }: BrowserProps) {
   const { manageTests, manageSettings, manageMembers } = workspace.permissions;
   const loadTests = useCallback((signal: AbortSignal) => manageTests ? api.listTests(workspace.id, signal) : Promise.resolve([]), [api, workspace.id, manageTests]);
   const tests = useResource(loadTests, true);
@@ -458,16 +491,30 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, user,
     const saved = history.state?.whippet;
     return saved?.userId === user.id && saved.workspaceId === workspace.id ? saved.sessionId : undefined;
   });
-  const [selectedId, setSelectedId] = useState<string | undefined>(() => {
-    const saved = history.state?.whippet;
-    return surface === 'tests' && saved?.userId === user.id && saved.workspaceId === workspace.id ? saved.testId : undefined;
-  });
   const [archivedTest, setArchivedTest] = useState<Test>();
   const searchField = useRef<HTMLInputElement>(null);
   function showCases() {
     rail.toggle();
     requestAnimationFrame(() => searchField.current?.focus());
   }
+  const focusSearch = useRef(() => {});
+  focusSearch.current = () => {
+    if (matchMedia('(max-width: 960px)').matches) rail.show();
+    else if (rail.collapsed) rail.toggle();
+    // 抽屜開啟後會先聚焦關閉按鈕，等它完成再移到搜尋。
+    requestAnimationFrame(() => requestAnimationFrame(() => { searchField.current?.focus(); searchField.current?.select(); }));
+  };
+  useEffect(() => {
+    if (!manageTests) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key.toLowerCase() !== 'k' || !(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.isComposing) return;
+      if (document.querySelector('dialog[open]')) return;
+      event.preventDefault();
+      focusSearch.current();
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [manageTests]);
   const [railRevision, setRailRevision] = useState(0);
   const [creating, setCreating] = useState(false);
   const [moduleForm, setModuleForm] = useState(false);
@@ -504,9 +551,12 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, user,
       sessionId: surface === 'tests' && selected && visibleConversationTestId === selected.id ? selected.activeEditingSession?.id : undefined,
       testId: surface === 'tests' ? selected?.id : undefined,
       setup: surface === 'settings' && setupTarget !== 'create' ? setupTarget : undefined };
-    history.replaceState({ ...history.state, whippet }, '');
-  }, [surface, selected?.id, selected?.activeEditingSession?.id, visibleConversationTestId, setupTarget, tests.loading, user.id, workspace.id]);
+    const missing = surface === 'tests' && !selected;
+    syncLocation(whippet, { workspaceId: workspace.id, testId: whippet.testId,
+      view: surface === 'overview' || missing || (surface === 'settings' && !whippet.setup) ? undefined : surface }, missing);
+  }, [syncLocation, surface, selected?.id, selected?.activeEditingSession?.id, visibleConversationTestId, setupTarget, tests.loading, user.id, workspace.id]);
   const showOverview = surface === 'overview' || (surface === 'tests' && !selected && !tests.loading);
+  const missingTest = surface === 'tests' && Boolean(selectedId) && !selected && !tests.loading && !tests.error;
   const workspaceTags = useMemo(() => {
     const set = new Set<string>();
     for (const item of allTests) {
@@ -536,6 +586,11 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, user,
   const { activity, running, unread, initializing, permission, enableNotifications, runsByTest, error: activityError, formalRevision } = useActivity(
     api, workspace.id, allTests, { testId: viewedTestId, authorTestId: viewedAuthorTestId }, user.id, manageTests, activityCheckpoints, onBackgroundCompletion,
   );
+  const pageTitle = surface === 'tests' ? selected?.name : surface === 'overview' ? undefined : surfaceTitles[surface];
+  useEffect(() => {
+    document.title = `${running ? '● ' : ''}${unread ? `(${unread}) ` : ''}${pageTitle ? `${pageTitle} · ` : ''}${workspace.name} · Whippet`;
+    return () => { document.title = 'Whippet · 測試工作台'; };
+  }, [running, unread, pageTitle, workspace.name]);
   const reportConversationVisibility = useCallback((visible: boolean) => {
     if (visible) setResumeSessionId(undefined);
     setVisibleConversationTestId(visible ? selectedTestId : undefined);
@@ -663,6 +718,7 @@ function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase, user,
         <RailBar rail={rail} name={workspace.name} unread={unread} onHome={() => openRailSurface('overview')} />
         {workspaceNotice}
         {administration}
+        {missingTest ? <Notice message="找不到這項測試。它可能已封存、刪除，或不在這個工作區。請從測試列表重新選擇。" /> : null}
         {showOverview ? <WorkspaceOverview
           workspace={workspace}
           titleRef={overviewTitle}

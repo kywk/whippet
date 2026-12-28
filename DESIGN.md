@@ -1,290 +1,202 @@
 ---
 name: Whippet
-design-version: 1.0.0
+design-version: 1.1.0
 navigation-pattern: sidebar
-description: Carbonless-slip courier-tracking studio for QA teams authoring and verifying Playwright workflows in Traditional Chinese.
+description: QA 團隊以對話建立、驗證並發佈 Playwright 測試的繁體中文工作台。
 colors:
-  primary: "#3654AD"
-  primary-hover: "#29438F"
+  primary: "#3654ad"
+  primary-hover: "#29438f"
   primary-active: "#12266e"
-  rail-ink: "#182B56"
-  rail-surface: "#233C67"
-  rail-selected: "#344E7C"
+  rail-background: "#182b56"
+  rail-hover: "#233c67"
+  rail-selected: "#344e7c"
   rail-foreground: "#eef2ff"
-  rail-muted: "#C4D1EA"
-  cool-ground: "#F5F7FA"
-  paper-white: "#ffffff"
-  subtle-wash: "#EFF1F8"
-  line-rule: "#DFE5EC"
-  ink-primary: "#1C293B"
-  ink-muted: "#58677A"
+  rail-muted: "#c4d1ea"
+  ground: "#f5f7fa"
+  surface: "#ffffff"
+  subtle: "#eff1f8"
+  line: "#dfe5ec"
+  ink: "#1c293b"
+  muted: "#58677a"
+  field-border: "#8795a8"
+  focus: "#2b54db"
   slip-yellow: "#f4d35e"
   slip-blue: "#6f9ceb"
   slip-pink: "#e88da3"
-  status-ok: "#166d42"
-  status-ok-bg: "#e6f5ec"
-  status-run: "#965800"
-  status-run-bg: "#fff4d6"
-  status-bad: "#b3261e"
-  status-bad-bg: "#fdecea"
+  ok: "#166d42"
+  ok-bg: "#e6f5ec"
+  run: "#965800"
+  run-bg: "#fff4d6"
+  bad: "#b3261e"
+  bad-bg: "#fdecea"
 typography:
-  display:
-    fontFamily: "Inter, \"Noto Sans TC\", \"PingFang TC\", \"Microsoft JhengHei\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif"
-    fontSize: "1.75rem"
-    fontWeight: 700
-    lineHeight: 1.35
-    letterSpacing: "-0.03em"
-  headline:
-    fontFamily: "Inter, \"Noto Sans TC\", \"PingFang TC\", \"Microsoft JhengHei\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif"
-    fontSize: "1.5rem"
-    fontWeight: 700
-    lineHeight: 1.35
-    letterSpacing: "-0.02em"
-  title:
-    fontFamily: "Inter, \"Noto Sans TC\", \"PingFang TC\", \"Microsoft JhengHei\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif"
-    fontSize: "0.92rem"
-    fontWeight: 700
-    lineHeight: 1.45
-    letterSpacing: "0em"
-  body:
-    fontFamily: "Inter, \"Noto Sans TC\", \"PingFang TC\", \"Microsoft JhengHei\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif"
-    fontSize: "0.875rem"
-    fontWeight: 400
-    lineHeight: 1.65
-    letterSpacing: "0em"
-  label:
-    fontFamily: "Inter, \"Noto Sans TC\", \"PingFang TC\", \"Microsoft JhengHei\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif"
-    fontSize: "0.75rem"
-    fontWeight: 600
-    lineHeight: 1.4
-    letterSpacing: "0.02em"
-  mono:
-    fontFamily: "\"JetBrains Mono\", \"SFMono-Regular\", Menlo, Consolas, ui-monospace, monospace"
-    fontSize: "0.76rem"
-    fontWeight: 400
-    lineHeight: 1.65
-    letterSpacing: "0em"
+  sans: "Inter, Noto Sans TC, PingFang TC, Microsoft JhengHei, system-ui, sans-serif"
+  mono: "JetBrains Mono, SFMono-Regular, Menlo, Consolas, ui-monospace, monospace"
+  page-title: "24px / 1.35 / 700"
+  section-title: "18px / 1.4 / 700"
+  card-title: "14.72px / 1.45 / 700"
+  body: "14px / 1.6 / 400"
+  button: "13.44px / 1.4 / 600"
+  label: "12px / 1.5 / 600"
 rounded:
-  xs: "2px"
-  sm: "6px"
-  md: "8px"
-  lg: "12px"
-  xl: "14px"
-  pill: "999px"
-spacing:
-  xs: "4px"
   sm: "8px"
   md: "12px"
-  lg: "18px"
-  xl: "24px"
-components:
-  button-primary:
-    backgroundColor: "{colors.primary}"
-    textColor: "{colors.paper-white}"
-    typography: "{typography.title}"
-    rounded: "{rounded.md}"
-    padding: "7px 14px"
-    height: "36px"
-  button-primary-hover:
-    backgroundColor: "{colors.primary-hover}"
-  button-secondary:
-    backgroundColor: "{colors.paper-white}"
-    textColor: "{colors.ink-primary}"
-    typography: "{typography.title}"
-    rounded: "{rounded.md}"
-    padding: "7px 14px"
-    height: "36px"
-  button-danger-outline:
-    backgroundColor: "{colors.paper-white}"
-    textColor: "{colors.status-bad}"
-    typography: "{typography.title}"
-    rounded: "{rounded.md}"
-    padding: "7px 14px"
-    height: "36px"
-  chip-neutral:
-    backgroundColor: "{colors.subtle-wash}"
-    textColor: "{colors.ink-muted}"
-    typography: "{typography.label}"
-    rounded: "{rounded.pill}"
-    padding: "2px 9px"
-  composer-shell:
-    backgroundColor: "{colors.paper-white}"
-    textColor: "{colors.ink-primary}"
-    rounded: "{rounded.xl}"
-    padding: "10px 12px 8px"
-  triplicate-slip:
-    backgroundColor: "{colors.paper-white}"
-    textColor: "{colors.ink-primary}"
-    rounded: "{rounded.lg}"
-    padding: "12px 14px"
+  lg: "16px"
+  pill: "999px"
+spacing-unit: "4px"
+layout:
+  sidebar: "248px"
+  sidebar-collapsed: "68px"
+  header: "64px"
+  inspector: "460px"
+  chat-column: "720px"
+  composer: "768px"
+  overview-max: "1280px"
+breakpoints:
+  rail-expanded-default: "1280px"
+  inspector-drawer: "1220px"
+  rail-drawer: "960px"
+  phone: "680px"
 ---
 
-# Design System: Whippet
+# Whippet 設計規範
 
-## 1.0.0 介面規範
+本檔是 Web 介面的唯一設計來源，說明重做時必須保留的結果。實作在 `apps/web/src/styles.css` 的 `:root`，兩者必須同步；`check-workspace-overview.mjs` 會比對上方色票、圓角與版面尺寸。`.impeccable/` 是早期設計工具的紀錄，數值與本檔不同時以本檔為準。產品目的與原則見 [PRODUCT.md](PRODUCT.md)，用語見 [GLOSSARY.md](GLOSSARY.md)。
 
-Whippet 是 QA 團隊的自動化測試工作台。使用者透過對話改稿，確認驗證結果與摘要後才發佈。沿用下方三聯單視覺與四站進度，狀態、未讀、需確認及失敗原因都要有文字，保留正式驗證與人工確認門檻。
+## 設計主張
 
-### 品牌與密度
+每次 AI 工作都像一件有追蹤單的包裹：QA 說明要驗證的流程，看著工作依「改稿 → 驗證 → 摘要 → 發佈」過站，核對證據後親自簽收。介面結合快遞追蹤與三聯複寫單，用在白底的安靜工作桌上，旁邊是深靛藍導覽列。
 
-- `apps/web/src/assets/brand/` 依來源共用檔案。完整 logo 與 login-art 都使用原有 `login-art.webp`，mark 與 favicon 都使用 `mark.svg`。側欄使用圖記與 Whippet 字樣，產品圖不可變形或裁切。
-- `apps/web/src/styles.css` 的 `--color-brand-primary`、`--color-brand-hover`、`--color-brand-subtle` 分別為 #3654AD、#29438F、#EFF1F8。深色導覽由品牌色 34% 與 #091629 混合。沿用共用 UI 的成功、進行中、錯誤色及三聯單提示色。
-- `--color-surface` #FFF、`--color-background` #F5F7FA、`--color-text-primary` #1C293B、`--color-text-secondary` #58677A、`--color-border` #DFE5EC。共用套件變數映射到這些色票。
-- 使用本機 Inter、Noto Sans TC 和系統備援。標題、區塊、導覽、內文（`--font-size-body`）、分組依序 24、18、15、14、12px。線性圖示 20px，收合後 22px。以 `--spacing-unit` 4px 排版，桌面內容外距 24px，`--radius-sm/md/lg` 分別為 8、12、16px。
-- 表格列與欄位基準 40px、按鈕 36px。測試篩選、對話操作及高風險確認保留 44px，方便觸控。對話框限制在視窗內，長內容局部捲動。完成通知右上顯示約 3 秒，未讀鈴鐺仍保留，錯誤就地說明及提供既有重試操作。
+- **對話是主線。** 腳本變更、驗證與報告都以對話中的單據呈現，不另開流程。
+- **離開不等於中斷。** AI 在背景執行，換頁不詢問；回來時由未讀提示帶回結果。
+- **證據勝過文字。** 「已通過」必須能連到真實 Run。發佈是最後一個明確的人工動作。
+- **工程師入口存在但不搶主流程。** 腳本編輯收在進階入口。
 
-### 登入與導覽
+不採用：深色 IDE 外觀、仿紙材質、裝飾漸層、導覽時的阻擋式警告、清單列的彩色側邊條。
 
-- 登入採左 55% 淡品牌底、插畫、產品名與定位，右 45% 白底，表單最寬 400px，控制項高 48px。寬度 ≤800px 改上下排列，窄版高度 ≤680px 時優先顯示表單。沿用四個開發身分、管理金鑰與登入錯誤處理。
-- 工作區與全站管理共用 `Rail.tsx`。頂列 `--header-height` 64px，最左可切換側欄。寬度 ≥1280px 預設展開（`--sidebar-width` 248px），961–1279px 預設收合（`--sidebar-collapsed-width` 68px），以 `whippet.railCollapsed.v1` 記憶明確偏好。≤960px 用獨立抽屜，不改偏好。
-- Logo 回工作區首頁，按鈕名稱以 Whippet 開頭並保留工作區名稱。案例清單保留搜尋、標籤、狀態與分頁，收合時以單一入口展開並聚焦搜尋框，並提供共用步驟庫和封存快捷。左下「更多功能」向上開啟，收合時向右上開啟。依現有授權顯示工作區、測試資產、管理、通知、個人帳號與登出。管理頁另外保留快速返回與登出。
-- 以 WCAG 2.2 AA 為目標，工作區側欄收合時，有管理測試權限者從首頁按 Tab 依序移至「測試案例」、「共用步驟庫」、「已封存測試」。焦點和滑鼠移入均顯示收合項目名稱，1024×450 時提示須完整顯示在側欄右側。Esc 先關閉彈出選單，再關閉抽屜。支援點外關閉及焦點回復，背景不得取得焦點。180ms 過場尊重 reduced motion。驗收涵蓋 200% 放大、窄版及低高度，頁面不橫向溢位。
+## 色彩
 
-### 驗收與聯動
+| 角色 | 用途 |
+| --- | --- |
+| `primary` | 主要動作、連結、目前頁籤。一個區域只有一顆實心主按鈕 |
+| `rail-*` | 側欄與行動版抽屜。`rail-background` 由 `primary` 34% 與 `#091629` 混合 |
+| `ground` / `surface` | 工作區底色／內容面 |
+| `subtle` / `line` | 分段控制與 hover 底色／1px 分隔線 |
+| `ok` `run` `bad` 與各自的 `-bg` | 成功、進行中或需注意、失敗。一定搭配文字 |
+| `slip-yellow` `slip-blue` `slip-pink` | 三聯單 3px **上緣**，依序為進度追蹤、腳本變更、驗證結果。黃色另用於側欄未讀與進行中 |
 
-在隔離環境建置 Web，使用合成 API 跑 `scripts/check-workspace-overview.mjs`、`scripts/check-test-history.mjs` 及 `scripts/check-chat-plan.mjs --workspace`。以 `WEB_URL` 指向本機預覽，`UI_SCREENS` 指向測試目錄，檢查登入與錯誤、首頁、權限、側欄、管理、案例、封存及對話流程。完整主流程使用 `check-qa-w206.mjs`，產物位置遵循驗證原則。
+- 三聯單色只標示單據類型，不作裝飾，也不放在左右側。
+- 一般文字對比至少 4.5:1，控制項邊界至少 3:1。輸入框用 `field-border`，不用較淡的 `line`。
 
-1. 色彩語意、字級、密度、共用元件與無障礙規則變更，核對全產品。
-2. 側欄斷點、收合、選單與焦點調整，聯動同版型產品。
-3. Whippet 的進度、腳本差異、對話與驗證回條只在本產品驗收。特例需在此記錄用途、理由與驗收方式。
-4. 設計版本採 SemVer。破壞既有使用方式升主版，向下相容新增升次版，視覺或互動修正升修訂版。依影響範圍同步規格及回歸，保持產品權限與 API 契約。
+## 字體
 
-## Overview
+- 中文介面一律用 `sans`。數字使用 `tabular-nums` 對齊。
+- `mono` 只用於腳本、差異、識別碼、revision 數字與站點時間。中英混排的句子不用等寬字。
+- 本文行寬上限 `68ch`。輔助文字最小 12px，手機工具列可到 11.2px。
+- 頁面標題 24px，區塊 18px，卡片標題 14.72px，本文 14px，側欄案例名稱 15px。總覽數值為 23–34px，隨容器縮放。
+- 時間一律 24 小時制，由 `time.ts` 產生：明細 `2026/12/22 00:05:09`、跨年清單 `2026/12/22 00:05`、側欄 `12/22 00:05`、對話與站點 `00:05:09`。無法解析時顯示「時間未知」。
 
-**Creative North Star: "The Carbonless Waybill"**
+## 形狀、間距與層次
 
-Whippet treats automated end-to-end testing like a courier dispatch desk paired with carbonless triplicate slips rather than a dark code IDE. QA specialists describe what they want checked in plain Traditional Chinese, watch live background progress pass cleanly from station to station, inspect human-readable receipts and rendered verification reports, and only ship a formal release once every dispatch gate is verified and explicitly confirmed.
+- 間距以 4px 為單位。桌面內容外距 24px，卡片內距 18–28px。
+- 圓角：控制項 8px，單據 10px，對話輸入框 14px，卡片與對話框 16px，狀態標籤為膠囊形。
+- 靜止的面板用 1px 邊框，不加陰影。陰影留給浮在內容上的元件：輸入框、選單、通知、抽屜與對話框。單據有極淡陰影，讓它離開底色。
+- **不巢狀卡片。** 已有邊框的區塊內，用留白與水平線分隔版本、執行紀錄及子段落。
+- 圖示為 20×20 viewBox、1.6px 線條，預設 18px，收合側欄 22px。
 
-The visual temperature pairs a deep carbon-ink navigation rail with a cool white working desk so eye-strain stays low across long triage sessions while every running, unread, passed, or blocked state reads at a glance. Semantic color is rationed like ink stamps on a paper waybill: clean hairlines, tabular numbers, and a strict separation between conversational QA work and advanced script overrides keep complexity tucked behind explicit doors.
+## 版面
 
-Confirmed visual rejections include the legacy dark forest-green shell (`#285c46`), raw monospace IDE-first chrome, fake tactile bevels or physical-paper textures, modal blocking alerts on navigation, and colored vertical side stripes on list rows.
+```text
+┌ 側欄 248 ─┬ 頂列 64：側欄開關 · 工作區名稱 ──────────────┐
+│ Logo      ├ 測試標題 · 狀態標籤 ·〔概覽｜調整測試〕· 主動作 ┤
+│ 搜尋 ⌘K   │ 概覽：說明與執行歷史 1.75fr ｜ 標籤與版本 1fr │
+│ 標籤·狀態 │ 編輯：對話（欄寬 720，輸入框 768）｜檢視面板 460 │
+│ 案例清單  │                                               │
+│ 更多·新增 │                                               │
+└───────────┴───────────────────────────────────────────────┘
+```
 
-**Key Characteristics:**
-- Deep indigo ink navigation rail anchoring a high-luminance cool studio workspace
-- Carbonless triplicate top edges coding in-chat artifacts (`slip-yellow` trail, `slip-blue` script change, `slip-pink` verification)
-- Four-station progress grammar (`改稿 → 驗證 → 摘要 → 發佈`) shared across mini rail bars, inline trail cards, and release review
-- Monospace restricted strictly to Playwright script lines, diff blocks, timestamps, and identifiers; Traditional Chinese UI labels remain in clean humanist sans
+外框高度為 `100dvh`，不捲動；各區自行捲動，任何寬度都不可橫向溢位。
 
-## Colors
+| 寬度 | 變化 |
+| --- | --- |
+| ≥1280px | 側欄預設展開。961–1279px 預設收合為 68px。使用者的明確選擇存於 `whippet.railCollapsed.v1` |
+| ≤1220px | 檢視面板改為右側抽屜，寬度上限 460px |
+| ≤960px | 側欄改為左側抽屜，寬度上限 320px，不影響桌面偏好 |
+| ≤680px | 標題與動作分行；輸入框的語音、提示與送出維持同一列 |
+| ≤355px | 主要動作各占一列 |
 
-The palette contrasts authoritative carbon-blue ink against cool studio paper, holding warm yellow strictly for active attention and unread completion signals.
+工作區首頁最寬 1280px：四格指標，其下為近期正式執行（1.7fr）與驗測範圍（1fr）。首頁與概覽依**容器**寬度改排，因此側欄收合時也正確。
 
-### Primary
-- **Carbon Blue** (`primary`): Primary dispatch CTAs (confirming formal runs, submitting composer turns, confirming publication), active mode indicators, and interactive link accents, shifting to **Carbon Hover** (`primary-hover`) and **Carbon Active** (`primary-active`) on interaction.
+## 導覽
 
-### Secondary
-- **Deep Dispatch Indigo** (`rail-ink`): Left navigation rail and responsive mobile drawer, stepped up cleanly to **Indigo Step** (`rail-surface`) on hover and **Indigo Active** (`rail-selected`) for selected test rows.
+**位置與網址。** 每個畫面都有可分享、可重新整理的網址。上一頁與下一頁依瀏覽順序還原。
 
-### Tertiary
-- **Triplicate Slip Pigments** (`slip-yellow`, `slip-blue`, `slip-pink`): Three muted carbonless slip hues reserved strictly for artifact classification bars and unread/active station markers.
+| 畫面 | 網址參數 |
+| --- | --- |
+| 工作區首頁 | `?workspace=<id>` |
+| 測試 | `?workspace=<id>&test=<id>` |
+| 設定、成員、封存、共用步驟庫 | `?workspace=<id>&view=settings\|members\|archive\|catalog` |
+| 全站管理 | `?admin=<頁面>`，不帶工作區參數 |
 
-### Neutral
-- **Cool Studio Desk** (`cool-ground`): Canvas behind the conversational timeline and overview grid.
-- **Receipt Paper** (`paper-white`): Clean workspace headers, chat composer dock, inspection panels, and artifact slip bodies.
-- **Tonal Wash & Hairlines** (`subtle-wash`, `line-rule`): Segmented mode tracks, hover washes, and single-pixel structural dividers replacing heavy card shadows.
-- **Ink & Slate** (`ink-primary`, `ink-muted`): High-contrast dark indigo body ink and secondary metadata ink calibrated for ≥4.5:1 readability.
-- **Operational Semantic Pairings** (`status-ok` / `status-ok-bg`, `status-run` / `status-run-bg`, `status-bad` / `status-bad-bg`): Verification pass badges, active running pills, and isolated danger/failure states.
+- 換位置才新增瀏覽紀錄；補上網址或修正位置時取代目前紀錄。
+- 只有未儲存的手動內容會在離開前詢問，背景 AI 工作不會。使用者選擇留下時，網址一併還原。
+- 連結的測試不存在時，顯示首頁並說明可能已封存、刪除或不在此工作區。
+- 登出或換身分時清除位置。編輯週期、審核識別碼與機密不放進網址。
+- 頁面標題為「畫面 · 工作區 · Whippet」，前綴 `●` 表示有工作進行中、`(n)` 表示未讀數。
 
-### Named Rules
-**The Three-Slip Top Edge Rule.** The triplicate slip pigments (`slip-yellow`, `slip-blue`, `slip-pink`) appear exclusively as 3px top accent borders marking in-chat artifact types (plus the unread completion indicator and active segment on `slip-yellow`) — never as vertical left/right borders on list rows or arbitrary decorative chips.
+**側欄。** 工作區與全站管理共用 `Rail.tsx`。
 
-**The Cool Ground Purity Rule.** Workspace backgrounds stay strictly on `cool-ground` and `paper-white` neutrals; warm cream grounds are excluded so ink-blue controls and amber running stamps hold crisp separation.
+- 案例清單提供搜尋、標籤、狀態（全部、進行中、未通過、未讀）與每頁 40 筆分頁。每列顯示名稱、文字狀態、四段進度；有未讀結果時顯示黃色鈴鐺。
+- `⌘K`／`Ctrl+K` 從任何狀態展開側欄並聚焦搜尋；Enter 開啟第一筆符合的測試，中文選字中的 Enter 不觸發。
+- 收合時保留「測試案例」「共用步驟庫」「已封存測試」入口，hover 與鍵盤焦點都顯示完整名稱。
+- 「更多功能」依權限列出工作區、測試資產、管理、通知與帳號。Esc 先關選單，再關抽屜，焦點回到開啟的按鈕。
 
-## Typography
+**登入。** 左 55% 為淡品牌底、插畫與定位，右 45% 為白底表單（最寬 400px、控制項高 48px）。≤800px 改上下排列，高度不足時優先顯示表單。
 
-**Display Font:** Inter, Noto Sans TC (with PingFang TC, Microsoft JhengHei, system sans fallback)
-**Body Font:** Inter, Noto Sans TC (with PingFang TC, Microsoft JhengHei, system sans fallback)
-**Label/Mono Font:** JetBrains Mono (with SFMono-Regular, Menlo, Consolas, ui-monospace fallback)
+## 元件
 
-**Character:** Humanist CJK sans conveys calm operational clarity without programmer jargon, paired with tabular monospace numerals and crisp code columns only where identifiers, times, and Playwright scripts appear.
+共用元件來自 `@agent-gateway/ui`（`apps/web/vendor/`），產品樣式在 `styles.css` 覆寫。
 
-### Hierarchy
-- **Display** (`weight: 700`, `1.75rem`, `line-height: 1.35`, `letter-spacing: -0.03em`): Login workspace headline only.
-- **Headline** (`weight: 700`, `1.5rem`, `line-height: 1.35`, `letter-spacing: -0.02em`): Active test title and workspace conversation header.
-- **Title** (`weight: 700`, `0.92rem`, `line-height: 1.45`): Section titles, card headers, and button labels (`0.84rem`, `weight: 600`).
-- **Body** (`weight: 400`, `0.875rem`, `line-height: 1.65`): Conversation prose capped around `68ch` measure for easy reading.
-- **Label** (`weight: 600`, `0.75rem`, `line-height: 1.4`): Status pills, metadata keys, and form hints.
-- **Mono** (`weight: 400`, `0.76rem`, `line-height: 1.65`, `tabular-nums`): Playwright script viewers, line diffs, run IDs, revision numbers, and timestamps.
+| 元件 | 規格 |
+| --- | --- |
+| 按鈕 | 高 36px；測試動作、模式切換、首頁動作與篩選 44px。主要、次要（外框）、安靜（無框）、危險（紅框，hover 轉實心）。顏色過場 150ms，不縮放 |
+| 狀態標籤 | 膠囊形，內距 2px 9px，語意色加文字 |
+| 輸入框 | 高 40px，`surface` 底，`field-border` 邊，圓角 8px |
+| 表格 | 列高至少 40px，水平線分隔，長識別碼可換行 |
+| 對話框 | 最高 `90dvh`，內容自行捲動。破壞性動作寫明對象與後果 |
+| 背景完成通知 | 右上角，約 3 秒消失；側欄未讀鈴鐺保留到使用者查看 |
+| 錯誤 | 出現在發生處，說明原因並提供原有的重試動作 |
 
-### Named Rules
-**The Mono Scoped to Tokens Rule.** Never apply the monospace font stack to mixed Traditional Chinese copy (`設定 revision 2`, `已儲存`); apply monospace solely to the code block, diff, count badge, timestamp, revision numeral, or run identifier.
+**對話。** 使用者訊息靠右、`primary` 底；AI 回覆靠左、無外框。輸入框固定在底部，AI 執行中仍可打字，Enter 送出、Shift+Enter 換行。未送出的文字存在瀏覽器。
 
-## Layout
+**追蹤單（黃）。** 四站直列，各有完成、進行中、失敗或等待的節點、說明與時間；下方是目前可做的一個主要動作。
 
-Desktop uses a full-height (`100dvh`) non-scrolling outer frame split into two columns: a collapsible `248px` left dispatch rail and a flexible main workspace pane (`minmax(0, 1fr)`). Inside editing mode, the workspace divides again into a fluid centered conversational column (`720px` chat column + `768px` bottom-docked composer) and a `440px` right inspection drawer with four tabs (`腳本`, `驗證與發佈`, `紀錄與畫面`, `背景`).
+**腳本變更（藍）。** 可收合的行差異與 `+N −M` 計數。套用候選腳本不會覆蓋未儲存的手動內容。
 
-Overview mode switches the main pane into a scrollable `1320px` two-column summary (`1.25fr` formal run status & history, `0.95fr` version list & read-only formal script).
+**驗證（粉）。** 狀態、報告連結與可展開的錯誤內容。
 
-Responsive breakpoints adapt in two clean steps without horizontal overflow:
-- **`≤ 1220px` (Tablet / Compact Desktop):** The `440px` inspection panel slides out as a fixed right drawer toggled from the chat bar, expanding the chat column to full workspace width.
-- **`≤ 960px` (Narrow Tablet / Mobile Shell):** The white top bar opens the deep-indigo rail (up to `320px`) in from the left as an overlay drawer; the overview grid collapses into one column.
-- **`≤ 680px` (Phone):** Test headers stack vertically with full-width primary action, mobile chat toolbar compacts onto a single non-wrapping line, composer keeps voice input + truncated hint + pinned right submit button on one row, and data tables tighten cell padding to fit within `390px`.
+**檢視面板。** 四個頁籤：腳本、驗證與發佈、紀錄與畫面、背景。發佈條件逐項列出，全部成立才啟用「確認發佈」。
 
-## Elevation & Depth
+## 動態與無障礙
 
-Whippet relies primarily on crisp tonal contrast (`cool-ground` behind `paper-white` sheets) and `1px` `line-rule` hairlines rather than drop-shadow stacks. Surfaces sit flat at rest; mild ambient shadows are reserved exclusively for floating interactive docks, overlays, and slide-over drawers.
+- 目標為 WCAG 2.2 AA。所有功能可用鍵盤完成，焦點框為 2px `focus`，側欄內改用淺色。
+- 觸控目標至少 24×24px，主要操作 44px。
+- 關閉的抽屜與選單不可取得焦點。提供「跳至主要內容」。
+- 版面過場 180ms，顏色 140–150ms，只用 ease-out。`prefers-reduced-motion` 時全部停用。
+- 支援 200% 放大與低高度視窗。
 
-### Shadow Vocabulary
-- **Slip Ambient (`box-shadow: 0 2px 6px rgba(16, 28, 82, .04)`)**: Subtle lift separating in-chat triplicate artifacts from the cool workspace canvas.
-- **Composer Dock (`box-shadow: 0 8px 24px rgba(16, 28, 82, .07)`)**: Grounding lift around the always-typable bottom input box.
-- **Floating Control / Card (`box-shadow: 0 6px 16px rgba(16, 28, 82, .12)` to `0 12px 32px rgba(16, 28, 82, .06)`)**: Jump-to-latest pill and account menu.
-- **Slide-Over Drawer (`box-shadow: -12px 0 36px rgba(16, 28, 82, .18)`)**: Mobile and tablet inspection drawer over darkened scrim (`rgba(16, 28, 82, .32–.48)`).
+## 品牌素材
 
-### Named Rules
-**The Flat-By-Default Rule.** Overview panels, history summaries, and draft version rows never nest boxed borders or tinted rounded sub-cards inside already bordered white sections; separate nested entries with whitespace and hairline horizontal rules only.
+`apps/web/src/assets/brand/` 內的 `login-art.webp` 用於登入插畫，`mark.svg` 用於側欄與 favicon。不可變形或裁切。
 
-## Shapes
+## 變更與驗收
 
-Corners follow a restrained, functional radius ladder: sharp `2px` ticks on mini rail progress segments, `6px` on compact interior badges and tab switches, `8px` (`rounded.md`) on interactive controls (buttons, inputs, rail test items), `10px–12px` (`rounded.lg`) on structured artifact cards and panels, `14px` (`rounded.xl`) on the composer container, and full pills (`999px`) exclusively for status badges, station nodes, and jump-to-latest actions.
+1. 設計版本採 SemVer：破壞既有使用方式升主版，相容新增升次版，視覺或互動修正升修訂版。
+2. 變更共用樣式時核對全產品；變更側欄斷點、收合或焦點時，一併核對全站管理。
+3. 在 `apps/web` 執行 `npm test`。它會建置正式版並檢查導覽、權限、對話、發佈、歷史，以及 320–1920px 的溢位與 WCAG 2.2 AA。最後仍須看過產出的截圖。
 
-Icons use uniform `1.6px` stroke geometry on a crisp `20×20` viewBox (`18×18` default render) alongside a stacked triplicate-slip `W` brand emblem.
+### 版本紀錄
 
-## Components
-
-### Buttons
-Confidence through clean fill hierarchy and tactile `150ms ease-out` color transitions without scale jumps.
-- **Shape:** Gently rounded (`8px`), `36px` minimum touch target height (`44px` for touch-sensitive operations).
-- **Primary:** Solid Carbon Blue (`#3654AD`) with white label, `7px 14px` padding; reserved for `執行正式版本`, sending chat turns, and the final enabled `確認發佈` gate.
-- **Hover / Focus:** Shifts to `#29438F` on hover (`#12266e` active) with high-visibility `2px solid #2b54db` focus ring offset `2px`.
-- **Secondary / Quiet / Danger:** Outlined white surface with hairline border for verification and workspace actions; transparent quiet style for inline reloads; outlined/solid `#b3261e` isolated strictly inside the danger zone for test/draft deletion.
-
-### Chips
-Compact pill indicators distinguishing status at a glance without competing with primary CTAs.
-- **Style:** Full pill (`999px`), `2px 9px` padding, `0.75rem` weight `600`, paired semantic text on soft background washes (`status-ok`, `status-run`, `status-bad`, or neutral `subtle-wash`).
-
-### Cards / Containers
-Structured sheets with hairline borders; never double-nested with extra rounded inner boxes.
-- **Corner Style:** Rounded panel corners (`16px` overview/inspector cards, `10px` chat slips).
-- **Background:** Crisp `paper-white` on `cool-ground`, `#fbfcff` header/footer strips on artifact slips.
-- **Shadow Strategy:** Flat `1px` border at rest on overview cards; subtle `Slip Ambient` shadow on in-chat artifacts.
-
-### Inputs / Fields
-Clean rectangular text inputs and expandable composer dock with explicit contrast and IME safety.
-- **Style:** `1px solid #8795A8` border, `paper-white` fill, `8px` radius on standard inputs (`14px` on composer container), `#5b6888` placeholder ink (≥4.5:1 contrast).
-- **Focus:** Smooth `140ms ease-out` border shift to `primary` (`#3654AD`) plus `2px` focus-visible ring on interactive elements.
-
-### Navigation
-The `248px` Deep Indigo rail links the Whippet logo to the current Workspace overview and places the Workspace name in the top bar. Search, tag filtering, and refresh share the toolbar above the independently scrolling list. Case rows show four-segment progress and a yellow bell for unread AI results. The `新增測試` button stays at the lower right of the rail, alongside the footer menu for Workspace switching and secondary controls. Workspace capabilities appear beside the test scope on the overview. At `960px` and below, the rail opens as an overlay drawer.
-
-Background AI results also appear in a compact paper notification at the upper right for three seconds. The notification shows the outcome and case name. An open mobile rail covers the notification so `新增測試` stays visible. The case bell stays visible until the result is viewed.
-- **Selected Item State:** Elevated `rail-selected` fill (`#344E7C`) with full-perimeter `1px` inset border (`#4b62b8`) — no colored side stripe.
-
-### Triplicate Slip Artifacts & Tracking Trail
-In-chat structural cards anchored by a `3px` top colored edge classifying the artifact:
-- **Tracking Trail (`slip-yellow` top bar):** Vertical 4-station timeline (`改稿 → 驗證 → 摘要 → 發佈`) with circular completed/active/failed station nodes, timestamps, background-safe hint, and direct action footer (`前往確認發佈` / `監看與紀錄` / `取消執行`).
-- **Script Change (`slip-blue` top bar):** Collapsible LCS line diff with green/red change highlights, `+N -M` counts, and non-destructive candidate script application.
-- **Validation Slip (`slip-pink` top bar):** Continuation validation status badge, verification report link, and expandable error trace.
-
-## Do's and Don'ts
-
-### Do:
-- **Do** keep left-rail 4-segment trails and `slip-yellow` unread lights synced with background server execution so QA users can switch tests freely without confirmation blockers.
-- **Do** isolate engineer script editing behind the explicit collapsible advanced drawer and keep credentials strictly inside the dedicated `登入資料` tab.
-- **Do** reserve Carbon Blue filled primary buttons for canonical dispatch milestones (`執行正式版本`, composer send, enabled `確認發佈`).
-- **Do** apply tabular monospace (`font-mono`) strictly to scripts, diffs, counts, IDs, revision numbers, and timestamps.
-
-### Don't:
-- **Don't** add colored vertical left/right accent stripes (`border-left`, inset side shadow) to rail items, cards, or alerts.
-- **Don't** nest bordered or tinted sub-cards inside overview cards or side-panel sections; use whitespace and `1px` horizontal rules instead.
-- **Don't** interrupt chat navigation with unsaved/busy confirmation dialogs for AI background runs; persist unsent composer text in `localStorage` instead.
-- **Don't** drop `.send-button` onto a second row on narrow mobile screens; keep voice trigger, truncated helper copy, and submit button aligned on a single composer row.
+- **1.1.0**：新增可分享網址、上一頁／下一頁、頁面標題與 `⌘K` 搜尋；統一時間格式；移除說明區漸層與巢狀卡片；側欄篩選在收合過場時維持可點尺寸。
+- **1.0.0**：側欄版型、55/45 登入與三聯單進度。

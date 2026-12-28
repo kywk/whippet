@@ -74,7 +74,7 @@ export function TestOverview({ test, version, loading, versionError, executionCa
         <div className="overview-summary-heading">
           <h2 id="version-description-title">測試步驟與說明</h2>
           {version ? <div className="overview-summary-actions">
-            <div className="overview-release"><span>目前正式版本</span><strong className="overview-revision mono">第 {version.revision} 版</strong></div>
+            <div className="overview-release"><span>目前正式版本</span><strong className="overview-revision">第 {version.revision} 版</strong></div>
             {onSaveMetadata && !loading && metadataRevision ? <button type="button" className="button quiet compact" aria-haspopup="dialog" disabled={savingTags}
               onClick={() => setNotes({ version, metadataRevision })}>編輯說明與背景</button> : null}
           </div> : null}

@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { Loading, Notice } from './components';
+import { formatDate, Loading, Notice } from './components';
 import { useResource } from './hooks';
 import { BLOCKED_REASON, EVIDENCE_REASON, EVIDENCE_STATUS } from './delegatedEvidenceText';
 import type { DelegatedEvidenceApi } from './delegatedEvidenceTypes';
@@ -30,7 +30,7 @@ export function DelegatedEvidence({ api, runId, showManaged = false }: { api: De
     <h4>指定 Agent 的正式驗證</h4>
     {!ev ? <p>尚未收到證據。</p> : <>
       <p><strong>{EVIDENCE_STATUS[ev.status] ?? ev.status}</strong>{ev.reason ? `：${EVIDENCE_REASON[ev.reason] ?? '原因已記錄'}` : ''}</p>
-      <p className="muted">修訂 {ev.revision}・{new Date(ev.createdAt).toLocaleString()}{ev.invalidated ? '・已失效' : ''}</p>
+      <p className="muted">修訂 {ev.revision}・{formatDate(ev.createdAt)}{ev.invalidated ? '・已失效' : ''}</p>
       {ev.tests.length ? <ul className="evidence-tests">{ev.tests.map((t) => <li key={t.id}>{t.id}：{t.status === 'passed' ? '通過' : t.status === 'failed' ? '失敗' : '略過'}
         <ul>{t.assertions.map((a) => <li key={a.id}>{a.id}：{a.status === 'passed' ? '通過' : a.status === 'failed' ? '失敗' : '略過'}</li>)}</ul></li>)}</ul> : null}
     </>}

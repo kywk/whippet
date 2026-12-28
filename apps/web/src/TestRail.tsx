@@ -3,13 +3,12 @@ import type { ReactNode, RefObject } from 'react';
 import type { TestActivity } from './activity';
 import { Loading, Notice } from './components';
 import { BellIcon, ChevronRightIcon, CloseIcon, FilterIcon, RefreshIcon, SearchIcon } from './icons';
+import { formatShortDate } from './time';
 import { MiniTrail } from './trail';
 import type { Test } from './types';
 
 const pageSize = 40;
-const shortTime = new Intl.DateTimeFormat('zh-TW', {
-  month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-});
+const searchShortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K';
 const filters = [
   ['all', '全部'], ['running', '進行中'], ['bad', '未通過'], ['unread', '未讀'],
 ] as const;
@@ -82,7 +81,15 @@ export function TestRail({ field, tests, tags, activity, selectedId, creating, l
       <h2 id="rail-test-title" className="sr-only">測試案例</h2>
       <div className="rail-filters">
         <label className="search-label"><span className="sr-only">搜尋測試</span>
-          <SearchIcon /><input ref={field} type="search" value={search} placeholder="搜尋測試" onChange={event => { setSearch(event.target.value); setPage(0); }} />
+          <SearchIcon /><input ref={field} type="search" value={search} placeholder="搜尋測試" aria-keyshortcuts="Meta+K Control+K"
+            onChange={event => { setSearch(event.target.value); setPage(0); }}
+            onKeyDown={event => {
+              // 組字中的 Enter 是選字，不是開啟結果。
+              if (event.key !== 'Enter' || event.nativeEvent.isComposing || !query || !visible.length || creating) return;
+              event.preventDefault();
+              onPick(visible[0]);
+            }} />
+          <kbd aria-hidden="true">{searchShortcut}</kbd>
         </label>
         {tags.length > 0 && <label className={`rail-tag-select${activeTag ? ' active' : ''}`} title={activeTag ? `#${activeTag}` : '依標籤篩選'}>
           <span className="sr-only">依標籤篩選測試</span>
@@ -126,7 +133,7 @@ export function TestRail({ field, tests, tags, activity, selectedId, creating, l
               </span>
               <span className="test-meta">
                 <span className={`test-state${info.bad ? ' bad' : ''}`}>{info.label}</span>
-                {Number.isFinite(timestamp) && <time dateTime={info.formalAt} title="最近一次正式執行時間">{shortTime.format(timestamp)}</time>}
+                {Number.isFinite(timestamp) && <time dateTime={info.formalAt} title="最近一次正式執行時間">{formatShortDate(info.formalAt)}</time>}
                 {info.stages.length > 0 && <MiniTrail stages={info.stages} bad={info.bad} />}
               </span>
             </button>

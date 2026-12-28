@@ -1,9 +1,23 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+
+const axeSource = await readFile(new URL('../node_modules/axe-core/axe.min.js', import.meta.url), 'utf8');
 
 const sizes = [[1440, 900], [390, 844], [1280, 800], [1024, 768], [1920, 1080]];
 
+// WCAG 2.2 A/AA. An open menu covers other controls on purpose, so audit only the menu.
+async function auditAccessibility(page, scene) {
+  await page.evaluate(axeSource);
+  const problems = await page.evaluate(async root => {
+    const { violations } = await window.axe.run(root, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] });
+    return violations.flatMap(rule => rule.nodes.map(node => `${rule.id}: ${node.target.join(' ')} · ${node.any[0]?.message ?? rule.help}`));
+  }, scene === 'menu' ? '#rail-tools' : 'html');
+  assert.deepEqual(problems, [], `accessibility in ${scene} at ${page.viewportSize().width}px`);
+}
+
 async function capture(page, scene) {
   const { width } = page.viewportSize();
+  await auditAccessibility(page, scene);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), scene + width);
   if (process.env.UI_SCREENS) await page.screenshot({
     path: process.env.UI_SCREENS + '/whippet-' + scene + '-' + width + '.png',

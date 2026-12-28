@@ -11,6 +11,8 @@ Scope: whole front end. Mode: Operate. Primary surface: the chat editing workspa
 
 ## Direction contract
 
+Historical brief. Current colours and dimensions live in `DESIGN.md`.
+
 THESIS: Every AI turn is a parcel with a tracking trail (改稿 → 驗證 → 摘要 → 待發佈); the refused default is a plain chat with a spinner and a form page of stacked panels.
 OWN-WORLD: Taiwan courier tracking plus carbonless triplicate forms. Carbon-blue ink (#1f3fae) on a deep ink-blue rail, cool white ground; yellow, pink and pale-blue copy colours used only as 3px top edges marking artifact kind. System sans plus tabular figures; mono for script and ids only.
 STORY: QA sees which tests are at which station without opening them, leaves, and returns to a lit item; publishing stays an explicit human act with visible conditions.

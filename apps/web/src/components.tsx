@@ -8,6 +8,7 @@ import { corgiStopLabel, isCustomReportPreviewRun, STATUS_LABELS } from './types
 import type { Run, RunActivity, RunStatus } from './types';
 
 export { Loading, Notice };
+export { formatDate } from './time';
 
 interface SurfaceBoundaryProps {
   children: ReactNode;
@@ -118,10 +119,4 @@ export function ReportLink({ reportUrl, label = '開啟報告', apiBase }: { rep
   return href ? <a className="report-link" href={href} target="_blank" rel="noopener noreferrer" aria-label={`${label}（新分頁）`}>{label}
     <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M11 4h5v5m0-5-8 8M8 4H4v12h12v-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
   </a> : <span className="muted">{reportUrl ? '報告連結無效' : '尚無報告'}</span>;
-}
-
-const dateFormatter = new Intl.DateTimeFormat('zh-TW', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
-export function formatDate(value: string): string {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '時間未知' : dateFormatter.format(date);
 }

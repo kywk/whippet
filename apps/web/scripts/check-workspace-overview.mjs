@@ -1,6 +1,7 @@
 import { checkNavigation } from './check-layout.mjs';
 // Run against a local production preview. All API responses are synthetic.
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE ?? new URL('../../../runtimes/worker/node_modules/playwright/index.mjs', import.meta.url));
 const web = new URL(process.env.WEB_URL ?? 'http://127.0.0.1:5187');
 assert.equal(web.hostname, '127.0.0.1');
@@ -68,6 +69,31 @@ const list = page.locator('.workspace-recent-list');
 try {
   await page.goto(web.href);
   await page.locator('.workspace-outcome').getByText('94%').waitFor();
+  // DESIGN.md is the design source. Its tokens must match the rendered page.
+  const design = await readFile(new URL('../../../DESIGN.md', import.meta.url), 'utf8');
+  const documented = Object.fromEntries([...design.split('\n---\n')[0].matchAll(/^  ([\w-]+): "([^"]+)"$/gm)].map(match => [match[1], match[2]]));
+  const tokens = {
+    primary: '--blue', 'primary-hover': '--blue-hover', 'primary-active': '--blue-active', 'rail-background': '--rail', 'rail-hover': '--rail-2',
+    'rail-selected': '--rail-3', 'rail-foreground': '--rail-ink', 'rail-muted': '--rail-muted', ground: '--ground', surface: '--surface',
+    subtle: '--subtle', line: '--line', ink: '--ink', muted: '--muted', 'slip-yellow': '--copy-yellow', 'slip-blue': '--copy-blue', 'slip-pink': '--copy-pink',
+    ok: '--ok', 'ok-bg': '--ok-bg', run: '--run', 'run-bg': '--run-bg', bad: '--bad', 'bad-bg': '--bad-bg',
+    sm: '--radius-sm', md: '--radius-md', lg: '--radius-lg', sidebar: '--sidebar-width', 'sidebar-collapsed': '--sidebar-collapsed-width', header: '--header-height',
+  };
+  const rendered = await page.evaluate(entries => {
+    const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    const host = document.querySelector('.rail');
+    return Object.fromEntries(entries.map(([name, token]) => {
+      const value = getComputedStyle(host).getPropertyValue(token).trim();
+      if (/px$/.test(value)) return [name, value];
+      const probe = host.appendChild(document.createElement('i'));
+      probe.style.color = `var(${token})`;
+      canvas.fillStyle = getComputedStyle(probe).color;
+      probe.remove();
+      canvas.fillRect(0, 0, 1, 1);
+      return [name, '#' + [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3).map(part => part.toString(16).padStart(2, '0')).join('')];
+    }));
+  }, Object.entries(tokens));
+  assert.deepEqual(rendered, Object.fromEntries(Object.keys(tokens).map(name => [name, documented[name]])));
   await button('未通過').click();
   await page.getByText('100／1000 筆').waitFor();
   assert.deepEqual(snapshots, Array.from({ length: 10 }, (_, i) => i * 100));

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { formatDate } from './time';
 
 const labels = {
   server: 'Server', db: '資料庫', flyway: 'Flyway 基線', storage: '報告儲存', vault: '保管庫',
@@ -73,7 +74,7 @@ export function AdminHealth({ apiBase, load = readHealth }: {
             return <tr key={item.component}>
               <th scope="row">{labels[item.component]}</th>
               <td>{statuses[stale ? 'unknown' : item.status]}{reason && ' · ' + reason}</td>
-              <td><time dateTime={item.checkedAt}>{new Date(item.checkedAt).toLocaleString('zh-TW')}</time></td>
+              <td><time dateTime={item.checkedAt}>{formatDate(item.checkedAt)}</time></td>
               <td>{stale ? '待確認' : item.affectedCapabilities.join('、') || '—'}</td>
               <td>{stale ? '確認證據來源是否持續更新' : item.action}</td>
             </tr>;

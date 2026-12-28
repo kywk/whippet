@@ -1,6 +1,6 @@
 import { diagnostic } from './AdvancedInfo';
 import { useEffect, useState } from 'react';
-import { ReportLink } from './components';
+import { formatDate, ReportLink } from './components';
 import { RunArtifacts } from './RunArtifacts';
 import { StageRetryForm } from './StageRetryForm';
 import type { planControls } from './plan';
@@ -43,7 +43,7 @@ export function PlanRecovery({ plan, controls, api, apiBase, workspace, disabled
   }
   return <>
     {w && controls.known && <p className="inline-hint">
-      {stage && <>目前步驟「{stage.title}」 · </>}上次更新時間 <time dateTime={w.lastProgressAt}>{new Date(w.lastProgressAt).toLocaleString('zh-TW')}</time>
+      {stage && <>目前步驟「{stage.title}」 · </>}上次更新時間 <time dateTime={w.lastProgressAt}>{formatDate(w.lastProgressAt)}</time>
     </p>}
     {message && <p className="blocked-hint">{message}</p>}
     {unavailable && <p>無法核對原步驟紀錄，請重新查詢或聯絡工作區管理員。</p>}

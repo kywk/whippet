@@ -249,7 +249,7 @@ export function PlanPanel({ api, apiBase, testId, session, draft, runs, blocked,
     {loading && plan === undefined ? <p role="status">正在讀取 Plan…</p> : null}
     {external.content}
     {plan === null && fresh && !external.content ? <p>在對話中描述測試流程，AI 擬定的步驟會顯示在這裡。</p> : null}
-    {plan && controls ? <><p className="identifier">{planLabels[plan.status]} · Plan r{plan.revision} · 草稿基底 r{plan.baseRevision}</p>
+    {plan && controls ? <><p>{planLabels[plan.status]} · Plan r{plan.revision} · 草稿基底 r{plan.baseRevision}</p>
       <p>{plan.stages.filter(stage => stage.status === 'ready').length} / {plan.stages.length} 階段就緒</p>
       {visible && <PlanRecovery plan={plan} controls={controls} disabled={disabled || editing} validation={validation}
         api={api} apiBase={apiBase} workspace={session.workspaceId} submit={recover} />}

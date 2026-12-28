@@ -186,7 +186,7 @@ p { line-height: 1.7; }
 .rail-tag-select:is(:hover, .active) { background: var(--rail-2); color: var(--rail-ink); }
 .rail-tag-select:focus-within { outline: 2px solid #a3baff; outline-offset: 1px; }
 .rail-tag-select select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; color-scheme: dark; }
-.rail-states { display: grid; grid-template-columns: 1fr 1.25fr 1.25fr 1fr; gap: 2px; }
+.rail-states { display: grid; grid-template-columns: 1fr 1.25fr 1.25fr 1fr; gap: 2px; min-width: calc(var(--sidebar-width) - 24px); }
 .rail-states button {
   padding: 4px 2px; min-height: 34px; border: 0; border-radius: var(--radius);
   font-weight: 550; font-size: .8rem; color: var(--rail-muted); background: transparent;
@@ -216,6 +216,9 @@ p { line-height: 1.7; }
 .rail .search-label:focus-within { border-color: #6f9ceb; background: var(--rail-2); }
 .rail .search-label input { width: 100%; min-width: 0; padding: 6px 0; border: 0; outline: 0; background: transparent; color: #fff; color-scheme: dark; caret-color: #fff; font-size: .82rem; }
 .rail .search-label input::placeholder { color: var(--rail-muted); }
+.rail .search-label kbd { flex-shrink: 0; color: var(--rail-muted); font: 500 .75rem/1 var(--font-sans); }
+.rail .search-label:focus-within kbd, .rail .search-label:has(input:not(:placeholder-shown)) kbd { display: none; }
+@media (pointer: coarse) { .rail .search-label kbd { display: none; } }
 @media (pointer: coarse) {
   .rail .search-label input { font-size: 1rem; }
 }
@@ -363,7 +366,7 @@ p { line-height: 1.7; }
 .overview-summary {
   display: grid; gap: 14px; padding: clamp(18px, 4cqw, 26px);
   border: 1px solid var(--line);
-  border-radius: 16px; background: linear-gradient(110deg, var(--surface) 52%, var(--subtle));
+  border-radius: var(--radius-lg); background: var(--surface);
 }
 .overview-summary-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; }
 .overview-summary-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
@@ -713,7 +716,7 @@ p { line-height: 1.7; }
 .history-pagination { margin-block: 12px; }
 .overview-history > .run-history-heading { margin: 0; padding: 18px 20px 14px; }
 .overview-history > .latest-section {
-  margin: 0 20px 16px; padding: 12px 14px; background: var(--subtle); border-radius: var(--radius);
+  margin: 0 20px; padding: 14px 0 18px; border-top: 1px solid var(--line);
 }
 .overview-history .latest-section .section-heading { margin-bottom: 8px; }
 .overview-history > :is(.notice, .loading-state, .run-history-empty, .history-pagination) { margin-inline: 20px; }
@@ -737,10 +740,10 @@ td time { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .artifact-meta { display: flex; gap: 10px; font-size: .8rem; }
 .artifact-name { font-size: .72rem; color: var(--muted); }
 
-.version-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.version-list > li, .draft-version-entry { padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); }
+.version-list { list-style: none; margin: 0; padding: 0; }
+.version-list > li, .draft-version-entry { padding: 12px 0; }
+.version-list > li + li, .draft-version-entry + .version-list { border-top: 1px solid var(--line); }
 .draft-version-entry { margin-bottom: 8px; }
-.version-list > li.current-version { background: var(--subtle); }
 .version-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; font-size: .84rem; }
 .version-heading time, .version-heading .action-row { margin-inline-start: auto; }
 .version-log-title {

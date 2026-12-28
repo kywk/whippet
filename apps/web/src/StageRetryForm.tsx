@@ -79,7 +79,7 @@ export function StageRetryForm({ api, planId, stage, planRevision, blocked, onSu
       {snapshot && snapshot.planRevision !== planRevision ? <p className="blocked-hint">Plan 版本已變，請重新檢視現況。</p> : null}
       {error ? <p role="alert">{error}</p> : null}
       <button className="button quiet" disabled={pending || blocked} onClick={() => { setLocked(false); setError(undefined); setConfirmation(''); setSnapshot(undefined); setRefresh(value => value + 1); }}>重新載入重試資格</button>
-      <label className="platform-field">人工修復指示<textarea rows={4} value={content} disabled={pending} onChange={event => { setContent(event.target.value); setConfirmation(''); }} /></label>
+      <label className="platform-field">人工修復指示<textarea className="text-input" rows={4} value={content} disabled={pending} onChange={event => { setContent(event.target.value); setConfirmation(''); }} /></label>
       <p className="inline-hint">{Array.from(content).length} / 16000 字元；必填，不接受空白、NUL 或無效 Unicode。原文會送出。</p>
       <label className="checkbox-label"><input type="checkbox" checked={confirmation === key} disabled={disabled || !validRepairContent(content)} onChange={event => setConfirmation(event.target.checked ? key : '')} />我已檢視原 Stage、來源與回收狀態，確認依上述指示重新產稿及驗證。</label>
       <button className="button primary" disabled={disabled || !validRepairContent(content) || confirmation !== key} onClick={() => { void submit(); }}>確認修復並重試</button>

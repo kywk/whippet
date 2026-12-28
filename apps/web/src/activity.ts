@@ -266,11 +266,6 @@ export function useActivity(api: WhippetApi, workspaceId: string, tests: Test[],
     return { activity: map, running: runningCount, unread: unreadCount };
   }, [tests, runsByTest, runKeys, authors, authorKeys, seen, seenAuthors, selectedId, viewedAuthorId, results, authorResults]);
 
-  useEffect(() => {
-    document.title = `${running ? '● ' : ''}${unread ? `(${unread}) ` : ''}Whippet · 測試工作台`;
-    return () => { document.title = 'Whippet · 測試工作台'; };
-  }, [running, unread]);
-
   const enableNotifications = useCallback(async () => {
     if (typeof Notification === 'undefined') return;
     setPermission(await Notification.requestPermission());
