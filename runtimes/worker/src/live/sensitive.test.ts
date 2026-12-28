@@ -57,7 +57,7 @@ test('viewer joining mid-pause gets its own pause state; persistent complete pre
  }finally{await observer.close();await s.cleanup();}
 });
 
-test('WebRTC resume issues a new UUID and ignores old or untagged answers; complete precedes offer',async()=>{
+test('WebRTC resume issues a new UUID and ignores old answers; an untagged control fails closed; complete precedes offer',async()=>{
  const s=await setup('webrtc'),p=page();const helpers:{answers:string[];draws:number}[]=[];
  const observer=new LiveObserver(s.dir,{autoTick:false,helperFactory(){const h={answers:[] as string[],draws:0};helpers.push(h);return {async start(){return `offer-${helpers.length}`;},async answer(value){h.answers.push(value);},async draw(){h.draws++;},async close(){}};}});observer.observePage(p.page);
  try{
@@ -67,9 +67,12 @@ test('WebRTC resume issues a new UUID and ignores old or untagged answers; compl
   await tick(observer);const fresh=await s.state();assert.match(fresh.offerId,UUID);assert.notEqual(fresh.offerId,first.offerId);assert.equal(fresh.reason,'sensitive_input_complete');
   assert.deepEqual(helpers[1]!.answers,[],'stale answer consumed during new helper startup');
   await s.set({...s.control,answer:'untagged'});await tick(observer);assert.deepEqual(helpers[1]!.answers,[]);
-  await s.set({...s.control,answer:'fresh-answer',answerOfferId:fresh.offerId});await tick(observer);assert.deepEqual(helpers[1]!.answers,['fresh-answer']);
+  // An untagged answer invalidates the whole control file, so media stops and a new offer replaces it.
+  await s.set(s.control);await tick(observer);const next=await s.state();assert.match(next.offerId,UUID);assert.notEqual(next.offerId,fresh.offerId);
+  await s.set({...s.control,answer:'stale-answer',answerOfferId:fresh.offerId});await tick(observer);assert.deepEqual(helpers[2]!.answers,[]);
+  await s.set({...s.control,answer:'fresh-answer',answerOfferId:next.offerId});await tick(observer);assert.deepEqual(helpers[2]!.answers,['fresh-answer']);
   await s.set({...s.control,mode:'jpeg'});await tick(observer);
-  await s.set({...s.control,answer:'late-after-mode',answerOfferId:fresh.offerId});await tick(observer);
-  assert.notEqual((await s.state()).offerId,fresh.offerId);assert.deepEqual(helpers[2]!.answers,[]);
+  await s.set({...s.control,answer:'late-after-mode',answerOfferId:next.offerId});await tick(observer);
+  assert.notEqual((await s.state()).offerId,next.offerId);assert.deepEqual(helpers[3]!.answers,[]);
  }finally{await observer.close();await s.cleanup();}
 });

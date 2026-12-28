@@ -144,7 +144,7 @@ function task(snapshot: CapabilitySnapshot): AuthorInput {
   const id = "11111111-1111-4111-8111-111111111111";
   return { kind: "author", scriptOrigin: "ai", runId: id, attemptId: id, script: "old", timeoutMs: 180000, author: {
     ...snapshot, skillId: "test-author", skillVersion: "1", allowedTools: ["read_skill_reference"], conversationId: id, baseRevision: 1,
-    editingSessionId: id, contextRevision: 0, sourceVersion: null, conversationSummary: null, messages: [{ role: "user", content: "test" }],
+    editingSessionId: id, contextRevision: 0, sourceVersion: null, conversationSummary: null, messages: [{ role: "user", content: "更新目前測試" }],
   } };
 }
 

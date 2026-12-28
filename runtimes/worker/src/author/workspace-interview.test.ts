@@ -193,7 +193,7 @@ test("M8 typed Workspace context reaches readonly M7 summary as DATA without gra
   }}),output);
 });
 
-test("M8 edit rejects undeclared validation and B accepts Server-granted validation",async()=>{
+test("M8 edit rejects undeclared validation, freezes an unproven repair and B accepts Server-granted validation",async()=>{
   const task=input();task.testId=id;task.script="original candidate";task.author.skillId="test-author";task.author.editingSessionId=id;
   task.author.allowedTools=["read_draft","read_validation_report","update_draft"];
   task.author.validation={runId:other,status:"failed",error:"fixed saved assertion summary"};
@@ -205,7 +205,7 @@ test("M8 edit rejects undeclared validation and B accepts Server-granted validat
     if(requests===2){assert.match(body.input.find((i:any)=>i.type==="function_call_output").output,/tool_failed/);return Response.json({status:"completed",output:[{type:"function_call",name:"update_draft",call_id:"update",arguments:JSON.stringify({script:"updated candidate; not executed"})}]});}
     return final({message:"候選已更新，受限驗證尚未就緒"});
   }});
-  assert.deepEqual(result,{message:"候選已更新，受限驗證尚未就緒",script:"updated candidate; not executed",requestValidation:false});assert.equal(requests,3);
+  assert.deepEqual(result,{message:"候選已更新，受限驗證尚未就緒",requestValidation:false});assert.equal(requests,3);
   task.author.allowedTools.push("request_validation");assert.equal(validateAuthorInput(task),task); // B: Server may now grant real validation.
 });
 

@@ -71,3 +71,7 @@ export function pinSkill(task: import("../types.js").AuthorInput, requests?: num
   });
   return task;
 }
+
+// Pinned browsers can live outside the default cache, as they do in the Worker image.
+export const browserEnvironment: Readonly<Record<string, string | undefined>> = Object.fromEntries(
+  ["PATH", "HOME", "TMPDIR", "PLAYWRIGHT_BROWSERS_PATH"].map(key => [key, process.env[key]]).filter(([, value]) => value !== undefined));

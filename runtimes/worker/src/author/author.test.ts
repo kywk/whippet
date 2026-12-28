@@ -170,7 +170,7 @@ test("author input validates bounds before any provider or browser work", () => 
   assert.throws(() => validateAuthorInput({ ...input(), author: { ...input().author, validation: { runId: input().runId, status: "failed", error: "字".repeat(4001) } } }), AuthorError);
 });
 
-test("validation snapshot is optional and repair reads only supplied status/error without running a spec", async () => {
+test("validation snapshot is optional and an unproven failure freezes the draft without running a spec", async () => {
   for (const validation of [undefined, { runId: input().runId, status: "failed", error: "listitem accessible name did not match alpha" }]) {
     const task: AuthorInput = { ...input(), author: { ...input().author, ...(validation ? { validation } : {}) } };
     assert.equal(validateAuthorInput(task), task);
@@ -185,7 +185,9 @@ test("validation snapshot is optional and repair reads only supplied status/erro
     const report = JSON.parse(bodies[1].input.find((item: any) => item.type === "function_call_output").output);
     assert.deepEqual(report, validation ?? { status: "none" });
     assert.deepEqual(b.actions, []);
-    assert.equal(output.script, "repaired candidate only");
+    // Without a reserved proof the RepairGuard keeps the failed draft unchanged.
+    assert.equal(output.script, validation ? undefined : "repaired candidate only");
+    assert.ok(progress.includes(`author:tool:2:update_draft:${validation ? "failed" : "succeeded"}`));
     assert.equal(output.requestValidation, true);
     assert.ok(progress.includes("author:tool:1:read_validation_report:succeeded"));
     assert.equal(bodies.length, 4);

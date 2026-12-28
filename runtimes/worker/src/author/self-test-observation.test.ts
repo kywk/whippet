@@ -10,11 +10,12 @@ import NDJSONReporter from '../reporter.js';
 import {explorationBrowser} from './tools.js';
 import {ModuleDiagnostics, type SelfTestObservation} from './module-diagnostics.js';
 import {unconfirmedBrowserScope} from './scope.js';
+import {browserEnvironment} from './test-support/fixture.js';
 
 test.before(() => { process.env.WHIPPET_LOCAL_TEST_FIXTURES = '1'; });
 
 test('M10.Z Wave3 red: actual no-browser verifyDraft expect failure needs a step category', async () => {
-  const browser=explorationBrowser({PATH:process.env.PATH,TMPDIR:process.env.TMPDIR});
+  const browser=explorationBrowser(browserEnvironment);
   const failure:string[]=[];
   const seen:SelfTestObservation[]=[];
   try {
@@ -34,7 +35,7 @@ test('M10.Z Wave3 red: actual no-browser verifyDraft expect failure needs a step
 });
 
 test('M10.Z Wave3 red: actual no-browser verifyDraft request API failure needs a distinct step category', async () => {
-  const browser=explorationBrowser({PATH:process.env.PATH,TMPDIR:process.env.TMPDIR});
+  const browser=explorationBrowser(browserEnvironment);
   const failure:string[]=[];
   const seen:SelfTestObservation[]=[];
   try {
@@ -56,7 +57,7 @@ test('M10.Z Wave3 red: actual main-frame navigation is a page event', async () =
   const server=createServer((_req,res)=>{res.setHeader('Content-Type','text/html');res.end('<!doctype html><title>fixture</title>');});
   await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
   const port=(server.address() as AddressInfo).port;
-  const browser=explorationBrowser({PATH:process.env.PATH,TMPDIR:process.env.TMPDIR}, {
+  const browser=explorationBrowser(browserEnvironment, {
     scope: { ...unconfirmedBrowserScope(), targets: [{ name: 'fixture', purpose: 'test', origin: `http://127.0.0.1:${port}` }] },
   });
   const seen:SelfTestObservation[]=[];
@@ -87,7 +88,7 @@ for(const category of ['expect','pw:api'] as const){
 }
 
 test('M10.Z Wave3 red: absent browser fixture is UNOBSERVED', async () => {
-  const browser=explorationBrowser({PATH:process.env.PATH,TMPDIR:process.env.TMPDIR});
+  const browser=explorationBrowser(browserEnvironment);
   const seen:SelfTestObservation[]=[];
   try {
     const result=await browser.verifyDraft!("import {test,expect} from '@playwright/test'; test('synthetic',()=>expect(1).toBe(2));",{onSelfTestObservation:value=>seen.push(value)});
@@ -97,7 +98,7 @@ test('M10.Z Wave3 red: absent browser fixture is UNOBSERVED', async () => {
 });
 
 test('M10.Z Wave3 red: page fixture without a navigation event is NOT_OBSERVED', async () => {
-  const browser=explorationBrowser({PATH:process.env.PATH,TMPDIR:process.env.TMPDIR});
+  const browser=explorationBrowser(browserEnvironment);
   const seen:SelfTestObservation[]=[];
   try {
     const result=await browser.verifyDraft!("import {test,expect} from '@playwright/test'; test('synthetic',async({page})=>{await page.waitForTimeout(10);expect(1).toBe(2)});",{onSelfTestObservation:value=>seen.push(value)});
@@ -146,7 +147,7 @@ test('M10.Z Wave3: last failed observation survives a later pass and excludes ra
 });
 
 test('M10.Z Wave3: observation callback failure cannot change failed self-test result', async () => {
-  const browser=explorationBrowser({PATH:process.env.PATH,TMPDIR:process.env.TMPDIR});
+  const browser=explorationBrowser(browserEnvironment);
   try {
     const result=await browser.verifyDraft!("import {test,expect} from '@playwright/test'; test('synthetic',()=>expect(1).toBe(2));",{onSelfTestObservation:()=>{throw new Error('SECRET_SENTINEL')}});
     assert.equal(result.passed,false);

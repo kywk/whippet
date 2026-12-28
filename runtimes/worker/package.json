@@ -10,7 +10,7 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "start": "node dist/runner.js",
-    "test": "node --test dist/result.test.js",
+    "test": "node --test \"dist/**/*.test.js\"",
     "test:ai": "node --test dist/ai/ai.test.js",
     "test:author": "node --test dist/author/author.test.js",
     "author": "node dist/author/main.js",

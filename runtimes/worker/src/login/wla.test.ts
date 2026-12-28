@@ -45,9 +45,9 @@ test("WLA-3 builtin, Vercel and Pi use the same directory and refuse unavailable
   const config = readAIConfig({ WHIPPET_AI_ENABLED: "true", OPENCODE_API_KEY: "wla-synthetic-model" });
   const input: AuthorInput = { kind: "author", scriptOrigin: "ai", runId: randomUUID(), attemptId: randomUUID(), workspaceId, testId: randomUUID(),
     timeoutMs: 30000, script: "", workspaceContext, author: { skillId: "test-author", skillVersion: "1", conversationId: randomUUID(), editingSessionId: randomUUID(),
-      baseRevision: 1, contextRevision: 0, sourceVersion: null, conversationSummary: null, messages: [{ role: "user", content: "檢視訂單登入前置" }], allowedTools: [toolName],
+      baseRevision: 1, contextRevision: 0, sourceVersion: null, conversationSummary: null, messages: [{ role: "user", content: "修改測試，先檢查訂單登入前置" }], allowedTools: [toolName],
       skills: [{ id: "test-author", version: "1", sha256: sha256(readFileSync(new URL("SKILL.md", root))), manifestSha256: sha256(manifestBytes),
-        referenceHashes: { "external-mcp": manifest.references[0].sha256 } }],
+        referenceHashes: Object.fromEntries(manifest.references.map((ref: { id: string; sha256: string }) => [ref.id, ref.sha256])) }],
       budget: manifest.budget, model: manifest.model, toolRegistryVersion: registry.version, toolRegistrySha256: registry.sha256 } };
   for (const engine of ["builtin", "vercel", "pi"] as const) {
     await t.test(engine, async () => {

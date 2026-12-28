@@ -23,13 +23,13 @@ function final(value:object){return Response.json({status:"completed",output:[{t
 function call(name:string,args:object,n:number){return Response.json({status:"completed",output:[{type:"function_call",name,call_id:`call_${n}`,arguments:JSON.stringify(args)}]});}
 function browser(){const actions:string[]=[];const b:ExplorationBrowser={async navigate(){actions.push("navigate");return{};},async snapshot(){actions.push("snapshot");return{};},async click(){actions.push("click");return{};},async fill(){actions.push("fill");return{};},async close(){actions.push("close");}};return {b,actions};}
 
-test("M7 edit captures flat pinned context, executes only allowed tools, maintains conversation summary",async()=>{
+test("M7 edit captures flat pinned context, refuses an unproven repair, maintains conversation summary",async()=>{
   const task=input();const {b,actions}=browser();const bodies:any[]=[];
   task.author.testName = "購物車品項數量";
   task.author.validation = { runId: id, status: "failed", error: "cart badge changed" };
   const replies=[()=>call("browser_navigate",{url:"https://example.test"},1),()=>call("update_draft",{script:"candidate remains unexecuted"},2),()=>call("request_validation",{},3),()=>final({message:"候選稿待獨立驗證",conversationSummary:"保留目標及待驗證限制"})];
   const result=await runAuthor(task,cfg,b,{fetcher:async(_url,init)=>{const body=JSON.parse(init!.body as string);bodies.push(body);return replies[bodies.length-1]!();}});
-  assert.deepEqual(result,{message:"候選稿待獨立驗證",conversationSummary:"保留目標及待驗證限制",script:"candidate remains unexecuted",requestValidation:true});
+  assert.deepEqual(result,{message:"候選稿待獨立驗證",conversationSummary:"保留目標及待驗證限制",requestValidation:true});
   assert.deepEqual(actions,[]);
   for(const body of bodies){
     assert.deepEqual(body.tools.map((t:any)=>t.name),task.author.allowedTools);
@@ -43,6 +43,7 @@ test("M7 edit captures flat pinned context, executes only allowed tools, maintai
     assert.equal(saved.context,undefined);assert.equal(saved.mode,undefined);
   }
   assert.match(bodies[1].input.find((v:any)=>v.type==="function_call_output").output,/tool_failed/);
+  assert.match(bodies[2].input.filter((v:any)=>v.type==="function_call_output").at(-1).output,/tool_failed/);
   assert.equal("skillId"in result,false);assert.equal("editingSessionId"in result,false);
 });
 

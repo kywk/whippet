@@ -61,6 +61,8 @@ for (const engine of ["builtin", "vercel", "pi"] as const) test(`Gateway company
   const input = task(runtime);
   input.workspaceId = input.testId = input.runId;
   input.agentGateway = true;
+  // Packaged skills load only for editing turns; queries use the short instruction.
+  input.author.messages = [{ role: "user", content: "修改目前測試" }];
   input.author.companyAgent = { id: "fixture-company-author", harness: "Company QA checklist.", domainInstructions: "Use fixture terminology." };
   for (const id of ["playwright-authoring", "usecase-healer"]) {
     const root = new URL(`../../skills/${id}/`, import.meta.url);

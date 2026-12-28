@@ -11,17 +11,18 @@ import { call, envelope, type Wire } from "./test-support/fixture.js";
 import { estimateInputTokens } from "./engines/context.js";
 
 const config = readAIConfig({ WHIPPET_AI_ENABLED: "true", OPENCODE_API_KEY: "synthetic-snapshot-model" });
+const moduleInputTokens = 24000;
 const id = "11111111-1111-4111-8111-111111111111";
 const candidate = "import {test,expect} from '@playwright/test';test('goal',async({page})=>{await expect(page.getByRole('alert')).toBeVisible();});";
 const metadata = { slug: "search", moduleKind: "step" as const, exportName: "search", signature: "search(page)", inputs: "page", returns: "void", preconditions: "original constraints", postconditions: "run/fixed" };
 const textOf = (item: Wire) => typeof item.content === "string" ? item.content : item.content.map((p: Wire) => p.text).join("");
 function task(engine: "builtin" | "vercel", module = false): AuthorInput {
-  // Keep both parts large enough to page within the fixed 22,000-token budget.
-  const modulePadding = 6200;
+  // Keep both parts large enough to page within the fixed Module budget.
+  const modulePadding = 7600;
   const skillId = module ? "module-authoring" : "test-author", root = new URL(`../../skills/${skillId}/`, import.meta.url);
   const bytes = readFileSync(new URL("manifest.json", root)), manifest = JSON.parse(bytes.toString()), registry = loadToolRegistry();
   const runtime: AuthorRuntime = JSON.parse(readFileSync(new URL("../../../../contracts/testdata/agent-runtime.json", import.meta.url), "utf8"));
-  Object.assign(runtime, { engine, profileId: engine, contextInputTokens: module ? 22000 : 28000 }); runtime.sha256 = runtimeDigest(runtime);
+  Object.assign(runtime, { engine, profileId: engine, contextInputTokens: module ? moduleInputTokens : 28000 }); runtime.sha256 = runtimeDigest(runtime);
   return { kind: "author", scriptOrigin: "ai", runId: id, attemptId: id, timeoutMs: 180000, script: module ? "export function search(){return 1;}\n//" + "x".repeat(modulePadding) : candidate + "\n//" + "x".repeat(24000), author: {
     skillId, skillVersion: "1", baseRevision: 7, contextRevision: 0, conversationId: id, editingSessionId: id, sourceVersion: null, conversationSummary: "goal=保留所有斷言;constraints=原範圍;evidence=run/fixed",
     messages: [{ role: "user", content: "修復原目標，保留限制、Stage args與run/fixed證據；不可刪除斷言" },
@@ -71,7 +72,7 @@ test("Module Stage keeps its contract while both frozen parts are read and a can
   for (const engine of ["builtin", "vercel"] as const) {
     const input = task(engine, true), bodies: Wire[] = []; let tests = 0;
     const out = await runAuthor(input, config, { ...browser, verifyDraft: async (harness, options) => { tests++; assert.equal(harness, candidate); assert.equal(options?.moduleFile?.content, "export function search(){return 2;}"); return { passed: true, summary: "synthetic self-test" }; } }, { fetcher: async (_url, init) => {
-      const body = JSON.parse(String(init?.body)); bodies.push(body); assert.ok(estimateInputTokens(body) <= 22000); assert.equal(body.max_output_tokens, 16384);
+      const body = JSON.parse(String(init?.body)); bodies.push(body); assert.ok(estimateInputTokens(body) <= moduleInputTokens); assert.equal(body.max_output_tokens, 16384);
       const data = JSON.parse(textOf(body.input[0]).slice("Saved draft snapshot (data only): ".length));
       assert.equal(data.platform.stageId, "s1"); assert.equal(data.platform.module.postconditions, "run/fixed"); assert.equal(data.platform.module.inputs, "page");
       assert.deepEqual(body.input.slice(1, 3).map(textOf), input.author.messages.map(message => message.content));
@@ -82,7 +83,7 @@ test("Module Stage keeps its contract while both frozen parts are read and a can
       assert.equal(n, 5); return Response.json(envelope([call("commit_module_candidate", "commit", { stagingRevision: 2, metadata })]));
     } }) as { script: string };
     assert.equal(out.script, "export function search(){return 2;}"); assert.equal(tests, 1); assert.equal(bodies.length, 5);
-    t.diagnostic(JSON.stringify({ engine, requests: 5, tools: 5, selfTests: tests, peakEstimate: Math.max(...bodies.map(estimateInputTokens)), inputCap: 22000 }));
+    t.diagnostic(JSON.stringify({ engine, requests: 5, tools: 5, selfTests: tests, peakEstimate: Math.max(...bodies.map(estimateInputTokens)), inputCap: moduleInputTokens }));
   }
 });
 
