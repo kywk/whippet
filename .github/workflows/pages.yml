@@ -1,0 +1,61 @@
+name: Deploy Whippet Site to GitHub Pages
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "apps/site/**"
+      - "apps/web/src/assets/brand/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Stage static site and sync brand assets
+        run: |
+          rm -rf _site
+          mkdir -p _site/assets/brand
+          cp -R apps/site/. _site/
+          cp apps/web/src/assets/brand/mark.svg _site/assets/brand/mark.svg
+          cp apps/web/src/assets/brand/login-art.webp _site/assets/brand/login-art.webp
+          touch _site/.nojekyll
+
+      - name: Verify required site artifacts
+        run: |
+          for file in index.html styles.css app.js .nojekyll assets/brand/mark.svg assets/brand/login-art.webp; do
+            test -f "_site/$file" || { echo "Missing required file: _site/$file"; exit 1; }
+          done
+
+      - name: Setup GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
