@@ -1,6 +1,6 @@
 # RF 驗收、量測與回退
 
-[規格](spec.md) · [流程圖](../../architecture/refactor.md) · [任務卡](tickets/README.md) · [進度](../../tracking/implementation.md#系統改善-rf)
+[規格](spec.md) · [流程圖](../../architecture/refactor.md) · [任務卡](tickets/README.md) · [進度](../../tracking/history.md#系統改善-rf)
 
 ## 環境與證據
 
@@ -19,7 +19,7 @@
 (cd services/server && go test -count=1 ./... && go vet ./...)
 (cd services/server && go test -tags=integration -count=1 -v ./internal/server/assembly -run 'Corgi|History')
 npm --prefix runtimes/agent-bridge run build
-(cd services/server && go test -tags integration,m12reference -count=1 -v ./internal/server/assembly -run 'TestReferenceWorkerMCPClaimToolSubmitAndRecovery|TestFrozenSnapshotMCPAndSubmitRecovery')
+(cd services/server && go test -tags integration,workerbridge -count=1 -v ./internal/server/assembly -run 'TestReferenceWorkerMCPClaimToolSubmitAndRecovery|TestFrozenSnapshotMCPAndSubmitRecovery')
 (cd apps/web && npm run build && node scripts/check-workspace-api.mjs && node scripts/check-corgi-polling.mjs)
 git diff --check
 ```

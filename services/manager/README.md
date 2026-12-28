@@ -56,7 +56,7 @@ docker run --rm --name whippet-manager \
   whippet-manager:local
 ```
 
-Linux 如需 `host.docker.internal`，加 `--add-host host.docker.internal:host-gateway`；也可由整合 owner 在 Compose 中設定 Server 可達位址。Mac 的工作目錄須允許 Docker Desktop／OrbStack 分享；socket source 依實際 Docker 環境調整。Worker 映像必須預先存在，Manager 使用 `docker create --pull=never`，不自動下載。
+Linux 如需 `host.docker.internal`，加 `--add-host host.docker.internal:host-gateway`；也可在 Compose 中設定 Server 可達位址。Mac 的工作目錄須允許 Docker Desktop／OrbStack 分享；socket source 依實際 Docker 環境調整。Worker 映像必須預先存在，Manager 使用 `docker create --pull=never`，不自動下載。
 
 ## 任務生命週期
 
@@ -82,16 +82,7 @@ Run、瀏覽器租約與配置探測共用 `MAX_WORKERS`。`heartbeat.admin` 回
 
 代管作者與探測從當前 WSS 世代取得解析憑證所需的 nonce。Manager 透過 HTTPS 解析已固定的 Agent 與 Key 版本，再透過該容器的 stdin 傳遞 Key。部署用模型設定仍適用於舊作者任務。詳細欄位見 [v14 契約](../../contracts/whippet-v1.md)。
 
-下列測試以隔離映像中的合成 provider 驗證實際 Docker 探測、Key 輪替及三種引擎的作者入口。
-
-```sh
-docker build -f runtimes/worker/Dockerfile -t whippet-worker:adm14 .
-docker build -t whippet-worker:adm14-fixture runtimes/worker/testdata/adm14
-(cd services/manager && WHIPPET_ADM14_SYNTHETIC_WORKER_IMAGE=whippet-worker:adm14-fixture \
-  go test ./internal/manager -run '^TestADM14DockerManagedProbeAndAuthor$' -count=1 -v)
-```
-
-## M3 author 任務
+## author 任務
 
 `kind:"author"` 允許空草稿，附 `author:{conversationId,baseRevision,messages,validation?}`；messages 最近最多 12 則、總 32000 字元，timeout 最多 180000 ms。optional validation 是 `{runId,status,error?}` 快照，error 最多 4000 字元；沒有快照也可執行。journal 保存 kind，input 保存草稿／對話／驗證摘要快照；兩者不加入任何 AI 環境設定或 key。author 仍沿用同一套 ACK、名額、cancel、回收、重連與補傳。
 
@@ -110,9 +101,9 @@ go build ./cmd/manager
 
 測試以假的容器 driver 與記憶體 HTTP transport 驗證去重、回收前不釋放名額、附件順序及拒絕假成功。這些 fixture 不代表真實 Docker／Playwright 已驗證。
 
-本次沿用 hello／heartbeat／terminal replay 與 journal 對帳，不新增獨立 reconcile envelope；尚無 journal 淘汰或公開多租戶沙箱。一般測試 spec 在無 AI key 的容器中執行 Node.js；author 只提供固定工具。
+沿用 hello／heartbeat／terminal replay 與 journal 對帳，不新增獨立 reconcile envelope；尚無 journal 淘汰或公開多租戶沙箱。一般測試 spec 在無 AI key 的容器中執行 Node.js；author 只提供固定工具。
 
-## M4 獨立媒體 bridge
+## 獨立媒體 bridge
 
 控制 WS 接受 `live.start`／`live.stop` envelope，payload `{viewerId,iceServers?}`；只接受目前執行中的 run／attempt。相同 viewer start 去重；新 viewer 等舊 session 停止後接手，舊 viewer 的 stop 不會取消後來的 session。媒體不寫 journal，也不派送或重跑任務。
 
@@ -126,19 +117,19 @@ Worker／helper 不接收 Manager token，不開 Worker 公開埠。TURN 設定�
 
 Worker 依 dispatch 的 `workspaceContext` 與必填的 `scriptOrigin` 執行。
 
-## M6 可選失敗證據
+## 可選失敗證據
 
 普通 run／validation 額外接受 `data/<40位小寫SHA1>.zip/.md`，author 不接受。ZIP 每檔 64 MiB、MD 1 MiB，兩者合計最多 32 檔／128 MiB，PNG 原配額獨立。os.Root／regular file／hash／基本 ZIP signature（僅 PK0304／PK0506）／MD UTF-8 均驗證；收集與 recovery 排除無效或超限項並記固定原因，不改斷言結果。ZIP 不解壓，不掃主機或其他任務。
 
 ZIP 使用 application/zip、MD text/markdown; charset=utf-8，與 PNG 一起排在 report.html／results.json／result 前上傳。journal 保留白名單項目供補送；僅 ZIP／MD 明確 HTTP413 才移除該項並保存固定略過警示，必要報告／PNG、network／5xx／401／409 不套用此例外。
 
-## M7 固定 author skills
+## 固定 author skills
 
 author 新增固定 skillId（test-author／acceptance-summary）及字串 skillVersion=1、allowedTools、editingSessionId、contextRevision、nullable sourceVersion／conversationSummary；summary 另帶 validationEvidence。完整原稿／Workspace 設定仍沿頂層。Manager 驗證固定欄位／工具子集、revision／SHA256／證據形狀，原樣傳 Worker input；summary 的空訊息陣列保留 `[]`，edit 仍須 user 訊息。未知 mode／context／半套 pin 不接受。
 
 有界固定非機密 Author input 也保存至 journal，recovery 據此判斷 author.json schema，不重跑 attempt、不信任 artifact 自報類型；不加入 AI key 或登入資料。edit 接受 message／optional script／requestValidation／optional conversationSummary；summary 只接受 message／description／backgroundSummary／optional name。皆沿 author.json 2 MiB 與既有入口、容量、取消回收；summary 不要求 Playwright 報告。Server 仍依保存的 input／session／revision／驗證證據決定發佈，Manager 不建立摘要或驗證的自動排程。
 
-## WP07 空白預熱與 WP08 交接
+## 空白預熱與輸入交接
 
 預設逐件冷啟。隔離驗收用同一版 Manager 和 Worker，以 `WHIPPET_AUTHOR_START=cold` 量基線，再用 `blank` 預熱一個空白 Author。僅支援宣告 `org.whippet.worker.blank=1` 且已鎖定映像 ID 的 Worker。空白容器另占待機資源，不增加接單名額。只有 Gateway Author 能領取，池空直接冷啟。領取後即使啟動失敗也不得重送。每件銷毀容器並清除目錄後才補池。回退先排空並確認回收，再移除開關。常駐共用模型程序只列為比較方案，隔離未驗證，禁止使用。
 

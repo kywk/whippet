@@ -1,6 +1,6 @@
 # 單軌收斂後續驗證：第 1 波交接
 
-2026-12-11 暫停，已合併至本機 `develop`（`ca0cf30`），未 push。上一輪交接見[單軌收斂結案交接](../single-track-consolidation/pm-prompt.md)。逐項狀態、Run ID 與 commit 見[進度表](../../tracking/implementation.md#下一步)。
+2026-12-11 暫停，已合併至本機 `develop`（`ca0cf30`），未 push。上一輪交接見[單軌收斂結案交接](../single-track-consolidation/pm-prompt.md)。逐項狀態、Run ID 與 commit 見[進度表](../../tracking/history.md#下一步)。
 
 ## 現況
 
@@ -40,7 +40,7 @@
 4. 一併重跑 NX-2 因缺少 Corgi 而無法通過的項目：
    - `custom-report-acceptance.py`：目前 0 通過、11 失敗、1 受阻，全部是 `gateway_unavailable` 或缺少 author／external target。R5 另需故障注入 fixture。
    - 黃金任務 live 題 G01–G14：live 目標守衛要求 `http://127.0.0.1:19087`，執行前須依黃金任務 README 準備環境與 QA manifest。
-5. Corgi 版本：`../corgi` 目前在 `b7d7d9b`，相對驗收用的 `7f273b2` 只改了文件。若 Corgi 契約有變，須先重跑 R1–R8 smoke（[重跑單軌驗收](../../guides/agent-gateway-integration.md#重跑單軌驗收)）。
+5. Corgi 版本：`../corgi` 目前在 `b7d7d9b`，相對驗收用的 `7f273b2` 只改了文件。若 Corgi 契約有變，須先重跑 R1–R8 smoke（[重跑單軌驗收](../../guides/agent-gateway-integration.md)）。
 
 ### 可選小項（未排入 NX）
 

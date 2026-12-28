@@ -1,4 +1,4 @@
-# Whippet Playwright Worker（M1）
+# Whippet Playwright Worker
 
 Workspace 的測試網路範圍由 Server 固定，Worker 在自試、正式驗證及執行時套用。Workspace 設定對話沿用 `node dist/author/main.js`。
 
@@ -36,7 +36,7 @@ v14 指定 Agent 的作者任務由 Manager 啟動 `node dist/author/main.js --m
 
 Playwright 的 global timeout 為 `timeoutMs`，外層 watchdog 額外留 10 秒寫報告；SIGTERM／SIGINT 會停止子程序群組，5 秒後仍未停止就 SIGKILL。最外層容器回收由 Manager 負責。程序被強制終止或磁碟故障時，可能無法產出完整檔案；Manager 依實際存在的證據處理。
 
-## CR1 客製報告
+## 客製報告
 
 正式執行及驗證 Runner 接收選填的 `customReport`。省略時關閉取證，`reportStep` 仍執行原 callback。`items` 依陣列順序呈現，空陣列會產生只有執行結果的摘要。`versionId` 或 `revision` 由派送提供。
 
@@ -105,7 +105,7 @@ docker run --rm --network none --cap-add NET_ADMIN --security-opt no-new-privile
   -e WHIPPET_SCOPE_HARNESS_DOCKER_TEST=1 whippet-worker:local node --test dist/workspace.test.js
 ```
 
-可用 [examples/pass.spec.ts](examples/pass.spec.ts) 與 [examples/fail.spec.ts](examples/fail.spec.ts) 分別填入 JSON 的 `script`，每次使用不同目錄及 attemptId。兩者只用 `page.setContent`，沒有外網依賴；後者的斷言刻意失敗，預期 exit=1、`result.status=failed`，仍有真實報告。接著由整合 owner 串 Server → Manager → Worker，確認兩份附件上傳後 Run 才進終態。
+可用 [examples/pass.spec.ts](examples/pass.spec.ts) 與 [examples/fail.spec.ts](examples/fail.spec.ts) 分別填入 JSON 的 `script`，每次使用不同目錄及 attemptId。兩者只用 `page.setContent`，沒有外網依賴；後者的斷言刻意失敗，預期 exit=1、`result.status=failed`，仍有真實報告。
 
 開發環境可依 lockfile 準備相依套件，再執行正式檢查；容器映像已包含瀏覽器，安裝 npm 套件時不另外下載瀏覽器：
 
@@ -116,13 +116,13 @@ npm run build
 npm test
 ```
 
-已保留 `package-lock.json`（lockfileVersion 3），固定直接與間接相依套件；Dockerfile 使用 `npm ci --include=dev` 建置，再 prune 開發依賴。本次 `npm run typecheck`、`npm run build` 均已通過；沒有重跑 E2E，成功／失敗實測由 Muse 接手。`node_modules/`、`dist/` 是本機產物，已由本目錄 `.gitignore` 與 `.dockerignore` 排除。
+已保留 `package-lock.json`（lockfileVersion 3），固定直接與間接相依套件；Dockerfile 使用 `npm ci --include=dev` 建置，再 prune 開發依賴。`node_modules/`、`dist/` 是本機產物，已由本目錄 `.gitignore` 與 `.dockerignore` 排除。
 
-## M3 author 工具迴圈
+## author 工具迴圈
 
 ### 實際載入的 Playwright authoring skill
 
-Playwright 技能來源為 [skills/playwright-authoring/SKILL.md](skills/playwright-authoring/SKILL.md)，共用 [recipe.md](skills/playwright-authoring/references/recipe.md)；M7 新任務的固定映射見下節。常駐內容包含：
+Playwright 技能來源為 [skills/playwright-authoring/SKILL.md](skills/playwright-authoring/SKILL.md)，共用 [recipe.md](skills/playwright-authoring/references/recipe.md)；任務與 Skill 的固定映射見下節。常駐內容包含：
 
 - 先用 browser 工具的 selectorHints 探索；探索參數用 literal CSS／text=，生成的 spec 優先用穩定的 getByRole／getByLabel。
 - listitem 文字通常不是 accessible name；提供 `getByRole('listitem').toHaveText(['alpha'])` 與 `filter({ hasText: 'alpha' })` recipe，依實際預期清單調整斷言。
@@ -135,17 +135,17 @@ Dockerfile 已加入 `COPY skills ./skills`，使技能與 `dist/` 同層封裝�
 
 官方核對來源：[Locators／filter](https://playwright.dev/docs/locators)、[Assertions](https://playwright.dev/docs/test-assertions)、[Best Practices／隔離與穩定定位](https://playwright.dev/docs/best-practices)。來源 URL 也記錄在技能 frontmatter；不將來源 metadata 重複加入每次模型請求。
 
-本輪正式 `npm run build` 通過；下列最小測試 **1 passed、0 failed**，以合成假 key 與單次 fetch mock 捕捉真正組裝的 request body。測試切換到 `dist/author` cwd，確認技能正文只注入一次，且正確 listitem recipe、getByRole／getByLabel、web-first、隔離及修復規則確實進入 instructions；沒有真實模型呼叫。
+下列測試以合成假 key 與單次 fetch mock 捕捉真正組裝的 request body。測試切換到 `dist/author` cwd，確認技能正文只注入一次，且正確 listitem recipe、getByRole／getByLabel、web-first、隔離及修復規則確實進入 instructions；沒有真實模型呼叫。
 
 ```sh
 node --test --test-name-pattern='packaged Playwright authoring skill' dist/author/author.test.js
 ```
 
-M7 已將任務 skill 與共用 recipe 分開，每個載入檔案上限 4096 bytes；沒有新增 tokenizer 或宣稱精確 token 數。request capture 證明內容確實載入，不能保證模型每次遵循或量化節省時間；真實案例驗收由 PM 負責。
+每個載入檔案上限 4096 bytes。request capture 證明內容確實載入，不能保證模型每次遵循或量化節省時間。
 
 Manager 派送 `kind:"author"` 時，使用獨立入口 `node dist/author/main.js`。輸入在既有 run／attempt／script／timeout 外，包含 `author:{conversationId,baseRevision,messages,validation?}`；空草稿可用，對話最多最近 12 則／總 32000 字元。validation 是 optional `{runId,status,error?}` 最新草稿驗證快照，error 最多 4000 字元。
 
-Responses 使用既有 Go base URL／model／User-Agent、設定中的 reasoning effort（預設 xhigh），session 固定為 conversationId。原生 function schema 為 `{type:"function",name,parameters,strict:true}`；以 `function_call.call_id` 配對 `function_call_output`。採 stateless transcript、`store:false`、`include:["reasoning.encrypted_content"]`，保留返回的 reasoning／function call 項目，不使用 previous_response_id。格式依 [官方 OpenAI function calling](https://developers.openai.com/api/docs/guides/function-calling) 與 [stateless reasoning](https://developers.openai.com/api/docs/guides/reasoning)；Go provider 的實際相容性由總指揮 live 驗收。
+Responses 使用既有 Go base URL／model／User-Agent、設定中的 reasoning effort（預設 xhigh），session 固定為 conversationId。原生 function schema 為 `{type:"function",name,parameters,strict:true}`；以 `function_call.call_id` 配對 `function_call_output`。採 stateless transcript、`store:false`、`include:["reasoning.encrypted_content"]`，保留返回的 reasoning／function call 項目，不使用 previous_response_id。格式依 [官方 OpenAI function calling](https://developers.openai.com/api/docs/guides/function-calling) 與 [stateless reasoning](https://developers.openai.com/api/docs/guides/reasoning)。
 
 固定工具只有 `read_draft`、`read_validation_report`、`update_draft(script)`、`browser_navigate(url)`、`browser_snapshot`、`browser_click(selector)`、`browser_fill(selector,value)`、`request_validation`。修復時 read_validation_report 只讀輸入提供的 runId／status／error 摘要，無快照回 `{status:"none"}`；不抓任意報告檔、不執行或同步等待 validation。最多 8 次模型請求、12 次工具執行、180 秒；超限／取消／HTTP 失敗不重試、不改端點。模型與網頁內容皆視為資料，不能覆寫使用者測試目標。
 
@@ -160,7 +160,7 @@ npm run build
 npm run test:author
 ```
 
-## M7 測試編輯與唯讀驗收摘要
+## 測試編輯與唯讀驗收摘要
 
 固定 `kind:"author"`／既有入口，依契約的 `author.skillId` 選 `test-author` 或 `acceptance-summary`，skillVersion 都為字串 `1`。程式只映射 package 內的兩份 SKILL.md 與共用 recipe；不從輸入讀任意路徑、不建立外掛框架。新 payload 還需 allowedTools、editingSessionId、contextRevision、nullable sourceVersion／conversationSummary；script、scriptOrigin 與 workspaceContext 位於頂層。沒有 mode／context 物件。
 
@@ -168,14 +168,14 @@ test-author 保留原工具，但同時收窄模型宣告與實際執行到 allo
 
 acceptance-summary 必須 allowedTools=[]，可 messages=[]；完整 script 與合格 validationEvidence 仍必填。校驗 succeeded／reportsReady、revision／SHA256／實際 stats；完全不建立 browser／observer，也不抓報告 URL、執行 spec 或提供工具。單次模型 request 的輸出嚴格為 `{message,description,backgroundSummary,name?}`，description 16384 bytes、backgroundSummary 8192 bytes、name 200 bytes；拒絕 script／requestValidation／額外 metadata。綁定只取 Server 保存 input，輸出成功不等於 Playwright 成功，也不自動發佈。
 
-來源版本、週期摘要、Workspace 與完整稿一併作為固定 DATA 提供，不能覆寫系統規則；沒有來源摘要時維持缺值。遠端歷史工具延 M9，範圍／機密機制另屬 M8。沿用原模型 adapter、reasoningEffort、conversationId session、key 白名單、180000 ms 及名額回收。
+來源版本、週期摘要、Workspace 與完整稿一併作為固定 DATA 提供，不能覆寫系統規則；沒有來源摘要時維持缺值。沿用原模型 adapter、reasoningEffort、conversationId session、key 白名單、180000 ms 及名額回收。
 
 
 ## 獨立 AI check／probe（預設停用）
 
 已加入 OpenCode Go Muse 原生 Responses 的最小設定／請求組裝，以及 `npm run ai:check`、`npm run ai:probe -- --live --session=<conversation-id>`。check 完全離線；probe 只有明確 enabled、key 與 live 參數齊備才發送一次合成 coding 請求。一般 Playwright runner 不載入 AI 模組或接收 AI key。
 
-設定、獨立 opt-in Compose 與訂閱／Contributor 政策見 OpenCode Go 指南。check／probe 仍是獨立指令；M3 author 使用上方獨立任務入口，Server／Web 串接由各 owner 負責。
+設定、獨立 opt-in Compose 與訂閱／Contributor 政策見 OpenCode Go 指南。check／probe 仍是獨立指令；author 使用上方獨立任務入口。
 
 ## PNG 報告附件與目前範圍
 
@@ -184,12 +184,7 @@ acceptance-summary 必須 allowedTools=[]，可 messages=[]；完整 script 與�
 - 每張 PNG 最多 10 MiB、每 run 最多 32 張／合計 64 MiB。Worker／Manager 檢查受限名稱、regular file、大小與內容 hash，Manager 另驗 PNG header；拒絕 symlink／traversal。PNG 收集失敗時不發布會斷圖的 HTML。
 - **PNG 已支援；M6 失敗 trace ZIP／error-context MD 支援有界匯出下載，影片與其他附件格式仍未支援。** 沒有內嵌 trace viewer。
 - 基礎設施或語法故障可能沒有 HTML／JSON；只回 failed manifest，不補造成功或仿製 Playwright 報告。
-- 總指揮已完成真實 Docker／Chromium 的 **4 個 Whippet 驗收案例與報告 9 張 PNG**，圖片正常載入、零 CSP／HTTP 錯誤。案例 01 已調整至 Workspace 顯示後擷取，revision 4 重新通過並目視確認。M1／M2／M3 的成功、失敗、取消、對話修復／驗證／確認發佈與 UI 驗收沿用總指揮既有紀錄；本次不重跑。
-- Linux arm64 Manager binary 與 Worker dist 已交由總指揮從既有映像衍生部署，未宣稱所有 OS／CPU 組合已驗證。M4 即時影像進度見下節；尚無公開多租戶隔離。
-
-PNG 以外附件仍有限制：額外失敗範例的自動截圖可見，但 `error-context.md` 未上傳且讀取會遭 CSP 阻擋。完整檢查與限制見 [本機驗收指南](../../docs/guides/whippet-acceptance.md)。
-
-## M4 唯讀即時畫面
+## 唯讀即時畫面
 
 沿用 [M4 契約](../../contracts/whippet-v1.md)，不新增套件。Runner 保留完整 spec，以任務專用 tsconfig paths 將 `@playwright/test` 導向產生的 CJS fixture bridge；bridge 從 `playwright/test` 載入原始 API，包住 worker browser fixture。`src/live/observer.ts` 觀察既有 context／page／popup，選擇最近建立且尚未關閉的 page；不自行建立被測頁面。author 在現有 exploration browser 掛同一 observer。API-only 測試未使用 browser 時不強制啟動它。
 
@@ -216,7 +211,7 @@ WHIPPET_LIVE_BROWSER_TEST=1 node --test dist/live/live.test.js
 
 Worker 從固定的 `workspaceContext.config` 取得 defaultTestUrl。
 
-## M6 失敗 trace／Markdown 下載證據
+## 失敗 trace／Markdown 下載證據
 
 runner 以 trace retain-on-failure、retries 0、video off 執行，HTML noCopyPrompt=true，避免 Copy prompt 在報告 sandbox fetch Markdown。原生 HTML data/<40位SHA1>.zip/.md 與 PNG 一起匯出；HTML 缺失時只掃本次 test-results 的 trace.zip／error-context.md（最多深度 4、2048 entries），以內容定名與去重，沒有檔案就不產生證據或假報告。
 
@@ -225,7 +220,7 @@ ZIP 每檔 64 MiB，MD 1 MiB，兩者最多 32 檔／128 MiB，與 PNG 配額獨
 Manager 先上傳證據／報告才送 result，沿 journal 冪等補送；明確的 ZIP／MD HTTP413 可略過並持久化，其餘必要報告／PNG／認證／attempt 衝突／網路錯誤仍沿原規則。平台下載入口由 Server／Web 提供；trace 下載後以本機 Playwright show-trace 開啟，沒有內嵌 trace viewer，不放寬 HTML CSP。
 
 
-## M10 bundle 與本機驗證
+## bundle 與本機驗證
 
 Runner 可接收 `files:[{path,content,origin}]`：恰一個 `tests/test.spec.ts`，其餘為 `lib/<slug>.ts`；`@lib/*` 對應 `lib/*`。最多 64 檔、單檔 2 MiB、內容合計 8 MiB，input JSON 上限 64 MiB。與 `script` 同時提供時必須等於入口內容；單檔輸入使用 script。兩種格式均須提供 scriptOrigin（ai 或 manual）。
 

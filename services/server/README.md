@@ -114,9 +114,9 @@ curl -fsS -b "$cookies" -H "Origin: $origin" -H 'Content-Type: application/json'
 rm -f "$cookies"
 ```
 
-## M8 B：腳本來源、能力與登入
+## 腳本來源、能力與登入
 
-本段覆蓋 A 的暫態全面503。保留完整 Playwright／Node、evaluate／函式／迴圈，不建立 AST 子集或全通道網路代理。AI 的網站規則是瀏覽器工具與工作流防誤操作，不宣稱封鎖任意 Node 全部出站；Runtime 工具與證據遮蔽尚待 PM 全鏈驗收。
+保留完整 Playwright／Node、evaluate／函式／迴圈，不建立 AST 子集或全通道網路代理。AI 的網站規則是瀏覽器工具與工作流防誤操作，不宣稱封鎖任意 Node 全部出站。
 
 Draft／Version／Run 及 dispatch 頂層固定 `scriptOrigin:"ai"|"manual"`。Server 依可信寫入入口決定：人工 PUT 實際改 script bytes 才為 manual；AI 成功實際套用才為 ai；no-op／UI 切模式不增 revision、不洗來源。Start 複製正式版來源，設定／角色參照同步保留來源；validation／summary／發布／正式 Run 繼承快照並核對。Workspace 訪談的來源為 ai。Web／author.json 不可自行指定 manual。
 
@@ -132,7 +132,7 @@ resolve 只供 Manager 可信登入 helper，不是一般帳密讀回。Manager 
 
 Migration 010 保護來源及確認綁定的不可變快照；A 已 terminal 的工作不復活。原 hash／revision／session／context／timeout／成功驗證／真 HTML-results／成功摘要／人工 confirmed 發布條件保留，新增來源與實際使用角色核對。登入後仍可觀察及監看；Runtime 須遮蔽敏感輸入與已知值，無法安全保存的個別附件須明示，不能用假報告或假成功換通過。
 
-## Workspace 訪談、提案與快照（M8 A 基礎，B 覆蓋暫態限制）
+## Workspace 訪談、提案與快照
 
 GET 列表／詳情／Conversation 均純讀。新增 Workspace 為 draft／unconfirmed、revision=1，獨立保存一個設定 Conversation。頂層 sites/defaultTestUrl/timeoutMs 保留唯讀投影，canonical 設定只有 settings。舊 PATCH 一律 405 proposal_required，不保留修改名稱／timeout 的例外。
 
@@ -156,13 +156,11 @@ proposal 由 Server 綁定 Workspace/baseRevision/contextRevision/Run/attempt，
 
 機密 API 只回 `{roleId,secretRef,secretVersion,configured}`，永不讀回帳密。expectedSecretVersion 必填非負整數，null／省略拒絕；首次 null 版本送 0，已有版本即使 configured=false 仍送該版本。交易內核對，過期 409；撤銷保留版本，後續保存遞增。密文使用 AES-256-GCM、獨立隨機 nonce 及 Workspace/role/ref/version AAD。機密不進一般訊息、Run、dispatch 或 journal。transport 必須是 Server 實際 TLS，或 Host 與 RemoteAddr 同時為 loopback；不信任 X-Forwarded-Proto 等任意 header，localhost→Nginx→bridge HTTP 仍會拒絕 protected_transport_required。
 
-Run.workspaceId 必填，Workspace 訪談 testId/editingSessionId 為 null、authorMode=workspace，不建立假 Test。dispatch 平面欄位沿契約：workspaceId/testId/workspaceContext、script=""，author.skillId=workspace-author、skillVersion="1"、allowedTools=[]、sourceVersion=null；A 不傳 requiredPolicyVersion。context 固定為 `{schemaVersion:"1",workspaceId,settingsRevision,config,roleRefs}`，與 M5 workspaceSettings 一起保存不可變快照。設定套用替 active Draft 建立新 revision，原腳本不變，清除驗證／摘要；Version、既有 Run 不改。所有 Test／Run／附件／live 由 DB 導出真實 Workspace owner，舊 URL 不必新增 query；若提供 workspaceId，必須吻合，跨 scope 404。開發 Superadmin 身分仍沿用現況，未提供正式 RBAC。
-
-A 當時使用全面503／離線三工具作暫態；B 已依上段恢復完整 runner、逐來源與確認範圍配置工具及單次 TLS resolve。A 已終止任務不復活，不再建舊強隔離提案的全網路 lease／proxy。M8 真實整合尚未驗收。
+Run.workspaceId 必填，Workspace 訪談 testId/editingSessionId 為 null、authorMode=workspace，不建立假 Test。dispatch 平面欄位沿契約：workspaceId/testId/workspaceContext、script=""，author.skillId=workspace-author、skillVersion="1"、allowedTools=[]、sourceVersion=null。context 固定為 `{schemaVersion:"1",workspaceId,settingsRevision,config,roleRefs}`，與 M5 workspaceSettings 一起保存不可變快照。設定套用替 active Draft 建立新 revision，原腳本不變，清除驗證／摘要；Version、既有 Run 不改。所有 Test／Run／附件／live 由 DB 導出真實 Workspace owner，舊 URL 不必新增 query；若提供 workspaceId，必須吻合，跨 scope 404。開發 Superadmin 身分仍沿用現況，未提供正式 RBAC。
 
 ### 隔離 PostgreSQL 檢查
 
-`TestWorkspaceAuthorPublicationAndCredentialLifecycle` 僅使用明確提供的 TEST_DATABASE_URL，缺值 skip；在該隔離 DB 從 Flyway 範本建立／清除獨立資料庫，沒有 DATABASE_URL 或共用 DB fallback。請 PM 提供獨立 PostgreSQL 容器後，在 `services/server/` 執行：
+`TestWorkspaceAuthorPublicationAndCredentialLifecycle` 僅使用明確提供的 TEST_DATABASE_URL，缺值 skip；在該隔離 DB 從 Flyway 範本建立／清除獨立資料庫，沒有 DATABASE_URL 或共用 DB fallback。在 `services/server/` 執行：
 
 ```sh
 env GOPROXY=off GOSUMDB=off TEST_DATABASE_URL='<隔離 PostgreSQL URL>' \
@@ -170,8 +168,6 @@ env GOPROXY=off GOSUMDB=off TEST_DATABASE_URL='<隔離 PostgreSQL URL>' \
   -run '^TestWorkspaceAuthorPublicationAndCredentialLifecycle$' -count=1 -v
 ```
 
-
-本機定向 `go test -mod=readonly ./internal/server/assembly -run '^(TestWorkspaceScopeAndIndependentCapabilities|TestWorkspacePublicationOriginAndStrictAuthorOutput|TestManagerCredentialResolutionHTTP|TestPublicationRequiresCurrentValidatedRevisionAndReport|TestM7Summary)' -count=1` PASS；TLS listener／healthcheck 沿用 A 的既有合成憑證真驗證證據，本輪未重跑。歷史 M8 A 全面503案例只作該切片紀錄，不以它判定 B runner。
 
 ## Manager 串接
 
@@ -195,13 +191,13 @@ env GOPROXY=off GOSUMDB=off TEST_DATABASE_URL='<隔離 PostgreSQL URL>' \
 
 Manager ID 於首次 hello 寫入 DB，之後僅接受相同 ID；同 ID 新連線取代舊連線。每個新連線都先等待 heartbeat 對帳，成功後回 `heartbeat_ack`、payload `{}`，不帶 runId／attemptId，再允許派新工作。ACK 與 dispatch／cancel 使用相同串行寫入；ACK 寫入失敗會關閉連線並暫停派送。active 清單可補回遺失的 dispatch ACK；未知 active attempt 會中止連線。Server 重啟恢復 queued Run，既有 attempt 不自動重新排隊；已 ACK／running 但缺少結果的任務保留名額，等待 Manager journal 補送，不猜測已停止。
 
-M2 取消增補：Server 送相同 envelope 的 `type:"cancel"`、既有 runId／attemptId、`payload:{}`；最多每 5 秒重送一次。Manager 必須去重、停止／回收容器，再回報結果與 heartbeat。queued 取消不派送。取消與完成同時發生時，接受 Manager 實際的最終結果，因此 `cancelling` 仍可能收到 `succeeded`。
+取消時，Server 送相同 envelope 的 `type:"cancel"`、既有 runId／attemptId、`payload:{}`；最多每 5 秒重送一次。Manager 必須去重、停止／回收容器，再回報結果與 heartbeat。queued 取消不派送。取消與完成同時發生時，接受 Manager 實際的最終結果，因此 `cancelling` 仍可能收到 `succeeded`。
 
-若取消的 attempt 尚未 ACK，Server 對仍允許派送的任務先重送相同 attempt 的 dispatch，再送 cancel，讓 Manager 可辨識該 attempt 並回報結果；不建立新的 attempt。M8 A 已禁止的執行任務只送 cancel，不重送不安全 dispatch。
+若取消的 attempt 尚未 ACK，Server 對仍允許派送的任務先重送相同 attempt 的 dispatch，再送 cancel，讓 Manager 可辨識該 attempt 並回報結果；不建立新的 attempt。已禁止的執行任務只送 cancel，不重送不安全 dispatch。
 
-## M7 編輯週期與驗收摘要
+## 編輯週期與驗收摘要
 
-`GET /api/tests/:id` 的 `activeEditingSession` 為 null 或 `{id,status,draftRevision,updatedAt}`，無建立副作用。一般模式使用它判斷草稿存在；**GET draft／conversation 不再自動建立資料**，無當前週期回 404。以下行為覆蓋 M2／M3 舊契約：
+`GET /api/tests/:id` 的 `activeEditingSession` 為 null 或 `{id,status,draftRevision,updatedAt}`，無建立副作用。一般模式使用它判斷草稿存在；**GET draft／conversation 不再自動建立資料**，無當前週期回 404。規則如下：
 
 | Method | Path | 行為 |
 | --- | --- | --- |
@@ -220,7 +216,7 @@ author 任務仍共用原 FIFO／author.json，新增可信 skillId（test-autho
 
 放棄須等該週期 Run 全終態，且已派送 attempt 的 slot 由 Manager heartbeat 確認回收才完成；正式 Run 不取消。晚到／重送結果不會建立草稿、套用到新週期或續排驗證。服務重啟後由原 Engine Tick 繼續收尾，不需另一套排程。
 
-## 草稿、驗證與發布（M7 覆蓋 M2）
+## 草稿、驗證與發布
 
 | Method | Path | 請求／回應 |
 | --- | --- | --- |
@@ -236,8 +232,6 @@ author 任務仍共用原 FIFO／author.json，新增可信 skillId（test-autho
 發布在同一 DB transaction 內沿 Workspace／Test／Session／Draft 鎖序核對目前 revision、驗證內容雜湊／腳本／timeout／設定、succeeded、使用者確認，以及目前 attempt 的 report.html 索引與實體檔案可讀且大小相符；另需相同 session／contextRevision／validation attempt 的成功摘要。任一門檻不符不建立版本；缺確認回 400，驗證、摘要或報告不符回 409。同一發布確認重送回傳原版本，不重複產生版本。
 
 發布版本、歷史 revision 與 Run 腳本／設定快照由 DB trigger 防止修改；草稿後續修改不影響已建立 Run。正式 Run 只執行已發布版本，未發布回 409。Run 增加 `kind`、`draftRevision?`、`versionId?`。M1 種子版本保留原資料，Version 的 `validationRunId` 為 null；M2 新發布版本會附對應 validation Run ID。
-
-新增 migration 為 `003_drafts_and_publication.sql`；不修改已套用的 M1 migration。服務的 `Postgres.Artifacts` 必須設定附件儲存，才能在發布 transaction 中核對實體報告（正式入口已設定）。
 
 目前沒有額外的 Server result ACK／完整 reconcile 訊息；Manager 斷線重連時需補送 journal 中尚未確認的終態。發送失敗不建立新 attempt，也不自動重跑測試。
 
@@ -264,7 +258,7 @@ Content-Type: application/octet-stream
 
 ZIP／MD 需 migration `007_failure_evidence.sql`。Server 核對檔名 SHA1、ZIP 基本 PK0304／PK0506 signature 與 Markdown UTF-8；ZIP 不解壓、不驗整包、不執行。兩類下載強制 `Content-Disposition: attachment; filename="<hash.ext>"`、nosniff 與 `sandbox; default-src 'none'`，不在管理頁渲染 Markdown。影片、任意副檔名與 root-level `trace.zip`／`error-context.md` 不接受。
 
-GET `/api/runs/:id/artifacts` 回 `{items:[{name,size,contentType,url}]}`，依 name 排序，只列當前 attempt 已登記且符合 kind 的附件。已知 Run 無附件回空陣列，未知 Run 回 404；不回 storage key、token 或主機路徑。ZIP／MD 下載連結應放在平台頁面、HTML 報告 sandbox 外；trace 下載後以本機既有 Playwright Trace Viewer 開啟。M6 真實 Worker 產生／Manager 上傳與瀏覽器下載驗收由 PM 接續，這裡不宣稱已完成端到端驗證。
+GET `/api/runs/:id/artifacts` 回 `{items:[{name,size,contentType,url}]}`，依 name 排序，只列當前 attempt 已登記且符合 kind 的附件。已知 Run 無附件回空陣列，未知 Run 回 404；不回 storage key、token 或主機路徑。ZIP／MD 下載連結應放在平台頁面、HTML 報告 sandbox 外；trace 下載後以本機既有 Playwright Trace Viewer 開啟。
 
 PNG 沿用同一組上傳／下載端點，name 可為 `data/<hash>.png`。report.html 保持原路徑，內部相對圖片網址不改寫；PNG 回應為 image/png。請先上傳 PNG 再上傳報告／送 result。Server 在 Run row lock 下核對 PNG 配額，重送同檔名不重占名額；成功檢查只計 report.html／results.json，PNG 不影響兩份報告門檻。此功能需 migration `005_report_screenshots.sql`。
 
@@ -272,7 +266,7 @@ PNG 沿用同一組上傳／下載端點，name 可為 `data/<hash>.png`。repor
 
 Manager WebSocket 輸出先 Marshal 完整 JSON，再用 Gorilla 未壓縮的 server WriteMessage 單 frame 路徑，支援 x/net JSON.Receive。4096-byte buffer 與 2 MiB script 契約不變；跨函式庫長 payload 回歸測試位於 `internal/gateway/websocket_interop_test.go`（wsinterop tag，需現有 x/net 0.56.0 與配對 Go >=1.25，獨立暫存 modfile，不新增 production 依賴）。
 
-## M3 對話與 author
+## 對話與 author
 
 | Method | Path | 請求／回應 |
 | --- | --- | --- |
@@ -285,7 +279,7 @@ author 與其他 Run 共用 FIFO、取消與回收名額規則。dispatch 為 `{
 
 Manager 上傳 `author.json {message,script?,requestValidation}` 後回 succeeded。Server 核對 attempt、檔案大小／SHA256／JSON 及輸入快照，在同一 transaction 內：
 
-- baseRevision 未改動時，沿用 M2 規則保存候選腳本；真正變更才產生 revision，並清除舊驗證資格。
+- baseRevision 未改動時，保存候選腳本；真正變更才產生 revision，並清除舊驗證資格。
 - baseRevision 已被人工修改時，不覆蓋草稿、不排驗證，保存候選稿與衝突說明。
 - 無 script 時保留原稿；requestValidation 只在無衝突且非空草稿時建立固定結果 revision 的 validation Run，不占住 author Worker 等待。
 - assistant 訊息保留 baseRevision、變更時的 appliedRevision、任何已生成的 proposedScript，以及續接的 validationRunId。baseScript 由既有 draft_revisions 關聯取得，重新開啟仍可比較前後差異。
@@ -294,7 +288,7 @@ author 終態、assistant 訊息、revision 與續接驗證一起提交；重複
 
 新增 migration 為 `004_conversations_and_author.sql`。需要原有 ARTIFACT_DIR volume 才能完成 author 結果核對；本階段 Server 沒有新增 AI 環境變數。
 
-## M4 唯讀即時監看
+## 唯讀即時監看
 
 Viewer 使用同源 `GET /api/runs/:id/live` WS，依目前 Run／attempt 綁定，最多一位觀看者。Manager 使用 bearer token 連獨立 `/api/manager/runs/:id/live?attemptId=...&viewerId=...`。Server 轉送 non-trickle WebRTC offer／answer／mode／state，不處理 RTP；JPEG 備援用完整 binary message，上限 1 MiB，只保留最新影格。
 
@@ -307,20 +301,18 @@ Viewer 與 media 都支援 JSON ping／pong；viewer 每 10 秒 ping、30 秒租
 無外部模組的核心檢查可離線執行，包含 HTTP → 假儲存層 → dispatch／result → 真實附件檔案，並覆蓋 FIFO、名額回收、重連、取消與 traversal：
 
 ```sh
-GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local go test ./internal/server
+GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local go test ./internal/server/...
 ```
 
 依賴可用時，先建置整個服務，再以測試用 DB 執行一次資料層整合檢查：
 
 ```sh
-go build -o /tmp/whippet-server ./cmd/server
+go build ./cmd/server
 TEST_DATABASE_URL='postgres://whippet:whippet@localhost:5432/whippet_test?sslmode=disable' \
-  go test -tags=integration ./internal/server -run TestPostgresQueueAndAttemptInvariants -count=1
+  go test -tags=integration ./internal/server/assembly -run TestPostgresQueueAndAttemptInvariants -count=1
 ```
 
 整合測試會在指定 DB 建立獨立隨機 schema，結束時刪除該 schema；不使用既有應用資料表。需要 schema 建立權限。
-
-M6 單一資料層測試為 `TestPostgresEvidenceArtifacts`，同樣只接受明確的隔離 TEST_DATABASE_URL，缺少時 skip。可沿用上方「隔離 PostgreSQL 驗證」的獨立容器命令，把 `-run` 改為 `'^TestPostgresEvidenceArtifacts$'`；它包含 migration 007、列表隔離、合併配額／PNG 獨立、重送與原報告門檻檢查。PM 已用獨立 `postgres:16.11-bookworm` 容器執行通過，無需為此交付重跑。
 
 
 ## Agent 撰稿（受管、外部、委派）

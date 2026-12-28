@@ -35,7 +35,7 @@ registry12.0任務可提供`read_author_snapshot`。超容量門檻時，初始�
 - 只提供claim實際允許、且與本地打包registry／skill pins一致的工具。主skill及external MCP reference另從MCP讀取並比對SHA；有漂移就停止，不下載新版替代。工作資料、頁面與工具回覆皆為DATA。
 - 沿claim的模型／工具／輸出上限與硬期限，30秒心跳，不延長硬期限。MCP送出起點至少間隔1秒，配合Server每秒補1次／burst10的既有限流；429明確回報`rate_limited`，不自動重送。
 - MCP Agent Token、目前與未選中provider key均由整份request／response／候選守衛阻擋。SDK無自動model retry、模型／provider fallback或內建工具；不在本機執行生成的spec。
-- 每個task tool用新UUID callId，綁固定runId／attemptId／leaseId。`busy`、`unknown_result`、租約失效或結果不明會停止，不換callId重做副作用；本MVP不自動恢復中斷的模型或工具工作。
+- 每個task tool用新UUID callId，綁固定runId／attemptId／leaseId。`busy`、`unknown_result`、租約失效或結果不明會停止，不換callId重做副作用；本客戶端不自動恢復中斷的模型或工具工作。
 - submit前先將完整ID與output原子保存並fsync至私有journal。submit回應遺失或回busy時，操作者再次執行**相同命令／state**，只用同一submitId及同一output重送，不重領、不重跑模型或工具。若伺服器拒絕過期／撤銷的請求則停止，不自建新任務。
 - 已完成的journal只回保存結果；它不是目前Server狀態或正式驗證證據。state=`claimed`表示工作可能已開始，重啟會回`interrupted_task`，請在UI檢視／取消或等Server租約收斂，不手改phase來重跑。
 - 同一journal有exclusive lock。非正常程序退出可能留下`.lock`；確認記錄的PID已停止且沒有其他操作者後，才由操作者移除該鎖。程式不自動刪除不明鎖、不殺其他程序。SIGINT／SIGTERM停止客戶端與心跳；Server仍依UI取消／租約期限負責任務及瀏覽器回收。
@@ -45,11 +45,11 @@ registry12.0任務可提供`read_author_snapshot`。超容量門檻時，初始�
 ```sh
 npm test --prefix runtimes/agent-bridge
 # 先準備全新隔離TEST_DATABASE_URL；services/server內執行
-GOTOOLCHAIN=go1.23.12 go test -tags=integration,m12reference ./internal/server/assembly \
+go test -tags=integration,workerbridge ./internal/server/assembly \
   -run '^TestFrozenSnapshotMCPAndSubmitRecovery$' -count=1 -v
 ```
 
-定向測試以合成模型回應驗證真MCP接單、凍結原稿8KiB頁面、候選套用及回應遺失後的冪等恢復，沒有付費provider呼叫。這不是Docker／LiveView／登入／正式驗證或真模型驗收。本MVP僅支援普通test-author及Whippet目前stateless JSON Streamable HTTP；Module、Planner、Workspace與摘要skill會明確停止，沒有通用SSE／多Server routing或自動重領。M12.Z再做授權範圍內的完整驗收。
+定向測試以合成模型回應驗證真MCP接單、凍結原稿8KiB頁面、候選套用及回應遺失後的冪等恢復，沒有付費provider呼叫。這不是Docker／LiveView／登入／正式驗證或真模型驗收。本客戶端僅支援普通test-author及Whippet目前stateless JSON Streamable HTTP；Module、Planner、Workspace與摘要skill會明確停止，沒有通用SSE／多Server routing或自動重領。
 
 ## 常駐 Bridge（AA-06）
 
