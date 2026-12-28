@@ -4,7 +4,7 @@
 
 > 2026-12-16 [改版訪談](refactor.md)已變更母子專案、平台登入與新庫方向。下文逐工作區 Project Key、R6 與舊庫升級安排已失效，其餘契約待核對。
 
-[架構與流程圖](../../architecture/corgi-consumer-sdk.md) · [目標契約](../../../contracts/corgi-consumer-sdk-v2.md) · [實作計畫](../../tracking/implementation.md#corgi-消費端-sdk-遷移) · [分工](../../tracking/delegation.md#corgi-消費端-sdk-遷移) · [任務卡](tickets/README.md) · [驗收](acceptance.md) · [切換手冊](operations.md) · [首批開工](pm-prompt.md)
+[架構與流程圖](../../architecture/corgi-consumer-sdk.md) · [目標契約](../../../contracts/corgi-consumer-sdk-v2.md) · [實作計畫](../../tracking/history.md#corgi-消費端-sdk-遷移) · [分工](../../tracking/delegation.md#corgi-消費端-sdk-遷移) · [任務卡](tickets/README.md) · [驗收](acceptance.md) · [切換手冊](operations.md) · [首批開工](pm-prompt.md)
 
 ## 交付邊界
 

@@ -38,7 +38,7 @@
 
 ## 系統改善 RF
 
-[規格](../requirements/refactor/spec.md) · [架構流程圖](../architecture/refactor.md) · [任務卡](../requirements/refactor/tickets/README.md) · [驗收](../requirements/refactor/acceptance.md) · [開工](../requirements/refactor/pm-prompt.md) · [進度](implementation.md#系統改善-rf)
+[規格](../requirements/refactor/spec.md) · [架構流程圖](../architecture/refactor.md) · [任務卡](../requirements/refactor/tickets/README.md) · [驗收](../requirements/refactor/acceptance.md) · [開工](../requirements/refactor/pm-prompt.md) · [進度](history.md#系統改善-rf)
 
 整合負責人持有兩份追蹤檔、跨模組介面、共用測試堆疊與交接。每批開工先登記具名 owner 及測試檔名。不得同時編輯同一檔案。整合 QA 使用各卡交付的版本逐入口驗收，回報證據及缺口，不直接修改實作。第 3 批接手前由第 2 批交回 Web 共用檔案。第 4 批兩張卡使用獨立資料庫及測試檔，效能量測錯開執行。
 
@@ -113,7 +113,7 @@
 
 ## 單軌收斂與架構重構
 
-進度見[實作計畫](implementation.md#單軌收斂與架構重構)，任務內容見[任務卡](../requirements/single-track-consolidation/tickets/)。同一時間每個檔案只有一位 owner。
+進度見[實作計畫](history.md#單軌收斂與架構重構)，任務內容見[任務卡](../requirements/single-track-consolidation/tickets/)。同一時間每個檔案只有一位 owner。
 
 | 負責角色 | 任務與寫入範圍 | 交接成果與最小驗證 |
 | --- | --- | --- |
@@ -146,7 +146,7 @@ Owner：<角色>；可修改：<寫入範圍，取自上表>。
 
 ## Corgi 單軌串接與消費端治理
 
-以下保留開發期間的分工。三個波次均已完成，結案結果見[實作計畫](implementation.md#corgi-單軌串接與消費端治理)，部署試行見 PM 交接。
+以下保留開發期間的分工。三個波次均已完成，結案結果見[實作計畫](history.md#corgi-單軌串接與消費端治理)，部署試行見 PM 交接。
 
 | 負責角色 | 任務與寫入範圍 | 交接成果與最小驗證 |
 | --- | --- | --- |

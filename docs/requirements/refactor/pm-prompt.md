@@ -1,6 +1,6 @@
 # RF 第一批開工指令
 
-你是 Whippet 整合負責人。第一批交付 Manager 與 Worker 機密處理重構。保持外部行為、錯誤語意與資料格式，逐批交付，依[實作計畫](../../tracking/implementation.md#系統改善-rf)接續。
+你是 Whippet 整合負責人。第一批交付 Manager 與 Worker 機密處理重構。保持外部行為、錯誤語意與資料格式，逐批交付，依[實作計畫](../../tracking/history.md#系統改善-rf)接續。
 
 [專案規範](../../../AGENTS.md) · [規格](spec.md) · [流程圖](../../architecture/refactor.md) · [分工](../../tracking/delegation.md#系統改善-rf) · [驗收](acceptance.md) · [所有任務卡](tickets/README.md)
 

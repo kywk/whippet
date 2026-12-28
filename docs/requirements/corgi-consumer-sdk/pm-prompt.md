@@ -8,7 +8,7 @@
 
 ## 開工前
 
-1. 讀取兩個專案各自的 AGENTS.md、[需求](spec.md)、[架構](../../architecture/corgi-consumer-sdk.md)、[目標契約](../../../contracts/corgi-consumer-sdk-v2.md)與[分工](../../tracking/delegation.md#corgi-消費端-sdk-遷移)。在[實作計畫](../../tracking/implementation.md#corgi-消費端-sdk-遷移)填入具名 owner，僅將開始的任務改為進行中。
+1. 讀取兩個專案各自的 AGENTS.md、[需求](spec.md)、[架構](../../architecture/corgi-consumer-sdk.md)、[目標契約](../../../contracts/corgi-consumer-sdk-v2.md)與[分工](../../tracking/delegation.md#corgi-消費端-sdk-遷移)。在[實作計畫](../../tracking/history.md#corgi-消費端-sdk-遷移)填入具名 owner，僅將開始的任務改為進行中。
 2. 從 Whippet 根目錄確認兩側版本及未提交變更。若與設計基準有差異，先比對介面及 SDK 能力，保留使用者現有工作。不得為了重現基準而重設工作目錄。
 
 ```sh

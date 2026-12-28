@@ -1,6 +1,6 @@
 # 單軌收斂與架構重構：結案交接
 
-2026-12-11 結案，已合併至本機 `develop`（`057c2d5`，狀態整理 `4244689`），未 push。[規格與 R1–R8](spec.md) · [任務卡 01–24](tickets/) · [實測結果](../../guides/agent-gateway-integration.md) · [進度表](../../tracking/implementation.md#單軌收斂與架構重構)
+2026-12-11 結案，已合併至本機 `develop`（`057c2d5`，狀態整理 `4244689`），未 push。[規格與 R1–R8](spec.md) · [任務卡 01–24](tickets/) · [實測結果](../../guides/agent-gateway-integration.md) · [進度表](../../tracking/history.md#單軌收斂與架構重構)
 
 ## 已完成
 

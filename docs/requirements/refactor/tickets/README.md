@@ -1,6 +1,6 @@
 # RF 任務索引
 
-[開工指令](../pm-prompt.md) · [規格](../spec.md) · [驗收](../acceptance.md) · [進度](../../../tracking/implementation.md#系統改善-rf)
+[開工指令](../pm-prompt.md) · [規格](../spec.md) · [驗收](../acceptance.md) · [進度](../../../tracking/history.md#系統改善-rf)
 
 RF-00 為本次設計交付。每批兩條工作可在檔案互斥下並行，批次之間依整合結果交接。任務編號對應原檢視項次。
 

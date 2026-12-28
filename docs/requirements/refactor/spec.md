@@ -1,6 +1,6 @@
 # Whippet 效能、安全性與維護性改善規格
 
-[架構流程圖](../../architecture/refactor.md) · [交付計畫](../../tracking/implementation.md#系統改善-rf) · [分工](../../tracking/delegation.md#系統改善-rf) · [任務卡](tickets/README.md) · [驗收](acceptance.md) · [開工指令](pm-prompt.md)
+[架構流程圖](../../architecture/refactor.md) · [交付計畫](../../tracking/history.md#系統改善-rf) · [分工](../../tracking/delegation.md#系統改善-rf) · [任務卡](tickets/README.md) · [驗收](acceptance.md) · [開工指令](pm-prompt.md)
 
 ## 目標與適用範圍
 

@@ -2,7 +2,7 @@
 
 > 這是舊 CS 草案。開工請改用 [AA 版本](../../agent-access/tickets/README.md)。
 
-[進度](../../../tracking/implementation.md#corgi-消費端-sdk-遷移) · [分工](../../../tracking/delegation.md#corgi-消費端-sdk-遷移) · [首批開工](../pm-prompt.md)
+[進度](../../../tracking/history.md#corgi-消費端-sdk-遷移) · [分工](../../../tracking/delegation.md#corgi-消費端-sdk-遷移) · [首批開工](../pm-prompt.md)
 
 | 批次 | 工作 | 驗收範圍 |
 | --- | --- | --- |
