@@ -1,6 +1,6 @@
 ---
 name: Whippet
-design-version: 1.2.0
+design-version: 1.2.1
 navigation-pattern: sidebar
 description: QA 團隊以對話建立、驗證並發佈 Playwright 測試的繁體中文工作台。
 colors:
@@ -198,6 +198,7 @@ The official homepage lives in `apps/site/` and is assembled by `scripts/site/bu
 
 ### 1. 雙語範圍與語系切換 / Bilingual Scope & Language Switching
 - **預設語系 / Default Locale**：官網預設以英文（`<html lang="en">`）載入；所有頁面章節、導覽列、互動工作台預覽與頁尾均支援透過頂列 `EN` / `繁中` 分段切換器即時切換為繁體中文（`zh-TW` / `<html lang="zh-Hant-TW">`）。
+- **預覽狀態 / Preview State**：切換語系只更新顯示文案，不清除案例、已送出的對話、簽收確認、發佈結果或目前檢視；重複選取同一語系不重設。歷史對話保持原語言，僅明確重設展示才還原種子案例。
 - **適用範圍 / Scope**：本雙語規範與設計對齊僅涵蓋官網（`apps/site/`）與 `DESIGN.md`；核心產品應用程式（`apps/web/src/`）維持既有繁體中文介面。
 
 ### 2. 頂部導覽列契約 / Top Navigation Bar Contract
@@ -228,10 +229,11 @@ Modeled on Bloodhound's primary-color header and Pointer's segmented locale swit
 
 1. 設計版本採 SemVer：破壞既有使用方式升主版，相容新增升次版，視覺或互動修正升修訂版。
 2. 變更共用樣式時核對全產品；變更側欄斷點、收合或焦點時，一併核對全站管理；變更官網或共用設計系統時，依跨專案規則同步七個關聯專案。
-3. 在 `apps/web` 執行 `npm test`（`npm run typecheck && npm run build` 與無障礙檢查），並執行 `node scripts/site/build.mjs` 驗證官網與合成 `./demo/` 組裝。
+3. 在 `apps/web` 執行 `npm test`（`npm run typecheck && npm run build` 與無障礙檢查），並執行 `node scripts/site/build.mjs` 驗證官網與合成 `./demo/` 組裝；可用 `node apps/web/scripts/run-checks.mjs site-locale` 單獨驗證切換語系及重設流程（先建置 Web 並備妥 Playwright）。
 
 ### 版本紀錄
 
+- **1.2.1**：修正官網互動預覽切換語系時的狀態遺失。
 - **1.2.0**：新增中英雙語「官網設計規範 / Website Design Specification」（主色頂列導覽、Pointer 風格 `EN`/`繁中` 切換、五段式使用者導向章節、零 CDN 字體、合成 `./demo/` 多角色登入入口），並明定重大設計變更須跨七個關聯專案同步。
 - **1.1.0**：新增可分享網址、上一頁／下一頁、頁面標題與 `⌘K` 搜尋；統一時間格式；移除說明區漸層與巢狀卡片；側欄篩選在收合過場時維持可點尺寸。
 - **1.0.0**：側欄版型、55/45 登入與三聯單進度。

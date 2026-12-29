@@ -1111,6 +1111,31 @@ function createWorkbench(initialLocale) {
     }
   }
 
+  function markPublished(c, s) {
+    c.published = true;
+    c.version = 'v1';
+    c.unread = false;
+    c.statusKind = 'success';
+    c.statusLabel = s.publishedStatusLabel;
+    c.stateText = s.publishedStateText;
+    c.runChip = { kind: 'ok', text: s.publishedStatusLabel };
+    c.trailSegs = ['done', 'done', 'done', 'done'];
+    c.stations[3] = {
+      title: c.stations[3].title,
+      desc: s.publishedStationDesc,
+      state: 'done',
+      time: '05:42:18',
+    };
+    c.overview.runs.unshift({
+      id: 'run_01JGF9P7Q3',
+      kind: s.publishLogKind,
+      status: 'success',
+      label: s.publishLogLabel,
+      time: '2026/12/29 05:42',
+      duration: '—',
+    });
+  }
+
   function renderMain() {
     const s = t();
     const c = getCurrentCase();
@@ -1259,28 +1284,7 @@ function createWorkbench(initialLocale) {
         renderMain();
       });
       submit?.addEventListener('click', () => {
-        c.published = true;
-        c.version = 'v1';
-        c.unread = false;
-        c.statusKind = 'success';
-        c.statusLabel = s.publishedStatusLabel;
-        c.stateText = s.publishedStateText;
-        c.runChip = { kind: 'ok', text: s.publishedStatusLabel };
-        c.trailSegs = ['done', 'done', 'done', 'done'];
-        c.stations[3] = {
-          title: c.stations[3].title,
-          desc: s.publishedStationDesc,
-          state: 'done',
-          time: '05:42:18',
-        };
-        c.overview.runs.unshift({
-          id: 'run_01JGF9P7Q3',
-          kind: s.publishLogKind,
-          status: 'success',
-          label: s.publishLogLabel,
-          time: '2026/12/29 05:42',
-          duration: '—',
-        });
+        markPublished(c, s);
         publishConfirmed = false;
         renderRail();
         renderMain();
@@ -1569,9 +1573,18 @@ function createWorkbench(initialLocale) {
 
   return {
     setLocale(nextLocale) {
+      if (nextLocale === locale) return;
       locale = nextLocale;
-      cases = createInitialCases(locale);
-      publishConfirmed = false;
+      // Refresh only localized fixture content, then retain each case's interactions.
+      // Submitted conversation turns are history and keep their original language.
+      const previousCases = new Map(cases.map((c) => [c.id, c]));
+      cases = createInitialCases(locale).map((c) => {
+        const previous = previousCases.get(c.id);
+        if (!previous) return c;
+        c.extraTurns = previous.extraTurns;
+        if (previous.published && !c.published) markPublished(c, t());
+        return c;
+      });
       renderRail();
       renderMain();
     },
