@@ -209,6 +209,7 @@ The official homepage lives in `apps/site/` and is assembled by `scripts/site/bu
 
 ### 1. 雙語範圍與語系切換 / Bilingual Scope & Language Switching
 - **預設語系 / Default Locale**：官網預設以英文（`<html lang="en">`）載入；所有頁面章節、導覽列、功能分頁與頁尾均支援透過頂列 `EN` / `繁中` 分段切換器即時切換為繁體中文（`zh-TW` / `<html lang="zh-Hant-TW">`）。
+- **預覽狀態 / Preview State**：切換或重選語系只更新官網文案與預覽標題，保留目前分頁，不重新載入 Demo。案例、對話、未送出草稿、簽收、發佈結果與搜尋條件均保留。 / Switching or reselecting a language keeps the active tab and live Demo state intact.
 - **適用範圍 / Scope**：本雙語規範與設計對齊僅涵蓋官網（`apps/site/`）與 `DESIGN.md`；嵌入的 Demo 與核心產品維持既有繁體中文介面。
 
 ### 2. 頂部導覽列契約 / Top Navigation Bar Contract
@@ -245,12 +246,12 @@ Initial HTML matches the English dictionary. Changing language preserves open di
 
 1. 設計版本採 SemVer：破壞既有使用方式升主版，相容新增升次版，視覺或互動修正升修訂版。
 2. 變更共用樣式時核對全產品；變更側欄斷點、收合或焦點時，一併核對全站管理；變更官網或共用設計系統時，依跨專案規則同步七個關聯專案。
-3. 在 `apps/web` 執行 `npm test`（`npm run typecheck && npm run build` 與無障礙檢查），並執行 `node scripts/site/build.mjs` 驗證官網與合成 `./demo/` 組裝。
+3. 在 `apps/web` 執行 `npm test`（`npm run typecheck && npm run build` 與無障礙檢查），並執行 `node scripts/site/build.mjs` 驗證官網與合成 `./demo/` 組裝。備妥 Web 建置與 Playwright 後，可單獨執行 `node apps/web/scripts/run-checks.mjs site-locale`，自動組裝官網並驗證語系切換。
 
 ### 版本紀錄
 
 - **1.3.0**：統一官網排版，加入可直接操作的 Demo 功能分頁。 / Align website typography and add interactive Demo tabs.
-- **1.2.1**：精簡雙語官網首屏與結帳範例，流程與架構改為按需展開。 / Shorten the bilingual homepage and show workflow and architecture details on demand.
+- **1.2.1**：修正官網互動預覽切換語系時的狀態遺失。精簡雙語官網首屏與結帳範例，流程與架構改為按需展開。 / Preserve preview state on locale changes. Shorten the bilingual homepage and show workflow and architecture details on demand.
 - **1.2.0**：新增中英雙語「官網設計規範 / Website Design Specification」（主色頂列導覽、Pointer 風格 `EN`/`繁中` 切換、五段式使用者導向章節、零 CDN 字體、合成 `./demo/` 多角色登入入口），並明定重大設計變更須跨七個關聯專案同步。
 - **1.1.0**：新增可分享網址、上一頁／下一頁、頁面標題與 `⌘K` 搜尋；統一時間格式；移除說明區漸層與巢狀卡片；側欄篩選在收合過場時維持可點尺寸。
 - **1.0.0**：側欄版型、55/45 登入與三聯單進度。
