@@ -119,7 +119,6 @@ p { line-height: 1.7; }
 .workspace-link:hover { color: var(--blue); text-decoration: underline; }
 .rail-bar .icon, .rail .icon { width: 20px; height: 20px; }
 .rail .rail-home { font-size: 21px; letter-spacing: -.03em; min-height: 48px; }
-.rail-logo { background: white; padding: 3px; border-radius: var(--radius-md); }
 .rail .rail-tools-trigger { font-size: 15px; min-height: 40px; padding-inline: 4px; }
 @media (min-width: 961px) {
   .rail-collapsed { --rail-width: var(--sidebar-collapsed-width); }
@@ -127,9 +126,9 @@ p { line-height: 1.7; }
   .rail-collapsed .rail :is(.rail-test-controls, .rail-scroll, .rail-pages, .rail-activity),
   .rail-collapsed :is(.rail-home, .rail-tools-trigger, .rail-primary, .rail-shortcuts button, .admin-nav a, .admin-return) > span { display: none; }
   .rail-collapsed .rail-shortcuts { display: grid; gap: 6px; }
-  .rail-shortcuts [aria-current] { background: var(--rail-3); color: white; }
+  .rail-collapsed .rail-home[aria-current], .rail-shortcuts [aria-current] { background: var(--rail-3); color: white; }
   .rail-collapsed .rail-foot { flex-direction: column-reverse; flex-wrap: nowrap; padding-top: 8px; }
-  .rail-collapsed .rail-tools-panel { left: calc(var(--sidebar-collapsed-width) + 6px); bottom: 18px; }
+  .rail-collapsed .rail-tools-panel { left: calc(var(--sidebar-collapsed-width) + 6px); bottom: 18px; width: min(288px, 100vw - var(--rail-width) - 20px); }
   .rail-collapsed .rail :is(.rail-home, .rail-tools-trigger, .rail-primary, .rail-shortcuts button, .admin-nav a, .admin-return) {
     position: relative; justify-content: center; padding: 0; width: 48px; min-height: 44px;
   }
@@ -142,7 +141,7 @@ p { line-height: 1.7; }
   }
 }
 .rail {
-  --rail-inset: 12px;
+  --rail-inset: 14px;
   background: var(--rail); color: var(--rail-ink);
   display: flex; flex-direction: column; min-width: 0; min-height: 0;
   padding: 10px var(--rail-inset) var(--rail-bottom); gap: 8px;
@@ -186,7 +185,7 @@ p { line-height: 1.7; }
 .rail-tag-select:is(:hover, .active) { background: var(--rail-2); color: var(--rail-ink); }
 .rail-tag-select:focus-within { outline: 2px solid #a3baff; outline-offset: 1px; }
 .rail-tag-select select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; color-scheme: dark; }
-.rail-states { display: grid; grid-template-columns: 1fr 1.25fr 1.25fr 1fr; gap: 2px; min-width: calc(var(--sidebar-width) - 24px); }
+.rail-states { display: grid; grid-template-columns: 1fr 1.25fr 1.25fr 1fr; gap: 2px; min-width: calc(var(--sidebar-width) - 2 * var(--rail-inset)); }
 .rail-states button {
   padding: 4px 2px; min-height: 34px; border: 0; border-radius: var(--radius);
   font-weight: 550; font-size: .8rem; color: var(--rail-muted); background: transparent;
@@ -210,7 +209,7 @@ p { line-height: 1.7; }
   .rail-tag-select { flex-basis: 44px; }
 }
 .rail .search-label {
-  display: flex; flex: 1; align-items: center; min-width: 0; min-height: 36px; gap: 6px; padding: 0 8px; border-radius: var(--radius);
+  display: flex; flex: 1; align-items: center; min-width: 0; min-height: 36px; gap: 4px; padding: 0 6px; border-radius: var(--radius);
   background: var(--rail-2); border: 1px solid transparent; color: var(--rail-muted);
 }
 .rail .search-label:focus-within { border-color: #6f9ceb; background: var(--rail-2); }
@@ -226,7 +225,7 @@ p { line-height: 1.7; }
 @media (max-height: 480px) {
   .rail { overflow-y: auto; overscroll-behavior: contain; }
   .test-head { max-height: 40dvh; overflow-y: auto; }
-  .rail-bar { min-height: 48px; }
+  @media (max-width: 960px) { .rail-bar { min-height: 48px; } }
   .rail .rail-scroll { min-height: 122px; overscroll-behavior-y: auto; }
 }
 .rail-empty { padding: 14px 8px; font-size: .8rem; color: var(--rail-muted); }
@@ -278,7 +277,8 @@ p { line-height: 1.7; }
 .rail-foot:has(.rail-tools-panel:popover-open) .rail-tools-trigger { color: #fff; background: var(--rail-2); }
 .rail-tools-panel {
   position: fixed; inset: auto auto calc(var(--rail-bottom) + var(--rail-foot-height) + 6px) var(--rail-inset);
-  width: min(288px, 100vw - 32px); max-height: min(72svh, 520px); margin: 0;
+  width: calc(var(--rail-width) - 2 * var(--rail-inset));
+  max-height: min(72svh, 520px, 100dvh - var(--rail-bottom) - var(--rail-foot-height) - 14px); margin: 0;
   padding: 6px; border: 1px solid var(--line); border-radius: var(--radius-lg);
   background: var(--surface); color: var(--ink); box-shadow: 0 8px 18px rgba(6, 13, 47, .24);
   overflow-y: auto; overscroll-behavior-y: contain; scrollbar-width: thin;

@@ -1,4 +1,5 @@
 // Exercise the assembled homepage and its real, synthetic-data Demo iframe.
+import { checkDemoRail } from './check-rail.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
@@ -23,6 +24,7 @@ try {
   server = await preview({ root, configFile: false, build: { outDir: root },
     preview: { host: '127.0.0.1', port: 0 } });
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
+  await checkDemoRail(browser, 'http://127.0.0.1:' + server.httpServer.address().port);
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   page.setDefaultTimeout(8000);
   const errors = [];

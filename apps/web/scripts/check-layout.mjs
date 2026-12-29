@@ -94,6 +94,32 @@ export async function checkNavigation(page) {
     const mobile = width <= 960;
     if (mobile) await rail.waitFor({ state: 'hidden' });
     else await page.waitForFunction(w => document.querySelector('#app-rail').clientWidth === w, width >= 1280 ? 248 : 68);
+    if (!mobile) {
+      const expanded = width >= 1280;
+      const bar = await page.locator('.rail-bar').boundingBox();
+      const button = await toggle.boundingBox();
+      const icon = toggle.locator('svg');
+      const svg = await icon.boundingBox();
+      assert.equal(bar.height, 64);
+      assert.equal(button.x - (await rail.boundingBox()).width, 20);
+      assert.ok(Math.abs(button.y + button.height / 2 - bar.y - bar.height / 2) <= 0.5);
+      assert.deepEqual([button.width, button.height, svg.width, svg.height], [36, 36, 20, 20]);
+      assert.deepEqual(await toggle.evaluate(el => {
+        const css = getComputedStyle(el);
+        return [css.borderWidth, css.borderRadius, css.borderColor, css.backgroundColor];
+      }), ['1px', '8px', 'rgb(223, 229, 236)', 'rgb(255, 255, 255)']);
+      assert.deepEqual(await icon.evaluate(el =>
+        ['viewBox', 'fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin'].map(key => el.getAttribute(key))),
+      ['0 0 20 20', 'none', 'currentColor', '1.6', 'round', 'round']);
+      assert.equal(await icon.locator('rect[x="3"][y="4"][width="14"][height="12"][rx="2"]').count(), 1);
+      assert.equal(await icon.locator('path').getAttribute('d'), 'M7.5 4v12');
+      assert.equal(await toggle.getAttribute('aria-expanded'), String(expanded));
+      assert.equal(await toggle.getAttribute('aria-label'), expanded ? '收合左側欄' : '展開左側欄');
+      assert.deepEqual(await rail.locator('.rail-logo').evaluate(el => {
+        const css = getComputedStyle(el);
+        return [css.borderWidth, css.padding, css.boxShadow, css.backgroundColor];
+      }), ['0px', '0px', 'none', 'rgba(0, 0, 0, 0)']);
+    }
     await capture(page, 'home');
     if (width === 1024) {
       await page.setViewportSize({ width, height: 450 });
@@ -110,6 +136,14 @@ export async function checkNavigation(page) {
     assert.ok(await panel.getByText('工作區設定').isVisible());
     const box = await panel.boundingBox();
     assert.ok(box.y >= 0 && box.x + box.width <= width);
+    assert.ok(box.y + box.height <= height);
+    const side = await rail.boundingBox();
+    if (side.width === 68) {
+      assert.ok(box.x >= side.width && box.width >= 220);
+    } else {
+      assert.equal(box.x, (await trigger.boundingBox()).x);
+      assert.deepEqual([box.x - side.x, side.width - box.width], [14, 28]);
+    }
     await capture(page, 'menu');
     await page.keyboard.press('Escape');
     await panel.waitFor({ state: 'hidden' });

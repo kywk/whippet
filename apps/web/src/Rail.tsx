@@ -79,11 +79,11 @@ export function RailBar({ rail, name, unread, onHome, children }: { rail: Rail; 
   </header>;
 }
 
-export function RailHead({ name, rail, onHome, closeLabel = '關閉選單' }: { name: string; closeLabel?: string; rail: Rail; onHome: () => void }) {
+export function RailHead({ name, rail, onHome, current, closeLabel = '關閉選單' }: { name: string; current?: boolean; closeLabel?: string; rail: Rail; onHome: () => void }) {
   const homeLabel = name === 'Whippet' ? 'Whippet · 工作區首頁' : `Whippet · ${name} · 工作區首頁`;
   // Explicit tabIndex keeps home and the collapsed shortcuts in WebKit’s Tab order on macOS.
   return <div className="rail-head">
-    <button type="button" className="rail-home" tabIndex={0} aria-label={homeLabel} title={homeLabel} onClick={onHome}>
+    <button type="button" className="rail-home" tabIndex={0} aria-current={current ? 'page' : undefined} aria-label={homeLabel} title={homeLabel} onClick={onHome}>
       <img className="rail-logo" src={whippetIcon} width={38} height={38} alt="" />
       <span>Whippet</span>
     </button>

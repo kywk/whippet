@@ -1,6 +1,6 @@
 ---
 name: Whippet
-design-version: 1.3.2
+design-version: 1.3.3
 navigation-pattern: sidebar
 description: QA 團隊以對話建立、驗證並發佈 Playwright 測試的繁體中文工作台。
 colors:
@@ -145,7 +145,11 @@ breakpoints:
 - 登出或換身分時清除位置。編輯週期、審核識別碼與機密不放進網址。
 - 頁面標題為「畫面 · 工作區 · Whippet」，前綴 `●` 表示有工作進行中、`(n)` 表示未讀數。
 
-**側欄。** 工作區與全站管理共用 `Rail.tsx`。
+**側欄。** 工作區與全站管理共用 `Rail.tsx`。原始產品、完整 Demo 與官網內嵌預覽使用相同的產品側欄。
+
+- 桌面頂列高 64px，第一個控制項距側欄右緣 20px，垂直置中。開關 36×36px，表面底色、1px 分隔線色框、8px 圓角。兩態共用 20×20px SVG，`viewBox="0 0 20 20"`，無填色，`currentColor` 線寬 1.6、圓端圓角，矩形 x=3、y=4、寬 14、高 12、rx=2，分隔線 `M7.5 4v12`。同步更新「展開左側欄」／「收合左側欄」與 `aria-expanded`。
+- 品牌圖直接顯示 SVG 的品牌底色，不加白底、邊框或外圈陰影。保留鍵盤焦點環。收合時品牌、導覽及底部動作保留圖示、可讀名稱與目前位置，滑鼠停留或鍵盤聚焦顯示提示。
+- 「更多功能」與觸發鈕左緣對齊，展開與手機抽屜兩側各內縮 14px（248px 側欄內寬 220px）。收合時在圖示右側開啟，寬度上限 288px。選單限制在視窗內，長內容可捲動，點擊外部或按 Escape 關閉。
 
 - 案例清單提供搜尋、標籤、狀態（全部、進行中、未通過、未讀）與每頁 40 筆分頁。每列顯示名稱、文字狀態、四段進度；有未讀結果時顯示黃色鈴鐺。
 - `⌘K`／`Ctrl+K` 從任何狀態展開側欄並聚焦搜尋；Enter 開啟第一筆符合的測試，中文選字中的 Enter 不觸發。
@@ -261,6 +265,7 @@ Initial HTML matches the English dictionary. Changing language preserves open di
 
 ### 版本紀錄
 
+- **1.3.3**：移除產品品牌圖白框，對齊側欄選單、首頁位置提示與矮視窗頂列。
 - **1.3.2**：官網導覽與控制項採用共用原生文字渲染。 / Use native text rendering for website navigation and controls.
 - **1.3.1**：套用官網共用版心與行動選單斷點。 / Align the website frame and mobile menu breakpoint.
 - **1.3.0**：統一官網排版，加入可直接操作的 Demo 功能分頁。 / Align website typography and add interactive Demo tabs.
