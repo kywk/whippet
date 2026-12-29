@@ -134,10 +134,10 @@ function nowIso(offsetMinutes = 0): string {
   return new Date(Date.now() + offsetMinutes * 60_000).toISOString();
 }
 
-export function createDemoApi(): WhippetApi {
+export function createDemoApi(preview = false): WhippetApi {
   let currentUserId: string | null = null;
   try {
-    currentUserId = sessionStorage.getItem(DEMO_USER_STORAGE_KEY);
+    currentUserId = preview ? 'dev-qa' : sessionStorage.getItem(DEMO_USER_STORAGE_KEY);
   } catch {
     currentUserId = null;
   }
@@ -779,7 +779,7 @@ export function createDemoApi(): WhippetApi {
       }
       currentUserId = found.id;
       try {
-        sessionStorage.setItem(DEMO_USER_STORAGE_KEY, found.id);
+        if (!preview) sessionStorage.setItem(DEMO_USER_STORAGE_KEY, found.id);
       } catch {
         // Ignore storage errors
       }
@@ -788,7 +788,7 @@ export function createDemoApi(): WhippetApi {
     async logout() {
       currentUserId = null;
       try {
-        sessionStorage.removeItem(DEMO_USER_STORAGE_KEY);
+        if (!preview) sessionStorage.removeItem(DEMO_USER_STORAGE_KEY);
       } catch {
         // Ignore
       }

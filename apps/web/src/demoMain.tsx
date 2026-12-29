@@ -28,9 +28,33 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
   return originalFetch(input, init);
 };
 
-const api = createDemoApi();
+// Only the website preview starts in a disposable QA session.
+const params = new URLSearchParams(location.search);
+const preview = window.self !== window.top && params.has('preview');
+const root = document.getElementById('root')!;
+if (preview && params.get('test') === 'test-checkout') {
+  // Resume the synthetic checkout draft through TestBrowser's normal history contract.
+  history.replaceState({
+    ...history.state,
+    whippet: { userId: 'dev-qa', workspaceId: 'ws-shop', testId: 'test-checkout', sessionId: 'sess-checkout-3' },
+  }, '');
 
-createRoot(document.getElementById('root')!).render(
+  // Keep the editor's initial autofocus from scrolling the outer page past its tabs.
+  root.inert = true;
+  const ready = new MutationObserver(() => {
+    if (root.querySelector('#author-message')) requestAnimationFrame(() => requestAnimationFrame(enablePreview));
+  });
+  function enablePreview() {
+    ready.disconnect();
+    root.inert = false;
+    clearTimeout(fallback);
+  }
+  const fallback = setTimeout(enablePreview, 3000);
+  ready.observe(root, { childList: true, subtree: true });
+}
+const api = createDemoApi(preview);
+
+createRoot(root).render(
   <StrictMode>
     <App api={api} apiBase="/api" />
   </StrictMode>,

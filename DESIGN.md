@@ -1,6 +1,6 @@
 ---
 name: Whippet
-design-version: 1.2.0
+design-version: 1.3.0
 navigation-pattern: sidebar
 description: QA 團隊以對話建立、驗證並發佈 Playwright 測試的繁體中文工作台。
 colors:
@@ -196,29 +196,46 @@ breakpoints:
 
 The official homepage lives in `apps/site/` and is assembled by `scripts/site/build.mjs` alongside the static synthetic-data demo (`apps/web/demo.html` built via `apps/web/vite.demo.config.ts` into `_site/demo/`).
 
+### 官網排版與預覽 / Website typography and preview
+
+官網共用規格（產品工作台及其預覽內容沿用產品規格）。Shared website rules. Product screens retain their own typography.
+
+- 頂列 / Header: 64px. Mark 34×34px, radius 10px, shadow `0 0 0 1.5px rgb(255 255 255 / 0.75)`, no padding, background or version badge. Brand 20px/750, gap 0.65rem.
+- 內文 / Main content: centered, max-width 1280px, 24px minimum gutter per side.
+- 字型 / Fonts: `"Inter", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif`. Code: `ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace`. Local fonts only. Root 100% (16px default).
+- 正文 / Body: 14px/1.6, weight 400. H1: `clamp(1.75rem, 1.2rem + 2vw, 2.65rem)`/1.24, 700, tracking -0.025em. Lead: 0.98rem/1.75, 400. H2: `clamp(1.3rem, 1.05rem + 0.9vw, 1.7rem)`/1.32, 700, tracking -0.02em. H3: 16px/1.4, 700.
+- 導覽與按鈕 / Nav and actions: 14px/600. Language switch: 12px/600. Caption 12px/400. Code 13px/1.6.
+- 功能分頁 / Feature tabs: horizontal scrolling, 0.35rem gap, 44px minimum height, 0.55rem 0.95rem padding, 0.9rem/600, 3px brand underline on selection. Arrow keys, Home/End and visible focus. Synthetic data only.
+
 ### 1. 雙語範圍與語系切換 / Bilingual Scope & Language Switching
-- **預設語系 / Default Locale**：官網預設以英文（`<html lang="en">`）載入；所有頁面章節、導覽列、互動工作台預覽與頁尾均支援透過頂列 `EN` / `繁中` 分段切換器即時切換為繁體中文（`zh-TW` / `<html lang="zh-Hant-TW">`）。
-- **適用範圍 / Scope**：本雙語規範與設計對齊僅涵蓋官網（`apps/site/`）與 `DESIGN.md`；核心產品應用程式（`apps/web/src/`）維持既有繁體中文介面。
+- **預設語系 / Default Locale**：官網預設以英文（`<html lang="en">`）載入；所有頁面章節、導覽列、功能分頁與頁尾均支援透過頂列 `EN` / `繁中` 分段切換器即時切換為繁體中文（`zh-TW` / `<html lang="zh-Hant-TW">`）。
+- **適用範圍 / Scope**：本雙語規範與設計對齊僅涵蓋官網（`apps/site/`）與 `DESIGN.md`；嵌入的 Demo 與核心產品維持既有繁體中文介面。
 
 ### 2. 頂部導覽列契約 / Top Navigation Bar Contract
 比照 Bloodhound 頂列與 Pointer 語言切換器規範：
 Modeled on Bloodhound's primary-color header and Pointer's segmented locale switcher:
-- **外框與色彩 / Shell & Color**：`64px` 黏性頂列（`.site-header`），採用主色 `--color-brand-primary`（`#3654ad`）底色與 `#ffffff` 文字；品牌標誌 `mark.svg` 以白底內距外框（`background: #ffffff; padding: 2px; border-radius: 12px;`）與主色頂列保持清晰對比。
+- **外框與色彩 / Shell & Color**：`64px` 黏性頂列（`.site-header`），採用主色 `--color-brand-primary`（`#3654ad`）底色與 `#ffffff` 文字；品牌標誌 `mark.svg` 依共用規格使用白色細框陰影，不加底色、內距或版本。
 - **導覽連結 / Nav Links**：每個 `<nav>` 文字連結（`Core Value` / `核心價值`、`UI Preview` / `介面預覽`、`Workflow` / `三聯單流程`、`Quick Start` / `快速開始`）前方皆配置 18–20px inline SVG 線條圖示（`aria-hidden="true"`）。
 - **右側控制區 / Right Controls**：依序配置 `EN` / `繁中` 分段切換器（`role="group"`、`aria-pressed`）、`Live Demo`（`./demo/`，`data-nav-demo="true"`）與 `GitHub`（`https://github.com/kywk/whippet`）。
 - **行動版抽屜 / Mobile Drawer (`<= 960px`)**：切換按鈕 `#nav-toggle`（`aria-expanded`、`aria-controls="site-menu"`）開啟可存取的下拉抽屜，支援點擊錨點、外部點擊與 `Escape` 關閉並將焦點還原至切換按鈕；桌面 `1440×900` 與行動 `390×844` 皆不可發生橫向溢位。
 
-### 3. 五段式章節順序與使用者導向文案 / Section Order & User-Oriented Copy
-`<main>` 內嚴格維持以下五段順序，文案以使用者情境為核心並保持簡潔入門：
-1. **Hero (`#top`)**：價值主張標題、簡明使用者情境說明、`Live Demo` 與預覽行動呼籲、關鍵摘要與品牌插畫 `login-art.webp`。
-2. **Core Value (`#core-value`)**：**先陳述目前 QA 與團隊痛點**（腳本脆弱、AI 猜測或改寫預期、帳密與模型依賴風險），**再說明 Whippet 解法**（對話時間軸、Server 真實 Run 證據綁定、人工簽收與離線 Worker 重跑）。
-3. **UI / UX Preview (`#workbench`)**：以 Whippet 實作色票（深靛藍 `--rail` `#182b56`、黃／藍／粉三聯單、檢視面板）打造的嵌入式互動工作台，並附 `Live Demo` 入口。
-4. **Project-Specific (`#workflow`, `#principles`, `#architecture`)**：三聯複寫單過站流程、六項不可破壞的平台規則、控制面／執行面元件與三種 AI 撰稿來源。
-5. **Quick Start (`#quickstart`)**：精簡的三步驟本機 Docker Compose 體驗指南與連結，進階設定引導至 `deploy/README.md` 與 `SPEC.md`。
+### 3. 首頁閱讀順序 / Homepage reading order
+
+英文初始 HTML 與語系字典一致。切換語系時保留已展開的內容。
+
+Initial HTML matches the English dictionary. Changing language preserves open disclosures.
+
+| 區段 / Section | 繁體中文 | English |
+| --- | --- | --- |
+| `#top` | 短標題說明可重跑的 Playwright 測試，一句交代如何產生與實測。保留品牌插畫，主按鈕開啟 Demo，次按鈕前往預覽。 | Lead with reusable Playwright tests and one sentence on drafting and verification. Keep the brand illustration, primary Demo link and secondary preview link. |
+| `#core-value` | 以折扣碼結帳為例，最多三點說明預期金額、核對結果與重跑。 | Use up to three points to show the expected checkout total, review and reruns. |
+| `#workbench` | 以分頁直接開啟繁中 Demo 的測試編輯器、工作區與共用步驟庫，保留完整 Demo 入口。標明合成資料。 | Tabs open the interactive Traditional Chinese test, workspace and module library views with synthetic data. Keep the full Demo link. |
+| `#workflow` | 三聯單、發佈條件（`#principles`）與自架架構（`#architecture`）用原生 `details`，預設收合。 | Use closed native disclosures for the three slips, publication requirements and self-hosted architecture. |
+| `#quickstart` | 提供可複製的 Docker Compose 指令、登入與範例執行步驟。部署指南只放在此區。 | Provide copyable Docker Compose commands, sign-in and sample run instructions, and a single deployment guide link here. |
 
 ### 4. 零外部 CDN 與合成 Live Demo / Zero-CDN Assets & Synthetic Live Demo
 - **字體與腳本 / Typography & Scripts**：禁用任何外部 CDN（不得載入 Google Fonts 或第三方 unpkg/jsdelivr polyfill）；統一使用本機／系統字體堆疊 `"Inter", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif` 與 `ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace`。
-- **合成 Live Demo 與多角色登入 / Synthetic Live Demo & Role Login**：`./demo/` 由隔離入口 `apps/web/demo.html`、`apps/web/src/demoMain.tsx` 與 `apps/web/src/demoApi.ts` 建置而成（不更動 `App.tsx` 等核心產品頁）。未登入時 `demoApi.getMe()` 回傳 `401 ApiError`，使登入頁直接顯示 `<select id="dev-identity">` 供選擇 `QA User`、`Workspace Admin`、`Site Manager` 或 `Super Admin`，登入後進入合成工作區。
+- **合成 Live Demo 與多角色登入 / Synthetic Live Demo & Role Login**：`./demo/` 由隔離入口 `apps/web/demo.html`、`apps/web/src/demoMain.tsx` 與 `apps/web/src/demoApi.ts` 建置而成（不更動 `App.tsx` 等核心產品頁）。官網 iframe 以合成 QA 身分直接開啟指定功能，不讀寫完整 Demo 的登入狀態。完整 Demo 未登入時 `demoApi.getMe()` 回傳 `401 ApiError`，使登入頁直接顯示 `<select id="dev-identity">` 供選擇 `QA User`、`Workspace Admin`、`Site Manager` 或 `Super Admin`，登入後進入合成工作區。
 
 ### 5. 跨專案同步規範 / Cross-Project Synchronization
 - **跨專案同步要求**：本專案屬於產品線設計聯動範圍。凡涉及**重大設計變更**（字體、間距、語意色票、頂部導覽／側欄版型、登入框架或共用元件規範），**必須同步更新並驗證全線七個關聯專案**：`airedale`（含 Collie）、`bloodhound`、`charlotte`、`corgi`、`husky`、`pointer`、`whippet`。
@@ -232,6 +249,8 @@ Modeled on Bloodhound's primary-color header and Pointer's segmented locale swit
 
 ### 版本紀錄
 
+- **1.3.0**：統一官網排版，加入可直接操作的 Demo 功能分頁。 / Align website typography and add interactive Demo tabs.
+- **1.2.1**：精簡雙語官網首屏與結帳範例，流程與架構改為按需展開。 / Shorten the bilingual homepage and show workflow and architecture details on demand.
 - **1.2.0**：新增中英雙語「官網設計規範 / Website Design Specification」（主色頂列導覽、Pointer 風格 `EN`/`繁中` 切換、五段式使用者導向章節、零 CDN 字體、合成 `./demo/` 多角色登入入口），並明定重大設計變更須跨七個關聯專案同步。
 - **1.1.0**：新增可分享網址、上一頁／下一頁、頁面標題與 `⌘K` 搜尋；統一時間格式；移除說明區漸層與巢狀卡片；側欄篩選在收合過場時維持可點尺寸。
 - **1.0.0**：側欄版型、55/45 登入與三聯單進度。

@@ -6,17 +6,17 @@
     <meta name="theme-color" content="#3654ad" />
     <meta
       name="description"
-      content="Whippet is a self-hosted conversational Playwright testing workbench. Describe user flows in plain language, track progress across three-part slips, and sign off on real browser run evidence."
+      content="Describe a user flow, review the browser report and publish a reusable Playwright test."
     />
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="Whippet · Self-Hosted Conversational Playwright Workbench" />
+    <meta property="og:title" content="Whippet · Self-hosted Playwright testing" />
     <meta
       property="og:description"
-      content="QA teams describe scenarios in plain language, review real Playwright run reports, and sign off on immutable test versions that run independently on remote workers."
+      content="Describe a user flow, review the browser report and publish a reusable Playwright test."
     />
     <link rel="icon" href="./assets/brand/mark.svg" type="image/svg+xml" sizes="any" />
     <link rel="stylesheet" href="./styles.css" />
-    <title>Whippet · Self-Hosted Conversational Playwright Workbench</title>
+    <title>Whippet · Self-hosted Playwright testing</title>
   </head>
   <body>
     <a class="skip-link" href="#main-content" data-i18n="a11y.skip">Skip to main content</a>
@@ -28,8 +28,8 @@
           <img
             src="./assets/brand/mark.svg"
             alt=""
-            width="36"
-            height="36"
+            width="34"
+            height="34"
             class="site-logo-mark"
           />
           <span>Whippet</span>
@@ -41,7 +41,7 @@
           type="button"
           aria-expanded="false"
           aria-controls="site-menu"
-          aria-label="Open navigation menu"
+          aria-label="Toggle navigation menu"
           data-i18n-aria-label="nav.menuAria"
         >
           <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -110,136 +110,56 @@
       </div>
     </header>
 
-    <!-- Background Completion Notice (Whippet native toast) -->
-    <div class="background-notices" id="background-notices" aria-live="polite" aria-atomic="true"></div>
-
     <main id="main-content" tabindex="-1">
       <!-- 1. Hero Section -->
       <section class="hero" id="top" aria-labelledby="hero-heading">
         <div class="container hero-grid">
           <div class="hero-copy">
-            <div class="hero-eyebrow">
-              <span class="chip ok" data-i18n="hero.badge1">Self-Hosted</span>
-              <span class="chip neutral" data-i18n="hero.badge2">Playwright Testing Workbench</span>
-              <span class="chip tag-chip" data-i18n="hero.badge3">Design v1.2</span>
-            </div>
-            <h1 id="hero-heading" data-i18n="hero.title">
-              Turn plain-language QA goals into verified, immutable Playwright tests
-            </h1>
-            <p class="hero-lead" data-i18n="hero.lead">
-              Whippet is a self-hosted test workbench where QA teams describe user flows in natural language, watch work progress through Draft → Verify → Summary → Publish, and sign off only after inspecting real browser run reports. Published versions run offline on remote workers without relying on AI models.
-            </p>
+            <h1 id="hero-heading" data-i18n="hero.title">Turn user flows into reusable Playwright tests</h1>
+            <p class="hero-lead" data-i18n="hero.lead">Describe the steps in plain language and Whippet drafts the script, runs it in a browser and shows you the report.</p>
             <div class="hero-actions">
               <a class="button primary hero-btn" href="./demo/">
                 <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M6 4.5v11l9-5.5z" />
                 </svg>
-                <span data-i18n="hero.ctaDemo">Launch Live Demo</span>
+                <span data-i18n="hero.ctaDemo">Try Live Demo</span>
               </a>
-              <a class="button secondary hero-btn" href="#workbench" data-i18n="hero.ctaPreview">
-                Try UI Preview
-              </a>
-              <a class="button quiet hero-btn" href="#quickstart" data-i18n="hero.ctaQuickstart">
-                Quick Start
-              </a>
+              <a class="button secondary hero-btn" href="#workbench" data-i18n="hero.ctaPreview">Preview the UI</a>
             </div>
-            <dl class="hero-facts" aria-label="Core highlights" data-i18n-aria-label="hero.factsAria">
-              <div>
-                <dt data-i18n="hero.f1Label">Primary Flow</dt>
-                <dd data-i18n="hero.f1Value">Single conversation timeline</dd>
-              </div>
-              <div>
-                <dt data-i18n="hero.f2Label">Proof Basis</dt>
-                <dd data-i18n="hero.f2Value">Revision-bound real browser runs</dd>
-              </div>
-              <div>
-                <dt data-i18n="hero.f3Label">Release Gate</dt>
-                <dd data-i18n="hero.f3Value">Human sign-off in one transaction</dd>
-              </div>
-              <div>
-                <dt data-i18n="hero.f4Label">Production Runs</dt>
-                <dd data-i18n="hero.f4Value">Offline remote worker execution</dd>
-              </div>
-            </dl>
           </div>
 
           <figure class="hero-art-panel">
             <img
               src="./assets/brand/login-art.webp"
-              alt="Whippet brand illustration: whippet hound and verified browser test checklist"
+              alt="Whippet with a test checklist"
               data-i18n-alt="hero.artAlt"
               width="464"
               height="464"
               class="hero-illustration"
               fetchpriority="high"
             />
-            <figcaption class="hero-art-caption">
-              <div class="hero-art-brand">
-                <strong>Whippet</strong>
-                <span class="status-badge success"><span class="status-dot"></span><span data-i18n="hero.artBadge">Real Run Evidence</span></span>
-              </div>
-              <p data-i18n="hero.artCaption">
-                Like tracking a parcel with a triplicate waybill: every edit, browser verification, and report stays linked to its exact revision.
-              </p>
-            </figcaption>
           </figure>
         </div>
       </section>
 
-      <!-- 2. Core Value (Pain Points First -> Whippet Solution) -->
+      <!-- 2. Core Value -->
       <section class="section section-alt" id="core-value" aria-labelledby="core-value-heading">
         <div class="container">
           <div class="section-head">
-            <div>
-              <span class="section-kicker" data-i18n="cv.kicker">Core Value</span>
-              <h2 id="core-value-heading" data-i18n="cv.title">Why end-to-end testing stalls—and how Whippet keeps teams shipping</h2>
-              <p class="section-desc" data-i18n="cv.desc">
-                QA teams know the product best, yet automated browser testing often slows down between fragile scripts, unverified AI suggestions, and security trade-offs.
-              </p>
-            </div>
+            <h2 id="core-value-heading" data-i18n="cv.title">Testing a checkout discount</h2>
           </div>
-
-          <div class="value-story-grid">
-            <article class="panel-box value-card value-card-pain">
-              <div class="panel-box-head">
-                <h3 data-i18n="cv.painTitle">Today's Pain Points</h3>
-                <span class="status-badge danger"><span class="status-dot"></span><span data-i18n="cv.painBadge">What Breaks Teams</span></span>
-              </div>
-              <ul class="value-list">
-                <li>
-                  <strong data-i18n="cv.p1Title">QA blocked on script maintenance</strong>
-                  <p data-i18n="cv.p1Desc">A small button text or layout tweak breaks selectors, forcing QA to file tickets and wait for engineers instead of validating releases.</p>
-                </li>
-                <li>
-                  <strong data-i18n="cv.p2Title">AI assistants that guess or weaken assertions</strong>
-                  <p data-i18n="cv.p2Desc">Generic AI chat tools can rewrite expectations to make a failing test look green, or claim success without saving a real browser run.</p>
-                </li>
-                <li>
-                  <strong data-i18n="cv.p3Title">Credential leaks &amp; fragile AI dependencies</strong>
-                  <p data-i18n="cv.p3Desc">Pasting test passwords into prompts risks leaks, while suites coupled directly to an LLM stall whenever model endpoints are slow or offline.</p>
-                </li>
-              </ul>
+          <div class="value-grid">
+            <article class="value-card">
+              <h3 data-i18n="cv.s1Title">Set the expected total</h3>
+              <p data-i18n="cv.s1Desc">“Apply WELCOME10 and check that the total drops from $1,000 to $900.”</p>
             </article>
-
-            <article class="panel-box value-card value-card-solution">
-              <div class="panel-box-head">
-                <h3 data-i18n="cv.solTitle">The Whippet Solution</h3>
-                <span class="status-badge success"><span class="status-dot"></span><span data-i18n="cv.solBadge">Evidence-Backed</span></span>
-              </div>
-              <ul class="value-list">
-                <li>
-                  <strong data-i18n="cv.s1Title">Conversational authoring in one calm timeline</strong>
-                  <p data-i18n="cv.s1Desc">QA describes scenarios in plain language while Whippet organizes progress, script diffs, and browser runs right inside the conversation—with background execution that never interrupts navigation.</p>
-                </li>
-                <li>
-                  <strong data-i18n="cv.s2Title">Server-verified proof &amp; explicit human sign-off</strong>
-                  <p data-i18n="cv.s2Desc">A "passed" badge always links to a real Playwright run and HTML report bound to that exact draft revision. Any edit invalidates stale results, and only a human reviewer can publish.</p>
-                </li>
-                <li>
-                  <strong data-i18n="cv.s3Title">Vault-isolated logins &amp; offline remote workers</strong>
-                  <p data-i18n="cv.s3Desc">Test credentials stay inside dedicated vault fields and never enter prompts or logs. Once published, immutable snapshots run independently on remote workers with zero AI dependency.</p>
-                </li>
-              </ul>
+            <article class="value-card">
+              <h3 data-i18n="cv.s2Title">Check the result</h3>
+              <p data-i18n="cv.s2Desc">Review the script changes and the browser report for that exact revision.</p>
+            </article>
+            <article class="value-card">
+              <h3 data-i18n="cv.s3Title">Rerun after each release</h3>
+              <p data-i18n="cv.s3Desc">Once you sign off, workers can rerun the published test without AI.</p>
             </article>
           </div>
         </div>
@@ -250,539 +170,48 @@
         <div class="container">
           <div class="section-head">
             <div>
-              <span class="section-kicker" data-i18n="wb.kicker">UI / UX Preview</span>
-              <h2 id="workbench-heading" data-i18n="wb.title">Explore the Whippet workbench</h2>
-              <p class="section-desc" data-i18n="wb.desc">
-                This interactive preview uses Whippet's exact design tokens: deep indigo rail, three-part color-coded slips, and inspector drawer. Switch cases, filter unread items, submit a prompt, or sign off to publish below—or open the full multi-role Live Demo.
-              </p>
+              <h2 id="workbench-heading" data-i18n="wb.title">Explore Whippet</h2>
+              <p class="section-desc" data-i18n="wb.intro">Interactive demo with synthetic data. Product screens are in Traditional Chinese.</p>
             </div>
             <div class="workbench-head-actions">
-              <div class="workbench-legend" aria-label="Triplicate slip color legend" data-i18n-aria-label="wb.legendAria">
-                <span class="legend-item"><i class="swatch yellow" aria-hidden="true"></i><span data-i18n="wb.legYellow">Progress</span></span>
-                <span class="legend-item"><i class="swatch blue" aria-hidden="true"></i><span data-i18n="wb.legBlue">Script Diff</span></span>
-                <span class="legend-item"><i class="swatch pink" aria-hidden="true"></i><span data-i18n="wb.legPink">Validation</span></span>
-              </div>
               <a class="button primary compact" href="./demo/">
                 <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M6 4.5v11l9-5.5z" />
                 </svg>
-                <span data-i18n="wb.openDemo">Open Full Live Demo</span>
+                <span data-i18n="wb.openDemo">Full Demo</span>
               </a>
             </div>
           </div>
 
-          <!-- Embedded Real Whippet App Shell -->
-          <div class="workbench-frame" id="demo-shell" data-rail="expanded">
-            <div class="demo-rail-backdrop" id="demo-rail-backdrop" hidden></div>
-
-            <!-- Deep Indigo Navigation Rail -->
-            <aside class="rail" id="demo-rail" aria-label="Test cases sidebar" data-i18n-aria-label="wb.railAria">
-              <div class="rail-head">
-                <button type="button" class="rail-home" id="demo-rail-home" aria-label="Whippet Workspace Home" data-i18n-aria-label="wb.railHomeAria">
-                  <img src="./assets/brand/mark.svg" alt="" width="28" height="28" class="rail-logo" />
-                  <span>Whippet</span>
-                </button>
-                <button
-                  type="button"
-                  class="rail-icon-button rail-mobile-close"
-                  id="demo-rail-close"
-                  aria-label="Close sidebar"
-                  data-i18n-aria-label="wb.railCloseAria"
-                >
-                  <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M5 5 10 10 15 5M5 15 10 10 15 15" />
-                  </svg>
-                </button>
-              </div>
-
-              <div class="rail-test-controls">
-                <div class="rail-filters">
-                  <label class="search-label" for="demo-search">
-                    <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <circle cx="9" cy="9" r="5" />
-                      <path d="m13 13 3.5 3.5" />
-                    </svg>
-                    <input
-                      id="demo-search"
-                      type="search"
-                      placeholder="Search test cases"
-                      data-i18n-placeholder="wb.searchPlaceholder"
-                      autocomplete="off"
-                    />
-                    <kbd aria-hidden="true">⌘K</kbd>
-                  </label>
-                </div>
-
-                <div class="rail-states" role="group" aria-label="Filter cases by status" data-i18n-aria-label="wb.filterAria">
-                  <button type="button" data-filter="all" aria-pressed="true" data-i18n="wb.filterAll">All</button>
-                  <button type="button" data-filter="running" aria-pressed="false" data-i18n="wb.filterRunning">Running</button>
-                  <button type="button" data-filter="failed" aria-pressed="false" data-i18n="wb.filterFailed">Failed</button>
-                  <button type="button" data-filter="unread" aria-pressed="false" data-i18n="wb.filterUnread">Unread</button>
-                </div>
-              </div>
-
-              <div class="rail-scroll">
-                <ul class="test-list" id="demo-test-list" aria-label="Test cases list" data-i18n-aria-label="wb.listAria"></ul>
-                <p class="rail-empty" id="demo-rail-empty" hidden data-i18n="wb.empty">No matching test cases.</p>
-              </div>
-
-              <div class="rail-foot">
-                <div class="rail-activity" id="demo-rail-activity"></div>
-                <span class="rail-identity">QA User · qa</span>
-                <button type="button" class="rail-link rail-primary" id="demo-reset-btn">
-                  <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M16 10a6 6 0 1 1-1.8-4.3M16 3.5v3h-3" />
-                  </svg>
-                  <span data-i18n="wb.reset">Reset Demo</span>
-                </button>
-              </div>
-            </aside>
-
-            <!-- Main Pane -->
-            <div class="main-pane">
-              <div class="rail-bar">
-                <button
-                  type="button"
-                  class="rail-icon-button light rail-toggle"
-                  id="demo-rail-toggle"
-                  aria-label="Collapse or expand sidebar"
-                  data-i18n-aria-label="wb.toggleRailAria"
-                  aria-expanded="true"
-                >
-                  <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect x="3" y="4" width="14" height="12" rx="2" />
-                    <path d="M7.5 4v12" />
-                  </svg>
-                </button>
-                <button
-                  type="button"
-                  class="rail-icon-button light drawer-trigger"
-                  id="demo-drawer-trigger"
-                  aria-label="Open test cases sidebar"
-                  data-i18n-aria-label="wb.openRailAria"
-                >
-                  <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M3.5 6h13M3.5 10h13M3.5 14h13" />
-                  </svg>
-                </button>
-                <span class="workspace-link-text" data-i18n="wb.workspaceName">Storefront QA Workspace</span>
-                <span class="chip neutral mono" id="demo-url-chip">?workspace=shop&amp;test=checkout</span>
-              </div>
-
-              <!-- Test Header -->
-              <div class="test-head">
-                <div class="test-title">
-                  <h3 id="demo-case-title">Member Checkout &amp; Promo Code</h3>
-                  <div class="test-chips" id="demo-case-badges"></div>
-                </div>
-
-                <div class="mode-tabs" role="tablist" aria-label="Test view mode" data-i18n-aria-label="wb.modeAria">
-                  <button
-                    type="button"
-                    role="tab"
-                    id="mode-tab-edit"
-                    aria-selected="true"
-                    data-mode="edit"
-                  >
-                    <span data-i18n="wb.tabEdit">Edit Test</span>
-                    <span class="tab-dot warm" id="demo-mode-dot" aria-hidden="true"></span>
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    id="mode-tab-overview"
-                    aria-selected="false"
-                    data-mode="overview"
-                  >
-                    <span data-i18n="wb.tabOverview">Overview</span>
-                  </button>
-                </div>
-
-                <div class="test-actions">
-                  <button type="button" class="button primary" id="demo-header-action" data-i18n="wb.goPublish">
-                    Review &amp; Publish
-                  </button>
-                </div>
-              </div>
-
-              <!-- Mode Panel 1: Editing Mode (Chat + Triplicate Slips + Inspector) -->
-              <div
-                class="test-mode editing-mode"
-                id="mode-panel-edit"
-                role="tabpanel"
-                aria-labelledby="mode-tab-edit"
-              >
-                <div class="studio">
-                  <div class="studio-chat">
-                    <div class="chat-bar">
-                      <span class="chat-bar-title" data-i18n="wb.chatTitle">Conversation Timeline</span>
-                      <span class="chip ok" id="demo-run-chip">Verified</span>
-                      <span class="chat-bar-spacer"></span>
-                      <span class="muted mono" id="demo-rev-label">rev 3</span>
-                    </div>
-
-                    <div class="chat-scroll" id="demo-chat-scroll">
-                      <div class="chat-column">
-                        <ol class="turns" id="demo-turns"></ol>
-                      </div>
-                    </div>
-
-                    <div class="composer-dock">
-                      <form class="composer" id="demo-composer-form">
-                        <div class="composer-box">
-                          <label class="sr-only" for="demo-composer-input" data-i18n="wb.composerLabel">Describe the flow or adjustment to verify</label>
-                          <textarea
-                            id="demo-composer-input"
-                            rows="2"
-                            placeholder="Describe a test requirement (e.g., verify invalid promo code shows an error)"
-                            data-i18n-placeholder="wb.composerPlaceholder"
-                          ></textarea>
-                          <div class="composer-row">
-                            <div class="composer-tools">
-                              <button
-                                type="button"
-                                class="button quiet compact demo-starter-btn"
-                                data-i18n="wb.sampleBtn"
-                              >
-                                Sample: Invalid promo code
-                              </button>
-                            </div>
-                            <span class="composer-help" data-i18n="wb.composerHelp">Enter to send · Interactive preview</span>
-                            <button type="submit" class="send-button" aria-label="Send test requirement" data-i18n-aria-label="wb.sendAria">
-                              <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                <path d="M10 16V4m-5 5 5-5 5 5" />
-                              </svg>
-                            </button>
-                          </div>
-                        </div>
-                      </form>
-                    </div>
-                  </div>
-
-                  <!-- Right Inspector Panel -->
-                  <aside class="studio-side" aria-label="Inspector panel" data-i18n-aria-label="wb.inspectorAria">
-                    <div class="side-tabs" role="tablist" aria-label="Inspector tabs" data-i18n-aria-label="wb.sideTabsAria">
-                      <button
-                        type="button"
-                        role="tab"
-                        id="side-tab-publish"
-                        aria-selected="true"
-                        data-side-tab="publish"
-                        data-i18n="wb.sidePublish"
-                      >
-                        Verify &amp; Publish
-                      </button>
-                      <button
-                        type="button"
-                        role="tab"
-                        id="side-tab-script"
-                        aria-selected="false"
-                        data-side-tab="script"
-                        data-i18n="wb.sideScript"
-                      >
-                        Script
-                      </button>
-                      <button
-                        type="button"
-                        role="tab"
-                        id="side-tab-live"
-                        aria-selected="false"
-                        data-side-tab="live"
-                        data-i18n="wb.sideLive"
-                      >
-                        Logs &amp; Live
-                      </button>
-                    </div>
-
-                    <div
-                      class="side-panel"
-                      id="side-panel-publish"
-                      role="tabpanel"
-                      aria-labelledby="side-tab-publish"
-                    >
-                      <div class="side-panel-inner" id="demo-publish-content"></div>
-                    </div>
-
-                    <div
-                      class="side-panel"
-                      id="side-panel-script"
-                      role="tabpanel"
-                      aria-labelledby="side-tab-script"
-                      hidden="until-found"
-                    >
-                      <div class="side-panel-inner" id="demo-script-content"></div>
-                    </div>
-
-                    <div
-                      class="side-panel"
-                      id="side-panel-live"
-                      role="tabpanel"
-                      aria-labelledby="side-tab-live"
-                      hidden="until-found"
-                    >
-                      <div class="side-panel-inner" id="demo-live-content"></div>
-                    </div>
-                  </aside>
-                </div>
-              </div>
-
-              <!-- Mode Panel 2: Overview Mode -->
-              <div
-                class="test-mode general-mode"
-                id="mode-panel-overview"
-                role="tabpanel"
-                aria-labelledby="mode-tab-overview"
-                hidden="until-found"
-              >
-                <div class="overview">
-                  <div class="overview-frame" id="demo-overview-content"></div>
-                </div>
-              </div>
-            </div>
+          <div class="feature-tabs" role="tablist" aria-label="Preview features" data-i18n-aria-label="wb.features">
+            <button type="button" role="tab" id="feature-editor" aria-controls="product-panel" aria-selected="true" tabindex="0" data-feature="editor" data-i18n="wb.editor">Test editor</button>
+            <button type="button" role="tab" id="feature-workspace" aria-controls="product-panel" aria-selected="false" tabindex="-1" data-feature="workspace" data-i18n="wb.workspace">Workspace</button>
+            <button type="button" role="tab" id="feature-catalog" aria-controls="product-panel" aria-selected="false" tabindex="-1" data-feature="catalog" data-i18n="wb.catalog">Shared steps</button>
+          </div>
+          <div id="product-panel" role="tabpanel" aria-labelledby="feature-editor">
+            <iframe class="product-preview" loading="lazy" title="Test editor" src="./demo/?preview&amp;workspace=ws-shop&amp;test=test-checkout"></iframe>
           </div>
         </div>
       </section>
 
-      <!-- 4. Project-Specific Sections: Triplicate Slips, Guardrails & Architecture -->
+      <!-- 4. Workflow and technical details -->
       <section class="section section-alt" id="workflow" aria-labelledby="workflow-heading">
         <div class="container">
           <div class="section-head">
-            <div>
-              <span class="section-kicker" data-i18n="wf.kicker">How Whippet Works</span>
-              <h2 id="workflow-heading" data-i18n="wf.title">Parcel tracking × triplicate slips: every artifact in one thread</h2>
-              <p class="section-desc" data-i18n="wf.desc">
-                Instead of scattering code snippets and terminal logs across tools, Whippet organizes progress, script diffs, and run reports into three color-coded slips inside one calm workspace.
-              </p>
-            </div>
+            <h2 id="workflow-heading" data-i18n="wf.title">How Whippet works</h2>
           </div>
-
-          <div class="slip-grid">
-            <article class="artifact trail-card slip-feature">
-              <div class="artifact-head">
-                <strong data-i18n="wf.s1Title">Progress Tracking Slip</strong>
-                <span class="trail-pill running" data-i18n="wf.s1Badge">4 Stations</span>
-              </div>
-              <div class="artifact-body">
-                <p data-i18n="wf.s1Desc">
-                  Every request advances through Draft → Verify → Summary → Publish. Work continues in the background as you switch cases, and a yellow unread bell brings you right back when ready.
-                </p>
-                <ol class="mini-station-preview">
-                  <li class="done"><span class="dot"></span><span data-i18n="wf.st1">Draft &amp; self-check</span></li>
-                  <li class="done"><span class="dot"></span><span data-i18n="wf.st2">Managed browser verification</span></li>
-                  <li class="done"><span class="dot"></span><span data-i18n="wf.st3">Acceptance summary &amp; tags</span></li>
-                  <li class="active"><span class="dot"></span><span data-i18n="wf.st4">Human sign-off &amp; publish</span></li>
-                </ol>
-              </div>
-            </article>
-
-            <article class="artifact script-change slip-feature">
-              <div class="artifact-head">
-                <strong data-i18n="wf.s2Title">Script Change Slip</strong>
-                <span class="artifact-meta">
-                  <span class="add">+14</span>
-                  <span class="del">−3</span>
-                </span>
-              </div>
-              <div class="artifact-body">
-                <p data-i18n="wf.s2Desc">
-                  Collapsible line diffs make every change readable without opening an IDE. Engineers still have a manual script editor tucked neatly in the inspector when fine-tuning is needed.
-                </p>
-                <pre class="diff compact-diff" aria-label="Sample script diff"><span class="diff-line"><i>18</i><b> </b>await page.getByLabel('Promo').fill('WELCOME10');</span><span class="diff-line del"><i>19</i><b>-</b>await page.click('.apply-btn');</span><span class="diff-line add"><i>19</i><b>+</b>await page.getByRole('button', { name: 'Apply' }).click();</span><span class="diff-line add"><i>20</i><b>+</b>await expect(page.getByTestId('total')).toHaveText('$900');</span></pre>
-              </div>
-            </article>
-
-            <article class="artifact validation slip-feature">
-              <div class="artifact-head">
-                <strong data-i18n="wf.s3Title">Validation &amp; Sign-Off Slip</strong>
-                <span class="status-badge success"><span class="status-dot"></span><span data-i18n="wf.s3Badge">Real Run</span></span>
-              </div>
-              <div class="artifact-body">
-                <p data-i18n="wf.s3Desc">
-                  "Passed" is backed by a server-saved Playwright HTML report, trace, and screenshot. Modifying the script or workspace settings immediately invalidates stale runs.
-                </p>
-                <dl class="meta-list compact-meta">
-                  <div>
-                    <dt data-i18n="wf.m1Label">Validation Run</dt>
-                    <dd class="mono">run_01JGF9K2W8</dd>
-                  </div>
-                  <div>
-                    <dt data-i18n="wf.m2Label">Revision Binding</dt>
-                    <dd class="mono" data-i18n="wf.m2Value">rev 3 · sha256 verified</dd>
-                  </div>
-                  <div>
-                    <dt data-i18n="wf.m3Label">Publish Gate</dt>
-                    <dd data-i18n="wf.m3Value">Human confirmation only</dd>
-                  </div>
-                </dl>
-              </div>
-            </article>
-          </div>
-        </div>
-      </section>
-
-      <section class="section" id="principles" aria-labelledby="principles-heading">
-        <div class="container">
-          <div class="section-head">
-            <div>
-              <span class="section-kicker" data-i18n="pr.kicker">Platform Guardrails</span>
-              <h2 id="principles-heading" data-i18n="pr.title">Six rules enforced across every authoring source</h2>
-              <p class="section-desc" data-i18n="pr.desc">
-                Whether tests are drafted by built-in models, MCP, external agents, or manual edits, the server enforces one consistent set of safety and evidence boundaries.
-              </p>
-            </div>
-          </div>
-
-          <div class="rules-grid">
-            <article class="rule-card">
-              <div class="rule-head">
-                <svg class="icon rule-icon-inline" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="m4.5 10.5 3.5 3.5 7.5-8" />
-                </svg>
-                <h3 data-i18n="pr.r1Title">People decide when to publish</h3>
-              </div>
-              <p data-i18n="pr.r1Desc">AI engines, MCP tools, and external agents cannot publish tests. Only an explicit human checkbox sign-off releases a version.</p>
-            </article>
-
-            <article class="rule-card">
-              <div class="rule-head">
-                <svg class="icon rule-icon-inline" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M5 3h7l3 3v11H5z" />
-                  <path d="M12 3v3h3M8 10h4M8 13h4" />
-                </svg>
-                <h3 data-i18n="pr.r2Title">Only real runs count as proof</h3>
-              </div>
-              <p data-i18n="pr.r2Desc">Model text or client claims never mark a test green. Every passing status links back to a server-stored run and Playwright report.</p>
-            </article>
-
-            <article class="rule-card">
-              <div class="rule-head">
-                <svg class="icon rule-icon-inline" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M10 3 2.5 16.5h15z" />
-                  <path d="M10 8v4m0 2.5v.01" />
-                </svg>
-                <h3 data-i18n="pr.r3Title">Never weaken expectations</h3>
-              </div>
-              <p data-i18n="pr.r3Desc">Auto-repair may update locators or waits, never relax assertions. Changing a draft immediately clears prior validation approvals.</p>
-            </article>
-
-            <article class="rule-card">
-              <div class="rule-head">
-                <svg class="icon rule-icon-inline" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <rect x="4.5" y="9" width="11" height="8" rx="1.5" />
-                  <path d="M7 9V6.5a3 3 0 0 1 6 0V9" />
-                </svg>
-                <h3 data-i18n="pr.r4Title">Secrets stay out of prompts</h3>
-              </div>
-              <p data-i18n="pr.r4Desc">Test accounts use dedicated vault fields and trusted login tools—never appearing in chat history, scripts, logs, or model prompts.</p>
-            </article>
-
-            <article class="rule-card">
-              <div class="rule-head">
-                <svg class="icon rule-icon-inline" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10Z" />
-                  <circle cx="10" cy="10" r="2.2" />
-                </svg>
-                <h3 data-i18n="pr.r5Title">Read-only live browser view</h3>
-              </div>
-              <p data-i18n="pr.r5Desc">Watch live execution in real time via WebRTC (with JPEG fallback). Closing the viewer leaves background runs undisturbed.</p>
-            </article>
-
-            <article class="rule-card">
-              <div class="rule-head">
-                <svg class="icon rule-icon-inline" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="m7 6-4 4 4 4m6-8 4 4-4 4M11 4 9 16" />
-                </svg>
-                <h3 data-i18n="pr.r6Title">Independent offline execution</h3>
-              </div>
-              <p data-i18n="pr.r6Desc">Published versions are stored as immutable snapshots so remote workers keep running scheduled Playwright suites even when AI is offline.</p>
-            </article>
-          </div>
-        </div>
-      </section>
-
-      <section class="section section-alt" id="architecture" aria-labelledby="architecture-heading">
-        <div class="container">
-          <div class="section-head">
-            <div>
-              <span class="section-kicker" data-i18n="ar.kicker">Architecture &amp; Authoring Sources</span>
-              <h2 id="architecture-heading" data-i18n="ar.title">Decoupled control plane and flexible AI sources</h2>
-              <p class="section-desc" data-i18n="ar.desc">
-                Four focused services keep authoring and execution isolated, while workspaces can assign different agent sources for setup and QA drafting.
-              </p>
-            </div>
-          </div>
-
-          <div class="arch-layout">
-            <div class="panel-box">
-              <div class="panel-box-head">
-                <h3 data-i18n="ar.compTitle">Platform Components</h3>
-                <span class="chip neutral" data-i18n="ar.compBadge">Self-Hosted Docker Compose</span>
-              </div>
-              <div class="table-scroll">
-                <table class="spec-table">
-                  <thead>
-                    <tr>
-                      <th scope="col" data-i18n="ar.thModule">Module</th>
-                      <th scope="col" data-i18n="ar.thStack">Stack</th>
-                      <th scope="col" data-i18n="ar.thRole">Responsibility</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td class="mono">apps/web</td>
-                      <td>React 19 · Vite · TypeScript</td>
-                      <td data-i18n="ar.m1Role">Conversational workbench, triplicate slips, version history, live viewer, and site admin</td>
-                    </tr>
-                    <tr>
-                      <td class="mono">services/server</td>
-                      <td>Go · PostgreSQL · Flyway</td>
-                      <td data-i18n="ar.m2Role">RBAC, editing sessions, transactional publish gates, run state machine, and shared harness</td>
-                    </tr>
-                    <tr>
-                      <td class="mono">services/manager</td>
-                      <td>Go · Docker Engine</td>
-                      <td data-i18n="ar.m3Role">Managed task dispatch, container lifecycle orchestration, and lease reclamation</td>
-                    </tr>
-                    <tr>
-                      <td class="mono">runtimes/worker</td>
-                      <td>Node.js · Playwright</td>
-                      <td data-i18n="ar.m4Role">Isolated test execution, HTML reports, traces, screenshots, and live frame streaming</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <div class="panel-box">
-              <div class="panel-box-head">
-                <h3 data-i18n="ar.srcTitle">Three AI Authoring Sources</h3>
-                <span class="chip tag-chip" data-i18n="ar.srcBadge">Shared Harness</span>
-              </div>
-              <ul class="source-list">
-                <li>
-                  <div class="source-title">
-                    <strong data-i18n="ar.s1Title">Direct Models</strong>
-                    <span class="chip neutral mono">builtin · vercel · pi</span>
-                  </div>
-                  <p data-i18n="ar.s1Desc">Server-managed credentials running inside controlled workers—ideal for fast self-hosted setups.</p>
-                </li>
-                <li>
-                  <div class="source-title">
-                    <strong data-i18n="ar.s2Title">External Agent Claims</strong>
-                    <span class="chip neutral mono">MCP · A2A · CLI</span>
-                  </div>
-                  <p data-i18n="ar.s2Desc">Connect developer or CI agents to claim tasks under identical tool allowlists, budgets, and site scopes.</p>
-                </li>
-                <li>
-                  <div class="source-title">
-                    <strong data-i18n="ar.s3Title">Corgi Gateway (Optional)</strong>
-                    <span class="chip neutral mono">A2A Gateway</span>
-                  </div>
-                  <p data-i18n="ar.s3Desc">Maps each workspace to a governed subproject with enterprise gateway credentials and JWKS verification.</p>
-                </li>
-              </ul>
-            </div>
-          </div>
+          <details class="technical-info">
+            <summary id="slips-heading" data-i18n="wf.slips.title">Following the three slips</summary>
+            <p data-i18n="wf.slips.desc">Yellow tracks drafting, verification, summary and publication. Blue shows script changes. Pink shows the run result for sign-off.</p>
+          </details>
+          <details class="technical-info" id="principles">
+            <summary id="principles-heading" data-i18n="pr.title">Publication requirements</summary>
+            <p data-i18n="pr.desc">Editing a script invalidates the old result. A reviewer must sign off on the latest passing run, its report and the acceptance summary.</p>
+          </details>
+          <details class="technical-info" id="architecture">
+            <summary id="architecture-heading" data-i18n="ar.title">Self-hosted architecture</summary>
+            <p data-i18n="ar.desc">The server stores versions and run records in PostgreSQL. The manager starts isolated workers to run Playwright and generate reports.</p>
+          </details>
         </div>
       </section>
 
@@ -791,18 +220,14 @@
         <div class="container">
           <div class="section-head">
             <div>
-              <span class="section-kicker" data-i18n="qs.kicker">Quick Start</span>
-              <h2 id="quickstart-heading" data-i18n="qs.title">Try Whippet locally in three simple steps</h2>
-              <p class="section-desc" data-i18n="qs.desc">
-                Want to explore right now? Open the browser Live Demo with synthetic data—or spin up the local Docker Compose stack with seeded sample tests in a few commands.
-              </p>
+              <h2 id="quickstart-heading" data-i18n="qs.title">Quick start with Docker Compose</h2>
             </div>
           </div>
 
           <div class="quickstart-grid">
             <div class="panel-box">
               <div class="panel-box-head">
-                <h3 data-i18n="qs.cmdTitle">1. Start the local sample stack</h3>
+                <h3 data-i18n="qs.cmdTitle">Start Whippet locally</h3>
                 <button
                   type="button"
                   class="button secondary compact copy-btn"
@@ -816,6 +241,7 @@
                 <pre class="code-block" id="quickstart-cmd"><code>git clone https://github.com/kywk/whippet.git
 cd whippet
 sh deploy/init-local.sh
+docker compose --env-file deploy/.env -f deploy/compose.runner.yml build worker
 docker compose --env-file deploy/.env -f deploy/compose.server.yml \
   -f deploy/compose.server.local.yml --profile local up -d --build --wait
 docker compose --env-file deploy/.env -f deploy/compose.runner.yml \
@@ -826,21 +252,13 @@ docker compose --env-file deploy/.env -f deploy/compose.runner.yml \
 
             <div class="panel-box">
               <div class="panel-box-head">
-                <h3 data-i18n="qs.stepsTitle">2. Sign in &amp; verify seeded cases</h3>
-                <span class="chip ok mono">localhost:18080</span>
+                <h3 data-i18n="qs.stepsTitle">Run a sample test</h3>
               </div>
               <ol class="step-list">
-                <li>
-                  <strong data-i18n="qs.st1Title">Open the workbench</strong>
-                  <p data-i18n="qs.st1Desc">Visit http://localhost:18080 (or open the zero-setup Live Demo) and pick QA User, Workspace Admin, Site Manager, or Super Admin.</p>
-                </li>
-                <li>
-                  <strong data-i18n="qs.st2Title">Run the seeded passing &amp; failing fixtures</strong>
-                  <p data-i18n="qs.st2Desc">Verify Playwright HTML reports, failure traces, and human sign-off publishing end-to-end.</p>
-                </li>
+                <li data-i18n="qs.st1Desc">Open http://localhost:18080 and sign in as QA User.</li>
+                <li data-i18n="qs.st2Desc">Run the passing fixture (固定頁面：成功範例) and open its Playwright report.</li>
               </ol>
               <div class="quickstart-links">
-                <a class="button primary compact" href="./demo/" data-i18n="qs.linkDemo">Open Live Demo</a>
                 <a
                   class="button secondary compact"
                   href="https://github.com/kywk/whippet/blob/main/deploy/README.md"
@@ -849,15 +267,6 @@ docker compose --env-file deploy/.env -f deploy/compose.runner.yml \
                   data-i18n="qs.linkDeploy"
                 >
                   Deployment Guide
-                </a>
-                <a
-                  class="button quiet compact"
-                  href="https://github.com/kywk/whippet/blob/main/DESIGN.md"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  data-i18n="qs.linkDesign"
-                >
-                  DESIGN.md
                 </a>
               </div>
             </div>
@@ -870,17 +279,13 @@ docker compose --env-file deploy/.env -f deploy/compose.runner.yml \
       <div class="container footer-inner">
         <div class="footer-brand">
           <img src="./assets/brand/mark.svg" alt="" width="24" height="24" />
-          <div>
-            <strong>Whippet</strong>
-            <p data-i18n="footer.desc">Self-Hosted Conversational Playwright Workbench · See repository docs for details.</p>
-          </div>
+          <strong>Whippet</strong>
         </div>
         <nav class="footer-links" aria-label="Project links" data-i18n-aria-label="footer.linksAria">
           <a href="https://github.com/kywk/whippet" target="_blank" rel="noopener noreferrer">GitHub</a>
           <a href="https://github.com/kywk/whippet/blob/main/SPEC.md" target="_blank" rel="noopener noreferrer" data-i18n="footer.spec">SPEC</a>
           <a href="https://github.com/kywk/whippet/blob/main/DESIGN.md" target="_blank" rel="noopener noreferrer" data-i18n="footer.design">DESIGN.md</a>
           <a href="https://github.com/kywk/whippet/blob/main/PRODUCT.md" target="_blank" rel="noopener noreferrer" data-i18n="footer.product">Principles</a>
-          <a href="https://github.com/kywk/whippet/blob/main/deploy/README.md" target="_blank" rel="noopener noreferrer" data-i18n="footer.deploy">Deploy</a>
         </nav>
       </div>
     </footer>
