@@ -12,11 +12,71 @@ const server = await preview({
   preview: { host: '127.0.0.1', port: 0 },
 });
 const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
+
+async function checkTypography(page, locale) {
+  await page.locator(`[data-locale="${locale}"]`).click();
+  await page.mouse.move(0, 100);
+  const colors = await page.locator('.frame-links a span').evaluateAll(labels =>
+    labels.map(label => getComputedStyle(label).color));
+  assert.deepEqual(colors, Array(4).fill('rgb(255, 255, 255)'), `Navigation color in ${locale}`);
+  const styles = await page.evaluate(async () => {
+    await document.fonts.ready;
+    const nodes = document.querySelectorAll('html, body, .frame-bar span, button, input, select, textarea, h1, h2, .hero-lead');
+    return [...nodes].map(el => {
+      const css = getComputedStyle(el);
+      return {
+        name: el.className || el.textContent.trim().slice(0, 24),
+        native: [css.textRendering, css.webkitFontSmoothing, css.fontSynthesisWeight],
+        family: css.fontFamily,
+        root: el === document.documentElement,
+        type: [css.fontSize, css.fontWeight, css.lineHeight, css.letterSpacing],
+        header: !!el.closest('.frame-brand, .frame-links, .frame-actions'),
+        brand: !!el.closest('.frame-brand'),
+        locale: el.hasAttribute('data-locale'),
+      };
+    });
+  });
+  for (const item of styles) {
+    assert.deepEqual(item.native, ['auto', 'auto', 'auto'], item.name);
+    if (!item.root) assert.equal(item.family, 'Inter, "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif', item.name);
+    if (item.header) {
+      const expected = item.brand ? ['20px', '700', '32px', '-0.5px']
+        : item.locale ? ['12px', '600', '19.2px', 'normal'] : ['14px', '600', '22.4px', 'normal'];
+      assert.deepEqual(item.type, expected, item.name);
+    }
+  }
+  // Compare the same glyphs on the same machine with native rendering explicitly set.
+  const bar = page.locator('.frame-bar');
+  const actual = await bar.screenshot({ animations: 'disabled' });
+  const reference = await page.addStyleTag({ content: `
+    html, body, .frame-bar * {
+      -webkit-font-smoothing: auto !important;
+      font-synthesis: weight style small-caps !important;
+      text-rendering: auto !important;
+    }` });
+  const native = await bar.screenshot({ animations: 'disabled' });
+  await reference.evaluate(el => el.remove());
+  assert.ok(actual.equals(native), `Header glyphs differ from native rendering in ${locale}`);
+}
+
 let browser;
 try {
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
   const layout = await browser.newPage();
   await layout.goto(origin);
+  await layout.setViewportSize({ width: 1440, height: 900 });
+  const github = layout.locator('.nav-github-link');
+  assert.equal(await github.locator('svg').count(), 1);
+  assert.equal(await github.locator(':scope > svg:first-child + span:last-child').count(), 1);
+  assert.equal(await github.evaluate(el => getComputedStyle(el, '::after').content), 'none');
+  for (const icon of await layout.locator('.frame-links a svg, .frame-actions a svg').all()) {
+    assert.deepEqual(await icon.evaluate(el => {
+      const css = getComputedStyle(el);
+      return [css.width, css.height, css.margin];
+    }), ['18px', '18px', '0px']);
+  }
+  for (const locale of ['zh-TW', 'en']) await checkTypography(layout, locale);
+  console.log('PASS native header rendering and icons (EN / 繁中)');
   assert.deepEqual(await layout.locator('.frame-bar > *').evaluateAll(items =>
     items.map(item => [...item.classList].find(name => name.startsWith('frame-')))),
     ['frame-brand', 'frame-links', 'frame-actions', 'frame-toggle']);

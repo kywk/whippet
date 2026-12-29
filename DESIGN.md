@@ -1,6 +1,6 @@
 ---
 name: Whippet
-design-version: 1.3.1
+design-version: 1.3.2
 navigation-pattern: sidebar
 description: QA 團隊以對話建立、驗證並發佈 Playwright 測試的繁體中文工作台。
 colors:
@@ -202,6 +202,11 @@ The official homepage lives in `apps/site/` and is assembled by `scripts/site/bu
 - 頂列高 64px，34px 品牌圖靠左，導覽與品牌間隔 24px，操作列靠右。低於 1280px 改為右側選單。首屏欄寬 11:9，間隔 48px，900px 以下含 900px 改單欄。產品預覽內部保留原生版型。
 - Load the identical frame.css last across all seven sites. Use one centered frame per header, hero, section, preview and footer. Cap content at 1280px with 24px minimum gutters. Align the brand left and controls right in a 64px bar. Collapse navigation below 1280px and stack the 11:9 hero at 900px or narrower. Keep product layouts inside previews.
 
+### 官網文字渲染 / Website text rendering
+
+七站沿用 Husky 的原生文字渲染。共用 frame.css 管理字型、合成字重、平滑方式、字距與行高。品牌 20px/700、字距 -0.025em，導覽和操作連結 14px/600，語系 12px/600，行高均為 1.6。導覽圖示 18px，操作列高 36px，語系按鈕高 30px。不得在個站另設字型平滑或合成策略。驗收須比對最終渲染和相同文字的筆畫。
+Use native rasterization and the shared frame.css typography across all seven sites. Check rendered glyphs and computed styles in both languages, including navigation and controls.
+
 ### 官網排版與預覽 / Website typography and preview
 
 官網共用規格（產品工作台及其預覽內容沿用產品規格）。Shared website rules. Product screens retain their own typography.
@@ -222,7 +227,7 @@ The official homepage lives in `apps/site/` and is assembled by `scripts/site/bu
 比照 Bloodhound 頂列與 Pointer 語言切換器規範：
 Modeled on Bloodhound's primary-color header and Pointer's segmented locale switcher:
 - **外框與色彩 / Shell & Color**：`64px` 黏性頂列（`.site-header`），採用主色 `--color-brand-primary`（`#3654ad`）底色與 `#ffffff` 文字；品牌標誌 `mark.svg` 依共用規格使用白色細框陰影，不加底色、內距或版本。
-- **導覽連結 / Nav Links**：每個 `<nav>` 文字連結（`Core Value` / `核心價值`、`UI Preview` / `介面預覽`、`Workflow` / `三聯單流程`、`Quick Start` / `快速開始`）前方皆配置 18–20px inline SVG 線條圖示（`aria-hidden="true"`）。
+- **導覽連結 / Nav Links**：每個 `<nav>` 文字連結（`Core Value` / `核心價值`、`UI Preview` / `介面預覽`、`Workflow` / `三聯單流程`、`Quick Start` / `快速開始`）前方皆配置 18px inline SVG 線條圖示（`aria-hidden="true"`）。
 - **右側控制區 / Right Controls**：依序配置 `EN` / `繁中` 分段切換器（`role="group"`、`aria-pressed`）、`Live Demo`（`./demo/`，`data-nav-demo="true"`）與 `GitHub`（`https://github.com/kywk/whippet`）。
 - **行動版抽屜 / Mobile Drawer (`< 1280px`)**：切換按鈕 `#nav-toggle`（`aria-expanded`、`aria-controls="site-menu site-actions"`）開啟可存取的下拉抽屜，支援點擊錨點、外部點擊與 `Escape` 關閉並將焦點還原至切換按鈕；桌面 `1440×900` 與行動 `390×844` 皆不可發生橫向溢位。
 
@@ -256,6 +261,7 @@ Initial HTML matches the English dictionary. Changing language preserves open di
 
 ### 版本紀錄
 
+- **1.3.2**：官網導覽與控制項採用共用原生文字渲染。 / Use native text rendering for website navigation and controls.
 - **1.3.1**：套用官網共用版心與行動選單斷點。 / Align the website frame and mobile menu breakpoint.
 - **1.3.0**：統一官網排版，加入可直接操作的 Demo 功能分頁。 / Align website typography and add interactive Demo tabs.
 - **1.2.1**：修正官網互動預覽切換語系時的狀態遺失。精簡雙語官網首屏與結帳範例，流程與架構改為按需展開。 / Preserve preview state on locale changes. Shorten the bilingual homepage and show workflow and architecture details on demand.
