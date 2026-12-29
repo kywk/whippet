@@ -1,3 +1,5 @@
+![Whippet 測試流程，從對話撰稿、瀏覽器驗證、檢視報告到人工發佈](docs/assets/brand/hero.png)
+
 # Whippet
 
 自架的 Playwright 測試平台。QA 用對話描述情境與預期結果，檢查驗證報告後確認發佈。已發佈的腳本可由遠端 Worker 獨立執行，不依賴模型或 Corgi。
