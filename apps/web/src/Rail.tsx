@@ -70,7 +70,7 @@ export function RailBar({ rail, name, unread, onHome, children }: { rail: Rail; 
   const label = rail.collapsed ? '展開左側欄' : '收合左側欄';
   return <header className="rail-bar">
     <button type="button" className="rail-icon-button light rail-toggle" aria-label={label} title={label}
-      aria-expanded={!rail.collapsed} aria-controls="app-rail" onClick={rail.toggle}><SidebarIcon /></button>
+      aria-expanded={!rail.collapsed} aria-controls="app-rail" onClick={rail.toggle}><SidebarIcon collapsed={rail.collapsed} /></button>
     <button type="button" ref={rail.trigger} className="button quiet compact drawer-trigger" aria-expanded={rail.open}
       aria-controls="app-rail" onClick={rail.show}><MenuIcon />{onHome ? '測試列表' : '選單'}</button>
     {onHome ? <button type="button" className="workspace-link" aria-label={name + ' · 工作區首頁'} title={name} onClick={onHome}>{name}</button> : <span>{name}</span>}

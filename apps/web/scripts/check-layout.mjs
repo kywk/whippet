@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { checkRailToggle } from './check-rail-toggle.mjs';
 import { readFile } from 'node:fs/promises';
 
 const axeSource = await readFile(new URL('../node_modules/axe-core/axe.min.js', import.meta.url), 'utf8');
@@ -75,7 +76,6 @@ async function checkRailTooltip(page, rail, shortcut) {
 export async function checkNavigation(page) {
   const trigger = page.locator('.rail-tools-trigger');
   const panel = page.locator('#rail-tools');
-  const toggle = page.locator('.rail-toggle');
   const rail = page.locator('#app-rail');
   const shortcut = page.getByRole('button', { name: '測試案例', exact: true });
   const drawer = page.locator('.drawer-trigger');
@@ -96,25 +96,7 @@ export async function checkNavigation(page) {
     else await page.waitForFunction(w => document.querySelector('#app-rail').clientWidth === w, width >= 1280 ? 248 : 68);
     if (!mobile) {
       const expanded = width >= 1280;
-      const bar = await page.locator('.rail-bar').boundingBox();
-      const button = await toggle.boundingBox();
-      const icon = toggle.locator('svg');
-      const svg = await icon.boundingBox();
-      assert.equal(bar.height, 64);
-      assert.equal(button.x - (await rail.boundingBox()).width, 20);
-      assert.ok(Math.abs(button.y + button.height / 2 - bar.y - bar.height / 2) <= 0.5);
-      assert.deepEqual([button.width, button.height, svg.width, svg.height], [36, 36, 20, 20]);
-      assert.deepEqual(await toggle.evaluate(el => {
-        const css = getComputedStyle(el);
-        return [css.borderWidth, css.borderRadius, css.borderColor, css.backgroundColor];
-      }), ['1px', '8px', 'rgb(223, 229, 236)', 'rgb(255, 255, 255)']);
-      assert.deepEqual(await icon.evaluate(el =>
-        ['viewBox', 'fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin'].map(key => el.getAttribute(key))),
-      ['0 0 20 20', 'none', 'currentColor', '1.6', 'round', 'round']);
-      assert.equal(await icon.locator('rect[x="3"][y="4"][width="14"][height="12"][rx="2"]').count(), 1);
-      assert.equal(await icon.locator('path').getAttribute('d'), 'M7.5 4v12');
-      assert.equal(await toggle.getAttribute('aria-expanded'), String(expanded));
-      assert.equal(await toggle.getAttribute('aria-label'), expanded ? '收合左側欄' : '展開左側欄');
+      await checkRailToggle(page, expanded);
       assert.deepEqual(await rail.locator('.rail-logo').evaluate(el => {
         const css = getComputedStyle(el);
         return [css.borderWidth, css.padding, css.boxShadow, css.backgroundColor];
@@ -155,7 +137,8 @@ export async function checkNavigation(page) {
     }
   }
   await page.setViewportSize({width: 1440, height: 900});
-  await toggle.click();
+  await page.locator('.rail-toggle').click();
+  await checkRailToggle(page, false);
   assert.equal((await rail.boundingBox()).width, 68);
   await capture(page, 'collapsed');
   await checkRailTooltip(page, rail, shortcut);

@@ -1,6 +1,6 @@
 ---
 name: Whippet
-design-version: 1.3.3
+design-version: 1.3.4
 navigation-pattern: sidebar
 description: QA 團隊以對話建立、驗證並發佈 Playwright 測試的繁體中文工作台。
 colors:
@@ -102,7 +102,7 @@ breakpoints:
 - 圓角：控制項 8px，單據 10px，對話輸入框 14px，卡片與對話框 16px，狀態標籤為膠囊形。
 - 靜止的面板用 1px 邊框，不加陰影。陰影留給浮在內容上的元件：輸入框、選單、通知、抽屜與對話框。單據有極淡陰影，讓它離開底色。
 - **不巢狀卡片。** 已有邊框的區塊內，用留白與水平線分隔版本、執行紀錄及子段落。
-- 圖示為 20×20 viewBox、1.6px 線條，預設 18px，收合側欄 22px。
+- 除側欄開關外，圖示為 20×20 viewBox、1.6px 線條，預設 18px，收合側欄 22px。
 
 ## 版面
 
@@ -147,7 +147,7 @@ breakpoints:
 
 **側欄。** 工作區與全站管理共用 `Rail.tsx`。原始產品、完整 Demo 與官網內嵌預覽使用相同的產品側欄。
 
-- 桌面頂列高 64px，第一個控制項距側欄右緣 20px，垂直置中。開關 36×36px，表面底色、1px 分隔線色框、8px 圓角。兩態共用 20×20px SVG，`viewBox="0 0 20 20"`，無填色，`currentColor` 線寬 1.6、圓端圓角，矩形 x=3、y=4、寬 14、高 12、rx=2，分隔線 `M7.5 4v12`。同步更新「展開左側欄」／「收合左側欄」與 `aria-expanded`。
+- 桌面頂列高 64px，第一個控制項距側欄右緣 20px，垂直置中。開關 36×36px，表面底色、1px 分隔線色框、8px 圓角。保留鍵盤焦點框。採用 Pointer 原版 22×22px SVG，`viewBox="0 0 24 24"`，無填色，`currentColor` 線寬 1.8、圓端圓角。展開時顯示左箭頭 `panel-close`（收合左側欄），收合時顯示右箭頭 `panel-open`（展開左側欄）。按鈕可讀名稱與 `aria-expanded` 隨狀態同步。
 - 品牌圖直接顯示 SVG 的品牌底色，不加白底、邊框或外圈陰影。保留鍵盤焦點環。收合時品牌、導覽及底部動作保留圖示、可讀名稱與目前位置，滑鼠停留或鍵盤聚焦顯示提示。
 - 「更多功能」與觸發鈕左緣對齊，展開與手機抽屜兩側各內縮 14px（248px 側欄內寬 220px）。收合時在圖示右側開啟，寬度上限 288px。選單限制在視窗內，長內容可捲動，點擊外部或按 Escape 關閉。
 
@@ -265,6 +265,7 @@ Initial HTML matches the English dictionary. Changing language preserves open di
 
 ### 版本紀錄
 
+- **1.3.4**：產品與 Demo 的側欄開關恢復 Pointer 雙態箭頭，保留原有按鈕尺寸與位置。
 - **1.3.3**：移除產品品牌圖白框，對齊側欄選單、首頁位置提示與矮視窗頂列。
 - **1.3.2**：官網導覽與控制項採用共用原生文字渲染。 / Use native text rendering for website navigation and controls.
 - **1.3.1**：套用官網共用版心與行動選單斷點。 / Align the website frame and mobile menu breakpoint.

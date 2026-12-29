@@ -31,7 +31,19 @@ export const LockIcon = () => <Icon><rect x="4.5" y="9" width="11" height="8" rx
 export const UsersIcon = () => <Icon><circle cx="7.5" cy="6.5" r="2.5" /><path d="M2.5 16v-1a3.5 3.5 0 0 1 3.5-3.5h3a3.5 3.5 0 0 1 3.5 3.5v1m.5-11.9a2.5 2.5 0 0 1 0 4.8m1.5 2.6a3.5 3.5 0 0 1 3 3.5v1" /></Icon>;
 export const LogOutIcon = () => <Icon><path d="M9 4H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h4m-1-6h9m-3.5-3.5L17 10l-3.5 3.5" /></Icon>;
 export const PanelIcon = () => <Icon><rect x="3" y="4" width="14" height="12" rx="2" /><path d="M12.5 4v12" /></Icon>;
-export const SidebarIcon = () => <Icon><rect x="3" y="4" width="14" height="12" rx="2" /><path d="M7.5 4v12" /></Icon>;
+const sidebarPaths = {
+  'panel-close': 'M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM9 3v18m6-12-3 3 3 3',
+  'panel-open': 'M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM9 3v18m4-12 3 3-3 3',
+};
+
+export function SidebarIcon({ collapsed }: { collapsed: boolean }) {
+  return (
+    <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round">
+      <path d={sidebarPaths[collapsed ? 'panel-open' : 'panel-close']} />
+    </svg>
+  );
+}
 export const ExpandIcon = () => <Icon><path d="M12.5 3.5h4v4M16.5 3.5l-4.8 4.8M7.5 16.5h-4v-4M3.5 16.5l4.8-4.8" /></Icon>;
 export const CollapseIcon = () => <Icon><path d="M16.5 8h-4.5V3.5M12 8l4.5-4.5M3.5 12H8v4.5M8 12l-4.5 4.5" /></Icon>;
 export const MenuIcon = () => <Icon><path d="M3.5 6h13M3.5 10h13M3.5 14h13" /></Icon>;

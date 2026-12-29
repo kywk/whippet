@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { checkRailToggle } from '../../apps/web/scripts/check-rail-toggle.mjs';
 import { join } from 'node:path';
 
 export async function checkDemoRail(browser, origin) {
@@ -28,6 +29,7 @@ export async function checkDemoRail(browser, origin) {
       assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth));
     };
     assert.equal((await rail.boundingBox()).width, 248);
+    await checkRailToggle(page, true);
     await capture('open');
     await menu(14, 220);
     await capture('menu');
@@ -39,6 +41,7 @@ export async function checkDemoRail(browser, origin) {
     await toggle.press('Space');
     assert.equal((await rail.boundingBox()).width, 68);
     assert.equal(await rail.locator('.rail-home').getAttribute('aria-current'), 'page');
+    await checkRailToggle(page, false);
     await capture('collapsed');
     await menu(74, 288);
     await page.mouse.click(700, 24);
@@ -70,7 +73,9 @@ export async function checkDemoRail(browser, origin) {
       assert.equal(await page.locator('.admin-nav a[aria-label="全站角色"]').count(), Number(id === 'dev-admin'));
       await menu(14, 220);
       await page.keyboard.press('Escape');
+      await checkRailToggle(page, true);
       await toggle.press('Enter');
+      await checkRailToggle(page, false);
       await menu(74, 288);
     }
     await page.close();
