@@ -165,12 +165,6 @@ button:disabled {
   padding: 4px 10px;
 }
 
-/* Container */
-.container {
-  width: min(100%, 1280px);
-  margin-inline: auto;
-}
-
 /* Top Navigation Bar (Modeled on Bloodhound Primary Header + Pointer Language Switcher) */
 .site-header {
   position: sticky;
@@ -186,40 +180,16 @@ button:disabled {
   outline-offset: 2px;
 }
 
-.header-inner {
-  width: min(100% - 48px, 1280px);
-  min-height: var(--header-height);
-  margin-inline: auto;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-
 .site-logo {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.65rem;
   text-decoration: none;
   color: #ffffff;
-  font-size: 20px;
-  font-weight: 750;
   letter-spacing: -0.025em;
   min-height: 44px;
   flex-shrink: 0;
   white-space: nowrap;
 }
 
-.site-logo-mark {
-  display: block;
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  box-shadow: 0 0 0 1.5px rgb(255 255 255 / 0.75);
-}
-
 .menu-button {
-  display: none;
-  margin-left: auto;
   align-items: center;
   gap: 6px;
   min-height: 40px;
@@ -238,33 +208,12 @@ button:disabled {
   background: rgb(255 255 255 / 0.22);
 }
 
-.site-menu {
-  display: flex;
-  align-items: center;
-  flex: 1;
-  min-width: 0;
-  gap: 12px;
-}
-
-.site-nav {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
 .site-nav a {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
   min-height: 40px;
-  padding: 6px 11px;
+  padding-block: 6px;
   border-radius: var(--radius-sm);
   text-decoration: none;
   color: rgb(255 255 255 / 0.92);
-  font-weight: 600;
-  font-size: 14px;
-  white-space: nowrap;
-  position: relative;
   transition: background-color 140ms ease-out, color 140ms ease-out;
 }
 
@@ -272,14 +221,6 @@ button:disabled {
 .site-nav a[aria-current="page"] {
   color: #ffffff;
   background: rgb(255 255 255 / 0.18);
-}
-
-.header-actions {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
 }
 
 .locale-switch {
@@ -368,14 +309,6 @@ button:disabled {
 .hero {
   background: var(--surface);
   border-bottom: 1px solid var(--line);
-  padding: 56px 24px;
-}
-
-.hero-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.9fr);
-  align-items: center;
-  gap: clamp(24px, 4vw, 56px);
 }
 
 .hero-copy {
@@ -435,7 +368,7 @@ button:disabled {
 
 /* Sections */
 .section {
-  padding: 64px 24px;
+  padding-block: 64px;
 }
 
 .section-alt {
@@ -617,7 +550,7 @@ button:disabled {
 .site-footer {
   background: var(--surface);
   border-top: 1px solid var(--line);
-  padding: 28px 24px;
+  padding-block: 28px;
 }
 
 .footer-inner {
@@ -653,60 +586,47 @@ button:disabled {
 }
 
 /* Responsive Breakpoints */
-@media (min-width: 961px) and (max-width: 1100px) {
-  .site-nav a {
-    padding-inline: 5px;
+@media (max-width: 1279px) {
+  /* Keep the menu below the sticky bar without shifting the page. */
+  .site-frame.frame-bar.is-open {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-rows: var(--header-height) auto auto;
+    gap: 0;
   }
 
-  .header-actions {
+  .is-open .frame-toggle {
+    grid-area: 1 / 2;
+  }
+
+  .frame-bar.is-open .frame-links,
+  .frame-bar.is-open .frame-actions {
+    grid-column: 1 / -1;
+    margin-inline: -24px;
+    padding: 12px 24px;
+    background: var(--rail);
+  }
+
+  .frame-bar.is-open .frame-links {
+    display: grid;
     gap: 4px;
+    max-height: calc(100dvh - var(--header-height) - 120px);
+    overflow-y: auto;
+  }
+
+  .site-nav a {
+    min-height: 44px;
+  }
+
+  .frame-bar.is-open .frame-actions {
+    display: flex;
+    flex-wrap: wrap;
+    border-top: 1px solid rgb(255 255 255 / 0.16);
+    box-shadow: 0 16px 32px rgb(0 0 0 / 0.28);
   }
 }
 
 @media (max-width: 960px) {
-  .menu-button {
-    display: inline-flex;
-  }
-
-  .site-menu {
-    display: none;
-    position: fixed;
-    top: var(--header-height);
-    left: 0;
-    right: 0;
-    max-height: calc(100dvh - var(--header-height));
-    overflow-y: auto;
-    background: var(--rail);
-    color: #ffffff;
-    padding: 14px 16px 18px;
-    border-bottom: 1px solid rgb(255 255 255 / 0.16);
-    box-shadow: 0 16px 32px rgb(0 0 0 / 0.28);
-    z-index: 45;
-  }
-
-  .site-menu.is-open {
-    display: grid;
-    gap: 12px;
-  }
-
-  .site-nav {
-    display: grid;
-    gap: 4px;
-  }
-
-  .site-nav a {
-    width: 100%;
-    min-height: 44px;
-  }
-
-  .header-actions {
-    margin-left: 0;
-    flex-wrap: wrap;
-    padding-top: 12px;
-    border-top: 1px solid rgb(255 255 255 / 0.16);
-  }
-
-  .hero-grid,
   .value-grid,
   .quickstart-grid {
     grid-template-columns: minmax(0, 1fr);

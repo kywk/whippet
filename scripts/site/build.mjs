@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -29,6 +30,17 @@ mkdirSync(outDir, { recursive: true });
 
 cpSync(siteSrcDir, outDir, { recursive: true });
 
+// Keep stable filenames while invalidating cached homepage assets independently.
+const homepage = resolve(outDir, 'index.html');
+const html = readFileSync(homepage, 'utf8').replace(
+  /((?:href|src)=")(\.\/[^"?#]+\.(?:css|js))"/g,
+  (_, prefix, path) => {
+    const hash = createHash('sha256').update(readFileSync(resolve(outDir, path))).digest('hex');
+    return `${prefix}${path}?v=${hash.slice(0, 16)}"`;
+  },
+);
+writeFileSync(homepage, html);
+
 const brandDestDir = resolve(outDir, 'assets/brand');
 mkdirSync(brandDestDir, { recursive: true });
 cpSync(resolve(brandSrcDir, 'mark.svg'), resolve(brandDestDir, 'mark.svg'));
@@ -50,6 +62,7 @@ if (existsSync(demoHtmlPath) && !existsSync(demoIndexPath)) {
 const required = [
   'index.html',
   'styles.css',
+  'frame.css',
   'app.js',
   '.nojekyll',
   'assets/brand/mark.svg',

@@ -15,6 +15,35 @@ const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
 let browser;
 try {
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
+  const layout = await browser.newPage();
+  await layout.goto(origin);
+  assert.deepEqual(await layout.locator('.frame-bar > *').evaluateAll(items =>
+    items.map(item => [...item.classList].find(name => name.startsWith('frame-')))),
+    ['frame-brand', 'frame-links', 'frame-actions', 'frame-toggle']);
+  for (const width of [1440, 1280, 1279, 901, 900, 390]) {
+    await layout.setViewportSize({ width, height: 844 });
+    const span = Math.min(1280, width - 48);
+    const frames = await layout.locator('header > .site-frame, main > section > .site-frame, footer > .site-frame')
+      .evaluateAll(items => items.map(item => [item.getBoundingClientRect().x, item.clientWidth]));
+    assert.deepEqual(frames, Array(7).fill([(width - span) / 2, span]));
+    const art = await layout.locator('.hero-art-panel').boundingBox();
+    assert.ok(Math.abs(art.width - (width <= 900 ? span : (span - 48) * 0.45)) < 0.1);
+    assert.ok(Math.abs(art.x + art.width - (width + span) / 2) < 0.1);
+    assert.equal((await layout.locator('.frame-bar').boundingBox()).height, 64);
+    const toggle = layout.locator('#nav-toggle');
+    assert.equal(await toggle.isVisible(), width < 1280);
+    if (width < 1280) {
+      await toggle.click();
+      assert.ok(await layout.locator('.frame-links a').first().isVisible());
+      assert.ok(await layout.locator('[data-nav-demo]').isVisible());
+      await layout.keyboard.press('Escape');
+      assert.ok(await toggle.evaluate(el => el === document.activeElement));
+      assert.equal(await layout.locator('.frame-actions').isVisible(), false);
+    }
+  }
+  await layout.close();
+  console.log('PASS website frame and menu breakpoints');
+
   for (const width of [1440, 390, 961]) {
     const page = await browser.newPage({ viewport: { width, height: 844 }, reducedMotion: 'reduce' });
     const errors = [];

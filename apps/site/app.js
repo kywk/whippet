@@ -121,13 +121,15 @@ const I18N = {
 function initNavbar() {
   const header = document.getElementById('site-header');
   const toggleBtn = document.getElementById('nav-toggle');
-  const menu = document.getElementById('site-menu');
+  const menu = header?.querySelector('.frame-bar');
   if (!header || !toggleBtn || !menu) return;
 
   function setMenuOpen(open, restoreFocus = false) {
     menu.classList.toggle('is-open', open);
     toggleBtn.setAttribute('aria-expanded', String(open));
-    if (!open && restoreFocus) {
+    if (open) {
+      menu.querySelector('.frame-links a').focus({ preventScroll: true });
+    } else if (restoreFocus) {
       toggleBtn.focus();
     }
   }
@@ -158,7 +160,7 @@ function initNavbar() {
   });
 
   window.addEventListener('resize', () => {
-    if (window.innerWidth > 960 && toggleBtn.getAttribute('aria-expanded') === 'true') {
+    if (window.innerWidth >= 1280 && toggleBtn.getAttribute('aria-expanded') === 'true') {
       setMenuOpen(false, false);
     }
   });

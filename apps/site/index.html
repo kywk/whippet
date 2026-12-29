@@ -16,6 +16,7 @@
     />
     <link rel="icon" href="./assets/brand/mark.svg" type="image/svg+xml" sizes="any" />
     <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./frame.css" />
     <title>Whippet · Self-hosted Playwright testing</title>
   </head>
   <body>
@@ -23,8 +24,8 @@
 
     <!-- Top Site Navigation (Modeled on Bloodhound primary-color header + Pointer language switcher) -->
     <header class="site-header" id="site-header">
-      <div class="header-inner">
-        <a class="site-logo brand" href="#top" aria-label="Whippet Home" data-i18n-aria-label="nav.brandAria">
+      <div class="site-frame frame-bar header-inner">
+        <a class="site-logo frame-brand" href="#top" aria-label="Whippet Home" data-i18n-aria-label="nav.brandAria">
           <img
             src="./assets/brand/mark.svg"
             alt=""
@@ -35,12 +36,68 @@
           <span>Whippet</span>
         </a>
 
+        <nav id="site-menu" class="site-nav frame-links" aria-label="Primary navigation" data-i18n-aria-label="nav.primaryAria">
+          <a href="#core-value">
+            <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M10 2.5 3.5 5.5v4.5c0 4.1 2.8 6.9 6.5 8 3.7-1.1 6.5-3.9 6.5-8V5.5z" />
+              <path d="m7.5 10 1.8 1.8 3.5-3.8" />
+            </svg>
+            <span data-i18n="nav.coreValue">Core Value</span>
+          </a>
+          <a href="#workbench">
+            <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2.5" y="3.5" width="15" height="11" rx="2" />
+              <path d="M7.5 14.5v2.5M12.5 14.5v2.5M5.5 17h9" />
+            </svg>
+            <span data-i18n="nav.workbench">UI Preview</span>
+          </a>
+          <a href="#workflow">
+            <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="3" width="6" height="6" rx="1.2" />
+              <rect x="11" y="3" width="6" height="6" rx="1.2" />
+              <rect x="7" y="11" width="6" height="6" rx="1.2" />
+              <path d="M6 9v1.5a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V9" />
+            </svg>
+            <span data-i18n="nav.workflow">Workflow</span>
+          </a>
+          <a href="#quickstart">
+            <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m6.5 6.5-3.5 3.5 3.5 3.5M13.5 6.5l3.5 3.5-3.5 3.5M11 4.5 9 15.5" />
+            </svg>
+            <span data-i18n="nav.quickstart">Quick Start</span>
+          </a>
+        </nav>
+
+        <div id="site-actions" class="frame-actions">
+          <div class="locale-switch" role="group" aria-label="Language switcher" data-i18n-aria-label="nav.localeAria">
+            <button type="button" class="locale-btn" data-locale="en" aria-pressed="true">EN</button>
+            <button type="button" class="locale-btn" data-locale="zh-TW" aria-pressed="false">繁中</button>
+          </div>
+          <a class="nav-demo-link" href="./demo/" data-nav-demo="true">
+            <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 4.5v11l9-5.5z" />
+            </svg>
+            <span data-i18n="nav.demo">Live Demo</span>
+          </a>
+          <a
+            class="nav-github-link"
+            href="https://github.com/kywk/whippet"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M11 4h5v5m0-5-7.5 7.5M8.5 4.5H4.5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-4" />
+            </svg>
+            <span>GitHub</span>
+          </a>
+        </div>
+
         <button
           id="nav-toggle"
-          class="menu-button"
+          class="menu-button frame-toggle"
           type="button"
           aria-expanded="false"
-          aria-controls="site-menu"
+          aria-controls="site-menu site-actions"
           aria-label="Toggle navigation menu"
           data-i18n-aria-label="nav.menuAria"
         >
@@ -49,71 +106,13 @@
           </svg>
           <span data-i18n="nav.menu">Menu</span>
         </button>
-
-        <div id="site-menu" class="site-menu">
-          <nav class="site-nav" aria-label="Primary navigation" data-i18n-aria-label="nav.primaryAria">
-            <a href="#core-value">
-              <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M10 2.5 3.5 5.5v4.5c0 4.1 2.8 6.9 6.5 8 3.7-1.1 6.5-3.9 6.5-8V5.5z" />
-                <path d="m7.5 10 1.8 1.8 3.5-3.8" />
-              </svg>
-              <span data-i18n="nav.coreValue">Core Value</span>
-            </a>
-            <a href="#workbench">
-              <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="2.5" y="3.5" width="15" height="11" rx="2" />
-                <path d="M7.5 14.5v2.5M12.5 14.5v2.5M5.5 17h9" />
-              </svg>
-              <span data-i18n="nav.workbench">UI Preview</span>
-            </a>
-            <a href="#workflow">
-              <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="3" y="3" width="6" height="6" rx="1.2" />
-                <rect x="11" y="3" width="6" height="6" rx="1.2" />
-                <rect x="7" y="11" width="6" height="6" rx="1.2" />
-                <path d="M6 9v1.5a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V9" />
-              </svg>
-              <span data-i18n="nav.workflow">Workflow</span>
-            </a>
-            <a href="#quickstart">
-              <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="m6.5 6.5-3.5 3.5 3.5 3.5M13.5 6.5l3.5 3.5-3.5 3.5M11 4.5 9 15.5" />
-              </svg>
-              <span data-i18n="nav.quickstart">Quick Start</span>
-            </a>
-          </nav>
-
-          <div class="header-actions">
-            <div class="locale-switch" role="group" aria-label="Language switcher" data-i18n-aria-label="nav.localeAria">
-              <button type="button" class="locale-btn" data-locale="en" aria-pressed="true">EN</button>
-              <button type="button" class="locale-btn" data-locale="zh-TW" aria-pressed="false">繁中</button>
-            </div>
-            <a class="nav-demo-link" href="./demo/" data-nav-demo="true">
-              <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M6 4.5v11l9-5.5z" />
-              </svg>
-              <span data-i18n="nav.demo">Live Demo</span>
-            </a>
-            <a
-              class="nav-github-link"
-              href="https://github.com/kywk/whippet"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M11 4h5v5m0-5-7.5 7.5M8.5 4.5H4.5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-4" />
-              </svg>
-              <span>GitHub</span>
-            </a>
-          </div>
-        </div>
       </div>
     </header>
 
     <main id="main-content" tabindex="-1">
       <!-- 1. Hero Section -->
       <section class="hero" id="top" aria-labelledby="hero-heading">
-        <div class="container hero-grid">
+        <div class="site-frame frame-hero">
           <div class="hero-copy">
             <h1 id="hero-heading" data-i18n="hero.title">Turn user flows into reusable Playwright tests</h1>
             <p class="hero-lead" data-i18n="hero.lead">Before a release, QA can describe a checkout scenario in chat, including what should happen at each step. Whippet drafts the script and runs it in a browser so the team can review the report before signing off.</p>
@@ -144,7 +143,7 @@
 
       <!-- 2. Core Value -->
       <section class="section section-alt" id="core-value" aria-labelledby="core-value-heading">
-        <div class="container">
+        <div class="site-frame">
           <div class="section-head">
             <h2 id="core-value-heading" data-i18n="cv.title">Testing a checkout discount</h2>
           </div>
@@ -167,7 +166,7 @@
 
       <!-- 3. UI / UX Preview (Interactive Whippet Workbench) -->
       <section class="section" id="workbench" aria-labelledby="workbench-heading">
-        <div class="container">
+        <div class="site-frame">
           <div class="section-head">
             <div>
               <h2 id="workbench-heading" data-i18n="wb.title">Explore Whippet</h2>
@@ -196,7 +195,7 @@
 
       <!-- 4. Workflow and technical details -->
       <section class="section section-alt" id="workflow" aria-labelledby="workflow-heading">
-        <div class="container">
+        <div class="site-frame">
           <div class="section-head">
             <h2 id="workflow-heading" data-i18n="wf.title">How Whippet works</h2>
           </div>
@@ -217,7 +216,7 @@
 
       <!-- 5. Simple Quick Start -->
       <section class="section" id="quickstart" aria-labelledby="quickstart-heading">
-        <div class="container">
+        <div class="site-frame">
           <div class="section-head">
             <div>
               <h2 id="quickstart-heading" data-i18n="qs.title">Quick start with Docker Compose</h2>
@@ -276,7 +275,7 @@ docker compose --env-file deploy/.env -f deploy/compose.runner.yml \
     </main>
 
     <footer class="site-footer">
-      <div class="container footer-inner">
+      <div class="site-frame footer-inner">
         <div class="footer-brand">
           <img src="./assets/brand/mark.svg" alt="" width="24" height="24" />
           <strong>Whippet</strong>
