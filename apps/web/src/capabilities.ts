@@ -15,7 +15,7 @@ export function capabilityReason(capability: WorkspaceCapability | undefined): s
   if (capability.available) return '仍由 Server 逐次核對任務快照與許可';
   const reasons: Record<string, string> = {
     security_unavailable: '相關執行或工具能力尚未就緒',
-    scope_confirmation_required: '需先確認 Workspace 網站範圍',
+    scope_confirmation_required: '需先確認工作區網站範圍',
     protected_transport_required: '需受保護的傳輸入口',
     secrets_unavailable: '機密服務尚未就緒',
     credentials_required: '需設定可用的角色登入資料',

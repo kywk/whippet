@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 
 export async function checkRailToggle(page, expanded) {
   const rail = page.locator('#app-rail');
+  // A click leaves the pointer on the toggle; measure its resting style.
+  await page.mouse.move(0, 0);
   const toggle = page.locator('.rail-toggle');
   const bar = await page.locator('.rail-bar').boundingBox();
   const button = await toggle.boundingBox();
@@ -11,6 +13,7 @@ export async function checkRailToggle(page, expanded) {
   assert.equal(button.x - (await rail.boundingBox()).width, 20);
   assert.ok(Math.abs(button.y + button.height / 2 - bar.y - bar.height / 2) <= 0.5);
   assert.deepEqual([button.width, button.height, svg.width, svg.height], [36, 36, 22, 22]);
+  await toggle.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
   assert.deepEqual(await toggle.evaluate(el => {
     const css = getComputedStyle(el);
     return [css.borderWidth, css.borderRadius, css.borderColor, css.backgroundColor];

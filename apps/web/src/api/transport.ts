@@ -4,7 +4,7 @@ const aiErrors: Record<string, string> = {
   invalid_request: '請檢查輸入欄位。', protected_transport_required: 'Server 尚未確認此連線的傳輸保護。',
   unauthorized: '登入已失效，請重新登入。', forbidden: '目前身分無法執行此操作。', not_found: '找不到此資源。',
   stale_revision: '資料版本已變更，請確認重新載入的狀態後再操作。', conflict: '資源目前的狀態無法執行這項操作。',
-  workspace_archiving: 'Workspace 正在封存。', workspace_archived: 'Workspace 已封存。',
+  workspace_archiving: '工作區正在封存。', workspace_archived: '工作區已封存。',
   action_unavailable: '此資源目前未開放這項操作。', resource_busy: '仍有工作或資源待結案，請等候回收。',
   agent_not_ready: 'Agent 尚未就緒。', credential_unavailable: '憑證已失效、撤銷，或版本已變更。',
   idempotency_conflict: '此請求編號已有不同內容，請確認原操作的結果。', unsupported_combination: '目前未提供這個執行設定組合。',

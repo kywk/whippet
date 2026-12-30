@@ -6,7 +6,8 @@ RUN npm ci --no-audit --no-fund
 COPY . .
 ARG VITE_API_BASE_URL=/api
 ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
-RUN npm run build
+RUN npm run build \
+    && find dist/assets -type f \( -name '*.js' -o -name '*.css' -o -name '*.svg' \) -size +1k -exec gzip -9 -k -n {} +
 
 FROM nginx:1.30.9-alpine
 ENV WHIPPET_API_UPSTREAM=http://server:8080 \

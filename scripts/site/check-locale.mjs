@@ -76,6 +76,9 @@ try {
   await roundTrip('Workspace', '工作區', async () => {
     assert.ok(await overview.isVisible());
   });
+  const runDates = await demo.locator('.workspace-recent-list time').evaluateAll(items => items.map(item => item.dateTime));
+  assert.ok(runDates.length > 1);
+  assert.deepEqual(runDates, [...runDates].sort().reverse(), 'recent runs are newest first');
   await page.locator('#feature-catalog').click();
   const search = demo.getByPlaceholder('名稱、slug 或類型');
   await search.fill('member');
@@ -85,6 +88,9 @@ try {
     assert.equal(await search.inputValue(), 'member');
     assert.ok(await result.isVisible());
   });
+  // A shared step links to the test that uses it.
+  await demo.locator('.platform-references').getByRole('button', { name: '會員結帳與折扣碼驗證' }).click();
+  await demo.locator('main h1', { hasText: '會員結帳與折扣碼驗證' }).waitFor();
 
   // Explicitly reopening the editor starts a fresh synthetic session.
   await page.locator('#feature-editor').click();
@@ -109,6 +115,12 @@ try {
   await editor.waitFor();
   assert.equal(await message.count(), 0);
   assert.equal(await editor.inputValue(), '');
+  // The preview identity cannot manage settings; open the standalone Demo as an administrator.
+  await page.goto(new URL('demo/?workspace=ws-shop&view=settings', page.url()).href);
+  await page.locator('#dev-identity').selectOption({ index: 0 });
+  await page.locator('.login-button').click();
+  await page.getByText('這是示範環境的工作區設定對話', { exact: false }).waitFor();
+  assert.equal(await page.getByText('WORKSPACE_CONFLICT', { exact: false }).count(), 0);
   assert.deepEqual(errors, []);
   console.log('PASS homepage locale: EN ↔ 繁中, repeated selection, sign-off, publish, search, conversation and draft');
 } finally {

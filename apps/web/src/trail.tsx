@@ -53,8 +53,8 @@ const TOOL_LABELS: Record<string, { running: string; done: string; failed: strin
     failed: '瀏覽器填表操作未通過',
   },
   browser_login: {
-    running: '正在使用 Workspace 角色執行登入流程…',
-    done: '已完成 Workspace 角色登入操作',
+    running: '正在使用工作區角色執行登入流程…',
+    done: '已完成工作區角色登入操作',
     failed: '角色登入操作未通過',
   },
   update_draft: {

@@ -79,7 +79,7 @@ export function RunStatusBadge({ run }: { run: RunActivity }) {
 }
 
 export function runKindLabel(run: Run): string {
-  if (run.kind === 'author') return run.authorMode === 'workspace' ? 'Workspace 訪談' : run.authorMode === 'summary' ? '驗收摘要' : 'AI 撰寫';
+  if (run.kind === 'author') return run.authorMode === 'workspace' ? '工作區訪談' : run.authorMode === 'summary' ? '驗收摘要' : 'AI 撰寫';
   if (run.kind === 'validation') return `${isCustomReportPreviewRun(run) ? '客製報告試跑' : '草稿驗證'} · 版本 ${run.draftRevision ?? '—'}`;
   return '正式執行';
 }

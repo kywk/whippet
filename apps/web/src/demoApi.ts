@@ -883,7 +883,7 @@ export function createDemoApi(preview = false): WhippetApi {
     async getWorkspaceConversation(workspaceId: string): Promise<WorkspaceConversationData> {
       requireUser();
       return {
-        id: `wsconv-${workspaceId}`,
+        id: workspaces.find((w) => w.id === workspaceId)?.conversationId ?? `wsconv-${workspaceId}`,
         workspaceId,
         ownerType: 'workspace',
         contextRevision: 1,
@@ -914,7 +914,7 @@ export function createDemoApi(preview = false): WhippetApi {
         scriptOrigin: 'ai',
       };
       runs.unshift(run);
-      return { run, conversationId: `wsconv-${workspaceId}`, ...(input.content ? {} : {}) };
+      return { run, conversationId: workspaces.find((w) => w.id === workspaceId)?.conversationId ?? `wsconv-${workspaceId}`, ...(input.content ? {} : {}) };
     },
     async getWorkspaceProposal(_workspaceId: string, proposalId: string): Promise<WorkspaceProposal> {
       throw new ApiError(`找不到提案 ${proposalId}`, 'NOT_FOUND', 404);
@@ -1374,7 +1374,8 @@ export function createDemoApi(preview = false): WhippetApi {
       };
     },
     async listWorkspaceFormalRuns(workspaceId: string) {
-      const formal = runs.filter((r) => r.workspaceId === workspaceId && r.kind === 'run' && r.testId !== null);
+      const formal = runs.filter((r) => r.workspaceId === workspaceId && r.kind === 'run' && r.testId !== null)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       const items: WorkspaceNamedRunActivity[] = formal.map((r) => {
         const test = tests.find((t) => t.id === r.testId);
         return {

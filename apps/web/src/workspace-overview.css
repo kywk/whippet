@@ -3,7 +3,7 @@
   min-height: 0;
   overflow: auto;
   scrollbar-width: thin;
-  container-type: inline-size;
+  container: overview / inline-size;
   padding: clamp(14px, 3vw, calc(6 * var(--spacing-unit)));
 }
 
@@ -112,11 +112,11 @@
 .workspace-overview-context .capability-state + .capability-state { border-top: 1px solid var(--line); }
 .workspace-overview-context .workspace-capability > :is(.inline-hint, .blocked-hint) { margin: 6px 20px 0; }
 
-@container (max-width: 850px) {
+@container overview (max-width: 850px) {
   .workspace-overview-panels { grid-template-columns: minmax(0, 1fr); }
 }
 
-@container (max-width: 690px) {
+@container overview (max-width: 690px) {
   .workspace-overview-frame, .workspace-overview-panels, .workspace-overview-context { gap: 14px; }
   .workspace-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .workspace-metric { padding: 12px 14px; }
@@ -142,7 +142,7 @@
   .workspace-run-time { padding-block: 6px; }
 }
 
-@container (max-width: 350px) {
+@container overview (max-width: 350px) {
   .workspace-metric dt .icon { display: none; }
   .workspace-metric { padding-inline: 10px; }
   .workspace-masthead-actions .button { padding-inline: 10px; }

@@ -431,7 +431,7 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
     },
     async listArchivedTests(workspaceId, signal) {
       const tests = items(await request(`/workspaces/${id(workspaceId)}/archived-tests`, 'GET', signal, undefined, false, 200), parseTest);
-      if (tests.some((test) => test.workspaceId !== workspaceId || !test.archived)) throw new ApiError('封存測試清單與目前的 Workspace 不符。', 'INVALID_RESPONSE');
+      if (tests.some((test) => test.workspaceId !== workspaceId || !test.archived)) throw new ApiError('封存測試清單與目前的工作區不符。', 'INVALID_RESPONSE');
       return tests;
     },
     async archiveTest(testId, signal) {

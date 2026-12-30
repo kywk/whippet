@@ -89,7 +89,7 @@ export function WorkspaceOverview({ workspace, titleRef, tests, testsLoading, te
           <p>{workspace.settings?.purpose.trim() || '尚未設定驗測目的。'}</p>
         </div>
         {onCreate || onSettings ? <div className="workspace-masthead-actions">
-          {onCreate ? <Button variant={setupNeeded && onSettings ? 'secondary' : 'primary'} disabled={creating} onClick={onCreate}><PlusIcon />{creating ? '正在建立…' : '建立測試案例'}</Button> : null}
+          {onCreate ? <Button variant={setupNeeded && onSettings ? 'secondary' : 'primary'} disabled={creating} onClick={onCreate}><PlusIcon />{creating ? '正在建立…' : '新增測試'}</Button> : null}
           {onSettings ? <Button variant={setupNeeded ? 'primary' : 'secondary'} onClick={onSettings}><GearIcon />管理工作區</Button> : null}
         </div> : null}
       </header>

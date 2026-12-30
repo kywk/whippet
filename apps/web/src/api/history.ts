@@ -76,7 +76,7 @@ function activityRows(data: Record<string, unknown>) {
   const ids = new Set(testIds);
   const items = array(data.items, parseWorkspaceRunActivity);
   if (ids.size !== testIds.length || items.some((run) => !ids.has(run.testId))) {
-    throw new ApiError('Workspace 活動回應的測試識別不符。', 'INVALID_RESPONSE');
+    throw new ApiError('工作區活動回應的測試識別不符。', 'INVALID_RESPONSE');
   }
   return { testIds, items };
 }
@@ -199,7 +199,7 @@ export function createHistoryApi(request: Request): HistoryApi {
       const nextAfter = nullableString(data.nextAfter);
       if ((after === undefined ? !cursor : cursor !== null) ||
           (nextAfter !== null && (nextAfter === after || nextAfter !== page.testIds.at(-1)))) {
-        throw new ApiError('Workspace 活動分頁資訊不符。', 'INVALID_RESPONSE');
+        throw new ApiError('工作區活動分頁資訊不符。', 'INVALID_RESPONSE');
       }
       return { ...page, cursor, nextAfter };
     },
@@ -212,7 +212,7 @@ export function createHistoryApi(request: Request): HistoryApi {
       const ids = new Set(page.testIds);
       if (typeof data.hasMore !== 'boolean' || typeof data.formalChanged !== 'boolean' ||
           !nextCursor || (data.hasMore && nextCursor === cursor) || completed.some((run) => !ids.has(run.testId))) {
-        throw new ApiError('Workspace 活動變更回應不符。', 'INVALID_RESPONSE');
+        throw new ApiError('工作區活動變更回應不符。', 'INVALID_RESPONSE');
       }
       return { ...page, completed, formalChanged: data.formalChanged, cursor: nextCursor, hasMore: data.hasMore };
     },

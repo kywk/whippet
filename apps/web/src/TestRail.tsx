@@ -81,7 +81,7 @@ export function TestRail({ field, tests, tags, activity, selectedId, creating, l
       <h2 id="rail-test-title" className="sr-only">測試案例</h2>
       <div className="rail-filters">
         <label className="search-label"><span className="sr-only">搜尋測試</span>
-          <SearchIcon /><input ref={field} type="search" value={search} placeholder="搜尋測試" aria-keyshortcuts="Meta+K Control+K"
+          <SearchIcon /><input ref={field} type="search" value={search} placeholder="搜尋" aria-keyshortcuts="Meta+K Control+K"
             onChange={event => { setSearch(event.target.value); setPage(0); }}
             onKeyDown={event => {
               // 組字中的 Enter 是選字，不是開啟結果。

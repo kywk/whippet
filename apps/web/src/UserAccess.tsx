@@ -24,7 +24,7 @@ export function SiteUsers({ api, user, onAccessChanged }: { api: WhippetApi; use
 export function WorkspaceMembers({ api, workspace, userId, onAccessChanged }: { api: WhippetApi; workspace: Pick<WorkspaceDetail, 'id' | 'name' | 'permissions'>; userId: string; onAccessChanged: () => void }) {
   const load = useCallback((signal: AbortSignal) => api.listMembers(workspace.id, signal), [api, workspace.id]);
   const roles = workspace.permissions.manageWorkspaceAdmins ? WORKSPACE_MEMBER_ROLES : WORKSPACE_MEMBER_ROLES.filter((role) => role !== 'workspace_admin');
-  return <RoleDirectory title="Workspace 成員管理" subtitle={workspace.name} scope="Workspace 角色" roleNames={workspaceMemberRoleNames} roles={roles}
+  return <RoleDirectory title="工作區成員管理" subtitle={workspace.name} scope="工作區角色" roleNames={workspaceMemberRoleNames} roles={roles}
     currentUserId={userId} load={load} save={(id, role, signal) => api.updateMember(workspace.id, id, role, signal)} onAccessChanged={onAccessChanged} />;
 }
 

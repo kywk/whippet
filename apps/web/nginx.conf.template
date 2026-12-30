@@ -57,6 +57,8 @@ server {
     }
 
     location /assets/ {
+        # The image ships .gz files; gzip covers assets without one.
+        gzip_static on;
         gzip on;
         gzip_types text/css text/javascript application/javascript image/svg+xml;
         gzip_min_length 1024;

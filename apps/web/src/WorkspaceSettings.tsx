@@ -29,8 +29,8 @@ export function CapabilityStatus({ label, capability }: { label: string; capabil
 }
 
 export function WorkspaceAvailability({ workspace, heading: Heading = 'h3' }: { workspace: WorkspaceDetail; heading?: 'h2' | 'h3' }) {
-  return <section className="workspace-capability" aria-label="Workspace 能力狀態">
-    <Heading>Workspace 能力</Heading>
+  return <section className="workspace-capability" aria-label="工作區能力狀態">
+    <Heading>工作區能力</Heading>
     <CapabilityStatus label="AI 探索" capability={workspace.capabilities?.aiExploration} />
     <CapabilityStatus label="AI 腳本執行" capability={workspace.capabilities?.aiExecution} />
     <CapabilityStatus label="工程師腳本執行" capability={workspace.capabilities?.manualExecution} />
