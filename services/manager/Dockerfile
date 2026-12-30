@@ -1,4 +1,4 @@
-FROM golang:1.27.4-alpine AS build
+FROM golang:1.27.5-alpine AS build
 WORKDIR /src
 COPY services/manager/go.mod services/manager/go.sum ./
 RUN go mod download
@@ -6,7 +6,7 @@ COPY services/manager/cmd ./cmd
 COPY services/manager/internal ./internal
 RUN CGO_ENABLED=0 go build -trimpath -o /out/whippet-manager ./cmd/manager
 
-FROM alpine:3.23.2
+FROM alpine:3.25.1
 RUN apk add --no-cache ca-certificates docker-cli
 COPY --from=build /out/whippet-manager /usr/local/bin/whippet-manager
 COPY contracts/tools/registry.json /app/contracts/tools/registry.json

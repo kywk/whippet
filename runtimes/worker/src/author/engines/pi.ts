@@ -1,5 +1,5 @@
-import { runAgentLoop, type AgentTool } from "@mariozechner/pi-agent-core";
-import { createAssistantMessageEventStream, type AssistantMessage, type Model, type ToolCall } from "@mariozechner/pi-ai";
+import { runAgentLoop, type AgentTool } from "@earendil-works/pi-agent-core";
+import { createAssistantMessageEventStream, type AssistantMessage, type Model, type ToolCall } from "@earendil-works/pi-ai";
 import { modelCapacity } from "../../ai/capacity.js";
 import type { AIConfig } from "../../ai/config.js";
 import type { AgentEngine, EngineItem } from "../engine.js";
@@ -40,9 +40,9 @@ export function piEngine(config: AIConfig): AgentEngine {
     try {
       // pi schedules tool calls. The original Responses transcript stays with
       // Whippet so compaction can preserve call IDs and encrypted reasoning.
-      await runAgentLoop([], { systemPrompt: input.instructions, messages: [], tools }, {
+      await runAgentLoop([], { messages: [], tools }, {
         model, maxRetries: 0, toolExecution: "sequential", convertToLlm: () => [],
-        shouldStopAfterTurn: () => policy.stop(),
+        finishTurn: () => policy.stop() ? { action: "end" } : undefined,
         getFollowUpMessages: async () => {
           const next = input.pendingWork?.();
           if (!next || policy.stop()) return [];

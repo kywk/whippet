@@ -1,11 +1,8 @@
 // Deterministic client state-machine tests: no browser, network, or credentials.
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import ts from 'typescript';
+import { loadModule } from './load-module.mjs';
 
-const source = await readFile(new URL('../src/live.ts', import.meta.url), 'utf8');
-const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
-const { createLiveSession, createLiveOfferHistory, sessionLiveSocketUrl } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
+const { createLiveSession, createLiveOfferHistory, sessionLiveSocketUrl } = await loadModule('../src/live.ts');
 const originals = new Map(['window', 'document', 'WebSocket', 'RTCPeerConnection', 'MediaStream', 'HTMLMediaElement', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'].map((key) => [key, globalThis[key]]));
 const originalNow = Date.now;
 const originalCreate = URL.createObjectURL;

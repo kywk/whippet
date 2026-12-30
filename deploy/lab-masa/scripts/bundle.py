@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[3]
 PARTS = dict(server="services/server", web="apps/web", manager="services/manager",
              worker="runtimes/worker")
 MIGRATIONS = ("V1__schema.sql", "V2__interactive_mcp.sql", "V3__interactive_execution.sql")
-FLYWAY = "flyway/flyway:13.13.0"
+FLYWAY = "flyway/flyway:13.15.0"
 
 
 def require(ok, reason):

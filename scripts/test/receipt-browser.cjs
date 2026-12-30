@@ -1,6 +1,5 @@
 // TestWebReceiptLatency supplies an isolated loopback fixture over stdin.
 const { chromium } = require('../../runtimes/worker/node_modules/playwright');
-const { buildSync } = require('../../apps/web/node_modules/esbuild');
 const assert = require('node:assert/strict');
 const { origin, token, targets } = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
 
@@ -85,12 +84,13 @@ async function measure(page) {
 }
 
 (async () => {
-  const bundle = buildSync({ entryPoints: [require.resolve('../../apps/web/src/api.ts')],
-    bundle: true, write: false, globalName: 'whippet', format: 'iife' });
+  const { bundleFixture } = await import('../../apps/web/scripts/load-module.mjs');
+  const api = JSON.stringify(require.resolve('../../apps/web/src/api.ts'));
+  const bundle = await bundleFixture(`import * as whippet from ${api}; globalThis.whippet = whippet;`);
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ extraHTTPHeaders: { 'X-Whippet-Admin-Token': token } });
-    await page.addInitScript({ content: bundle.outputFiles[0].text + "\nglobalThis.whippet = whippet;" });
+    await page.addInitScript({ content: bundle });
     await page.goto(origin);
     await measure(page);
   } finally { await browser.close(); }

@@ -55,7 +55,7 @@ function database(name) {
   const migrations = join(REPO, 'services/server/db/migration');
   sh('docker', ['run', '--rm', '--add-host', 'host.docker.internal:host-gateway', '-v', migrations + ':/flyway/sql:ro',
     '-e', `FLYWAY_URL=jdbc:postgresql://host.docker.internal:${PG.port}/${name}`, '-e', 'FLYWAY_USER=' + PG.user, '-e', 'FLYWAY_PASSWORD=' + PG.pass,
-    'flyway/flyway:13.13.0', '-locations=filesystem:/flyway/sql', 'migrate', 'validate']);
+    'flyway/flyway:13.15.0', '-locations=filesystem:/flyway/sql', 'migrate', 'validate']);
   // Isolated users; deliberately not the dev-* seed.
   psql(name, `INSERT INTO platform_users(id,display_name,site_role) VALUES
     ('aa-super','QA Superadmin','superadmin'),('aa-a-admin','A 管理員','none'),('aa-a-qa','A QA','none'),

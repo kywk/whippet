@@ -23,7 +23,7 @@ def exercise(root, folder, project):
     docker("run", "-d", "--rm", "--name", pg, "--network", project, "--pull", "never",
            "--label", "com.docker.compose.project="+pg, "--label", "com.docker.compose.service=postgres",
            "--label", "whippet.dedicated="+db, "-e", "POSTGRES_DB="+db, "-e", "POSTGRES_PASSWORD="+pwd,
-           "postgres:16.11-bookworm")
+           "postgres:16.16-bookworm")
     for _ in range(45):
         try:
             docker("exec", pg, "pg_isready", "-h", "127.0.0.1", "-U", "postgres")
