@@ -11,7 +11,7 @@ Server 提供 HTTP API、PostgreSQL 工作佇列、Manager WebSocket、對話、
 
 ## 執行
 
-需求為 Go 1.26.0 以上（映像使用 1.26.12）、已套用全部 Flyway 遷移 且可連線的 PostgreSQL，以及 Server 可寫入的附件目錄。依賴固定於 `go.mod`／`go.sum`。[本機 Compose 操作](../../README.md#本機啟動)
+需求為 Go 1.27.5 以上、已套用全部 Flyway 遷移且可連線的 PostgreSQL，以及 Server 可寫入的附件目錄。依賴固定於 `go.mod`／`go.sum`。[本機 Compose 操作](../../README.md#本機啟動)
 
 獨立開發時，在 `services/server/` 執行：
 
@@ -33,6 +33,7 @@ go run -mod=readonly ./cmd/server
 | `MANAGER_TOKEN` | 必填，Manager WS 與附件上傳共用 bearer token |
 | `ARTIFACT_DIR` | `./data/artifacts`；需持久化並由 Server OS 使用者獨占寫入 |
 | `PORT` | `8080`；HTTP 或 TLS 共用此單一 listener |
+| `WHIPPET_BIND_HOST` | 選填，listener 綁定的 IP。未設時接受所有介面 |
 | `TLS_CERT_FILE`、`TLS_KEY_FILE` | 選填，必須成對；部署提供 PEM 憑證鏈／私鑰檔案。缺一或載入失敗則啟動失敗，不降級 HTTP |
 | `WHIPPET_SECRET_MASTER_KEY` | 選填；部署提供 base64 編碼的 32-byte AES-256 key。未配置或格式錯誤時一般資料 API 可用，但 secretsAvailable=false、機密寫入／撤銷回 503 secrets_unavailable；沒有明文替代儲存 |
 | `WHIPPET_SECRET_MASTER_KEY_FILE` | 選填，讀取與 `WHIPPET_SECRET_MASTER_KEY` 相同格式的專用金鑰檔。使用 0400 或 0600 一般檔案，上限 1024 bytes，可保留 Base64 換行。兩個變數同時有值、檔案無效或無法讀取時，Server 會記錄錯誤並停用角色憑證庫，一般資料 API 仍可用。 |
@@ -74,6 +75,8 @@ docker compose --env-file deploy/.env -f deploy/compose.server.yml -f deploy/com
 瀏覽器仍可透過 `http://localhost:18080` 存取 Web。CA 或名稱驗證失敗時，Web 會回傳 `502`，錯誤原因可從 `web` 容器日誌查到。
 
 ## 種子與 HTTP
+
+全部路由與存取條件見[路由索引](../../contracts/http-routes.md)，以下說明主要路由的行為。
 
 下列範例資料由 `compose.server.local.yml` 搭配 `--profile local` 載入。
 
@@ -140,7 +143,7 @@ GET 列表／詳情／Conversation 均純讀。新增 Workspace 為 draft／unco
 | --- | --- | --- |
 | POST | `/api/workspaces` | `{name?}` → 201 裸 Workspace |
 | GET | `/api/workspaces` | `{items:Workspace[]}` |
-| GET | `/api/workspaces/:id` | 裸 Workspace：lifecycle/revision/authorizationRevision/scopeStatus/settings/conversationId/activeRunId/currentProposal/roles/secretsAvailable，含 M5 投影 |
+| GET | `/api/workspaces/:id` | 裸 Workspace：lifecycle/revision/authorizationRevision/scopeStatus/settings/conversationId/activeRunId/currentProposal/roles/secretsAvailable，含設定投影 |
 | GET | `/api/workspaces/:id/conversation` | 裸 Conversation：id/workspaceId/ownerType/contextRevision/conversationSummary/messages/activeRunId |
 | POST | `/api/workspaces/:id/messages` | `{content,revision,contextRevision}` → 202 `{run,conversationId}`；每 Workspace 最多一個活躍設定任務 |
 | GET | `/api/workspaces/:id/proposals/:proposalId` | 裸 Proposal；跨 Workspace 404 |
@@ -167,7 +170,6 @@ env GOPROXY=off GOSUMDB=off TEST_DATABASE_URL='<隔離 PostgreSQL URL>' \
   go test -mod=readonly -tags=integration ./internal/server/assembly \
   -run '^TestWorkspaceAuthorPublicationAndCredentialLifecycle$' -count=1 -v
 ```
-
 
 ## Manager 串接
 
@@ -211,8 +213,7 @@ Session 帶來源版本、conversationId、contextRevision／conversationSummary
 
 新 user 訊息與接受的 edit 回覆遞增 contextRevision、失效舊摘要；未改腳本／設定時保留驗證。Web 在真實驗證成功且報告就緒後觸發 summary，失敗時由使用者明確重試，不無限自動重試。摘要不能改腳本，只產 description／backgroundSummary／optional name；只有 QA confirmed publish 才保存到不可變版本及套用名稱。
 
-author 任務仍共用原 FIFO／author.json，新增可信 skillId（test-author／acceptance-summary）、skillVersion="1"、allowedTools、editingSessionId、contextRevision、sourceVersion／conversationSummary；不傳重複 mode。summary 使用空工具集合，允許 messages=[]，完整 script 與 validationEvidence 必填。公開 Run.authorMode 由 skillId 推導。完整 wire 規格見 mvp-v7。
-
+author 任務仍共用原 FIFO／author.json，新增可信 skillId（test-author／acceptance-summary）、skillVersion="1"、allowedTools、editingSessionId、contextRevision、sourceVersion／conversationSummary；不傳重複 mode。summary 使用空工具集合，允許 messages=[]，完整 script 與 validationEvidence 必填。公開 Run.authorMode 由 skillId 推導。完整格式見[平台契約](../../contracts/whippet-v1.md)。
 
 放棄須等該週期 Run 全終態，且已派送 attempt 的 slot 由 Manager heartbeat 確認回收才完成；正式 Run 不取消。晚到／重送結果不會建立草稿、套用到新週期或續排驗證。服務重啟後由原 Engine Tick 繼續收尾，不需另一套排程。
 
@@ -231,7 +232,7 @@ author 任務仍共用原 FIFO／author.json，新增可信 skillId（test-autho
 
 發布在同一 DB transaction 內沿 Workspace／Test／Session／Draft 鎖序核對目前 revision、驗證內容雜湊／腳本／timeout／設定、succeeded、使用者確認，以及目前 attempt 的 report.html 索引與實體檔案可讀且大小相符；另需相同 session／contextRevision／validation attempt 的成功摘要。任一門檻不符不建立版本；缺確認回 400，驗證、摘要或報告不符回 409。同一發布確認重送回傳原版本，不重複產生版本。
 
-發布版本、歷史 revision 與 Run 腳本／設定快照由 DB trigger 防止修改；草稿後續修改不影響已建立 Run。正式 Run 只執行已發布版本，未發布回 409。Run 增加 `kind`、`draftRevision?`、`versionId?`。M1 種子版本保留原資料，Version 的 `validationRunId` 為 null；M2 新發布版本會附對應 validation Run ID。
+發布版本、歷史 revision 與 Run 腳本／設定快照由 DB trigger 防止修改；草稿後續修改不影響已建立 Run。正式 Run 只執行已發布版本，未發布回 409。Run 增加 `kind`、`draftRevision?`、`versionId?`。種子版本的 `validationRunId` 為 null，經發布流程建立的版本會附對應 validation Run ID。
 
 目前沒有額外的 Server result ACK／完整 reconcile 訊息；Manager 斷線重連時需補送 journal 中尚未確認的終態。發送失敗不建立新 attempt，也不自動重跑測試。
 
@@ -256,15 +257,15 @@ Content-Type: application/octet-stream
 | `data/<40位小寫SHA1>.zip` | 64 MiB | ZIP＋MD 合併最多 32 檔／128 MiB | `application/zip` |
 | `data/<40位小寫SHA1>.md` | 1 MiB | 同上，與 PNG 獨立 | `text/markdown; charset=utf-8` |
 
-ZIP／MD 需 migration `007_failure_evidence.sql`。Server 核對檔名 SHA1、ZIP 基本 PK0304／PK0506 signature 與 Markdown UTF-8；ZIP 不解壓、不驗整包、不執行。兩類下載強制 `Content-Disposition: attachment; filename="<hash.ext>"`、nosniff 與 `sandbox; default-src 'none'`，不在管理頁渲染 Markdown。影片、任意副檔名與 root-level `trace.zip`／`error-context.md` 不接受。
+Server 核對檔名 SHA1、ZIP 基本 PK0304／PK0506 signature 與 Markdown UTF-8；ZIP 不解壓、不驗整包、不執行。兩類下載強制 `Content-Disposition: attachment; filename="<hash.ext>"`、nosniff 與 `sandbox; default-src 'none'`，不在管理頁渲染 Markdown。影片、任意副檔名與 root-level `trace.zip`／`error-context.md` 不接受。
 
 GET `/api/runs/:id/artifacts` 回 `{items:[{name,size,contentType,url}]}`，依 name 排序，只列當前 attempt 已登記且符合 kind 的附件。已知 Run 無附件回空陣列，未知 Run 回 404；不回 storage key、token 或主機路徑。ZIP／MD 下載連結應放在平台頁面、HTML 報告 sandbox 外；trace 下載後以本機既有 Playwright Trace Viewer 開啟。
 
-PNG 沿用同一組上傳／下載端點，name 可為 `data/<hash>.png`。report.html 保持原路徑，內部相對圖片網址不改寫；PNG 回應為 image/png。請先上傳 PNG 再上傳報告／送 result。Server 在 Run row lock 下核對 PNG 配額，重送同檔名不重占名額；成功檢查只計 report.html／results.json，PNG 不影響兩份報告門檻。此功能需 migration `005_report_screenshots.sql`。
+PNG 沿用同一組上傳／下載端點，name 可為 `data/<hash>.png`。report.html 保持原路徑，內部相對圖片網址不改寫；PNG 回應為 image/png。請先上傳 PNG 再上傳報告／送 result。Server 在 Run row lock 下核對 PNG 配額，重送同檔名不重占名額；成功檢查只計 report.html／results.json，PNG 不影響兩份報告門檻。
 
-`report.html` 保留原生報告與相對 PNG 路徑。回應設定 CSP sandbox，允許 inline scripts／styles，以及同源、data/blob 圖片；connect-src 維持 none，script-src 不開放外部來源，避免報告腳本操作 SPA。Server 在原報告 script 前注入記憶體 storage shim，讓 Playwright 設定可在 opaque sandbox 中讀寫 localStorage／sessionStorage；資料只留在本頁，重新整理即清空，不加入 allow-same-origin。注入只改變 HTTP 呈現，保存的附件與 SHA256 不變；回應 ETag 使用 `-storage-png-v1` 後綴。M6 不提供 HTML 內嵌 trace viewer，也不為原生 trace 按鈕或 Copy prompt 放寬 script／connect／download 限制。
+`report.html` 保留原生報告與相對 PNG 路徑。回應設定 CSP sandbox，允許 inline scripts／styles，以及同源、data/blob 圖片；connect-src 維持 none，script-src 不開放外部來源，避免報告腳本操作 SPA。Server 在原報告 script 前注入記憶體 storage shim，讓 Playwright 設定可在 opaque sandbox 中讀寫 localStorage／sessionStorage；資料只留在本頁，重新整理即清空，不加入 allow-same-origin。注入只改變 HTTP 呈現，保存的附件與 SHA256 不變；回應 ETag 使用 `-storage-png-v1` 後綴。不提供 HTML 內嵌 trace viewer，也不為原生 trace 按鈕或 Copy prompt 放寬 script／connect／download 限制。
 
-Manager WebSocket 輸出先 Marshal 完整 JSON，再用 Gorilla 未壓縮的 server WriteMessage 單 frame 路徑，支援 x/net JSON.Receive。4096-byte buffer 與 2 MiB script 契約不變；跨函式庫長 payload 回歸測試位於 `internal/gateway/websocket_interop_test.go`（wsinterop tag，需現有 x/net 0.56.0 與配對 Go >=1.25，獨立暫存 modfile，不新增 production 依賴）。
+Manager WebSocket 輸出先 Marshal 完整 JSON，再用 Gorilla 未壓縮的 server WriteMessage 單 frame 路徑，支援 x/net JSON.Receive。4096-byte buffer 與 2 MiB script 契約不變；跨函式庫長 payload 回歸測試位於 `internal/gateway/websocket_interop_test.go`（`wsinterop` tag，以獨立暫存 modfile 執行，不新增 production 依賴）。
 
 ## 對話與 author
 
@@ -284,9 +285,9 @@ Manager 上傳 `author.json {message,script?,requestValidation}` 後回 succeede
 - 無 script 時保留原稿；requestValidation 只在無衝突且非空草稿時建立固定結果 revision 的 validation Run，不占住 author Worker 等待。
 - assistant 訊息保留 baseRevision、變更時的 appliedRevision、任何已生成的 proposedScript，以及續接的 validationRunId。baseScript 由既有 draft_revisions 關聯取得，重新開啟仍可比較前後差異。
 
-author 終態、assistant 訊息、revision 與續接驗證一起提交；重複 result 先辨識原始回報狀態再返回，不重複套用或排工作。取消／失敗不套用候選稿，provider 錯誤採固定遮蔽訊息；無效 author.json 會成為 failed，保留已存對話與草稿。author 成功只需 author.json；M2 validation／發布的兩份報告與人工確認門檻維持不變，不會自動發布。
+author 終態、assistant 訊息、revision 與續接驗證一起提交；重複 result 先辨識原始回報狀態再返回，不重複套用或排工作。取消／失敗不套用候選稿，provider 錯誤採固定遮蔽訊息；無效 author.json 會成為 failed，保留已存對話與草稿。author 成功只需 author.json；validation／發布的兩份報告與人工確認門檻維持不變，不會自動發布。
 
-新增 migration 為 `004_conversations_and_author.sql`。需要原有 ARTIFACT_DIR volume 才能完成 author 結果核對；本階段 Server 沒有新增 AI 環境變數。
+author 結果核對需要持久化的 `ARTIFACT_DIR`。
 
 ## 唯讀即時監看
 
@@ -312,8 +313,7 @@ TEST_DATABASE_URL='postgres://whippet:whippet@localhost:5432/whippet_test?sslmod
   go test -tags=integration ./internal/server/assembly -run TestPostgresQueueAndAttemptInvariants -count=1
 ```
 
-整合測試會在指定 DB 建立獨立隨機 schema，結束時刪除該 schema；不使用既有應用資料表。需要 schema 建立權限。
-
+整合測試以 Flyway 範本在同一 PostgreSQL 建立隨機名稱的資料庫，結束時刪除，不使用既有應用資料表。需要 `CREATE DATABASE` 權限。執行全部整合測試與串接 Worker 的方式見[驗證原則](../../.agent-rules/verification.md)。
 
 ## Agent 撰稿（受管、外部、委派）
 

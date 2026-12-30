@@ -123,22 +123,27 @@ Docker 不可用、缺映像或探測框架失敗時，該映像標為 `unverifi
 
 ## 直接依賴與授權盤點
 
-2026-11-11 依專案 manifest、已安裝套件 LICENSE 與 Go module cache 核對。此表是直接依賴盤點，未涵蓋全部傳遞依賴或容器組件，也不取代各套件原始 LICENSE／NOTICE。
+2026-12-30 依 manifest、已安裝套件 metadata 與 Go module cache 核對。此表是直接依賴盤點，未涵蓋全部傳遞依賴或容器組件，也不取代各套件原始 LICENSE／NOTICE。上方映像實物盤點仍為 2026-11-12 的舊映像，升級後的映像尚未重新盤點。
 
 | 模組 | 依賴與版本 | 授權 |
 | --- | --- | --- |
-| Web | react、react-dom 19.2.0 | MIT |
-| Web 開發 | @types/node 22.18.6、@types/react／@types/react-dom 19.2.2 | MIT |
-| Web 開發 | @vitejs/plugin-react 5.0.4、vite 7.1.9（core） | MIT |
-| Web 開發 | typescript 5.9.3 | Apache-2.0 |
+| Web | react、react-dom 19.3.1，react-markdown 10.1.0 | MIT |
+| Web | @agent-gateway/ui 0.1.0（`apps/web/vendor/`） | 套件未標示 |
+| Web 開發 | @types/node 26.6.12、@types/react 19.3.4、@types/react-dom 19.3.0、@vitejs/plugin-react 6.4.0、vite 8.4.6 | MIT |
+| Web 開發 | typescript 7.1.2 | Apache-2.0 |
+| Web 開發 | axe-core 4.14.1 | MPL-2.0 |
 | Server | github.com/gorilla/websocket v1.5.3 | BSD-2-Clause |
-| Server | github.com/lib/pq v1.10.9 | MIT |
-| Manager | golang.org/x/net v0.56.0 | BSD-3-Clause |
-| Worker | @playwright/test 1.64.1 | Apache-2.0 |
-| Worker 開發 | @types/node 22.10.2 | MIT |
-| Worker 開發 | typescript 5.7.3 | Apache-2.0 |
+| Server | github.com/lib/pq v1.12.3 | MIT |
+| Server | github.com/go-jose/go-jose/v4 v4.1.9、github.com/kywk/rudy v0.2.0 | Apache-2.0 |
+| Server | github.com/modelcontextprotocol/go-sdk v1.9.1 | MIT 轉換至 Apache-2.0 中 |
+| Server | github.com/kywk/corgi/sdks/go v0.1.0 | 模組內無授權檔 |
+| Server、Manager | golang.org/x/net v0.65.0 | BSD-3-Clause |
+| Worker | @playwright/test 1.66.1、ai 7.1.23、@ai-sdk/openai 4.0.145 | Apache-2.0 |
+| Worker | @earendil-works/pi-agent-core、@earendil-works/pi-ai 1.12.0，zod 4.6.7 | MIT |
+| Worker 開發 | @types/node 26.6.12 | MIT |
+| Worker 開發 | typescript 7.1.2 | Apache-2.0 |
 
-Dockerfile 宣告的 runtime 基底包括 Playwright v1.64.1-noble、distroless static-debian12、Alpine 3.23.2（另含 docker-cli／ca-certificates）、Nginx 1.28.0-alpine 與 PostgreSQL 16.11-bookworm。映像內 OS、瀏覽器、FFmpeg、Node.js／npm 與其他組件各有授權；本輪未完成逐項核實，不能以 Playwright 的 Apache-2.0 概括整張映像。發布映像前仍須補齊適用的第三方聲明。Whippet 本身的 LICENSE 仍待使用者選定。
+Dockerfile 宣告的 runtime 基底包括 Playwright v1.66.1-noble、distroless static-debian13、Alpine 3.25.1（另含 docker-cli／ca-certificates）、Nginx 1.30.9-alpine 與 PostgreSQL 16.16-bookworm。映像內 OS、瀏覽器、FFmpeg、Node.js／npm 與其他組件各有授權；本輪未完成逐項核實，不能以 Playwright 的 Apache-2.0 概括整張映像。發布映像前仍須補齊適用的第三方聲明。Whippet 本身的 LICENSE 仍待使用者選定。
 
 
 [離線盤點腳本](../../scripts/release/inventory-images.py)

@@ -1,6 +1,6 @@
 # WP-01 離線重播
 
-從 Whippet 根目錄同一個乾淨版本執行。需要 macOS、Python 3.10+、Go 1.23、Node 22.24、Docker，預先備好 Go 模組、~/.npm 內 Worker lockfile 的套件、postgres:16-alpine 與 flyway/flyway:13.13.0。使用本機 Docker，勿連共用資料庫。重跑會覆寫同名證據，先確認可替換。
+從 Whippet 根目錄同一個乾淨版本執行。需要 macOS、Python 3.10+、Go 1.27.5、Node 22.19+、Docker，預先備好 Go 模組、~/.npm 內 Worker lockfile 的套件、postgres:16-alpine 與 flyway/flyway:13.15.0。使用本機 Docker，勿連共用資料庫。重跑會覆寫同名證據，先確認可替換。
 
 ```bash
 set -eu

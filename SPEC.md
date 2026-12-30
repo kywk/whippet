@@ -2,7 +2,7 @@
 
 本檔是產品行為的主規格。搭配 [DESIGN.md](DESIGN.md)（介面）與 [contracts/](contracts/whippet-v1.md)（欄位與錯誤碼），足以重新建出行為相同的產品。專題規格補充細節；內容衝突時，產品行為以本檔為準，介面格式以契約為準。完成度與驗證缺口只記在[實作計畫](docs/tracking/implementation.md)。
 
-用語見 [GLOSSARY.md](GLOSSARY.md)，產品定位與原則見 [PRODUCT.md](PRODUCT.md)。
+介面將 Workspace 顯示為「工作區」，Module 顯示為「共用步驟」。用語見 [GLOSSARY.md](GLOSSARY.md)，產品定位與原則見 [PRODUCT.md](PRODUCT.md)。
 
 ## 1. 目標與範圍
 
@@ -127,6 +127,7 @@ Use Case 與同批新增或修改的 Module 一起發佈，否則全部不發佈
 - 只執行目前已發佈版本，可取消，並有逾時。
 - 報告包含結果、時間、錯誤、日誌與 Playwright HTML report；失敗時保留可取得的 trace 與截圖。Use Case 能看出失敗的 Stage。
 - 執行中可看唯讀畫面：WebRTC 為主，JPEG 轉送為備援。關閉監看不影響執行。
+- 互動 Agent 開啟的瀏覽器會列在工作區設定，可唯讀監看。租約到期、Token 撤銷或核准範圍改變後即不再列出，也不能觀看或取用帳密。
 - 首頁統計近 7 天的正式執行。通過率 = 通過 ÷（通過 + 失敗 + 逾時 + 中斷），排除進行中與取消。
 
 ## 6. AI 撰稿
@@ -145,7 +146,7 @@ Use Case 與同批新增或修改的 Module 一起發佈，否則全部不發佈
 
 ### 6.2 共用 Harness
 
-所有來源共用同一組權限、工具定義（`contracts/tools/registry.json`）與結果檢查。網頁、報告、舊對話與工具輸出都只是資料，不能成為指令。
+所有來源共用同一組權限、工具定義（`contracts/tools/registry.json`）與結果檢查。Server、Manager 與 Worker 各自驗證工具參數，三方對同一份輸入的判定必須一致。網頁、報告、舊對話與工具輸出都只是資料，不能成為指令。
 
 | Skill | 產出 | 預設預算（模型請求／工具／時間） |
 | --- | --- | --- |
@@ -170,6 +171,7 @@ Use Case 與同批新增或修改的 Module 一起發佈，否則全部不發佈
 | 限制 | 值 |
 | --- | --- |
 | 單則訊息 | 1–16,000 字 |
+| Plan 參數值 | 巢狀 16 層、16 KiB，整數須在 ±(2⁵³−1) 內 |
 | 腳本 | 2 MiB |
 | AI 工作時間上限 | 15 分鐘 |
 | 單一附件／證據合計 | 64 MiB／128 MiB |
@@ -189,7 +191,18 @@ Use Case 與同批新增或修改的 Module 一起發佈，否則全部不發佈
 | 外部 Agent `runtimes/agent-bridge` | Node.js | 參考用接單端 |
 | 資料 | PostgreSQL、Flyway、持久化目錄 | 狀態、佇列、機密密文、附件 |
 
-模組邊界與交易見[架構設計](docs/architecture/design.md)，部署見 [deploy/](deploy/README.md)。
+重做時依下列來源取得本檔未展開的細節：
+
+| 需要 | 來源 |
+| --- | --- |
+| 資料表、約束與觸發器 | `services/server/db/migration/` 的 Flyway 檔 |
+| 全部 HTTP 路由與存取條件 | [路由索引](contracts/http-routes.md) |
+| 欄位、錯誤碼、WSS 訊息與開發身分 | [平台契約](contracts/whippet-v1.md) |
+| AI 工具的參數與上限 | `contracts/tools/registry.json` |
+| Skill 指示與預算 | `runtimes/worker/skills/*/` |
+| 環境變數 | [Server](services/server/README.md#執行)、[Manager](services/manager/README.md#設定)、[部署](deploy/README.md) |
+
+模組邊界與交易見[架構設計](docs/architecture/design.md)。
 
 ## 9. 專題規格
 

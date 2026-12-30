@@ -1,6 +1,6 @@
 # W3-01 晴日小舖 sunny-cart-v2
 
-僅在隔離環境執行。使用 Node 22、Worker 鎖定的 Playwright 1.64.1 與 Chromium。
+僅在隔離環境執行。使用 Node 22.19+、Worker 鎖定的 Playwright 1.66.1 與 Chromium。
 在 repo 根目錄執行下列指令。第一行單獨起站，Ctrl-C 關閉。後兩行會自行起站，分別示範全套及指定案例。
 
 ```sh

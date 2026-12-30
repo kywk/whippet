@@ -1,8 +1,8 @@
 # 即時監看（M4）
 
-狀態：M4 本機驗收完成；實際驗收結果以 [實作計畫](../tracking/implementation.md) 為準。
+驗收結果以 [實作計畫](../tracking/implementation.md) 為準。
 
-M4 提供執行中的瀏覽器唯讀畫面，主要使用 WebRTC video，無法建立媒體連線時切換經 Server 轉送的 JPEG 備援。觀看不會取得滑鼠／鍵盤控制，也不會改變測試結果。MVP 每個 Run 同時一位觀看者，沒有觀看者時不擷取畫面。
+Whippet 提供執行中的瀏覽器唯讀畫面，主要使用 WebRTC video，無法建立媒體連線時切換經 Server 轉送的 JPEG 備援。觀看不會取得滑鼠／鍵盤控制，也不會改變測試結果。MVP 每個 Run 同時一位觀看者，沒有觀看者時不擷取畫面。
 
 ## 網路與設定
 

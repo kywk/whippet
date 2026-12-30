@@ -4,9 +4,9 @@ Workspace 的測試網路範圍由 Server 固定，Worker 在自試、正式驗�
 
 受管 author 任務使用 Server 隨 Run 派送的 `author.skillFiles`。內建引擎、Vercel 與 Pi 在送出第一個模型請求前，皆核對 manifest、技能主文、references 與已固定的雜湊。較早建立、只固定雜湊的 Run 可繼續以映像內技能驗證和執行。
 
-v14 指定 Agent 的作者任務由 Manager 啟動 `node dist/author/main.js --managed-model-key`，並以私有 stdin 提供該次任務的 Key。Agent 探測用 `node dist/author/probe.js --managed-model-key`，以一次模型請求核對固定挑戰，將狀態寫入 `/work/output/probe.json`。只有 Manager 在確認容器回收後才釋放名額。入口與格式見 [v14 契約](../../contracts/whippet-v1.md)。
+指定 Agent 的作者任務由 Manager 啟動 `node dist/author/main.js --managed-model-key`，並以私有 stdin 提供該次任務的 Key。Agent 探測用 `node dist/author/probe.js --managed-model-key`，以一次模型請求核對固定挑戰，將狀態寫入 `/work/output/probe.json`。只有 Manager 在確認容器回收後才釋放名額。入口與格式見 [平台契約](../../contracts/whippet-v1.md)。
 
-一次性 Node.js／TypeScript Worker，以真正的 Playwright Test Runner 執行完整 spec，輸出內建 HTML／JSON reporter 結果。映像及 `@playwright/test` 同為 **1.64.1**，依 [Playwright Docker 文件](https://playwright.dev/docs/docker) 保持版本一致；HTML／JSON 與自訂 NDJSON reporter 依 [官方 reporter 介面](https://playwright.dev/docs/test-reporters) 設定。
+一次性 Node.js／TypeScript Worker，以真正的 Playwright Test Runner 執行完整 spec，輸出內建 HTML／JSON reporter 結果。映像及 `@playwright/test` 同為 **1.66.1**，依 [Playwright Docker 文件](https://playwright.dev/docs/docker) 保持版本一致；HTML／JSON 與自訂 NDJSON reporter 依 [官方 reporter 介面](https://playwright.dev/docs/test-reporters) 設定。
 
 ## 輸入與輸出
 
@@ -127,7 +127,7 @@ Playwright 技能來源為 [skills/playwright-authoring/SKILL.md](skills/playwri
 - 先用 browser 工具的 selectorHints 探索；探索參數用 literal CSS／text=，生成的 spec 優先用穩定的 getByRole／getByLabel。
 - listitem 文字通常不是 accessible name；提供 `getByRole('listitem').toHaveText(['alpha'])` 與 `filter({ hasText: 'alpha' })` recipe，依實際預期清單調整斷言。
 - web-first `await expect`、auto-wait、完整 TypeScript import、獨立 page fixture／測試資料；保留測試意圖，避免硬 sleep、無關 timeout／retry、skip／only。
-- 修復先讀 read_validation_report，只改相關步驟；候選只交 update_draft／request_validation，不在 author 執行、不自動發佈。關鍵步驟可用 testInfo.attach 附加 PNG；M6 失敗 trace／MD 支援下載，影片仍未支援。
+- 修復先讀 read_validation_report，只改相關步驟；候選只交 update_draft／request_validation，不在 author 執行、不自動發佈。關鍵步驟可用 testInfo.attach 附加 PNG；失敗 trace／MD 支援下載，影片仍未支援。
 
 [src/author/skill.ts](src/author/skill.ts) 以 `import.meta.url` 定位 package 根目錄的技能 Markdown，剝除 YAML frontmatter、快取正文；不依賴 cwd，也不讀環境或 key。每次 author 啟動工具迴圈時，會在第一次 fetch 前將正文加入 Responses `instructions`，後續回合使用同一份內容。檔案缺少或格式不合法就以固定 `skill_unavailable` 失敗，不帶著空技能繼續請求。
 
@@ -182,11 +182,11 @@ acceptance-summary 必須 allowedTools=[]，可 messages=[]；完整 script 與�
 - Runner 設為 `screenshot: "only-on-failure"`；成功的關鍵步驟在 spec 中手動 `await testInfo.attach('step-name', { body: await page.screenshot({ type: 'png' }), contentType: 'image/png' })`，並在測試 callback 接收 `testInfo`。PNG 補充斷言證據，不等於自動視覺比對。
 - HTML reporter 的 `html/data/<40位小寫SHA-1>.png` 複製到 `output/data/`，全部完成後才輸出 report.html；HTML 原生 `data/` 相對引用不改寫。Manager 先上傳 PNG，再上傳 report.html／results.json，全部成功才送終態。Server 提供 `.../artifacts/data/<hash>.png`，因此報告與圖片須一起保存。
 - 每張 PNG 最多 10 MiB、每 run 最多 32 張／合計 64 MiB。Worker／Manager 檢查受限名稱、regular file、大小與內容 hash，Manager 另驗 PNG header；拒絕 symlink／traversal。PNG 收集失敗時不發布會斷圖的 HTML。
-- **PNG 已支援；M6 失敗 trace ZIP／error-context MD 支援有界匯出下載，影片與其他附件格式仍未支援。** 沒有內嵌 trace viewer。
+- **PNG 已支援；失敗 trace ZIP／error-context MD 支援有界匯出下載，影片與其他附件格式仍未支援。** 沒有內嵌 trace viewer。
 - 基礎設施或語法故障可能沒有 HTML／JSON；只回 failed manifest，不補造成功或仿製 Playwright 報告。
 ## 唯讀即時畫面
 
-沿用 [M4 契約](../../contracts/whippet-v1.md)，不新增套件。Runner 保留完整 spec，以任務專用 tsconfig paths 將 `@playwright/test` 導向產生的 CJS fixture bridge；bridge 從 `playwright/test` 載入原始 API，包住 worker browser fixture。`src/live/observer.ts` 觀察既有 context／page／popup，選擇最近建立且尚未關閉的 page；不自行建立被測頁面。author 在現有 exploration browser 掛同一 observer。API-only 測試未使用 browser 時不強制啟動它。
+沿用 [平台契約](../../contracts/whippet-v1.md)，不新增套件。Runner 保留完整 spec，以任務專用 tsconfig paths 將 `@playwright/test` 導向產生的 CJS fixture bridge；bridge 從 `playwright/test` 載入原始 API，包住 worker browser fixture。`src/live/observer.ts` 觀察既有 context／page／popup，選擇最近建立且尚未關閉的 page；不自行建立被測頁面。author 在現有 exploration browser 掛同一 observer。API-only 測試未使用 browser 時不強制啟動它。
 
 Manager 經 `/work/live/control.json` 原子更新 `{viewerId,mode,expiresAt,iceServers,answer?}`，expiresAt 為 Unix 毫秒。Worker 每 250 ms 檢查；沒有有效租約時不擷取、不開 helper。原子 state.json 含 viewerId／state／transport／offer；最新 JPEG 為 `<viewerId>.jpg`，限制 1 MiB，沒有歷史影格佇列。這些都是暫存媒體資料，不是報告附件，不寫入 input、journal 或 log。
 
@@ -202,7 +202,7 @@ helper subprocess 只接收 PATH／HOME／TMPDIR／LANG／DISPLAY／PLAYWRIGHT_B
 WHIPPET_LIVE_BROWSER_TEST=1 node --test dist/live/live.test.js
 ```
 
-限制：直接使用非 bridge 匯入、自行 `chromium.launch()`／外部 connect 的獨立 browser process 不保證被觀察；目前不提供換頁 UI、音訊或鍵鼠控制。每 Run 一位 viewer。helper 增加一個 Chromium，維持既有 1 GiB／1 CPU／256 PID 限額。M4 Mac 原生真 video／JPEG／停止後 Run 完成已通過；跨網與真實 TURN 尚未驗證。即時 video 不等於支援影片報告附件；M6 trace／MD 見下節，既有 PNG 管線維持原樣。
+限制：直接使用非 bridge 匯入、自行 `chromium.launch()`／外部 connect 的獨立 browser process 不保證被觀察；目前不提供換頁 UI、音訊或鍵鼠控制。每 Run 一位 viewer。helper 增加一個 Chromium，維持既有 1 GiB／1 CPU／256 PID 限額。Mac 原生真 video／JPEG／停止後 Run 完成已通過；跨網與真實 TURN 尚未驗證。即時 video 不等於支援影片報告附件；M6 trace／MD 見下節，既有 PNG 管線維持原樣。
 
 官方 API 依據：[Screencast](https://playwright.dev/docs/api/class-screencast)、[fixtures](https://playwright.dev/docs/test-fixtures)、[tsconfig paths](https://playwright.dev/docs/test-typescript#tsconfig-path-mapping)、[canvas.captureStream](https://developer.mozilla.org/en-US/docs/Web/API/HTMLCanvasElement/captureStream)。
 
@@ -226,7 +226,7 @@ Runner 可接收 `files:[{path,content,origin}]`：恰一個 `tests/test.spec.ts
 
 任一檔案 origin=ai 時，整個 bundle 以 AI 來源執行並要求已確認的 Workspace scope；頂層 scriptOrigin=manual 不能覆寫這項判定。路徑逃逸、重複檔案、symlink 寫入均拒絕。Server 固定版本及發佈資格，Worker 不重新計算 bundle 發佈 hash。
 
-原生 HTML／JSON 報告保留 `test.step`；自訂 log 會標示失敗的 Stage。M10 bundle smoke 使用合成頁面，成功／刻意失敗各一次：
+原生 HTML／JSON 報告保留 `test.step`；自訂 log 會標示失敗的 Stage。bundle smoke 使用合成頁面，成功／刻意失敗各一次：
 
 ```sh
 WHIPPET_M10_BROWSER_TEST=1 node --test --test-name-pattern='M10 real' dist/bundle.test.js

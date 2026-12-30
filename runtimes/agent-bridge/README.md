@@ -4,7 +4,7 @@
 
 ## 建置與執行
 
-需要 Node 22.12 以上及 monorepo 內的 Worker 依賴。兩種 adapter 共用 Worker lockfile、registry、skills 與 Harness。
+需要 Node 22.19 以上及 monorepo 內的 Worker 依賴。兩種 adapter 共用 Worker lockfile、registry、skills 與 Harness。
 
 ```sh
 npm ci --prefix runtimes/worker
@@ -85,7 +85,7 @@ check-in 回傳的 `probes[]` 由 `src/probe` 處理：實啟並關閉 Chromium 
 Bridge 只需主動連出 HTTPS 到 Whippet Server，不開入站埠，不需要 Docker 或 Whippet 原始碼樹。
 
 1. **打包（建置機，乾淨 checkout）**：`sh runtimes/agent-bridge/scripts/pack.sh [輸出目錄]` 會 `npm ci`、建置、跑 Bridge 測試，產出 `whippet-agent-bridge-<rev>.tar.gz` 與 `.sha256`。壓縮檔內含 `runtimes/worker`（dist、skills、僅 production 依賴）與 `runtimes/agent-bridge/dist`，保持 Bridge 相對匯入的目錄結構。傳到 Agent 主機後先核對 SHA-256，再解開。
-2. **前置**：Node 22.12+；Chromium（探測與受管登入／證據要用）：`npx --prefix runtimes/worker playwright install chromium`（離線環境預載瀏覽器並設 `PLAYWRIGHT_BROWSERS_PATH`；Linux 另需 `playwright install-deps` 對應的系統套件）。
+2. **前置**：Node 22.19+；Chromium（探測與受管登入／證據要用）：`npx --prefix runtimes/worker playwright install chromium`（離線環境預載瀏覽器並設 `PLAYWRIGHT_BROWSERS_PATH`；Linux 另需 `playwright install-deps` 對應的系統套件）。
 3. **私有目錄**：建立 0700 目錄（例 `/var/lib/whippet-bridge/`，擁有者為專用服務帳號），其下放設定檔、憑證檔、journal；檔案一律 0600。
 4. **受控根目錄**：在設定檔 `probeRoots` 以 `rootId → 絕對路徑` 登記允許 Agent 讀寫的目錄（僅存本機，不送 Server）。唯讀目錄不試寫；越界連結以 realpath 判定拒絕。
 5. **宿主設定**：設定檔 `routes` 把主 Skill 對到 `cli`、`a2a` 或 `mcp`。CLI 登記絕對路徑 executable 與參數樣板；A2A 釘選 `cardSha256`；MCP 使用工作區 Agent Token（`--token-file`）。任務資料不能增減宿主（見上一節）。
