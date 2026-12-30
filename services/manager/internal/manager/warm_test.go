@@ -79,3 +79,73 @@ func TestWarmIsolation(t *testing.T) {
 		t.Fatal("dirty directory accepted", err)
 	}
 }
+
+// fakeDocker puts a scripted docker first on PATH; $1 is the subcommand.
+func fakeDocker(t *testing.T, script string) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte("#!/bin/sh\n"+script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+func TestPreheatAcceptsOnlyTheReadyMarker(t *testing.T) {
+	r := record{Kind: "author", BlankID: newID()}
+	for name, c := range map[string]struct {
+		start string
+		ok    bool
+	}{
+		"ready":           {`: > "$WORK/.blank-ready"`, true},
+		"unexpected file": {`: > "$WORK/script.ts"`, false},
+		"extra file":      {`: > "$WORK/script.ts"; : > "$WORK/.blank-ready"`, false},
+		"marker is a dir": {`mkdir "$WORK/.blank-ready"`, false},
+		"start failed":    {`exit 1`, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("WORK", dir)
+			fakeDocker(t, `[ "$1" = start ] || exit 0`+"\n"+c.start+"\n")
+			err := (dockerCLI{}).preheat(t.Context(), r, dir)
+			if (err == nil) != c.ok {
+				t.Fatal(err)
+			}
+			if entries, _ := os.ReadDir(dir); c.ok && len(entries) != 0 {
+				t.Fatal("the attempt would start in a dirty directory")
+			}
+		})
+	}
+}
+
+func TestSweepRemovesOnlyUnownedBlanks(t *testing.T) {
+	m, d, _ := lifecycleManager(t, 1)
+	orphan, owned, finished := newID(), newID(), newID()
+	m.mu.Lock()
+	m.records["owned"] = record{AttemptID: "owned", BlankID: owned, Phase: "running"}
+	m.records["finished"] = record{AttemptID: "finished", BlankID: finished, Phase: "complete"}
+	m.mu.Unlock()
+	runs := filepath.Join(m.cfg.WorkDir, "runs")
+	keep := []string{blankPrefix + owned, blankPrefix + "not-an-id", newID()}
+	gone := []string{blankPrefix + orphan, blankPrefix + finished}
+	for _, name := range append(append([]string{}, keep...), gone...) {
+		if err := os.Mkdir(filepath.Join(runs, name), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := m.sweepBlanks(); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range keep {
+		if _, err := os.Stat(filepath.Join(runs, name)); err != nil {
+			t.Errorf("%s was removed", name)
+		}
+	}
+	for _, name := range gone {
+		if _, err := os.Stat(filepath.Join(runs, name)); !os.IsNotExist(err) {
+			t.Errorf("%s was kept", name)
+		}
+	}
+	if len(d.removing) != len(gone) {
+		t.Fatalf("removed %d containers, want %d", len(d.removing), len(gone))
+	}
+}

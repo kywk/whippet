@@ -1,5 +1,5 @@
 module whippet/services/manager
 
-go 1.25.0
+go 1.27.5
 
-require golang.org/x/net v0.56.0
+require golang.org/x/net v0.65.0

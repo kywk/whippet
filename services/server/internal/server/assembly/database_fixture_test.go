@@ -93,7 +93,7 @@ func prepareTemplate() error {
 			}
 			u.Host = net.JoinHostPort("host.docker.internal", port)
 		}
-		args = []string{"run", "--rm", "--add-host", "host.docker.internal:host-gateway", "-v", migrations + ":/flyway/sql:ro", "-v", seed + ":/flyway/seed:ro", "-e", "FLYWAY_URL", "-e", "FLYWAY_USER", "-e", "FLYWAY_PASSWORD", "flyway/flyway:13.13.0"}
+		args = []string{"run", "--rm", "--add-host", "host.docker.internal:host-gateway", "-v", migrations + ":/flyway/sql:ro", "-v", seed + ":/flyway/seed:ro", "-e", "FLYWAY_URL", "-e", "FLYWAY_USER", "-e", "FLYWAY_PASSWORD", "flyway/flyway:13.15.0"}
 		migrations = "/flyway/sql"
 		seed = "/flyway/seed"
 	}

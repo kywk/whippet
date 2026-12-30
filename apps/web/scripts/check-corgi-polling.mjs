@@ -1,27 +1,21 @@
 // Run with apps/web and runtimes/worker dependencies installed. No server required.
 import assert from 'node:assert/strict';
-import { build } from 'esbuild';
 import { chromium } from '../../../runtimes/worker/node_modules/playwright/index.mjs';
+import { bundleFixture } from './load-module.mjs';
 
-const bundle = await build({
-  stdin: {
-    resolveDir: import.meta.dirname,
-    contents: `
-      import { createElement, act } from 'react';
-      import { createRoot } from 'react-dom/client';
-      import { WorkspaceCorgiLink } from '../src/CorgiLink';
-      import { ApiError } from '../src/api';
-      window.fixture = { createElement, act, createRoot, WorkspaceCorgiLink, ApiError };
-    `,
-  },
-  bundle: true, write: false, jsx: 'automatic', define: { 'import.meta.env': '{}' },
-});
+const fixture = await bundleFixture(`
+  import { createElement, act } from 'react';
+  import { createRoot } from 'react-dom/client';
+  import { WorkspaceCorgiLink } from '../src/CorgiLink';
+  import { ApiError } from '../src/api';
+  window.fixture = { createElement, act, createRoot, WorkspaceCorgiLink, ApiError };
+`);
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
 try {
   const page = await browser.newPage();
   await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
   await page.clock.pauseAt(new Date('2026-01-01T00:00:01Z'));
-  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  await page.addScriptTag({ content: fixture });
   await page.evaluate(() => {
     window.IS_REACT_ACT_ENVIRONMENT = true;
     const { createElement, act, createRoot, WorkspaceCorgiLink, ApiError } = window.fixture;

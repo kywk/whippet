@@ -1,5 +1,10 @@
 # 驗證原則
 
+## 準備
+
+- Go 與 Node 版本以 `go.mod` 與 `package.json` 的 `engines` 為準。shell 若設有 `GOROOT`，先取消，避免用到舊工具鏈。
+- 瀏覽器檢查需要鎖檔版本的 Playwright Chromium，Web 另需 WebKit：`npx --prefix runtimes/worker playwright install chromium webkit`。放在非預設目錄時設 `PLAYWRIGHT_BROWSERS_PATH`，Server 與 Worker 串接測試同樣讀取。缺少瀏覽器造成的失敗不算產品缺陷。
+
 ## 指令
 
 | 模組 | 指令（在模組目錄執行） |
@@ -18,6 +23,9 @@
 - 文案、樣式與文件直接檢視，不寫鏡像實作的測試。
 - Harness 規則或 adapter 變更，從內建、各 adapter、MCP 互動與接單的正常入口，各驗一次放行與拒絕。
 - 替身、合成資料與真實環境的結果分開回報。環境不可用時標為未驗證，其他工作照常進行。
+
+- 三處共用的工具參數驗證（Server、Manager、Worker）以 `contracts/testdata/tool-schema.json` 為同一份案例，修改任一處先補案例。
+- 新增或移除 HTTP 路由時更新 `contracts/http-routes.md`，由 Server 單元測試比對。
 
 ## 隔離
 

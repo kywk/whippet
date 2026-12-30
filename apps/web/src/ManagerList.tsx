@@ -26,8 +26,8 @@ function ManagerRow({ node, api, workspaces, refresh, onAccessChanged }: { node:
   const mutation = useAiMutation(onAccessChanged, refresh);
   return <li><div><strong>{node.name}</strong><p>{connection[node.connection]} · {control[node.control]}</p>
     <p>最近心跳 {node.lastActivityAt ? formatDate(node.lastActivityAt) : '尚無紀錄'} · 容量 {node.capacity.total ?? '未知'} · 占用 {node.capacity.occupied} · 可用 {node.capacity.available ?? '未知'}</p>
-    {node.allowedActions.includes('assign') && <fieldset disabled={mutation.busy}><legend>Workspace 指派</legend>
-      <label><input type="checkbox" checked={scope === null} onChange={e => setScope(e.target.checked ? null : [])} />所有使用中的 Workspace</label>
+    {node.allowedActions.includes('assign') && <fieldset disabled={mutation.busy}><legend>工作區指派</legend>
+      <label><input type="checkbox" checked={scope === null} onChange={e => setScope(e.target.checked ? null : [])} />所有使用中的工作區</label>
       {scope !== null && workspaces.map(w => <label key={w.id}><input type="checkbox" checked={scope.includes(w.id)} onChange={e => setScope(e.target.checked ? [...scope, w.id] : scope.filter(id => id !== w.id))} />{w.name}</label>)}
       <button disabled={scope?.length === 0} onClick={() => mutation.submit(async signal => { await api.changeResource(node.id, { action: 'assign', revision: node.revision, workspaceIds: scope }, signal); refresh(); })}>儲存指派</button>
     </fieldset>}

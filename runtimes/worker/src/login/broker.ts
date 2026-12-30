@@ -11,7 +11,7 @@ export async function loginBroker(client:CredentialClient,uid?:number):Promise<{
   const server=createServer((socket)=>{
     sockets.add(socket);socket.on('close',()=>sockets.delete(socket));socket.on('error',()=>undefined);socket.setTimeout(15000,()=>socket.destroy());
     let buffer=Buffer.alloc(0),received=false;
-    socket.on('data',(data)=>{
+    socket.on('data',(data:Buffer)=>{
       if(received){socket.destroy();return;}buffer=Buffer.concat([buffer,data]);if(buffer.length>MAX_CREDENTIAL_FRAME){socket.destroy();return;}const n=buffer.indexOf(10);if(n<0)return;received=true;
       void (async () => {
         try {

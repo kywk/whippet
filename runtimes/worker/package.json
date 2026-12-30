@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.19.0"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
@@ -21,15 +21,15 @@
     "test:memory": "node --test dist/author/conversation-memory*.test.js"
   },
   "dependencies": {
-    "@ai-sdk/openai": "4.0.118",
-    "@mariozechner/pi-agent-core": "0.73.1",
-    "@mariozechner/pi-ai": "0.73.1",
-    "@playwright/test": "1.64.1",
-    "ai": "7.0.173",
-    "zod": "4.1.12"
+    "@ai-sdk/openai": "4.0.145",
+    "@earendil-works/pi-agent-core": "1.12.0",
+    "@earendil-works/pi-ai": "1.12.0",
+    "@playwright/test": "1.66.1",
+    "ai": "7.1.23",
+    "zod": "4.6.7"
   },
   "devDependencies": {
-    "@types/node": "22.10.2",
-    "typescript": "5.7.3"
+    "@types/node": "26.6.12",
+    "typescript": "7.1.2"
   }
 }

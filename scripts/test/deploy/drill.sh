@@ -20,7 +20,7 @@ cleanup() { docker rm -f aa14b-srv-$ID aa14b-srv2-$ID >/dev/null 2>&1 || true
 trap cleanup EXIT HUP INT TERM
 for d in $A $B $E; do docker exec "$PG" psql -U whippet -d postgres -qc "CREATE DATABASE $d"; done
 flyway() { db=$1; shift; docker run --rm --add-host host.docker.internal:host-gateway -v "$SQL:/flyway/sql:ro" \
-  -e FLYWAY_URL=jdbc:postgresql://$HOSTDB/$db -e FLYWAY_USER=whippet -e FLYWAY_PASSWORD=whippet flyway/flyway:13.13.0 "$@"; }
+  -e FLYWAY_URL=jdbc:postgresql://$HOSTDB/$db -e FLYWAY_USER=whippet -e FLYWAY_PASSWORD=whippet flyway/flyway:13.15.0 "$@"; }
 server() { name=$1; db=$2; docker run -d --name "$name" --add-host host.docker.internal:host-gateway \
   -e DATABASE_URL="postgres://whippet:whippet@$HOSTDB/$db?sslmode=disable" -e MANAGER_TOKEN=drill-token \
   whippet-server:$TAG >/dev/null; }

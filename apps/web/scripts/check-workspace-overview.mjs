@@ -129,6 +129,17 @@ try {
   await button('更新執行紀錄').click();
   await refreshed;
   assert.equal(formalReads, initialReads + 1);
+  // The side panel is narrow on desktop; it must keep the desktop padding of its neighbour.
+  assert.deepEqual(await page.locator('.workspace-home-panel-head').evaluateAll(heads => heads.map(head => getComputedStyle(head).paddingInline)), ['20px', '20px']);
+  // The search hint fits beside the shortcut at the default rail width.
+  assert.ok(await input.evaluate(field => {
+    const text = document.createElement('canvas').getContext('2d');
+    text.font = getComputedStyle(field).font;
+    return text.measureText(field.placeholder).width <= field.clientWidth;
+  }));
+  // Moving focus to a page title announces it without drawing a control's focus ring.
+  await page.locator('#workspace-overview-title').focus();
+  assert.equal(await page.locator('#workspace-overview-title').evaluate(title => getComputedStyle(title).outlineStyle), 'none');
   await checkNavigation(page);
   for (const width of [1440, 1280, 1024, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });

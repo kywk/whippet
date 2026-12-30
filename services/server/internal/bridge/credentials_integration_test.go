@@ -283,6 +283,16 @@ func TestCredentialToolAndDirectModesDeliverToDifferentRecipients(t *testing.T) 
 	if got["delivered:"] != 2 || got["denied:recipient_mismatch"] != 2 || got["denied:disclosure_missing"] != 1 || got["denied:mode_not_deliverable"] != 1 {
 		t.Fatalf("audit %v", got)
 	}
+	// The audit list shows this workspace and instance only, newest first.
+	audit, err := ce.service.ListCredentialAudit(ce.ctx, ce.ws, ce.inst.ID, 2)
+	if err != nil || len(audit) != 2 || audit[0].Reason != "mode_not_deliverable" || audit[0].CreatedAt.Before(audit[1].CreatedAt) {
+		t.Fatalf("%+v %v", audit, err)
+	}
+	for _, key := range [][2]string{{ce.ws2, ce.inst.ID}, {ce.ws, core.NewID()}} {
+		if audit, err = ce.service.ListCredentialAudit(ce.ctx, key[0], key[1], 0); err != nil || len(audit) != 0 {
+			t.Fatalf("audit crossed its boundary: %+v %v", audit, err)
+		}
+	}
 	ce.scanNoSecret()
 }
 

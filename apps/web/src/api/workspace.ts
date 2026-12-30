@@ -67,7 +67,7 @@ function parseWorkspaceSiteReadiness(value: unknown): WorkspaceSiteReadiness[] {
 function parseWorkspaceConfig(value: unknown): WorkspaceConfig {
   const data = record(value);
   const timeoutMs = revision(data.timeoutMs);
-  if (timeoutMs < 1 || timeoutMs > 3_600_000) throw new ApiError('Workspace 逾時格式不符。', 'INVALID_RESPONSE');
+  if (timeoutMs < 1 || timeoutMs > 3_600_000) throw new ApiError('工作區逾時格式不符。', 'INVALID_RESPONSE');
   return {
     name: string(data.name), purpose: string(data.purpose), backgroundSummary: string(data.backgroundSummary),
     targets: array(data.targets, (value) => {
@@ -128,7 +128,7 @@ function parseWorkspacePermissions(value: unknown): WorkspacePermissions {
 function parseWorkspaceManagement(value: unknown): WorkspaceManagement {
   const data = record(value);
   const managementRevision = revision(data.revision);
-  if (managementRevision < 1) throw new ApiError('Workspace 管理版本格式不符。', 'INVALID_RESPONSE');
+  if (managementRevision < 1) throw new ApiError('工作區管理版本格式不符。', 'INVALID_RESPONSE');
   return {
     state: choice(data.state, WORKSPACE_MANAGEMENT_STATES), revision: managementRevision,
     archiveMode: data.archiveMode === null ? null : choice(data.archiveMode, WORKSPACE_ARCHIVE_MODES),
@@ -147,7 +147,7 @@ function parseWorkspaceSummary(value: unknown): WorkspaceSummary {
 function parseManagedWorkspace(value: unknown, workspaceId: string): ManagedWorkspace {
   const data = record(value);
   const workspace = parseWorkspaceSummary(data.workspace);
-  if (workspace.id !== workspaceId) throw new ApiError('Workspace 回應不符。', 'WORKSPACE_CONFLICT');
+  if (workspace.id !== workspaceId) throw new ApiError('工作區回應不符。', 'WORKSPACE_CONFLICT');
   const impact = record(data.impact);
   return { workspace, impact: {
     queuedRuns: revision(impact.queuedRuns), activeRuns: revision(impact.activeRuns), externalClaims: revision(impact.externalClaims),
@@ -168,7 +168,7 @@ function parseWorkspaceDetail(value: unknown): WorkspaceDetail {
     capabilities: parseCapabilities(data.capabilities),
     permissions: parseWorkspacePermissions(data.permissions),
   };
-  if (result.currentProposal && result.currentProposal.workspaceId !== result.id) throw new ApiError('提案所屬 Workspace 不符。', 'WORKSPACE_CONFLICT');
+  if (result.currentProposal && result.currentProposal.workspaceId !== result.id) throw new ApiError('提案所屬工作區不符。', 'WORKSPACE_CONFLICT');
   return result;
 }
 
@@ -230,7 +230,7 @@ export function createWorkspaceApi(request: Request, base: string, messages: Mes
   }
   function ownedProposal(value: unknown, workspaceId: string, proposalId: string) {
     const proposal = parseWorkspaceProposal(value);
-    if (proposal.workspaceId !== workspaceId || proposal.id !== proposalId) throw new ApiError('提案識別碼或所屬 Workspace 不符。', 'WORKSPACE_CONFLICT');
+    if (proposal.workspaceId !== workspaceId || proposal.id !== proposalId) throw new ApiError('提案識別碼或所屬工作區不符。', 'WORKSPACE_CONFLICT');
     return proposal;
   }
   return {
@@ -246,19 +246,19 @@ export function createWorkspaceApi(request: Request, base: string, messages: Mes
       },
       async rename(workspaceId, revision, name, signal) {
         const updated = parseManagedWorkspace(await request(adminWorkspacePath(workspaceId), 'PATCH', signal, { revision, name }, false, 200), workspaceId);
-        if (updated.workspace.name !== name) throw new ApiError('Workspace 更新名稱回應不符。', 'INVALID_RESPONSE');
+        if (updated.workspace.name !== name) throw new ApiError('工作區更新名稱回應不符。', 'INVALID_RESPONSE');
         return updated;
       },
       async archive(workspaceId, revision, mode, signal) {
         const updated = parseManagedWorkspace(await request(`${adminWorkspacePath(workspaceId)}/archive`, 'POST', signal, { revision, mode }, false, [200, 202]), workspaceId);
         if (updated.workspace.management.state === 'active' || updated.workspace.management.archiveMode !== mode) {
-          throw new ApiError('Workspace 封存狀態回應不符。', 'INVALID_RESPONSE');
+          throw new ApiError('工作區封存狀態回應不符。', 'INVALID_RESPONSE');
         }
         return updated;
       },
       async restore(workspaceId, revision, signal) {
         const updated = parseManagedWorkspace(await request(`${adminWorkspacePath(workspaceId)}/restore`, 'POST', signal, { revision }, false, 200), workspaceId);
-        if (updated.workspace.management.state !== 'active') throw new ApiError('Workspace 還原狀態回應不符。', 'INVALID_RESPONSE');
+        if (updated.workspace.management.state !== 'active') throw new ApiError('工作區還原狀態回應不符。', 'INVALID_RESPONSE');
         return updated;
       },
     },
@@ -270,7 +270,7 @@ export function createWorkspaceApi(request: Request, base: string, messages: Mes
     },
     async updateMember(workspaceId, userId, role, signal) {
       const member = parseMember(record(await request(`/workspaces/${id(workspaceId)}/members/${id(userId)}`, 'PUT', signal, { role }, false, 200)).member);
-      if (member.id !== userId || member.role !== role) throw new ApiError('Workspace 成員儲存回應不符。', 'INVALID_RESPONSE');
+      if (member.id !== userId || member.role !== role) throw new ApiError('工作區成員儲存回應不符。', 'INVALID_RESPONSE');
       return member;
     },
     async listWorkspaces(signal) {
@@ -278,14 +278,14 @@ export function createWorkspaceApi(request: Request, base: string, messages: Mes
     },
     async getWorkspace(workspaceId, signal) {
       const workspace = parseWorkspaceDetail(await request(`/workspaces/${id(workspaceId)}`, 'GET', signal));
-      if (workspace.id !== workspaceId) throw new ApiError('Workspace 回應不符。', 'WORKSPACE_CONFLICT');
+      if (workspace.id !== workspaceId) throw new ApiError('工作區回應不符。', 'WORKSPACE_CONFLICT');
       return workspace;
     },
     async updateWorkspaceTestAccount(workspaceId, accountId, { revision, name, role, purpose }, signal) {
       const workspace = parseWorkspaceDetail(await request(`/workspaces/${id(workspaceId)}/test-accounts/${id(accountId)}`, 'PATCH', signal,
         { revision, name, role, purpose }, false, 200));
       if (workspace.id !== workspaceId || !workspace.settings?.testAccounts.some((account) => account.accountId === accountId)) {
-        throw new ApiError('測試帳號或所屬 Workspace 不符。', 'WORKSPACE_CONFLICT');
+        throw new ApiError('測試帳號或所屬工作區不符。', 'WORKSPACE_CONFLICT');
       }
       return workspace;
     },
@@ -293,7 +293,7 @@ export function createWorkspaceApi(request: Request, base: string, messages: Mes
     async getWorkspaceConversation(workspaceId, signal) {
       const raw = record(await request(`/workspaces/${id(workspaceId)}/conversation`, 'GET', signal));
       const conversation = parseWorkspaceConversation(raw);
-      if (conversation.workspaceId !== workspaceId) throw new ApiError('設定對話所屬 Workspace 不符。', 'WORKSPACE_CONFLICT');
+      if (conversation.workspaceId !== workspaceId) throw new ApiError('設定對話所屬工作區不符。', 'WORKSPACE_CONFLICT');
       if (!signal?.aborted) recover(workspaceId, workspaceId, raw.messageRequest);
       return conversation;
     },
@@ -303,7 +303,7 @@ export function createWorkspaceApi(request: Request, base: string, messages: Mes
       });
       if (data.state !== 'dispatched') throw resultError(data);
       const run = await getRun(string(data.runId), signal, workspaceId);
-      if (run.id !== data.runId || run.workspaceId !== workspaceId || run.testId !== null || run.authorMode !== 'workspace') throw new ApiError('設定任務所屬 Workspace 不符。', 'WORKSPACE_CONFLICT');
+      if (run.id !== data.runId || run.workspaceId !== workspaceId || run.testId !== null || run.authorMode !== 'workspace') throw new ApiError('設定任務所屬工作區不符。', 'WORKSPACE_CONFLICT');
       return { run, conversationId: string(data.conversationId) };
     },
     async getWorkspaceProposal(workspaceId, proposalId, signal) { return ownedProposal(await request(proposalPath(workspaceId, proposalId), 'GET', signal), workspaceId, proposalId); },
@@ -311,7 +311,7 @@ export function createWorkspaceApi(request: Request, base: string, messages: Mes
     async confirmWorkspaceProposal(workspaceId, proposalId, baseRevision, signal) {
       const data = record(await request(`${proposalPath(workspaceId, proposalId)}/confirm`, 'POST', signal, { baseRevision, confirmed: true }));
       const workspace = parseWorkspaceDetail(data.workspace);
-      if (workspace.id !== workspaceId) throw new ApiError('Workspace 回應不符。', 'WORKSPACE_CONFLICT');
+      if (workspace.id !== workspaceId) throw new ApiError('工作區回應不符。', 'WORKSPACE_CONFLICT');
       return { workspace, proposal: ownedProposal(data.proposal, workspaceId, proposalId) };
     },
     async cancelWorkspaceProposal(workspaceId, proposalId, baseRevision, signal) { return ownedProposal(await request(`${proposalPath(workspaceId, proposalId)}/cancel`, 'POST', signal, { baseRevision, confirmed: true }), workspaceId, proposalId); },
@@ -330,7 +330,7 @@ export function createWorkspaceApi(request: Request, base: string, messages: Mes
         { baseRevision, requestId, accountId, targetOrigin }, false, 202));
       const run = parseRun(data.run);
       if (run.workspaceId !== workspaceId || run.testId !== null || run.kind !== 'workspace_login_verification') {
-        throw new ApiError('登入驗證任務與此 Workspace 不符。', 'WORKSPACE_CONFLICT');
+        throw new ApiError('登入驗證任務與此工作區不符。', 'WORKSPACE_CONFLICT');
       }
       return run;
     },

@@ -18,7 +18,8 @@ import { useResource } from './hooks';
 import { usePublishedVersion, useRunHistory, useVersionHistory } from './useTestHistory';
 import type { ActiveEditingSession, Draft, EditingSession, Run, Test, TestMetadataPatch, Version, WhippetApi, WorkspaceCapabilities, WorkspaceRunActivity } from './types';
 
-const DraftEditor = lazy(() => import('./DraftEditor').then(({ DraftEditor }) => ({ default: DraftEditor })));
+export const loadDraftEditor = () => import('./DraftEditor');
+const DraftEditor = lazy(() => loadDraftEditor().then(({ DraftEditor }) => ({ default: DraftEditor })));
 
 interface Props {
   testId: string;

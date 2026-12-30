@@ -195,14 +195,14 @@ function parseAgentToken(value: unknown, workspaceId: string): AgentToken {
   const data = record(value);
   if (Object.hasOwn(data, 'token') || Object.hasOwn(data, 'digest') || Object.hasOwn(data, 'hash') || Object.hasOwn(data, 'prefix')) throw new ApiError('Agent Token 清單含不應回傳的機密欄位。', 'INVALID_RESPONSE');
   const result = { id: string(data.id), workspaceId: string(data.workspaceId), name: string(data.name), createdAt: string(data.createdAt), revokedAt: nullableString(data.revokedAt), lastUsedAt: nullableString(data.lastUsedAt) };
-  if (result.workspaceId !== workspaceId) throw new ApiError('Agent Token 所屬 Workspace 不符。', 'WORKSPACE_CONFLICT');
+  if (result.workspaceId !== workspaceId) throw new ApiError('Agent Token 所屬工作區不符。', 'WORKSPACE_CONFLICT');
   return result;
 }
 
 function parseAgentToolAudit(value: unknown, workspaceId: string): AgentToolAudit {
   const data = record(value);
   const result = { id: string(data.id), tokenId: string(data.tokenId), workspaceId: string(data.workspaceId), toolName: string(data.toolName), decision: choice(data.decision, ['allowed', 'denied', 'rate_limited', 'failed'] as const), occurredAt: string(data.occurredAt) };
-  if (result.workspaceId !== workspaceId) throw new ApiError('稽核紀錄所屬 Workspace 不符。', 'WORKSPACE_CONFLICT');
+  if (result.workspaceId !== workspaceId) throw new ApiError('稽核紀錄所屬工作區不符。', 'WORKSPACE_CONFLICT');
   return result;
 }
 

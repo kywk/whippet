@@ -1,9 +1,12 @@
-.platform-preview { max-width: 1180px; margin: 0 auto; padding: 32px; display: grid; gap: 20px; }
+.platform-preview { width: 100%; max-width: 1180px; margin: 0 auto; padding: 24px; display: grid; gap: 20px; }
 .platform-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; }
 .platform-catalog { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(0, 2fr); gap: 20px; }
 .platform-card { padding: 24px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); min-width: 0; display: grid; gap: 14px; align-content: start; }
 .platform-field { display: grid; gap: 6px; font-weight: 600; }
-.platform-field input { min-width: 0; width: 100%; padding: 9px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.platform-field input { min-width: 0; width: 100%; padding: 9px 12px; background: var(--surface); border: 1px solid #8795a8; border-radius: var(--radius); }
+.platform-references { margin: 0; padding: 0; list-style: none; }
+.platform-references .link-button { min-height: 32px; padding: 0; border: 0; background: transparent; color: var(--blue); font-weight: 600; text-align: start; text-decoration: underline; text-underline-offset: 3px; }
+.platform-preview > .button { justify-self: start; }
 .platform-modules { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
 .platform-modules button { width: 100%; text-align: left; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); display: grid; gap: 3px; }
 .platform-modules button[aria-pressed=true] { border-color: var(--blue); background: var(--subtle); }

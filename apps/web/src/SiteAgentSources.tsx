@@ -99,7 +99,7 @@ export function SiteAgentSources({ api, workspaces, canManage }: Props) {
 
     <div className="agent-section">
       <h2>兩角色預設</h2>
-      <p className="hint">新建的 Workspace 會複製這裡的預設；修改預設不會改動既有 Workspace 的指派。</p>
+      <p className="hint">新建的工作區會複製這裡的預設；修改預設不會改動既有工作區的指派。</p>
       <div className="agent-form"><div className="row">
         {AGENT_ROLES.map((role) => <label key={role} className="settings-field">{AGENT_ROLE_LABELS[role]}預設來源
           <select className="text-input" disabled={!canManage || busy === 'policy'} value={policyDraft.defaults[role] ?? ''} onChange={(e) => setDefault(role, e.target.value)}>
@@ -111,9 +111,9 @@ export function SiteAgentSources({ api, workspaces, canManage }: Props) {
 
     <div className="agent-section">
       <h2>共用範圍與政策</h2>
-      <p className="hint">勾選代表該全站來源可在該 Workspace 擔任該角色。取消勾選並儲存後立即生效，進行中的工作會重新驗證。</p>
+      <p className="hint">勾選代表該全站來源可在該工作區擔任該角色。取消勾選並儲存後立即生效，進行中的工作會重新驗證。</p>
       <div className="agent-grid-scroll"><table className="agent-grid">
-        <caption className="sr-only">全站來源的 Workspace 授權</caption>
+        <caption className="sr-only">全站來源的工作區授權</caption>
         <thead><tr><th scope="col">來源</th>{workspaces.map((w) => <th scope="col" key={w.id}>{w.name}</th>)}</tr></thead>
         <tbody>{sources.length === 0 ? <tr><td colSpan={workspaces.length + 1}>尚無全站來源。</td></tr> : sources.map((s) => <tr key={s.id}>
           <th scope="row">{s.name}</th>

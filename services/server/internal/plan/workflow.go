@@ -41,180 +41,241 @@ func (w *Workflow) set(phase string, actions ...string) (*Workflow, error) {
 	return w, nil
 }
 
+// workflow derives the one phase the editor shows. The sources are checked in a
+// fixed order: closed session, message being handled, Run, Plan, last message.
 func (p *Service) workflow(ctx context.Context, tx *sql.Tx, s testcase.EditingSession, d testcase.DraftState, pl *Plan) (*Workflow, error) {
 	w := &Workflow{TestID: s.TestID, Session: s.ID, Revision: d.Revision, ContextRevision: s.ContextRevision, Progress: s.CreatedAt}
 	if err := tx.QueryRowContext(ctx, "SELECT sequence FROM workflow_progress WHERE editing_session_id=$1", s.ID).Scan(&w.Sequence); err != nil {
 		return nil, err
 	}
 	if pl != nil {
-		w.PlanID = pl.ID
-		w.PlanRevision = pl.Revision
-		for _, st := range pl.Stages {
-			if st.Status == "ready" {
-				w.Completed++
-				continue
-			}
-			w.Stage = st.ID
-			w.Run = core.StringValue(st.ValidationRunID)
-			w.Candidate = core.StringValue(st.CandidateVersionID)
-			if w.Run == "" {
-				w.Run = core.StringValue(st.AuthorRunID)
-			}
-			break
-		}
-		if pl.ValidationRunID != nil {
-			w.Run = *pl.ValidationRunID
-			w.ValidationRunID = w.Run
-		}
-	}
-	if s.Status == "published" || s.Status == "discarded" {
-		if pl != nil {
-			w.Revision = pl.BaseRevision
-		}
-		if s.ClosedAt != nil {
-			w.Progress = *s.ClosedAt
-		}
-		if s.Status == "discarded" {
-			return w.set("blocked")
-		}
-	}
-	if s.Status == "published" {
-		return w.set("published", "run_version", "edit")
+		w.bindPlan(pl)
 	}
 	if s.Status != "active" {
-		return w.set("reconciling", "refresh")
+		return w.closedPhase(s, pl)
 	}
-	var receipt, reason string
-	var updated time.Time
-	err := tx.QueryRowContext(ctx, `SELECT request_id,state,coalesce(reason_code,''),updated_at FROM message_requests WHERE editing_session_id=$1 AND actor_id=$2 ORDER BY created_at DESC LIMIT 1`, s.ID, core.ActorFromContext(ctx).User.ID).Scan(&w.RequestID, &receipt, &reason, &updated)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	last, err := readLastMessage(ctx, tx, w, s.ID)
+	if err != nil {
 		return nil, err
 	}
-	if receipt == "accepted" || receipt == "classifying" {
-		w.Progress = updated
+	if last.state == "accepted" || last.state == "classifying" {
+		w.Progress = last.updated
 		return w.set("preparing", "cancel", "view_progress")
 	}
-	if w.Run == "" {
-		err = tx.QueryRowContext(ctx, `SELECT id FROM runs WHERE editing_session_id=$1 AND ($2 OR NOT slot_released OR status NOT IN ('failed','timed_out','succeeded','interrupted','cancelled')) ORDER BY queue_seq DESC LIMIT 1`, s.ID, pl == nil).Scan(&w.Run)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return nil, err
-		}
-	}
-	var summary string
-	if pl != nil && pl.Status == "composed" {
-		err = tx.QueryRowContext(ctx, `SELECT r.id FROM plan_summaries ps JOIN runs r ON r.id=ps.run_id WHERE ps.plan_id=$1 AND r.author_payload->'batch'->>'planRevision'=$2::int::text ORDER BY r.queue_seq DESC LIMIT 1`, pl.ID, pl.Revision).Scan(&summary)
-		if err == nil {
-			w.Run = summary
-		} else if !errors.Is(err, sql.ErrNoRows) {
-			return nil, err
-		}
+	summarizing, err := bindRun(ctx, tx, w, pl)
+	if err != nil {
+		return nil, err
 	}
 	if w.Run != "" {
-		state, e := p.runs.RecoveryState(ctx, tx, w.Run)
-		if e != nil {
-			return nil, e
-		}
-		w.Bundle = state.Bundle
-		w.Task = state.Task
-		w.Attempt = state.Attempt
-		w.Progress = state.Progress
-		w.Reason = state.Reason
-		if state.Pending || state.Status == "cancelling" || state.Status == "collecting" || core.Terminal(state.Status) && !state.Released {
-			if w.Reason == "" {
-				w.Reason = "result_unknown"
-			}
-			return w.set("reconciling", "refresh", "view_evidence")
-		}
-		if !core.Terminal(state.Status) {
-			return w.set("running", "cancel", "view_progress")
-		}
-		if state.Status == "cancelled" || state.Status == "interrupted" {
-			if w.Reason == "" {
-				w.Reason = "result_unknown"
-			}
-			if pl != nil && (d.Revision != pl.BaseRevision || s.ContextRevision != pl.ContextRevision) {
-				w.Reason = "snapshot_mismatch"
-				return w.set("blocked")
-			}
-			return w.set("blocked")
-		}
-		if state.Status == "failed" || state.Status == "timed_out" {
-			if summary != "" {
-				latest, err := p.planSummaryInTx(ctx, tx, pl)
-				if err != nil {
-					return nil, err
-				}
-				if latest != nil && latest.retryReady {
-					return w.set("blocked", "retry_summary")
-				}
-				if latest != nil && latest.Stale {
-					w.Reason = "snapshot_mismatch"
-				} else if w.Reason == "" {
-					w.Reason = "budget_exhausted"
-				}
-				return w.set("blocked")
-			}
-			if pl != nil && w.Stage != "" {
-				if active, err := externalPlan(ctx, tx, pl.ID); err != nil {
-					return nil, err
-				} else if active {
-					return w.set("blocked", "view_difference")
-				}
-				if retry, e := p.inspectStageRetry(ctx, tx, pl, w.Stage); e == nil && retry.Eligible {
-					return w.set("blocked", "retry_author")
-				}
-			}
-			if w.Reason == "" {
-				w.Reason = "result_unknown"
-			}
-			return w.set("blocked", "view_difference")
+		if decided, err := p.runPhase(ctx, tx, w, s, d, pl, summarizing); decided != nil || err != nil {
+			return decided, err
 		}
 	}
 	if pl != nil {
-		if d.Revision != pl.BaseRevision || s.ContextRevision != pl.ContextRevision {
-			w.Reason = "snapshot_mismatch"
-			return w.set("blocked")
-		}
-		switch pl.Status {
-		case "draft", "confirmed":
-			return w.set("awaiting_confirmation", "confirm_plan", "edit_plan")
-		case "running":
-			return w.set("running", "cancel", "view_progress")
-		case "stopped":
-			if core.StringValue(pl.Error) == StageCheckpointPause {
-				return w.set("blocked", "continue")
-			}
-			if core.StringValue(pl.Error) == "cancelled" {
-				w.Reason = "user_cancelled"
-			}
-			return w.set("blocked")
-		case "composed":
-			summary, e := p.planSummaryInTx(ctx, tx, pl)
-			if e != nil {
-				return nil, e
-			}
-			if summary == nil || summary.PlanRevision != pl.Revision {
-				if _, err = p.buildPlanBatch(ctx, tx, pl, d, s); err == nil {
-					return w.set("preparing", "view_progress")
-				}
-				if w.Reason == "" {
-					w.Reason = "snapshot_mismatch"
-				}
-				return w.set("blocked")
-			}
-			if summary.Stale {
-				w.Reason = "snapshot_mismatch"
-			}
-			if summary.PublishReady {
-				return w.set("ready_to_publish", "review", "publish")
-			}
-			return w.set("blocked")
+		if decided, err := p.planPhase(ctx, tx, w, s, d, pl); decided != nil || err != nil {
+			return decided, err
 		}
 	}
-	if updated.After(w.Progress) {
-		w.Progress = updated
+	return w.messagePhase(last)
+}
+
+// bindPlan points at the first unfinished stage and the Run that owns it.
+func (w *Workflow) bindPlan(pl *Plan) {
+	w.PlanID, w.PlanRevision = pl.ID, pl.Revision
+	for _, st := range pl.Stages {
+		if st.Status == "ready" {
+			w.Completed++
+			continue
+		}
+		w.Stage = st.ID
+		w.Run = core.StringValue(st.ValidationRunID)
+		w.Candidate = core.StringValue(st.CandidateVersionID)
+		if w.Run == "" {
+			w.Run = core.StringValue(st.AuthorRunID)
+		}
+		break
+	}
+	if pl.ValidationRunID != nil {
+		w.Run, w.ValidationRunID = *pl.ValidationRunID, *pl.ValidationRunID
+	}
+}
+
+func (w *Workflow) closedPhase(s testcase.EditingSession, pl *Plan) (*Workflow, error) {
+	if s.Status != "published" && s.Status != "discarded" {
+		return w.set("reconciling", "refresh")
+	}
+	if pl != nil {
+		w.Revision = pl.BaseRevision
+	}
+	if s.ClosedAt != nil {
+		w.Progress = *s.ClosedAt
+	}
+	if s.Status == "discarded" {
+		return w.set("blocked")
+	}
+	return w.set("published", "run_version", "edit")
+}
+
+type lastMessage struct {
+	state, reason string
+	updated       time.Time
+}
+
+func readLastMessage(ctx context.Context, tx *sql.Tx, w *Workflow, session string) (lastMessage, error) {
+	var m lastMessage
+	err := tx.QueryRowContext(ctx, `SELECT request_id,state,coalesce(reason_code,''),updated_at FROM message_requests WHERE editing_session_id=$1 AND actor_id=$2 ORDER BY created_at DESC LIMIT 1`, session, core.ActorFromContext(ctx).User.ID).Scan(&w.RequestID, &m.state, &m.reason, &m.updated)
+	if errors.Is(err, sql.ErrNoRows) {
+		return m, nil
+	}
+	return m, err
+}
+
+// bindRun finds the Run to report when the Plan names none, and reports whether
+// it is the acceptance summary of a composed Plan.
+func bindRun(ctx context.Context, tx *sql.Tx, w *Workflow, pl *Plan) (summarizing bool, err error) {
+	if w.Run == "" {
+		err = tx.QueryRowContext(ctx, `SELECT id FROM runs WHERE editing_session_id=$1 AND ($2 OR NOT slot_released OR status NOT IN ('failed','timed_out','succeeded','interrupted','cancelled')) ORDER BY queue_seq DESC LIMIT 1`, w.Session, pl == nil).Scan(&w.Run)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return false, err
+		}
+	}
+	if pl == nil || pl.Status != "composed" {
+		return false, nil
+	}
+	var summary string
+	err = tx.QueryRowContext(ctx, `SELECT r.id FROM plan_summaries ps JOIN runs r ON r.id=ps.run_id WHERE ps.plan_id=$1 AND r.author_payload->'batch'->>'planRevision'=$2::int::text ORDER BY r.queue_seq DESC LIMIT 1`, pl.ID, pl.Revision).Scan(&summary)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	w.Run = summary
+	return true, nil
+}
+
+func (w *Workflow) defaultReason(reason string) {
+	if w.Reason == "" {
 		w.Reason = reason
-		switch receipt {
+	}
+}
+
+func outdatedPlan(s testcase.EditingSession, d testcase.DraftState, pl *Plan) bool {
+	return pl != nil && (d.Revision != pl.BaseRevision || s.ContextRevision != pl.ContextRevision)
+}
+
+// runPhase returns nil when the Run succeeded and the Plan decides instead.
+func (p *Service) runPhase(ctx context.Context, tx *sql.Tx, w *Workflow, s testcase.EditingSession, d testcase.DraftState, pl *Plan, summarizing bool) (*Workflow, error) {
+	state, err := p.runs.RecoveryState(ctx, tx, w.Run)
+	if err != nil {
+		return nil, err
+	}
+	w.Bundle, w.Task, w.Attempt = state.Bundle, state.Task, state.Attempt
+	w.Progress, w.Reason = state.Progress, state.Reason
+	if state.Pending || state.Status == "cancelling" || state.Status == "collecting" || core.Terminal(state.Status) && !state.Released {
+		w.defaultReason("result_unknown")
+		return w.set("reconciling", "refresh", "view_evidence")
+	}
+	if !core.Terminal(state.Status) {
+		return w.set("running", "cancel", "view_progress")
+	}
+	switch state.Status {
+	case "cancelled", "interrupted":
+		w.defaultReason("result_unknown")
+		if outdatedPlan(s, d, pl) {
+			w.Reason = "snapshot_mismatch"
+		}
+		return w.set("blocked")
+	case "failed", "timed_out":
+		if summarizing {
+			return p.failedSummaryPhase(ctx, tx, w, pl)
+		}
+		return p.failedRunPhase(ctx, tx, w, pl)
+	}
+	return nil, nil
+}
+
+func (p *Service) failedSummaryPhase(ctx context.Context, tx *sql.Tx, w *Workflow, pl *Plan) (*Workflow, error) {
+	latest, err := p.planSummaryInTx(ctx, tx, pl)
+	if err != nil {
+		return nil, err
+	}
+	if latest != nil && latest.retryReady {
+		return w.set("blocked", "retry_summary")
+	}
+	if latest != nil && latest.Stale {
+		w.Reason = "snapshot_mismatch"
+	} else {
+		w.defaultReason("budget_exhausted")
+	}
+	return w.set("blocked")
+}
+
+func (p *Service) failedRunPhase(ctx context.Context, tx *sql.Tx, w *Workflow, pl *Plan) (*Workflow, error) {
+	if pl != nil && w.Stage != "" {
+		if active, err := externalPlan(ctx, tx, pl.ID); err != nil {
+			return nil, err
+		} else if active {
+			return w.set("blocked", "view_difference")
+		}
+		if retry, err := p.inspectStageRetry(ctx, tx, pl, w.Stage); err == nil && retry.Eligible {
+			return w.set("blocked", "retry_author")
+		}
+	}
+	w.defaultReason("result_unknown")
+	return w.set("blocked", "view_difference")
+}
+
+// planPhase returns nil for a Plan status that leaves the last message to decide.
+func (p *Service) planPhase(ctx context.Context, tx *sql.Tx, w *Workflow, s testcase.EditingSession, d testcase.DraftState, pl *Plan) (*Workflow, error) {
+	if outdatedPlan(s, d, pl) {
+		w.Reason = "snapshot_mismatch"
+		return w.set("blocked")
+	}
+	switch pl.Status {
+	case "draft", "confirmed":
+		return w.set("awaiting_confirmation", "confirm_plan", "edit_plan")
+	case "running":
+		return w.set("running", "cancel", "view_progress")
+	case "stopped":
+		switch core.StringValue(pl.Error) {
+		case StageCheckpointPause:
+			return w.set("blocked", "continue")
+		case "cancelled":
+			w.Reason = "user_cancelled"
+		}
+		return w.set("blocked")
+	case "composed":
+		return p.composedPhase(ctx, tx, w, s, d, pl)
+	}
+	return nil, nil
+}
+
+func (p *Service) composedPhase(ctx context.Context, tx *sql.Tx, w *Workflow, s testcase.EditingSession, d testcase.DraftState, pl *Plan) (*Workflow, error) {
+	summary, err := p.planSummaryInTx(ctx, tx, pl)
+	if err != nil {
+		return nil, err
+	}
+	if summary == nil || summary.PlanRevision != pl.Revision {
+		if _, err = p.buildPlanBatch(ctx, tx, pl, d, s); err == nil {
+			return w.set("preparing", "view_progress")
+		}
+		w.defaultReason("snapshot_mismatch")
+		return w.set("blocked")
+	}
+	if summary.Stale {
+		w.Reason = "snapshot_mismatch"
+	}
+	if summary.PublishReady {
+		return w.set("ready_to_publish", "review", "publish")
+	}
+	return w.set("blocked")
+}
+
+func (w *Workflow) messagePhase(last lastMessage) (*Workflow, error) {
+	if last.updated.After(w.Progress) {
+		w.Progress, w.Reason = last.updated, last.reason
+		switch last.state {
 		case "similar":
 			return w.set("awaiting_input", "open_similar", "reply")
 		case "rejected", "failed", "cancelled":

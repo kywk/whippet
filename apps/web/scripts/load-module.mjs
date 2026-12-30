@@ -21,3 +21,21 @@ export async function loadModule(entry) {
   const [{ output: [chunk] }] = Array.isArray(result) ? result : [result];
   return import(`data:text/javascript;base64,${Buffer.from(chunk.code).toString('base64')}`);
 }
+
+// Bundle fixture source for a <script> tag, using the same bundler as the Web app.
+export async function bundleFixture(contents) {
+  const entry = fileURLToPath(new URL('./fixture-entry.js', import.meta.url));
+  const result = await build({
+    configFile: false,
+    logLevel: 'error',
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [{
+      name: 'fixture-entry',
+      resolveId: id => id === entry ? id : undefined,
+      load: id => id === entry ? contents : undefined,
+    }],
+    build: { write: false, minify: false, lib: { entry, formats: ['iife'], name: 'fixtureBundle' } },
+  });
+  const [{ output: [chunk] }] = Array.isArray(result) ? result : [result];
+  return chunk.code;
+}

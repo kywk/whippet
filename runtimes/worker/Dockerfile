@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/playwright:v1.64.1-noble
+FROM mcr.microsoft.com/playwright:v1.66.1-noble
 
 LABEL org.whippet.worker.admin='{"version":1,"engines":["builtin","vercel","pi"],"skills":["test-author","workspace-author","acceptance-summary","module-authoring","usecase-planner"]}'
 LABEL org.whippet.worker.custom-report=1

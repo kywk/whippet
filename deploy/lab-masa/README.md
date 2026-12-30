@@ -1,6 +1,6 @@
 # Lab Masa 離線部署（Whippet 53f3d01 · Corgi v2）
 
-追蹤本目錄工具、Compose、範本、隔離測試及四個元件原有的 Dockerfile。工作站用 Python 3.11+、Git、Docker、Compose 2.30+。建置端須可取得基底映像及依賴，預載目標平台 flyway/flyway:13.13.0。Lab 預備專屬 PostgreSQL 16、既有外部網路、HTTPS 反向代理及可存放還原庫的記憶體。工作站須保持連線。
+追蹤本目錄工具、Compose、範本、隔離測試及四個元件原有的 Dockerfile。工作站用 Python 3.11+、Git、Docker、Compose 2.30+。建置端須可取得基底映像及依賴，預載目標平台 flyway/flyway:13.15.0。Lab 預備專屬 PostgreSQL 16、既有外部網路、HTTPS 反向代理及可存放還原庫的記憶體。工作站須保持連線。
 
 ## 私有設定
 
@@ -52,4 +52,4 @@ reset 獨立使用 `scripts/reset.sh --config "$C" --environment "$PROJECT" --da
 
 ## 隔離檢查
 
-`python3 -B test_tools.py -v` 使用 API 替身。專用 Docker 上執行 `python3 -B isolated.py "$B"` 另需 OpenSSL、nginx:alpine 與 postgres:16.11-bookworm。使用隨機網路與暫存資料，依序演練空庫、Server CA 唯讀掛載、更新、管理 Token 輪替與回復、錯誤基線和錯庫拒絕。
+`python3 -B test_tools.py -v` 使用 API 替身。專用 Docker 上執行 `python3 -B isolated.py "$B"` 另需 OpenSSL、nginx:alpine 與 postgres:16.16-bookworm。使用隨機網路與暫存資料，依序演練空庫、Server CA 唯讀掛載、更新、管理 Token 輪替與回復、錯誤基線和錯庫拒絕。

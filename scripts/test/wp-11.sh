@@ -48,7 +48,7 @@ export FLYWAY_URL="jdbc:postgresql://127.0.0.1:5432/${FLYWAY_URL##*/}"
 docker run --pull never --rm --network "container:$WP11_DB" \
   -v "$TMPDIR/services/server/db/migration:/flyway/sql:ro" \
   -v "$TMPDIR/deploy/db/seed-local:/flyway/seed:ro" \
-  -e FLYWAY_URL -e FLYWAY_USER -e FLYWAY_PASSWORD flyway/flyway:13.13.0 \
+  -e FLYWAY_URL -e FLYWAY_USER -e FLYWAY_PASSWORD flyway/flyway:13.15.0 \
   -locations=filesystem:/flyway/sql,filesystem:/flyway/seed migrate validate
 WRAPPER
 chmod 700 "$work/flyway"

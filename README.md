@@ -23,9 +23,10 @@
 | Server `services/server` | `go test ./...`，獨立啟動見[Server 說明](services/server/README.md#執行) |
 | Manager `services/manager` | `go test ./...`，見[Manager 說明](services/manager/README.md) |
 | Worker `runtimes/worker` | `npm ci`、`npm run build`、`npm test`，見[Worker 說明](runtimes/worker/README.md) |
+| 外部 Agent `runtimes/agent-bridge` | 先安裝 Worker 依賴，再 `npm run build`、`npm test`，見[Agent Bridge 說明](runtimes/agent-bridge/README.md) |
 
-整合測試與隔離環境見[驗證原則](.agent-rules/verification.md)。
+需要 Go 1.27.5、Node.js 22.19 以上。瀏覽器檢查須先安裝 Playwright 瀏覽器。準備步驟、整合測試與隔離環境見[驗證原則](.agent-rules/verification.md)。
 
-[產品規格](SPEC.md) · [介面設計](DESIGN.md) · [架構](docs/architecture/design.md) · [平台契約](contracts/whippet-v1.md) · [實作進度](docs/tracking/implementation.md) · [Agent 規範](AGENTS.md) · [CodeGraph](scripts/codegraph/README.md)
+[產品規格](SPEC.md) · [介面設計](DESIGN.md) · [架構](docs/architecture/design.md) · [平台契約](contracts/whippet-v1.md) · [HTTP 路由](contracts/http-routes.md) · [實作進度](docs/tracking/implementation.md) · [Agent 規範](AGENTS.md) · [CodeGraph](scripts/codegraph/README.md)
 
 Whippet 授權尚未定案。[第三方組件盤點](docs/release/image-components.md)記錄已核對的映像、依賴與待補聲明。

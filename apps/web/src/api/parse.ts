@@ -41,7 +41,7 @@ export function parseWorkspaceSnapshot(value: unknown): WorkspaceSettingsSnapsho
   const data = record(value);
   const settingsRevision = revision(data.revision);
   if (settingsRevision < 1 || !Array.isArray(data.sites) || typeof data.timeoutMs !== 'number' || !Number.isSafeInteger(data.timeoutMs) || data.timeoutMs < 1 || data.timeoutMs > 3_600_000) {
-    throw new ApiError('Workspace 設定格式不符。', 'INVALID_RESPONSE');
+    throw new ApiError('工作區設定格式不符。', 'INVALID_RESPONSE');
   }
   return {
     revision: settingsRevision,

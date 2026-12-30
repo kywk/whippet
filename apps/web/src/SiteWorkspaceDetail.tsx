@@ -45,9 +45,9 @@ export function SiteWorkspaceDetail({ api, workspaceId, onMembers, onOpenWorkspa
   const management = workspace?.management;
   const state = management?.state;
   const busy = loading || Boolean(error);
-  const note = saved === 'name' ? '已更新 Workspace 名稱。'
-    : saved === 'restore' && state === 'active' ? 'Workspace 已還原。'
-    : saved === 'archive' && state === 'archived' ? 'Workspace 已封存。'
+  const note = saved === 'name' ? '已更新工作區名稱。'
+    : saved === 'restore' && state === 'active' ? '工作區已還原。'
+    : saved === 'archive' && state === 'archived' ? '工作區已封存。'
     : saved === 'archive' && state === 'archiving' ? '已開始封存，等待工作結束或資源回收。' : '';
 
   useEffect(() => { heading.current?.focus(); }, []);
@@ -67,7 +67,7 @@ export function SiteWorkspaceDetail({ api, workspaceId, onMembers, onOpenWorkspa
     } catch (cause) {
       if (!signal.aborted && cause instanceof ApiError && cause.status === 409) {
         retry();
-        if (cause.code === 'stale_revision') throw new Error('Workspace 管理狀態已變更，正在重讀。請確認更新後的預覽，再送出。');
+        if (cause.code === 'stale_revision') throw new Error('工作區管理狀態已變更，正在重讀。請確認更新後的預覽，再送出。');
       }
       throw cause;
     }
@@ -76,7 +76,7 @@ export function SiteWorkspaceDetail({ api, workspaceId, onMembers, onOpenWorkspa
   return <section className="access-view workspace-detail" aria-labelledby="workspace-management-title">
     <header className="access-view-header">
       <div>
-        <h1 id="workspace-management-title" ref={heading} tabIndex={-1}>{workspace?.name ?? 'Workspace 詳情'}</h1>
+        <h1 id="workspace-management-title" ref={heading} tabIndex={-1}>{workspace?.name ?? '工作區詳情'}</h1>
         {workspace ? <p className="access-subtitle identifier muted">{workspace.id}</p> : null}
       </div>
       <div className="action-row site-workspace-actions">
@@ -86,7 +86,7 @@ export function SiteWorkspaceDetail({ api, workspaceId, onMembers, onOpenWorkspa
       </div>
     </header>
     {error ? <Notice message={error} retry={retry} /> : null}
-    {loading && !data ? <Loading text="正在載入 Workspace 詳情…" /> : null}
+    {loading && !data ? <Loading text="正在載入工作區詳情…" /> : null}
     <p className="access-note" role="status">{note}</p>
     {data && workspace && management ? <>
       <section className="workspace-management-panel" aria-labelledby="workspace-name-title">
@@ -97,10 +97,10 @@ export function SiteWorkspaceDetail({ api, workspaceId, onMembers, onOpenWorkspa
           onSave={async (name, signal) => {
             await save(api.rename(workspaceId, management.revision, name, signal), signal);
             if (!signal.aborted) { setSaved('name'); setRenaming(false); }
-          }} /> : <p className="muted">管理名稱會顯示在 Workspace 清單與工作台。驗測範圍及登入角色由 Workspace 設定提案管理。</p>}
+          }} /> : <p className="muted">管理名稱會顯示在工作區清單與工作台。驗測範圍及登入角色由工作區設定提案管理。</p>}
       </section>
       <section className="workspace-management-panel archive-panel" aria-labelledby="workspace-archive-title">
-        <header><h2 id="workspace-archive-title">Workspace 封存</h2>
+        <header><h2 id="workspace-archive-title">工作區封存</h2>
           <span className={`chip ${state === 'archiving' ? 'warm' : state === 'archived' ? 'neutral' : 'ok'}`}>{stateLabels[management.state]}</span>
         </header>
         {management.archivedAt ? <p className="muted">封存完成於 {formatDate(management.archivedAt)}</p> : management.archiveStartedAt
@@ -109,9 +109,9 @@ export function SiteWorkspaceDetail({ api, workspaceId, onMembers, onOpenWorkspa
         <ImpactCounts impact={data.impact} />
         <p className="muted">各項計數可能涵蓋同一個工作。封存會停止接受新工作並取消排隊工作。</p>
         <div className="action-row site-workspace-actions">
-          {canApply('archive', management) ? <button type="button" className="button danger-outline" disabled={busy || renaming} onClick={() => setAction('archive')}><ArchiveIcon />封存 Workspace</button> : null}
+          {canApply('archive', management) ? <button type="button" className="button danger-outline" disabled={busy || renaming} onClick={() => setAction('archive')}><ArchiveIcon />封存工作區</button> : null}
           {canApply('cancel', management) ? <button type="button" className="button danger-outline" disabled={busy || renaming} onClick={() => setAction('cancel')}>改為取消工作</button> : null}
-          {canApply('restore', management) ? <button type="button" className="button secondary" disabled={busy || renaming} onClick={() => setAction('restore')}>還原 Workspace</button> : null}
+          {canApply('restore', management) ? <button type="button" className="button secondary" disabled={busy || renaming} onClick={() => setAction('restore')}>還原工作區</button> : null}
         </div>
       </section>
       {action ? <ArchiveDialog action={action} data={data} loading={busy} onClose={() => setAction(undefined)} onAccessChanged={onAccessChanged}
@@ -145,7 +145,7 @@ function ArchiveDialog({ action, data, loading, onClose, onConfirm, onAccessChan
   const [error, setError] = useState<string>();
   const available = canApply(action, data.workspace.management);
   const restoring = action === 'restore';
-  const title = restoring ? '還原 Workspace' : action === 'cancel' ? '取消執行中工作' : '封存 Workspace';
+  const title = restoring ? '還原工作區' : action === 'cancel' ? '取消執行中工作' : '封存工作區';
 
   useEffect(() => {
     const dialog = dialogRef.current;

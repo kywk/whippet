@@ -9,7 +9,7 @@ import { usePublishedVersion, useRunHistory, useVersionHistory } from './useTest
 import type { Test, WhippetApi, WorkspaceDetail } from './types';
 import './access.css';
 
-const kindNames = { test: '一般測試', usecase: 'Use Case', module: 'Module' };
+const kindNames = { test: '一般測試', usecase: 'Use Case', module: '共用步驟' };
 
 export function ArchivedTests({ api, workspace, onOpenTest }: { api: WhippetApi; workspace: WorkspaceDetail; onOpenTest: (test: Test) => void }) {
   const title = useRef<HTMLHeadingElement>(null);

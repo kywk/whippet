@@ -473,11 +473,15 @@ func TestM9SettingsResumeAndRevocation(t *testing.T) {
 	if _, err := p.WorkspaceService.ResolveWorkspaceCredentials(ctx, "m7-test", a.ID, a.AttemptID, request); err != nil {
 		t.Fatal("current role unavailable", err)
 	}
+	browserRole := browserRoleLease(t, p, ctx, w.ID, role)
 	if _, err := p.WorkspaceService.RevokeWorkspaceCredentials(ctx, w.ID, role, *ref.SecretVersion); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := p.WorkspaceService.ResolveWorkspaceCredentials(ctx, "m7-test", a.ID, a.AttemptID, request); !errors.Is(err, workspacedomain.ErrCredentialUnavailable) {
 		t.Fatal("revoked role resolved", err)
+	}
+	if err := browserRole(); !errors.Is(err, workspacedomain.ErrCredentialUnavailable) {
+		t.Fatal("revoked role resolved for a browser session", err)
 	}
 	if _, err := snapshotHistory(p, ctx, "m7-test", a.ID, a.AttemptID, nil); !errors.Is(err, author.ErrHistoryUnavailable) {
 		t.Fatal("revoked/stale attempt read history", err)

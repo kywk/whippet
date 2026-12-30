@@ -1,4 +1,4 @@
-FROM golang:1.26.12-bookworm AS build
+FROM golang:1.27.5-trixie AS build
 WORKDIR /src
 COPY services/server/go.mod services/server/go.sum ./
 RUN go mod download
@@ -6,7 +6,7 @@ COPY services/server/ .
 RUN CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags="-s -w" -o /out/whippet-server ./cmd/server \
     && mkdir -p /out/data/artifacts
 
-FROM gcr.io/distroless/static-debian12:nonroot
+FROM gcr.io/distroless/static-debian13:nonroot
 WORKDIR /app
 COPY --from=build --chown=65532:65532 /out/whippet-server /app/whippet-server
 COPY --from=build --chown=65532:65532 /out/data/ /data/

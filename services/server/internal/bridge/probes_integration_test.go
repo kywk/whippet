@@ -4,6 +4,7 @@ package bridge
 
 import (
 	"encoding/json"
+	"github.com/whippet/whippet/services/server/internal/core"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -123,4 +124,22 @@ func TestClaimNeedsValidProbe(t *testing.T) {
 	if third := e.claim("claim-c"); third.Lease != nil {
 		t.Fatalf("drifted environment must not claim: run %s lease %+v", runA2, third.Lease)
 	}
+}
+
+func TestInstanceAndLatestProbeStayInsideTheirWorkspace(t *testing.T) {
+	e := setup(t)
+	outside := newWorkspace(t, e.db, "outside")
+	if err := e.service.InstanceInWorkspace(e.ctx, e.ws, e.inst.ID); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := e.service.LatestProbe(e.ctx, e.ws, e.inst.ID); err != nil || p.ID == "" {
+		t.Fatalf("%+v %v", p, err)
+	}
+	for _, key := range [][2]string{{outside, e.inst.ID}, {e.ws, core.NewID()}, {"not-an-id", e.inst.ID}} {
+		wantCode(t, e.service.InstanceInWorkspace(e.ctx, key[0], key[1]), "not_found")
+	}
+	_, err := e.service.LatestProbe(e.ctx, outside, e.inst.ID)
+	wantCode(t, err, "not_found")
+	mustExec(t, e.db, `UPDATE agent_instances SET revoked_at=now() WHERE id=$1`, e.inst.ID)
+	wantCode(t, e.service.InstanceInWorkspace(e.ctx, e.ws, e.inst.ID), "not_found")
 }

@@ -136,11 +136,6 @@ func (m *Manager) saveSessionLocked(r sessionRecord) error {
 	m.sessionSlots.update(r.SessionID, !r.Reclaimed)
 	return nil
 }
-func (m *Manager) sessionSlotCount() int {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return len(m.sessionSlots)
-}
 func (m *Manager) validateSessionEnvelope(env Envelope) error {
 	if env.ProtocolVersion != 1 || env.ManagerID != m.cfg.ManagerID || !uuidPattern.MatchString(env.MessageID) || env.RunID != "" || env.AttemptID != "" {
 		return errors.New("invalid session envelope")

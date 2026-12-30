@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"math"
 	"regexp"
+	"slices"
 	"unicode/utf8"
 )
 
@@ -168,15 +169,49 @@ func toolJSONDepth(v any, depth int) (int, bool) {
 	}
 	return max, true
 }
+
+// plainJSON keeps the bytes as sent; json.Marshal would escape <, > and &.
+func plainJSON(v any) ([]byte, error) {
+	var out bytes.Buffer
+	encoder := json.NewEncoder(&out)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(out.Bytes(), []byte("\n")), nil
+}
+
 func (s toolSchema) matches(v any) bool {
 	depth, ok := toolJSONDepth(v, 0)
 	if !ok || s.Depth != nil && depth > *s.Depth {
 		return false
 	}
-	encoded, err := json.Marshal(v)
+	encoded, err := plainJSON(v)
 	if err != nil || s.JSONBytes != nil && len(encoded) > *s.JSONBytes {
 		return false
 	}
+	if !s.matchesChoice(v, encoded) || !s.matchesType(v) {
+		return false
+	}
+	switch x := v.(type) {
+	case float64:
+		return (s.Minimum == nil || x >= *s.Minimum) && (s.Maximum == nil || x <= *s.Maximum)
+	case string:
+		return s.matchesString(x)
+	case []any:
+		return withinCount(s.MinItems, s.MaxItems, len(x)) &&
+			(s.Items == nil || !slices.ContainsFunc(x, func(item any) bool { return !s.Items.matches(item) }))
+	case map[string]any:
+		return s.matchesObject(x)
+	}
+	return true
+}
+
+func withinCount(low, high *int, n int) bool {
+	return (low == nil || n >= *low) && (high == nil || n <= *high)
+}
+
+func (s toolSchema) matchesChoice(v any, encoded []byte) bool {
 	if len(s.OneOf) > 0 {
 		n := 0
 		for _, p := range s.OneOf {
@@ -188,107 +223,90 @@ func (s toolSchema) matches(v any) bool {
 			return false
 		}
 	}
-	equal := func(raw []byte) bool {
+	equal := func(raw json.RawMessage) bool {
 		var x any
 		if json.Unmarshal(raw, &x) != nil {
 			return false
 		}
-		b, _ := json.Marshal(x)
+		b, _ := plainJSON(x)
 		return bytes.Equal(encoded, b)
 	}
-	if len(s.Const) > 0 && !equal(s.Const) {
-		return false
+	return (len(s.Const) == 0 || equal(s.Const)) && (s.Enum == nil || slices.ContainsFunc(s.Enum, equal))
+}
+
+func (s toolSchema) matchesType(v any) bool {
+	if len(s.Type) == 0 {
+		return true
 	}
-	if s.Enum != nil {
-		found := false
-		for _, x := range s.Enum {
-			found = found || equal(x)
-		}
-		if !found {
-			return false
-		}
+	var one string
+	var many []string
+	if json.Unmarshal(s.Type, &one) == nil {
+		many = []string{one}
+	} else {
+		_ = json.Unmarshal(s.Type, &many)
 	}
-	if len(s.Type) > 0 {
-		var one string
-		var many []string
-		if json.Unmarshal(s.Type, &one) == nil {
-			many = []string{one}
-		} else {
-			_ = json.Unmarshal(s.Type, &many)
-		}
-		found := false
-		for _, t := range many {
-			switch x := v.(type) {
-			case nil:
-				found = found || t == "null"
-			case bool:
-				found = found || t == "boolean"
-			case float64:
-				found = found || t == "number" || t == "integer" && math.Trunc(x) == x && math.Abs(x) <= 9007199254740991
-			case string:
-				found = found || t == "string"
-			case []any:
-				found = found || t == "array"
-			case map[string]any:
-				found = found || t == "object"
-			}
-		}
-		if !found {
-			return false
-		}
-	}
+	var actual string
 	switch x := v.(type) {
+	case nil:
+		actual = "null"
+	case bool:
+		actual = "boolean"
 	case float64:
-		if s.Minimum != nil && x < *s.Minimum || s.Maximum != nil && x > *s.Maximum {
-			return false
+		actual = "number"
+		if math.Trunc(x) == x && math.Abs(x) <= 9007199254740991 && slices.Contains(many, "integer") {
+			return true
 		}
 	case string:
-		if !utf8.ValidString(x) || s.MinLength != nil && utf8.RuneCountInString(x) < *s.MinLength || s.MaxLength != nil && utf8.RuneCountInString(x) > *s.MaxLength || s.UTF8Bytes != nil && len(x) > *s.UTF8Bytes || s.Format != nil && !uuidPattern.MatchString(x) {
-			return false
-		}
-		if s.Pattern != nil {
-			r, e := regexp.Compile(*s.Pattern)
-			if e != nil || !r.MatchString(x) {
-				return false
-			}
-		}
+		actual = "string"
 	case []any:
-		if s.MinItems != nil && len(x) < *s.MinItems || s.MaxItems != nil && len(x) > *s.MaxItems {
-			return false
-		}
-		for _, item := range x {
-			if s.Items != nil && !s.Items.matches(item) {
-				return false
-			}
-		}
+		actual = "array"
 	case map[string]any:
-		if s.MaxProperties != nil && len(x) > *s.MaxProperties {
+		actual = "object"
+	}
+	return slices.Contains(many, actual)
+}
+
+func (s toolSchema) matchesString(x string) bool {
+	if !utf8.ValidString(x) || !withinCount(s.MinLength, s.MaxLength, utf8.RuneCountInString(x)) || !withinCount(nil, s.UTF8Bytes, len(x)) ||
+		s.Format != nil && !uuidPattern.MatchString(x) {
+		return false
+	}
+	if s.Pattern == nil {
+		return true
+	}
+	r, err := regexp.Compile(*s.Pattern)
+	return err == nil && r.MatchString(x)
+}
+
+func (s toolSchema) matchesObject(x map[string]any) bool {
+	if !withinCount(nil, s.MaxProperties, len(x)) {
+		return false
+	}
+	for _, k := range s.Required {
+		if _, ok := x[k]; !ok {
 			return false
 		}
-		for _, k := range s.Required {
-			if _, ok := x[k]; !ok {
-				return false
-			}
-		}
-		for k, item := range x {
-			if s.Names != nil && !s.Names.matches(k) {
-				return false
-			}
-			if p, ok := s.Properties[k]; ok {
-				if !p.matches(item) {
-					return false
-				}
-			} else if bytes.Equal(s.Additional, []byte("false")) {
-				return false
-			} else if len(s.Additional) > 0 && !bytes.Equal(s.Additional, []byte("true")) {
-				p, e := parseToolSchema(s.Additional)
-				if e != nil || !p.matches(item) {
-					return false
-				}
-			}
+	}
+	for k, item := range x {
+		if s.Names != nil && !s.Names.matches(k) || !s.matchesProperty(k, item) {
+			return false
 		}
 	}
 	return true
+}
+
+func (s toolSchema) matchesProperty(k string, item any) bool {
+	if p, ok := s.Properties[k]; ok {
+		return p.matches(item)
+	}
+	if len(s.Additional) == 0 || bytes.Equal(s.Additional, []byte("true")) {
+		return true
+	}
+	if bytes.Equal(s.Additional, []byte("false")) {
+		return false
+	}
+	p, err := parseToolSchema(s.Additional)
+	return err == nil && p.matches(item)
 }
 func validToolArguments(tool registryTool, raw json.RawMessage) bool {
 	if !utf8.Valid(raw) {

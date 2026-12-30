@@ -82,7 +82,7 @@ function requestLoginSocket<T>(socketPath: string, request: object): Promise<T> 
     socket.on("error", fail);
     socket.on("end", fail);
     socket.on("connect", () => socket.write(JSON.stringify(request) + "\n"));
-    socket.on("data", data => {
+    socket.on("data", (data: Buffer) => {
       buffer = Buffer.concat([buffer, data]);
       if (buffer.length > MAX_CREDENTIAL_FRAME) return fail();
       const newline = buffer.indexOf(10);

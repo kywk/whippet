@@ -294,7 +294,7 @@ export function PlanPanel({ api, apiBase, testId, session, draft, runs, blocked,
         <details><summary>批次識別</summary><code className="identifier">{summary.batchHash}</code></details>
       </> : <p>尚無可讀取的整批摘要；不使用單一 Test 摘要替代。</p>}
       {!publishReady ? <p className="blocked-hint">整批候選／摘要／發佈資格尚未確認，不可發佈。</p> : null}
-      {publishReady ? <p className="inline-hint">本批次以 AI 產生的版本會各自保留對話，供 Workspace 內使用者從版本詳情查看。</p> : null}
+      {publishReady ? <p className="inline-hint">本批次以 AI 產生的版本會各自保留對話，供工作區內使用者從版本詳情查看。</p> : null}
       {publishReady && <><label className="checkbox-label"><input type="checkbox" checked={Boolean(confirmationKey) && confirmation === confirmationKey} disabled={!mayPublish} onChange={(event) => setConfirmation(event.target.checked ? confirmationKey : '')} />我已檢視全部候選清單與整批摘要，確認一起發佈 Use Case 與候選 Module。</label>
       <button className="button primary" disabled={!mayPublish || confirmation !== confirmationKey} onClick={() => { void mutate('publish'); }}>確認整批發佈</button></>}
     </section> : null}

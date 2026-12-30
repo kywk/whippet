@@ -1,0 +1,445 @@
+{
+ "description": "Shared by the Server, Manager and Worker tool argument validators. Every implementation must agree on every value.",
+ "cases": [
+  {
+   "name": "type",
+   "schema": {
+    "type": "string"
+   },
+   "accept": [
+    "",
+    "x"
+   ],
+   "reject": [
+    null,
+    1,
+    true,
+    [],
+    {}
+   ]
+  },
+  {
+   "name": "type list",
+   "schema": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "accept": [
+    "x",
+    null
+   ],
+   "reject": [
+    1,
+    false
+   ]
+  },
+  {
+   "name": "integer",
+   "schema": {
+    "type": "integer"
+   },
+   "accept": [
+    0,
+    -3,
+    2.0
+   ],
+   "reject": [
+    1.5,
+    "1",
+    9007199254740992
+   ]
+  },
+  {
+   "name": "number range",
+   "schema": {
+    "type": "number",
+    "minimum": 1,
+    "maximum": 3
+   },
+   "accept": [
+    1,
+    2.5,
+    3
+   ],
+   "reject": [
+    0.99,
+    3.01
+   ]
+  },
+  {
+   "name": "const",
+   "schema": {
+    "const": {
+     "a": [
+      1,
+      null
+     ]
+    }
+   },
+   "accept": [
+    {
+     "a": [
+      1,
+      null
+     ]
+    }
+   ],
+   "reject": [
+    {
+     "a": [
+      null,
+      1
+     ]
+    },
+    {
+     "a": [
+      1
+     ]
+    },
+    null
+   ]
+  },
+  {
+   "name": "enum",
+   "schema": {
+    "enum": [
+     "a",
+     1,
+     null
+    ]
+   },
+   "accept": [
+    "a",
+    1,
+    null
+   ],
+   "reject": [
+    "b",
+    "1",
+    false
+   ]
+  },
+  {
+   "name": "oneOf matches exactly one",
+   "schema": {
+    "oneOf": [
+     {
+      "type": "integer"
+     },
+     {
+      "type": "number",
+      "minimum": 5
+     }
+    ]
+   },
+   "accept": [
+    1,
+    5.5
+   ],
+   "reject": [
+    5,
+    "x",
+    1.5
+   ]
+  },
+  {
+   "name": "string length counts characters",
+   "schema": {
+    "type": "string",
+    "minLength": 2,
+    "maxLength": 3
+   },
+   "accept": [
+    "ab",
+    "中文字",
+    "😀😀😀"
+   ],
+   "reject": [
+    "a",
+    "abcd",
+    "中",
+    "😀"
+   ]
+  },
+  {
+   "name": "utf8 bytes",
+   "schema": {
+    "type": "string",
+    "x-maxUtf8Bytes": 6
+   },
+   "accept": [
+    "abcdef",
+    "中文"
+   ],
+   "reject": [
+    "abcdefg",
+    "中文a"
+   ]
+  },
+  {
+   "name": "pattern",
+   "schema": {
+    "type": "string",
+    "pattern": "^[a-z][a-z0-9-]{0,3}$"
+   },
+   "accept": [
+    "a",
+    "ab-1"
+   ],
+   "reject": [
+    "A",
+    "1a",
+    "abcde",
+    ""
+   ]
+  },
+  {
+   "name": "uuid",
+   "schema": {
+    "type": "string",
+    "format": "uuid"
+   },
+   "accept": [
+    "10000000-0000-4000-8000-000000000001"
+   ],
+   "reject": [
+    "10000000",
+    "10000000-0000-4000-8000-00000000000g",
+    ""
+   ]
+  },
+  {
+   "name": "array",
+   "schema": {
+    "type": "array",
+    "minItems": 1,
+    "maxItems": 2,
+    "items": {
+     "type": "integer"
+    }
+   },
+   "accept": [
+    [
+     1
+    ],
+    [
+     1,
+     2
+    ]
+   ],
+   "reject": [
+    [],
+    [
+     1,
+     2,
+     3
+    ],
+    [
+     "1"
+    ]
+   ]
+  },
+  {
+   "name": "closed object",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "a": {
+      "type": "integer"
+     },
+     "b": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "a"
+    ],
+    "additionalProperties": false
+   },
+   "accept": [
+    {
+     "a": 1
+    },
+    {
+     "a": 1,
+     "b": "x"
+    }
+   ],
+   "reject": [
+    {},
+    {
+     "b": "x"
+    },
+    {
+     "a": 1,
+     "c": 1
+    },
+    {
+     "a": "1"
+    }
+   ]
+  },
+  {
+   "name": "typed additional properties",
+   "schema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": {
+     "type": "integer"
+    },
+    "maxProperties": 2
+   },
+   "accept": [
+    {},
+    {
+     "x": 1,
+     "y": 2
+    }
+   ],
+   "reject": [
+    {
+     "x": "1"
+    },
+    {
+     "x": 1,
+     "y": 2,
+     "z": 3
+    }
+   ]
+  },
+  {
+   "name": "property names",
+   "schema": {
+    "type": "object",
+    "properties": {},
+    "propertyNames": {
+     "type": "string",
+     "pattern": "^[a-z]+$"
+    },
+    "additionalProperties": true
+   },
+   "accept": [
+    {},
+    {
+     "ab": 1
+    }
+   ],
+   "reject": [
+    {
+     "A": 1
+    },
+    {
+     "a1": 1
+    }
+   ]
+  },
+  {
+   "name": "reserved keys",
+   "schema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": true
+   },
+   "accept": [
+    {
+     "ok": {
+      "nested": 1
+     }
+    }
+   ],
+   "reject": [
+    {
+     "constructor": 1
+    },
+    {
+     "prototype": 1
+    },
+    {
+     "a": {
+      "constructor": 1
+     }
+    }
+   ]
+  },
+  {
+   "name": "depth",
+   "schema": {
+    "x-maxDepth": 2
+   },
+   "accept": [
+    1,
+    {
+     "a": 1
+    },
+    {
+     "a": {
+      "a": 1
+     }
+    },
+    [
+     [
+      1
+     ]
+    ]
+   ],
+   "reject": [
+    {
+     "a": {
+      "a": {
+       "a": 1
+      }
+     }
+    },
+    [
+     [
+      [
+       1
+      ]
+     ]
+    ],
+    {
+     "a": {
+      "a": {
+       "a": {
+        "a": 1
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "json bytes",
+   "schema": {
+    "x-maxJsonBytes": 10
+   },
+   "accept": [
+    {
+     "a": "12"
+    },
+    "12345678"
+   ],
+   "reject": [
+    {
+     "a": "12345"
+    },
+    "123456789"
+   ]
+  },
+  {
+   "name": "json bytes count characters as sent",
+   "schema": {
+    "x-maxJsonBytes": 10
+   },
+   "accept": [
+    "<&>5678",
+    "中文"
+   ],
+   "reject": [
+    "<&>456789"
+   ]
+  }
+ ]
+}

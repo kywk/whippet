@@ -120,7 +120,7 @@ function DraftForm({ api, apiBase, testId, visible: editorVisible, initial, runs
     setConfirmed(false);
     if (changed && (current.dirty || current.busy)) {
       setConflict(true); setQualificationFresh(false);
-      setError(source === 'settings' ? 'Workspace 設定已變更，本機未儲存的腳本已保留。請先保留需要的內容，再重新載入最新草稿；舊驗證不能用於新設定。' : 'AI 完成後 Server 草稿已變更；目前本機編輯已保留，請先檢視對照，再決定是否重新載入。');
+      setError(source === 'settings' ? '工作區設定已變更，本機未儲存的腳本已保留。請先保留需要的內容，再重新載入最新草稿；舊驗證不能用於新設定。' : 'AI 完成後 Server 草稿已變更；目前本機編輯已保留，請先檢視對照，再決定是否重新載入。');
       return;
     }
     setDraft(next); setQualificationFresh(true); setConflict(false); setError(undefined);
@@ -151,7 +151,7 @@ function DraftForm({ api, apiBase, testId, visible: editorVisible, initial, runs
       },
       (cause: unknown) => {
         if (controller.signal.aborted) return;
-        setError(`Workspace 設定已儲存，但草稿同步失敗。請重新載入草稿後再驗證或發佈。${errorMessage(cause)}`);
+        setError(`工作區設定已儲存，但草稿同步失敗。請重新載入草稿後再驗證或發佈。${errorMessage(cause)}`);
         setConflict(true); setQualificationFresh(false); setSettingsSyncing(false);
       },
     );
@@ -360,7 +360,7 @@ function DraftForm({ api, apiBase, testId, visible: editorVisible, initial, runs
           <div><dt>編寫方式</dt><dd>{scriptOriginLabel(draft.scriptOrigin)}</dd></div>
           {draft.workspaceSettings ? <div><dt>設定</dt><dd>版本 {draft.workspaceSettings.revision} · 逾時 {draft.workspaceSettings.timeoutMs.toLocaleString('zh-TW')} 毫秒</dd></div> : null}
         </dl>
-        {settingsSyncing ? <p className="inline-hint" role="status">正在同步 Workspace 設定與草稿，暫時不可驗證或發佈。</p> : null}
+        {settingsSyncing ? <p className="inline-hint" role="status">正在同步工作區設定與草稿，暫時不可驗證或發佈。</p> : null}
         {dirty ? <p className="inline-hint" role="status">本機操作：{localAction === 'candidate' ? '帶入 AI 候選腳本' : '工程師手動修改'}，尚未儲存，尚未改變 Server 來源。</p> : null}
         <CapabilityStatus label="此草稿對應執行能力" capability={executionCapability} />
         <pre className="code-view" tabIndex={0} aria-label="目前草稿腳本">{script.split('\n').map((line, index) => <span key={index} className="code-line"><i>{index + 1}</i>{line || ' '}{'\n'}</span>)}</pre>
@@ -405,7 +405,7 @@ function DraftForm({ api, apiBase, testId, visible: editorVisible, initial, runs
           <h3 id="publish-title">確認發佈</h3>
           <ul className="conditions" aria-label="發佈條件">{conditions.map((item) => <li key={item.label} className={item.ok ? 'ok' : ''}><span className="node" aria-hidden="true">{item.ok ? <CheckIcon /> : null}</span>{item.label}<span className="sr-only">{item.ok ? '：已達成' : '：尚未達成'}</span></li>)}</ul>
           <p className="inline-hint">{dirty ? '有未儲存變更，驗證結果只對應已儲存腳本。' : eligible ? '條件都已就緒。請檢視驗證報告與驗收摘要，由你明確確認。AI 不會自動發佈。' : '需目前 revision 驗證通過、報告與有效驗收摘要就緒，且沒有未儲存變更，才可發佈。'}</p>
-          {draft.scriptOrigin === 'ai' ? <p className="inline-hint">這次 AI 對話會隨版本發佈，供 Workspace 內使用者從版本詳情查看。</p> : null}
+          {draft.scriptOrigin === 'ai' ? <p className="inline-hint">這次 AI 對話會隨版本發佈，供工作區內使用者從版本詳情查看。</p> : null}
           <label className="checkbox-label"><input type="checkbox" checked={confirmed} disabled={!eligible || Boolean(busy)} onChange={(event) => setConfirmed(event.target.checked)} />我已檢視驗證報告與驗收摘要，確認發佈 revision {draft.revision}</label>
           <button className="button primary" disabled={!eligible || !confirmed || Boolean(busy)} onClick={() => perform('publish')}>{busy === 'publish' ? '發佈中…' : `確認發佈 revision ${draft.revision}`}</button>
         </section>
@@ -423,7 +423,7 @@ function DraftForm({ api, apiBase, testId, visible: editorVisible, initial, runs
         </section>
         <div className="side-actions"><button className="button quiet compact" disabled={sessionRefreshing} onClick={onReloadSession}><RefreshIcon />重新載入週期</button></div>
         {onDiscard ? <section className="danger-zone" aria-labelledby="danger-title"><h3 id="danger-title">{deletesTest ? '刪除未發佈測試' : '放棄這次修改'}</h3>
-          <p className="inline-hint">{deletesTest ? '刪除草稿後，這個未發佈的測試會從 Workspace 移除。' : '會放棄草稿與對話接續；正式版本、歷史執行與附件證據不受影響。進行中的任務會先取消。'}</p>
+          <p className="inline-hint">{deletesTest ? '刪除草稿後，這個未發佈的測試會從工作區移除。' : '會放棄草稿與對話接續；正式版本、歷史執行與附件證據不受影響。進行中的任務會先取消。'}</p>
           <button className="button danger-outline" disabled={discardBusy} onClick={onDiscard}><TrashIcon />{deletesTest ? '刪除測試…' : '刪除草稿…'}</button></section> : null}
       </div>
     </aside>

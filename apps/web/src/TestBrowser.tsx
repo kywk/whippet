@@ -15,7 +15,8 @@ import { TestRail } from './TestRail';
 import type { DevUser, Test, WorkspaceDetail } from './types';
 import { WorkspaceOverview } from './WorkspaceOverview';
 
-const TestWorkspace = lazy(() => import('./TestWorkspace').then(({ TestWorkspace }) => ({ default: TestWorkspace })));
+const loadTestWorkspace = () => import('./TestWorkspace');
+const TestWorkspace = lazy(() => loadTestWorkspace().then(({ TestWorkspace }) => ({ default: TestWorkspace })));
 const ModuleCatalog = lazy(() => import('./ModuleCatalog').then(({ ModuleCatalog }) => ({ default: ModuleCatalog })));
 const ArchivedTests = lazy(() => import('./ArchivedTests').then(({ ArchivedTests }) => ({ default: ArchivedTests })));
 const ArchivedTestDetail = lazy(() => import('./ArchivedTests').then(({ ArchivedTestDetail }) => ({ default: ArchivedTestDetail })));
@@ -50,6 +51,14 @@ export function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase
     return saved?.userId === user.id && saved.workspaceId === workspace.id ? saved.sessionId : undefined;
   });
   const [archivedTest, setArchivedTest] = useState<Test>();
+  // Fetch the test screens while idle, so opening the first test does not wait for code.
+  useEffect(() => {
+    if (!manageTests) return;
+    const prefetch = () => { void loadTestWorkspace().then(({ loadDraftEditor }) => loadDraftEditor()).catch(() => undefined); };
+    if (!window.requestIdleCallback) { const timer = setTimeout(prefetch, 1_500); return () => clearTimeout(timer); }
+    const idle = window.requestIdleCallback(prefetch, { timeout: 4_000 });
+    return () => window.cancelIdleCallback(idle);
+  }, [manageTests]);
   const searchField = useRef<HTMLInputElement>(null);
   function showCases() {
     rail.toggle();
@@ -101,7 +110,8 @@ export function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase
     ...(tests.data ?? []).map((test) => [test.id, test] as const),
     ...Object.entries(overrides),
   ]).values()].filter((test) => test !== null) : [], [tests.data, overrides, manageTests]);
-  const selected = allTests.find((item) => item.id === selectedId);
+  const testsById = useMemo(() => new Map(allTests.map((test) => [test.id, test])), [allTests]);
+  const selected = selectedId ? testsById.get(selectedId) : undefined;
   useEffect(() => {
     if (surface === 'tests' && tests.loading && !selected) return;
     const whippet = { userId: user.id, workspaceId: workspace.id,
@@ -295,7 +305,7 @@ export function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase
           onOpenTest={pick}
         /> : null}
         {manageTests && surface === 'catalog' ? <SurfaceBoundary loadingText="正在開啟共用步驟庫…" confirmReload={confirmReload}>
-          <ModuleCatalog api={api} workspaceId={workspace.id}>
+          <ModuleCatalog api={api} workspaceId={workspace.id} testsById={testsById} onOpenTest={pick}>
             <button className="button secondary" disabled={creating} aria-expanded={moduleForm} onClick={() => setModuleForm(value => !value)}>手動建立共用步驟</button>
             {moduleForm ? <form className="module-create" onSubmit={event => { event.preventDefault(); void createTest('module'); }}>
               <p>建立共用步驟草稿，尚未驗證或發佈。</p>

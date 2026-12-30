@@ -27,7 +27,7 @@ docker build -t whippet-worker:local -f runtimes/worker/Dockerfile .
 docker build -t whippet-manager:local -f services/manager/Dockerfile .
 ```
 
-Manager 需要 Docker CLI、daemon 權限及可信任的 Server CA。原生執行範例（Go >=1.25）：
+Manager 需要 Docker CLI、daemon 權限及可信任的 Server CA。原生執行範例（Go 1.27.5 以上）：
 
 ```sh
 cd services/manager
@@ -72,15 +72,15 @@ Linux 如需 `host.docker.internal`，加 `--add-host host.docker.internal:host-
 
 `cancel` envelope 帶匹配的 `runId`／`attemptId`、payload `{}`。Manager 先保存 `cancelRequested=true`，只停止該 attempt 的執行 context，再使用獨立生命週期繼續回收／上傳。回收失敗時保留名額，每 3 秒重試；取消在 collection 期間到達也會合併進最終 cancelled，不能被舊的成功結果覆寫。已完成的 attempt 維持原終態並冪等重送。若 cancel 先於遺失的 dispatch 到達，建立取消紀錄並回收相同名稱容器，之後的遲到 dispatch 不執行。
 
-Manager 重啟會先處理未完成 journal，停止未確認回收的舊容器；有已保存的 collecting 結果就補送附件。尚未保存終態者回報 `failed` 並明示中斷；已保存取消要求者回 cancelled。不猜測成功，也不重跑。契約 result 尚無 `interrupted`；journal 損毀或同一 WORK_DIR 同時被其他程序占用時拒絕啟動。舊 M1 journal 可直接讀取，未記錄 reclaimed 時保守地再確認回收。
+Manager 重啟會先處理未完成 journal，停止未確認回收的舊容器；有已保存的 collecting 結果就補送附件。尚未保存終態者回報 `failed` 並明示中斷；已保存取消要求者回 cancelled。不猜測成功，也不重跑。契約 result 尚無 `interrupted`；journal 損毀或同一 WORK_DIR 同時被其他程序占用時拒絕啟動。早期格式的 journal 可直接讀取，未記錄 reclaimed 時保守地再確認回收。
 
-### v14 資源回報與代管 Agent
+### 資源回報與代管 Agent
 
-在 `SERVER_URL` 使用 HTTPS，並將 `WORKER_IMAGE` 指向本機已建好的 v14 Worker。Manager 啟動時檢查映像能力標籤，將容器啟動固定到該映像內容識別，並在 WSS `hello.admin` 宣告引擎與主 skill。更換 Worker 映像後重新啟動 Manager，讓 Server 對帳新的 `workerRevision`。HTTP、舊 Worker 或回覆空 `heartbeat_ack` 的 Server 走既有 v13 流程。
+在 `SERVER_URL` 使用 HTTPS，並將 `WORKER_IMAGE` 指向本機已建好、帶有能力標籤的 Worker。Manager 啟動時檢查映像能力標籤，將容器啟動固定到該映像內容識別，並在 WSS `hello.admin` 宣告引擎與主 skill。更換 Worker 映像後重新啟動 Manager，讓 Server 對帳新的 `workerRevision`。HTTP、舊 Worker 或回覆空 `heartbeat_ack` 的 Server 走既有 v13 流程。
 
 Run、瀏覽器租約與配置探測共用 `MAX_WORKERS`。`heartbeat.admin` 回報可用名額和未回收的 `operationId`。暫停、指派與排空由 Server 決定新工作資格，現有工作依原 Run 或租約完成或取消。探測結果可先回 `reclaimed:false`，Docker 確認移除且 journal 寫入成功才回 `true`。Manager 重啟時以原 `operationId` 回收並重播，重送沿用已保存的狀態。
 
-代管作者與探測從當前 WSS 世代取得解析憑證所需的 nonce。Manager 透過 HTTPS 解析已固定的 Agent 與 Key 版本，再透過該容器的 stdin 傳遞 Key。部署用模型設定仍適用於舊作者任務。詳細欄位見 [v14 契約](../../contracts/whippet-v1.md)。
+代管作者與探測從當前 WSS 世代取得解析憑證所需的 nonce。Manager 透過 HTTPS 解析已固定的 Agent 與 Key 版本，再透過該容器的 stdin 傳遞 Key。部署用模型設定仍適用於舊作者任務。詳細欄位見 [平台契約](../../contracts/whippet-v1.md)。
 
 ## author 任務
 
@@ -111,7 +111,7 @@ Manager 主動開啟 `/api/manager/runs/:runId/live?attemptId=...&viewerId=...` 
 
 每任務 `/work/live` 是內部檔案接縫：control.json 以原子 rename 寫入，5 秒續租、有效 30 秒；Worker 狀態與最新 frame 每 100 ms 讀取。檔案讀取用 os.Root、regular file／大小限制，state 最大 192 KiB、SDP 最大 128 KiB、JPEG 最大 1 MiB；只接受目前 viewer／mode，過時狀態不轉送。JPEG 只保留最新一張，慢連線不累積佇列。WS 中斷、live.stop 或 Worker 結束會撤銷租約；影像狀態不改 Run result 或名額回收規則。
 
-Worker／helper 不接收 Manager token，不開 Worker 公開埠。TURN 設定由 Server 的 `WHIPPET_LIVE_ICE_SERVERS` 傳入，不在 Manager 新增憑證設定。完整流程見 [Worker README](../../runtimes/worker/README.md) 與 [M4 契約](../../contracts/whippet-v1.md)。
+Worker／helper 不接收 Manager token，不開 Worker 公開埠。TURN 設定由 Server 的 `WHIPPET_LIVE_ICE_SERVERS` 傳入，不在 Manager 新增憑證設定。完整流程見 [Worker README](../../runtimes/worker/README.md) 與 [平台契約](../../contracts/whippet-v1.md)。
 
 ## Workspace 快照
 

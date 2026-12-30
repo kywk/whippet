@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -619,5 +620,82 @@ func TestHTTPWire(t *testing.T) {
 	}
 	if resp.Header.Get("Content-Type") != "" && resp.ContentLength > 0 {
 		t.Fatal("204 must have no body")
+	}
+}
+
+// The Bridge reaches these three only over HTTP; each must act for the
+// authenticated instance alone.
+func TestHTTPRotateToolAndReconcile(t *testing.T) {
+	e := setup(t)
+	srv := httptest.NewServer(e.svc.Handler())
+	defer srv.Close()
+	post := func(path, cred, body string) (int, map[string]any) {
+		t.Helper()
+		req, _ := http.NewRequest("POST", srv.URL+"/api/agent/v1/"+path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+cred)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if resp.Header.Get("Cache-Control") != "no-store" {
+			t.Fatalf("%s may be cached", path)
+		}
+		var m map[string]any
+		if err = json.NewDecoder(resp.Body).Decode(&m); err != nil {
+			t.Fatal(err)
+		}
+		return resp.StatusCode, m
+	}
+	want := func(status int, m map[string]any, wantStatus int, wantCode string) {
+		t.Helper()
+		body, _ := m["error"].(map[string]any)
+		if status != wantStatus || body["code"] != wantCode {
+			t.Fatalf("got %d %v, want %d %s", status, m, wantStatus, wantCode)
+		}
+	}
+	_, other := e.pair(1)
+	e.queue(e.ws)
+	l := e.claim("claim-http-1").Lease
+	lease := fmt.Sprintf(`"leaseId":%q,"generation":1`, l.LeaseID)
+
+	tool := "attempts/" + l.AttemptID + "/tool"
+	call := `{` + lease + `,"callId":"call-http-1","tool":"read_draft","arguments":{}}`
+	status, m := post(tool, other, call)
+	if status != 404 || e.tools.calls.Load() != 0 {
+		t.Fatalf("another instance used the lease: %d %v", status, m)
+	}
+	status, m = post(tool, e.cred, call)
+	if status != 200 || m["callId"] != "call-http-1" || m["replayed"] != false || m["receiptId"] == "" {
+		t.Fatalf("%d %v", status, m)
+	}
+	if status, m = post(tool, e.cred, call); status != 200 || m["replayed"] != true || e.tools.calls.Load() != 1 {
+		t.Fatalf("replay executed again: %d %v", status, m)
+	}
+	status, m = post(tool, e.cred, `{`+lease+`,"callId":"call-http-2","tool":"read_draft","arguments":{},"url":"x"}`)
+	want(status, m, 400, "invalid_request")
+
+	reconcile := `{"attempts":[{"attemptId":"` + l.AttemptID + `",` + lease + `}]}`
+	item := func(m map[string]any) map[string]any { return m["items"].([]any)[0].(map[string]any) }
+	if status, m = post("reconcile", e.cred, reconcile); status != 200 || item(m)["action"] != "continue" {
+		t.Fatalf("%d %v", status, m)
+	}
+	if status, m = post("reconcile", other, reconcile); status != 200 || item(m)["state"] != "unknown" || item(m)["action"] != "stop" {
+		t.Fatalf("another instance learned the attempt: %d %v", status, m)
+	}
+	status, m = post("reconcile", e.cred, `{"attempts":[]}`)
+	want(status, m, 400, "invalid_request")
+
+	status, m = post("rotate", e.cred, `{"requestId":""}`)
+	want(status, m, 400, "invalid_request")
+	status, m = post("rotate", e.cred, `{"requestId":"rot-http-1"}`)
+	next, _ := m["credential"].(string)
+	if status != 200 || next == "" || next == e.cred || m["credentialGeneration"] != float64(2) {
+		t.Fatalf("%d generation=%v", status, m["credentialGeneration"])
+	}
+	status, m = post("reconcile", e.cred, reconcile)
+	want(status, m, 401, "invalid_identity")
+	if status, m = post("reconcile", next, reconcile); status != 200 {
+		t.Fatalf("%d %v", status, m)
 	}
 }
