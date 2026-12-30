@@ -520,3 +520,9 @@ func TestSessionOpenRejectionWireUsesFixedErrorsAndValidIdentifiers(t *testing.T
 	case <-time.After(40 * time.Millisecond):
 	}
 }
+
+func (m *Manager) sessionSlotCount() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.sessionSlots)
+}

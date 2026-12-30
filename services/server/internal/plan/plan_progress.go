@@ -15,193 +15,237 @@ import (
 	"github.com/whippet/whippet/services/server/internal/workspace"
 )
 
+// planAdvance moves one running Plan forward inside its transaction.
+type planAdvance struct {
+	*Service
+	tx            *sql.Tx
+	plan          *Plan
+	session       testcase.EditingSession
+	archiveStatus workspace.ArchiveStatus
+}
+
 func (p *Service) advancePlanInTx(ctx context.Context, tx *sql.Tx, plan *Plan, d testcase.DraftState, session testcase.EditingSession) error {
-	stop := func(message string) error {
-		if message == "workspace_archiving" {
-			if err := p.runs.RecordPlanArchiveProgress(ctx, tx, core.JSONText(plan.Stages)); err != nil {
-				return err
-			}
-		}
-		plan.Status = "stopped"
-		plan.Error = &message
-		plan.Revision++
-		err := stopPlan(ctx, tx, plan.ID, message, plan.Revision, plan.Stages)
-		return err
-	}
 	if plan.Status != "running" {
 		return nil
 	}
+	a := &planAdvance{Service: p, tx: tx, plan: plan, session: session}
 	if d.Revision != plan.BaseRevision || session.ContextRevision != plan.ContextRevision {
-		return stop("Use Case context changed")
+		return a.stop(ctx, "Use Case context changed")
 	}
-	archiveStatus, err := p.workspaces.LockWorkStatus(ctx, tx, session.WorkspaceID)
-	if err != nil {
+	var err error
+	if a.archiveStatus, err = p.workspaces.LockWorkStatus(ctx, tx, session.WorkspaceID); err != nil {
 		return err
 	}
-	boundary := len(plan.Stages) - 1
-	if plan.ThroughStageID != nil {
-		boundary = -1
-		for i, stage := range plan.Stages {
-			if stage.ID == *plan.ThroughStageID {
-				boundary = i
-			}
-		}
-		if boundary < 0 {
-			return stop("Plan execution boundary unavailable")
-		}
+	boundary := planBoundary(plan)
+	if plan.ThroughStageID != nil && boundary < 0 {
+		return a.stop(ctx, "Plan execution boundary unavailable")
 	}
 	for i := 0; i <= boundary; i++ {
-		stage := &plan.Stages[i]
-		if stage.Status == "ready" {
-			continue
-		}
-		if stage.Action == "reuse" {
-			stage.Status = "ready"
-			continue
-		}
-		if stage.Status == "pending" {
-			if archiveStatus != workspace.Active {
-				return stop("workspace_archiving")
-			}
-			if external, e := externalPlan(ctx, tx, plan.ID); e != nil {
-				return e
-			} else if external {
-				return waitModule(ctx, tx, plan, stage)
-			}
-			if err := startStageDispatch(ctx, tx); err != nil {
-				return err
-			}
-			_, err := p.DispatchModule(ctx, tx, plan, session.WorkspaceID, i)
-			if err != nil {
-				if e := rollbackStageDispatch(ctx, tx); e != nil {
-					return e
-				}
-				if errors.Is(err, core.ErrAgentUnavailable) {
-					return err
-				}
-				stage.Status = "failed"
-				return stop("Module dispatch unavailable; check active editing session, slug and confirmed scope")
-			}
-			return nil
-		}
-		if stage.Status == "authoring" {
-			if stage.AuthorRunID == nil {
-				return stop("Module author binding missing")
-			}
-			progress, err := p.runs.ReadPlanAuthorProgress(ctx, tx, *stage.AuthorRunID)
-			if err != nil {
-				return err
-			}
-			if !core.Terminal(progress.Status) {
-				return nil
-			}
-			if progress.Status != "succeeded" {
-				stage.Status = "failed"
-				if progress.Error == "workspace_archiving" {
-					return stop(progress.Error)
-				}
-				return stop("Module author did not succeed")
-			}
-			if !progress.Released {
-				return nil
-			}
-			if len(progress.Partial) > 0 {
-				var partial author.AuthorPartial
-				if json.Unmarshal(progress.Partial, &partial) != nil || partial.Reason != "checkpoint_saved" || partial.Checkpoint == nil || partial.Checkpoint.ModuleHash == nil || partial.AppliedRevision == nil {
-					return stop("Module checkpoint unavailable")
-				}
-				stage.DraftRevision = partial.AppliedRevision
-				return stop(StageCheckpointPause)
-			}
-			var candidate string
-			var revision int
-			var validation *string
-			var resolved bool
-			if err := readCandidateValidation(ctx, tx, *stage.AuthorRunID, plan.ID, stage.ID).Scan(&candidate, &revision, &validation, &resolved); err != nil {
-				return stop("Module candidate unavailable")
-			}
-			if !resolved {
-				return nil
-			}
-			if validation == nil {
-				stage.Status = "failed"
-				if archiveStatus != workspace.Active {
-					return stop("workspace_archiving")
-				}
-				return stop("Module validation scope or revision changed")
-			}
-			stage.CandidateVersionID = &candidate
-			stage.DraftRevision = &revision
-			stage.ValidationRunID = validation
-			stage.Status = "validating"
-			if err := saveStages(ctx, tx, plan.ID, plan.Stages); err != nil {
-				return err
-			}
-		}
-		if stage.Status == "validating" {
-			if stage.ValidationRunID == nil || stage.CandidateVersionID == nil {
-				return stop("Module validation binding missing")
-			}
-			status, released, editing, err := p.runs.ReadPlanValidationProgress(ctx, tx, *stage.ValidationRunID)
-			if err != nil {
-				return err
-			}
-			if !core.Terminal(status) {
-				return nil
-			}
-			if status != "succeeded" {
-				stage.Status = "failed"
-				return stop("Module validation did not succeed")
-			}
-			if !released {
-				return nil
-			}
-			md, ms, err := p.tests.RequireEditingDraft(ctx, tx, stage.ModuleTestID, editing, testcase.ExistingWorkspaceWork)
-			if err != nil {
-				return stop("Module editing session changed")
-			}
-			var revision int
-			var contextRevision int64
-			if err = readCandidateRevision(ctx, tx, *stage.CandidateVersionID).Scan(&revision, &contextRevision); err != nil {
-				return err
-			}
-			if md.Revision != revision || ms.ContextRevision != contextRevision || md.ValidationRunID == nil || *md.ValidationRunID != *stage.ValidationRunID {
-				return stop("Module candidate changed")
-			}
-			proof, err := p.runs.ReadValidationProof(ctx, tx, md, true)
-			if err != nil || testcase.CheckPublication(revision, true, md, proof) != nil {
-				return stop("Module validation evidence unavailable")
-			}
-			stage.Status = "ready"
+		if ready, err := a.advanceStage(ctx, i); !ready {
+			return err
 		}
 	}
 	if plan.ThroughStageID != nil {
 		plan.Status = "confirmed"
 		plan.Revision++
-		err := pauseAtBoundary(ctx, tx, plan.ID, plan.Revision, plan.Stages)
+		return pauseAtBoundary(ctx, tx, plan.ID, plan.Revision, plan.Stages)
+	}
+	return a.compose(ctx, d)
+}
+
+// planBoundary is the last stage to run, or -1 when the named one is missing.
+func planBoundary(plan *Plan) int {
+	if plan.ThroughStageID == nil {
+		return len(plan.Stages) - 1
+	}
+	boundary := -1
+	for i, stage := range plan.Stages {
+		if stage.ID == *plan.ThroughStageID {
+			boundary = i
+		}
+	}
+	return boundary
+}
+
+func (a *planAdvance) stop(ctx context.Context, message string) error {
+	if message == "workspace_archiving" {
+		if err := a.runs.RecordPlanArchiveProgress(ctx, a.tx, core.JSONText(a.plan.Stages)); err != nil {
+			return err
+		}
+	}
+	a.plan.Status = "stopped"
+	a.plan.Error = &message
+	a.plan.Revision++
+	return stopPlan(ctx, a.tx, a.plan.ID, message, a.plan.Revision, a.plan.Stages)
+}
+
+// advanceStage reports whether the next stage may be looked at. Otherwise this
+// one is still working, or it stopped the Plan.
+func (a *planAdvance) advanceStage(ctx context.Context, i int) (ready bool, err error) {
+	stage := &a.plan.Stages[i]
+	if stage.Status == "ready" {
+		return true, nil
+	}
+	if stage.Action == "reuse" {
+		stage.Status = "ready"
+		return true, nil
+	}
+	if stage.Status == "pending" {
+		return false, a.dispatchStage(ctx, i)
+	}
+	if stage.Status == "authoring" {
+		if validating, err := a.collectCandidate(ctx, stage); !validating {
+			return false, err
+		}
+	}
+	if stage.Status == "validating" {
+		return a.collectValidation(ctx, stage)
+	}
+	return true, nil
+}
+
+func (a *planAdvance) dispatchStage(ctx context.Context, i int) error {
+	stage := &a.plan.Stages[i]
+	if a.archiveStatus != workspace.Active {
+		return a.stop(ctx, "workspace_archiving")
+	}
+	if external, err := externalPlan(ctx, a.tx, a.plan.ID); err != nil {
+		return err
+	} else if external {
+		return waitModule(ctx, a.tx, a.plan, stage)
+	}
+	if err := startStageDispatch(ctx, a.tx); err != nil {
 		return err
 	}
-	if archiveStatus != workspace.Active {
-		return stop("workspace_archiving")
-	}
-	if err := saveStages(ctx, tx, plan.ID, plan.Stages); err != nil {
-		return err
-	}
-	if err := startComposition(ctx, tx); err != nil {
-		return err
-	}
-	composed, err := p.composePlan(ctx, tx, plan, d, session)
-	if err != nil {
-		if e := rollbackComposition(ctx, tx); e != nil {
+	if _, err := a.DispatchModule(ctx, a.tx, a.plan, a.session.WorkspaceID, i); err != nil {
+		if e := rollbackStageDispatch(ctx, a.tx); e != nil {
 			return e
 		}
 		if errors.Is(err, core.ErrAgentUnavailable) {
 			return err
 		}
-		return stop("Compose scope, candidate or validation binding unavailable")
+		stage.Status = "failed"
+		return a.stop(ctx, "Module dispatch unavailable; check active editing session, slug and confirmed scope")
 	}
-	*plan = *composed
-	_, err = tx.ExecContext(ctx, `UPDATE interactive_execution SET state='validating',plan_revision=$2,validation_run_id=$3,stage_id=NULL,assignment_id=NULL,candidate_id=NULL,expires_at=NULL WHERE plan_id=$1 AND state!='cancelled'`, plan.ID, plan.Revision, plan.ValidationRunID)
+	return nil
+}
+
+// collectCandidate binds a finished author's candidate and its validation Run.
+func (a *planAdvance) collectCandidate(ctx context.Context, stage *PlanStage) (validating bool, err error) {
+	if stage.AuthorRunID == nil {
+		return false, a.stop(ctx, "Module author binding missing")
+	}
+	progress, err := a.runs.ReadPlanAuthorProgress(ctx, a.tx, *stage.AuthorRunID)
+	if err != nil || !core.Terminal(progress.Status) {
+		return false, err
+	}
+	if progress.Status != "succeeded" {
+		stage.Status = "failed"
+		if progress.Error == "workspace_archiving" {
+			return false, a.stop(ctx, progress.Error)
+		}
+		return false, a.stop(ctx, "Module author did not succeed")
+	}
+	if !progress.Released {
+		return false, nil
+	}
+	if len(progress.Partial) > 0 {
+		return false, a.pauseAtCheckpoint(ctx, stage, progress.Partial)
+	}
+	var candidate string
+	var revision int
+	var validation *string
+	var resolved bool
+	if err := readCandidateValidation(ctx, a.tx, *stage.AuthorRunID, a.plan.ID, stage.ID).Scan(&candidate, &revision, &validation, &resolved); err != nil {
+		return false, a.stop(ctx, "Module candidate unavailable")
+	}
+	if !resolved {
+		return false, nil
+	}
+	if validation == nil {
+		stage.Status = "failed"
+		if a.archiveStatus != workspace.Active {
+			return false, a.stop(ctx, "workspace_archiving")
+		}
+		return false, a.stop(ctx, "Module validation scope or revision changed")
+	}
+	stage.CandidateVersionID = &candidate
+	stage.DraftRevision = &revision
+	stage.ValidationRunID = validation
+	stage.Status = "validating"
+	if err := saveStages(ctx, a.tx, a.plan.ID, a.plan.Stages); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (a *planAdvance) pauseAtCheckpoint(ctx context.Context, stage *PlanStage, raw json.RawMessage) error {
+	var partial author.AuthorPartial
+	if json.Unmarshal(raw, &partial) != nil || partial.Reason != "checkpoint_saved" || partial.Checkpoint == nil || partial.Checkpoint.ModuleHash == nil || partial.AppliedRevision == nil {
+		return a.stop(ctx, "Module checkpoint unavailable")
+	}
+	stage.DraftRevision = partial.AppliedRevision
+	return a.stop(ctx, StageCheckpointPause)
+}
+
+// collectValidation accepts a stage only on evidence for exactly this candidate.
+func (a *planAdvance) collectValidation(ctx context.Context, stage *PlanStage) (ready bool, err error) {
+	if stage.ValidationRunID == nil || stage.CandidateVersionID == nil {
+		return false, a.stop(ctx, "Module validation binding missing")
+	}
+	status, released, editing, err := a.runs.ReadPlanValidationProgress(ctx, a.tx, *stage.ValidationRunID)
+	if err != nil || !core.Terminal(status) {
+		return false, err
+	}
+	if status != "succeeded" {
+		stage.Status = "failed"
+		return false, a.stop(ctx, "Module validation did not succeed")
+	}
+	if !released {
+		return false, nil
+	}
+	draft, session, err := a.tests.RequireEditingDraft(ctx, a.tx, stage.ModuleTestID, editing, testcase.ExistingWorkspaceWork)
+	if err != nil {
+		return false, a.stop(ctx, "Module editing session changed")
+	}
+	var revision int
+	var contextRevision int64
+	if err = readCandidateRevision(ctx, a.tx, *stage.CandidateVersionID).Scan(&revision, &contextRevision); err != nil {
+		return false, err
+	}
+	if draft.Revision != revision || session.ContextRevision != contextRevision || draft.ValidationRunID == nil || *draft.ValidationRunID != *stage.ValidationRunID {
+		return false, a.stop(ctx, "Module candidate changed")
+	}
+	proof, err := a.runs.ReadValidationProof(ctx, a.tx, draft, true)
+	if err != nil || testcase.CheckPublication(revision, true, draft, proof) != nil {
+		return false, a.stop(ctx, "Module validation evidence unavailable")
+	}
+	stage.Status = "ready"
+	return true, nil
+}
+
+func (a *planAdvance) compose(ctx context.Context, d testcase.DraftState) error {
+	if a.archiveStatus != workspace.Active {
+		return a.stop(ctx, "workspace_archiving")
+	}
+	if err := saveStages(ctx, a.tx, a.plan.ID, a.plan.Stages); err != nil {
+		return err
+	}
+	if err := startComposition(ctx, a.tx); err != nil {
+		return err
+	}
+	composed, err := a.composePlan(ctx, a.tx, a.plan, d, a.session)
+	if err != nil {
+		if e := rollbackComposition(ctx, a.tx); e != nil {
+			return e
+		}
+		if errors.Is(err, core.ErrAgentUnavailable) {
+			return err
+		}
+		return a.stop(ctx, "Compose scope, candidate or validation binding unavailable")
+	}
+	*a.plan = *composed
+	_, err = a.tx.ExecContext(ctx, `UPDATE interactive_execution SET state='validating',plan_revision=$2,validation_run_id=$3,stage_id=NULL,assignment_id=NULL,candidate_id=NULL,expires_at=NULL WHERE plan_id=$1 AND state!='cancelled'`, a.plan.ID, a.plan.Revision, a.plan.ValidationRunID)
 	return err
 }
 

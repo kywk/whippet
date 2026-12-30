@@ -1,6 +1,7 @@
 package manager
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -247,34 +248,21 @@ func (m *Manager) mediaSession(ctx context.Context, r record, start liveStart) e
 }
 
 func (m *Manager) mediaSessionFor(ctx context.Context, source liveMediaSource, start liveStart) (failure error) {
-	report := func(stage, code string) {
-		if source.diagnose != nil {
-			source.diagnose(stage, code)
-		}
-	}
-	failureCode := "media_connect_failed"
-	report("media_connecting", "none")
+	r := &liveRelay{source: source, failureCode: "media_connect_failed",
+		control: liveControl{ViewerID: start.ViewerID, Mode: "webrtc", ICE: start.ICE}}
+	r.report("media_connecting", "none")
 	defer func() {
 		if failure != nil && ctx.Err() == nil {
-			report("media_failed", failureCode)
+			r.report("media_failed", r.failureCode)
 		}
 	}()
-	cfg, err := websocket.NewConfig(source.url, m.cfg.ServerURL)
+	conn, err := m.dialMedia(ctx, source.url)
 	if err != nil {
 		return err
 	}
-	cfg.TlsConfig = m.tlsConfig
-	cfg.Header.Set("Authorization", "Bearer "+m.cfg.Token)
-	dialCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	conn, err := cfg.DialContext(dialCtx)
-	cancel()
-	if err != nil {
-		return err
-	}
-	failureCode = "media_stream_failed"
-	report("media_connected", "none")
+	r.conn, r.failureCode = conn, "media_stream_failed"
+	r.report("media_connected", "none")
 	defer conn.Close()
-	conn.MaxPayloadBytes = maxLiveJSON
 	done := make(chan struct{})
 	defer close(done)
 	go func() {
@@ -284,10 +272,55 @@ func (m *Manager) mediaSessionFor(ctx context.Context, source liveMediaSource, s
 		case <-done:
 		}
 	}()
+	incoming, disconnected := readLiveWires(conn, done)
+	defer r.closeRoot()
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-disconnected:
+			return errors.New("live media disconnected")
+		case v := <-incoming:
+			if err := r.receive(v); err != nil {
+				return err
+			}
+		case now := <-ticker.C:
+			if !source.active() {
+				_ = r.send(liveWire{Type: "state", State: "ended"})
+				return nil
+			}
+			if err := r.tick(now); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+func (m *Manager) dialMedia(ctx context.Context, url string) (*websocket.Conn, error) {
+	cfg, err := websocket.NewConfig(url, m.cfg.ServerURL)
+	if err != nil {
+		return nil, err
+	}
+	cfg.TlsConfig = m.tlsConfig
+	cfg.Header.Set("Authorization", "Bearer "+m.cfg.Token)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	conn, err := cfg.DialContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	conn.MaxPayloadBytes = maxLiveJSON
+	return conn, nil
+}
+
+// readLiveWires ends the session when the peer goes quiet or outruns the relay.
+func readLiveWires(conn *websocket.Conn, done <-chan struct{}) (<-chan liveWire, <-chan struct{}) {
 	incoming := make(chan liveWire, 8)
-	readDone := make(chan struct{})
+	disconnected := make(chan struct{})
 	go func() {
-		defer close(readDone)
+		defer close(disconnected)
 		for {
 			_ = conn.SetReadDeadline(time.Now().Add(35 * time.Second))
 			var v liveWire
@@ -303,151 +336,183 @@ func (m *Manager) mediaSessionFor(ctx context.Context, source liveMediaSource, s
 			}
 		}
 	}()
-	send := func(v any) error {
-		_ = conn.SetWriteDeadline(time.Now().Add(3 * time.Second))
-		return websocket.JSON.Send(conn, v)
+	return incoming, disconnected
+}
+
+// liveRelay carries one viewer's signalling and frames between the Server and
+// the Worker's live directory. Only the session loop uses it.
+type liveRelay struct {
+	source              liveMediaSource
+	conn                *websocket.Conn
+	root                *os.Root
+	control             liveControl
+	binding             liveOfferBinding
+	nextLease, nextPing time.Time
+	lastState           string
+	lastFrameMod        time.Time
+	failureCode         string
+	reported            map[string]bool
+}
+
+func (r *liveRelay) report(stage, code string) {
+	if r.source.diagnose != nil {
+		r.source.diagnose(stage, code)
 	}
-	var root *os.Root
-	control := liveControl{ViewerID: start.ViewerID, Mode: "webrtc", ICE: start.ICE}
-	defer func() {
-		if root != nil {
-			control.Expires = 0
-			_ = writeLiveControl(root, control)
-			root.Close()
+}
+
+func (r *liveRelay) reportOnce(stage string) {
+	if !r.reported[stage] {
+		r.report(stage, "none")
+		if r.reported == nil {
+			r.reported = map[string]bool{}
 		}
-	}()
-	ticker := time.NewTicker(100 * time.Millisecond)
-	defer ticker.Stop()
-	nextLease, nextPing := time.Time{}, time.Time{}
-	lastState := ""
-	binding := liveOfferBinding{}
-	var lastFrameMod time.Time
-	controlReported, stateReported, frameReported := false, false, false
-	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-readDone:
-			return errors.New("live media disconnected")
-		case v := <-incoming:
-			switch v.Type {
-			case "pong":
-			case "answer":
-				if v.SDP == "" || len(v.SDP) > maxLiveSDP {
-					return errors.New("invalid live answer")
-				}
-				if control.Mode != "webrtc" {
-					continue
-				}
-				if !binding.acceptsAnswer(v) {
-					continue
-				}
-				control.Answer = v.SDP
-				control.AnswerOfferID = v.OfferID
-				nextLease = time.Time{}
-			case "mode":
-				if v.Mode != "webrtc" && v.Mode != "jpeg" {
-					return errors.New("invalid live mode")
-				}
-				if v.Mode != control.Mode {
-					control.Mode = v.Mode
-					binding.clear(&control)
-					nextLease = time.Time{}
-					lastState = ""
-					lastFrameMod = time.Time{}
-				}
-			default:
-				return errors.New("unsupported live media message")
-			}
-		case now := <-ticker.C:
-			if !source.active() {
-				_ = send(liveWire{Type: "state", State: "ended"})
-				return nil
-			}
-			if !now.Before(nextPing) {
-				if err := send(liveWire{Type: "ping"}); err != nil {
-					return err
-				}
-				nextPing = now.Add(10 * time.Second)
-			}
-			if root == nil {
-				taskRoot, err := os.OpenRoot(source.dir)
-				if err != nil {
-					continue
-				} // start may arrive just before prepare.
-				info, statErr := taskRoot.Lstat("live")
-				if statErr == nil && info.IsDir() {
-					root, _ = taskRoot.OpenRoot("live")
-				}
-				taskRoot.Close()
-				if root == nil {
-					continue
-				}
-			}
-			if !now.Before(nextLease) {
-				control.Expires = now.Add(30 * time.Second).UnixMilli()
-				if err := writeLiveControl(root, control); err != nil {
-					failureCode = "control_write_failed"
-					return err
-				}
-				if !controlReported {
-					report("control_written", "none")
-					controlReported = true
-				}
-				nextLease = now.Add(5 * time.Second)
-			}
-			data, err := liveRead(root, "state.json", maxLiveJSON)
-			var state liveState
-			if err == nil && json.Unmarshal(data, &state) == nil && state.ViewerID == control.ViewerID && state.Transport == control.Mode {
-				// JPEG does not negotiate offers. A stale ID cannot bind an answer.
-				if control.Mode != "webrtc" {
-					state.Offer = ""
-					state.OfferID = ""
-				}
-				messages, dirty, err := binding.plan(state, &control, string(data) != lastState)
-				if err != nil {
-					return err
-				}
-				if dirty {
-					control.Expires = now.Add(30 * time.Second).UnixMilli()
-					if err := writeLiveControl(root, control); err != nil {
-						failureCode = "control_write_failed"
-						return err
-					}
-					nextLease = now.Add(5 * time.Second)
-				}
-				for _, message := range messages {
-					if err := send(message); err != nil {
-						return err
-					}
-					if message.Type == "state" && !stateReported {
-						report("state_forwarded", "none")
-						stateReported = true
-					}
-				}
-				lastState = string(data)
-			}
-			if control.Mode == "jpeg" && !binding.paused {
-				name := control.ViewerID + ".jpg"
-				info, err := root.Lstat(name)
-				if err != nil || info.ModTime().Equal(lastFrameMod) {
-					continue
-				}
-				frame, err := liveRead(root, name, maxLiveJPEG)
-				if err != nil || len(frame) < 4 || frame[0] != 0xff || frame[1] != 0xd8 || frame[len(frame)-2] != 0xff || frame[len(frame)-1] != 0xd9 {
-					continue
-				}
-				_ = conn.SetWriteDeadline(time.Now().Add(3 * time.Second))
-				if err := websocket.Message.Send(conn, frame); err != nil {
-					failureCode = "frame_send_failed"
-					return err
-				}
-				if !frameReported {
-					report("frame_forwarded", "none")
-					frameReported = true
-				}
-				lastFrameMod = info.ModTime()
-			}
+		r.reported[stage] = true
+	}
+}
+
+func (r *liveRelay) send(v any) error {
+	_ = r.conn.SetWriteDeadline(time.Now().Add(3 * time.Second))
+	return websocket.JSON.Send(r.conn, v)
+}
+
+func (r *liveRelay) receive(v liveWire) error {
+	switch v.Type {
+	case "pong":
+	case "answer":
+		if v.SDP == "" || len(v.SDP) > maxLiveSDP {
+			return errors.New("invalid live answer")
+		}
+		if r.control.Mode == "webrtc" && r.binding.acceptsAnswer(v) {
+			r.control.Answer = v.SDP
+			r.control.AnswerOfferID = v.OfferID
+			r.nextLease = time.Time{}
+		}
+	case "mode":
+		if v.Mode != "webrtc" && v.Mode != "jpeg" {
+			return errors.New("invalid live mode")
+		}
+		if v.Mode != r.control.Mode {
+			r.control.Mode = v.Mode
+			r.binding.clear(&r.control)
+			r.nextLease = time.Time{}
+			r.lastState = ""
+			r.lastFrameMod = time.Time{}
+		}
+	default:
+		return errors.New("unsupported live media message")
+	}
+	return nil
+}
+
+func (r *liveRelay) tick(now time.Time) error {
+	if !now.Before(r.nextPing) {
+		if err := r.send(liveWire{Type: "ping"}); err != nil {
+			return err
+		}
+		r.nextPing = now.Add(10 * time.Second)
+	}
+	if !r.openRoot() {
+		return nil // start may arrive just before prepare.
+	}
+	if !now.Before(r.nextLease) {
+		if err := r.renewLease(now); err != nil {
+			return err
+		}
+		r.reportOnce("control_written")
+	}
+	if err := r.forwardState(now); err != nil {
+		return err
+	}
+	if r.control.Mode == "jpeg" && !r.binding.paused {
+		return r.forwardFrame()
+	}
+	return nil
+}
+
+func (r *liveRelay) openRoot() bool {
+	if r.root != nil {
+		return true
+	}
+	task, err := os.OpenRoot(r.source.dir)
+	if err != nil {
+		return false
+	}
+	defer task.Close()
+	if info, err := task.Lstat("live"); err == nil && info.IsDir() {
+		r.root, _ = task.OpenRoot("live")
+	}
+	return r.root != nil
+}
+
+func (r *liveRelay) closeRoot() {
+	if r.root != nil {
+		r.control.Expires = 0
+		_ = writeLiveControl(r.root, r.control)
+		r.root.Close()
+	}
+}
+
+func (r *liveRelay) renewLease(now time.Time) error {
+	r.control.Expires = now.Add(30 * time.Second).UnixMilli()
+	if err := writeLiveControl(r.root, r.control); err != nil {
+		r.failureCode = "control_write_failed"
+		return err
+	}
+	r.nextLease = now.Add(5 * time.Second)
+	return nil
+}
+
+func (r *liveRelay) forwardState(now time.Time) error {
+	data, err := liveRead(r.root, "state.json", maxLiveJSON)
+	var state liveState
+	if err != nil || json.Unmarshal(data, &state) != nil || state.ViewerID != r.control.ViewerID || state.Transport != r.control.Mode {
+		return nil
+	}
+	// JPEG does not negotiate offers. A stale ID cannot bind an answer.
+	if r.control.Mode != "webrtc" {
+		state.Offer, state.OfferID = "", ""
+	}
+	messages, dirty, err := r.binding.plan(state, &r.control, string(data) != r.lastState)
+	if err != nil {
+		return err
+	}
+	if dirty {
+		if err := r.renewLease(now); err != nil {
+			return err
 		}
 	}
+	for _, message := range messages {
+		if err := r.send(message); err != nil {
+			return err
+		}
+		if message.Type == "state" {
+			r.reportOnce("state_forwarded")
+		}
+	}
+	r.lastState = string(data)
+	return nil
+}
+
+func (r *liveRelay) forwardFrame() error {
+	name := r.control.ViewerID + ".jpg"
+	info, err := r.root.Lstat(name)
+	if err != nil || info.ModTime().Equal(r.lastFrameMod) {
+		return nil
+	}
+	frame, err := liveRead(r.root, name, maxLiveJPEG)
+	if err != nil || !completeJPEG(frame) {
+		return nil
+	}
+	_ = r.conn.SetWriteDeadline(time.Now().Add(3 * time.Second))
+	if err := websocket.Message.Send(r.conn, frame); err != nil {
+		r.failureCode = "frame_send_failed"
+		return err
+	}
+	r.reportOnce("frame_forwarded")
+	r.lastFrameMod = info.ModTime()
+	return nil
+}
+
+func completeJPEG(frame []byte) bool {
+	return len(frame) >= 4 && bytes.HasPrefix(frame, []byte{0xff, 0xd8}) && bytes.HasSuffix(frame, []byte{0xff, 0xd9})
 }
