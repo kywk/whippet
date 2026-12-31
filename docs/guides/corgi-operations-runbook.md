@@ -1,5 +1,7 @@
 # 設定 Corgi v2 母案與工作區子案
 
+[English](../en/guides/corgi-operations-runbook.md) | 繁體中文
+
 ## 切換至 Corgi Go SDK v0.1.0
 
 1. 未設定 Corgi 的部署可略過 Gateway 步驟。其他部署先確認 Gateway 與 `1f1e4f76` 的 agentId 契約相符，保留前版 Server、Gateway 映像及設定。
@@ -21,7 +23,7 @@
 
 ## 連線準備
 
-Gateway URL 保留部署前綴，省略 SDK 自動加入的 `/v1`。從 Server 容器確認 DNS、連線與憑證主機名稱。私有 CA 依[部署指南](../../deploy/README.md#gateway-使用-lab-ca)掛載，或使用 [Lab Masa 設定](../../deploy/lab-masa/README.md)。TLS 信任根用於驗證 Gateway，JWKS 用於驗證任務回條。
+Gateway URL 保留部署前綴，省略 SDK 自動加入的 `/v1`。從 Server 容器確認 DNS、連線與憑證主機名稱。私有 CA 依[部署指南](../../deploy/README.zh-TW.md#gateway-使用-lab-ca)掛載，或使用 [Lab Masa 設定](../../deploy/lab-masa/README.zh-TW.md)。TLS 信任根用於驗證 Gateway，JWKS 用於驗證任務回條。
 
 ## 站台管理員
 

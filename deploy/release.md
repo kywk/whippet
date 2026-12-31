@@ -1,10 +1,12 @@
 # 通用人工發布
 
-適用獨立 PostgreSQL、根路徑 Web、原生 TLS Server 與透過 HTTPS 連線的 Runner。沿用基本 Compose 與 TLS／CA 覆寫檔。使用 Python 3.9+、Docker CLI 與支援 `up --wait-timeout` 的 Compose v2 以上。若 PATH 有 `docker-compose`，會優先使用，請排除舊版。確認目前 Docker context 指向本機。共享資料庫、子路徑、受管撰稿及額外設定請另依[部署指南](README.md)設計。
+[English](../docs/en/deploy/release.md) | 繁體中文
+
+適用獨立 PostgreSQL、根路徑 Web、原生 TLS Server 與透過 HTTPS 連線的 Runner。沿用基本 Compose 與 TLS／CA 覆寫檔。使用 Python 3.9+、Docker CLI 與支援 `up --wait-timeout` 的 Compose v2 以上。若 PATH 有 `docker-compose`，會優先使用，請排除舊版。確認目前 Docker context 指向本機。共享資料庫、子路徑、受管撰稿及額外設定請另依[部署指南](README.zh-TW.md)設計。
 
 ## 備妥發行物與設定
 
-從乾淨版控匯出建置，排除機密和工作資料。依[建置指令](README.md#本機啟動)只做 build 與 pull，指定同一個唯一版本標籤，保留提交、映像 ID、設定版本和 migration 校驗值。將 Server、Web、PostgreSQL、Flyway 映像放在服務主機，Manager、Worker 放在執行主機。兩端使用同版原始碼。此入口不建置、不拉取、不載入開發種子。
+從乾淨版控匯出建置，排除機密和工作資料。依[建置指令](README.zh-TW.md#本機啟動)只做 build 與 pull，指定同一個唯一版本標籤，保留提交、映像 ID、設定版本和 migration 校驗值。將 Server、Web、PostgreSQL、Flyway 映像放在服務主機，Manager、Worker 放在執行主機。兩端使用同版原始碼。此入口不建置、不拉取、不載入開發種子。
 
 兩端各用一份版控外的 UTF-8 一般檔，權限 0600。每行一個 `KEY=value`，不加引號、不展開變數，只接受下表欄位，全部必填。可用行首 # 註解。勿直接使用開發用 .env。
 
@@ -28,7 +30,7 @@ python3 -B deploy/release.py runner "$RUNNER_SETTINGS"
 
 1. 核對目標主機、專案名、既有卷、映像 ID 與憑證效期。兩埠只綁回環，另備對外 HTTPS 代理到 Web，並為 Runner 提供受限的 Server HTTPS/WSS 入口，保留 Upgrade。空庫先規劃經授權的身分與工作區初始化，未驗證登入前保持入口隔離。
 2. 停收與停派，排空任務，停止舊 Manager 及寫入端。備份同一時間點的 PostgreSQL、server_data、Runner journal、設定、金鑰及舊映像，確認可還原。先確認 migration 相容，不可直接覆寫已套用的 V1。
-3. 新裝先執行下方 Server 指令，待 Flyway 成功、Server 與 Web 健康再執行 Runner 指令。涉及技能同步的升級依[Manager 順序](../services/manager/README.md#建置與啟動)先更新執行節點，再切換 Server。維持單一接單端。
+3. 新裝先執行下方 Server 指令，待 Flyway 成功、Server 與 Web 健康再執行 Runner 指令。涉及技能同步的升級依[Manager 順序](../services/manager/README.zh-TW.md#建置與啟動)先更新執行節點，再切換 Server。維持單一接單端。
 
 ```sh
 python3 -B deploy/release.py server "$SERVER_SETTINGS" --apply
@@ -43,7 +45,7 @@ python3 -B deploy/release.py runner "$RUNNER_SETTINGS" --apply
 
 ## 本機 CI
 
-在隔離副本指定可寫的 TMPDIR，執行 `python3 -B deploy/test_release.py -v`。使用合成資料實跑 Compose config，模擬 socket 判定、映像查詢及啟動，不會發布。完整回復另見[演練](README.md#演練)。
+在隔離副本指定可寫的 TMPDIR，執行 `python3 -B deploy/test_release.py -v`。使用合成資料實跑 Compose config，模擬 socket 判定、映像查詢及啟動，不會發布。完整回復另見[演練](README.zh-TW.md#演練)。
 
 ## 正式上線前的改善待辦
 
@@ -55,10 +57,10 @@ python3 -B deploy/release.py runner "$RUNNER_SETTINGS" --apply
 
 | 改善項目與風險 | 驗收條件 |
 | --- | --- |
-| [首次登入](../services/server/README.md)沿用開發身分或管理 token，正式空庫可能無人能登入，或無法追溯操作者。 | 記錄正式身分來源與首位管理員建立、撤權程序。在無開發種子的空庫完成登入，確認冒名、跨工作區存取及撤權後沿用舊工作階段都遭拒絕。 |
+| [首次登入](../services/server/README.zh-TW.md)沿用開發身分或管理 token，正式空庫可能無人能登入，或無法追溯操作者。 | 記錄正式身分來源與首位管理員建立、撤權程序。在無開發種子的空庫完成登入，確認冒名、跨工作區存取及撤權後沿用舊工作階段都遭拒絕。 |
 | [資料庫設定](compose.server.yml)共用初始化、遷移與應用帳密，應用遭入侵可能改寫結構。現行連線未啟用 TLS。 | 分離初始化、遷移、備份及應用角色。驗證應用可正常讀寫業務資料，但不能執行 DDL 或越權讀取。通用入口僅支援獨立內部資料庫，若另設跨機連線，須驗證加密並拒絕錯誤憑證。 |
-| [Runner](compose.runner.yml)掛載 Docker socket 與可寫目錄，若權限傳給 Worker，可能影響主機與其他任務。 | 在專用主機核對 [Manager 與 Worker 邊界](../services/manager/README.md)。用兩筆合成任務驗證 Worker 無法存取 socket、部署憑證、主機機密或彼此檔案，非允許的網路出口遭拒，資源上限生效，取消後容器與暫存均回收。 |
-| 資料庫、附件、金鑰與 journal 版本錯配，可能導致解密失敗、報告遺失或重複派工。 | 依[切換與復原](README.md#切換與復原)以同一時間點的備份和配對設定、原金鑰做隔離還原。確認機密可解密、舊報告與附件可讀、僅一個排程端接單、待對帳任務未重跑。事先訂出容許資料損失與復原時限，記錄實測值並比對。 |
+| [Runner](compose.runner.yml)掛載 Docker socket 與可寫目錄，若權限傳給 Worker，可能影響主機與其他任務。 | 在專用主機核對 [Manager 與 Worker 邊界](../services/manager/README.zh-TW.md)。用兩筆合成任務驗證 Worker 無法存取 socket、部署憑證、主機機密或彼此檔案，非允許的網路出口遭拒，資源上限生效，取消後容器與暫存均回收。 |
+| 資料庫、附件、金鑰與 journal 版本錯配，可能導致解密失敗、報告遺失或重複派工。 | 依[切換與復原](README.zh-TW.md#切換與復原)以同一時間點的備份和配對設定、原金鑰做隔離還原。確認機密可解密、舊報告與附件可讀、僅一個排程端接單、待對帳任務未重跑。事先訂出容許資料損失與復原時限，記錄實測值並比對。 |
 
 ### P1　發布與維運
 
@@ -68,8 +70,8 @@ python3 -B deploy/release.py runner "$RUNNER_SETTINGS" --apply
 
 ### P2　依使用情境補驗
 
-- **遠端與高負載**　斷線或重啟可能造成任務遺失或重送。依 [Manager 設定](../services/manager/README.md#設定)在預定並行上限下中斷連線、重啟主機再對帳，確認每筆任務只有一份最終結果，執行數不超過上限。
-- **代理與即時監看**　[子路徑部署](README.md#部署在子路徑)或代理重載可能中斷串流。長時間監看期間重載代理，驗證路由、WebRTC 重連與備援，確認敏感畫面暫停時不傳影像，越權下載報告遭拒。
+- **遠端與高負載**　斷線或重啟可能造成任務遺失或重送。依 [Manager 設定](../services/manager/README.zh-TW.md#設定)在預定並行上限下中斷連線、重啟主機再對帳，確認每筆任務只有一份最終結果，執行數不超過上限。
+- **代理與即時監看**　[子路徑部署](README.zh-TW.md#部署在子路徑)或代理重載可能中斷串流。長時間監看期間重載代理，驗證路由、WebRTC 重連與備援，確認敏感畫面暫停時不傳影像，越權下載報告遭拒。
 - **受管能力**　來源指派錯誤或模型中斷可能導致越權與額外費用。啟用前依[共用 Harness](../docs/requirements/usecase-agent-platform.md#agent-harness)驗證 MCP 與外部 Agent 只可使用獲授權的來源，模擬中斷與預算耗盡，確認可追查失敗且不再發出超額請求。
 
 產品端沿用[實作計畫](../docs/tracking/implementation.md)的 W2-06、W3-02 至 W3-05 與 AA-14／15，進度與證據統一記在該處。依 [主要流程](../SPEC.md#5-主要流程)走查時，確認草稿可恢復、修改後舊證據失效、同批模組全數提交或全數回退。部署預檢通過不能取代這些驗收。

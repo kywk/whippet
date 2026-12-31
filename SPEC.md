@@ -1,5 +1,7 @@
 # Whippet 產品規格
 
+[English](docs/en/SPEC.md) | 繁體中文
+
 本檔是產品行為的主規格。搭配 [DESIGN.md](DESIGN.md)（介面）與 [contracts/](contracts/whippet-v1.md)（欄位與錯誤碼），足以重新建出行為相同的產品。專題規格補充細節；內容衝突時，產品行為以本檔為準，介面格式以契約為準。完成度與驗證缺口只記在[實作計畫](docs/tracking/implementation.md)。
 
 介面將 Workspace 顯示為「工作區」，Module 顯示為「共用步驟」。用語見 [GLOSSARY.md](GLOSSARY.md)，產品定位與原則見 [PRODUCT.md](PRODUCT.md)。
@@ -200,7 +202,7 @@ Use Case 與同批新增或修改的 Module 一起發佈，否則全部不發佈
 | 欄位、錯誤碼、WSS 訊息與開發身分 | [平台契約](contracts/whippet-v1.md) |
 | AI 工具的參數與上限 | `contracts/tools/registry.json` |
 | Skill 指示與預算 | `runtimes/worker/skills/*/` |
-| 環境變數 | [Server](services/server/README.md#執行)、[Manager](services/manager/README.md#設定)、[部署](deploy/README.md) |
+| 環境變數 | [Server](services/server/README.zh-TW.md#執行)、[Manager](services/manager/README.zh-TW.md#設定)、[部署](deploy/README.zh-TW.md) |
 
 模組邊界與交易見[架構設計](docs/architecture/design.md)。
 
@@ -212,7 +214,7 @@ Use Case 與同批新增或修改的 Module 一起發佈，否則全部不發佈
 | Module、Plan、Use Case、Harness、MCP | [usecase-agent-platform](docs/requirements/usecase-agent-platform.md) |
 | 來源、執行位置、帳密、證據採認 | [agent-access](docs/requirements/agent-access/spec.md) · [契約](contracts/agent-access-v1.md) |
 | 客製報告 | [規格](docs/requirements/custom-report/spec.md) · [契約](contracts/custom-report-v1.md) |
-| 企業 AI 入口（預設關閉） | [規格](docs/requirements/external-ai/spec.md) · [契約](contracts/external-ai-v1.md) · [接入](integrations/README.md) |
+| 企業 AI 入口（預設關閉） | [規格](docs/requirements/external-ai/spec.md) · [契約](contracts/external-ai-v1.md) · [接入](integrations/README.zh-TW.md) |
 | Corgi（選用） | [契約](contracts/corgi-consumer-sdk-v2.md) · [維運](docs/guides/corgi-operations-runbook.md) |
 | 可靠性與效能 | [整合驗收](docs/requirements/acceptance-reliability/spec.md) · [AI 執行效能](docs/requirements/ai-performance/spec.md) |
 
@@ -229,4 +231,4 @@ Use Case 與同批新增或修改的 Module 一起發佈，否則全部不發佈
 7. **範圍。** 只測訪客的站免帳號；只送出登入表單不算登入成功。
 8. **介面。** 符合 [DESIGN.md](DESIGN.md#變更與驗收)：網址可分享、鍵盤可操作、320–1920px 無橫向溢位、WCAG 2.2 AA。
 
-完整案例：[QA 驗收矩陣](docs/requirements/qa-workflow/acceptance.md)、[接入驗收矩陣](docs/requirements/agent-access/acceptance.md)。執行方式見[驗證原則](.agent-rules/verification.md)。
+完整案例：[QA 驗收矩陣](docs/requirements/qa-workflow/acceptance.md)、[接入驗收矩陣](docs/requirements/agent-access/acceptance.md)。執行方式見[開發與驗證](docs/guides/development.md)。

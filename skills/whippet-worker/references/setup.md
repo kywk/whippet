@@ -1,5 +1,7 @@
 # Whippet MCP 接入設定
 
+[English](../../../docs/en/skills/whippet-worker/references/setup.md) | 繁體中文
+
 ## 加入外部 AI Worker
 
 使用 Node.js 22.20 以上，在要使用 Agent 的專案目錄執行下列命令。若 CLI 顯示客戶端清單，選擇要使用的 Agent。指令會從 GitHub 安裝 `whippet-worker`，執行環境需有讀取 `kywk/whippet` 的權限。

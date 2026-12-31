@@ -1,53 +1,55 @@
-# Agent Bridge wire 樣本（AA-05 持有，AA-06 / AA-07 依此開發）
+# Agent Bridge wire samples (owned by AA-05, used by AA-06 and AA-07)
 
-B = `/api/agent/v1`，只接受 HTTPS（本機測試可 HTTP）。UTF-8 JSON、UTC RFC3339、UUID。拒絕未知欄位與重複鍵。本目錄 JSON 為固定樣本，欄位以實作（`services/server/internal/bridge`）為準；有出入以本檔與程式為準並回報 AA-05。
+English | [繁體中文](README.zh-TW.md)
 
-## 路由
-| 方法與路徑 | 樣本 |
+B = `/api/agent/v1`, HTTPS only (HTTP is allowed for local tests). UTF-8 JSON, UTC RFC3339 times and UUIDs. Unknown fields and duplicate keys are rejected. The JSON files here are fixed samples, and the implementation (`services/server/internal/bridge`) decides the fields. If they differ, this file and the code are right. Report it to AA-05.
+
+## Routes
+| Method and path | Sample |
 | --- | --- |
-| POST B/pair（無 Bearer） | pair.request / pair.response（201） |
+| POST B/pair (no Bearer) | pair.request / pair.response (201) |
 | POST B/rotate | rotate.* |
 | POST B/check-in | check-in.* |
-| POST B/claim | claim.request、claim.response（200）、claim.204.txt |
+| POST B/claim | claim.request, claim.response (200), claim.204.txt |
 | POST B/attempts/{attemptId}/heartbeat | heartbeat.* |
-| POST B/attempts/{attemptId}/tool | tool.request、tool.response、tool.unknown_result.response |
-| POST B/attempts/{attemptId}/submit | submit.candidate.request、submit.evidence.request、submit.response |
+| POST B/attempts/{attemptId}/tool | tool.request, tool.response, tool.unknown_result.response |
+| POST B/attempts/{attemptId}/submit | submit.candidate.request, submit.evidence.request, submit.response |
 | POST B/attempts/{attemptId}/release | release.* |
 | POST B/reconcile | reconcile.* |
-| 管理端（Web Session，AA-07） | admin-pairing.*、admin-instances.response、admin-revoke.* |
+| Admin side (Web Session, AA-07) | admin-pairing.*, admin-instances.response, admin-revoke.* |
 
-credentials、probes、artifacts 端點本批（AA-05）尚未實作，屬後續任務。
+The credentials, probes and artifacts endpoints are not part of this batch (AA-05) and belong to later tasks.
 
-## 認證
-- 只有 `POST B/pair` 不帶 Bearer，以一次性碼（`code`）驗證。
-- 其餘 B/* 一律 `Authorization: Bearer <credential>`。credential 形如 `wbi1.<instanceId>.<secret>`，只在 pair／rotate 回應出現一次，Server 只存 sha256(secret)。**不得放 URL、命令列或日誌。**
-- `B/rotate` 成功後舊 credential 立即失效；回應遺失則須由管理員撤銷並重新配對。
-- 個體已撤銷或憑證不符：401 `invalid_identity`。身分有效但授權被撤（如工作區授權移除）：403 `grant_revoked`。
+## Authentication
+- Only `POST B/pair` has no Bearer. It is verified with a one-time code (`code`).
+- Every other B/* request uses `Authorization: Bearer <credential>`. The credential looks like `wbi1.<instanceId>.<secret>` and appears only once, in the pair or rotate response. The Server stores only sha256(secret). **Never put it in a URL, command line or log.**
+- After `B/rotate` succeeds, the old credential stops working immediately. If the response is lost, an administrator must revoke the instance and pair it again.
+- Revoked instance or wrong credential: 401 `invalid_identity`. Valid identity with revoked authorization, for example when the workspace grant was removed: 403 `grant_revoked`.
 
-## 租約三元組
-`attemptId`（路徑）+ `leaseId` + `generation`（body）。Bridge 每 `heartbeatSeconds`（30）秒 heartbeat，租約 `leaseSeconds`（90）秒，逾期轉 reconciling；心跳不能延長 `deadlineAt`。三元組任一不符或租約已逾期／已撤銷 → 409 `lease_stale`。
+## Lease triple
+`attemptId` (path) + `leaseId` + `generation` (body). The Bridge sends a heartbeat every `heartbeatSeconds` (30) seconds. A lease lasts `leaseSeconds` (90) seconds and changes to reconciling when it expires. Heartbeats cannot extend `deadlineAt`. If any part of the triple does not match, or the lease expired or was revoked → 409 `lease_stale`.
 
-## 狀態碼
-| 狀況 | HTTP | error.code |
+## Status codes
+| Situation | HTTP | error.code |
 | --- | --- | --- |
-| 輸入錯誤／未知欄位 | 400 | invalid_request |
-| 身分錯、碼過期／已兌換／錯誤 | 401 | invalid_identity |
-| 已撤權、範圍外 | 403 | grant_revoked／forbidden |
-| 範圍外資源 | 404 | not_found |
-| 租約不符或已過期 | 409 | lease_stale |
-| 同 requestId／callId／submitId 異內容 | 409 | idempotency_conflict |
-| 副作用結果不明（先對帳，勿盲重送） | 409 | unknown_result |
-| 配對／兌換限速 | 429 | rate_limited（含 Retry-After） |
-| 容量不足 | 429 | capacity_busy（含 Retry-After） |
-| 無件可領 | 204 | 無 body，含 `Retry-After` 秒數 |
+| Invalid input or unknown field | 400 | invalid_request |
+| Wrong identity, or a code that is expired, used or wrong | 401 | invalid_identity |
+| Access revoked or out of scope | 403 | grant_revoked / forbidden |
+| Resource out of scope | 404 | not_found |
+| Lease mismatch or expired | 409 | lease_stale |
+| Same requestId, callId or submitId with different content | 409 | idempotency_conflict |
+| Unknown side effect (reconcile first, do not resend blindly) | 409 | unknown_result |
+| Pairing or redemption rate limit | 429 | rate_limited (with Retry-After) |
+| Not enough capacity | 429 | capacity_busy (with Retry-After) |
+| No work to claim | 204 | No body, `Retry-After` in seconds |
 
-錯誤格式：`{"error":{"code","message","traceId","retryable","reason"?}}`。
+Error format: `{"error":{"code","message","traceId","retryable","reason"?,"params"?}}`.
 
-## 冪等
-claim 以 `requestId`、tool 以 `callId`、submit 以 `submitId` 為鍵：同鍵同本文回原結果（`replayed:true`，不重跑副作用），異內容 409 `idempotency_conflict`。遲到（取消／撤銷後）的 submit 回 409 `lease_stale`，不覆蓋取消。
+## Idempotency
+The key is `requestId` for claim, `callId` for tool and `submitId` for submit. The same key with the same body returns the original result (`replayed:true`) without repeating side effects. Different content returns 409 `idempotency_conflict`. A late submit (after cancelling or revoking) returns 409 `lease_stale` and does not replace the cancellation.
 
-## 執行探測（AA-08）
+## Execution probes (AA-08)
 
-- `check-in.response.json` 的 `probes[]` 元素形狀見 `probe-challenge.json`：挑戰（不可預測，5 分鐘內有效）綁個體、`environmentHash`、`scopeRevision`；只含已核准的 `rootId`、站台 origin、路徑與標記，無自由命令或 URL。
-- `POST probes/{id}/result` 本文見 `probe-result.request.json`（由 Bridge 對真實 Chromium 產生，僅事實：瀏覽器版本、目錄布林、逐站最終 origin／狀態／標記是否存在；無目錄清單與頁面內容，未知欄位 400）。Server 依政策自行重算結論。
-- 錯誤：挑戰不符 403 `forbidden`（不消耗挑戰）；已使用、逾期、環境或範圍已變更 409 `probe_stale`；他人個體 404。
+- `probe-challenge.json` shows the shape of a `probes[]` element in `check-in.response.json`. The challenge is unpredictable, valid for 5 minutes, and bound to the instance, `environmentHash` and `scopeRevision`. It contains only the approved `rootId`, site origins, paths and markers, with no free commands or URLs.
+- `probe-result.request.json` shows the body of `POST probes/{id}/result`. The Bridge produces it from a real Chromium and reports only facts: the browser version, directory booleans, and the final origin, status and marker presence of each site. It contains no directory listing or page content, and unknown fields return 400. The Server computes the conclusion itself from the policy.
+- Errors: a wrong challenge returns 403 `forbidden` and does not use up the challenge. A challenge that was used or expired, or whose environment or scope changed, returns 409 `probe_stale`. Another party's instance returns 404.

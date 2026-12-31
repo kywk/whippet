@@ -17,8 +17,8 @@
 ## 本輪行為變更（接手前須知）
 
 - **未設定 Corgi 時提早拒絕**：Workspace 對話與測試撰稿會先檢查 Corgi 路由，未設定就直接回 `gateway_unavailable`，不再先呼叫意圖分類（`ed17e3a`）。整合測試已覆蓋，但還沒在接上真實 Corgi 的環境驗證放行路徑，NX-4 要一併確認。
-- **Compose 預設名稱**：專案名稱改為 `whippet`／`whippet-runner`，映像標籤改為 `:local`（可用 `WHIPPET_IMAGE_TAG` 改）。local 啟動要加 `compose.server.local.yml`，Server／Web 會等 `seed-local` 成功才啟動。已刪除 `VITE_USE_MOCK` 與舊的本機 AI Compose。啟動步驟見 [README 本機啟動](../../../README.md#本機啟動)。
-- **黃金任務 live 執行需要登入 session**：live 模式要用 `WHIPPET_GOLDEN_SESSION_FILE` 提供 QA 的 session，見 [scripts/test/golden/README.md](../../../scripts/test/golden/README.md)。
+- **Compose 預設名稱**：專案名稱改為 `whippet`／`whippet-runner`，映像標籤改為 `:local`（可用 `WHIPPET_IMAGE_TAG` 改）。local 啟動要加 `compose.server.local.yml`，Server／Web 會等 `seed-local` 成功才啟動。已刪除 `VITE_USE_MOCK` 與舊的本機 AI Compose。啟動步驟見 [README 本機啟動](../../../README.zh-TW.md#快速開始)。
+- **黃金任務 live 執行需要登入 session**：live 模式要用 `WHIPPET_GOLDEN_SESSION_FILE` 提供 QA 的 session，見 [scripts/test/golden/README.md](../../../scripts/test/golden/README.zh-TW.md)。
 
 ## 剩餘工作
 

@@ -24,4 +24,4 @@
 
 在 `bed299f` 的獨立測試資料庫上，部署後重測、Inspection、登入驗證與客製報告預覽均有實際結果。斷言失敗也有失敗簽章及可讀報告。這些工作由 Manager 確認、Worker 回收名額，未送往 Corgi。
 
-完整客製報告腳本回報 0 pass、11 fail、1 blocked。R1–R4、R6、R7 先遇到驗證的 `gateway_unavailable`，R5 缺故障注入 fixture，三種受管引擎與兩種 MCP 入口缺 Corgi target。黃金任務定義 14 題通過，離線回放 43 項通過。G01–G14 的 live 評分需要配置 Corgi、對應模型與 QA manifest，且 live 腳本在發出請求前拒絕 NX-2 的連接埠。[黃金任務重跑方式](../../scripts/test/golden/README.md)
+完整客製報告腳本回報 0 pass、11 fail、1 blocked。R1–R4、R6、R7 先遇到驗證的 `gateway_unavailable`，R5 缺故障注入 fixture，三種受管引擎與兩種 MCP 入口缺 Corgi target。黃金任務定義 14 題通過，離線回放 43 項通過。G01–G14 的 live 評分需要配置 Corgi、對應模型與 QA manifest，且 live 腳本在發出請求前拒絕 NX-2 的連接埠。[黃金任務重跑方式](../../scripts/test/golden/README.zh-TW.md)

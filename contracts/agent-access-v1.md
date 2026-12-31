@@ -1,5 +1,7 @@
 # Whippet Agent 接入契約 v1（目標）
 
+[English](../docs/en/contracts/agent-access-v1.md) | 繁體中文
+
 [需求](../docs/requirements/agent-access/spec.md) · [架構](../docs/architecture/agent-access.md) · [現行契約](whippet-v1.md) · [Corgi 差異](../docs/requirements/agent-access/corgi.md)
 
 以下為第一版實作約定，路由與範例尚未上線。採 UTF-8 JSON、UTC RFC3339 時間、UUID 識別、sha256: 加 64 位小寫十六進位摘要。範例以短字串代表 ID 及摘要。拒絕未知欄位與重複鍵。設定寫入使用 expectedRevision，首次為 0。所有可能造成副作用的命令攜帶穩定 requestId，作用域含已驗證身分、工作區、動作與目標。重播前重驗權限，同鍵同本文回原收據，異內容 409。一次性秘密不重播。

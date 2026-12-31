@@ -1,5 +1,7 @@
 # 外部 AI 互動架構
 
+[English](../en/architecture/external-ai.md) | 繁體中文
+
 [需求](../requirements/external-ai/spec.md) · [介面](../../contracts/external-ai-v1.md) · [驗收](../requirements/external-ai/acceptance.md) · [任務](../requirements/external-ai/tickets/README.md)
 
 以下為目標設計。沿用 [Agent Harness](../requirements/usecase-agent-platform.md#agent-harness) 與 [ADR 0003](../adr/0003-optional-corgi.md)、[0005](../adr/0005-delegated-playwright.md)、[0006](../adr/0006-delegated-validation.md)。入口、推論來源、執行資格分別決定。

@@ -1,33 +1,77 @@
-![Whippet 測試流程，從對話撰稿、瀏覽器驗證、檢視報告到人工發佈](docs/assets/brand/hero.png)
+![The Whippet test flow, from writing a test in a conversation to browser validation, report review and publishing by a person.](docs/assets/brand/hero.png)
 
 # Whippet
 
-自架的 Playwright 測試平台。QA 用對話描述情境與預期結果，檢查驗證報告後確認發佈。已發佈的腳本可由遠端 Worker 獨立執行，不依賴模型或 Corgi。
+Whippet is a self-hosted Playwright testing platform. QA describes a scenario in a conversation, checks the real validation report, and then decides whether to publish.
 
-## 本機啟動
+English | [繁體中文](README.zh-TW.md)
 
-1. 準備 Docker、Compose v2 以上及 `openssl`，依[本機啟動與停止指令](deploy/README.md#本機啟動)建置並載入範例。
-2. 開啟 [Whippet](http://localhost:18080)，以預選的 **QA User** 登入。若已設定 `WHIPPET_ADMIN_TOKEN`，需輸入管理 key。
-3. 執行「固定頁面：成功範例」並查看報告。再跑「固定頁面：斷言失敗範例」，預期結果為 `failed`。兩者都使用本機 HTML。
-4. 介面語言與主題在登入頁右上角「顯示設定」或側欄「更多功能」切換，選擇會保留在此瀏覽器。
+[![Website](https://github.com/kywk/whippet/actions/workflows/pages.yml/badge.svg)](https://github.com/kywk/whippet/actions/workflows/pages.yml)
 
-## 部署與使用
+## Why
 
-- [正式部署與子路徑](deploy/README.md) · [Lab Masa 離線部署](deploy/lab-masa/README.md) · [即時監看與備援](docs/guides/live-view.md)
-- 對話撰稿需先為工作區[指派 Agent 來源](docs/architecture/agent-gateway.md)。可用[直連模型](services/server/README.md#直連模型診斷與切換)、[外部 Agent 接單](skills/whippet-worker/references/setup.md)或 [Corgi](docs/guides/corgi-operations-runbook.md)。
+The QA people who know a product best may not write Playwright. AI can write the script for them, but AI saying "passed" does not mean the test passed, and a script may relax its expectations just to get there.
 
-## 開發
+Whippet is for teams that want to create browser tests in a conversation while keeping the evidence, the access scope and the decision to publish. The service and its data stay in your own environment.
 
-| 模組 | 開發與測試 |
+## How it works
+
+```text
+Describe a scenario ─▶ AI drafts the test ─▶ A real browser validates it ─▶ QA reviews and publishes ─▶ Run it again (no AI needed)
+```
+
+- **Evidence decides**: "passed" must match a stored run. Changing a draft immediately invalidates its earlier validation.
+- **People publish**: AI and external agents cannot publish, and a repair must not relax expectations.
+- **Limited access**: scripts can only reach sites approved for the workspace, and test credentials are not given to the model by default.
+- **Shared steps**: turn flows such as sign-in into pinned versions that several tests can use.
+- **Your choice of AI**: connect a model directly, bring an external agent, or use [Corgi](https://github.com/kywk/corgi). Published tests depend on none of them.
+- **Visible runs**: watch the browser live, then check screenshots, logs and the Playwright report. The interface is in English and Traditional Chinese.
+
+## Quick start
+
+**See the interface first.** You need Node.js 22.12 or later and Python 3. This builds the website and a demo with synthetic data on your machine, without a database.
+
+```sh
+npm ci --prefix apps/web
+node scripts/site/build.mjs --out _site
+python3 -m http.server 8000 --bind 127.0.0.1 -d _site
+```
+
+Open <http://127.0.0.1:8000/demo/> to see tests, runs and reports.
+
+**Start the full platform.** You need Docker, Compose v2 or later and `openssl`. The first build downloads a browser image and takes longer.
+
+```sh
+sh deploy/init-local.sh
+docker compose --env-file deploy/.env -f deploy/compose.server.yml build server web
+docker compose --env-file deploy/.env -f deploy/compose.runner.yml build manager worker
+docker compose --env-file deploy/.env -f deploy/compose.server.yml -f deploy/compose.server.local.yml --profile local up -d --no-build --wait
+docker compose --env-file deploy/.env -f deploy/compose.runner.yml -f deploy/compose.runner.local.yml up -d --no-build manager
+```
+
+1. Open <http://localhost:18080> and sign in with the preselected **QA User**.
+2. Run the passing example "固定頁面：成功範例". It passes and you can open its report.
+3. Run the failing example "固定頁面：斷言失敗範例". It fails on purpose, and the report shows which expectation was not met.
+
+The examples run without AI. To create a test in a conversation, continue with the [user guide](docs/en/guides/usage.md). The [deployment guide](deploy/README.md#local-startup) explains how to stop it.
+
+**Upgrade an existing environment.** The new Server needs the V4 migration applied to the database first, and an older Server cannot use the upgraded database. Back up before you upgrade, and restore that backup to roll back. See [Switch over and roll back](deploy/README.md#switch-over-and-roll-back) for the steps.
+
+## Documentation
+
+| Goal | Document |
 | --- | --- |
-| Web `apps/web` | `npm ci`、`npm run dev`、`npm test` |
-| Server `services/server` | `go test ./...`，獨立啟動見[Server 說明](services/server/README.md#執行) |
-| Manager `services/manager` | `go test ./...`，見[Manager 說明](services/manager/README.md) |
-| Worker `runtimes/worker` | `npm ci`、`npm run build`、`npm test`，見[Worker 說明](runtimes/worker/README.md) |
-| 外部 Agent `runtimes/agent-bridge` | 先安裝 Worker 依賴，再 `npm run build`、`npm test`，見[Agent Bridge 說明](runtimes/agent-bridge/README.md) |
+| Create and run tests | [User guide](docs/en/guides/usage.md) |
+| Deploy, upgrade and roll back | [Deployment guide](deploy/README.md), [Server settings](services/server/README.md) |
+| Connect a model or agent | [Agent sources](docs/en/architecture/agent-gateway.md), [MCP guide](docs/en/guides/mcp-agent.md) |
+| Understand the behavior and design | [Product specification](docs/en/SPEC.md), [architecture](docs/en/architecture/design.md), [glossary](docs/en/GLOSSARY.md) |
+| Integrate with the API | [Platform contract](docs/en/contracts/whippet-v1.md), [HTTP routes](docs/en/contracts/http-routes.md) |
+| Other topics | [Documentation index](docs/README.md) |
 
-需要 Go 1.27.5、Node.js 22.19 以上。瀏覽器檢查須先安裝 Playwright 瀏覽器。準備步驟、整合測試與隔離環境見[驗證原則](.agent-rules/verification.md)。
+## Status, contributing and license
 
-[產品規格](SPEC.md) · [介面設計](DESIGN.md) · [架構](docs/architecture/design.md) · [平台契約](contracts/whippet-v1.md) · [HTTP 路由](contracts/http-routes.md) · [實作進度](docs/tracking/implementation.md) · [Agent 規範](AGENTS.md) · [CodeGraph](scripts/codegraph/README.md)
+Whippet is in development and has no released version yet. It currently signs in with four fixed development identities, without account registration or SSO, so read the [deployment guide](deploy/README.md) before opening it to others. See the [implementation plan](docs/tracking/implementation.md) (Chinese) for unfinished work.
 
-Whippet 授權尚未定案。[第三方組件盤點](docs/release/image-components.md)記錄已核對的映像、依賴與待補聲明。
+Issues and pull requests are welcome. Read [Development and verification](docs/en/guides/development.md) before making changes, and include the checks you ran.
+
+Licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for the copyright notice. Third-party components in the container images have their own licenses, and the notices still to be added are listed in the [component inventory](docs/release/image-components.md) (Chinese).

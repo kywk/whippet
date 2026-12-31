@@ -19,7 +19,7 @@ trap 'rm -rf "$stage"' EXIT HUP INT TERM
 mkdir -p "$stage/runtimes/worker" "$stage/runtimes/agent-bridge"
 cp -R "$repo/runtimes/worker/dist" "$repo/runtimes/worker/skills" "$repo/runtimes/worker/package.json" "$repo/runtimes/worker/package-lock.json" "$stage/runtimes/worker/"
 cp -R "$here/dist" "$here/package.json" "$stage/runtimes/agent-bridge/"
-cp "$here/README.md" "$stage/runtimes/agent-bridge/"
+cp "$here/README.md" "$here/README.zh-TW.md" "$repo/LICENSE" "$repo/NOTICE" "$stage/runtimes/agent-bridge/"
 (cd "$stage/runtimes/worker" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
 mkdir -p "$out"
 # Test files are not shipped.

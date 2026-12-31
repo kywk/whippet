@@ -1,0 +1,141 @@
+# Whippet Manager
+
+[English](README.md) | 繁體中文
+
+Manager 連線 Server，以 Docker Worker 執行 Playwright 與受管撰稿。派工與回報格式見 [Whippet 契約](../../contracts/whippet-v1.md)。
+
+## 設定
+
+| 環境變數 | 用途 |
+| --- | --- |
+| `SERVER_URL` | 必填，Server 的 HTTP(S) 基底網址，可含反向代理路徑前綴，例如 `http://localhost:8080`；不加 `/api`。HTTPS 自動使用 WSS。 |
+| `MANAGER_TOKEN` | 必填，與 Server 相同的部署 token；用於 WS 與 raw artifact POST。 |
+| `MANAGER_ID` | 必填，穩定且唯一的節點識別；重啟沿用原值。 |
+| `WORKER_IMAGE` | 必填，例如 `whippet-worker:local`。也接受契約別名 `WHIPPET_WORKER_IMAGE`，同時設定時須一致。 |
+| `WORK_DIR` | 預設 `./work`，存放 journal 與任務目錄。須持久化，Docker daemon 必須能以相同絕對路徑存取。 |
+| `MAX_WORKERS` | 介於 `1`–`64` 的整數，預設 `1`；超出範圍在啟動時拒絕。hello capacity 與本機實際接收上限使用同一值，與 Server gateway 一致；整合範例設 `2`。 |
+| `DOCKER_HOST` 等 | 交由 Docker CLI 讀取；只使用本機 Docker daemon，勿設為遠端主機。 |
+
+`runId`、`attemptId`、`messageId` 驗證 UUID 格式。腳本上限 2 MiB，`timeoutMs` 為 1..3600000。報告單檔上限 64 MiB；PNG 每張 10 MiB、每 run 最多 32 張／合計 64 MiB。Server 必須允許相應大小。Manager 不向 Worker 注入部署 token，也不掛入 Docker socket。
+
+## 建置與啟動
+
+部署技能同步功能時，先排空 author 任務，更新各執行節點的 Worker 映像與 Manager，再更新 Server。Manager 以 `WORKER_IMAGE` 指定的本機映像啟動容器。生效後，技能內容的調整由 Server 在新 Run 固定並派送。工具註冊表或程式碼更新仍需一起部署相容的映像與服務。
+
+Compose 建置與同主機啟動流程見 [專案 README](../../deploy/README.zh-TW.md#本機啟動)。手動建置時，從 repo 根目錄執行，兩個映像都以 repo 根目錄為 build context。
+
+```sh
+docker build -t whippet-worker:local -f runtimes/worker/Dockerfile .
+docker build -t whippet-manager:local -f services/manager/Dockerfile .
+```
+
+Manager 需要 Docker CLI、daemon 權限及可信任的 Server CA。原生執行範例（Go 1.27.5 以上）：
+
+```sh
+cd services/manager
+SERVER_URL=http://localhost:8080 \
+MANAGER_TOKEN=replace-with-deployment-token \
+MANAGER_ID=local-runner-1 \
+WORKER_IMAGE=whippet-worker:local \
+WORK_DIR="$PWD/work" \
+MAX_WORKERS=1 \
+go run ./cmd/manager
+```
+
+容器化執行時，Manager 與主機的工作目錄要掛到**相同絕對路徑**。Docker daemon 解析 bind source 時使用主機路徑，因此只使用 named volume 或改成不同容器內路徑會讓 Worker 讀不到 `input.json`。
+
+```sh
+mkdir -p "$PWD/.whippet-work"
+docker run --rm --name whippet-manager \
+  --mount type=bind,source=/var/run/docker.sock,target=/var/run/docker.sock \
+  --mount "type=bind,source=$PWD/.whippet-work,target=$PWD/.whippet-work" \
+  -e SERVER_URL=http://host.docker.internal:8080 \
+  -e MANAGER_TOKEN=replace-with-deployment-token \
+  -e MANAGER_ID=local-runner-1 \
+  -e WORKER_IMAGE=whippet-worker:local \
+  -e "WORK_DIR=$PWD/.whippet-work" \
+  -e MAX_WORKERS=1 \
+  whippet-manager:local
+```
+
+Linux 如需 `host.docker.internal`，加 `--add-host host.docker.internal:host-gateway`；也可在 Compose 中設定 Server 可達位址。Mac 的工作目錄須允許 Docker Desktop／OrbStack 分享；socket source 依實際 Docker 環境調整。Worker 映像必須預先存在，Manager 使用 `docker create --pull=never`，不自動下載。
+
+## 任務生命週期
+
+1. 連 `/api/manager/connect`，帶 `Authorization: Bearer ...`。每次連線沿用同一 `MANAGER_ID`，先送 `hello {capacity:MAX_WORKERS}` 和首份 heartbeat，再送 Worker 事件或重送結果。`heartbeat.active` 和 `heartbeat.sessions` 分別列出仍占用共用名額的 Run attempt 和瀏覽器租約。連線期間每 10 秒送 heartbeat，Server 回 `heartbeat_ack {}`。35 秒未收到 Server 訊息就重連，執行中的 Worker 繼續執行。
+2. 收到 dispatch 後，先持久化 journal 才 ACK。相同 attempt 只 ACK／重送既有結果，不重新啟動 Worker；名額忙碌時不 ACK 新 attempt。
+3. 寫入 `WORK_DIR/runs/<attemptId>/input.json`，建立帶 run／attempt／manager labels 的容器，將該任務目錄 mount 至 `/work`。
+4. 每個容器限制 1 CPU、1 GiB 記憶體、256 PID、256 MiB shm；Playwright 內部 workers=1。stdout／stderr 轉為 WS `event`。
+5. Worker 結束後檢查 Docker exit／OOM 狀態，先嘗試 `docker stop` 留 5 秒給 SIGTERM，再強制移除容器，確認回收後才讀輸出。Manager watchdog 為 `timeoutMs + 30 秒`；逾時殺掉 attach 程序後仍會移除真正的容器。OOM、意外退出與停止／回收失敗均不能成為成功。
+6. 普通 run／validation 先上傳 `data/<40位小寫hex>.png`，再上傳 `report.html`、`results.json`；全部收到 HTTP 2xx 才保存終態並送 result。檔名、數量、大小、regular file、PNG header／SHA-1 均檢查，拒絕 symlink／traversal；圖片收集失敗時扣住 HTML，避免斷圖。缺少報告、manifest 無效、非零退出碼等皆不會回報 succeeded；基礎設施故障可回傳 failed 且沒有報告。
+7. 確認容器回收並持久化 `reclaimed=true` 才釋放本機名額，並從下一份 heartbeat 移除該項目。Run 等可用附件上傳成功才送出 result。送出 Run 終態或瀏覽器租約回收確認後，Manager 會補送心跳，可合併接近的回報。Server 依 Run 終態和 heartbeat 對帳釋放排程名額。最後刪除任務暫存目錄，保留精簡 journal 供重複派送與重連重送終態。
+
+上傳失敗每 3 秒補送，保留原始檔案，不重新執行測試；已回收的容器不再占本機執行名額，Server 排程名額仍等待終態。WS 斷線採 1..15 秒上限退避加 jitter；已執行 Worker 繼續受本機 timeout 控制。Server 必須允許同 attempt／附件名稱冪等補送，並以 attempt 身分去重終態。尚無 result receipt ACK，Manager 在每次重連重送已完成結果，使用相同 terminal `messageId`。
+
+`cancel` envelope 帶匹配的 `runId`／`attemptId`、payload `{}`。Manager 先保存 `cancelRequested=true`，只停止該 attempt 的執行 context，再使用獨立生命週期繼續回收／上傳。回收失敗時保留名額，每 3 秒重試；取消在 collection 期間到達也會合併進最終 cancelled，不能被舊的成功結果覆寫。已完成的 attempt 維持原終態並冪等重送。若 cancel 先於遺失的 dispatch 到達，建立取消紀錄並回收相同名稱容器，之後的遲到 dispatch 不執行。
+
+Manager 重啟會先處理未完成 journal，停止未確認回收的舊容器；有已保存的 collecting 結果就補送附件。尚未保存終態者回報 `failed` 並明示中斷；已保存取消要求者回 cancelled。不猜測成功，也不重跑。契約 result 尚無 `interrupted`；journal 損毀或同一 WORK_DIR 同時被其他程序占用時拒絕啟動。早期格式的 journal 可直接讀取，未記錄 reclaimed 時保守地再確認回收。
+
+### 資源回報與代管 Agent
+
+在 `SERVER_URL` 使用 HTTPS，並將 `WORKER_IMAGE` 指向本機已建好、帶有能力標籤的 Worker。Manager 啟動時檢查映像能力標籤，將容器啟動固定到該映像內容識別，並在 WSS `hello.admin` 宣告引擎與主 skill。更換 Worker 映像後重新啟動 Manager，讓 Server 對帳新的 `workerRevision`。HTTP、舊 Worker 或回覆空 `heartbeat_ack` 的 Server 走既有 v13 流程。
+
+Run、瀏覽器租約與配置探測共用 `MAX_WORKERS`。`heartbeat.admin` 回報可用名額和未回收的 `operationId`。暫停、指派與排空由 Server 決定新工作資格，現有工作依原 Run 或租約完成或取消。探測結果可先回 `reclaimed:false`，Docker 確認移除且 journal 寫入成功才回 `true`。Manager 重啟時以原 `operationId` 回收並重播，重送沿用已保存的狀態。
+
+代管作者與探測從當前 WSS 世代取得解析憑證所需的 nonce。Manager 透過 HTTPS 解析已固定的 Agent 與 Key 版本，再透過該容器的 stdin 傳遞 Key。部署用模型設定仍適用於舊作者任務。詳細欄位見 [平台契約](../../contracts/whippet-v1.md)。
+
+## author 任務
+
+`kind:"author"` 允許空草稿，附 `author:{conversationId,baseRevision,messages,validation?}`；messages 最近最多 12 則、總 32000 字元，timeout 最多 180000 ms。optional validation 是 `{runId,status,error?}` 快照，error 最多 4000 字元；沒有快照也可執行。journal 保存 kind，input 保存草稿／對話／驗證摘要快照；兩者不加入任何 AI 環境設定或 key。author 仍沿用同一套 ACK、名額、cancel、回收、重連與補傳。
+
+撰稿依工作區角色指派來源。Manager 的意圖分類使用專用的 `WHIPPET_AUTHOR_INTENT_BASE_URL`（HTTPS）、`WHIPPET_AUTHOR_INTENT_MODEL` 與 `WHIPPET_AUTHOR_INTENT_API_KEY`。這些設定用於 Manager 程序內的分類請求。一般 Run 無需模型憑證。[Corgi 維運手冊](../../docs/guides/corgi-operations-runbook.md)
+
+author 使用同一 Worker 映像，覆寫 command 為 `node dist/author/main.js`；一般 run 保留 `dist/runner.js`。author 成功只上傳 `author.json`（最多 2 MiB），不要求 Playwright HTML／JSON。Server 依 kind 檢查附件後套用候選稿／保存訊息，`requestValidation` 由 Server 在 author 回收後另排一般 validation。author 程序不執行模型生成的 spec，也不自動發佈。
+
+author 原始 stderr、模型與工具內容不轉成事件。Manager 只接受固定白名單的 `author:model:<1..8>:<started|succeeded|failed>` 與 `author:tool:<1..12>:<固定工具名>:<succeeded|failed>` 進度；不包含參數、DOM 或 key。進度沿用現有 best-effort log event，終態與去重仍以 journal 為準。
+
+## 檢查與邊界
+
+```sh
+go test ./...
+go build ./cmd/manager
+```
+
+測試以假的容器 driver 與記憶體 HTTP transport 驗證去重、回收前不釋放名額、附件順序及拒絕假成功。這些 fixture 不代表真實 Docker／Playwright 已驗證。
+
+沿用 hello／heartbeat／terminal replay 與 journal 對帳，不新增獨立 reconcile envelope；尚無 journal 淘汰或公開多租戶沙箱。一般測試 spec 在無 AI key 的容器中執行 Node.js；author 只提供固定工具。
+
+## 獨立媒體 bridge
+
+控制 WS 接受 `live.start`／`live.stop` envelope，payload `{viewerId,iceServers?}`；只接受目前執行中的 run／attempt。相同 viewer start 去重；新 viewer 等舊 session 停止後接手，舊 viewer 的 stop 不會取消後來的 session。媒體不寫 journal，也不派送或重跑任務。
+
+Manager 主動開啟 `/api/manager/runs/:runId/live?attemptId=...&viewerId=...` 的獨立 WS，Bearer token 只在 Manager 的 HTTP header。經此通道傳 offer／answer／mode／state 與 JPEG binary，不占用控制 WS。每 10 秒送 ping、Server 回 pong；35 秒 read deadline，3 秒 write deadline。媒體中斷不自動重跑，清除租約讓 viewer 重連；不印 raw error、SDP 或 ICE credentials。
+
+每任務 `/work/live` 是內部檔案接縫：control.json 以原子 rename 寫入，5 秒續租、有效 30 秒；Worker 狀態與最新 frame 每 100 ms 讀取。檔案讀取用 os.Root、regular file／大小限制，state 最大 192 KiB、SDP 最大 128 KiB、JPEG 最大 1 MiB；只接受目前 viewer／mode，過時狀態不轉送。JPEG 只保留最新一張，慢連線不累積佇列。WS 中斷、live.stop 或 Worker 結束會撤銷租約；影像狀態不改 Run result 或名額回收規則。
+
+Worker／helper 不接收 Manager token，不開 Worker 公開埠。TURN 設定由 Server 的 `WHIPPET_LIVE_ICE_SERVERS` 傳入，不在 Manager 新增憑證設定。完整流程見 [Worker README](../../runtimes/worker/README.zh-TW.md) 與 [平台契約](../../contracts/whippet-v1.md)。
+
+## Workspace 快照
+
+Worker 依 dispatch 的 `workspaceContext` 與必填的 `scriptOrigin` 執行。
+
+## 可選失敗證據
+
+普通 run／validation 額外接受 `data/<40位小寫SHA1>.zip/.md`，author 不接受。ZIP 每檔 64 MiB、MD 1 MiB，兩者合計最多 32 檔／128 MiB，PNG 原配額獨立。os.Root／regular file／hash／基本 ZIP signature（僅 PK0304／PK0506）／MD UTF-8 均驗證；收集與 recovery 排除無效或超限項並記固定原因，不改斷言結果。ZIP 不解壓，不掃主機或其他任務。
+
+ZIP 使用 application/zip、MD text/markdown; charset=utf-8，與 PNG 一起排在 report.html／results.json／result 前上傳。journal 保留白名單項目供補送；僅 ZIP／MD 明確 HTTP413 才移除該項並保存固定略過警示，必要報告／PNG、network／5xx／401／409 不套用此例外。
+
+## 固定 author skills
+
+author 新增固定 skillId（test-author／acceptance-summary）及字串 skillVersion=1、allowedTools、editingSessionId、contextRevision、nullable sourceVersion／conversationSummary；summary 另帶 validationEvidence。完整原稿／Workspace 設定仍沿頂層。Manager 驗證固定欄位／工具子集、revision／SHA256／證據形狀，原樣傳 Worker input；summary 的空訊息陣列保留 `[]`，edit 仍須 user 訊息。未知 mode／context／半套 pin 不接受。
+
+有界固定非機密 Author input 也保存至 journal，recovery 據此判斷 author.json schema，不重跑 attempt、不信任 artifact 自報類型；不加入 AI key 或登入資料。edit 接受 message／optional script／requestValidation／optional conversationSummary；summary 只接受 message／description／backgroundSummary／optional name。皆沿 author.json 2 MiB 與既有入口、容量、取消回收；summary 不要求 Playwright 報告。Server 仍依保存的 input／session／revision／驗證證據決定發佈，Manager 不建立摘要或驗證的自動排程。
+
+## 空白預熱與輸入交接
+
+預設逐件冷啟。隔離驗收用同一版 Manager 和 Worker，以 `WHIPPET_AUTHOR_START=cold` 量基線，再用 `blank` 預熱一個空白 Author。僅支援宣告 `org.whippet.worker.blank=1` 且已鎖定映像 ID 的 Worker。空白容器另占待機資源，不增加接單名額。只有 Gateway Author 能領取，池空直接冷啟。領取後即使啟動失敗也不得重送。每件銷毀容器並清除目錄後才補池。回退先排空並確認回收，再移除開關。常駐共用模型程序只列為比較方案，隔離未驗證，禁止使用。
+
+- 依 [P07](../../docs/requirements/ai-performance/acceptance.md) 用合成任務分組各至少 100 筆。以 attemptId 關聯 Manager 日誌。`author ready` 的 elapsed_ms 從嘗試領取到輸入驗證、Gateway 和工具初始化完成，依 cold、blank、fallback 分列。暖啟 P95 門檻為 1500 ms。缺值列未知，逾時列超標。
+- `author peak` 的 node_rss_kib 是 Node 程序峰值。另以 Docker 主機取樣整個容器程序樹的 RSS，涵蓋待機、瀏覽器與取消。`author reclaimed` 的 elapsed_ms 從開始清理至 Docker 回收成功。取消全程從送出取消另計至回收事件。
+- 輪替帳號、專案及任務，在對話、工具、檔案與憑證植入合成標記，正常完成、取消及重啟後檢查後件皆不可見。任一殘留即停用預熱。
+- WP08 在 `runAuthor` 內按件建立分類與輸入預算。請維持領件前不讀取任務或建立會話，避開模組全域的任務快取。啟用位元組由 Author 入口消耗，Gateway、AttemptIO 與 Harness 契約不變。

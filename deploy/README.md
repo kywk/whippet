@@ -1,43 +1,45 @@
-# Whippet 部署
+# Deploying Whippet
 
-[通用人工發布與預檢](release.md) · [本機啟動](#本機啟動) · [Server TLS](../services/server/README.md#compose-https) · [Manager](../services/manager/README.md) · [Corgi 設定](../docs/guides/corgi-operations-runbook.md) · [外部 AI 唯讀入口](interactive.md)
+English | [繁體中文](README.zh-TW.md)
 
-## 準備與啟動
+[Manual release and preflight](../docs/en/deploy/release.md) · [Local startup](#local-startup) · [Server TLS](../services/server/README.md#compose-https) · [Manager](../services/manager/README.md) · [Corgi setup](../docs/en/guides/corgi-operations-runbook.md) · [External AI endpoint](../docs/en/deploy/interactive.md)
 
-1. 預設從專案根目錄建置同一版 Server、Web、Manager 與 Worker。若只更新 Web，先確認 Server API、共用契約及設定相容，分別記錄兩個實際映像與提交，再驗登入、深連結及即時連線。Server 建置時需能下載[Corgi Go SDK v0.1.0](https://github.com/kywk/corgi/tree/sdks/go/v0.1.0/sdks/go)，建置內容須含 `runtimes/worker/skills`。離線部署先備妥這四個映像、PostgreSQL、Flyway 及相符的 migration 檔。
-2. 新環境使用獨立資料庫、資料卷及工作目錄。以 `sh deploy/init-local.sh` 初始化本機設定。正式部署另備管理憑證、Manager Token 和保管庫主金鑰，保護設定檔。主金鑰用 `WHIPPET_SECRET_MASTER_KEY` 或掛載唯讀檔並指定容器內的 `WHIPPET_SECRET_MASTER_KEY_FILE`，還原時須能取得原金鑰。
-3. 使用 `compose.server.yml`，確認 PostgreSQL 健康、Flyway 成功、Server 就緒及 Web 可用。正式環境略過 local 種子覆寫檔。對外使用 HTTPS，`WHIPPET_PUBLIC_ORIGIN` 只填協定、主機及必要連接埠。管理機密需受保護的連線，反向代理終止 TLS 時也要確認 Server 端傳輸。
-4. 使用 `compose.runner.yml` 啟動 Manager。Worker 是建置目標，由 Manager 按任務建立。核對 Manager 上線、可寫入工作目錄及一般測試報告。使用受管撰稿或瀏覽器時依需求開啟 `WHIPPET_MANAGED_AUTHOR`、`WHIPPET_MANAGED_BROWSER` 並使用 HTTPS `SERVER_URL`。
-5. 選用 Corgi 時，另確認 Server 信任 Gateway 憑證，再按[新工作區流程](../docs/guides/corgi-operations-runbook.md)建立來源並檢查兩個 A2A 別名與 JWKS。Gateway、母案和 Key 由站台管理。未選用的工作區不用建立子案。
+## Prepare and start
 
-Web 到 Server 使用 TLS 時，設定 `WHIPPET_SERVER_TLS_DIR` 和 `WHIPPET_SERVER_CA_PATH`，在基本 Compose 檔後疊加 `compose.server.tls.yml`。憑證須涵蓋 Web 使用的上游名稱。Manager 使用私有 CA 時加上 `compose.runner.ca.yml`。外層入口另配公開 HTTPS。
+1. By default, build the Server, Web, Manager and Worker of the same version from the project root. To update only the Web app, first confirm that the Server API, shared contracts and settings are compatible, record the actual image and commit of each, then check sign-in, deep links and live connections. The Server build needs to download the [Corgi Go SDK v0.1.0](https://github.com/kywk/corgi/tree/sdks/go/v0.1.0/sdks/go), and its build context must contain `runtimes/worker/skills`. For offline deployment, prepare these four images, PostgreSQL, Flyway and the matching migration files.
+2. Use a separate database, data volume and work directory for a new environment. Run `sh deploy/init-local.sh` to create the local settings. A production deployment also needs admin credentials, a Manager Token and a vault master key. Protect the settings file. Provide the master key through `WHIPPET_SECRET_MASTER_KEY`, or mount a read-only file and set `WHIPPET_SECRET_MASTER_KEY_FILE` to its path in the container. You need the original key to restore.
+3. Use `compose.server.yml` and confirm that PostgreSQL is healthy, Flyway succeeded, the Server is ready and the Web app works. Leave out the local seed override in production. Use HTTPS for external access. `WHIPPET_PUBLIC_ORIGIN` contains only the scheme, host and any required port. Managing secrets needs a protected connection, so also check the transport to the Server when a reverse proxy terminates TLS.
+4. Start the Manager with `compose.runner.yml`. The Worker is a build target that the Manager starts for each task. Check that the Manager is online, the work directory is writable and a normal test produces a report. For managed authoring or browsers, turn on `WHIPPET_MANAGED_AUTHOR` or `WHIPPET_MANAGED_BROWSER` as needed and use an HTTPS `SERVER_URL`.
+5. If you use Corgi, also confirm that the Server trusts the Gateway certificate. Then follow [the new workspace flow](../docs/en/guides/corgi-operations-runbook.md) to create the source and check the two A2A aliases and JWKS. The site manages the Gateway, parent project and key. Workspaces that do not use Corgi need no subproject.
 
-## 本機啟動
+For TLS between the Web app and the Server, set `WHIPPET_SERVER_TLS_DIR` and `WHIPPET_SERVER_CA_PATH`, and add `compose.server.tls.yml` after the base Compose file. The certificate must cover the upstream name used by the Web app. If the Manager uses a private CA, add `compose.runner.ca.yml`. The outer entry point needs its own public HTTPS.
 
-需求：Docker Engine／Docker Desktop／OrbStack、Docker Compose v2 以上及 `openssl`。從 repo 根目錄執行：
+## Local startup
+
+Requirements: Docker Engine, Docker Desktop or OrbStack, Docker Compose v2 or later, and `openssl`. Run from the repo root:
 
 ```sh
-# 產生部署 token、資料庫密碼、保管庫金鑰與持久工作目錄，保留既有 .env。
+# Create deployment tokens, the database password, the vault key and a persistent work directory. Keeps an existing .env.
 sh deploy/init-local.sh
 
-# 建置正式服務映像。程式更新後請重跑建置。
+# Build the service images. Build again after the code changes.
 docker compose --env-file deploy/.env -f deploy/compose.server.yml build server web
 docker compose --env-file deploy/.env -f deploy/compose.runner.yml build manager worker
 docker compose --env-file deploy/.env -f deploy/compose.server.yml pull postgres migrate
 
-# 啟動本機範例環境。用 local 覆寫檔讓 Server 等到種子資料載入成功。
+# Start the local example environment. The local override makes the Server wait for the seed data.
 docker compose --env-file deploy/.env -f deploy/compose.server.yml \
   -f deploy/compose.server.local.yml --profile local up -d --no-build --wait
 docker compose --env-file deploy/.env -f deploy/compose.runner.yml -f deploy/compose.runner.local.yml up -d --no-build manager
 ```
 
-首次建置需要 Docker 基底映像與鎖定依賴。啟動順序為 PostgreSQL 就緒 → Flyway `migrate` 成功 → local `seed-local` 成功 → Server 就緒 → Web。Server 啟動時核對 Flyway schema 版本，Manager 依任務啟動 Worker。
+The first build needs the Docker base images and locked dependencies. The startup order is PostgreSQL ready → Flyway `migrate` succeeds → local `seed-local` succeeds → Server ready → Web. The Server checks the Flyway schema version at startup, and the Manager starts a Worker for each task.
 
-開啟 **http://localhost:18080**，以預選的 **QA User** 登入，選擇「固定頁面：成功範例」並執行。要管理角色、Workspace 或 MCP Token，請在登入前切換身分。Server readiness 為 **http://localhost:18081/readyz**。Web／Server 綁定 `127.0.0.1`，PostgreSQL 留在 Compose 網路。[角色與權限](../contracts/whippet-v1.md)
+Open **http://localhost:18080**, sign in with the preselected **QA User**, choose the passing example "固定頁面：成功範例" and run it. To manage roles, Workspaces or MCP Tokens, choose another identity before signing in. Server readiness is at **http://localhost:18081/readyz**. The Web app and Server are bound to `127.0.0.1`, and PostgreSQL stays in the Compose network. [Roles and permissions](../docs/en/contracts/whippet-v1.md)
 
-「固定頁面：斷言失敗範例」會刻意產生 `failed`，用於確認失敗狀態與報告。兩份腳本都透過 `page.setContent` 使用本機 HTML。固定開發身分來自 local 種子資料，預設選擇身分即可登入。若設定 `WHIPPET_ADMIN_TOKEN`，登入時需輸入該管理 key。撰稿需指派可用的 Agent 來源。已發佈的 Playwright 測試可直接執行。
+The example "固定頁面：斷言失敗範例" ends in `failed` on purpose, so you can check the failed state and its report. Both scripts use local HTML through `page.setContent`. The fixed development identities come from the local seed data, and by default you sign in by choosing one. If `WHIPPET_ADMIN_TOKEN` is set, sign-in asks for that admin key. Authoring needs an available agent source. Published Playwright tests run without one.
 
-停止時保留資料庫、報告與 runner journal。再次啟動可重跑上方兩條 `up` 指令。
+Stopping keeps the database, reports and runner journal. To start again, run the two `up` commands above.
 
 ```sh
 docker compose --env-file deploy/.env -f deploy/compose.runner.yml -f deploy/compose.runner.local.yml stop manager
@@ -45,50 +47,54 @@ docker compose --env-file deploy/.env -f deploy/compose.server.yml \
   -f deploy/compose.server.local.yml --profile local stop
 ```
 
-`deploy/.env` 與 `deploy/.local/` 留在本機。保留原本的資料庫密碼、部署 token、保管庫金鑰、Manager ID 與 journal。需要隔離另一套部署時，可在首次初始化指定 `WHIPPET_PROJECT_NAME`、`WHIPPET_RUNNER_PROJECT_NAME` 與 `WHIPPET_IMAGE_TAG`。兩個專案透過 `<WHIPPET_PROJECT_NAME>-control` 連線。共用同一主機時，每套部署也須使用各自的連接埠。
+`deploy/.env` and `deploy/.local/` stay on this machine. Keep the original database password, deployment tokens, vault key, Manager ID and journal. To isolate another deployment, set `WHIPPET_PROJECT_NAME`, `WHIPPET_RUNNER_PROJECT_NAME` and `WHIPPET_IMAGE_TAG` during the first initialization. The two projects connect through `<WHIPPET_PROJECT_NAME>-control`. Deployments on the same host also need their own ports.
 
-## 正式 Compose 部署
+## Production Compose deployment
 
-下列指令適用於根路徑、獨立 Web 的基本部署。對外開放、使用子路徑或設定 Corgi 前，先依[部署指南](#準備與啟動)準備 TLS、機密及建置參數。
+These commands are for a basic deployment at the root path with a separate Web service. Before opening it to others, using a subpath or setting up Corgi, prepare TLS, secrets and build arguments as described in [Prepare and start](#prepare-and-start).
 
 ```sh
 docker compose --env-file deploy/.env -f deploy/compose.server.yml up -d --no-build --wait
 ```
 
-Flyway 在空庫依序套用 V1 至 V4，已有相符舊版的資料庫只套用後續版本。正式環境的 Workspace、測試與開發身分起始為空。切換 profile 不會清除既有資料。要清除本機範例環境的資料庫並重新載入種子，請先停止 Manager，再執行 `sh scripts/db/reset-local.sh`。此指令會清空目前 `deploy/.env` 指向的資料庫。
+In an empty database, Flyway applies V1 to V4 in order. A database with a matching older version only gets the later ones. Workspaces, tests and development identities start empty in production. Switching profiles does not remove existing data. To clear the database of the local example environment and load the seed data again, stop the Manager first, then run `sh scripts/db/reset-local.sh`. This empties the database that the current `deploy/.env` points to.
 
-Manager 若與 Server 共用 Docker daemon，沿用上方本機 runner 啟動指令。部署在其他主機時，設定該主機的 `SERVER_URL`、相同的 `MANAGER_TOKEN` 與可寫入的 `WORK_DIR`，只使用 `compose.runner.yml`。使用私有 CA 時加上 `compose.runner.ca.yml`。 [Manager 部署](../services/manager/README.md#建置與啟動) · [Compose HTTPS 設定](../services/server/README.md#compose-https)
+If the Manager shares the Docker daemon with the Server, use the local runner command above. On another host, set that host's `SERVER_URL`, the same `MANAGER_TOKEN` and a writable `WORK_DIR`, and use only `compose.runner.yml`. Add `compose.runner.ca.yml` for a private CA. [Manager deployment](../services/manager/README.md#build-and-start) · [Compose HTTPS settings](../services/server/README.md#compose-https)
 
-若由同一個 Server 程序提供 Web，可將前端建置輸出放進應用映像，並以 `WHIPPET_WEB_ROOT` 指定靜態檔案目錄。`WHIPPET_WEB_PORT` 預設為 80；API 仍使用既有的 `PORT` 與 TLS 設定。啟用 Web 後，內建健康檢查會一併檢查首頁與 API readiness。
+If the same Server process also serves the Web app, put the frontend build output in the application image and set `WHIPPET_WEB_ROOT` to the static file directory. `WHIPPET_WEB_PORT` defaults to 80. The API keeps using the existing `PORT` and TLS settings. With the Web app enabled, the built-in health check covers both the home page and API readiness.
 
-## Gateway 使用 Lab CA
+## Gateway with a Lab CA
 
-[Lab Masa 離線部署](lab-masa/README.md)已將公開 CA 憑證包唯讀掛入 Server。一般 Compose 的 `compose.server.tls.yml` 只替 Web 配置信任上游的 CA。若 Gateway 採私有 CA，另在 Server 掛載包含所需信任根的公開 PEM，設定容器內的 `SSL_CERT_FILE` 指向該檔案。重新建立 Server 後，驗證母案 REST Discovery、JWKS、首次指派自動建立子案及[標準 A2A 與回條驗收](../docs/guides/agent-gateway-integration.md#工作區驗收)。
+The [Lab Masa offline deployment](lab-masa/README.md) already mounts the public CA bundle read-only into the Server. In a regular Compose deployment, `compose.server.tls.yml` only gives the Web app a CA to trust its upstream. If the Gateway uses a private CA, also mount a public PEM with the required trust roots into the Server and point `SSL_CERT_FILE` in the container to it. After recreating the Server, check REST Discovery and JWKS of the parent project, automatic subproject creation on the first assignment, and [standard A2A and receipt acceptance](../docs/guides/agent-gateway-integration.md#工作區驗收) (Chinese).
 
-## 部署在子路徑
+## Deploy under a subpath
 
-以下以同源的 `/qa/` 為例。預設 Web 映像使用根路徑，Compose 的建置參數固定為 `/api`。子路徑需同時改 Vite 靜態資源基底與 API 基底。在 `apps/web` 使用已安裝的專案依賴建置：
+This example uses `/qa/` on the same origin. The default Web image uses the root path, and the Compose build argument is fixed to `/api`. For a subpath, change both the Vite asset base and the API base. Build in `apps/web` with the project dependencies installed:
 
 ```sh
 npm run typecheck
 VITE_API_BASE_URL=/qa/api npm exec --offline -- vite build --base=/qa/
 ```
 
-將這份 `dist/` 部署到 Web 靜態根目錄，或包入應用映像並指定 `WHIPPET_WEB_ROOT`。確認啟動時使用這份產物，避免預設 Dockerfile 重新建置為根路徑。只改執行期環境變數無法改寫已建置的 JS。
+Deploy this `dist/` to the static root of the Web service, or include it in the application image and set `WHIPPET_WEB_ROOT`. Make sure this output is used at startup, and that the default Dockerfile does not rebuild it for the root path. Changing environment variables at run time cannot rewrite JS that is already built.
 
-| 外部入口 | 反向代理與驗收 |
+| External path | Reverse proxy and checks |
 | --- | --- |
-| `/qa/` | 將 `/qa` 導向帶尾斜線的首頁。送往上游時只移除一次前綴。確認重新整理、JS、CSS 均成功，缺失資源不能回傳首頁 |
-| `/qa/api/…` | 轉送到 `/api/…`，保留方法、查詢、Host、Origin、授權與串流。支援 WebSocket Upgrade，關閉串流緩衝。API 錯誤不可落入 SPA |
-| 回應標頭 | 將管理 Cookie 的 Path 從 `/api` 改為 `/qa/api`，登出清除時也要改。將上游指回本站的 `/api/…` Location 補回前綴，避免重複加上。不要記錄含短效授權的報表網址 |
-| `/qa/mcp`（選用） | 精確轉送到 `/mcp`，保留 Authorization 與 Origin。客戶端使用完整公開 URL |
+| `/qa/` | Redirect `/qa` to the home page with a trailing slash. Remove the prefix only once when forwarding. Check that reload, JS and CSS work, and that a missing asset does not return the home page |
+| `/qa/api/…` | Forward to `/api/…` and keep the method, query, Host, Origin, authorization and streaming. Support WebSocket Upgrade and turn off buffering for streams. API errors must not fall through to the SPA |
+| Response headers | Change the Path of the admin Cookie from `/api` to `/qa/api`, also when sign-out clears it. Add the prefix to `/api/…` Locations that point back to this site, without adding it twice. Do not log report URLs, which contain short-lived authorization |
+| `/qa/mcp` (optional) | Forward exactly to `/mcp` and keep Authorization and Origin. Clients use the full public URL |
 
-用新瀏覽器工作階段驗登入、重載、送件回 202、Location 查回及登出失效。另備有報告的 Run 與有效瀏覽器租約，分別查報表重新導向及即時連線。缺少測資時分項列為未驗。Gateway 有自己的前綴，不能套用 Whippet 的 API 改寫。
+In a new browser session, check sign-in, reload, that sending work returns 202, that its Location can be looked up, and that sign-out ends the session. With a Run that has a report and a valid browser lease, also check report redirects and live connections. If you lack the test data, record those items as not verified. The Gateway has its own prefix, so the Whippet API rewrite does not apply to it.
 
-## 切換與復原
+## Switch over and roll back
 
-先停止舊入口收件與排程，核對未結案任務和費用，備份資料庫、應用資料、設定及原映像版本。切換後確認只有一組服務接單，先查原工作再送合成新件。若需復原，先隔離新流量並對帳已接受的工作，再恢復相符的服務、資料和路由，避免新舊排程同時執行。
+First stop intake and schedules on the old entry point, check open tasks and costs, and back up the database, application data, settings and original image versions. After switching, confirm that only one set of services takes work. Look up existing work first, then send a new synthetic task.
 
-## 演練
+This version of the Server needs database V4. Stop the old Server and take a backup. Run Flyway migrate and validate with the `services/server/db/migration/` of the same version, then start the new Server. In a Compose deployment, the `migrate` service does this step. The Server only accepts a database that matches its embedded files, so an older Server cannot use an upgraded database. To go back, restore the backup taken before the upgrade, then start the old Server.
 
-`IMAGE_TAG="$TAG" sh scripts/test/deploy/drill.sh`：空庫 migrate/validate、錯庫與錯 checksum／舊版本拒啟、停派→快照→新庫還原→不雙開。只動隔離容器 `whippet-aa-testdb` 內自建的隨機庫。
+To recover, isolate new traffic and reconcile accepted work first. Then restore the matching services, data and routes, so that old and new schedules never run together.
+
+## Drill
+
+`IMAGE_TAG="$TAG" sh scripts/test/deploy/drill.sh` covers migrating and validating an empty database, refusing to start with the wrong database, checksum or an older version, and stopping dispatch, taking a snapshot and restoring to a new database without running two servers. It only touches random databases it creates in the isolated container `whippet-aa-testdb`.

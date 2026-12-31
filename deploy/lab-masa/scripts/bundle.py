@@ -37,7 +37,8 @@ def freeze(dest, ref, working):
         return run("git", "-C", ROOT, *args)
 
     commit = git("rev-parse", "--verify", "--end-of-options", ref+"^{commit}").decode().strip()
-    roots = [*PARTS.values(), "contracts/tools/registry.json", "contracts/tools/interactive-v1.json"]
+    roots = [*PARTS.values(), "contracts/tools/registry.json", "contracts/tools/interactive-v1.json",
+             "LICENSE", "NOTICE"]
     listing = (git("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *roots)
                if working else git("ls-tree", "-rz", "--name-only", commit, "--", *roots))
     digest = hashlib.sha256()
@@ -46,7 +47,7 @@ def freeze(dest, ref, working):
         if any(p.startswith(".") or p in {"dist", "out", "coverage", "node_modules", "build",
                                            "playwright-report", "test-results"} for p in path.parts):
             continue
-        if path.name != "Dockerfile" and path.suffix.lower() not in {
+        if path.name not in {"Dockerfile", "LICENSE", "NOTICE"} and path.suffix.lower() not in {
             ".go", ".mod", ".sum", ".sql", ".js", ".ts", ".tsx", ".css", ".json", ".html",
             ".webp", ".svg", ".png", ".ico", ".woff2", ".template", ".md", ".mjs", ".cjs", ".yaml", ".yml"
         } and not name.startswith("apps/web/vendor/agent-gateway-ui-"):

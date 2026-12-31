@@ -1,5 +1,7 @@
 # Agent 接入與委派執行架構
 
+[English](../en/architecture/agent-access.md) | 繁體中文
+
 [需求](../requirements/agent-access/spec.md) · [介面與錯誤](../../contracts/agent-access-v1.md) · [Corgi 核對](../requirements/agent-access/corgi.md) · [任務](../requirements/agent-access/tickets/README.md)
 
 本頁為目標設計。保留 Go 模組化 Server、PostgreSQL 佇列、Go Manager、Node Worker、TypeScript Bridge 與 React。新邊界先實作在 Server 內，不引入額外排程服務。下列命名、期限及資料表為開工預設，若實測需修改，由共同契約 owner 同步修訂。

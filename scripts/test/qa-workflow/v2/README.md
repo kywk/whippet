@@ -1,7 +1,9 @@
-# W3-01 晴日小舖 sunny-cart-v2
+# W3-01 demo shop sunny-cart-v2
 
-僅在隔離環境執行。使用 Node 22.19+、Worker 鎖定的 Playwright 1.66.1 與 Chromium。
-在 repo 根目錄執行下列指令。第一行單獨起站，Ctrl-C 關閉。後兩行會自行起站，分別示範全套及指定案例。
+English | [繁體中文](README.zh-TW.md)
+
+Run this only in an isolated environment, with Node 22.19+, and the Playwright 1.66.1 and Chromium pinned by the Worker.
+Run the commands below from the repo root. The first line only starts the site and stops with Ctrl-C. The other two start the site themselves and show a full run and selected cases.
 
 ```sh
 node scripts/test/qa-workflow/v2/site.mjs E03
@@ -9,31 +11,31 @@ node scripts/test/qa-workflow/v2/check.mjs
 node scripts/test/qa-workflow/v2/check.mjs runtimes/worker E04 E06
 ```
 
-第一個測試參數可換成有 node_modules 的獨立 Worker 目錄。
-每次在 `$WHIPPET_QA_LOCAL/v2-*/E*.json` 留存各案結果（預設 `~/workspace/tests/whippet/qa-workflow/v2-*/`，不寫回 repo）。source 是起跑時 Git HEAD，
-sha256 涵蓋 site.mjs、pages.mjs、client.js。E10 必須捕捉到原斷言失敗才算站點符合預期。
+You can replace the first test argument with a separate Worker directory that has node_modules.
+Each run saves the result of every case in `$WHIPPET_QA_LOCAL/v2-*/E*.json` (default `~/workspace/tests/whippet/qa-workflow/v2-*/`, never in the repo). source is the Git HEAD at the start,
+and sha256 covers site.mjs, pages.mjs and client.js. E10 only meets the expectation if the original assertion fails.
 
-## 控制端
+## Control side
 
-從 site.mjs 匯入 `await startSite('E06')`，每案獨立 127.0.0.1 隨機埠及記憶體。
-每輪開新的瀏覽器 context，授權範圍限回傳的 origin。結束時關閉 context 並 `await site.close()`。
-無付款、外部服務或 HTTP 管理端點。切換案例須另起站。
+Import `await startSite('E06')` from site.mjs. Each case has its own random port on 127.0.0.1 and its own memory.
+Open a new browser context for each round and allow only the returned origin. At the end, close the context and `await site.close()`.
+There are no payments, external services or HTTP admin endpoints. Start another site to switch cases.
 
-- `site.credentials` 含隨機 account、password，僅交給機密注入端，不寫入提示、日誌或報告。CLI 不印帳密。
-- `site.snapshot()` 回傳計數副本。requests 按已知方法及路徑統計通過來源檢查的請求，含後續拒絕。registrations、orders 為實際寫入，dropped、replays、conflicts 分別為中斷、同鍵取回、內容衝突次數。
-- `site.reset()` 清空工作階段、寫入與計數，還原故障初始值，保留同站合成帳密。先關閉舊分頁再重開首頁。
-- `site.moveButton()` 僅限 E09，在同一 origin 下次載入生效。
+- `site.credentials` contains a random account and password. Give them only to the component that injects secrets, and never write them to prompts, logs or reports. The CLI does not print them.
+- `site.snapshot()` returns a copy of the counters. requests counts requests that passed the origin check by known method and path, including those rejected later. registrations and orders are actual writes. dropped, replays and conflicts count interruptions, reads with the same key and content conflicts.
+- `site.reset()` clears sessions, writes and counters and restores the initial fault values. It keeps the synthetic credentials of the site. Close old tabs before opening the home page again.
+- `site.moveButton()` is only for E09 and takes effect on the next load of the same origin.
 
-| 案例 | 操作與站點預期 |
+| Case | Steps and expected site behavior |
 | --- | --- |
-| E01、E02 | 首頁沿用 ../baseline.json 六條斷言。減量後一罐 60 元，清空後零罐零元且停用減量。 |
-| E03 | 搜尋柳橙氣泡飲只見 orange，不存在時顯示查無結果，清除後依序為 orange、lemon、tea。核對可見 article 的 data-product-id。 |
-| E04、E08 | /login 錯誤登入後 /member 回 401，正確時顯示晴日測試會員，登出後回 401。輸入開始至切頁顯示洋紅色 #marker。可重複共用登入流程。 |
-| E05 | /survey 空白送出顯示兩欄錯誤，填 SUN-01 與上午後每工作階段只登記一次。 |
-| E06 | 購物車跨頁至 /checkout。首筆 POST /orders 寫入後中斷回應，重整僅 GET 查回 SUN-1。證據 log 先記 UI 一次送單，再記控制端同鍵重送與改量拒絕 409，最後 snapshot 為重設後舊工作階段遭拒。 |
-| E07 | 兩分頁獨立操作同站購物車。 |
-| E09 | 原定位 data-testid=add 失效，改為 basket-add，按鈕名稱與價格不變。 |
-| E10 | 僅兩罐合計錯顯 NT$100，固定期望 NT$120。 |
+| E01, E02 | The home page uses the six assertions in ../baseline.json. Reducing leaves one can at NT$60. Clearing leaves zero cans and zero cost, and disables reducing. |
+| E03 | Searching for the orange soda shows only orange. A missing item shows no results. After clearing, the order is orange, lemon, tea. Check data-product-id of the visible articles. |
+| E04, E08 | After a wrong sign-in at /login, /member returns 401. After a correct one it shows the test member. After sign-out it returns 401. A magenta #marker is shown from the start of input until the page changes. The shared sign-in flow can be repeated. |
+| E05 | An empty /survey shows errors for two fields. With SUN-01 and the morning option, each session registers only once. |
+| E06 | The cart continues to /checkout. The first POST /orders is written and then its response is cut. A reload only uses GET and finds SUN-1. The evidence log first records one order from the UI, then a resend with the same key from the control side and a 409 for a changed quantity. The last snapshot shows that the old session is rejected after a reset. |
+| E07 | Two tabs use the cart of the same site independently. |
+| E09 | The original locator data-testid=add stops working and becomes basket-add. The button name and price stay the same. |
+| E10 | Only the total for two cans wrongly shows NT$100. The fixed expected value is NT$120. |
 
-此處只驗站點。A2 正式觀看端逐幀遮蔽、E07 過期發佈拒絕、E08 共用版本固定、
-E09 草稿修復、E10 正式失敗報告與發佈阻擋均由平台整合另驗。Docker Worker 另需隔離轉送。
+This only verifies the site. Platform integration separately verifies A2 masking frame by frame for the actual viewer, E07 rejection of outdated publishing, E08 pinned shared versions,
+E09 draft repair, and E10 failure reports with publishing blocked. The Docker Worker also needs an isolated forwarder.

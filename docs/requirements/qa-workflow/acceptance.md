@@ -44,7 +44,7 @@
 | MCP 互動 | 有權 Token 在核准範圍租用、操作及釋放瀏覽器 | 跨 Token 操作、未核准網站遭拒，原租約仍可由本人回收。 |
 | MCP 接單 | 經外部目標領取、提交候選及正式驗證 | 過期領取、跨 Workspace 提交、代替 QA 發佈遭拒，無新版本。 |
 
-**W3-03 黃金題**。依 [黃金任務 README](../../../scripts/test/golden/README.md) 先驗定義和離線回放，再用真實模型逐題評分 G01–G14。UI/API 皆限定 `http://127.0.0.1:19087`，使用專屬 manifest、權限 0600 的 QA session 檔及獨立輸出目錄。前置不符即停止寫入。記錄原始判定、原因與證據，`UNVERIFIED`、`BLOCKED` 不算通過，保留原題與評分器。
+**W3-03 黃金題**。依 [黃金任務 README](../../../scripts/test/golden/README.zh-TW.md) 先驗定義和離線回放，再用真實模型逐題評分 G01–G14。UI/API 皆限定 `http://127.0.0.1:19087`，使用專屬 manifest、權限 0600 的 QA session 檔及獨立輸出目錄。前置不符即停止寫入。記錄原始判定、原因與證據，`UNVERIFIED`、`BLOCKED` 不算通過，保留原題與評分器。
 
 **W3-04 客製報告**。以單一 Test 依 [R1–R7](../custom-report/spec.md#驗收情境) 實際驗證草稿，準備 R5 故障注入及上述五個入口。逐項核對預覽、採用、附件與發佈版本，分開記錄測試和取證結果。E01 的 Use Case 報告不能抵用。
 

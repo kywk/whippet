@@ -75,7 +75,8 @@ class Commands(unittest.TestCase):
         bundle.freeze(self.root, "HEAD", True)
         for name in ("services/server/go.mod", "services/server/go.sum", "services/server/Dockerfile",
                      "runtimes/worker/skills/test-author/SKILL.md", "contracts/tools/registry.json",
-                     "contracts/tools/interactive-v1.json"):
+                     "contracts/tools/interactive-v1.json", "LICENSE", "NOTICE",
+                     "apps/web/LICENSE", "apps/web/NOTICE"):
             self.assertTrue((self.root/name).is_file(), name)
 
     def test_migration_bundle(self):

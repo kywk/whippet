@@ -14,4 +14,5 @@ ENV WHIPPET_API_UPSTREAM=http://server:8080 \
     WHIPPET_API_CA_FILE=/etc/ssl/certs/ca-certificates.crt
 COPY nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html
+COPY LICENSE NOTICE /usr/share/licenses/whippet/
 EXPOSE 80

@@ -27,6 +27,16 @@ test('workspace links replace only their own parameters', () => {
   assert.equal(workspaceHref('/', '?workspace=a&test=b&admin=roles'), '/');
 });
 
+test('seeded versions without a validation, summary or editing session can be read', async () => {
+  const { createHistoryApi } = await loadModule('../src/api/history.ts');
+  const seed = { id: 'v1', testId: 't1', revision: 1, script: '// seed', createdAt: '2026-12-21T16:05:09Z', scriptOrigin: 'manual',
+    description: '說明', backgroundSummary: '背景', validationRunId: null, summaryRunId: null, editingSessionId: null };
+  const api = createHistoryApi(async path => path.includes('/versions?') ? { items: [{ ...seed, previousVersionId: null }], nextAfter: null } : seed);
+  const version = await api.getVersion('t1', 'v1');
+  assert.deepEqual([version.validationRunId, version.summaryRunId, version.editingSessionId], [null, null, null]);
+  assert.equal((await api.listVersionSummaries('t1')).items[0].validationRunId, null);
+});
+
 test('all timestamps use one 24-hour clock, including midnight', () => {
   const midnight = '2026-12-21T16:05:09Z';
   assert.equal(plain(formatDate(midnight)), '2026/12/22 00:05:09');

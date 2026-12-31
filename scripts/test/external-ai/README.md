@@ -1,6 +1,8 @@
-# XA-03 原生基線與 XA-06 成本比較
+# XA-03 native baseline and XA-06 cost comparison
 
-依[驗收量測](../../../docs/requirements/external-ai/acceptance.md#量測)整理既有證據。Python 3.9+，只讀標準輸入，不連資料庫、租戶或模型。空表沒有實測值。
+English | [繁體中文](README.zh-TW.md)
+
+Organizes existing evidence according to the [acceptance measurements](../../../docs/requirements/external-ai/acceptance.md#量測) (Chinese). It needs Python 3.9+, only reads standard input, and does not connect to a database, tenant or model. The empty table contains no measured values.
 
 ```sh
 cd scripts/test/external-ai
@@ -9,29 +11,29 @@ umask 077
 work="$HOME/workspace/tests/whippet/xa-03/03b-baseline"
 mkdir -p "$work"
 (set -C; python3 -B cost.py --template > "$work/batch.json")
-# 在本機填妥後執行
+# Fill it in on your machine, then run
 python3 -B cost.py < "$work/batch.json"
 ```
 
-## 採集與對帳
+## Collect and reconcile
 
-1. 將測資版本、模組版本、起始狀態與驗收條件寫入同一份本機清單，用 `shasum -a 256` 的小寫摘要填 `fixtureHash`。每個入口從相同快照開始。先填陣列首項 `native`（原生對話），XA-06 再附加 `copilot`、`second` 各一項。各入口須有相同的案例正整數代號、情境、摘要及三碼大寫幣別。固定授權 `fixedLicense` 填同期間金額，未知填 null。
-2. 逐次填 `attempts`，保留失敗，同案例重做沿用代號。`report` 對照已知報告核對結果與失敗階段，判讀正確填 `success: true`，不計發佈。`reuse` 全複用且跳過撰稿、`missing_module` 補齊指定缺件、`failure_repair` 修正預設失敗並保留斷言，這三類須符合條件且查到正式驗證、摘要及人工發佈才填 true，失敗填 false。未跑的情境移除，勿補零。
-3. 按要求 ID 串起入口、派工、Worker、模型端與帳單。只填去敏代號，`requestId` 用本機一對一 UUID，對照表分開保管。每要求每階段一列，重試併入該列，跨嘗試重用要求或重複列會拒收。階段有查詢 query、提交 plan_propose、原生規劃 planning、撰稿 authoring、摘要 summary、修復 repair、正式驗證 validation、發佈 publish。只列實際經過的階段，缺計量仍保留該列。
-4. 整數填新增平台模型呼叫 modelCalls、輸入加輸出 tokens、Corgi 子案數 corgiSubcases、工具次數 toolCalls、重試數 retries。另填 workerSeconds、latencyMs、可歸屬 credits 與同幣別 incrementalCost。費用以對帳後的增量合計填一次，Credits 已折入時不再加算，Corgi 轉送和模型端同筆只認一次。缺欄或 null 表未知，僅確認無用量才填 0。禁止放入原始文字、憑證或日誌。
+1. Write the test data version, module versions, initial state and acceptance conditions in one local list, and use its lowercase `shasum -a 256` digest as `fixtureHash`. Each entry point starts from the same snapshot. Fill in the first array item, `native` (native conversation), first. For XA-06, add one item each for `copilot` and `second`. Every entry point needs the same positive integer case numbers, scenarios, digest and three-letter uppercase currency. For `fixedLicense`, enter the amount for the same period, or null if unknown.
+2. Fill in `attempts` one by one, keep the failures, and use the same number when repeating a case. `report` compares the result and failed stage with a known report. Enter `success: true` if they were read correctly. It does not count as publishing. `reuse` reuses everything and skips authoring, `missing_module` fills the given gap, and `failure_repair` fixes the planned failure and keeps the assertion. Enter true for these three only if the condition is met and the formal validation, summary and publishing by a person can be found, otherwise false. Remove scenarios you did not run. Do not fill in zeros.
+3. Connect the entry point, dispatch, Worker, model side and bill by request ID. Enter only redacted codes. `requestId` is a local one-to-one UUID, with the mapping kept separately. Use one row per request and stage, and merge retries into it. Reusing a request across attempts or repeating a row is rejected. The stages are query, submit (plan_propose), native planning (planning), authoring, summary, repair, formal validation (validation) and publish. List only the stages that happened, and keep a row even without usage data.
+4. As integers, enter the added platform model calls modelCalls, input plus output tokens, the number of Corgi subprojects corgiSubcases, tool calls toolCalls and retries. Also enter workerSeconds, latencyMs, attributable credits and incrementalCost in the same currency. Enter the cost once, as the reconciled total increment. Do not add Credits that are already included, and count a Corgi forward and the same item at the model once. A missing field or null means unknown. Enter 0 only when you confirmed no usage. Never include raw text, credentials or logs.
 
-## 解讀
+## Read the results
 
-輸出按入口列出逐筆明細（要求改為入口內流水號）、階段加總、各情境與整批統計。延遲為各列累計，成功率為成功嘗試占比。每成功發佈成本用該組全部嘗試增量費用除以成功發佈的不重複案例數，固定授權另列。零發佈或任何用量缺漏時單位成本為 null。小數用十進位字串輸出。未取得帳單不能宣稱免費。
+The output lists each entry point with its details (requests become serial numbers within the entry point), stage totals, and statistics for each scenario and the whole batch. Latency is the sum of the rows, and the success rate is the share of successful attempts. The cost per successful publication is the incremental cost of all attempts in the group divided by the number of distinct cases published. Fixed licenses are listed separately. With no publication or any missing usage, the unit cost is null. Decimals are printed as decimal strings. Without a bill, do not claim that it is free.
 
-結束碼 2 表示格式或基線不符，1 表示外部查詢或提交計畫的模型呼叫非零或未知。0 僅表示已輸入的列未觸發上述問題。檢查 missingEntries、missingScenarios、各階段與帳單完整性後再由負責人驗收。工具無法驗證漏列或原始證據真偽。
+Exit code 2 means a wrong format or baseline, and 1 means that model calls for external queries or plan submission are not zero or unknown. 0 only means that the rows entered do not trigger these problems. Check missingEntries, missingScenarios, every stage and the bill before the person responsible accepts it. The tool cannot find omitted rows or check whether evidence is genuine.
 
-加上 `--require-complete` 可檢查放量前的量測表。三個入口、四個情境、費用、用量、各外部入口的查詢與計畫提交都要有紀錄。各入口至少有一個成功發佈案例，成功發佈的每次嘗試須列出正式驗證、摘要與發佈。缺漏時回傳 1，查看 missingEntries、missingScenarios 與 measurementGaps。仍須人工核對帳單、驗收與授權。
+Add `--require-complete` to check the table before wider use. All three entry points, four scenarios, costs, usage, and the queries and plan submissions of each external entry point must be recorded. Each entry point needs at least one published case, and every attempt that led to a publication must list formal validation, summary and publishing. If something is missing it returns 1. See missingEntries, missingScenarios and measurementGaps. A person still has to check the bill, acceptance and authorization.
 
-## 本機整合驗收
+## Local integration acceptance
 
-在 `~/workspace/` 下使用隔離的完整原始碼副本與一次性 PostgreSQL，設定 TEST_DATABASE_URL，先套用同版 Flyway 全部遷移並 validate。TMPDIR、GOCACHE、GOPATH、GOMODCACHE 均指定該工作區下的絕對路徑。使用專案指定的 Node、Go 和 Python。完整驗收另須在副本建置 Agent Bridge 並設定工作區內的 PLAYWRIGHT_BROWSERS_PATH 與 Chromium。
+Use an isolated full copy of the source and a disposable PostgreSQL under `~/workspace/`. Set TEST_DATABASE_URL, apply all Flyway migrations of the same version and validate them. TMPDIR, GOCACHE, GOPATH and GOMODCACHE must be absolute paths in that work area. Use the Node, Go and Python versions of the project. Full acceptance also needs the Agent Bridge built in the copy, and PLAYWRIGHT_BROWSERS_PATH with Chromium in the work area.
 
-從副本根目錄執行 `python3 -B scripts/test/external-ai/verify.py --browser`，依序執行用戶端、量測單元與 Server 組裝案例。省略 --browser 只驗非瀏覽器範圍。已有 Go 隔離執行器時，以 `--browser --pattern` 取得 -run 參數，將 assembly 套件 `go test -json -count=1 -tags integration` 的輸出交給 `--browser --stdin`，另驗用戶端與量測。管線兩端都須成功。任何指定案例缺少、略過、失敗或套件未完成都拒收。只輸出組裝統計及缺少的測試名稱，失敗時在隔離環境查原因。完成後清除專用資料與快取。
+From the root of the copy, run `python3 -B scripts/test/external-ai/verify.py --browser`. It runs the client checks, the measurement unit tests and the Server assembly cases in order. Without --browser it only checks what needs no browser. If you already have an isolated Go runner, get the -run argument with `--browser --pattern`, pass the output of `go test -json -count=1 -tags integration` for the assembly package to `--browser --stdin`, and check the client and measurements separately. Both ends of the pipe must succeed. It is rejected if any listed case is missing, skipped or failed, or the package did not finish. It only prints assembly statistics and the names of missing tests. Look into failures in the isolated environment. Remove the dedicated data and caches at the end.
 
-此檢查不涵蓋 Web 互動、實際租戶登入、網路部署與帳單。各項仍依[驗收表](../../../docs/requirements/external-ai/acceptance.md)另行記錄。
+This check does not cover interaction in the Web app, real tenant sign-in, network deployment or bills. Record each of them separately according to the [acceptance table](../../../docs/requirements/external-ai/acceptance.md) (Chinese).

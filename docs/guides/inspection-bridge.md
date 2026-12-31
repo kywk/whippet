@@ -1,5 +1,7 @@
 # 巡檢與 Feedback Desk
 
+[English](../en/guides/inspection-bridge.md) | 繁體中文
+
 Whippet 以已發佈版本執行巡檢，保存每筆 Run 的終態。內網橋接程式拉取結果、在 Feedback Desk 建立團隊工單後，將工單關聯寫回 Whippet 的正式執行歷史。
 
 ## 設定

@@ -208,7 +208,7 @@ function applyLocale() {
   document.querySelectorAll('[data-i18n]').forEach((el) => {
     el.textContent = i18n.t(el.dataset.i18n);
   });
-  for (const name of ['aria-label', 'alt']) {
+  for (const name of ['aria-label', 'alt', 'href']) {
     document.querySelectorAll(`[data-i18n-${name}]`).forEach((el) => {
       el.setAttribute(name, i18n.t(el.getAttribute(`data-i18n-${name}`)));
     });

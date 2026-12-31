@@ -1,5 +1,7 @@
 # Whippet 平台契約 v1
 
+[English](../docs/en/contracts/whippet-v1.md) | 繁體中文
+
 > 本檔記錄現行介面。新版 Agent 與正式證據另見[目標契約](agent-access-v1.md)。全部路由與存取條件見[路由索引](http-routes.md)。
 
 HTTP 使用 /api，MCP 使用 Streamable HTTP /mcp，Manager WSS 使用 protocolVersion 1。JSON 欄位採 camelCase，識別碼為字串，時間採 RFC 3339。HTTP 錯誤格式為 `{error:{code,message,reason?,params?}}`。平台固定句的代碼見「訊息代碼」。每次操作重新核對角色、Workspace 及資源歸屬。
@@ -85,7 +87,7 @@ EditingSession 包含所屬 Test、來源版本、對話、狀態及目前 revis
 - Draft {testId,revision,script,updatedAt,validationRunId?,validationStatus?,reportUrl?}。
 - POST /api/tests/:id/draft/validate {revision} → 202 Run；固定當下腳本與 revision，修改草稿不改既有執行。
 - POST /api/tests/:id/publish {revision,confirmed:true} → 201 Version。交易中核對目前 revision、對應驗證 succeeded、report.html 已存在與使用者確認；不滿足回 409 或 400。已發佈版本不可修改。
-- GET /api/tests/:id/versions → {items:[Version]}；Version {id,testId,revision,script,createdAt,validationRunId}。
+- GET /api/tests/:id/versions → {items:[Version]}；Version {id,testId,revision,script,createdAt,validationRunId}。由種子資料載入的版本沒有驗證紀錄，`validationRunId`、`summaryRunId`、`editingSessionId` 為 null。
 - POST /api/tests/:id/runs 只跑目前已發佈版本；未發佈回 409。
 - Run 擴充 draftRevision?、versionId?、kind:"run"|"validation"。歷史 Run 腳本與設定快照不可因編輯而改變。
 - POST /api/runs/:id/cancel → Run；queued 直接 cancelled，其餘進入 cancelling；終態呼叫可冪等回傳。

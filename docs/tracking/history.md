@@ -10,13 +10,13 @@
 
 - 完成 · Codex · 2026-12-26 · Flyway V1 還原至 d4a3b67，V2 新增外部 MCP。隔離 PostgreSQL 16.16、Flyway 13.13.0 驗證原地升級保留舊資料、空庫結構相同與重跑無差異。啟動及健康檢查 8/8、A0/A1 PostgreSQL、Lab 封裝 9/9、通用部署預檢 3/3 通過。
 - 完成 · Server 整合 · XA-01 預設關閉的委派入口、身分與工作區政策。隔離 PostgreSQL A0/A1 2/2、既有 MCP 基準 16/16、Lab 打包 7/7 通過。[停用與 V1 升級方式](../../deploy/interactive.md)。
-- 受阻 · 企業整合 · XA-02 [套件與用戶端](../../integrations/README.md)已交付。最小 M365 schema 3/3、正式契約 Node 6/6、A2 合成雙 issuer 與 Node 對 Go TLS 實測通過。未取得核准 M365 測試租戶，真實登入與上架待驗。
-- 完成 · 平台工具 · XA-03 八項唯讀工具、欄位政策與分頁。A3 通過原生 Run 比對、去敏、跨區拒絕及限流。[成本比較工具](../../scripts/test/external-ai/README.md)合成測試 5/5，真實費用未知。
+- 受阻 · 企業整合 · XA-02 [套件與用戶端](../../integrations/README.zh-TW.md)已交付。最小 M365 schema 3/3、正式契約 Node 6/6、A2 合成雙 issuer 與 Node 對 Go TLS 實測通過。未取得核准 M365 測試租戶，真實登入與上架待驗。
+- 完成 · 平台工具 · XA-03 八項唯讀工具、欄位政策與分頁。A3 通過原生 Run 比對、去敏、跨區拒絕及限流。[成本比較工具](../../scripts/test/external-ai/README.zh-TW.md)合成測試 5/5，真實費用未知。
 - 完成 · Server 工作流 · XA-04 收據、相似分流、草稿與 Plan 提案。A4、原生 Plan 與相似案例 28/28、匯入整合 6/6、Server 單元 11 套件通過。確認前零 Run，換版重送保留原版號。
 - 完成 · Web · XA-05 審查連結、來源、費用與缺件提示。Web 建置、1280/390 合成瀏覽器與 Chromium/WebKit 對話回歸通過。A5 關閉入口後仍能審查，全複用重複確認只排一筆正式驗證。A6 本機 Bridge 真 Chromium 成功與斷言失敗、人工發佈放行與拒絕通過。未走真實租戶全流程。
-- 受阻 · 整合 QA · XA-06 已提供[本機驗收與量測缺漏檢查](../../scripts/test/external-ai/README.md)。本機 A8 代表案例通過，涵蓋 builtin、vercel、pi、Bridge、舊 MCP 互動與接單、直連、Corgi 及新入口。模型端使用替身。待核准租戶、企業 IdP、試行工作區、HTTPS、套件權限及計量，重跑雙入口 A0～A6、A8 與成本及關閉演練。未部署。
+- 受阻 · 整合 QA · XA-06 已提供[本機驗收與量測缺漏檢查](../../scripts/test/external-ai/README.zh-TW.md)。本機 A8 代表案例通過，涵蓋 builtin、vercel、pi、Bridge、舊 MCP 互動與接單、直連、Corgi 及新入口。模型端使用替身。待核准租戶、企業 IdP、試行工作區、HTTPS、套件權限及計量，重跑雙入口 A0～A6、A8 與成本及關閉演練。未部署。
 - 完成 · Server、Web · XA-07 Web 明選外部撰稿、切回背景、核准與待辦已整合。隔離建置及 Chromium 1280/390 合成審查與原流程通過。原生階段保留 pending，審查另顯示核准狀態。V2 升 V3 保留資料與歷史，與空庫同結構，重跑無差異。預設關閉。Go 單元、vet、Plan 回歸、A7 合成 Worker 與 PostgreSQL 14/14 通過，涵蓋逾時、取消、撤權、失敗修復、重送、切回背景及正式版本執行。
-- 完成 · 企業整合與 QA · XA-08 [第三方指南與能力矩陣](../../integrations/README.md)、M365 與企業用戶端明選 external 共 17 項，原模式維持 1/9/13 項。工具契約 1.3 離線 9/9，量測 5/5。
+- 完成 · 企業整合與 QA · XA-08 [第三方指南與能力矩陣](../../integrations/README.zh-TW.md)、M365 與企業用戶端明選 external 共 17 項，原模式維持 1/9/13 項。工具契約 1.3 離線 9/9，量測 5/5。
 - 完成 · 整合 QA · 2026-12-27 · PostgreSQL 16.16、Flyway 13.13.0、Go 1.26.12 隔離整合。verify.py --browser 組裝 26/26，無略過或缺項，涵蓋雙 issuer 權限縮限、XA-07、原生 Plan、既有 MCP、直連、Corgi、真 Chromium 跨堆疊成功與斷言失敗、人工發佈門檻。匯入 6/6、Lab 封裝 9/9、Release 預檢 3/3。Web 回歸採合成 API，外部收件流程使用合成 Worker 證據。
 - 受阻 · 試行負責人 · XA-08 真實放量待 XA-02、XA-06 前置。取得核准後，從測試環境部署驗證開始，重跑雙入口 A0～A8、同批成本及關閉回復演練。未公開服務或發佈套件。
 
@@ -42,7 +42,7 @@
 - 完成 · Codex · 2026-12-24 · RU-25 補驗回條拒絕、訂閱提前查件、取消未送達、停止證據不符、待補件與授權階段。暫時未送出及金鑰暫缺改用退避，區分本機拒絕與遠端拒絕。新增 5 項頂層測試後，PostgreSQL 競態 `-run Corgi` 共 26 過、1 略過。M02、M05、M08、M09 突變均被資料庫測試攔下。Server 全套、競態、vet、Worker adapter 35 項、兩版隔離 Gateway 各 4 項通過。
 - 完成 · Codex · 2026-12-24 · 升級 Rudy v0.1.1（23e47e4）。模組校驗、Server 全套與競態、vet、PostgreSQL 競態選測 26 項（略過控制延遲實驗）、隔離 Gateway 1f1e4f76 與 df0f1632 各 4 項通過。實測缺少 status.state 時拒絕採用遠端自填的 a2a.state。
 - 完成 · Codex · 2026-12-24 · Server Go 1.26、SDK v0.1.0 與[切換手冊](../guides/corgi-operations-runbook.md)。模組校驗、Server 全套與競態、vet、PostgreSQL assembly 競態（略過效能與跨棧情境）、Worker adapter 35 項、Lab Masa 7 項及快照建置映像通過。隔離 Gateway 1f1e4f76 經 Whippet 驗證一次送件及驗簽，三項欄位突變均被攔下。上游 Gateway 測試 22 過，星號 targets 一項失敗。
-- 完成 · Codex · [模型清單](../../services/server/README.md#直連模型診斷與切換)改用 Rudy Discover，管理 API 實測拒絕零連線、放行一次 GET。重新導向仍封鎖，診斷採 endpoint_not_approved。工具測試獨立保留。
+- 完成 · Codex · [模型清單](../../services/server/README.zh-TW.md#直連模型診斷與切換)改用 Rudy Discover，管理 API 實測拒絕零連線、放行一次 GET。重新導向仍封鎖，診斷採 endpoint_not_approved。工具測試獨立保留。
 - 完成 · Codex · Rudy Discover 探索母案與子案，EnsureSubproject 先查後建。封存保留官方 SDK。只驗 Task 回條與單一 JSON data。隔離 Gateway 1f1e4f76 完成探索、建案、沿用及一次派工驗簽。既有母案均使用正式 ID，Gateway 同步升級。
 - 完成 · Codex · 2026-12-24 · 固定 Rudy v0.1.0（aa26e2a）。全新公開模組下載與校驗、Server 全套與競態、vet、映像建置、Lab Masa 7 項、Worker adapter 35 項、PostgreSQL 競態選測 22 項（略過控制延遲實驗）、隔離 Gateway 4 項通過。Rudy model 與 runner 114 項通過，含兩種協定的 Turn.Input 順序及結果不明時不呼叫 OnTask。已記錄[任務保存條件](../architecture/corgi-consumer-sdk.md#切換-rudy-任務-api-的保存條件)。
 - 受阻 · Codex · 一般推論與工具測試保留原限制，等待隔離 LLM Gateway 別名上限及 fitContext 驗證。嚴格意圖檢查留在 Whippet。
@@ -254,3 +254,25 @@ W1 交付可恢復的受理與派工，W2 交付兩次主要決策的 QA 流程�
 | CST-5 端到端整合驗收、文件回填與合併（Ticket 05） | 完成（2026-12-10） | CST-3、CST-4 | Corgi `7f273b2` 真實 A1–A6 smoke 通過（原始紀錄見 `git show 7dcf2e7:docs/guides/agent-gateway-integration.md`）。修正 migration 057 新增欄位的歷史快照斷言（`72540b8`）後，完整 PostgreSQL integration/race 通過。已合併至本機 develop 並完成清理。 |
 
 開發與整合驗收已結案。測試 Workspace 的部署與驗證步驟見 PM 試行交接。
+
+## 即時監看本機實測（2026-11-11）
+
+自即時監看指南移入，連結與介面名稱為當時狀態。
+
+1. 開啟 http://localhost:18080 ，按「以開發管理員登入」。
+2. 選擇「M4 Demo｜實際瀏覽器操作」，按「驗證此 revision」；此案例仍保留為草稿。
+3. 在最近一次執行按「開始監看」，狀態出現「監看中：WebRTC」後，觀看 Worker 實際登入 Whippet、搜尋測試、查看詳情、開啟報告新分頁，再返回登入。案例約 40 秒；短暫停留只為方便觀看，不用來判斷測試是否成功。
+4. 可按「切換 JPEG 備援」比較；「停止監看」只關閉影像，測試繼續執行。
+5. 執行完成後開啟報告，測試詳情包含「登入頁」、「搜尋結果」與「報告」三張 PNG。
+
+2026-11-11 已完成 Mac 原生 Chromium 與 Chrome → OrbStack Linux Worker 實測。Mac 自動驗收確認 live video track、實際解碼影格 2→3、JPEG 影像更新及停止後 Run 成功。可見 demo 亦觀察到 WebRTC 計數 12→30 秒，再切換 JPEG 39 秒。
+
+[示範執行報告（本機）](http://localhost:18080/api/runs/c63b68dc-88a6-4501-a9e8-2e72a8fd48cf/artifacts/report.html)：兩張 1280×720 PNG 已在 Chromium 驗證載入，無圖片 HTTP／CSP 錯誤。
+
+Worker 的獨立媒體 helper Chromium 使用數字 IP ICE candidate，避免 Docker `.local` mDNS candidate 無法由 Mac 解析。此設定僅套用短生命週期 helper，不修改使用者瀏覽器設定。實際跨主機 NAT／TURN 尚未驗證；無法直連時保留 JPEG 備援。
+
+### 即時監看實際網站操作驗收
+
+使用者要求的主要 demo 是實際瀏覽器操作，合成計數頁只保留為串流診斷案例。2026-11-11 Chrome 可見 WebRTC 已觀察到 Whippet 測試列表、搜尋後詳情與報告 popup 的切換；Run `248aa019-454d-464b-a2e7-3c519a65feb8` 約 39 秒成功。
+
+[實際操作報告（本機）](http://localhost:18080/api/runs/248aa019-454d-464b-a2e7-3c519a65feb8/artifacts/report.html)。腳本：`scripts/test/fixtures/m4-real-browser.spec.ts`。目前 WebRTC 細字偏糊，畫質改善列入 M5；不影響操作串流與報告原始 PNG。

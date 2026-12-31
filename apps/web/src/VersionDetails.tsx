@@ -28,7 +28,7 @@ export function VersionDetails({ api, apiBase, summary, renderRunControls }: { a
         {version.workspaceSettings ? <p>{t('test.versionSettingsRunTimeoutMs', { revision: version.workspaceSettings.revision, value: version.workspaceSettings.timeoutMs })}</p> : null}
         {version.hasCustomReport ? <p>{t('test.includesCustomReportSettings')}</p> : null}
       </div>
-      {version.customReportPreviewId ? <VersionCustomReport api={api.draftCustomReport}
+      {version.customReportPreviewId && version.editingSessionId ? <VersionCustomReport api={api.draftCustomReport}
         apiBase={apiBase} testId={version.testId} sessionId={version.editingSessionId} previewId={version.customReportPreviewId} revision={version.revision} /> : null}
       {renderRunControls?.(version)}
       {version.scriptOrigin === 'ai' ? <VersionConversation api={api} testId={version.testId} versionId={version.id} /> : null}

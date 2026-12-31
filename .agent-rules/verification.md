@@ -14,6 +14,7 @@
 | Server 與 Worker 串接 | 先建置 Worker 與 agent-bridge，以 `go test -tags workerbridge -c ./internal/manager` 編出 Manager 測試檔。Server 整合測試 tag 改為 `integration,workerbridge`，並以 `WHIPPET_MANAGER_BRIDGE_TEST` 指向該檔 |
 | `services/manager` | `go vet ./...`、`go test ./...` |
 | `runtimes/worker`、`runtimes/agent-bridge` | `npm run build`，再 `npm test`。Worker 的沙箱案例只在 Linux 執行 |
+| 文件與授權副本 | 從根目錄執行 `node scripts/check-docs.mjs` |
 | `deploy/lab-masa` | 從根目錄執行 `python3 -B deploy/lab-masa/test_tools.py -v` |
 
 ## 範圍

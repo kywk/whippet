@@ -1,6 +1,6 @@
 ---
 name: Whippet
-design-version: 1.7.0
+design-version: 1.7.1
 navigation-pattern: sidebar
 description: QA 團隊以對話建立、驗證並發佈 Playwright 測試的工作台，介面提供繁體中文與英文。
 colors:
@@ -288,7 +288,7 @@ Use native rasterization and the shared frame.css typography across all seven si
 ### 1. 雙語範圍與語系切換 / Bilingual Scope & Language Switching
 - **預設語系 / Default Locale**：官網預設以英文（`<html lang="en">`）載入；所有頁面章節、導覽列、功能分頁與頁尾均支援透過頂列 `EN` / `繁中` 分段切換器即時切換為繁體中文（`zh-TW` / `<html lang="zh-TW">`）。
 - **預覽狀態 / Preview State**：切換或重選語系只更新官網文案與預覽標題，保留目前分頁，內嵌 Demo 同步換成相同語言，不重新載入。案例、對話、未送出草稿、簽收、發佈結果與搜尋條件均保留。 / Switching or reselecting a language updates the embedded Demo language and keeps the active tab and live Demo state intact.
-- **語言包 / Language packs**：文案在 `apps/site/locales/`，格式與產品相同，切換鈕由 `manifest.json` 產生。載入失敗時留在原語言並提示重試。 / Copy lives in `apps/site/locales/` in the same format as the product. The switcher is built from `manifest.json`.
+- **語言包 / Language packs**：文案在 `apps/site/locales/`，格式與產品相同，切換鈕由 `manifest.json` 產生。指向有中英兩版文件的連結放在 `link.json`，以 `data-i18n-href` 隨語言切換。載入失敗時留在原語言並提示重試。 / Copy lives in `apps/site/locales/` in the same format as the product. The switcher is built from `manifest.json`. Links to documents with both versions live in `link.json` and follow the language through `data-i18n-href`.
 - **適用範圍 / Scope**：本節規範官網（`apps/site/`）。產品與 Demo 的語言規則見「介面語言」；Demo 的合成資料維持中文。
 
 ### 2. 頂部導覽列契約 / Top Navigation Bar Contract
@@ -329,6 +329,7 @@ Initial HTML matches the English dictionary. Changing language preserves open di
 
 ### 版本紀錄
 
+- **1.7.1**：官網指向有中英兩版文件的連結隨語言切換。視覺不變。
 - **1.7.0**：介面文字改為 JSON 語言包，新增語言不需改程式。Server 句子附代碼，英文介面顯示譯文。登入插畫改用 README 的 HERO 圖，兩種主題同為淺底深字。中文文案不變。
 - **1.6.0**：新增英文介面，登入頁與側欄選單提供語言切換，官網內嵌 Demo 跟隨官網語言。側欄選單的高度上限由 520px 改為 610px，以容納語言列。中文文案不變。
 - **1.5.0**：新增深色主題，可跟隨系統或自行選擇，登入頁與側欄選單提供切換。淺色外觀不變。

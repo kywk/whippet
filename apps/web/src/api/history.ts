@@ -109,11 +109,11 @@ export function parseVersion(value: unknown): Version {
   return {
     id: string(data.id), testId: string(data.testId), revision: revision(data.revision),
     script: string(data.script), createdAt: string(data.createdAt),
-    validationRunId: string(data.validationRunId),
+    validationRunId: nullableString(data.validationRunId),
     workspaceSettings: data.workspaceSettings == null ? undefined : parseWorkspaceSnapshot(data.workspaceSettings),
     description: string(data.description), backgroundSummary: string(data.backgroundSummary),
     suggestedTags: data.suggestedTags == null ? undefined : array(data.suggestedTags, string),
-    summaryRunId: string(data.summaryRunId), editingSessionId: string(data.editingSessionId),
+    summaryRunId: nullableString(data.summaryRunId), editingSessionId: nullableString(data.editingSessionId),
     scriptOrigin: choice(data.scriptOrigin, ['ai', 'manual'] as const),
     hasCustomReport: data.hasCustomReport == null ? undefined : bool(data.hasCustomReport),
     customReportPreviewId: optionalString(data.customReportPreviewId),
@@ -124,7 +124,7 @@ function parseVersionSummary(value: unknown): VersionSummary {
   const data = record(value);
   return {
     id: string(data.id), testId: string(data.testId), revision: revision(data.revision),
-    createdAt: string(data.createdAt), validationRunId: string(data.validationRunId),
+    createdAt: string(data.createdAt), validationRunId: nullableString(data.validationRunId),
     description: string(data.description),
     scriptOrigin: choice(data.scriptOrigin, ['ai', 'manual'] as const),
     previousVersionId: nullableString(data.previousVersionId),

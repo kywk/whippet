@@ -534,13 +534,14 @@ export interface Version {
   revision: number;
   script: string;
   createdAt: string;
-  validationRunId: string;
+  /** Null for versions loaded as seed data, which have no validation, summary or editing session. */
+  validationRunId: string | null;
   workspaceSettings?: WorkspaceSettingsSnapshot;
   description: string;
   backgroundSummary: string;
   suggestedTags?: string[];
-  summaryRunId: string;
-  editingSessionId: string;
+  summaryRunId: string | null;
+  editingSessionId: string | null;
   scriptOrigin: ScriptOrigin;
   hasCustomReport?: boolean;
   customReportPreviewId?: string;

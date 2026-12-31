@@ -4,11 +4,11 @@ Server 與 Web 基準 `22e59f6`，雙用戶端源自 `e42ba62`。部署時使用
 
 ## 試行前
 
-1. 取得核准的測試租戶、群組、試行工作區、Entra 委派與套件權限、第二企業 IdP、HTTPS 路徑及計量存取。依[接入指南](../../../integrations/README.md)設定身分。合成 issuer 與開發登入限隔離測試。
+1. 取得核准的測試租戶、群組、試行工作區、Entra 委派與套件權限、第二企業 IdP、HTTPS 路徑及計量存取。依[接入指南](../../../integrations/README.zh-TW.md)設定身分。合成 issuer 與開發登入限隔離測試。
 2. 依[部署手冊](../../../deploy/interactive.md)排空工作、驗證備份，在核准的副本核對 Flyway V1、V2、V3 與[工具契約 1.3](../../../contracts/tools/interactive-v1.json)。既有 V1 或 V2 的歷史必須相符。含 XA 的開發版 V1 須先保留原庫並核對，勿 repair。入口預設關閉，先驗新路徑 404 與既有 MCP，再試算身分與政策。
 3. 依[驗收表](../../requirements/external-ai/acceptance.md)完成 XA-02 真實 A2 和 XA-06。逐工作區依序開放 minimal、read、propose。記錄雙入口的 A0～A6、A8 與停用演練。A6 在同一提案核對正式成敗、完整摘要、人工發佈與重送，分段合成測試無法取代此項。
 4. XA-06 通過並獲核准後才試行 external。兩入口重跑 A0～A8，特別核對待稿不占用 Worker、過期與撤權後拒收、核准只能用一次、失敗修復保留斷言，切回背景必須由本人明選。
-5. 同版測資比對原生對話、Copilot 與企業用戶端，使用[量測與本機驗收工具](../../../scripts/test/external-ai/README.md)的 `cost.py --require-complete`，人工核對派工、帳單與品質。缺計量保留未知。去敏結論更新到實作計畫，原始資料留在核准環境。
+5. 同版測資比對原生對話、Copilot 與企業用戶端，使用[量測與本機驗收工具](../../../scripts/test/external-ai/README.zh-TW.md)的 `cost.py --require-complete`，人工核對派工、帳單與品質。缺計量保留未知。去敏結論更新到實作計畫，原始資料留在核准環境。
 
 ## 回復
 

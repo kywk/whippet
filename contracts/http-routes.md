@@ -1,5 +1,7 @@
 # HTTP 路由索引
 
+[English](../docs/en/contracts/http-routes.md) | 繁體中文
+
 Server 對外的完整路由與存取條件。欄位、狀態碼與行為見[平台契約](whippet-v1.md)和各專題契約，未寫明的欄位以處理函式與其測試為準。`services/server/internal/httpapi/routes_test.go` 會比對本檔與程式，新增或移除路由時一併更新。
 
 | 存取條件 | 意義 |

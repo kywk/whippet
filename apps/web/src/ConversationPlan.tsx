@@ -334,7 +334,7 @@ function Report({ apiBase, run }: { apiBase: string; run: Run }) {
 }
 
 function VersionComparison({ api, apiBase, version, draft, workspace }: { workspace: string; api: WhippetApi; apiBase: string; version: Version; draft: Draft }) {
-  const load = useCallback((signal: AbortSignal) => api.getRun(version.validationRunId, signal), [api, version.validationRunId]);
+  const load = useCallback(async (signal: AbortSignal) => version.validationRunId ? api.getRun(version.validationRunId, signal) : undefined, [api, version.validationRunId]);
   const { data, error } = useResource(load);
   const run = data?.workspaceId === workspace && data.id === version.validationRunId && data.kind === 'validation' && data.testId === version.testId &&
     data.editingSessionId === version.editingSessionId ? data : undefined;

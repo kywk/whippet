@@ -21,6 +21,7 @@ RUN npm ci --include=dev --ignore-scripts --no-audit --no-fund
 COPY runtimes/worker/src ./src
 COPY runtimes/worker/skills ./skills
 COPY contracts/tools/registry.json /app/contracts/tools/registry.json
+COPY LICENSE NOTICE /usr/share/licenses/whippet/
 RUN npm run build && npm prune --omit=dev --ignore-scripts --no-audit --no-fund
 
 CMD ["node", "dist/runner.js"]

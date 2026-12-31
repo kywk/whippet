@@ -1,12 +1,14 @@
-# M10 合成商店
+# M10 synthetic shop
 
-僅供隔離驗收，使用 Node 內建模組，沒有外部依賴、CDN、付款或真實帳號。
-PM 在記憶體產生 `FIXTURE_USERNAME`／`FIXTURE_PASSWORD`，同一組透過 Whippet 正式角色 credentials API 注入；不得寫入 prompt、Module、證據或此目錄。`PORT` 預設 8080。
+English | [繁體中文](README.zh-TW.md)
 
-`GET /login` → 正確帳密 `POST /login` → HttpOnly session → 受保護 `/products?q=Whippet` → `POST /orders` → `/orders/<新 UUID>`。登入成功必須斷言受保護頁的 `account-state`，不能只看表單提交。訂單查詢綁定已登入的帳號；每次下單產新 ID，後續以該 ID 核對商品、數量、總額、狀態，不能讀舊訂單代替。
+For isolated acceptance only. It uses built-in Node modules and has no external dependencies, CDN, payments or real accounts.
+The coordinator generates `FIXTURE_USERNAME` and `FIXTURE_PASSWORD` in memory and injects the same pair through the regular Whippet role credentials API. Never write them into a prompt, Module, evidence or this directory. `PORT` defaults to 8080.
 
-部署使用已存在且固定 ID 的 Node 映像，唯讀掛載此腳本；不下載套件。只在 M10.9 專用網路啟動，待 Runtime 確認 Worker 可達 origin 後才正式確認 scope。不得把 `.invalid` DOM fixture 或缺角色結果當作本流程登入成功。
+`GET /login` → `POST /login` with the right credentials → HttpOnly session → protected `/products?q=Whippet` → `POST /orders` → `/orders/<new UUID>`. A successful sign-in must assert `account-state` on the protected page. Submitting the form is not enough. Order lookup is bound to the signed-in account. Every order gets a new ID, and later steps use that ID to check the product, quantity, total and status. Reading an old order instead is not allowed.
 
-所有資料只存程序記憶體，重啟即消失。此為 HTTP 隔離測試站，cookie 不設 Secure；不可對外部署或用於真實資料。沒有 request/body/cookie 存取日誌。驗收證據只留狀態碼、合成商品／訂單 ID 與斷言結果。
+Deploy with an existing Node image pinned by ID and mount this script read-only. No packages are downloaded. Start it only in the M10.9 network, and confirm the scope only after the Runtime shows that the Worker can reach the origin. A `.invalid` DOM fixture or a result without a role does not count as a successful sign-in in this flow.
 
-逐站登入驗收可同時啟動兩個獨立 origin。需要驗證同角色帳號隔離時，以環境變數 `FIXTURE_SECOND_USERNAME` 和 `FIXTURE_SECOND_PASSWORD` 一併提供第二個合成帳號。以第一組建立的訂單，第二組登入後查詢會取得 404。
+All data is in process memory and disappears on restart. This is an isolated HTTP test site and its cookie is not Secure. Do not expose it or use it with real data. It keeps no access log of requests, bodies or cookies. Acceptance evidence keeps only status codes, synthetic product and order IDs, and assertion results.
+
+For sign-in acceptance per site, you can run two separate origins. To check isolation between accounts with the same role, provide a second synthetic account through the environment variables `FIXTURE_SECOND_USERNAME` and `FIXTURE_SECOND_PASSWORD`. When the second account signs in and looks up an order of the first, it gets 404.

@@ -53,10 +53,7 @@ function setFailed(tag: string | undefined) {
   failed = tag;
   watchers.forEach(notify => notify());
 }
-i18n.onError = () => {
-  setFailed(window.dogstackLocale?.value);
-  document.documentElement.lang = i18n.locale;
-};
+i18n.onError = () => setFailed(window.dogstackLocale?.value);
 
 export async function setLocale(tag: string): Promise<void> {
   try {

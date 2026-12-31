@@ -1,6 +1,8 @@
 # 外部 AI 互動 v1 契約
 
-[互動工具註冊表](tools/interactive-v1.json) 1.2 涵蓋第 0～2 批，1.3 增加第三批明選工具。兩種[用戶端](../integrations/README.md)預設僅要求工作區清單。部署與工作區政策可再縮小可見範圍。
+[English](../docs/en/contracts/external-ai-v1.md) | 繁體中文
+
+[互動工具註冊表](tools/interactive-v1.json) 1.2 涵蓋第 0～2 批，1.3 增加第三批明選工具。兩種[用戶端](../integrations/README.zh-TW.md)預設僅要求工作區清單。部署與工作區政策可再縮小可見範圍。
 
 [架構](../docs/architecture/external-ai.md) · [平台既有規則](whippet-v1.md) · [驗收](../docs/requirements/external-ai/acceptance.md)
 

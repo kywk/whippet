@@ -1,18 +1,20 @@
-# CodeGraph 索引
+# CodeGraph index
 
-[CodeGraph](https://github.com/colbymchenry/codegraph) 在本機建立程式碼知識圖譜，供 Agent 以單次查詢取代 grep＋Read 迴圈。索引只留在 `.codegraph/`，不進 Git。
+English | [繁體中文](README.zh-TW.md)
 
-## 安裝
+[CodeGraph](https://github.com/colbymchenry/codegraph) builds a knowledge graph of the code on your machine, so agents can use one query instead of a grep and Read loop. The index stays in `.codegraph/` and is not committed to Git.
+
+## Install
 
 ```sh
-# 1. 安裝 CLI（需要 Node.js；也可改用官方 install.sh）
+# 1. Install the CLI (needs Node.js, or use the official install.sh)
 npm install -g @colbymchenry/codegraph
 
-# 2. 設定 Agent 的 MCP server；--init 同時建立本專案索引
+# 2. Set up the MCP server for your agent. --init also creates the index of this project
 codegraph install --yes --init
 ```
 
-若已設定過 Agent，只需建立本專案索引：
+If your agent is already set up, only create the index of this project:
 
 ```sh
 codegraph init --local-only --yes
@@ -24,24 +26,24 @@ codegraph init --local-only --yes
 sh scripts/codegraph/install-hooks.sh
 ```
 
-安裝後 `core.hooksPath` 指向版控中的 `.githooks/`。`post-commit` 只在 `main` 分支執行：
+After installation, `core.hooksPath` points to the versioned `.githooks/`. `post-commit` only acts on the `main` branch:
 
-1. 以 `scripts/codegraph/reindex.sh` 背景重建完整索引，不阻塞 commit。
-2. 併發觸發會合併成至多一次追加重建，避免連續 commit 疊加重建。
-3. 日誌位於 `.codegraph/reindex.log`，hook 啟動錯誤位於 `.codegraph/hook.log`。
+1. It rebuilds the full index in the background with `scripts/codegraph/reindex.sh` and does not block the commit.
+2. Concurrent triggers are merged into at most one extra rebuild, so a series of commits does not pile up rebuilds.
+3. The log is `.codegraph/reindex.log`. Hook startup errors are in `.codegraph/hook.log`.
 
-自動同步（檔案異動即時更新）仍由 CodeGraph 的背景服務負責；此 hook 是在 `main` 每次提交後補一次完整重建，確保索引與提交一致。
+The CodeGraph background service still updates the index when files change. This hook adds a full rebuild after each commit on `main`, so that the index matches the commit.
 
-## 驗證
+## Verify
 
 ```sh
 codegraph status
 tail -n 20 .codegraph/reindex.log
 ```
 
-## 移除
+## Remove
 
 ```sh
-git config --unset core.hooksPath   # 只移除 hook 設定
-codegraph uninit                    # 移除本專案索引
+git config --unset core.hooksPath   # removes only the hook setting
+codegraph uninit                    # removes the index of this project
 ```

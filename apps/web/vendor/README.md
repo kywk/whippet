@@ -1,5 +1,7 @@
-# Gateway UI 套件
+# Gateway UI package
 
-`@agent-gateway/ui` 以 `package-lock.json` 鎖定本目錄內的 npm 套件檔。Whippet 的 `npm ci` 與 Web Dockerfile 使用這份套件，即使 Agent Gateway 已拆分為獨立 repo，仍可從 `apps/web` 建置。
+English | [繁體中文](README.zh-TW.md)
 
-升級時由 Gateway UI 專案產出新版本的 `npm pack` 套件檔，放入此目錄並執行 `npm install --save-exact ./vendor/<新套件檔>`。一起提交新套件檔、`package.json` 與 `package-lock.json`。
+`package-lock.json` pins `@agent-gateway/ui` to the npm package file in this directory. The Whippet `npm ci` and the Web Dockerfile use this copy, so `apps/web` can still be built although Agent Gateway is now a separate repo.
+
+To upgrade, produce a new `npm pack` file in the Gateway UI project, put it in this directory and run `npm install --save-exact ./vendor/<new package file>`. Commit the new package file, `package.json` and `package-lock.json` together.

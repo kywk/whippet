@@ -14,6 +14,16 @@
 
 > **共用設計以 [DogStack](https://github.com/kywk/DogStack) 為準。** 任何介面、版型或樣式工作開始前，必須先讀 DogStack 的 [DESIGN.md](https://github.com/kywk/DogStack/blob/main/DESIGN.md)（本機位於 `~/workspace/DogStack`）。嚴格共用層與本檔衝突時，以 DogStack 為準。本專案的 `apps/web/src/dogstack.css` 由 DogStack 同步，禁止直接修改；共用元件的異動先改 DogStack，再同步回來。主色由本專案的 `--color-brand-*` 覆寫。
 
+## 語言與文件
+
+語言、文件與登入插畫的完整規則見 DogStack 的 [ARCHITECTURE.md](https://github.com/kywk/DogStack/blob/main/ARCHITECTURE.md)（本機位於 `~/workspace/DogStack`）。
+
+- 介面文字只放語言包（`apps/web/src/locales/`、`apps/site/locales/`），程式不寫死文字，也不判斷特定語言。
+- Server 給使用者看的固定句子須附代碼與參數，登記在 `contracts/server-codes.json`，並在各語言的 `server.json` 補上譯文。
+- `README.md` 以英文為主，旁附 `README.zh-TW.md`。
+- 重要文件的英文版在 `docs/en/`，中英同一次更新。改完執行 `node scripts/check-docs.mjs`。
+- 登入插畫與 README HERO 使用同一張圖。登入頁左側在深淺主題都固定淺底。
+
 ## 動手前先讀
 
 | 要做的事 | 讀 |

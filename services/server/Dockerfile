@@ -12,6 +12,7 @@ COPY --from=build --chown=65532:65532 /out/whippet-server /app/whippet-server
 COPY --from=build --chown=65532:65532 /out/data/ /data/
 COPY --chown=65532:65532 contracts/tools/registry.json contracts/tools/interactive-v1.json /app/contracts/tools/
 COPY --chown=65532:65532 runtimes/worker/skills/ /opt/whippet/worker/skills/
+COPY LICENSE NOTICE /usr/share/licenses/whippet/
 ENV PORT=8080 ARTIFACT_DIR=/data/artifacts WHIPPET_TOOL_REGISTRY_PATH=/app/contracts/tools/registry.json WHIPPET_SKILLS_PATH=/opt/whippet/worker/skills
 EXPOSE 8080
 VOLUME ["/data"]

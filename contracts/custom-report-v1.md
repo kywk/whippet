@@ -1,5 +1,7 @@
 # CR1 客製報告契約
 
+[English](../docs/en/contracts/custom-report-v1.md) | 繁體中文
+
 ## 正式 Run
 
 `POST /api/tests/{id}/runs` 接受空 body 或 JSON 物件，沿用既有 Workspace 測試執行權限。

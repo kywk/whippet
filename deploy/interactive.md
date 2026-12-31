@@ -1,5 +1,7 @@
 # 啟用與撤回外部 AI 互動入口
 
+[English](../docs/en/deploy/interactive.md) | 繁體中文
+
 Server 提供 `POST /mcp/interactive/v1`。預設回 404。XA-01 設定仍只開放 `workspace_list`，XA-03 可逐工作區加開唯讀工具，不需要模型、Worker、Corgi 或 M365。既有 `/mcp` 的管理開關與 Agent Token 獨立生效。
 
 ## 部署前
@@ -51,7 +53,7 @@ services:
 
 ## XA-03 唯讀政策
 
-使用 V4 與 interactive-v1.json 1.3。先在 profile 的 tools 加入核准工具，再由管理員按[匯入手冊](../services/server/cmd/interactive-import/README.md)先試算後套用。下面是完整可選清單，部署時只選必要項目。每次呼叫依當前工作區成員資格、入口與政策重新判斷。欄位名稱在同一政策的所有工具共用。
+使用 V4 與 interactive-v1.json 1.3。先在 profile 的 tools 加入核准工具，再由管理員按[匯入手冊](../services/server/cmd/interactive-import/README.zh-TW.md)先試算後套用。下面是完整可選清單，部署時只選必要項目。每次呼叫依當前工作區成員資格、入口與政策重新判斷。欄位名稱在同一政策的所有工具共用。
 
 | 可加開工具 | 可增加的 allowedFields |
 | --- | --- |

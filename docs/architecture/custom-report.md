@@ -1,5 +1,7 @@
 # 客製報告資料與執行契約
 
+[English](../en/architecture/custom-report.md) | 繁體中文
+
 對應[產品規格與驗收案例](../requirements/custom-report/spec.md)。欄位及 API 格式見[客製報告 v1 契約](../../contracts/custom-report-v1.md)。
 
 | 資料歸屬 | 必要資訊與寫入規則 |

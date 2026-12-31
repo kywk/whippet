@@ -1,26 +1,28 @@
-# Agent Access 第一批整合 E2E（QA W1）
+# Agent Access integration E2E, batch 1 (QA W1)
 
-**模擬模型、真實其餘堆疊。** 對話模型是 `fake-model.mjs`（OpenAI 相容：Responses 與 Chat Completions，含 tool calls，依 `brain.mjs` 腳本化回應）。Server、PostgreSQL、Flyway V1、Web bundle、Manager（`WHIPPET_MANAGED_AUTHOR=true`）、Worker 映像（`aa-qa-worker:w1`，本分支建置）、Playwright 與晴日小舖 fixture（`scripts/test/qa-workflow/site.mjs`，兩個新容器：正確價 E01、故意錯價 E10）皆為真實。完全不設 Corgi/AgentGateway 變數。
+English | [繁體中文](README.zh-TW.md)
 
-## 一鍵執行
+**Simulated model, real everything else.** The chat model is `fake-model.mjs` (OpenAI-compatible Responses and Chat Completions with tool calls, scripted by `brain.mjs`). The Server, PostgreSQL, Flyway V1, Web bundle, Manager (`WHIPPET_MANAGED_AUTHOR=true`), Worker image (`aa-qa-worker:w1`, built from this branch), Playwright and the demo shop fixture (`scripts/test/qa-workflow/site.mjs`, two new containers: the right price for E01 and a wrong price on purpose for E10) are real. No Corgi or AgentGateway variables are set.
+
+## Run with one command
 ```sh
-sh scripts/test/agent-access/run.sh            # 建置(有快取) → 起堆疊 → 跑 E2E → 清理
-sh scripts/test/agent-access/run.sh --keep     # 結束後保留堆疊供手動檢視（Web: $WHIPPET_AA_LOCAL/state.json 的 webOrigin，預設 ~/workspace/tests/whippet/agent-access/state.json）
-sh scripts/test/agent-access/run.sh --rebuild  # 重建 server/manager/web/worker 映像
+sh scripts/test/agent-access/run.sh            # build (cached) → start the stack → run E2E → clean up
+sh scripts/test/agent-access/run.sh --keep     # keep the stack for manual checks (Web: webOrigin in $WHIPPET_AA_LOCAL/state.json, default ~/workspace/tests/whippet/agent-access/state.json)
+sh scripts/test/agent-access/run.sh --rebuild  # rebuild the server, manager, web and worker images
 ```
-結果：`$WHIPPET_AA_LOCAL/last/result.json`（各步驟 ok/kind/Run ID）、`$WHIPPET_AA_LOCAL/last/fake-model-trace.jsonl`（模型端每次請求）。約 2–3 分鐘。狀態與產物預設在 repo 外的 `~/workspace/tests/whippet/agent-access/`，不得寫回專案目錄。
+Results: `$WHIPPET_AA_LOCAL/last/result.json` (ok, kind and Run ID of each step) and `$WHIPPET_AA_LOCAL/last/fake-model-trace.jsonl` (every request to the model). It takes about 2 to 3 minutes. State and output are stored outside the repo in `~/workspace/tests/whippet/agent-access/` by default. Do not write them to the project directory.
 
-## 前置
-Docker（OrbStack）、Node 22、Go（`GO=/opt/homebrew/bin/go` 可覆寫）、openssl、`whippet-aa-testdb`（127.0.0.1:25499，帳密 whippet）。每次在其中新建庫 `aa_qa_w1_<id>`，結束時只 DROP 自己的庫，不碰其他資料庫或容器。使用者為隔離 fixture（`aa-super`、`aa-a-admin/qa`、`aa-b-admin/qa`），不依賴 dev-*。
+## Requirements
+Docker (OrbStack), Node 22, Go (`GO=/opt/homebrew/bin/go` can override it), openssl and `whippet-aa-testdb` (127.0.0.1:25499, username and password whippet). Each run creates a new database `aa_qa_w1_<id>` in it, drops only that database at the end, and does not touch other databases or containers. The users are isolated fixtures (`aa-super`, `aa-a-admin/qa`, `aa-b-admin/qa`) and do not depend on dev-*.
 
-## 檔案
-`stack.mjs` 起/停堆疊（自簽 CA、Server HTTPS、Manager、`web-proxy.mjs` 供瀏覽器使用）、`e2e.mjs`＋`e2e-flow.mjs` 流程、`fake-model.mjs`＋`brain.mjs` 模擬模型、`shop-relay.mjs` 晴日小舖容器轉接。
+## Files
+`stack.mjs` starts and stops the stack (self-signed CA, Server HTTPS, Manager and `web-proxy.mjs` for the browser). `e2e.mjs` and `e2e-flow.mjs` contain the flow, `fake-model.mjs` and `brain.mjs` simulate the model, and `shop-relay.mjs` forwards to the demo shop containers.
 
-## 清理（異常中斷時）
+## Clean up after an interruption
 ```sh
-node scripts/test/agent-access/stack.mjs down   # 停程序、移除自己的 shop/Worker 容器、DROP 自己的資料庫
+node scripts/test/agent-access/stack.mjs down   # stop the processes, remove its own shop and Worker containers, and drop its own database
 ```
-`WORKER` 映像 `aa-qa-worker:w1` 與狀態目錄（預設 `~/workspace/tests/whippet/agent-access/`）保留作快取，可手動 `docker rmi aa-qa-worker:w1; rm -rf ~/workspace/tests/whippet/agent-access`。
+The `WORKER` image `aa-qa-worker:w1` and the state directory (default `~/workspace/tests/whippet/agent-access/`) stay as a cache. Remove them with `docker rmi aa-qa-worker:w1; rm -rf ~/workspace/tests/whippet/agent-access`.
 
-## 流程對應
-A 來源/探測/授權/指派 → B 訪談與提案確認 → C 撰稿與驗證（成功／斷言失敗）→ D 失敗版不可發佈、成功版人工發佈、正式 Run（零模型請求）→ E 容量 1＋取消回收、B 區隔離、撤權 → F 零 Corgi 與 Worker 無金鑰紀錄。`QA_W1_WORKAROUND=d1` 為已過時的 D1 佔位列（修正後不需要）。
+## Flow
+A sources, probes, grants and assignment → B interview and proposal confirmation → C authoring and validation (passing and failed assertion) → D a failed version cannot be published, a passing one is published by a person, published Run (zero model requests) → E capacity 1 with cancel and release, isolation of workspace B, revoked access → F zero Corgi and no key records in the Worker. `QA_W1_WORKAROUND=d1` is an outdated D1 placeholder and is no longer needed after the fix.

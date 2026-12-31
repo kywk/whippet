@@ -4,6 +4,7 @@ import { checkDemoTheme } from './check-theme.mjs';
 import { checkDemoLanguage } from './check-language.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -53,6 +54,11 @@ try {
       assert.equal(await button.getAttribute('aria-pressed'), 'true');
       assert.equal(await page.locator('.feature-tabs [aria-selected=true]').innerText(), label);
       assert.equal(await iframe.getAttribute('title'), label);
+      // Links to documents with both versions open the page language, and their targets exist.
+      const documents = await page.locator('[data-i18n-href]').evaluateAll(links => links.map(link => link.href));
+      assert.deepEqual(documents.map(href => href.split('/blob/main/')[1]), lang === 'en'
+        ? ['deploy/README.md', 'docs/en/SPEC.md'] : ['deploy/README.zh-TW.md', 'SPEC.md']);
+      for (const href of documents) assert.ok(existsSync(new URL('../../' + href.split('/blob/main/')[1], import.meta.url)), href);
       assert.ok(await documentHandle.evaluate(el => el === document.documentElement));
       // The embedded Demo follows the page language in place.
       assert.equal(await demo.locator('html').getAttribute('lang'), lang);

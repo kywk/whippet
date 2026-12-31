@@ -1,6 +1,8 @@
 # 本機映像第三方組件與待補聲明
 
-2026-11-12（Asia/Taipei）實物盤點。已核實五個本機映像的 OS、主要 runtime、部分授權檔位置與 SHA-256；**尚未完成可發布的完整第三方聲明**。本文件不作法律合規結論，也不替 Whippet 選定 LICENSE。
+2026-11-12（Asia/Taipei）實物盤點。已核實五個本機映像的 OS、主要 runtime、部分授權檔位置與 SHA-256；**尚未完成可發布的完整第三方聲明**。本文件不作法律合規結論。
+
+Whippet 自身採用 [Apache License 2.0](../../LICENSE)，著作權聲明見 [NOTICE](../../NOTICE)。這不改變第三方組件各自的授權，下列待補聲明仍需處理。
 
 ## 證據範圍
 
@@ -99,7 +101,7 @@ npm `package.json` 的 `Artistic-2.0` 與 Alpine DB 的 license 欄位僅是 met
 | Go runtime／模組與 Docker CLI | Server／Manager binary 版本與 module build info；CLI 真版本 | 補與 binary 對應的 Go、Go modules、CLI 及其內含依賴 LICENSE／NOTICE；README 的本機 module cache 證據不等於已隨映像交付 |
 | Web 靜態 bundle | 確認 runtime 為 Nginx，非 Node build stage | React／其他打入 bundle 的聲明仍需對應實際產物，不能因 runtime 無 Node 就排除前端依賴 |
 | 最終發布映像 | 目前僅上述 QA image ID 的證據 | 確認真正分發的映像集合；將適用文件隨發布物保存，對最終 ID 重跑盤點。正常 Dockerfile 建置與來源可重現性仍獨立待驗 |
-| Whippet 自身 LICENSE | 尚未選定 | 由使用者決定，本輪不替選、不把此項標為完成 |
+| Whippet 自身 LICENSE | 已採用 Apache-2.0。Server、Manager、Worker 與 Web 的 Dockerfile 會把 `LICENSE`、`NOTICE` 放入 `/usr/share/licenses/whippet/` | 對最終發布映像確認兩份檔案存在。第三方聲明仍依上列各項補齊 |
 
 ## PM 可重跑的最短命令
 
@@ -143,7 +145,6 @@ Docker 不可用、缺映像或探測框架失敗時，該映像標為 `unverifi
 | Worker 開發 | @types/node 26.6.12 | MIT |
 | Worker 開發 | typescript 7.1.2 | Apache-2.0 |
 
-Dockerfile 宣告的 runtime 基底包括 Playwright v1.66.1-noble、distroless static-debian13、Alpine 3.25.1（另含 docker-cli／ca-certificates）、Nginx 1.30.9-alpine 與 PostgreSQL 16.16-bookworm。映像內 OS、瀏覽器、FFmpeg、Node.js／npm 與其他組件各有授權；本輪未完成逐項核實，不能以 Playwright 的 Apache-2.0 概括整張映像。發布映像前仍須補齊適用的第三方聲明。Whippet 本身的 LICENSE 仍待使用者選定。
-
+Dockerfile 宣告的 runtime 基底包括 Playwright v1.66.1-noble、distroless static-debian13、Alpine 3.25.1（另含 docker-cli／ca-certificates）、Nginx 1.30.9-alpine 與 PostgreSQL 16.16-bookworm。映像內 OS、瀏覽器、FFmpeg、Node.js／npm 與其他組件各有授權；本輪未完成逐項核實，不能以 Playwright 的 Apache-2.0 概括整張映像。發布映像前仍須補齊適用的第三方聲明。
 
 [離線盤點腳本](../../scripts/release/inventory-images.py)

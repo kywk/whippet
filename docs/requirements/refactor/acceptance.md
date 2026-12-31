@@ -24,7 +24,7 @@ npm --prefix runtimes/agent-bridge run build
 git diff --check
 ```
 
-Web 在另一終端以 `npm --prefix apps/web run preview -- --host 127.0.0.1 --port 5187 --strictPort` 啟動剛建置的版本，再跑 `node apps/web/scripts/check-test-history.mjs`。此腳本使用攔截回應。真實流程依 [AA 測試說明](../../../scripts/test/agent-access/README.md)跑 `sh scripts/test/agent-access/run.sh` 與 `sh scripts/test/agent-access/bridge-run.sh`，逐項對照 [AA 案例](../agent-access/acceptance.md)。模擬模型、HTTP 替身、真實 Gateway 及真實宿主分欄記錄。既有腳本未覆蓋者另補，不從退出碼推定完成。
+Web 在另一終端以 `npm --prefix apps/web run preview -- --host 127.0.0.1 --port 5187 --strictPort` 啟動剛建置的版本，再跑 `node apps/web/scripts/check-test-history.mjs`。此腳本使用攔截回應。真實流程依 [AA 測試說明](../../../scripts/test/agent-access/README.zh-TW.md)跑 `sh scripts/test/agent-access/run.sh` 與 `sh scripts/test/agent-access/bridge-run.sh`，逐項對照 [AA 案例](../agent-access/acceptance.md)。模擬模型、HTTP 替身、真實 Gateway 及真實宿主分欄記錄。既有腳本未覆蓋者另補，不從退出碼推定完成。
 
 ## 驗收矩陣
 

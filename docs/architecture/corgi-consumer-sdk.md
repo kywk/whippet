@@ -1,5 +1,7 @@
 # Corgi v2 消費端架構
 
+[English](../en/architecture/corgi-consumer-sdk.md) | 繁體中文
+
 Server 的 [internal/corgi](../../services/server/internal/corgi/) 負責[SDK 契約](../../contracts/corgi-consumer-sdk-v2.md)。assembly 注入資料庫、來源金鑰解封及既有撰稿結果套用流程。Web 只呼叫 Whippet 管理 API。
 
 ## REST Discovery 與自動 Subproject

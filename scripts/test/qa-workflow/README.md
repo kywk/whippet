@@ -1,17 +1,19 @@
-# W1-06 晴日小舖基準
+# W1-06 demo shop baseline
 
-依 [E01、E10–E12](../../../docs/requirements/qa-workflow/acceptance.md) 重建訪客購物車。未取用 Lab 網頁、帳號或歷史 Run。以 Whippet `dc85b4d`、Corgi `cad6d7e` 為對照版本。原始需求、合成 QA 權限、六個預期值、頁面 SHA-256 與整合前置條件固定於 [baseline.json](baseline.json)。後續擴充另建版本，保留 v1。
+English | [繁體中文](README.zh-TW.md)
 
-## 隔離重跑
+Rebuilds the guest cart from [E01 and E10 to E12](../../../docs/requirements/qa-workflow/acceptance.md) (Chinese). It uses no Lab pages, accounts or past Runs. Whippet `dc85b4d` and Corgi `cad6d7e` are the reference versions. The original request, synthetic QA permissions, six expected values, page SHA-256 and integration requirements are fixed in [baseline.json](baseline.json). Create a new version for later extensions and keep v1.
 
-在 repo 根目錄使用 Node 22、Worker 鎖檔指定的 Playwright 與 Chromium、兩個 Go 模組指定的工具鏈。已建置 Worker 時直接跑以下兩行。
+## Run in isolation
+
+In the repo root, use Node 22, the Playwright and Chromium pinned by the Worker lockfile, and the toolchains named by the two Go modules. If the Worker is already built, run these two lines.
 
 ```sh
 node scripts/test/qa-workflow/run.mjs
 sh scripts/test/qa-workflow/faults.sh
 ```
 
-若要限制建置寫入範圍，在本目錄準備獨立 Worker。下列命令只適用於首次建立，重跑請使用新目錄。已有相符的依賴時可將 `npm ci` 改成唯讀使用該份 node_modules 的符號連結。
+To limit where the build writes, prepare a separate Worker in this directory. The commands below are only for the first setup. Use a new directory to run again. If you already have matching dependencies, you can replace `npm ci` with a symlink to that node_modules and only read it.
 
 ```sh
 cd scripts/test/qa-workflow
@@ -22,28 +24,28 @@ cp -R ../../../runtimes/worker/{src,package.json,package-lock.json,tsconfig.json
 node run.mjs "$QA_LOCAL/worker"
 ```
 
-- `node site.mjs E01` 或 `node site.mjs E10` 可單獨啟動站點，印出隨機 loopback origin 和內容摘要，Ctrl-C 關閉。程式入口為 `startSite(scenario, onAction?)`，回傳 origin、sha256、actions 與 close。重載重設購物車，重啟清空觀測計數。瀏覽器無切換價格或中斷連線的管理端點。
-- `run.mjs` 自行起站，將相同的 [瀏覽器操作](cart.spec.ts) 和固定步驟交給本機 Worker 的 manual 入口，僅授權該站。每輪目錄為 `$WHIPPET_QA_LOCAL/round-*/{E01,E10}/`（預設 `~/workspace/tests/whippet/qa-workflow/round-*/`，不寫回 repo）。保留 input.json、evidence.json、output 下的 result.json、results.json、report.html 與附件。以 Chromium 點開報告檢查六個步驟，另開分頁核對重設。workerActions 是兩次點擊的站端觀測時間，另列含重設檢查的總紀錄。
-- E01 要求 succeeded。E10 只讓兩罐合計顯示 NT$100，Worker 必須 failed 且錯誤與 HTML 均顯示預期 NT$120、實際 NT$100。檢查程式退出 0 代表兩筆符合基準，E10 原始失敗照留。任何其他錯誤退出非零。
-- `faults.sh` 透過 Go overlay 將測試掛入對應 package，使用 `-race -count=1`。go vet 無法開啟虛擬新增檔，覆疊測試停用 vet。每輪 `$WHIPPET_QA_LOCAL/faults-*/` 保存環境與兩份測試日誌。只連本程序建立的 httptest 端點。
+- `node site.mjs E01` or `node site.mjs E10` starts one site, prints its random loopback origin and content digest, and stops with Ctrl-C. The code entry is `startSite(scenario, onAction?)`, which returns origin, sha256, actions and close. Reloading resets the cart, and restarting clears the counters. The browser has no admin endpoint to change prices or cut connections.
+- `run.mjs` starts the site itself and gives the same [browser steps](cart.spec.ts) and fixed procedure to the manual entry of the local Worker, with only that site allowed. Each round writes to `$WHIPPET_QA_LOCAL/round-*/{E01,E10}/` (default `~/workspace/tests/whippet/qa-workflow/round-*/`, never in the repo). It keeps input.json, evidence.json, and result.json, results.json, report.html and attachments under output. It opens the report in Chromium to check the six steps, and another tab to check the reset. workerActions are the times of the two clicks seen by the site. The full record, including the reset check, is listed separately.
+- E01 must be succeeded. E10 only makes the total for two cans show NT$100. The Worker must return failed, and both the error and HTML must show the expected NT$120 and the actual NT$100. Exit code 0 means both match the baseline, and the original E10 failure is kept. Any other error exits with a non-zero code.
+- `faults.sh` uses a Go overlay to add the tests to their packages with `-race -count=1`. go vet cannot open files added by an overlay, so vet is off for these tests. Each round saves its environment and two test logs in `$WHIPPET_QA_LOCAL/faults-*/`. It only connects to httptest endpoints created by its own process.
 
-| 案例 | 中斷點與控制 | 可核對的證據 |
+| Case | Interruption and control | Evidence to check |
 | --- | --- | --- |
-| E11 | Manager 容量 1，首筆 ACK 後擋住啟動、合成動作落檔後、接收結果尚未保存時，分別關閉 WebSocket | 第二筆在回收前被拒，回收後可執行。重連比對 run、attempt、result message ID，兩筆各一次，峰值 1 |
-| E12 | 送件前拒絕撥號、接單後丟棄回應、收到成功 finish 未結算即斷線、租約過期回 409、使用者取消 | 現行 Gateway client 以相同鍵重取 task，查原 attempt。未結算仍 running，過期與取消為 cancelled。日誌分列送件、結算、取消次數 |
+| E11 | Manager capacity 1. The WebSocket is closed after the first ACK with startup blocked, after a synthetic action is written to file, and after a result is received but not saved | The second task is rejected before release and runs after it. After reconnecting, run, attempt and result message ID are compared. Each task runs once, with a peak of 1 |
+| E12 | Refused connection before sending, response dropped after acceptance, disconnect after a successful finish that was not settled, 409 for an expired lease, cancellation by the user | The current Gateway client gets the task again with the same key and looks up the original attempt. Not settled stays running, expired and cancelled become cancelled. The log lists sending, settling and cancelling separately |
 
-## 正式整合與證據
+## Full integration and evidence
 
-上述入口只驗本機 Worker、Manager 搭配替身 runtime，以及 Gateway 用戶端搭配替身 HTTP 端點。Run 和 attempt 為本機識別。沒有模型、Docker、平台發佈或正式計數。E11 第二筆由測試持有，E12 同鍵重送由測試驅動，尚需在真實佇列及 Corgi 驗證對帳和去重。
+The commands above only verify the local Worker, the Manager with a stand-in runtime, and the Gateway client with a stand-in HTTP endpoint. Run and attempt are local IDs. There is no model, Docker, platform publishing or production counting. In E11 the test holds the second task, and in E12 the test drives the resend with the same key. Reconciliation and deduplication still have to be verified with a real queue and Corgi.
 
-1. 依 baseline.json 清單在獨立環境凍結版本與預算，管理員預先核對合成帳號、專屬 Workspace、站點授權與 Worker 實際取回的內容摘要。Docker 需另備隔離轉送，不能直接使用主機 loopback。缺項記 BLOCKED，不連共用 Lab。
-2. 另開一般 QA 工作階段，從 Web 送出固定需求、確認計畫。E01 記錄是否自動摘要，人工確認發佈後另跑正式版，開啟兩份報告逐項核對。E10 使用原預期，保留失敗、核對禁止發佈。不得手動補稿或寫入資料庫。
-3. E11、E12 逐點另開一輪，比對原案例、任務、回收與副作用。未知先對帳，取消不續跑，拒絕過期操作並保留原取消紀錄。
+1. Freeze versions and the budget in a separate environment from the list in baseline.json. An administrator first checks the synthetic accounts, dedicated Workspace, site permissions and the digest of the content the Worker actually gets. Docker needs a separate isolated forwarder and cannot use the host loopback directly. Record missing items as BLOCKED, and do not connect to a shared Lab.
+2. Open a normal QA session, submit the fixed request in the Web app and confirm the plan. For E01, record whether the summary was automatic, run the published version after a person confirms publishing, and check both reports item by item. For E10, use the original expected values, keep the failure and check that publishing is blocked. Do not add scripts by hand or write to the database.
+3. Run each interruption point of E11 and E12 in a separate round, and compare the original case, tasks, release and side effects. Reconcile unknown results first, do not continue cancelled work, reject expired operations and keep the original cancellation record.
 
-每輪從下列欄位另存一列到新目錄。缺值寫原因，僅留去識別化結果，排除金鑰、Cookie、模型輸入及敏感畫面。失敗另列重測輪次，清理限該輪資源。
+For each round, add one row with the fields below to a new directory. Give a reason for missing values. Keep only redacted results, without keys, Cookies, model input or sensitive screens. List a repeated round after a failure separately, and clean up only the resources of that round.
 
 ```text
-任務卡,案例,入口,輪次,台北時間,執行者,來源commit,映像digest,Corgi版本,模型,預算,資料版本,站點摘要
-身分,Workspace,範圍,操作或故障時點,預期,實際,判定,受理ms,全程ms,決策數,重整結果,副作用數
-request,Test,revision,Run,attempt,task,回收,對帳,正式版本,驗證報告,正式報告,證據路徑,缺陷,重測輪次,清理
+task card,case,entry,round,Taipei time,operator,source commit,image digest,Corgi version,model,budget,data version,site digest
+identity,Workspace,scope,action or fault point,expected,actual,verdict,accepted ms,total ms,decisions,result after reload,side effects
+request,Test,revision,Run,attempt,task,release,reconciliation,published version,validation report,published report,evidence path,defect,retest round,cleanup
 ```

@@ -1,5 +1,7 @@
 # Whippet
 
+[English](docs/en/GLOSSARY.md) | 繁體中文
+
 Whippet 以工作區隔離驗測作業，管理撰稿、腳本驗證與人工發佈。
 
 ## Agent 與任務

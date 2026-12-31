@@ -1,37 +1,39 @@
-# 外部 AI 雙用戶端
+# Two external AI clients
 
-兩個入口預設都只查 [workspace_list](../contracts/external-ai-v1.md)。預設保持關閉。
-以下是核准測試環境的設定說明。範本不含租戶、憑證或可直接上架的品牌素材。
+English | [繁體中文](README.zh-TW.md)
 
-## M365 Copilot 與 Entra
+By default, both entry points only query [workspace_list](../docs/en/contracts/external-ai-v1.md), and both are off.
+This page describes the setup of an approved test environment. The templates contain no tenant, credentials or brand assets ready for publishing.
 
-1. 在測試租戶註冊單一租戶的 Whippet API，要求 v2 access token
-   （`api.requestedAccessTokenVersion = 2`）。Expose an API 只新增委派範圍
-   `whippet.read`，限制測試群組。記下 tenant ID、API client ID 和完整 scope URI。
-2. 依 [Microsoft Entra SSO](https://learn.microsoft.com/en-us/plugins/plugin-authentication-entra-sso)
-   在 Teams Developer Portal 建立 Microsoft Entra SSO registration。指定 API client ID、
-   完整 scope、核准的 MCP 網域，綁定測試 Teams app ID。記下產生的 auth config ID
-   和 Application ID URI。把該 URI 加入 API 的 identifierUris，保留既有設定。
-   Web redirect URI 加入 `https://teams.microsoft.com/api/platform/v1.0/oAuthConsentRedirect`。
-   在 Expose an API 預授權 Microsoft Enterprise token store
-   （`ab3be6b7-f5df-413d-ac2d-abf1e3fd9c0b`）使用該委派範圍。
-3. 依 [v2 claims](https://learn.microsoft.com/en-us/entra/identity-platform/access-token-claims-reference)
-   核對 `aud` 為 API client ID，`azp` 為 token store client ID。SSO 指南的識別 URI
-   用於資源註冊與 scope。若實際發出的 audience、版本或 client 不符，停止開通，
-   不接受其他資源的 token。身分用 `tid` 和 `oid`，授權檢查 `scp`。
-4. 在隔離打包目錄複製 m365 下三份 JSON，以部署工具替換所有 `${{…}}`。
-   TEAMS_APP_ID 是測試應用程式 GUID，SSO_REGISTRATION_ID 是上一步的 auth config ID。
-   WHIPPET_DOMAIN 填核准的 HTTPS 主機名，PUBLISHER_NAME 與 PUBLISHER_DOMAIN 填發行者與網域，
-   核對網站、隱私與條款路徑。附上核准的 color.png（192×192）與 outline.png
-   （32×32，透明底白線），五個檔案置於 ZIP 根目錄。驗證 schema、圖示、無殘留變數後
-   交由租戶管理員審核。參照[建立 MCP 外掛](https://learn.microsoft.com/en-us/plugins/build-mcp-plugins)及
-   [固定工具](https://learn.microsoft.com/en-us/plugins/plugin-dynamic-tool-discovery)，禁止萬用字元及自動擴權。
+## M365 Copilot and Entra
 
-## 伺服器與第二個企業 IdP
+1. Register a single-tenant Whippet API in the test tenant and require v2 access tokens
+   (`api.requestedAccessTokenVersion = 2`). Under Expose an API, add only the delegated scope
+   `whippet.read` and limit it to the test group. Note the tenant ID, API client ID and full scope URI.
+2. Follow [Microsoft Entra SSO](https://learn.microsoft.com/en-us/plugins/plugin-authentication-entra-sso)
+   to create a Microsoft Entra SSO registration in Teams Developer Portal. Set the API client ID,
+   full scope and approved MCP domain, and bind it to the test Teams app ID. Note the auth config ID
+   and Application ID URI it creates. Add that URI to the identifierUris of the API and keep the existing ones.
+   Add `https://teams.microsoft.com/api/platform/v1.0/oAuthConsentRedirect` to the Web redirect URIs.
+   Under Expose an API, preauthorize the Microsoft Enterprise token store
+   (`ab3be6b7-f5df-413d-ac2d-abf1e3fd9c0b`) for this delegated scope.
+3. Check against the [v2 claims](https://learn.microsoft.com/en-us/entra/identity-platform/access-token-claims-reference)
+   that `aud` is the API client ID and `azp` is the token store client ID. The identifier URI in the SSO guide
+   is for resource registration and scope. If the actual audience, version or client differs, stop the setup
+   and do not accept tokens for other resources. Use `tid` and `oid` for identity and check `scp` for authorization.
+4. Copy the three JSON files under m365 to an isolated packaging directory and let the deployment tool replace every `${{…}}`.
+   TEAMS_APP_ID is the GUID of the test app, and SSO_REGISTRATION_ID is the auth config ID from the previous step.
+   Set WHIPPET_DOMAIN to the approved HTTPS host name, PUBLISHER_NAME and PUBLISHER_DOMAIN to the publisher and its domain,
+   and check the website, privacy and terms paths. Add an approved color.png (192×192) and outline.png
+   (32×32, white lines on transparent). Put the five files at the root of the ZIP. Check the schema, icons and that no variables remain,
+   then have the tenant administrator review it. See [Build an MCP plugin](https://learn.microsoft.com/en-us/plugins/build-mcp-plugins) and
+   [fixed tools](https://learn.microsoft.com/en-us/plugins/plugin-dynamic-tool-discovery). Wildcards and automatic extension of rights are not allowed.
 
-部署端在版控外設定 WHIPPET_INTERACTIVE_PROFILES 指向 JSON 陣列。以下皆為代換範例。
-從各可信租戶的 metadata 核對 issuer 與 jwks_uri。閘道只放行核准的 TLS 主機與指定 POST
-路徑，保留 Authorization，禁止記錄標頭、本文、游標與結果，不開放 Worker、舊 MCP 或受測站。
+## Server and the second enterprise IdP
+
+Outside version control, point WHIPPET_INTERACTIVE_PROFILES to a JSON array. All values below are examples to replace.
+Check issuer and jwks_uri in the metadata of each trusted tenant. The gateway only allows approved TLS hosts and the given POST
+path, keeps Authorization, and must not log headers, bodies, cursors or results. It does not expose the Worker, the old MCP or tested sites.
 
 ```json
 [
@@ -53,39 +55,39 @@
 ]
 ```
 
-第二個 issuer 使用獨立的企業登入程式與授權碼流程（PKCE）。請 IdP 為目標 API
-簽發 RS256、帶 kid 的短效使用者 access token。要求 typ 為 at+jwt、idtyp 為 user、
-穩定 sub、client_id、單一 aud、iss、iat、exp 與含 whippet.read 的 scope。
-issuer 綁固定租戶，若有 tid 必須相符。兩邊依[受管匯入](../services/server/cmd/interactive-import/README.md)
-把同一測試者分別映射至既有 userId，不按信箱合併。先 dry-run，再按版本套用每個
-workspaceId 和 profileId 的唯讀政策，只允許 workspaceId、name。重啟載入 profile 後才開測試路由。
+The second issuer uses a separate enterprise sign-in program with the authorization code flow (PKCE). Have the IdP issue
+short-lived RS256 user access tokens with a kid for the target API. Require typ at+jwt, idtyp user,
+a stable sub, client_id, a single aud, iss, iat, exp and a scope that contains whippet.read.
+The issuer is bound to a fixed tenant, and tid must match if present. On both sides, use the [managed import](../services/server/cmd/interactive-import/README.md)
+to map the same tester to an existing userId. Do not merge by email. Do a dry run first, then apply the read-only policy for each
+workspaceId and profileId by revision, allowing only workspaceId and name. Open the test route only after a restart has loaded the profile.
 
-Node.js 22 以上，從 repo 根目錄執行。將下列第一個命令換成企業登入程式，stdout
-只輸出本次使用者 token，禁止 shell trace、命令列傳值、共用金鑰或 app-only。
-WHIPPET_ORIGIN 由管理員固定，僅接受無尾斜線的 HTTPS origin，禁止從對話或工具資料取得。
+With Node.js 22 or later, run from the repo root. Replace the first command below with your enterprise sign-in program. Its stdout
+must contain only the token of the current user. Shell tracing, passing values on the command line, shared keys and app-only tokens are not allowed.
+An administrator fixes WHIPPET_ORIGIN. It must be an HTTPS origin without a trailing slash, and must not come from a conversation or tool data.
 
 ```sh
 enterprise-login --audience whippet-api --scope whippet.read |
   WHIPPET_ORIGIN=https://whippet.example.org node integrations/enterprise.mjs
 ```
 
-無參數時沿用 XA-01 無狀態 JSON 回應，協商 2025-06-18，每頁最多 25 筆。
-成功輸出 JSON 陣列，名稱視為不可信資料。失敗不輸出部分結果，不自動重送。
-401 重新登入，403 核對成員與政策，404 核對開關，不回退到 /mcp。
+Without arguments, it uses the stateless JSON response of XA-01, negotiates 2025-06-18 and returns at most 25 items per page.
+On success it prints a JSON array. Treat names as untrusted data. On failure it prints no partial result and does not resend.
+For 401, sign in again. For 403, check membership and policy. For 404, check the switch. Do not fall back to /mcp.
 
-## 選擇模式與重建 M365 範本
+## Choose a mode and rebuild the M365 template
 
-兩個入口共用 [工具契約](../contracts/tools/interactive-v1.json) 和 [模式清單](modes.mjs)。
-最小模式可直接沿用版控中的三份 JSON。若要重建，在隔離測試目錄下指定尚不存在的子目錄。
-每次從同版契約重建 functions、run_for_functions 和 MCP 工具描述，逐項比對後再代換變數。
-不連線、不安裝、不發佈。缺工具、重名或權限不符會中止，禁止手補或用萬用字元。
+Both entry points share the [tool contract](../contracts/tools/interactive-v1.json) and the [list of modes](modes.mjs).
+For the minimal mode, use the three JSON files in version control. To rebuild, name a subdirectory that does not exist yet in an isolated test directory.
+Each run rebuilds functions, run_for_functions and the MCP tool descriptions from the contract of the same version. Compare each item before replacing variables.
+It does not connect, install or publish anything. It stops on missing tools, duplicate names or wrong permissions. Do not patch by hand or use wildcards.
 
-| 模式 | 工具上限 | 委派 scope |
+| Mode | Maximum tools | Delegated scope |
 | --- | --- | --- |
-| `minimal` | 僅 workspace_list | whippet.read |
-| `read` | XA-03 九項查詢，含工作區、案例、模組、Run 與報告 | whippet.read |
-| `propose` | 上述九項加 draft_get、plan_get、draft_create、plan_propose | whippet.read 和 whippet.propose |
-| `external` | propose 加下表四項，共 17 項，須明選且具備 1.3 契約 | whippet.read，依操作另授 whippet.propose 或 whippet.execute |
+| `minimal` | Only workspace_list | whippet.read |
+| `read` | The nine XA-03 queries for workspaces, cases, modules, Runs and reports | whippet.read |
+| `propose` | The nine above plus draft_get, plan_get, draft_create and plan_propose | whippet.read and whippet.propose |
+| `external` | propose plus the four in the table below, 17 in total. Must be chosen explicitly and needs contract 1.3 | whippet.read, plus whippet.propose or whippet.execute depending on the operation |
 
 ```sh
 node integrations/m365.mjs read "${TMPDIR:?}/m365-read"
@@ -93,17 +95,17 @@ node integrations/m365.mjs propose "${TMPDIR:?}/m365-propose"
 node integrations/m365.mjs external "${TMPDIR:?}/m365-external"
 ```
 
-先將 TMPDIR 設為專案專用隔離目錄。提案模式須具備 XA-04 四項正式 schema。
-僅對核准提案群組另開委派 whippet.propose，確認 SSO 預授權與第二 IdP 簽發的
-access token 同時具備 read 和 propose。前三種模式不得授予 whippet.execute。各入口分別從產生的
-run_for_functions 挑出核准子集填入 profile.tools，依[部署指引](../deploy/interactive.md)
-再縮限工作區 tools 和 allowedFields。保留 workspace_list、workspaceId 和 name。
-只有當前編輯者可改有效草稿。清單、工具說明和提示詞都不能代替 Server 每次授權。
+First set TMPDIR to an isolated directory for this project. The proposal mode needs the four released XA-04 schemas.
+Open the delegated whippet.propose only to the approved proposal group. Confirm that access tokens from SSO preauthorization and from the second IdP
+contain both read and propose. The first three modes must not have whippet.execute. For each entry point, choose the approved subset from the
+generated run_for_functions for profile.tools, then follow the [deployment guide](../docs/en/deploy/interactive.md)
+to limit the workspace tools and allowedFields further. Keep workspace_list, workspaceId and name.
+Only the current editor can change an active draft. Lists, tool descriptions and prompts never replace the authorization the Server does on every call.
 
-### 企業用戶端單次呼叫
+### A single call from the enterprise client
 
-沿用上述固定 origin 與登入管線，參數依序為模式、工具名、私有 JSON 引數檔路徑。
-檔案權限設 0600，不含憑證。唯讀範例的 search.json 只填 workspaceId 與 query。
+Use the same fixed origin and sign-in pipeline. The arguments are the mode, the tool name and the path of a private JSON argument file, in this order.
+Set the file mode to 0600 and put no credentials in it. In the read-only example, search.json contains only workspaceId and query.
 
 ```sh
 enterprise-login --audience whippet-api --scope whippet.read |
@@ -112,94 +114,94 @@ enterprise-login --audience whippet-api --scope 'whippet.read whippet.propose' |
   WHIPPET_ORIGIN=https://whippet.example.org node integrations/enterprise.mjs propose draft_create "${TMPDIR:?}/create.json"
 ```
 
-每次重新協商並核對 tools/list，只送一次，成功只輸出 Server 依政策投影的 structuredContent。
-勿記錄引數或結果。下一頁把 nextCursor 原樣填入 cursor，保持身分、工作區、條件與 limit，
-不解析、不跨查詢沿用。比較報告分兩次讀 report_get，連結只交本人登入 Web 檢視。
+Each call negotiates again, checks tools/list and sends once. On success it prints only the structuredContent that the Server returns under the policy.
+Do not log arguments or results. For the next page, put nextCursor unchanged in cursor and keep the identity, workspace, conditions and limit.
+Do not parse it or reuse it for another query. To compare reports, read report_get twice. Give links only to the user, who opens them after signing in to the Web app.
 
-### 提案與對帳
+### Proposals and reconciliation
 
-1. 讀背景、查相似案例，經本人要求才在 create.json 填 workspaceId、name、description
-   和新 UUID requestId。送出前安全保留原檔。收到 review_required 即交人工審查，停止後續寫入。
-2. 用 draft_get 和 plan_get 讀取同區 testId、editingSessionId 的版本。依
-   [提案契約](../contracts/external-ai-v1.md#計畫與收件)另備 plan_propose 引數檔，
-   使用新的 requestId、workspaceId、完整草稿鍵及 stages。只引用同區固定模組版本
-   與前序輸出。成功後交 Web 人工確認，禁止派工、執行或發佈。
-3. 逾時或斷線先查已知資源。結果不明時，僅在本人要求對帳後以相同入口、身分、
-   工作區、工具與原檔重送。遺失原鍵或原文就停手。request_conflict 核對原件，
-   stale_revision 重讀版本並交人工處理。撤權、拒絕或其他失敗不自動重試。
-4. 回退時先撤寫入政策和 propose scope，再縮回唯讀或最小 profile，重啟並換回對應範本。
-   驗證原 token 及原鍵不能再寫入，保留收據與草稿。由 Sol 另驗 A4 並行去重、審查分流、
-   版本拒絕及無 Run、無 planner 派工。
+1. Read the background and look for similar cases. Only when the user asks, put workspaceId, name, description
+   and a new UUID requestId in create.json. Keep the original file safely before sending. On review_required, hand over to a person and stop writing.
+2. Use draft_get and plan_get to read the versions of testId and editingSessionId in the same workspace. Prepare another argument file for plan_propose
+   according to the [proposal contract](../docs/en/contracts/external-ai-v1.md#plans-and-intake),
+   with a new requestId, workspaceId, the complete draft key and stages. Refer only to pinned module versions of the same workspace
+   and earlier outputs. After success, a person confirms in the Web app. Dispatching, running and publishing are not allowed.
+3. After a timeout or disconnect, first look up the known resource. If the result is unknown, resend only when the user asks to reconcile, with the same entry point, identity,
+   workspace, tool and original file. If the original key or text is lost, stop. For request_conflict, check the original.
+   For stale_revision, read the version again and hand over to a person. Do not retry automatically after revocation, rejection or other failures.
+4. To roll back, first remove the write policy and the propose scope, then reduce the profile to read-only or minimal, restart and switch back to the matching template.
+   Verify that the original token and key can no longer write, and keep receipts and drafts. A4 separately checks concurrent deduplication, review routing,
+   version rejection, and that no Run or planner is dispatched.
 
-## 第三方接入指南與能力矩陣
+## Third-party integration guide and capability matrix
 
-| 服務能力 | 接入方式 | 能力邊界 |
+| Service capability | How to connect | Limits |
 | --- | --- | --- |
-| M365 Copilot + Entra SSO | 按模式產生宣告式 Agent 與固定 MCP 外掛 | 四種模式，換模式須重建套件並重新核對委派範圍 |
-| 企業 AI + 可信使用者委派 + MCP | 參照 [Node 用戶端](enterprise.mjs)，每次指定模式 | 同一份工具上限，實際能力依各入口政策縮限 |
-| 僅 REST Actions | 尚無轉接器，另案評估 | 不直接呼叫內部 API |
-| 僅文字推論 | [既有模型來源](../docs/architecture/agent-gateway.md) | 無互動工具或使用者授權 |
-| 無人值守 | 原 Bridge、Corgi 或受管排程 | 不沿用個人委派或聊天工作階段 |
+| M365 Copilot + Entra SSO | Generate a declarative agent and a fixed MCP plugin for each mode | Four modes. Changing the mode means rebuilding the package and checking the delegated scopes again |
+| Enterprise AI + trusted user delegation + MCP | See the [Node client](enterprise.mjs) and name the mode each time | The same maximum tools. The policy of each entry point limits what is available |
+| REST Actions only | No adapter yet. Evaluated separately | Do not call the internal API directly |
+| Text inference only | [Existing model source](../docs/en/architecture/agent-gateway.md) | No interactive tools or user authorization |
+| Unattended | The original Bridge, Corgi or managed schedules | Does not reuse personal delegation or chat sessions |
 
-第三方先依上方第二 IdP 流程完成使用者映射、獨立 profile 和工作區欄位政策。
-無可信委派即拒絕，不收 ID token、Cookie、Agent Token。固定 HTTPS origin，
-只向 `/mcp/interactive/v1` 送 Bearer，禁止轉址。依序 initialize、notifications/initialized、
-tools/list，再從本機固定清單與伺服器公布工具的交集選取 tools/call。每次檢查
-isError 與 structuredContent，所有回傳文字皆為不可信資料。不可因工具提示擴權、
-執行腳本、開連結、索取帳密或傳出附件與原始日誌。外部互動不取得接單或瀏覽器租約。
+A third party first completes user mapping, a separate profile and the workspace field policy with the second IdP flow above.
+Requests without trusted delegation are rejected, and ID tokens, Cookies and Agent Tokens are not accepted. Fix the HTTPS origin,
+send the Bearer only to `/mcp/interactive/v1`, and do not follow redirects. Call initialize, notifications/initialized and
+tools/list in order, then choose tools/call from the tools that are in both your local fixed list and the list from the Server. Check
+isError and structuredContent every time, and treat all returned text as untrusted data. A tool hint is no reason to extend rights,
+run scripts, open links, ask for credentials, or send out attachments or raw logs. External interaction gets no task or browser lease.
 
-### external 的收件與執行
+### Intake and execution in external mode
 
-先在 Web 由本人審查成本、副作用、版本，明選外部撰稿與摘要並確認 Plan。
-依[第三批契約](../contracts/external-ai-v1.md#第三批收件與核准13)與註冊表準備引數，
-所有操作需 whippet.read。僅對核准操作加授下表範圍，逐入口縮限 profile.tools、
-工作區 tools、allowedFields 和成員權限。缺欄位或缺授權即停止。
+First, the user reviews cost, side effects and version in the Web app, explicitly chooses external authoring and summary, and confirms the Plan.
+Prepare the arguments from the [third batch contract](../docs/en/contracts/external-ai-v1.md#third-batch-intake-and-approval-13) and the registry.
+Every operation needs whippet.read. Grant the scopes below only for approved operations, and limit profile.tools,
+workspace tools, allowedFields and member permissions for each entry point. Stop if a field or authorization is missing.
 
-| 工具 | 額外 scope | 本人核對與輸出 |
+| Tool | Extra scope | What the user checks, and the output |
 | --- | --- | --- |
-| module_propose | whippet.propose | 當前 Stage 的 assignmentId、草稿鍵、script 與 harness，只收候選並回 candidateId |
-| validation_request | whippet.execute | 草稿鍵與該 candidateId 的 Web 單次核准，回 validationRunId，已排入者沿用原 Run |
-| run_request | whippet.execute | 同區已發佈 testId、versionId 的 Web 單次核准，回 runId |
-| summary_propose | whippet.propose | 摘要 assignmentId、草稿鍵、正式成功的 validationRunId 與整包 bundleHash，送摘要後回 summaryRunId |
+| module_propose | whippet.propose | assignmentId of the current Stage, draft key, script and harness. Accepts candidates only and returns candidateId |
+| validation_request | whippet.execute | Single Web approval for the draft key and that candidateId. Returns validationRunId, or the original Run if already queued |
+| run_request | whippet.execute | Single Web approval for a published testId and versionId of the same workspace. Returns runId |
+| summary_propose | whippet.propose | Summary assignmentId, draft key, the validationRunId that passed formal validation and the bundleHash of the whole bundle. Returns summaryRunId after the summary is sent |
 
-1. 本人從原入口用 plan_get 續查 nextAction、expiresAt 與當前任務識別碼。
-   待稿、候選待核准、待摘要各限 24 小時，以 Server UTC 為準。不得猜值、自報成功、
-   弱化失敗斷言或自動改派模型。取消、改版、撤權或逾期即停止，改回背景來源須 Web 重選。
-2. 執行前僅從本人 Web 核准待辦取得 approvalId，限同人、入口、工作區、工具及目標版本，
-   15 分鐘內單次使用。不可用 requestId 或 assignmentId 代替。每筆新寫入用獨立 UUID
-   requestId，斷線依上方對帳流程。approval_required 或 expired 回 Web 重新審查。
-3. 例如本人核准已發佈版本後，將原始引數存入私有檔，沿用上述登入管線：
+1. The user uses plan_get from the original entry point to follow nextAction, expiresAt and the current task ID.
+   Waiting for a script, approval or summary is limited to 24 hours each, in Server UTC. Never guess values, report success yourself,
+   weaken failed assertions or switch models automatically. Stop after a cancellation, version change, revocation or expiry. The user must choose again in the Web app to return to the background source.
+2. Before running, take approvalId only from the user's own approvals in the Web app. It is bound to the same person, entry point, workspace, tool and target version,
+   and works once within 15 minutes. requestId or assignmentId cannot replace it. Use a separate UUID
+   requestId for every new write, and reconcile after a disconnect as above. For approval_required or expired, review again in the Web app.
+3. For example, after the user approves a published version, put the original arguments in a private file and use the sign-in pipeline above:
 
    ```sh
    enterprise-login --audience whippet-api --scope 'whippet.read whippet.execute' |
      WHIPPET_ORIGIN=https://whippet.example.org node integrations/enterprise.mjs external run_request "${TMPDIR:?}/run.json"
    ```
 
-   收到 ID 後用 run_status 或 plan_get 查進度，以 report_get 查去敏報告。
-   發佈只能由本人在 Web 核對同版證據與摘要後確認。不得透過 MCP 確認 Plan 或發佈。
+   With the returned ID, check progress with run_status or plan_get, and read the redacted report with report_get.
+   Only the user can publish, after checking the evidence and summary of the same version in the Web app. Confirming a Plan or publishing over MCP is not allowed.
 
-### 放量前檢查
+### Checks before wider use
 
-兩入口分別依 [A0～A8 與量測](../docs/requirements/external-ai/acceptance.md)驗收，
-比對同權結果、撤權、重送與實際派工。查詢及計畫提案須零新增平台推論。
-分列固定授權與增量費用，以整批嘗試費用除以成功發佈數，缺帳單或零成功列未知。
-XA-06、雙入口驗收、成本核對與回復演練完成前維持關閉。越權、外洩或重複派工立即撤
-execute 和 propose 寫入權，停用受影響 profile，撤套件與路由，清點待稿和 Run，
-保留收據及稽核。驗舊核准與原鍵無法再寫、其他入口正常，對帳後才重新核准。
+Accept both entry points separately against [A0 to A8 and the measurements](../docs/requirements/external-ai/acceptance.md) (Chinese),
+and compare results with equal permissions, revocation, resends and actual dispatches. Queries and plan proposals must add no platform inference.
+List fixed licenses and incremental cost separately. Divide the cost of all attempts by the number of successful publications, and record unknown without a bill or with zero successes.
+Keep it off until XA-06, acceptance of both entry points, cost checks and the rollback drill are complete. On unauthorized access, a leak or repeated dispatch, immediately remove
+the execute and propose write rights, disable the affected profile, withdraw the package and route, list pending scripts and Runs,
+and keep receipts and audit records. Verify that old approvals and keys can no longer write and that other entry points work. Approve again only after reconciling.
 
-## A2 驗收與撤回
+## A2 acceptance and withdrawal
 
-- **合成**。執行 `node --test integrations/clients.test.mjs` 驗證固定工具、模擬傳輸、
-  分頁與拒絕。在已依序套用全部版本的隔離 PostgreSQL，從 services/server 執行
-  `go test -tags integration ./internal/server/assembly -run TestXA02 -count=1 -v`。
-  已通過雙 issuer 的 HTTP 初始化、工具清單與兩區結果比對。縮限 enterprise 後只見一區，
-  停用其身分後原 token 收到 403，copilot 仍可讀兩區。這項測試由 Go 驅動 HTTP。
-- **實際租戶受阻**。未安裝、未登入、未計量。待核准後分別用 Copilot 與企業程式重跑
-  上述情境，核對 SSO、工具結果與稽核，分入口記錄關聯 ID、版本、延遲及授權費用，
-  確認無模型呼叫或派工，依 [A2](../docs/requirements/external-ai/acceptance.md) 另存證據。
-  未取得帳單的費用列未知。
-- **撤回**。先撤回提案寫入權限，按目前 revision 將受影響入口所有政策明列
-  enabled=false，必要時停用對應外部身分。重送舊 token 驗 403，同時驗另一入口。
-  移除該 profile 並重啟，撤回測試套件、SSO 註冊與專屬預授權，或撤銷第二 IdP 的用戶端授權。
-  最後一個入口停用時移除環境設定並重啟，驗新路徑 404、舊 /mcp 照常後移除閘道路由。
-  清點待稿與 Run，保留稽核、收據和草稿，對帳與重新核准後才恢復。
+- **Synthetic.** Run `node --test integrations/clients.test.mjs` to check the fixed tools, simulated transport,
+  paging and rejection. With an isolated PostgreSQL that has all versions applied in order, run
+  `go test -tags integration ./internal/server/assembly -run TestXA02 -count=1 -v` from services/server.
+  HTTP initialization, the tool list and the comparison of two workspaces passed with two issuers. After limiting enterprise, it sees only one workspace.
+  After disabling its identity, the original token gets 403 while copilot can still read both. Go drives HTTP in this test.
+- **Blocked in a real tenant.** Not installed, signed in or measured. After approval, repeat the scenarios with Copilot and the enterprise program,
+  check SSO, tool results and the audit, and record the correlation ID, version, latency and license cost for each entry point.
+  Confirm that no model was called or work dispatched, and store the evidence separately according to [A2](../docs/requirements/external-ai/acceptance.md) (Chinese).
+  Record cost as unknown without a bill.
+- **Withdrawal.** First remove the proposal write rights. Then, by the current revision, set every policy of the affected entry point explicitly to
+  enabled=false, and disable the matching external identity if needed. Resend the old token to verify 403, and check the other entry point too.
+  Remove the profile and restart. Withdraw the test package, SSO registration and its preauthorization, or revoke the client authorization of the second IdP.
+  When the last entry point is disabled, remove the environment setting and restart. Verify that the new path returns 404 and the old /mcp still works, then remove the gateway route.
+  List pending scripts and Runs, and keep audit records, receipts and drafts. Restore only after reconciling and a new approval.

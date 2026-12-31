@@ -75,7 +75,7 @@ export function VersionHistory({ api, apiBase, versions, runs, publishedVersionI
             : version.previousVersionId === null && firstLine && firstLine !== t('test.firstPublish') ? <p className="version-log-meta">{t('test.firstPublish')}</p> : null}
           <div className="version-row-actions">
             <button className="button secondary compact" aria-label={t('test.viewVersion', { revision: version.revision })} aria-haspopup="dialog" onClick={() => setViewing(version)}>{t('test.viewVersion2')}</button>
-            <VersionReport api={api} apiBase={apiBase} runId={version.validationRunId} run={runsById.get(version.validationRunId)} />
+            {version.validationRunId ? <VersionReport api={api} apiBase={apiBase} runId={version.validationRunId} run={runsById.get(version.validationRunId)} /> : null}
           </div>
         </li>;
       })}
