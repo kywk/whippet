@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorMessage } from './api';
 import { AssistantTurn, UserTurn } from './chat';
@@ -9,7 +10,7 @@ type Props = { api: WhippetApi; testId: string; versionId: string };
 export function VersionConversation(props: Props) {
   const [opened, setOpened] = useState(false);
   return <details className="version-background version-conversation" onToggle={(event) => { if (event.currentTarget.open) setOpened(true); }}>
-    <summary>查看對話歷程</summary>
+    <summary>{t('test.viewConversation')}</summary>
     {opened ? <ConversationPages {...props} /> : null}
   </details>;
 }
@@ -46,13 +47,13 @@ function ConversationPages({ api, testId, versionId }: Props) {
   }, [load]);
 
   return <>
-    {messages.length ? <ol className="turns" role="list" aria-label="版本對話歷程">
+    {messages.length ? <ol className="turns" role="list" aria-label={t('test.versionConversation')}>
       {messages.map((message) => message.role === 'user'
         ? <UserTurn key={message.id} message={message} />
         : <AssistantTurn key={message.id} time={message.createdAt}><p className="message-content">{message.content}</p></AssistantTurn>)}
-    </ol> : !loading && !error ? <p className="muted">這次發佈的編輯週期沒有對話訊息。</p> : null}
-    {loading ? <Loading text="正在載入對話歷程…" /> : null}
+    </ol> : !loading && !error ? <p className="muted">{t('test.theEditingSessionBehindThisVersion')}</p> : null}
+    {loading ? <Loading text={t('test.loadingConversation')} /> : null}
     {error ? <Notice message={error} retry={() => { void load(nextCursor); }} /> : null}
-    {!loading && !error && nextCursor !== null ? <button className="button secondary compact" onClick={() => { void load(nextCursor); }}>載入更多訊息</button> : null}
+    {!loading && !error && nextCursor !== null ? <button className="button secondary compact" onClick={() => { void load(nextCursor); }}>{t('test.loadMoreMessages')}</button> : null}
   </>;
 }

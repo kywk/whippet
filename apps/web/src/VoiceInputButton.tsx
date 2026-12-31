@@ -1,3 +1,4 @@
+import { locale, t } from './i18n';
 import { useEffect, useRef, useState } from 'react';
 import { MicIcon } from './icons';
 
@@ -60,7 +61,7 @@ export function VoiceInputButton({ disabled, onTranscript }: { disabled: boolean
     const Constructor = browserSpeechRecognition();
     if (!Constructor) { wantsListening.current = false; setListening(false); setSupported(false); return; }
     const next = new Constructor();
-    next.lang = 'zh-TW';
+    next.lang = locale() === 'en' ? 'en-US' : 'zh-TW';
     next.continuous = true;
     next.interimResults = false;
     next.onresult = (event) => {
@@ -76,9 +77,9 @@ export function VoiceInputButton({ disabled, onTranscript }: { disabled: boolean
       if (event.error === 'no-speech') return;
       wantsListening.current = false;
       setListening(false);
-      if (event.error === 'language-not-supported') setError('目前的語音辨識服務不支援繁體中文，請用鍵盤輸入。');
-      else if (event.error === 'not-allowed' || event.error === 'service-not-allowed') setError('麥克風權限遭拒，請檢查瀏覽器權限。');
-      else setError('語音辨識失敗，請再試一次。');
+      if (event.error === 'language-not-supported') setError(t('common.theSpeechRecognitionServiceDoesNot'));
+      else if (event.error === 'not-allowed' || event.error === 'service-not-allowed') setError(t('common.microphoneAccessWasDeniedCheckThe'));
+      else setError(t('common.speechRecognitionFailedTryAgain'));
       try { next.stop(); } catch { /* Browser may have already stopped recognition. */ }
     };
     next.onend = () => {
@@ -89,7 +90,7 @@ export function VoiceInputButton({ disabled, onTranscript }: { disabled: boolean
     };
     recognition.current = next;
     try { next.start(); setListening(true); }
-    catch { recognition.current = null; wantsListening.current = false; setListening(false); setError('無法啟動語音辨識，請檢查麥克風權限。'); }
+    catch { recognition.current = null; wantsListening.current = false; setListening(false); setError(t('common.couldNotStartSpeechRecognitionCheck')); }
   }
 
   function toggle() {
@@ -100,11 +101,11 @@ export function VoiceInputButton({ disabled, onTranscript }: { disabled: boolean
   }
 
   return <>
-    <button className="button quiet compact voice-input-button" type="button" disabled={disabled && !listening} aria-label={listening ? '停止語音輸入' : '開始語音輸入'} aria-pressed={listening} onClick={toggle}>
+    <button className="button quiet compact voice-input-button" type="button" disabled={disabled && !listening} aria-label={listening ? t('common.stopVoiceInput') : t('common.startVoiceInput')} aria-pressed={listening} onClick={toggle}>
       <MicIcon />
-      <span>{listening ? '停止錄音' : '語音輸入'}</span>
+      <span>{listening ? t('common.stopRecording') : t('common.voiceInput')}</span>
     </button>
-    {listening ? <span className="voice-input-status" role="status">正在聆聽…</span> : null}
+    {listening ? <span className="voice-input-status" role="status">{t('common.listening')}</span> : null}
     {error ? <span className="voice-input-error" role="alert">{error}</span> : null}
   </>;
 }

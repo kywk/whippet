@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { useEffect, useRef, useState } from 'react';
 import { createLiveOfferHistory, createLiveSession } from './live';
 import type { LiveMode, LiveState } from './live';
@@ -26,7 +27,7 @@ export function LiveViewer({ target, apiBase }: { target: LiveTarget; apiBase: s
 
   useEffect(() => {
     if (!active || !enabled) {
-      setState({ phase: active ? 'idle' : 'ended', mode: preferredMode.current, reason: active ? '已停止監看。瀏覽器租約仍會繼續。' : 'Run 已結束，監看資源已釋放；可繼續查看任務結果。' });
+      setState({ phase: active ? 'idle' : 'ended', mode: preferredMode.current, reason: active ? t('live.liveViewStoppedTheBrowserLease') : t('live.theRunHasEndedAndLive') });
       return;
     }
     if (!video.current || !image.current) return;
@@ -41,26 +42,26 @@ export function LiveViewer({ target, apiBase }: { target: LiveTarget; apiBase: s
     return () => { controller.close(); if (session.current === controller) session.current = null; };
   }, [runId, sessionId, leaseId, apiBase, active, enabled, revision]);
 
-  const label = state.sensitivePaused ? '敏感輸入暫停' : state.phase === 'streaming' ? state.mode === 'webrtc' ? '監看中：WebRTC' : '監看中：JPEG 備援'
-    : ({ idle: '已停止監看', connecting: '監看連線中', waiting: '等待監看畫面', reconnecting: '監看重新連線中', paused: '監看已暫停', ended: '監看已結束', unavailable: '目前無法監看', error: '監看連線失敗' } as const)[state.phase];
+  const label = state.sensitivePaused ? t('live.pausedForSensitiveInput') : state.phase === 'streaming' ? state.mode === 'webrtc' ? t('live.liveWebrtc') : t('live.liveJpegFallback')
+    : ({ idle: t('live.liveViewStopped'), connecting: t('live.connectingToLiveView'), waiting: t('live.waitingForThePicture'), reconnecting: t('live.reconnectingToLiveView'), paused: t('live.liveViewPaused'), ended: t('live.liveViewEnded'), unavailable: t('live.liveViewUnavailable'), error: t('live.liveViewConnectionFailed') } as const)[state.phase];
   const controlsAvailable = enabled && active && !['ended', 'unavailable', 'error', 'paused'].includes(state.phase);
   function reconnect() { setEnabled(true); setRevision((value) => value + 1); }
 
   return <>
-    <p className="live-run">{target.kind === 'run' ? <>{runKindLabel(target.run)} · Run <span className="identifier">{target.run.id}</span></> : <>瀏覽器 session <span className="identifier">{target.sessionId.slice(0, 8)}</span></>}</p>
-    <div className="live-status" role="status" aria-label="監看連線狀態" data-testid="live-status"><strong>{label}</strong>{state.reason ? <p>{state.reason}</p> : null}</div>
+    <p className="live-run">{target.kind === 'run' ? <>{runKindLabel(target.run)} · Run <span className="identifier">{target.run.id}</span></> : <>{t('live.browserSession')}<span className="identifier">{target.sessionId.slice(0, 8)}</span></>}</p>
+    <div className="live-status" role="status" aria-label={t('live.liveViewConnectionStatus')} data-testid="live-status"><strong>{label}</strong>{state.reason ? <p>{state.reason}</p> : null}</div>
     <div className="live-media" data-transport={state.mode}>
-      <video ref={video} autoPlay muted playsInline aria-label="WebRTC 唯讀監看畫面" data-testid="live-video" hidden={state.mode !== 'webrtc' || state.phase === 'paused' || !enabled || !active} />
-      <img ref={image} alt="JPEG 備援唯讀監看畫面" data-testid="live-jpeg" hidden={state.mode !== 'jpeg' || state.phase === 'paused' || !enabled || !active} />
+      <video ref={video} autoPlay muted playsInline aria-label={t('live.webrtcLiveViewReadOnly')} data-testid="live-video" hidden={state.mode !== 'webrtc' || state.phase === 'paused' || !enabled || !active} />
+      <img ref={image} alt={t('live.jpegFallbackLiveViewReadOnly')} data-testid="live-jpeg" hidden={state.mode !== 'jpeg' || state.phase === 'paused' || !enabled || !active} />
       {state.phase !== 'streaming' ? <p className="live-placeholder">{label}</p> : null}
     </div>
     <div className="action-row">
-      <button className="button secondary" disabled={!active || state.sensitivePaused} onClick={reconnect}>重新連線</button>
-      <button className="button secondary" disabled={!controlsAvailable || state.mode === 'jpeg'} onClick={() => session.current?.switchMode('jpeg')}>切換 JPEG 備援</button>
-      <button className="button secondary" disabled={!controlsAvailable || state.mode === 'webrtc'} onClick={() => session.current?.switchMode('webrtc')}>嘗試 WebRTC</button>
-      {state.needsPlay ? <button className="button primary" disabled={!controlsAvailable} onClick={() => session.current?.play()}>播放監看畫面</button> : null}
-      <button className="button quiet" disabled={!enabled || !active} onClick={() => setEnabled(false)}>停止監看</button>
+      <button className="button secondary" disabled={!active || state.sensitivePaused} onClick={reconnect}>{t('live.reconnect')}</button>
+      <button className="button secondary" disabled={!controlsAvailable || state.mode === 'jpeg'} onClick={() => session.current?.switchMode('jpeg')}>{t('live.switchToJpegFallback')}</button>
+      <button className="button secondary" disabled={!controlsAvailable || state.mode === 'webrtc'} onClick={() => session.current?.switchMode('webrtc')}>{t('live.tryWebrtc')}</button>
+      {state.needsPlay ? <button className="button primary" disabled={!controlsAvailable} onClick={() => session.current?.play()}>{t('live.playLiveView')}</button> : null}
+      <button className="button quiet" disabled={!enabled || !active} onClick={() => setEnabled(false)}>{t('live.stopLiveView')}</button>
     </div>
-    <p className="inline-hint">{target.kind === 'run' ? '僅觀看，不提供鍵盤或滑鼠控制。停止監看或影像中斷不會取消 Run；切換最新 Run 不會自動改變這個監看目標。' : '僅觀看，不提供鍵盤或滑鼠控制。停止或關閉監看不會關閉瀏覽器租約。'}</p>
+    <p className="inline-hint">{target.kind === 'run' ? t('live.viewOnlyWithoutKeyboardOrMouse') : t('live.viewOnlyWithoutKeyboardOrMouse2')}</p>
   </>;
 }

@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import type { Plan, PlanStageInput, PlanSummary } from './types';
 
 export const PLAN_ACTIVE_POLL_MS = 3_000;
@@ -13,25 +14,25 @@ export function editableStage(stage: PlanStageInput): PlanStageInput {
 
 export function parseStageEditor(text: string, priorStageIDs: Iterable<string> = []): PlanStageInput[] {
   const value: unknown = JSON.parse(text);
-  if (!Array.isArray(value) || value.length < 1 || value.length > 32) throw new Error('Plan 必須包含 1–32 個 Stage。');
+  if (!Array.isArray(value) || value.length < 1 || value.length > 32) throw new Error(t('plan.aPlanMustContain132'));
   const seen = new Set<string>(priorStageIDs);
   const object = (item: unknown): item is Record<string, unknown> => Boolean(item && typeof item === 'object' && !Array.isArray(item));
   for (const item of value) {
-    if (!object(item) || Object.keys(item).some((key) => !['id', 'title', 'action', 'moduleTestId', 'moduleVersionId', 'module', 'args', 'bind'].includes(key))) throw new Error('Stage 只可編輯 id/title/action/moduleTestId/moduleVersionId/module/args/bind，不可送出執行狀態。');
-    if (typeof item.id !== 'string' || !item.id.trim() || item.id.length > 64 || seen.has(item.id) || typeof item.title !== 'string' || !item.title.trim()) throw new Error('Stage id 必須唯一且非空，title 不可空白。');
-    if (!['reuse', 'modify', 'create'].includes(String(item.action))) throw new Error('Stage action 僅支援 reuse、modify、create。');
+    if (!object(item) || Object.keys(item).some((key) => !['id', 'title', 'action', 'moduleTestId', 'moduleVersionId', 'module', 'args', 'bind'].includes(key))) throw new Error(t('plan.stagesCanOnlyIncludeIdTitle'));
+    if (typeof item.id !== 'string' || !item.id.trim() || item.id.length > 64 || seen.has(item.id) || typeof item.title !== 'string' || !item.title.trim()) throw new Error(t('plan.eachStageIdMustBeUnique'));
+    if (!['reuse', 'modify', 'create'].includes(String(item.action))) throw new Error(t('plan.stageActionMustBeReuseModify'));
     if (item.action === 'create') {
       const module = item.module;
-      if (!object(module) || Object.keys(module).some((key) => !['slug', 'moduleKind', 'description'].includes(key)) || typeof module.slug !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(module.slug) || !['setup', 'step', 'page'].includes(String(module.moduleKind)) || typeof module.description !== 'string' || item.moduleVersionId !== undefined || item.moduleTestId !== undefined) throw new Error('新建 Stage 需合法 slug、moduleKind、description，不可指定既有模組版本。');
-    } else if (typeof item.moduleVersionId !== 'string' || !item.moduleVersionId.trim() || item.module !== undefined) throw new Error('複用／修改 Stage 需固定 moduleVersionId，不可提供新建 module。');
-    if (item.moduleTestId !== undefined && typeof item.moduleTestId !== 'string') throw new Error('moduleTestId 必須是字串。');
-    if (item.bind !== undefined && typeof item.bind !== 'string') throw new Error('bind 必須是字串。');
-    if (!object(item.args)) throw new Error('args 必須是參數物件。');
+      if (!object(module) || Object.keys(module).some((key) => !['slug', 'moduleKind', 'description'].includes(key)) || typeof module.slug !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(module.slug) || !['setup', 'step', 'page'].includes(String(module.moduleKind)) || typeof module.description !== 'string' || item.moduleVersionId !== undefined || item.moduleTestId !== undefined) throw new Error(t('plan.aNewStageNeedsAValid'));
+    } else if (typeof item.moduleVersionId !== 'string' || !item.moduleVersionId.trim() || item.module !== undefined) throw new Error(t('plan.aReusedOrModifiedStageNeeds'));
+    if (item.moduleTestId !== undefined && typeof item.moduleTestId !== 'string') throw new Error(t('plan.moduletestidMustBeAString'));
+    if (item.bind !== undefined && typeof item.bind !== 'string') throw new Error(t('plan.bindMustBeAString'));
+    if (!object(item.args)) throw new Error(t('plan.argsMustBeAnObjectOf'));
     for (const [key, arg] of Object.entries(item.args)) {
-      if (['page', '__proto__', 'prototype', 'constructor'].includes(key) || !object(arg)) throw new Error('參數不可覆寫 page 或保留鍵。');
+      if (['page', '__proto__', 'prototype', 'constructor'].includes(key) || !object(arg)) throw new Error(t('plan.argumentsCannotOverridePageOrReserved'));
       if (arg.kind === 'binding') {
-        if (Object.keys(arg).some((key) => !['kind', 'stageId', 'path'].includes(key)) || typeof arg.stageId !== 'string' || !seen.has(arg.stageId) || !Array.isArray(arg.path) || arg.path.some((part) => typeof part !== 'string' || ['__proto__', 'prototype', 'constructor'].includes(part))) throw new Error('binding 只能引用前面 Stage，path 必須是安全字串陣列。');
-      } else if (arg.kind !== 'literal' || !Object.hasOwn(arg, 'value') || Object.keys(arg).some((key) => !['kind', 'value'].includes(key))) throw new Error('參數需為 literal/value 或 binding/stageId/path。');
+        if (Object.keys(arg).some((key) => !['kind', 'stageId', 'path'].includes(key)) || typeof arg.stageId !== 'string' || !seen.has(arg.stageId) || !Array.isArray(arg.path) || arg.path.some((part) => typeof part !== 'string' || ['__proto__', 'prototype', 'constructor'].includes(part))) throw new Error(t('plan.aBindingCanOnlyReferTo'));
+      } else if (arg.kind !== 'literal' || !Object.hasOwn(arg, 'value') || Object.keys(arg).some((key) => !['kind', 'value'].includes(key))) throw new Error(t('plan.argumentsMustUseLiteralValueOr'));
     }
     seen.add(item.id);
   }
@@ -66,19 +67,19 @@ const phaseActions: Record<string, string[]> = {
 };
 
 const reasons: Record<string, string> = {
-  intent_rejected: '需求未受理，已保留草稿。請補充測試範圍與預期。',
-  rate_limited: 'AI 服務暫時限流，已保留進度。請稍後查詢。',
-  invalid_output: 'AI 回覆格式不符，已保留上次草稿。請核對需求或聯絡管理員。',
-  budget_exhausted: '可用額度已用完，已保留目前成果。請縮小範圍或聯絡管理員。',
-  site_unreachable: '無法連線至測試網站，請管理員確認網址與連線設定。',
-  assertion_failed: '驗收結果與預期不符。保留原預期與失敗紀錄，請核對差異。',
-  user_cancelled: '已依要求停止，原紀錄保留，不會自動續跑。',
-  result_unknown: '結果尚未確認，請先查核網站上的訂單與資料，切勿重送。',
-  missing_report: '缺少驗證報告，請查詢原任務，暫時無法發佈。',
-  snapshot_mismatch: '版本或設定已變更，舊紀錄保留。請重新載入並核對。',
-  gateway_unavailable: '服務暫時無法連線，請查詢原任務。',
-  gateway_capability_mismatch: '執行環境不支援這項工作，請聯絡管理員。',
-  locator_failed: '找不到畫面元素，請核對失敗步驟與原始報告。',
+  get intent_rejected() { return t('plan.theRequestWasNotAcceptedThe'); },
+  get rate_limited() { return t('plan.theAiServiceIsRateLimited'); },
+  get invalid_output() { return t('plan.theAiReplyHasAnInvalid'); },
+  get budget_exhausted() { return t('plan.theBudgetIsUsedUpCurrent'); },
+  get site_unreachable() { return t('plan.couldNotConnectToTheTest'); },
+  get assertion_failed() { return t('plan.theResultDoesNotMatchWhat'); },
+  get user_cancelled() { return t('plan.stoppedAsRequestedTheOriginalRecord'); },
+  get result_unknown() { return t('plan.theResultIsNotConfirmedCheck'); },
+  get missing_report() { return t('plan.theValidationReportIsMissingCheck'); },
+  get snapshot_mismatch() { return t('plan.theVersionOrSettingsChangedThe'); },
+  get gateway_unavailable() { return t('plan.theServiceCannotBeReachedRight'); },
+  get gateway_capability_mismatch() { return t('plan.theRunEnvironmentDoesNotSupport'); },
+  get locator_failed() { return t('plan.aPageElementWasNotFound'); },
 };
 
 export function planControls(plan: Plan, revision: number, contextRevision?: number) {
@@ -99,11 +100,11 @@ export function planControls(plan: Plan, revision: number, contextRevision?: num
   const stageSource = stopped && !plan.validationRunId && blocked && !!source && source === w.runId && !!stage?.moduleTestId && stage.action !== 'reuse';
   const safeRetry = !reason || ['invalid_output', 'rate_limited', 'site_unreachable', 'locator_failed'].includes(reason);
   const difference = reason === 'assertion_failed' || !!w?.actions.includes('view_difference');
-  const message = !known ? '無法辨識目前進度，已停用操作。請重新載入。'
-    : w.phase === 'reconciling' ? (reason === 'user_cancelled' ? '取消中，正在等待回收。' : '正在核對這次執行結果並等待回收。') +
-      (w.delayed ? '已超過一分鐘。' : '') + '請先查核網站是否已變更，切勿重送。'
+  const message = !known ? t('plan.theCurrentProgressIsNotRecognized')
+    : w.phase === 'reconciling' ? (reason === 'user_cancelled' ? t('plan.cancelingWaitingForResourcesToBe') : t('plan.checkingTheResultOfThisRun')) +
+      (w.delayed ? t('plan.thisHasTakenMoreThanA') : '') + t('plan.checkWhetherTheSiteChangedFirst')
     : !current ? reasons.snapshot_mismatch : reason ? reasons[reason]
-    : !w.actions.length && w.phase !== 'published' ? '已保留進度，目前沒有可用操作。請聯絡工作區管理員。'
+    : !w.actions.length && w.phase !== 'published' ? t('plan.progressIsKeptButNoActions')
     : undefined;
   return {
     known, current, message, stage, difference,

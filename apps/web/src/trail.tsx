@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { corgiStopLabel, isActiveRun, isCustomReportPreviewRun } from './types';
@@ -18,64 +19,64 @@ export interface AuthorProgressStep {
 
 const TOOL_LABELS: Record<string, { running: string; done: string; failed: string }> = {
   read_draft: {
-    running: '正在讀取目前草稿內容…',
-    done: '已讀取目前草稿內容',
-    failed: '讀取草稿失敗',
+    get running() { return t('editor.readingTheCurrentDraft'); },
+    get done() { return t('editor.readTheCurrentDraft'); },
+    get failed() { return t('editor.couldNotReadTheDraft'); },
   },
   read_validation_report: {
-    running: '正在檢視最新驗證報告與錯誤診斷…',
-    done: '已檢視最新驗證報告與錯誤診斷',
-    failed: '讀取驗證報告失敗',
+    get running() { return t('editor.reviewingTheLatestValidationReportAnd'); },
+    get done() { return t('editor.reviewedTheLatestValidationReportAnd'); },
+    get failed() { return t('editor.couldNotReadTheValidationReport'); },
   },
   read_conversation_history: {
-    running: '正在回顧歷史對話背景…',
-    done: '已回顧歷史對話背景',
-    failed: '回顧歷史對話未完成',
+    get running() { return t('editor.reviewingTheConversationHistory'); },
+    get done() { return t('editor.reviewedTheConversationHistory'); },
+    get failed() { return t('editor.conversationHistoryReviewNotCompleted'); },
   },
   browser_navigate: {
-    running: '正在開啟瀏覽器並導覽至目標頁面…',
-    done: '已開啟瀏覽器並導覽至目標頁面',
-    failed: '目標頁面導覽失敗（正在檢測環境或範圍限制）',
+    get running() { return t('editor.openingTheBrowserAndGoingTo'); },
+    get done() { return t('editor.openedTheBrowserAndWentTo'); },
+    get failed() { return t('editor.couldNotOpenTheTargetPage'); },
   },
   browser_snapshot: {
-    running: '正在辨識網頁中的操作項目…',
-    done: '已辨識網頁中的操作項目',
-    failed: '擷取頁面結構失敗',
+    get running() { return t('editor.findingInteractiveItemsOnThePage'); },
+    get done() { return t('editor.foundInteractiveItemsOnThePage'); },
+    get failed() { return t('editor.couldNotCaptureThePageStructure'); },
   },
   browser_click: {
-    running: '正在瀏覽器點擊頁面元素並觀察變化…',
-    done: '已在瀏覽器點擊元素並觀察反應',
-    failed: '瀏覽器點擊操作未通過',
+    get running() { return t('editor.clickingAPageElementAndWatching'); },
+    get done() { return t('editor.clickedAnElementAndObservedThe'); },
+    get failed() { return t('editor.theBrowserClickDidNotSucceed'); },
   },
   browser_fill: {
-    running: '正在瀏覽器填入表單欄位…',
-    done: '已在瀏覽器填入表單欄位',
-    failed: '瀏覽器填表操作未通過',
+    get running() { return t('editor.fillingInFormFields'); },
+    get done() { return t('editor.filledInFormFields'); },
+    get failed() { return t('editor.theFormCouldNotBeFilled'); },
   },
   browser_login: {
-    running: '正在使用工作區角色執行登入流程…',
-    done: '已完成工作區角色登入操作',
-    failed: '角色登入操作未通過',
+    get running() { return t('editor.signingInWithAWorkspaceRole'); },
+    get done() { return t('editor.signedInWithAWorkspaceRole'); },
+    get failed() { return t('editor.roleSignInDidNotSucceed'); },
   },
   update_draft: {
-    running: '正在啟動 Playwright 自我試跑並驗證候選草稿…',
-    done: '已完成候選草稿自我試跑檢查',
-    failed: '候選草稿試跑檢查未通過',
+    get running() { return t('editor.startingAPlaywrightTrialRunTo'); },
+    get done() { return t('editor.finishedTheTrialRunOfThe'); },
+    get failed() { return t('editor.theCandidateDraftDidNotPass'); },
   },
   request_validation: {
-    running: '正在排入正式無金鑰驗證佇列…',
-    done: '已排入正式驗證佇列',
-    failed: '排入驗證佇列失敗',
+    get running() { return t('editor.addingToTheFormalValidationQueue'); },
+    get done() { return t('editor.addedToTheFormalValidationQueue'); },
+    get failed() { return t('editor.couldNotAddToTheValidation'); },
   },
   unknown: {
-    running: '正在執行輔助操作…',
-    done: '已完成輔助操作',
-    failed: '操作未受支援，已略過',
+    get running() { return t('editor.runningASupportingAction'); },
+    get done() { return t('editor.finishedASupportingAction'); },
+    get failed() { return t('editor.actionNotSupportedSkipped'); },
   },
 };
 
 export function parseAuthorProgress(events?: string[], mode: 'edit' | 'workspace' = 'edit'): { headline: string; steps: AuthorProgressStep[] } {
-  const defaultHeadline = mode === 'workspace' ? 'AI 正在分析需求並整理設定訪談…' : 'AI 正在分析需求與準備環境…';
+  const defaultHeadline = mode === 'workspace' ? t('editor.aiIsAnalyzingTheRequestAnd') : t('editor.aiIsAnalyzingTheRequestAnd2');
   if (!events || events.length === 0) {
     return { headline: defaultHeadline, steps: [] };
   }
@@ -91,12 +92,12 @@ export function parseAuthorProgress(events?: string[], mode: 'edit' | 'workspace
     if (kind === 'model') {
       if (state === 'running') {
         label = index === 1
-          ? (mode === 'workspace' ? 'AI 正在分析網站需求與規劃步驟（第 1 輪）…' : 'AI 正在分析測試需求與規劃步驟（第 1 輪）…')
-          : `AI 正在分析觀察結果並擬定下一步（第 ${index} 輪）…`;
+          ? (mode === 'workspace' ? t('editor.aiIsAnalyzingTheSiteRequest') : t('editor.aiIsAnalyzingTheTestRequest'))
+          : t('editor.aiIsAnalyzingWhatItFound', { index });
       } else if (state === 'done') {
-        label = index === 1 ? '已完成初步需求分析與步驟規劃（第 1 輪）' : `已完成第 ${index} 輪分析與決策`;
+        label = index === 1 ? t('editor.finishedTheFirstAnalysisAndStep') : t('editor.finishedAnalysisAndDecisionForRound', { index });
       } else {
-        label = `第 ${index} 輪模型推理中斷`;
+        label = t('editor.modelReasoningWasInterruptedInRound', { index });
       }
     } else {
       const labels = TOOL_LABELS[toolName ?? 'unknown'] ?? TOOL_LABELS.unknown;
@@ -110,7 +111,7 @@ export function parseAuthorProgress(events?: string[], mode: 'edit' | 'workspace
   const headline = runningStep
     ? runningStep.label
     : lastStep
-      ? (mode === 'workspace' ? 'AI 正在整理設定提案與回覆內容…' : 'AI 正在彙整試跑結果並撰寫回覆…')
+      ? (mode === 'workspace' ? t('editor.aiIsPreparingTheSetupProposal') : t('editor.aiIsCollectingTheTrialResults'))
       : defaultHeadline;
   return { headline, steps };
 }
@@ -133,22 +134,22 @@ export function AuthorLiveStatus({ run, mode = 'edit' }: { run?: Run; mode?: 'ed
     return () => clearInterval(id);
   }, [startIso]);
 
-  const statusText = !run ? '正在同步任務狀態…'
-    : external ? run.status === 'queued' || run.status === 'dispatched' ? '等待外部助手接單…'
-      : run.status === 'running' || run.status === 'collecting' ? '外部助手正在處理需求…'
-        : '正在同步任務狀態…'
-      : run.status === 'queued' ? '排隊中，等待開始…'
-        : run.status === 'dispatched' && steps.length === 0 ? '正在準備執行環境…'
+  const statusText = !run ? t('editor.syncingTaskStatus')
+    : external ? run.status === 'queued' || run.status === 'dispatched' ? t('editor.waitingForAnExternalAssistantTo')
+      : run.status === 'running' || run.status === 'collecting' ? t('editor.theExternalAssistantIsWorkingOn')
+        : t('editor.syncingTaskStatus')
+      : run.status === 'queued' ? t('editor.queuedWaitingToStart')
+        : run.status === 'dispatched' && steps.length === 0 ? t('editor.preparingTheRunEnvironment')
           : headline;
 
   return <div className="author-live-status">
     <div className="author-live-head">
       <span className="pending-line"><TypingDots /><strong aria-live="polite">{statusText}</strong></span>
       <span className="author-live-meta">
-        <span className="live-conn-dot" aria-hidden="true" />{external ? '任務經過' : '連線保持中'}{elapsedSec > 0 ? ` · ${elapsedSec}s` : ''}
+        <span className="live-conn-dot" aria-hidden="true" />{external ? t('editor.taskTimeline') : t('editor.connectionIsActive')}{elapsedSec > 0 ? ` · ${elapsedSec}s` : ''}
       </span>
     </div>
-    {steps.length > 0 ? <ol className="author-live-steps" aria-label="AI 執行與分析步驟">
+    {steps.length > 0 ? <ol className="author-live-steps" aria-label={t('editor.aiStepsAndAnalysis')}>
       {steps.slice(-6).map((step) => <li key={step.key} className={`author-step ${step.state}`}>
         <span className="author-step-icon" aria-hidden="true">
           {step.state === 'done' ? <CheckIcon /> : step.state === 'failed' ? <CloseIcon /> : <span className="step-pulse" />}
@@ -180,12 +181,12 @@ export function trailFromRuns(runs: RunActivity[], session: { id?: string; draft
   const summary = own.find((run) => run.kind === 'author' && run.authorMode === 'summary' && (!validation || Date.parse(run.createdAt) >= Date.parse(validation.createdAt)));
   if (author?.authorPartial && (!validation || Date.parse(validation.createdAt) <= Date.parse(author.createdAt))) {
     const stages: Stage[] = [
-      { key: 'author', label: '改稿', state: 'todo', detail: author.authorPartial.reason === 'checkpoint_saved' ? '候選已保存，請檢視剩餘工作後繼續' : '預算耗盡，保留部分結果；請檢視下一步', runId: author.id, at: stamp(author) },
-      { key: 'validate', label: '驗證', state: 'todo', detail: '自我試跑不等於正式驗證' },
-      { key: 'summary', label: '摘要', state: 'todo', detail: '等待正式驗證' },
-      { key: 'publish', label: '發佈', state: 'todo', detail: 'partial 不可直接發佈' },
+      { key: 'author', label: t('editor.draft'), state: 'todo', detail: author.authorPartial.reason === 'checkpoint_saved' ? t('editor.candidateSavedReviewTheRemainingWork') : t('editor.budgetUsedUpPartialResultsKept'), runId: author.id, at: stamp(author) },
+      { key: 'validate', label: t('common.validation'), state: 'todo', detail: t('editor.aTrialRunDoesNotCount') },
+      { key: 'summary', label: t('editor.summary'), state: 'todo', detail: t('editor.waitingForFormalValidation') },
+      { key: 'publish', label: t('editor.publish2'), state: 'todo', detail: t('editor.aPartialResultCannotBePublished') },
     ];
-    return { stages, headline: '部分完成，等待繼續', step: 1, running: false, failed: false, awaitingPublish: false };
+    return { stages, headline: t('editor.partlyFinishedWaitingToContinue'), step: 1, running: false, failed: false, awaitingPublish: false };
   }
   const aState = stateOf(author);
   const vState = validation ? stateOf(validation) : 'todo';
@@ -193,27 +194,27 @@ export function trailFromRuns(runs: RunActivity[], session: { id?: string; draft
   const publishReady = sState === 'done';
   const conversationalReply = aState === 'done' && (author?.authorRepliedOnly || session.latestTurnChangedDraft === false);
   const activeAuthorProgress = aState === 'active' && author?.authorEngine !== 'external' ? parseAuthorProgress(author?.progressEvents, 'edit').headline : undefined;
-  const externalAuthorDetail = author?.status === 'queued' || author?.status === 'dispatched' ? '等待外部助手接單'
-    : author?.status === 'running' || author?.status === 'collecting' ? '外部助手正在處理需求'
-      : author?.status === 'cancelling' ? corgiStopLabel(author) ?? '取消中' : undefined;
+  const externalAuthorDetail = author?.status === 'queued' || author?.status === 'dispatched' ? t('editor.waitingForAnExternalAssistantTo2')
+    : author?.status === 'running' || author?.status === 'collecting' ? t('editor.theExternalAssistantIsWorkingOn2')
+      : author?.status === 'cancelling' ? corgiStopLabel(author) ?? t('common.canceling') : undefined;
   const stages: Stage[] = [
-    { key: 'author', label: '改稿', state: author ? aState : 'done', detail: !author ? '腳本已儲存' : aState === 'active' ? (externalAuthorDetail ?? activeAuthorProgress ?? 'AI 分析與試跑中') : aState === 'done' ? (conversationalReply ? 'AI 已回覆，草稿維持原樣' : author.authorEngine === 'external' ? '外部助手已完成，請檢視草稿與正式驗證' : '試跑完成，已套用草稿') : '處理未成功', at: stamp(author), runId: author?.id },
-    { key: 'validate', label: '驗證', state: vState, detail: !validation ? '尚未驗證目前草稿' : vState === 'active' ? '正在真實執行腳本' : vState === 'done' ? '驗證通過，報告已保存' : '驗證未通過', at: stamp(validation), runId: validation?.id },
-    { key: 'summary', label: '摘要', state: sState, detail: corgiStopLabel(summary) ?? (sState === 'todo' ? '驗證通過後自動產生' : sState === 'active' ? summary?.authorEngine === 'external' ? summary.status === 'queued' || summary.status === 'dispatched' ? '等待外部助手接單' : '外部助手正在撰寫摘要' : 'AI 撰寫驗收摘要' : sState === 'done' ? '版本說明已就緒' : '摘要未成功，可重試'), at: stamp(summary), runId: summary?.id },
-    { key: 'publish', label: '發佈', state: publishReady ? 'active' : 'todo', detail: publishReady ? '請核對發佈條件' : 'AI 不會自動發佈', at: undefined },
+    { key: 'author', label: t('editor.draft'), state: author ? aState : 'done', detail: !author ? t('editor.scriptSaved') : aState === 'active' ? (externalAuthorDetail ?? activeAuthorProgress ?? t('editor.aiIsAnalyzingAndRunningA')) : aState === 'done' ? (conversationalReply ? t('editor.aiRepliedAndTheDraftIs') : author.authorEngine === 'external' ? t('editor.theExternalAssistantFinishedReviewThe') : t('editor.trialRunDoneAppliedToThe')) : t('editor.didNotSucceed'), at: stamp(author), runId: author?.id },
+    { key: 'validate', label: t('common.validation'), state: vState, detail: !validation ? t('editor.currentDraftNotValidatedYet') : vState === 'active' ? t('editor.runningTheScriptForReal') : vState === 'done' ? t('editor.validationPassedReportSaved') : t('common.validationFailed'), at: stamp(validation), runId: validation?.id },
+    { key: 'summary', label: t('editor.summary'), state: sState, detail: corgiStopLabel(summary) ?? (sState === 'todo' ? t('editor.generatedAutomaticallyAfterValidationPasses') : sState === 'active' ? summary?.authorEngine === 'external' ? summary.status === 'queued' || summary.status === 'dispatched' ? t('editor.waitingForAnExternalAssistantTo2') : t('editor.theExternalAssistantIsWritingThe') : t('editor.aiIsWritingTheAcceptanceSummary') : sState === 'done' ? t('editor.versionNotesAreReady') : t('editor.theSummaryDidNotSucceedYou')), at: stamp(summary), runId: summary?.id },
+    { key: 'publish', label: t('editor.publish2'), state: publishReady ? 'active' : 'todo', detail: publishReady ? t('editor.checkThePublishingRequirements') : t('editor.aiNeverPublishesAutomatically'), at: undefined },
   ];
   // 若改稿正在進行，後面各站都屬於舊 revision，一律退回待辦。
-  if (aState === 'active') for (const stage of stages.slice(1)) { stage.state = 'todo'; stage.at = undefined; stage.runId = undefined; stage.detail = stage.key === 'publish' ? 'AI 不會自動發佈' : stage.key === 'summary' ? '驗證通過後自動產生' : '改稿完成後驗證'; }
+  if (aState === 'active') for (const stage of stages.slice(1)) { stage.state = 'todo'; stage.at = undefined; stage.runId = undefined; stage.detail = stage.key === 'publish' ? t('editor.aiNeverPublishesAutomatically') : stage.key === 'summary' ? t('editor.generatedAutomaticallyAfterValidationPasses') : t('editor.validatesAfterDraftingIsDone'); }
   const failedStage = stages.find((stage) => stage.state === 'failed');
   const activeIndex = stages.findIndex((stage) => stage.state === 'active');
   const nextIndex = stages.findIndex((stage) => stage.state === 'todo');
   const step = failedStage ? stages.indexOf(failedStage) + 1 : activeIndex >= 0 ? activeIndex + 1 : nextIndex >= 0 ? nextIndex + 1 : 4;
   const running = stages.some((stage) => stage.state === 'active' && stage.key !== 'publish');
-  const headline = failedStage ? `${failedStage.label}未成功` : running ? `${stages[activeIndex].label}進行中` : publishReady ? '摘要完成，請檢視發佈資格' : validation?.status === 'succeeded' ? '驗證通過，產生摘要中' : conversationalReply ? 'AI 已回覆，草稿維持原樣' : author ? '改稿完成，待驗證' : '草稿進行中';
+  const headline = failedStage ? t('editor.didNotSucceed2', { label: failedStage.label }) : running ? t('editor.inProgress2', { label: stages[activeIndex].label }) : publishReady ? t('editor.summaryDoneCheckWhetherItIs') : validation?.status === 'succeeded' ? t('editor.validationPassedGeneratingSummary') : conversationalReply ? t('editor.aiRepliedAndTheDraftIs') : author ? t('editor.draftDoneWaitingForValidation') : t('editor.draftInProgress');
   return { stages, headline: corgiStopLabel(author) ?? corgiStopLabel(summary) ?? headline, step, running, failed: Boolean(failedStage), awaitingPublish: publishReady && !failedStage };
 }
 
-export const publishedTrail: Stage[] = (['author', 'validate', 'summary', 'publish'] as const).map((key, index) => ({ key, label: ['改稿', '驗證', '摘要', '發佈'][index], state: 'done' as const, detail: '' }));
+export const publishedTrail = (): Stage[] => (['author', 'validate', 'summary', 'publish'] as const).map((key, index) => ({ key, label: [t('editor.draft'), t('common.validation'), t('editor.summary'), t('editor.publish2')][index], state: 'done' as const, detail: '' }));
 
 export function isBadStatus(status: string): boolean { return BAD.includes(status); }
 
@@ -223,20 +224,20 @@ export function MiniTrail({ stages, bad }: { stages: Stage[]; bad?: boolean }) {
 }
 
 /** 對話中的「貨態軌跡」卡：一輪工作停在哪一站、各站時間與下一步。 */
-export function TrailCard({ trail, title = '這一輪的進度', footer, compact = false }: { trail: TrailSummary; title?: string; footer?: ReactNode; compact?: boolean }) {
+export function TrailCard({ trail, title = t('editor.progressInThisRound'), footer, compact = false }: { trail: TrailSummary; title?: string; footer?: ReactNode; compact?: boolean }) {
   const body = <ol className="trail-stations">
     {trail.stages.map((stage, index) => <li key={stage.key} className={`station ${stage.state}`} aria-current={stage.state === 'active' ? 'step' : undefined}>
       <span className="node" aria-hidden="true">{stage.state === 'done' ? <CheckIcon /> : stage.state === 'failed' ? <CloseIcon /> : index + 1}</span>
-      <span className="station-main"><strong>{stage.label}{stage.state === 'active' && stage.key !== 'publish' ? '中' : stage.state === 'failed' ? '未成功' : ''}</strong><small>{stage.detail}</small></span>
+      <span className="station-main"><strong>{stage.state === 'active' && stage.key !== 'publish' ? t('editor.inProgress3', { label: stage.label }) : stage.state === 'failed' ? t('editor.didNotSucceed2', { label: stage.label }) : stage.label}</strong><small>{stage.detail}</small></span>
       <time className="station-time">{formatClock(stage.at) || '—'}</time>
     </li>)}
   </ol>;
   return <section className={`artifact trail-card ${trail.running ? 'is-running' : ''} ${trail.failed ? 'is-failed' : ''}`} aria-label={title}>
     <header className="artifact-head">
       <strong>{title}</strong>
-      <span aria-live="polite" className="ds-status" data-tone={trail.failed ? 'danger' : trail.running ? 'warning' : trail.awaitingPublish ? 'success' : undefined}>{trail.headline} · 第 {trail.step}／4 站</span>
+      <span aria-live="polite" className="ds-status" data-tone={trail.failed ? 'danger' : trail.running ? 'warning' : trail.awaitingPublish ? 'success' : undefined}>{t('editor.stepOf4', { headline: trail.headline, step: trail.step })}</span>
     </header>
-    {compact ? <details className="trail-collapse"><summary>展開各站</summary>{body}</details> : body}
+    {compact ? <details className="trail-collapse"><summary>{t('editor.showAllSteps')}</summary>{body}</details> : body}
     {footer ? <footer className="artifact-foot">{footer}</footer> : null}
   </section>;
 }

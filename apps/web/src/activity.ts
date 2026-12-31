@@ -1,3 +1,4 @@
+import { t, useLocale } from './i18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { errorMessage } from './api';
 import { isActiveRun, STATUS_LABELS } from './types';
@@ -63,11 +64,15 @@ function useSeenSignatures(key: string, signatures: Record<string, string>, arri
 const runSignature = (run?: WorkspaceRunActivity) => run ? `${run.id}:${run.status}` : '';
 const resultTime = (run: WorkspaceRunActivity) => Date.parse(run.finishedAt ?? run.createdAt);
 
+function backgroundRunMessage(kind: string, succeeded: boolean) {
+  return succeeded ? t('shell.complete', { kind }) : t('shell.didNotSucceed', { kind });
+}
+
 function authorResultMessage(run: WorkspaceRunActivity) {
-  if (run.authorPartial) return 'AI 部分完成，等待繼續';
-  if (run.status !== 'succeeded') return `AI 任務${STATUS_LABELS[run.status]}`;
-  if (run.authorMode === 'summary') return 'AI 摘要已完成';
-  return run.authorRepliedOnly ? 'AI 已回覆' : 'AI 已完成';
+  if (run.authorPartial) return t('shell.aiPartlyFinishedWaitingToContinue');
+  if (run.status !== 'succeeded') return t('shell.aiTask', { value: STATUS_LABELS[run.status] });
+  if (run.authorMode === 'summary') return t('shell.aiSummaryDone');
+  return run.authorRepliedOnly ? t('shell.aiReplied') : t('shell.aiFinished');
 }
 
 type Results = Record<string, WorkspaceRunActivity | undefined>;
@@ -142,7 +147,7 @@ export function useActivity(api: WhippetApi, workspaceId: string, tests: Test[],
         const author = run.kind === 'author';
         const viewedId = author ? viewingRef.current.authorTestId : viewingRef.current.testId;
         if (!hidden && viewedId === run.testId) continue;
-        const message = author ? authorResultMessage(run) : `${run.kind === 'validation' ? '草稿驗證' : '正式執行'}${run.status === 'succeeded' ? '已完成' : '未成功'}`;
+        const message = author ? authorResultMessage(run) : backgroundRunMessage(run.kind === 'validation' ? t('shell.draftValidation') : t('common.publishedRun'), run.status === 'succeeded');
         if (author) batch.push({ id: run.id, testName: run.testName, message });
         if ((!author || hidden) && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
           try { new Notification(run.testName, { body: message, tag: run.id }); } catch { /* 通知失敗不影響任務。 */ }
@@ -221,6 +226,7 @@ export function useActivity(api: WhippetApi, workspaceId: string, tests: Test[],
   const seen = useSeenSignatures(SEEN_KEY, runKeys, results, selectedId);
   const seenAuthors = useSeenSignatures(`${AUTHOR_SEEN_KEY}.${userId}`, authorKeys, authorResults, viewedAuthorId);
 
+  const language = useLocale();
   const { activity, running, unread } = useMemo(() => {
     let runningCount = 0;
     let unreadCount = 0;
@@ -234,23 +240,23 @@ export function useActivity(api: WhippetApi, workspaceId: string, tests: Test[],
         if (test.kind === 'usecase' && session.status !== 'discarding') {
           stages = [];
           const editingRunning = runs.some((run) => run.editingSessionId === session.id && isActiveRun(run));
-          label = editingRunning ? '測試進行中 · 查看測試計畫' : '查看測試計畫';
+          label = editingRunning ? t('shell.testInProgressViewTestPlan') : t('shell.viewTestPlan');
         } else {
           const trail = trailFromRuns(runs, { id: session.id, draftRevision: session.draftRevision });
           stages = trail.stages; bad = trail.failed;
-          label = session.status === 'discarding' ? '正在放棄草稿' : `${trail.headline} · 第 ${trail.step}／4 站`;
+          label = session.status === 'discarding' ? t('shell.discardingDraft') : t('shell.stepOf4', { headline: trail.headline, step: trail.step });
         }
       } else if (test.publishedVersionId) {
         const formal = runs.find((run) => run.kind === 'run');
         // The publication trail is complete even for a failed run. Show
         // the actual outcome and time instead of four green segments.
-        stages = formal ? [] : publishedTrail;
+        stages = formal ? [] : publishedTrail();
         formalAt = formal?.createdAt;
         bad = Boolean(formal && ['failed', 'timed_out', 'interrupted'].includes(formal.status));
-        label = formal ? `已發佈 · ${STATUS_LABELS[formal.status]}` : '已發佈';
+        label = formal ? t('shell.published2', { value: STATUS_LABELS[formal.status] }) : t('common.published');
       } else {
         stages = [];
-        label = '尚未開始編輯';
+        label = t('shell.editingNotStarted');
       }
       const sig = runKeys[test.id];
       const author = authors[test.id];
@@ -264,7 +270,7 @@ export function useActivity(api: WhippetApi, workspaceId: string, tests: Test[],
       if (map[test.id].unread) unreadCount++;
     }
     return { activity: map, running: runningCount, unread: unreadCount };
-  }, [tests, runsByTest, runKeys, authors, authorKeys, seen, seenAuthors, selectedId, viewedAuthorId, results, authorResults]);
+  }, [tests, runsByTest, runKeys, authors, authorKeys, seen, seenAuthors, selectedId, viewedAuthorId, results, authorResults, language]);
 
   const enableNotifications = useCallback(async () => {
     if (typeof Notification === 'undefined') return;

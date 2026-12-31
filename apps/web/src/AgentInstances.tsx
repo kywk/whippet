@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { ApiError, errorMessage } from './api';
 import { AGENT_ROLE_LABELS } from './agentTypes';
@@ -50,32 +51,32 @@ export function AgentInstances({ api, source, workspaceId, workspaces, canManage
     setRevokeBusy(true); setRevokeError(undefined);
     try {
       await api.revokeInstance(workspaceId, source.id, revoking.id);
-      setNotice(`已撤銷「${revoking.name ?? revoking.id}」：停止新領件、續租與取密，進行中的工作轉入回收與對帳。`);
+      setNotice(t('agents.revokedItCanNoLongerClaim', { value: revoking.name ?? revoking.id }));
       setRevoking(undefined); retry();
-    } catch (cause) { setRevokeError(cause instanceof ApiError && cause.status === 404 ? '找不到此個體，可能已被撤銷。' : errorMessage(cause)); }
+    } catch (cause) { setRevokeError(cause instanceof ApiError && cause.status === 404 ? t('agents.instanceNotFoundItMayHave') : errorMessage(cause)); }
     finally { setRevokeBusy(false); }
   }
 
   const list = data ?? [];
-  return <section className="agent-instances" aria-label={`${source.name} 的配對與個體`}>
-    <h4>配對與個體</h4>
-    {canManage ? <PairingPanel api={api} source={source} workspaceId={workspaceId} workspaces={workspaces} onIssued={retry} /> : <p className="hint">只有具管理權的人可簽發配對碼或撤銷個體。</p>}
+  return <section className="agent-instances" aria-label={t('agents.pairingAndInstancesFor', { name: source.name })}>
+    <h4>{t('agents.pairingAndInstances')}</h4>
+    {canManage ? <PairingPanel api={api} source={source} workspaceId={workspaceId} workspaces={workspaces} onIssued={retry} /> : <p className="hint">{t('agents.onlyPeopleWithAdminAccessCan2')}</p>}
     <div role="status" aria-live="polite">
       {notice ? <Notice message={notice} /> : null}
       {error ? <Notice message={error} retry={retry} /> : null}
-      {loading && !data ? <span className="muted">正在載入個體…</span> : null}
+      {loading && !data ? <span className="muted">{t('agents.loadingInstances')}</span> : null}
     </div>
     <div className="action-row">
-      <button type="button" className="button secondary" disabled={loading} onClick={retry} aria-label={`重新整理個體（${source.name}）`}>{loading ? '更新中…' : '重新整理'}</button>
-      <span className="muted">每 {REFRESH_MS / 1000} 秒自動更新</span>
+      <button type="button" className="button secondary" disabled={loading} onClick={retry} aria-label={t('agents.refreshInstances', { name: source.name })}>{loading ? t('agents.updating') : t('agents.refresh')}</button>
+      <span className="muted">{t('agents.updatesEverySeconds', { value: REFRESH_MS / 1000 })}</span>
     </div>
-    {data && list.length === 0 ? <p className="muted">尚無配對個體。簽發一次性碼並在外部主機執行安裝指令後，個體會出現在這裡。</p> : null}
+    {data && list.length === 0 ? <p className="muted">{t('agents.noPairedInstancesYetIssueA')}</p> : null}
     <ul className="agent-instance-list">
       {list.map((instance) => <InstanceCard key={instance.id} api={api} workspaceId={workspaceId} instance={instance} now={now} canManage={canManage} onRevoke={() => { setRevoking(instance); setRevokeError(undefined); }} />)}
     </ul>
     <details className="agent-rotation">
-      <summary>憑證輪替與失聯處理</summary>
-      <p className="hint">Bridge 會以目前憑證自動輪替（舊世代立即失效），不需要在這裡操作，也不會再顯示任何秘密。個體失聯或憑證遺失時無法輪替：請簽發新的一次性碼重新配對，並撤銷舊個體。配對碼 10 分鐘內有效、只能兌換一次；回應遺失請撤銷後重新配對。</p>
+      <summary>{t('agents.credentialRotationAndLostInstances')}</summary>
+      <p className="hint">{t('agents.theBridgeRotatesWithItsCurrent')}</p>
     </details>
     {revoking ? <RevokeDialog instance={revoking} busy={revokeBusy} error={revokeError} onCancel={() => setRevoking(undefined)} onConfirm={() => void confirmRevoke()} /> : null}
   </section>;
@@ -93,31 +94,31 @@ function InstanceCard({ api, workspaceId, instance, now, canManage, onRevoke }: 
     </div>
     <p className={`hint${status === 'offline' ? ' agent-status-bad' : ''}`}>{text.hint}</p>
     <dl className="agent-facts">
-      <div><dt>版本</dt><dd>{instance.version ?? '—'}{instance.generation !== undefined ? ` · 憑證世代 ${instance.generation}` : ''}</dd></div>
-      <div><dt>容量</dt><dd>{instance.activeAttempts} / {instance.capacity} 席位使用中</dd></div>
-      <div><dt>最後心跳</dt><dd>{instance.lastSeenAt ? formatDate(instance.lastSeenAt) : '尚未回報'}</dd></div>
-      <div><dt>配對時間</dt><dd>{instance.pairedAt ? formatDate(instance.pairedAt) : '—'}{instance.revokedAt ? ` · 撤銷於 ${formatDate(instance.revokedAt)}` : ''}</dd></div>
-      <div><dt>能力</dt><dd>
-        {instance.playwright ? `Playwright ${instance.playwright}` : 'Playwright 未回報'}
-        {instance.browsers.length ? ` · 瀏覽器：${instance.browsers.join('、')}` : ''}
-        {instance.skills.length ? ` · 技能：${instance.skills.join('、')}` : ''}
+      <div><dt>{t('agents.version2')}</dt><dd>{instance.version ?? '—'}{instance.generation !== undefined ? t('agents.credentialGeneration', { generation: instance.generation }) : ''}</dd></div>
+      <div><dt>{t('agents.capacity')}</dt><dd>{t('agents.ofSlotsInUse', { activeAttempts: instance.activeAttempts, capacity: instance.capacity })}</dd></div>
+      <div><dt>{t('agents.lastHeartbeat')}</dt><dd>{instance.lastSeenAt ? formatDate(instance.lastSeenAt) : t('agents.notReportedYet')}</dd></div>
+      <div><dt>{t('agents.paired')}</dt><dd>{instance.pairedAt ? formatDate(instance.pairedAt) : '—'}{instance.revokedAt ? t('agents.revoked', { date: formatDate(instance.revokedAt) }) : ''}</dd></div>
+      <div><dt>{t('agents.capabilities')}</dt><dd>
+        {instance.playwright ? `Playwright ${instance.playwright}` : t('agents.playwrightNotReported')}
+        {instance.browsers.length ? t('agents.browsers', { value: instance.browsers.join(t('common.format')) }) : ''}
+        {instance.skills.length ? t('agents.skills', { value: instance.skills.join(t('common.format')) }) : ''}
       </dd></div>
     </dl>
     <div>
-      <strong className="agent-work-title">當前工作</strong>
-      {instance.work.length === 0 ? <p className="muted">目前沒有工作。</p> : <ul className="agent-work">
+      <strong className="agent-work-title">{t('agents.currentWork')}</strong>
+      {instance.work.length === 0 ? <p className="muted">{t('agents.noWorkRightNow')}</p> : <ul className="agent-work">
         {instance.work.map((w) => <li key={w.attemptId}>
           <span className="ds-status" data-tone={w.phase === 'reconciling' ? 'warning' : undefined}>{phaseText[w.phase]}</span>
-          {' '}嘗試 {w.attemptId}{w.runId ? ` · 執行 ${w.runId}` : ''}{w.stage ? ` · 階段 ${w.stage}` : ''}
-          {w.leaseExpiresAt && w.phase !== 'closed' ? ` · 租約至 ${formatDate(w.leaseExpiresAt)}` : ''}
-          <span className="hint agent-work-note">{w.phase === 'reconciling' ? '對帳中，不會自動改派、切模型或換執行位置。' : ''}{redispatchText(w.phase, w.reclaimed)}</span>
+          {t('agents.attempt', { value: ' ', attemptId: w.attemptId, value2: w.runId ? t('agents.run', { runId: w.runId }) : '', value3: w.stage ? t('agents.stage2', { stage: w.stage }) : '' })}
+          {w.leaseExpiresAt && w.phase !== 'closed' ? t('agents.leasedUntil', { date: formatDate(w.leaseExpiresAt) }) : ''}
+          <span className="hint agent-work-note">{w.phase === 'reconciling' ? t('agents.reconcilingWorkIsNotReassignedAnd') : ''}{redispatchText(w.phase, w.reclaimed)}</span>
         </li>)}
       </ul>}
     </div>
     {workspaceId && instance.state === 'connected' ? <AgentExecution api={api} workspaceId={workspaceId} instanceId={instance.id} instanceName={title} canManage={canManage} /> : null}
     {workspaceId && instance.state === 'connected' ? <AgentAccountModes api={api} workspaceId={workspaceId} instanceId={instance.id} instanceName={title} canManage={canManage} /> : null}
     {canManage && instance.state !== 'revoked' ? <div className="action-row">
-      <button type="button" className="button danger-button" onClick={onRevoke} aria-label={`撤銷個體（${title}）`}>撤銷</button>
+      <button type="button" className="button danger-button" onClick={onRevoke} aria-label={t('agents.revokeInstance', { title })}>{t('agents.revoke')}</button>
     </div> : null}
   </li>;
 }
@@ -128,13 +129,13 @@ function RevokeDialog({ instance, busy, error, onCancel, onConfirm }: { instance
   useEffect(() => { const el = dialog.current; el?.showModal(); cancelButton.current?.focus(); return () => el?.close(); }, []);
   const active = instance.work.filter((w) => w.phase !== 'closed').length;
   return <dialog ref={dialog} className="discard-dialog" aria-labelledby="revoke-title" onCancel={(e) => { if (busy) e.preventDefault(); else onCancel(); }}>
-    <h2 id="revoke-title">確認撤銷「{instance.name ?? instance.id}」？</h2>
-    <p>撤銷後此個體立即不能領取新工作、續租、呼叫工具或取得帳密，且無法復原；要再接單必須重新配對。</p>
-    <p>{active > 0 ? `目前有 ${active} 件進行中的工作，會進入回收與對帳；舊嘗試確認終止並回收前不能手動另派。` : '目前沒有進行中的工作。'}</p>
+    <h2 id="revoke-title">{t('agents.revoke2', { value: instance.name ?? instance.id })}</h2>
+    <p>{t('agents.theInstanceImmediatelyStopsClaimingWork')}</p>
+    <p>{active > 0 ? t('agents.inProgressAndWillMoveTo', { active }) : t('agents.noWorkInProgress')}</p>
     {error ? <div role="alert"><Notice message={error} /></div> : null}
     <div className="action-row">
-      <button type="button" className="button danger-button" disabled={busy} onClick={onConfirm}>{busy ? '撤銷中…' : '確認撤銷'}</button>
-      <button ref={cancelButton} type="button" className="button secondary" disabled={busy} onClick={onCancel}>取消</button>
+      <button type="button" className="button danger-button" disabled={busy} onClick={onConfirm}>{busy ? t('agents.revoking') : t('agents.revokeInstance2')}</button>
+      <button ref={cancelButton} type="button" className="button secondary" disabled={busy} onClick={onCancel}>{t('common.cancel')}</button>
     </div>
   </dialog>;
 }
@@ -165,34 +166,34 @@ function PairingPanel({ api, source, workspaceId, workspaces, onIssued }: Pairin
     finally { setBusy(false); }
   }
   async function copy(label: string, value: string) {
-    try { await navigator.clipboard.writeText(value); setCopied(`已複製${label}`); } catch { setCopied('無法自動複製，請手動選取文字。'); }
+    try { await navigator.clipboard.writeText(value); setCopied(t('agents.copied', { label })); } catch { setCopied(t('agents.couldNotCopyAutomaticallySelectThe')); }
   }
 
   return <div className="agent-pairing">
     <form className="agent-form" onSubmit={(e) => { e.preventDefault(); if (valid && !busy) void issue(); }}>
-      <fieldset><legend>此配對碼可服務的角色</legend>
+      <fieldset><legend>{t('agents.rolesThisPairingCodeCanServe')}</legend>
         {source.roles.map((role) => <label key={role} className="agent-check"><input type="checkbox" checked={roles.includes(role)} onChange={() => setRoles((r) => toggle(r, role))} />{AGENT_ROLE_LABELS[role]}</label>)}
       </fieldset>
-      {workspaceId ? <p className="hint">此工作區來源的個體只能服務本工作區。</p> : <fieldset><legend>可服務的工作區</legend>
-        {(workspaces ?? []).length === 0 ? <span className="muted">沒有可選的工作區。</span> : workspaces!.map((w) => <label key={w.id} className="agent-check"><input type="checkbox" checked={picked.includes(w.id)} onChange={() => setPicked((p) => toggle(p, w.id))} />{w.name}</label>)}
+      {workspaceId ? <p className="hint">{t('agents.instancesFromAWorkspaceSourceOnly')}</p> : <fieldset><legend>{t('agents.workspacesItCanServe')}</legend>
+        {(workspaces ?? []).length === 0 ? <span className="muted">{t('agents.noWorkspacesToChooseFrom')}</span> : workspaces!.map((w) => <label key={w.id} className="agent-check"><input type="checkbox" checked={picked.includes(w.id)} onChange={() => setPicked((p) => toggle(p, w.id))} />{w.name}</label>)}
       </fieldset>}
       <div className="action-row">
-        <button type="submit" className="button primary" disabled={!valid || busy} aria-describedby={`${uid}-once`}>{busy ? '簽發中…' : pairing ? '再簽發一組新碼' : '簽發一次性配對碼'}</button>
+        <button type="submit" className="button primary" disabled={!valid || busy} aria-describedby={`${uid}-once`}>{busy ? t('agents.issuing2') : pairing ? t('agents.issueAnotherCode') : t('agents.issueOneTimePairingCode')}</button>
       </div>
-      <p id={`${uid}-once`} className="hint">配對碼只顯示一次，10 分鐘內有效、只能兌換一次；重新整理或關閉後無法再查看。</p>
+      <p id={`${uid}-once`} className="hint">{t('agents.thePairingCodeIsShownOnly')}</p>
     </form>
     {error ? <div role="alert"><Notice message={error} /></div> : null}
-    {pairing ? <div className="agent-secret" role="group" aria-label="一次性配對碼">
-      <p className="agent-status-bad"><strong>請現在複製：</strong>此碼不會再次顯示。{expired ? '' : `剩餘 ${Math.floor(remaining / 60)} 分 ${String(remaining % 60).padStart(2, '0')} 秒（到期時間 ${formatDate(pairing.expiresAt)}）。`}</p>
-      <label className="settings-field">一次性碼
+    {pairing ? <div className="agent-secret" role="group" aria-label={t('agents.oneTimePairingCode')}>
+      <p className="agent-status-bad"><strong>{t('agents.copyItNow')}</strong>{t('agents.thisCodeWillNotBeShown', { value: expired ? '' : t('agents.minSLeftExpires', { floor: Math.floor(remaining / 60), padStart: String(remaining % 60).padStart(2, '0'), date: formatDate(pairing.expiresAt) }) })}</p>
+      <label className="settings-field">{t('agents.oneTimeCode')}
         <input className="text-input agent-code" readOnly value={pairing.code} onFocus={(e) => e.currentTarget.select()} autoComplete="off" /></label>
-      <label className="settings-field">安裝指令
+      <label className="settings-field">{t('agents.installCommand')}
         <textarea className="text-input agent-code" readOnly rows={3} value={pairing.installCommand} onFocus={(e) => e.currentTarget.select()} /></label>
       {pairing.installSteps.length ? <ol className="agent-steps">{pairing.installSteps.map((s, i) => <li key={i}>{s}</li>)}</ol> : null}
       <div className="action-row">
-        <button type="button" className="button secondary" onClick={() => void copy('一次性碼', pairing.code)}>複製碼</button>
-        <button type="button" className="button secondary" onClick={() => void copy('安裝指令', pairing.installCommand)}>複製安裝指令</button>
-        <button type="button" className="button secondary" onClick={() => { setPairing(undefined); setCopied(undefined); }}>我已保存，關閉並清除</button>
+        <button type="button" className="button secondary" onClick={() => void copy(t('agents.oneTimeCode'), pairing.code)}>{t('agents.copyCode')}</button>
+        <button type="button" className="button secondary" onClick={() => void copy(t('agents.installCommand'), pairing.installCommand)}>{t('agents.copyInstallCommand')}</button>
+        <button type="button" className="button secondary" onClick={() => { setPairing(undefined); setCopied(undefined); }}>{t('agents.iSavedItCloseAndClear')}</button>
       </div>
       <div role="status" aria-live="polite">{copied ? <span className="muted">{copied}</span> : null}</div>
     </div> : null}

@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import type { ReactNode } from 'react';
 import { Button, DataTable } from '@agent-gateway/ui';
 import { formatDate, Loading, Notice, ReportLink, RunProblem, RunStatusBadge, runKindLabel } from './components';
@@ -34,17 +35,17 @@ interface Props {
 export function RunHistory({ api, apiBase, runs, group, showReportChoice, loading, loadingMore, hasMore, error, pollError, polling, onRefresh, onRetry, onLoadMore, onRun, onWatch, liveView }: Props) {
   const formal = group === 'formal';
   const latest = runs[0];
-  const latestTitle = formal ? '最近一次正式執行' : '最近編輯結果';
-  const historyTitle = formal ? '正式執行歷史' : 'AI 與草稿驗證紀錄';
+  const latestTitle = formal ? t('test.latestPublishedRun') : t('test.latestEditingResults');
+  const historyTitle = formal ? t('test.publishedRuns') : t('test.aiAndDraftValidationRuns');
   return <section className={`run-history${formal ? ' overview-history' : ''}`} aria-labelledby={`${group}-history-title`}>
     <div className="section-heading run-history-heading">
       <h2 id={`${group}-history-title`}>{historyTitle} <span className="count">{runs.length}</span></h2>
-      <Button compact disabled={loading} onClick={onRefresh}><RefreshIcon />{loading ? '更新中…' : '重新整理紀錄'}</Button>
+      <Button compact disabled={loading} onClick={onRefresh}><RefreshIcon />{loading ? t('test.updating') : t('test.refreshRuns')}</Button>
     </div>
     {error ? <Notice message={error} retry={onRetry} /> : pollError ? <Notice message={pollError} retry={onRefresh} /> : null}
-    {loading && !latest ? <Loading text={`正在載入${historyTitle}…`} /> : null}
+    {loading && !latest ? <Loading text={t('test.loading', { historyTitle })} /> : null}
     {latest ? <section className="latest-section" aria-labelledby={`${group}-latest-title`}>
-      <div className="section-heading"><h3 id={`${group}-latest-title`}>{latestTitle}</h3>{polling && runs.some(isActiveRun) ? <span className="refresh-status" role="status">自動更新中</span> : null}</div>
+      <div className="section-heading"><h3 id={`${group}-latest-title`}>{latestTitle}</h3>{polling && runs.some(isActiveRun) ? <span className="refresh-status" role="status">{t('test.updatingAutomatically')}</span> : null}</div>
       <div className="latest-run">
         <div className="latest-summary">
           <RunStatusBadge run={latest} />
@@ -52,27 +53,27 @@ export function RunHistory({ api, apiBase, runs, group, showReportChoice, loadin
           <time dateTime={latest.createdAt}>{formatDate(latest.createdAt)}</time>
           {formal && latest.startedAt ? <span className="latest-duration">{duration(latest)}</span> : null}
           {showReportChoice && latest.customReportEnabled !== undefined ? <span>{reportChoice(latest)}</span> : null}
-          {latest.kind === 'author' ? <span>{latest.authorMode === 'summary' ? '結果見驗收摘要' : '撰寫結果見對話'}</span> : <ReportLink reportUrl={latest.reportUrl} apiBase={apiBase} />}
+          {latest.kind === 'author' ? <span>{latest.authorMode === 'summary' ? t('test.seeTheAcceptanceSummary') : t('test.seeTheConversation')}</span> : <ReportLink reportUrl={latest.reportUrl} apiBase={apiBase} />}
           <FeedbackReportLink url={latest.feedbackReportUrl} />
         </div>
         <RunProblem run={latest} />
-        {latest.kind !== 'author' && latest.error ? <details className="error-details"><summary>查看技術細節</summary><pre className="run-error">{diagnostic(latest.error)}</pre></details> : null}
+        {latest.kind !== 'author' && latest.error ? <details className="error-details"><summary>{t('test.viewTechnicalDetails')}</summary><pre className="run-error">{diagnostic(latest.error)}</pre></details> : null}
         {isActiveRun(latest) && (onWatch || onRun) ? <div className="action-row">
-          {onWatch && canWatchRun(latest) ? <button className="button secondary compact" onClick={() => onWatch(latest)}>開始監看</button> : null}
+          {onWatch && canWatchRun(latest) ? <button className="button secondary compact" onClick={() => onWatch(latest)}>{t('common.watchLive')}</button> : null}
           {onRun ? <CancelRunButton api={api} run={latest} onUpdated={onRun} /> : null}
         </div> : null}
       </div>
     </section> : null}
     {liveView}
-    {runs.length ? <DataTable caption={`${historyTitle}，最新紀錄在前`}>
-        <thead><tr><th scope="col">執行結果</th>{formal ? null : <th scope="col">種類</th>}<th scope="col">建立時間</th><th scope="col" className="run-duration-col">耗時</th><th scope="col">報告／操作</th></tr></thead>
+    {runs.length ? <DataTable caption={t('test.newestFirst', { historyTitle })}>
+        <thead><tr><th scope="col">{t('test.result2')}</th>{formal ? null : <th scope="col">{t('test.type')}</th>}<th scope="col">{t('test.created')}</th><th scope="col" className="run-duration-col">{t('test.duration')}</th><th scope="col">{t('test.reportActions')}</th></tr></thead>
         <tbody>{runs.map((run) => <tr key={run.id} data-run-id={run.id} data-version-id={run.versionId}>
           <td>
             <RunStatusBadge run={run} />
-            <AdvancedInfo run={run}><p>編寫方式 · {scriptOriginLabel(run.scriptOrigin)}</p></AdvancedInfo>
+            <AdvancedInfo run={run}><p>{t('test.writtenBy', { scriptOriginLabel: scriptOriginLabel(run.scriptOrigin) })}</p></AdvancedInfo>
             {showReportChoice && run.customReportEnabled !== undefined ? <span className="run-origin">{reportChoice(run)}</span> : null}
             {isBadStatus(run.status) ? <details className="error-details">
-              <summary>查看處理建議</summary>
+              <summary>{t('test.viewSuggestedFix')}</summary>
               <RunProblem run={run} />
             </details> : null}
           </td>
@@ -80,22 +81,22 @@ export function RunHistory({ api, apiBase, runs, group, showReportChoice, loadin
           <td><time dateTime={run.createdAt}>{formatDate(run.createdAt)}</time>{formal && run.startedAt ? <span className="run-mobile-duration">{duration(run)}</span> : null}</td>
           <td className="run-duration-col col-nowrap">{duration(run)}</td>
           <td><div className="run-actions">
-            {run.kind === 'author' ? <span className="muted col-nowrap">{run.authorMode === 'summary' ? '結果見驗收摘要' : '撰寫結果見對話'}</span> : <>
+            {run.kind === 'author' ? <span className="muted col-nowrap">{run.authorMode === 'summary' ? t('test.seeTheAcceptanceSummary') : t('test.seeTheConversation')}</span> : <>
               <ReportLink reportUrl={run.reportUrl} apiBase={apiBase} />
               <FeedbackReportLink url={run.feedbackReportUrl} />
               <RunArtifacts api={api} apiBase={apiBase} run={run} />
               {run.kind === 'validation' ? <HistoryEvidence api={api} runId={run.id} /> : null}
             </>}
             {isActiveRun(run) ? <>
-              {onWatch && canWatchRun(run) ? <button className="button secondary compact" aria-label={`開始監看任務 ${run.id}`} onClick={() => onWatch(run)}>開始監看</button> : null}
+              {onWatch && canWatchRun(run) ? <button className="button secondary compact" aria-label={t('test.watchTaskLive', { id: run.id })} onClick={() => onWatch(run)}>{t('common.watchLive')}</button> : null}
               {onRun ? <CancelRunButton api={api} run={run} onUpdated={onRun} /> : null}
             </> : null}
           </div></td>
         </tr>)}</tbody>
       </DataTable> : !loading && !error ? <p className="run-history-empty muted">
-        {hasMore ? `已載入的頁面中沒有${formal ? '正式執行' : 'AI 撰寫或草稿驗證'}紀錄。` : formal ? '尚無正式執行紀錄。' : '尚無 AI 撰寫或草稿驗證紀錄。'}
+        {hasMore ? t('test.noOnTheLoadedPages', { value: formal ? t('common.publishedRun') : t('test.aiAuthoringOrDraftValidation') }) : formal ? t('test.noPublishedRunsYet') : t('test.noAiAuthoringOrDraftValidation')}
       </p> : null}
-    {hasMore ? <div className="history-pagination"><Button compact disabled={loading || loadingMore} onClick={onLoadMore}>{loadingMore ? '載入中…' : '載入更多執行紀錄'}</Button></div> : null}
+    {hasMore ? <div className="history-pagination"><Button compact disabled={loading || loadingMore} onClick={onLoadMore}>{loadingMore ? t('test.loading2') : t('test.loadMoreRuns')}</Button></div> : null}
   </section>;
 }
 
@@ -105,19 +106,19 @@ function FeedbackReportLink({ url }: { url?: string }) {
     const target = new URL(url);
     if (!['https:', 'http:'].includes(target.protocol) || target.username || target.password ||
         target.search || target.hash) return null;
-    return <a className="report-link" href={target.href} target="_blank" rel="noopener noreferrer" aria-label="查看回饋單（新分頁）">查看回饋單</a>;
+    return <a className="report-link" href={target.href} target="_blank" rel="noopener noreferrer" aria-label={t('test.viewFeedbackTicketNewTab')}>{t('test.viewFeedbackTicket')}</a>;
   } catch {
     return null;
   }
 }
 
 function reportChoice(run: Run): string {
-  return run.customReportEnabled ? '已啟用客製報告' : '未啟用客製報告';
+  return run.customReportEnabled ? t('test.customReportOn') : t('test.customReportOff');
 }
 
 function duration(run: Run): string {
   if (!run.startedAt) return '—';
-  if (!run.finishedAt) return isActiveRun(run) ? '執行中' : '—';
+  if (!run.finishedAt) return isActiveRun(run) ? t('common.running') : '—';
   const elapsed = Date.parse(run.finishedAt) - Date.parse(run.startedAt);
-  return Number.isFinite(elapsed) ? `${Math.max(0, elapsed / 1000).toFixed(1)} 秒` : '—';
+  return Number.isFinite(elapsed) ? t('test.s', { toFixed: Math.max(0, elapsed / 1000).toFixed(1) }) : '—';
 }

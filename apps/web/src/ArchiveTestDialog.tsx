@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { useEffect, useRef, useState } from 'react';
 import { errorMessage } from './api';
 import { Notice } from './components';
@@ -36,12 +37,12 @@ export function ArchiveTestDialog({ api, test, activeEditing, onCancel, onArchiv
 
   return <dialog ref={dialogRef} className="script-edit-dialog" aria-labelledby="archive-dialog-title" aria-describedby="archive-dialog-description"
     onCancel={(event) => { event.preventDefault(); if (!busy) onCancel(); }}>
-    <h2 id="archive-dialog-title">封存「{test.name}」？</h2>
-    <p id="archive-dialog-description">{activeEditing ? '請完成發佈或放棄草稿後，再封存這個測試。' : '封存後可從「已封存測試」查看版本與報告。已排入的執行會繼續。'}</p>
+    <h2 id="archive-dialog-title">{t('test.archive', { name: test.name })}</h2>
+    <p id="archive-dialog-description">{activeEditing ? t('test.publishOrDiscardTheDraftBefore') : t('test.afterArchivingVersionsAndReportsStay')}</p>
     {error ? <Notice message={error} /> : null}
     <div className="action-row">
-      <button type="button" className="button secondary" disabled={busy} onClick={onCancel}>取消</button>
-      {!activeEditing ? <button type="button" className="button danger-button" disabled={busy} onClick={() => { void archive(); }}>{busy ? '封存中…' : '確認封存'}</button> : null}
+      <button type="button" className="button secondary" disabled={busy} onClick={onCancel}>{t('common.cancel')}</button>
+      {!activeEditing ? <button type="button" className="button danger-button" disabled={busy} onClick={() => { void archive(); }}>{busy ? t('test.archiving') : t('test.archiveTest')}</button> : null}
     </div>
   </dialog>;
 }

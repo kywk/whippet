@@ -297,7 +297,7 @@ p { line-height: 1.7; }
 .rail-tools-panel {
   position: fixed; inset: auto auto calc(var(--rail-bottom) + var(--rail-foot-height) + 6px) var(--rail-inset);
   width: calc(var(--rail-width) - 2 * var(--rail-inset));
-  max-height: min(72svh, 520px, 100dvh - var(--rail-bottom) - var(--rail-foot-height) - 14px); margin: 0;
+  max-height: min(72svh, 610px, 100dvh - var(--rail-bottom) - var(--rail-foot-height) - 14px); margin: 0;
   padding: 4px; border: 1px solid var(--line); border-radius: 10px;
   background: var(--surface); color: var(--ink); box-shadow: var(--float-shadow);
   overflow-y: auto; overscroll-behavior-y: contain; scrollbar-width: thin;
@@ -775,6 +775,7 @@ td time { white-space: nowrap; font-variant-numeric: tabular-nums; }
 }
 select.text-input { display: flex; }
 .text-input:disabled { background-color: var(--ground); color: var(--muted); }
+:lang(en) .directory-tools > label select { margin-inline-start: 8px; }
 .settings-fieldset { min-width: 0; margin: 16px 0; padding: 0; border: 0; display: grid; gap: 12px; }
 .settings-fieldset legend { margin-bottom: 4px; padding: 0; font-size: var(--ds-text-body); font-weight: 700; }
 .settings-meta { color: var(--muted); font-size: var(--ds-text-meta); }

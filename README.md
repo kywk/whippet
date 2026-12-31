@@ -9,6 +9,7 @@
 1. 準備 Docker、Compose v2 以上及 `openssl`，依[本機啟動與停止指令](deploy/README.md#本機啟動)建置並載入範例。
 2. 開啟 [Whippet](http://localhost:18080)，以預選的 **QA User** 登入。若已設定 `WHIPPET_ADMIN_TOKEN`，需輸入管理 key。
 3. 執行「固定頁面：成功範例」並查看報告。再跑「固定頁面：斷言失敗範例」，預期結果為 `failed`。兩者都使用本機 HTML。
+4. 介面語言與主題在登入頁右上角「顯示設定」或側欄「更多功能」切換，選擇會保留在此瀏覽器。
 
 ## 部署與使用
 

@@ -1,10 +1,11 @@
+import { t } from './i18n';
 import { type ReactNode, useCallback, useState } from 'react';
 import { Loading, Notice, StatusBadge } from './components';
 import { useResource } from './hooks';
 import type { Test, WhippetApi } from './types';
 import './platform-preview.css';
 
-const kindNames: Record<string, string> = { setup: '前置準備', step: '操作步驟', page: '頁面操作' };
+const kindNames: Record<string, string> = { get setup() { return t('shell.setup'); }, get step() { return t('shell.action'); }, get page() { return t('shell.pageAction'); } };
 
 interface CatalogProps {
   api: WhippetApi; workspaceId: string; testsById: ReadonlyMap<string, Test>;
@@ -21,21 +22,21 @@ export function ModuleCatalog({ api, workspaceId, testsById, onOpenTest, action,
   const filtered = (catalog.data ?? []).filter(({ name, module }) =>
     `${name} ${module.slug} ${module.moduleKind} ${kindNames[module.moduleKind] ?? ''}`.toLowerCase().includes(term));
   const selected = filtered.find((item) => item.versionId === selectedId) ?? filtered[0];
-  return <div className="platform-preview" aria-label="共用步驟庫">
+  return <div className="platform-preview" aria-label={t('shell.sharedSteps')}>
     <header className="ds-head">
-      <div><h1 className="ds-title">共用步驟庫</h1><p className="ds-lead">此工作區已發佈、可在測試中重用的步驟。</p></div>
-      <div className="ds-actions">{action}<button className="button secondary" disabled={catalog.loading} onClick={catalog.retry}>重新載入</button></div>
+      <div><h1 className="ds-title">{t('shell.sharedSteps')}</h1><p className="ds-lead">{t('shell.publishedStepsInThisWorkspaceThat')}</p></div>
+      <div className="ds-actions">{action}<button className="button secondary" disabled={catalog.loading} onClick={catalog.retry}>{t('common.reload')}</button></div>
     </header>
     {children}
-    {catalog.loading ? <Loading text="正在載入共用步驟…" /> : null}
-    {catalog.error ? <Notice message={`無法載入共用步驟，暫時不能確認是否可用。${catalog.error}`} retry={catalog.retry} /> : null}
+    {catalog.loading ? <Loading text={t('shell.loadingSharedSteps')} /> : null}
+    {catalog.error ? <Notice message={t('shell.couldNotLoadSharedStepsSo', { error: catalog.error })} retry={catalog.retry} /> : null}
     {catalog.data ? <>
-      <label className="platform-field">搜尋共用步驟
-        <input type="search" className="text-input" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="名稱、slug 或類型" />
+      <label className="platform-field">{t('shell.searchSharedSteps')}
+        <input type="search" className="text-input" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t('shell.nameSlugOrType')} />
       </label>
-      {filtered.length === 0 ? <p role="status">{catalog.data.length ? '沒有符合的共用步驟。' : '此工作區尚無已發佈的共用步驟。'}</p> : null}
+      {filtered.length === 0 ? <p role="status">{catalog.data.length ? t('shell.noMatchingSharedSteps') : t('shell.thisWorkspaceHasNoPublishedShared')}</p> : null}
       {selected ? <div className="platform-catalog">
-        <section className="ds-panel"><div className="ds-panel-head"><h2>已發佈共用步驟</h2></div>
+        <section className="ds-panel"><div className="ds-panel-head"><h2>{t('shell.publishedSharedSteps')}</h2></div>
           <ul className="platform-modules">{filtered.map((item) => <li key={item.versionId}>
             <button aria-pressed={item.versionId === selected.versionId} onClick={() => setSelectedId(item.versionId)}>
               <strong>{item.name}</strong><span>{kindNames[item.module.moduleKind] ?? item.module.moduleKind}</span><code>@lib/{item.module.slug}</code>
@@ -43,26 +44,26 @@ export function ModuleCatalog({ api, workspaceId, testsById, onOpenTest, action,
           </li>)}</ul>
         </section>
         <section className="ds-panel"><div className="ds-panel-head"><h2>{selected.name}</h2></div>
-          <p>{selected.description || '未提供說明。'}</p>
+          <p>{selected.description || t('shell.noDescription')}</p>
           <dl className="ds-facts">
-            <dt>輸入</dt><dd>{selected.module.inputs || '未提供'}</dd>
-            <dt>回傳</dt><dd>{selected.module.returns || '未提供'}</dd>
-            <dt>前置狀態</dt><dd>{selected.module.preconditions || '未提供'}</dd>
-            <dt>後置狀態</dt><dd>{selected.module.postconditions || '未提供'}</dd>
-            <dt>驗證</dt><dd>{selected.validationStatus ? <StatusBadge status={selected.validationStatus} /> : <span className="muted">未提供驗證狀態</span>}</dd>
+            <dt>{t('shell.input')}</dt><dd>{selected.module.inputs || t('shell.notProvided')}</dd>
+            <dt>{t('shell.returns')}</dt><dd>{selected.module.returns || t('shell.notProvided')}</dd>
+            <dt>{t('shell.stateBefore')}</dt><dd>{selected.module.preconditions || t('shell.notProvided')}</dd>
+            <dt>{t('shell.stateAfter')}</dt><dd>{selected.module.postconditions || t('shell.notProvided')}</dd>
+            <dt>{t('common.validation')}</dt><dd>{selected.validationStatus ? <StatusBadge status={selected.validationStatus} /> : <span className="muted">{t('shell.noValidationStatus')}</span>}</dd>
           </dl>
-          <h3>使用中的測試</h3>
+          <h3>{t('shell.usedByTests')}</h3>
           {selected.referencedBy.length ? <ul className="platform-references">{selected.referencedBy.map(({ testId, versionId }) => {
             const test = testsById.get(testId);
             return <li key={`${testId}:${versionId}`}>{test
               ? <button type="button" className="link-button" onClick={() => onOpenTest(test)}>{test.name}</button>
-              : <span className="identifier">測試 {testId}</span>}</li>;
-          })}</ul> : <p className="muted">尚無測試使用。</p>}
-          <p className="muted">共用步驟升版不影響既有測試。要改用新版，請調整測試並重新驗證。</p>
-          <details className="advanced-info"><summary>進階資訊</summary>
+              : <span className="identifier">{t('shell.test2', { testId })}</span>}</li>;
+          })}</ul> : <p className="muted">{t('shell.notUsedByAnyTest')}</p>}
+          <p className="muted">{t('shell.newVersionsOfASharedStep')}</p>
+          <details className="advanced-info"><summary>{t('common.moreDetails')}</summary>
             <code className="platform-signature">{selected.module.signature}</code>
-            <p className="identifier">固定版本 {selected.versionId}</p>
-            <p className="identifier">{selected.validationRunId ? `驗證 Run ${selected.validationRunId}` : '未提供驗證 Run'}</p>
+            <p className="identifier">{t('shell.pinnedVersion', { versionId: selected.versionId })}</p>
+            <p className="identifier">{selected.validationRunId ? t('shell.validationRun', { validationRunId: selected.validationRunId }) : t('shell.noValidationRun')}</p>
           </details>
         </section>
       </div> : null}

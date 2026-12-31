@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { corgiStopLabel, HISTORY_PAGE_SIZE, matchesRunHistoryScope, RUN_SUMMARY_BATCH_SIZE, WORKSPACE_FORMAL_RUN_PAGE_SIZE } from '../types';
 import type {
   HistoryPage, RunActivity, VersionSummary, WorkspaceNamedRunActivity, WorkspaceRunActivity,
@@ -17,27 +18,27 @@ const ACTIVITY_PAGE_SIZE = 100;
 function parseAuthorPartial(value: unknown): AuthorPartial {
   const data = record(value);
   const nextStep = string(data.nextStep);
-  if (!nextStep.trim() || new TextEncoder().encode(nextStep).length > 8192) throw new ApiError('partial 下一步格式不符。', 'INVALID_RESPONSE');
+  if (!nextStep.trim() || new TextEncoder().encode(nextStep).length > 8192) throw new ApiError(t('api.theNextStepInThePartial'), 'INVALID_RESPONSE');
   let checkpoint: AuthorPartial['checkpoint'];
   if (data.checkpoint != null) {
     const item = record(data.checkpoint);
     const scriptHash = string(item.scriptHash);
-    if (!/^[a-f0-9]{64}$/.test(scriptHash) || item.selfTestPassed !== true) throw new ApiError('partial checkpoint 格式不符。', 'INVALID_RESPONSE');
+    if (!/^[a-f0-9]{64}$/.test(scriptHash) || item.selfTestPassed !== true) throw new ApiError(t('api.theCheckpointInThePartialResult'), 'INVALID_RESPONSE');
     const moduleHash = Object.hasOwn(item, 'moduleHash') ? string(item.moduleHash) : undefined;
-    if (moduleHash !== undefined && !/^[a-f0-9]{64}$/.test(moduleHash)) throw new ApiError('Module checkpoint 格式不符。', 'INVALID_RESPONSE');
+    if (moduleHash !== undefined && !/^[a-f0-9]{64}$/.test(moduleHash)) throw new ApiError(t('api.theModuleCheckpointHasAnInvalid'), 'INVALID_RESPONSE');
     checkpoint = { scriptHash, ...(moduleHash ? { moduleHash } : {}), selfTestPassed: true };
   }
   const reason = choice(data.reason, ['budget_exhausted', 'checkpoint_saved'] as const);
-  if (reason === 'checkpoint_saved' && !checkpoint?.moduleHash) throw new ApiError('Module checkpoint 缺少完整候選引用。', 'INVALID_RESPONSE');
+  if (reason === 'checkpoint_saved' && !checkpoint?.moduleHash) throw new ApiError(t('api.theModuleCheckpointIsMissingCandidate'), 'INVALID_RESPONSE');
   return { reason, nextStep, checkpoint,
     appliedRevision: data.appliedRevision == null ? undefined : revision(data.appliedRevision) };
 }
 
 function parseRunActivityFields(data: Record<string, unknown>): Omit<RunActivity, 'testId' | 'authorPartial'> {
   if (data.kind !== 'run' && data.kind !== 'validation' && data.kind !== 'author' && data.kind !== 'workspace_login_verification') {
-    throw new ApiError('API Run kind 格式不符。', 'INVALID_RESPONSE');
+    throw new ApiError(t('api.theApiRunKindHasAn'), 'INVALID_RESPONSE');
   }
-  if (data.authorMode != null && data.authorMode !== 'edit' && data.authorMode !== 'summary' && data.authorMode !== 'workspace') throw new ApiError('authorMode 格式不符。', 'INVALID_RESPONSE');
+  if (data.authorMode != null && data.authorMode !== 'edit' && data.authorMode !== 'summary' && data.authorMode !== 'workspace') throw new ApiError(t('api.authormodeHasAnInvalidFormat'), 'INVALID_RESPONSE');
   return {
     id: string(data.id), status: parseStatus(data.status), error: optionalString(data.error),
     createdAt: string(data.createdAt), startedAt: optionalString(data.startedAt),
@@ -76,7 +77,7 @@ function activityRows(data: Record<string, unknown>) {
   const ids = new Set(testIds);
   const items = array(data.items, parseWorkspaceRunActivity);
   if (ids.size !== testIds.length || items.some((run) => !ids.has(run.testId))) {
-    throw new ApiError('工作區活動回應的測試識別不符。', 'INVALID_RESPONSE');
+    throw new ApiError(t('api.theTestIdInTheWorkspace'), 'INVALID_RESPONSE');
   }
   return { testIds, items };
 }
@@ -134,7 +135,7 @@ function parseVersionSummary(value: unknown): VersionSummary {
 function parseRunArtifact(value: unknown): RunArtifact {
   const data = record(value);
   if (typeof data.size !== 'number' || !Number.isSafeInteger(data.size) || data.size < 0) {
-    throw new ApiError('附件大小格式不符。', 'INVALID_RESPONSE');
+    throw new ApiError(t('api.theAttachmentSizeHasAnInvalid'), 'INVALID_RESPONSE');
   }
   return { name: string(data.name), kind: optionalString(data.kind), size: data.size, contentType: string(data.contentType), url: string(data.url) };
 }
@@ -144,7 +145,7 @@ function historyPage<T extends { testId: string | null }>(value: unknown, parse:
   const nextAfter = nullableString(data.nextAfter);
   const entries = array(data.items, parse);
   if (nextAfter === '' || nextAfter === after || entries.some((entry) => entry.testId !== testId)) {
-    throw new ApiError('歷史紀錄所屬測試或分頁資訊不符。', 'INVALID_RESPONSE');
+    throw new ApiError(t('api.theHistoryBelongsToADifferent'), 'INVALID_RESPONSE');
   }
   return { items: entries, nextAfter };
 }
@@ -165,11 +166,11 @@ export function createHistoryApi(request: Request): HistoryApi {
     async listRunSummaries(testId, query, signal) {
       const search = new URLSearchParams({ view: 'summary' });
       if ('ids' in query) {
-        if (query.ids.length === 0 || query.ids.length > RUN_SUMMARY_BATCH_SIZE) throw new ApiError('Run 批次請求筆數不符。', 'INVALID_REQUEST');
+        if (query.ids.length === 0 || query.ids.length > RUN_SUMMARY_BATCH_SIZE) throw new ApiError(t('api.theNumberOfRunsRequestedIn'), 'INVALID_REQUEST');
         search.set('ids', query.ids.join(','));
         const page = historyPage(await request(`/tests/${id(testId)}/runs?${search}`, 'GET', signal), parseRun, testId);
         const requested = new Set(query.ids);
-        if (page.nextAfter !== null || page.items.some((run) => !requested.has(run.id))) throw new ApiError('Run 批次回應與查詢不符。', 'INVALID_RESPONSE');
+        if (page.nextAfter !== null || page.items.some((run) => !requested.has(run.id))) throw new ApiError(t('api.theRunBatchResponseDoesNot'), 'INVALID_RESPONSE');
         return page;
       }
       search.set('limit', String(HISTORY_PAGE_SIZE));
@@ -180,7 +181,7 @@ export function createHistoryApi(request: Request): HistoryApi {
       const page = historyPage(await request(`/tests/${id(testId)}/runs?${search}`, 'GET', signal), parseRun, testId, query.after);
       const scope = query.scope ? query : undefined;
       if (scope && page.items.some((run) => !matchesRunHistoryScope(run, scope))) {
-        throw new ApiError('Run 分頁回應的歷程範圍不符。', 'INVALID_RESPONSE');
+        throw new ApiError(t('api.theRunPageResponseCoversA'), 'INVALID_RESPONSE');
       }
       return page;
     },
@@ -199,7 +200,7 @@ export function createHistoryApi(request: Request): HistoryApi {
       const nextAfter = nullableString(data.nextAfter);
       if ((after === undefined ? !cursor : cursor !== null) ||
           (nextAfter !== null && (nextAfter === after || nextAfter !== page.testIds.at(-1)))) {
-        throw new ApiError('工作區活動分頁資訊不符。', 'INVALID_RESPONSE');
+        throw new ApiError(t('api.theWorkspaceActivityPageInformationDoes'), 'INVALID_RESPONSE');
       }
       return { ...page, cursor, nextAfter };
     },
@@ -212,7 +213,7 @@ export function createHistoryApi(request: Request): HistoryApi {
       const ids = new Set(page.testIds);
       if (typeof data.hasMore !== 'boolean' || typeof data.formalChanged !== 'boolean' ||
           !nextCursor || (data.hasMore && nextCursor === cursor) || completed.some((run) => !ids.has(run.testId))) {
-        throw new ApiError('工作區活動變更回應不符。', 'INVALID_RESPONSE');
+        throw new ApiError(t('api.theWorkspaceActivityChangeResponseDoes'), 'INVALID_RESPONSE');
       }
       return { ...page, completed, formalChanged: data.formalChanged, cursor: nextCursor, hasMore: data.hasMore };
     },
@@ -226,7 +227,7 @@ export function createHistoryApi(request: Request): HistoryApi {
       const weekly = { total: revision(metrics.total), passed: revision(metrics.passed), unsuccessful: revision(metrics.unsuccessful) };
       if (items.some((run) => run.kind !== 'run') || items.length > WORKSPACE_FORMAL_RUN_PAGE_SIZE ||
           (nextAfter !== null && (nextAfter === after || nextAfter !== items.at(-1)?.id)) || weekly.passed + weekly.unsuccessful > weekly.total) {
-        throw new ApiError('正式執行分頁或統計資訊不符。', 'INVALID_RESPONSE');
+        throw new ApiError(t('api.thePublishedRunPagesOrStatistics'), 'INVALID_RESPONSE');
       }
       return { items, nextAfter, weekly };
     },
@@ -261,7 +262,7 @@ export function createHistoryApi(request: Request): HistoryApi {
     },
     async getVersion(testId, versionId, signal) {
       const version = parseVersion(await request(`/tests/${id(testId)}/versions/${id(versionId)}`, 'GET', signal));
-      if (version.testId !== testId || version.id !== versionId) throw new ApiError('版本明細與查詢不符。', 'INVALID_RESPONSE');
+      if (version.testId !== testId || version.id !== versionId) throw new ApiError(t('api.theVersionDetailsDoNotMatch'), 'INVALID_RESPONSE');
       return version;
     },
     async getVersionConversation(testId, versionId, after, signal) {
@@ -269,7 +270,7 @@ export function createHistoryApi(request: Request): HistoryApi {
       const data = record(await request(`/tests/${id(testId)}/versions/${id(versionId)}/conversation${query}`, 'GET', signal));
       const nextCursor = nullableString(data.nextCursor);
       if (data.testId !== testId || data.versionId !== versionId || (nextCursor !== null && (!/^[1-9]\d{0,18}$/.test(nextCursor) || nextCursor === after))) {
-        throw new ApiError('對話歷程所屬版本或分頁資訊不符。', 'INVALID_RESPONSE');
+        throw new ApiError(t('api.theConversationBelongsToADifferent'), 'INVALID_RESPONSE');
       }
       return { messages: array(data.messages, (value) => parseMessageText(record(value))), nextCursor };
     },

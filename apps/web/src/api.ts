@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { progressEvent } from './api/progress';
 import { validRepairContent, editableStage } from './plan';
 import { SITE_ROLES } from './types';
@@ -66,12 +67,12 @@ function parsePlanStage(value: unknown): PlanStage {
   const decomposition = split && budget ? { sourceStageId: string(split.sourceStageId), ordinal: revision(split.ordinal), count: revision(split.count), budget: {
     maxModelRequests: revision(budget.maxModelRequests), maxToolCalls: revision(budget.maxToolCalls), maxDurationMs: revision(budget.maxDurationMs),
     ...(budget.maxOutputTokens == null ? {} : { maxOutputTokens: revision(budget.maxOutputTokens) }) } } : undefined;
-  if (decomposition && (decomposition.count !== 2 || decomposition.ordinal < 1 || decomposition.ordinal > decomposition.count || decomposition.budget.maxModelRequests < 1 || decomposition.budget.maxDurationMs < 1)) throw new ApiError('Stage 拆分額度格式不符。', 'INVALID_RESPONSE');
+  if (decomposition && (decomposition.count !== 2 || decomposition.ordinal < 1 || decomposition.ordinal > decomposition.count || decomposition.budget.maxModelRequests < 1 || decomposition.budget.maxDurationMs < 1)) throw new ApiError(t('api.theStageSplitBudgetHasAn'), 'INVALID_RESPONSE');
   const module = data.module == null ? undefined : record(data.module);
   const args = Object.fromEntries(Object.entries(record(data.args)).map(([key, value]) => {
     const arg = record(value);
     const kind = choice(arg.kind, ['literal', 'binding'] as const);
-    if (kind === 'literal' && !Object.hasOwn(arg, 'value')) throw new ApiError('Stage literal 缺少 value。', 'INVALID_RESPONSE');
+    if (kind === 'literal' && !Object.hasOwn(arg, 'value')) throw new ApiError(t('api.theStageLiteralHasNoValue'), 'INVALID_RESPONSE');
     const parsed: StageArgument = kind === 'literal' ? { kind, value: arg.value as JsonValue } : { kind, stageId: string(arg.stageId), path: array(arg.path, string) };
     return [key, parsed];
   }));
@@ -90,14 +91,14 @@ function parseStageRetry(value: unknown): StageRetry {
   const raw = data.source === null ? null : record(data.source);
   const source = raw && { moduleTestId: string(raw.moduleTestId), editingSessionId: string(raw.editingSessionId), moduleRevision: revision(raw.moduleRevision), moduleContextRevision: revision(raw.moduleContextRevision), authorRunId: string(raw.authorRunId), authorStatus: parseStatus(raw.authorStatus), validationRunId: nullableString(raw.validationRunId), validationStatus: raw.validationStatus === null ? null : parseStatus(raw.validationStatus), reclaimed: bool(raw.reclaimed) };
   const failed = (status: string | null) => status === 'failed' || status === 'timed_out';
-  if (planRevision < 1 || (source && (source.moduleRevision < 1 || !source.moduleTestId || !source.editingSessionId || !source.authorRunId || ((source.validationRunId === null) !== (source.validationStatus === null)))) || (eligible ? reason !== null || !source || !source.reclaimed || !(failed(source.authorStatus) || (source.authorStatus === 'succeeded' && failed(source.validationStatus))) : reason === null)) throw new ApiError('Stage 重試資格回應不符。', 'INVALID_RESPONSE');
+  if (planRevision < 1 || (source && (source.moduleRevision < 1 || !source.moduleTestId || !source.editingSessionId || !source.authorRunId || ((source.validationRunId === null) !== (source.validationStatus === null)))) || (eligible ? reason !== null || !source || !source.reclaimed || !(failed(source.authorStatus) || (source.authorStatus === 'succeeded' && failed(source.validationStatus))) : reason === null)) throw new ApiError(t('api.theStageRetryEligibilityResponseDoes'), 'INVALID_RESPONSE');
   return { eligible, reason, planRevision, source };
 }
 function parsePlan(value: unknown): Plan {
   const data = record(value);
   const stages = array(data.stages, parsePlanStage);
   const w = data.workflow == null ? undefined : record(data.workflow);
-  if (w && (w.planId !== data.id || w.editingSessionId !== data.editingSessionId || w.testId !== data.testId || w.planRevision !== data.revision)) throw new ApiError('計畫進度不符，請重新載入。', 'INVALID_RESPONSE');
+  if (w && (w.planId !== data.id || w.editingSessionId !== data.editingSessionId || w.testId !== data.testId || w.planRevision !== data.revision)) throw new ApiError(t('api.thePlanProgressDoesNotMatch'), 'INVALID_RESPONSE');
   const workflow = w && {
     phase: choice(w.phase, ['preparing','running','awaiting_input','awaiting_confirmation','reconciling','blocked','ready_to_publish','published'] as const),
     revision: revision(w.revision), contextRevision: revision(w.contextRevision), completedStages: revision(w.completedStages),
@@ -106,7 +107,7 @@ function parsePlan(value: unknown): Plan {
     runId: optionalString(w.runId), taskId: optionalString(w.taskId), stageId: optionalString(w.stageId),
     candidateVersionId: optionalString(w.candidateVersionId), bundleHash: w.bundleHash == null ? undefined : hash(w.bundleHash),
   };
-  if (!stages.length || stages.length > 32 || new Set(stages.map((stage) => stage.id)).size !== stages.length) throw new ApiError('Plan Stage 清單格式不符。', 'INVALID_RESPONSE');
+  if (!stages.length || stages.length > 32 || new Set(stages.map((stage) => stage.id)).size !== stages.length) throw new ApiError(t('api.thePlansStageListHasAn'), 'INVALID_RESPONSE');
   return { workflow, id: string(data.id), testId: string(data.testId), editingSessionId: string(data.editingSessionId),
     revision: revision(data.revision), baseRevision: revision(data.baseRevision), contextRevision: revision(data.contextRevision),
     status: choice(data.status, ['draft', 'confirmed', 'running', 'composed', 'done', 'stopped'] as const), stages, throughStageId: optionalString(data.throughStageId),
@@ -114,7 +115,7 @@ function parsePlan(value: unknown): Plan {
 }
 function hash(value: unknown): string {
   const result = string(value);
-  if (!/^[a-f0-9]{64}$/.test(result)) throw new ApiError('批次摘要 hash 格式不符。', 'INVALID_RESPONSE');
+  if (!/^[a-f0-9]{64}$/.test(result)) throw new ApiError(t('api.theBatchSummaryHashHasAn'), 'INVALID_RESPONSE');
   return result;
 }
 function parsePlanSummary(value: unknown): PlanSummary {
@@ -124,7 +125,7 @@ function parsePlanSummary(value: unknown): PlanSummary {
     return { testId: string(item.testId), versionId: string(item.versionId), name: string(item.name), slug: string(item.slug),
       moduleKind: choice(item.moduleKind, ['setup', 'step', 'page'] as const), revision: revision(item.revision), bundleHash: hash(item.bundleHash) };
   });
-  if (candidates.length > 32) throw new ApiError('批次候選清單超過上限。', 'INVALID_RESPONSE');
+  if (candidates.length > 32) throw new ApiError(t('api.theBatchHasTooManyCandidates'), 'INVALID_RESPONSE');
   return { runId: string(data.runId), planId: string(data.planId), planRevision: revision(data.planRevision), batchHash: hash(data.batchHash),
     status: parseStatus(data.status), stale: bool(data.stale), publishReady: bool(data.publishReady),
     message: nullableString(data.message), description: nullableString(data.description), backgroundSummary: nullableString(data.backgroundSummary), name: nullableString(data.name),
@@ -159,13 +160,13 @@ function parseDraft(value: unknown): Draft {
 function parseSimilarTest(value: unknown, testId: string): SimilarTestSuggestion {
   const data = record(value);
   const matchedTestId = string(data.testId);
-  if (matchedTestId === testId) throw new ApiError('相似案例與目前測試相同。', 'INVALID_RESPONSE');
+  if (matchedTestId === testId) throw new ApiError(t('api.theSimilarTestIsTheSame'), 'INVALID_RESPONSE');
   return { id: string(data.id), testId: matchedTestId, name: string(data.name), content: string(data.content), createdAt: string(data.createdAt) };
 }
 
 function parseConversation(value: unknown): Conversation {
   const data = record(value);
-  if (!Array.isArray(data.messages)) throw new ApiError('對話訊息格式不符。', 'INVALID_RESPONSE');
+  if (!Array.isArray(data.messages)) throw new ApiError(t('api.theConversationMessageHasAnInvalid'), 'INVALID_RESPONSE');
   const testId = string(data.testId);
   return {
     id: string(data.id), testId, messages: data.messages.map(parseMessage),
@@ -177,7 +178,7 @@ function parseConversation(value: unknown): Conversation {
 
 function parseConversationPage(value: unknown, testId: string, editingSessionId: string, cursor?: ConversationCursor): ConversationPage {
   const data = record(value);
-  const invalidPage = () => new ApiError('對話週期或分頁資訊不符，請重新載入。', 'INVALID_RESPONSE');
+  const invalidPage = () => new ApiError(t('api.theConversationSessionOrPageInformation'), 'INVALID_RESPONSE');
   if (data.testId !== testId || data.editingSessionId !== editingSessionId) throw invalidPage();
   const nextCursor = nullableString(data.nextCursor);
   const messages = array(data.messages, (value): ConversationPageMessage => {
@@ -208,13 +209,13 @@ function parseConversationPage(value: unknown, testId: string, editingSessionId:
 
 function parseActiveSession(value: unknown): ActiveEditingSession {
   const data = record(value);
-  if (data.status !== 'active' && data.status !== 'discarding') throw new ApiError('編輯週期狀態不符。', 'INVALID_RESPONSE');
+  if (data.status !== 'active' && data.status !== 'discarding') throw new ApiError(t('api.theEditingSessionStatusDoesNot'), 'INVALID_RESPONSE');
   return { id: string(data.id), status: data.status, draftRevision: revision(data.draftRevision), updatedAt: string(data.updatedAt) };
 }
 
 function parseSummary(value: unknown): AcceptanceSummary {
   const data = record(value);
-  if (typeof data.validForCurrentDraft !== 'boolean') throw new ApiError('摘要資格格式不符。', 'INVALID_RESPONSE');
+  if (typeof data.validForCurrentDraft !== 'boolean') throw new ApiError(t('api.theSummaryEligibilityHasAnInvalid'), 'INVALID_RESPONSE');
   return {
     runId: string(data.runId), status: parseStatus(data.status), revision: revision(data.revision), validationRunId: string(data.validationRunId),
     description: optionalString(data.description), backgroundSummary: optionalString(data.backgroundSummary), name: optionalString(data.name), validForCurrentDraft: data.validForCurrentDraft,
@@ -224,7 +225,7 @@ function parseSummary(value: unknown): AcceptanceSummary {
 
 function parseSession(value: unknown): EditingSession {
   const data = record(value);
-  if (!['active', 'discarding', 'discarded', 'published'].includes(string(data.status)) || typeof data.reclaimPending !== 'boolean' || !Array.isArray(data.pendingRunIds)) throw new ApiError('編輯週期回應格式不符。', 'INVALID_RESPONSE');
+  if (!['active', 'discarding', 'discarded', 'published'].includes(string(data.status)) || typeof data.reclaimPending !== 'boolean' || !Array.isArray(data.pendingRunIds)) throw new ApiError(t('api.theEditingSessionResponseHasAn'), 'INVALID_RESPONSE');
   const source = data.sourceVersion == null ? null : record(data.sourceVersion);
   return {
     id: string(data.id), testId: string(data.testId), workspaceId: string(data.workspaceId), status: data.status as EditingSession['status'],
@@ -241,7 +242,7 @@ function parseSession(value: unknown): EditingSession {
 
 function parseCustomReportSettings(value: unknown): CustomReportSettings {
   const data = record(value);
-  if (data.schemaVersion !== 1) throw new ApiError('客製報告設定版本不符。', 'INVALID_RESPONSE');
+  if (data.schemaVersion !== 1) throw new ApiError(t('api.theCustomReportSettingsVersionDoes'), 'INVALID_RESPONSE');
   const entries = array(data.items, (value) => {
     const item = record(value);
     return {
@@ -251,7 +252,7 @@ function parseCustomReportSettings(value: unknown): CustomReportSettings {
       target: optionalString(item.target), highlight: optionalString(item.highlight),
     };
   });
-  if (new Set(entries.map(({ id }) => id)).size !== entries.length) throw new ApiError('客製報告取證項目重複。', 'INVALID_RESPONSE');
+  if (new Set(entries.map(({ id }) => id)).size !== entries.length) throw new ApiError(t('api.theCustomReportHasDuplicateEvidence'), 'INVALID_RESPONSE');
   return { schemaVersion: 1, items: entries };
 }
 
@@ -296,7 +297,7 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
     async login(userId, signal) {
       const data = record(await request('/dev-login', 'POST', signal, { userId }, false, 200));
       const user = parseUser(data.user);
-      if (user.id !== userId) throw new ApiError('Server 回傳的登入身分與選擇不符。', 'INVALID_RESPONSE');
+      if (user.id !== userId) throw new ApiError(t('api.theIdentityReturnedByTheServer'), 'INVALID_RESPONSE');
       return user;
     },
     async getMe(signal) {
@@ -307,7 +308,7 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
     },
     async updateUserRole(userId, role, signal) {
       const user = parseUser(record(await request(`/users/${id(userId)}/role`, 'PATCH', signal, { role }, false, 200)).user);
-      if (user.id !== userId || user.role !== role) throw new ApiError('全站角色儲存回應不符。', 'INVALID_RESPONSE');
+      if (user.id !== userId || user.role !== role) throw new ApiError(t('api.theResponseForSavingTheSite'), 'INVALID_RESPONSE');
       return user;
     },
     async interactiveApprovals(workspaceId, signal) {
@@ -333,7 +334,7 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
       const data = record(await request(execution ? path + '/execution' : path, body ? 'POST' : 'GET', signal, body, 'ai', 200));
       if (data.workspaceId !== workspaceId || data.userId !== userId ||
           ('reviewId' in target ? data.reviewId !== target.reviewId : data.editingSessionId !== target.editingSessionId)) {
-        throw new ApiError('審查資料與目前身分或編輯週期不符。', 'INVALID_RESPONSE');
+        throw new ApiError(t('api.theReviewDoesNotMatchYour'), 'INVALID_RESPONSE');
       }
       return {
         workspaceId, userId, reviewId: string(data.reviewId), profileId: string(data.profileId),
@@ -358,13 +359,13 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
       const data = record(await request(`/tests/${id(testId)}/plan?editingSessionId=${id(editingSessionId)}`, 'GET', signal, undefined, false, 200));
       if (data.plan === null) return null;
       const plan = parsePlan(data.plan);
-      if (plan.testId !== testId || plan.editingSessionId !== editingSessionId) throw new ApiError('Plan 所屬測試或週期不符。', 'INVALID_RESPONSE');
+      if (plan.testId !== testId || plan.editingSessionId !== editingSessionId) throw new ApiError(t('api.thePlanBelongsToADifferent'), 'INVALID_RESPONSE');
       return plan;
     },
     async savePlan(testId, input, signal) {
       const data = record(await request(`/tests/${id(testId)}/plan`, 'PUT', signal, { editingSessionId: input.editingSessionId, revision: input.revision, planRevision: input.planRevision, stages: input.stages.map(editableStage) }, false, 200));
       const plan = parsePlan(data.plan);
-      if (plan.testId !== testId || plan.editingSessionId !== input.editingSessionId) throw new ApiError('Plan 所屬測試或週期不符。', 'INVALID_RESPONSE');
+      if (plan.testId !== testId || plan.editingSessionId !== input.editingSessionId) throw new ApiError(t('api.thePlanBelongsToADifferent'), 'INVALID_RESPONSE');
       return plan;
     },
     async getStageRetry(planId, stageId, signal) {
@@ -374,41 +375,41 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
     async splitPlanStage(planId, stageId, input, signal) {
       const data = record(await request(`/plans/${id(planId)}/stages/${id(stageId)}/split`, 'POST', signal, { ...input, stages: input.stages.map(editableStage) }, false, 200));
       const plan = parsePlan(data.plan);
-      if (plan.id !== planId) throw new ApiError('拆分回應所屬 Plan 不符。', 'INVALID_RESPONSE');
+      if (plan.id !== planId) throw new ApiError(t('api.theSplitResponseBelongsToA'), 'INVALID_RESPONSE');
       return plan;
     },
     async continuePlanStage(planId, stageId, input, signal) {
-      if (!Number.isSafeInteger(input.planRevision) || input.planRevision < 1 || !Number.isSafeInteger(input.moduleRevision) || input.moduleRevision < 1 || !input.sourceRunId || input.confirmed !== true) throw new ApiError('Stage 續接 CAS 格式不符。', 'INVALID_REQUEST');
+      if (!Number.isSafeInteger(input.planRevision) || input.planRevision < 1 || !Number.isSafeInteger(input.moduleRevision) || input.moduleRevision < 1 || !input.sourceRunId || input.confirmed !== true) throw new ApiError(t('api.theStageContinuationCasHasAn'), 'INVALID_REQUEST');
       const data = record(await request(`/plans/${id(planId)}/stages/${id(stageId)}/continue`, 'POST', signal, input, false, 200));
       const plan = parsePlan(data.plan);
-      if (plan.id !== planId) throw new ApiError('續接回應所屬 Plan 不符。', 'INVALID_RESPONSE');
+      if (plan.id !== planId) throw new ApiError(t('api.theContinuationResponseBelongsToA'), 'INVALID_RESPONSE');
       return plan;
     },
     async retryStage(planId, stageId, input, signal) {
-      if (!validRepairContent(input.content) || input.confirmed !== true || !Number.isSafeInteger(input.planRevision) || input.planRevision < 1 || !Number.isSafeInteger(input.moduleRevision) || input.moduleRevision < 1 || !Number.isSafeInteger(input.moduleContextRevision) || input.moduleContextRevision < 0) throw new ApiError('修復指示或重試 CAS 格式不符。', 'INVALID_REQUEST');
+      if (!validRepairContent(input.content) || input.confirmed !== true || !Number.isSafeInteger(input.planRevision) || input.planRevision < 1 || !Number.isSafeInteger(input.moduleRevision) || input.moduleRevision < 1 || !Number.isSafeInteger(input.moduleContextRevision) || input.moduleContextRevision < 0) throw new ApiError(t('api.theRepairInstructionsOrRetryCas'), 'INVALID_REQUEST');
       const { planRevision, moduleRevision, moduleContextRevision, confirmed, content } = input;
       const data = record(await request(`/plans/${id(planId)}/stages/${id(stageId)}/retry`, 'POST', signal, { planRevision, moduleRevision, moduleContextRevision, confirmed, content }, false, 200));
       const plan = parsePlan(data.plan);
-      if (plan.id !== planId) throw new ApiError('重試 Plan 回應不符。', 'INVALID_RESPONSE');
+      if (plan.id !== planId) throw new ApiError(t('api.thePlanRetryResponseDoesNot'), 'INVALID_RESPONSE');
       return plan;
     },
     async confirmPlan(planId, planRevision, signal, throughStageId) {
       const data = record(await request(`/plans/${id(planId)}/confirm`, 'POST', signal, { planRevision, confirmed: true, ...(throughStageId ? { throughStageId } : {}) }, false, 200));
       const plan = parsePlan(data.plan);
-      if (plan.id !== planId) throw new ApiError('Plan 回應不符。', 'INVALID_RESPONSE');
+      if (plan.id !== planId) throw new ApiError(t('api.thePlanResponseDoesNotMatch'), 'INVALID_RESPONSE');
       return plan;
     },
     async cancelPlan(planId, planRevision, signal) {
       const data = record(await request(`/plans/${id(planId)}/cancel`, 'POST', signal, { planRevision }, false, 200));
       const plan = parsePlan(data.plan);
-      if (plan.id !== planId) throw new ApiError('Plan 回應不符。', 'INVALID_RESPONSE');
+      if (plan.id !== planId) throw new ApiError(t('api.thePlanResponseDoesNotMatch'), 'INVALID_RESPONSE');
       return plan;
     },
     async getPlanSummary(planId, signal) {
       const data = record(await request(`/plans/${id(planId)}/summary`, 'GET', signal, undefined, false, 200));
       if (data.summary === null) return null;
       const summary = parsePlanSummary(data.summary);
-      if (summary.planId !== planId) throw new ApiError('批次摘要所屬 Plan 不符。', 'INVALID_RESPONSE');
+      if (summary.planId !== planId) throw new ApiError(t('api.theBatchSummaryBelongsToA'), 'INVALID_RESPONSE');
       return summary;
     },
     async requestPlanSummary(planId, planRevision, validationRunId, signal) {
@@ -431,7 +432,7 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
     },
     async listArchivedTests(workspaceId, signal) {
       const tests = items(await request(`/workspaces/${id(workspaceId)}/archived-tests`, 'GET', signal, undefined, false, 200), parseTest);
-      if (tests.some((test) => test.workspaceId !== workspaceId || !test.archived)) throw new ApiError('封存測試清單與目前的工作區不符。', 'INVALID_RESPONSE');
+      if (tests.some((test) => test.workspaceId !== workspaceId || !test.archived)) throw new ApiError(t('api.theArchivedTestListBelongsTo'), 'INVALID_RESPONSE');
       return tests;
     },
     async archiveTest(testId, signal) {
@@ -444,7 +445,7 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
     },
     async updateTestMetadata(testId, patch, signal) {
       const test = parseTest(await request(`/tests/${id(testId)}/metadata`, 'PATCH', signal, patch));
-      if (test.id !== testId || test.metadataRevision !== patch.metadataRevision + 1) throw new ApiError('測試資訊儲存回應不符。', 'INVALID_RESPONSE');
+      if (test.id !== testId || test.metadataRevision !== patch.metadataRevision + 1) throw new ApiError(t('api.theResponseForSavingTheTest'), 'INVALID_RESPONSE');
       return test;
     },
     async createRun(testId, signal, options) {
@@ -455,12 +456,12 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
     },
     async getDraft(testId, editingSessionId, signal) {
       const draft = parseDraft(await request(`/tests/${id(testId)}/draft`, 'GET', signal));
-      if (draft.editingSessionId !== editingSessionId) throw new ApiError('草稿已屬於其他編輯週期，請重新載入。', 'SESSION_CONFLICT', 409);
+      if (draft.editingSessionId !== editingSessionId) throw new ApiError(t('api.theDraftNowBelongsToAnother'), 'SESSION_CONFLICT', 409);
       return draft;
     },
     async saveDraft(testId, editingSessionId, revision, script, signal, module) {
       const saved = parseDraft(await request(`/tests/${id(testId)}/draft`, 'PUT', signal, { editingSessionId, revision, script, ...(module ? { module } : {}) }));
-      if (module && !saved.module) throw new ApiError('Module 儲存回應缺少完整 metadata，請重新載入確認。', 'INVALID_RESPONSE');
+      if (module && !saved.module) throw new ApiError(t('api.theModuleSaveResponseIsMissing'), 'INVALID_RESPONSE');
       return saved;
     },
     async validateDraft(testId, editingSessionId, revision, signal) {
@@ -474,7 +475,7 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
     },
     async getConversation(testId, editingSessionId, signal) {
       const conversation = parseConversation(await request(`/tests/${id(testId)}/conversation?editingSessionId=${id(editingSessionId)}`, 'GET', signal));
-      if (conversation.editingSessionId !== editingSessionId) throw new ApiError('對話週期不符，請重新載入。', 'SESSION_CONFLICT', 409);
+      if (conversation.editingSessionId !== editingSessionId) throw new ApiError(t('api.theConversationSessionDoesNotMatch'), 'SESSION_CONFLICT', 409);
       return conversation;
     },
     async getConversationPage(testId, editingSessionId, cursor, signal) {
@@ -492,7 +493,7 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
       const query = new URLSearchParams({ editingSessionId, view: 'script', messageId });
       const data = record(await request(`/tests/${id(testId)}/conversation?${query}`, 'GET', signal));
       if (data.testId !== testId || data.editingSessionId !== editingSessionId || data.conversationId !== conversationId || data.messageId !== messageId) {
-        throw new ApiError('腳本差異所屬對話或訊息不符。', 'INVALID_RESPONSE');
+        throw new ApiError(t('api.theScriptChangesBelongToA'), 'INVALID_RESPONSE');
       }
       return { baseScript: optionalString(data.baseScript), resultScript: optionalString(data.resultScript) };
     },
@@ -504,7 +505,7 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
       if (data.state === 'similar') return { conversationId: string(data.conversationId), similarTest: parseSimilarTest(data.similarTest, testId) };
       if (data.state !== 'dispatched') throw resultError(data);
       const run = await api.getRun(string(data.runId), signal, workspace);
-      if (run.id !== data.runId || run.workspaceId !== workspace || run.testId !== testId || run.editingSessionId !== editingSessionId) throw new ApiError('測試任務所屬對話不符。', 'SESSION_CONFLICT');
+      if (run.id !== data.runId || run.workspaceId !== workspace || run.testId !== testId || run.editingSessionId !== editingSessionId) throw new ApiError(t('api.theTestTaskBelongsToA'), 'SESSION_CONFLICT');
       return { conversationId: string(data.conversationId), run };
     },
     draftCustomReport: {
@@ -513,23 +514,23 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
       },
       async decide(testId, sessionId, input, signal) {
         const state = parseDraftCustomReport(await request(`${draftReportPath(testId, sessionId)}/decision`, 'POST', signal, input, false, 200));
-        if (state.draftRevision !== input.revision) throw new ApiError('客製報告設定與目前草稿不符。', 'INVALID_RESPONSE');
+        if (state.draftRevision !== input.revision) throw new ApiError(t('api.theCustomReportSettingsDoNot'), 'INVALID_RESPONSE');
         return state;
       },
       async createPreview(testId, sessionId, input, signal) {
         const preview = parseCustomReportPreview(await request(`${draftReportPath(testId, sessionId)}/previews`, 'POST', signal, input, false, 202));
-        if (preview.draftRevision !== input.revision) throw new ApiError('客製報告預覽與目前草稿不符。', 'INVALID_RESPONSE');
+        if (preview.draftRevision !== input.revision) throw new ApiError(t('api.theCustomReportPreviewDoesNot'), 'INVALID_RESPONSE');
         return preview;
       },
       async getPreview(testId, sessionId, previewId, signal) {
         const preview = parseCustomReportPreview(await request(`${draftReportPath(testId, sessionId)}/previews/${id(previewId)}`, 'GET', signal, undefined, false, 200));
-        if (preview.id !== previewId) throw new ApiError('客製報告預覽與查詢不符。', 'INVALID_RESPONSE');
+        if (preview.id !== previewId) throw new ApiError(t('api.theCustomReportPreviewDoesNot2'), 'INVALID_RESPONSE');
         return preview;
       },
       async adopt(testId, sessionId, input, signal) {
         const state = parseDraftCustomReport(await request(`${draftReportPath(testId, sessionId)}/adopt`, 'POST', signal, input, false, 200));
         if (state.draftRevision !== input.revision || state.adoptedPreviewId !== input.previewId) {
-          throw new ApiError('採用結果與指定的草稿或預覽不符。', 'INVALID_RESPONSE');
+          throw new ApiError(t('api.theResultDoesNotMatchThe'), 'INVALID_RESPONSE');
         }
         return state;
       },
@@ -540,13 +541,13 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
       if (selection === 'continue') {
         const run = parseRun(data.run);
         if (run.testId !== testId || run.editingSessionId !== editingSessionId || run.draftRevision !== revision || run.kind !== 'author') {
-          throw new ApiError('新測試任務與目前草稿不符。', 'INVALID_RESPONSE');
+          throw new ApiError(t('api.theNewTestTaskDoesNot'), 'INVALID_RESPONSE');
         }
         return { run };
       }
       const test = parseTest(data.test);
       if (test.id === testId || !test.publishedVersionId || test.activeEditingSession?.status !== 'active') {
-        throw new ApiError('相似案例的編輯週期不符。', 'INVALID_RESPONSE');
+        throw new ApiError(t('api.theSimilarTestsEditingSessionDoes'), 'INVALID_RESPONSE');
       }
       return { test };
     },
@@ -565,7 +566,7 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
       const session = parseSession(data.session);
       if (data.workflow != null) {
         const w = record(data.workflow);
-        if (w.testId !== testId || w.editingSessionId !== sessionId || !Number.isSafeInteger(w.sequence)) throw new ApiError('編輯進度不符。', 'INVALID_RESPONSE');
+        if (w.testId !== testId || w.editingSessionId !== sessionId || !Number.isSafeInteger(w.sequence)) throw new ApiError(t('api.theEditingProgressDoesNotMatch'), 'INVALID_RESPONSE');
         session.workflowSequence = revision(w.sequence);
       }
       return session;
@@ -580,7 +581,7 @@ export function createHttpApi(apiBase = '/api'): WhippetApi {
       const sourceTest = parseTest(data.sourceTest);
       const test = parseTest(data.test);
       if (sourceTest.id !== testId || test.id === testId || test.workspaceId !== sourceTest.workspaceId) {
-        throw new ApiError('放棄草稿與新增測試的回應不符。', 'INVALID_RESPONSE');
+        throw new ApiError(t('api.theResponseForDiscardingTheDraft'), 'INVALID_RESPONSE');
       }
       return { sourceTest, test };
     },

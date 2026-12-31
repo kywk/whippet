@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import type { AgentAdminApi } from './agentTypes';
 import type { ManagerApi } from './managerTypes';
 import type { DelegatedEvidenceApi } from './delegatedEvidenceTypes';
@@ -412,17 +413,17 @@ export interface PlanSummary {
 }
 
 const stopLabels: Record<string, string> = {
-  corgi_cancel_requested: '已要求取消，等待回覆',
-  corgi_cancel_unknown: '取消結果不明，待查回原任務',
-  corgi_stop_pending: '取消中，程序停止待確認',
-  corgi_release_pending: '程序已停止，槽位回收待確認',
-  corgi_stop_confirmed: '已停止並回收槽位，請洽管理員對帳',
-  corgi_stop_missing: '缺少停止證據，請洽管理員查核',
-  corgi_stop_unbound: '缺少可信執行紀錄，請洽管理員對帳',
-  corgi_stop_mismatch: '執行識別不符，請洽管理員查核',
-  corgi_stop_invalid: '停止時間無效，請洽管理員核對時鐘',
-  corgi_stop_query_failed: '停止查詢失敗，請洽管理員檢查權限與連線',
-  corgi_stop_conflict: '取消與執行結果衝突，請洽管理員對帳',
+  get corgi_cancel_requested() { return t('common.cancellationRequestedWaitingForAResponse'); },
+  get corgi_cancel_unknown() { return t('common.cancellationResultUnknownCheckingTheOriginal'); },
+  get corgi_stop_pending() { return t('common.cancelingProcessStopNotConfirmed'); },
+  get corgi_release_pending() { return t('common.processStoppedSlotReleaseNotConfirmed'); },
+  get corgi_stop_confirmed() { return t('common.stoppedAndSlotReleasedAskAn'); },
+  get corgi_stop_missing() { return t('common.evidenceOfTheStopIsMissing'); },
+  get corgi_stop_unbound() { return t('common.aTrustedRunRecordIsMissing'); },
+  get corgi_stop_mismatch() { return t('common.theRunIdDoesNotMatch'); },
+  get corgi_stop_invalid() { return t('common.theStopTimeIsInvalidAsk'); },
+  get corgi_stop_query_failed() { return t('common.couldNotCheckTheStopStatus'); },
+  get corgi_stop_conflict() { return t('common.theCancellationConflictsWithTheRun'); },
 };
 
 export function corgiStopLabel(run?: RunActivity) {
@@ -711,16 +712,16 @@ export interface PublishedRunOptions {
 }
 
 export const STATUS_LABELS: Record<RunStatus, string> = {
-  queued: '排隊中',
-  dispatched: '已派送',
-  running: '執行中',
-  collecting: '整理報告中',
-  succeeded: '通過',
-  failed: '失敗',
-  cancelling: '取消中',
-  cancelled: '已取消',
-  timed_out: '已逾時',
-  interrupted: '執行中斷',
+  get queued() { return t('common.queued'); },
+  get dispatched() { return t('common.dispatched'); },
+  get running() { return t('common.running'); },
+  get collecting() { return t('common.preparingReport'); },
+  get succeeded() { return t('common.passed'); },
+  get failed() { return t('common.failed2'); },
+  get cancelling() { return t('common.canceling'); },
+  get cancelled() { return t('common.canceled'); },
+  get timed_out() { return t('common.timedOut2'); },
+  get interrupted() { return t('common.runInterrupted'); },
 };
 
 export function isActiveRun(run: Pick<RunActivity, 'status'>): boolean {

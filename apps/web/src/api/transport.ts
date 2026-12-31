@@ -1,15 +1,17 @@
+import { t } from '../i18n';
+import { serverMessage } from '../i18n/serverErrors';
 import { ApiError } from './errors';
 
 const aiErrors: Record<string, string> = {
-  invalid_request: '請檢查輸入欄位。', protected_transport_required: 'Server 尚未確認此連線的傳輸保護。',
-  unauthorized: '登入已失效，請重新登入。', forbidden: '目前身分無法執行此操作。', not_found: '找不到此資源。',
-  stale_revision: '資料版本已變更，請確認重新載入的狀態後再操作。', conflict: '資源目前的狀態無法執行這項操作。',
-  workspace_archiving: '工作區正在封存。', workspace_archived: '工作區已封存。',
-  action_unavailable: '此資源目前未開放這項操作。', resource_busy: '仍有工作或資源待結案，請等候回收。',
-  agent_not_ready: 'Agent 尚未就緒。', credential_unavailable: '憑證已失效、撤銷，或版本已變更。',
-  idempotency_conflict: '此請求編號已有不同內容，請確認原操作的結果。', unsupported_combination: '目前未提供這個執行設定組合。',
-  disabled: 'Server 尚未啟用此功能。', secrets_unavailable: 'Server 的機密儲存服務目前無法使用。', rate_limited: '請求過於頻繁，請稍候再試。',
-  HTTP_401: '登入已失效，請重新登入。', HTTP_403: '目前身分無法執行此操作。', HTTP_404: '找不到此 AI 管理介面或資源。',
+  get invalid_request() { return t('api.checkTheInputFields'); }, get protected_transport_required() { return t('api.theServerHasNotConfirmedThat'); },
+  get unauthorized() { return t('api.yourSignInHasExpiredSign'); }, get forbidden() { return t('api.yourAccountCannotDoThis'); }, get not_found() { return t('api.resourceNotFound'); },
+  get stale_revision() { return t('api.theDataVersionChangedReviewThe'); }, get conflict() { return t('api.thisActionIsNotAvailableIn'); },
+  get workspace_archiving() { return t('api.theWorkspaceIsBeingArchived'); }, get workspace_archived() { return t('api.workspaceArchived'); },
+  get action_unavailable() { return t('api.thisActionIsNotAvailableFor'); }, get resource_busy() { return t('api.someWorkOrResourcesAreStill'); },
+  get agent_not_ready() { return t('api.theAgentIsNotReady'); }, get credential_unavailable() { return t('api.theCredentialExpiredWasRevokedOr'); },
+  get idempotency_conflict() { return t('api.thisRequestIdWasAlreadyUsed'); }, get unsupported_combination() { return t('api.thisCombinationOfRunSettingsIs'); },
+  get disabled() { return t('api.thisFeatureIsNotEnabledOn'); }, get secrets_unavailable() { return t('api.theServersSecretStorageServiceIs'); }, get rate_limited() { return t('api.tooManyRequestsTryAgainShortly'); },
+  get HTTP_401() { return t('api.yourSignInHasExpiredSign'); }, get HTTP_403() { return t('api.yourAccountCannotDoThis'); }, get HTTP_404() { return t('api.theAiManagementInterfaceOrResource'); },
 };
 
 export function createTransport(apiBase: string) {
@@ -28,7 +30,7 @@ export function createTransport(apiBase: string) {
     const timer = setTimeout(() => { timedOut = true; controller.abort(); }, progress ? 25_000 : 12_000);
 
     try {
-      if (adminToken && !isProtectedCredentialTransport(base, window.location.href)) throw new ApiError('管理 key 只能透過 HTTPS 或 loopback 本機連線傳送。', 'INSECURE_TRANSPORT');
+      if (adminToken && !isProtectedCredentialTransport(base, window.location.href)) throw new ApiError(t('api.theAdminKeyCanOnlyBe'), 'INSECURE_TRANSPORT');
       const headers: Record<string, string> = { Accept: 'application/json' };
       if (key) headers['Idempotency-Key'] = key;
       if (body !== undefined) headers['Content-Type'] = 'application/json';
@@ -50,14 +52,14 @@ export function createTransport(apiBase: string) {
         const details = body && typeof body === 'object' ? body as Record<string, unknown> : {};
         if (sensitive === 'ai') {
           const code = typeof details.code === 'string' && Object.hasOwn(aiErrors, details.code) ? details.code : `HTTP_${response.status}`;
-          throw new ApiError(aiErrors[code] ?? 'AI 管理請求失敗，請確認目前狀態後再試。', code, response.status);
+          throw new ApiError(aiErrors[code] ?? t('api.theAiManagementRequestFailedCheck'), code, response.status);
         }
         if (sensitive) {
-          if (details.code === 'protected_transport_required') throw new ApiError('Server 尚未確認此連線的傳輸保護，無法保存或撤銷登入資料。', 'PROTECTED_TRANSPORT_REQUIRED', response.status);
-          throw new ApiError(response.status === 409 ? '登入資料版本已變更，請重新載入角色狀態後再試。' : response.status === 503 ? '機密保存服務目前不可用。' : '登入資料操作失敗，請重新載入角色狀態確認結果。', 'CREDENTIALS_ERROR', response.status);
+          if (details.code === 'protected_transport_required') throw new ApiError(t('api.theServerHasNotConfirmedThat2'), 'PROTECTED_TRANSPORT_REQUIRED', response.status);
+          throw new ApiError(response.status === 409 ? t('api.theSignInDetailsVersionChanged') : response.status === 503 ? t('api.theSecretStorageServiceIsUnavailable') : t('api.theSignInDetailsActionFailed'), 'CREDENTIALS_ERROR', response.status);
         }
         const failure = new ApiError(
-          typeof details.message === 'string' ? details.message : `API 請求失敗（HTTP ${response.status}）。`,
+          typeof details.message === 'string' ? serverMessage(details.code, details.message) : t('api.theApiRequestFailedHttp', { status: response.status }),
           typeof details.code === 'string' ? details.code : `HTTP_${response.status}`,
           response.status,
         );
@@ -65,15 +67,15 @@ export function createTransport(apiBase: string) {
         if (retry) failure.retryAfter = Math.max(0, /^\d+$/.test(retry) ? Number(retry) * 1000 : Date.parse(retry) - Date.now()) || 0;
         throw failure;
       }
-      if (expectedStatus !== undefined && !(Array.isArray(expectedStatus) ? expectedStatus : [expectedStatus]).includes(response.status)) throw new ApiError('API 未依契約接受請求，請重新載入確認。', 'INVALID_RESPONSE', response.status);
-      if (data === null && response.status !== 204) throw new ApiError('API 未回傳 JSON，請確認 /api 代理設定。', 'INVALID_RESPONSE');
+      if (expectedStatus !== undefined && !(Array.isArray(expectedStatus) ? expectedStatus : [expectedStatus]).includes(response.status)) throw new ApiError(t('api.theApiDidNotAcceptThe'), 'INVALID_RESPONSE', response.status);
+      if (data === null && response.status !== 204) throw new ApiError(t('api.theApiDidNotReturnJson'), 'INVALID_RESPONSE');
       reportStatus?.(response.status);
       return data;
     } catch (error) {
-      if (signal?.aborted) throw new DOMException('請求已取消', 'AbortError');
+      if (signal?.aborted) throw new DOMException(t('api.requestCanceled'), 'AbortError');
       if (error instanceof ApiError) throw error;
-      if (timedOut) throw new ApiError('API 回應逾時，請確認 Server 連線後重試。', 'REQUEST_TIMEOUT');
-      throw new ApiError('無法連線到 API，請確認 Server 與代理設定後重試。');
+      if (timedOut) throw new ApiError(t('api.theApiTimedOutCheckThe'), 'REQUEST_TIMEOUT');
+      throw new ApiError(t('api.couldNotConnectToTheApi'));
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener('abort', abort);

@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, errorMessage } from './api';
 
@@ -10,7 +11,7 @@ export async function collectAiPages<T extends { id: string }>(load: (after: str
     for (const item of page.items) items.set(item.id, item);
     after = page.nextAfter;
     if (after !== null) {
-      if (!after || seen.has(after)) throw new ApiError('管理清單的分頁識別重複。', 'INVALID_RESPONSE');
+      if (!after || seen.has(after)) throw new ApiError(t('admin.theManagementListHasARepeated'), 'INVALID_RESPONSE');
       seen.add(after);
     }
   } while (after !== null);

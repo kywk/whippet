@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { useState, type ReactNode } from 'react';
 import { STATUS_LABELS, type Plan, type Run } from './types';
 
@@ -5,7 +6,7 @@ import { STATUS_LABELS, type Plan, type Run } from './types';
 export function diagnostic(text?: string) {
   if (!text) return;
   if (/cookie|authorization|bearer|token|password|passwd|secret|credential|key\b|密碼|金鑰|憑證|https?:\/\/|[\r\n]|[A-Za-z0-9_-]{32}/i.test(text)) {
-    return '診斷內容已遮蔽，請核對原始報告或聯絡工作區管理員。';
+    return t('test.diagnosticsAreMaskedCheckTheOriginal');
   }
   return text;
 }
@@ -16,45 +17,45 @@ export function AdvancedInfo({ plan, run, children }: { plan?: Plan; run?: Run; 
   const workflow = plan?.workflow;
   const summary = [
     'Whippet',
-    plan && `測試步驟完成 ${plan.stages.filter(stage => stage.status === 'ready').length}/${plan.stages.length}`,
-    run && `${run.kind === 'validation' ? '驗證' : run.kind === 'author' ? '製作' : '執行'}結果：${STATUS_LABELS[run.status]}`,
-    run && (run.reportUrl ? '有報告' : '未取得報告'),
+    plan && t('test.testStepsCompleted', { count: plan.stages.filter(stage => stage.status === 'ready').length, count2: plan.stages.length }),
+    run && t('test.result', { value: run.kind === 'validation' ? t('common.validation') : run.kind === 'author' ? t('test.authoring') : t('test.run'), value2: STATUS_LABELS[run.status] }),
+    run && (run.reportUrl ? t('test.reportAvailable') : t('test.noReport')),
   ].filter(Boolean).join(' · ');
 
   async function copy() {
     try {
       await navigator.clipboard.writeText(summary);
-      setFeedback('已複製去識別摘要');
+      setFeedback(t('test.deIdentifiedSummaryCopied'));
     } catch {
-      setFeedback('無法存取剪貼簿，請選取上方摘要手動複製。');
+      setFeedback(t('test.couldNotAccessTheClipboardSelect'));
     }
   }
 
   return <details className="advanced-info" onToggle={() => setFeedback('')}>
-    <summary>進階資訊</summary>
+    <summary>{t('common.moreDetails')}</summary>
     <p>{summary}</p>
-    <button type="button" className="button secondary compact" onClick={copy}>複製問題摘要</button>
+    <button type="button" className="button secondary compact" onClick={copy}>{t('test.copyIssueSummary')}</button>
     <span role="status">{feedback}</span>
     {plan && <>
       {plan.error && <p>{diagnostic(plan.error)}</p>}
       <p>Plan {plan.id} · revision {plan.revision}</p>
-      {workflow?.taskId && <p>任務編號 {workflow.taskId}</p>}
-      {workflow?.attemptId && <p>執行識別 {workflow.attemptId}</p>}
-      {workflow?.runId && workflow.runId !== run?.id && <p>原任務 {workflow.runId}</p>}
+      {workflow?.taskId && <p>{t('test.taskId', { taskId: workflow.taskId })}</p>}
+      {workflow?.attemptId && <p>{t('test.attemptId', { attemptId: workflow.attemptId })}</p>}
+      {workflow?.runId && workflow.runId !== run?.id && <p>{t('test.originalTask', { runId: workflow.runId })}</p>}
       {plan.stages.map(stage => {
         const budget = stage.decomposition?.budget;
         return <div key={stage.id}>
-          <p>Stage {stage.id} · Module {stage.moduleTestId ?? stage.module?.slug ?? '尚未指定'}</p>
-          {stage.moduleVersionId && <p>引用版本 {stage.moduleVersionId}</p>}
-          {stage.authorRunId && <p>製作任務 {stage.authorRunId}</p>}
-          {stage.validationRunId && <p>驗證任務 {stage.validationRunId}</p>}
-          {budget && <p>預算上限 · 模型 {budget.maxModelRequests} 次、工具 {budget.maxToolCalls} 次、{budget.maxDurationMs / 1000} 秒
-            {budget.maxOutputTokens != null && `、輸出 ${budget.maxOutputTokens} tokens`}</p>}
+          <p>Stage {stage.id} · Module {stage.moduleTestId ?? stage.module?.slug ?? t('test.notSpecifiedYet')}</p>
+          {stage.moduleVersionId && <p>{t('test.referencedVersion', { moduleVersionId: stage.moduleVersionId })}</p>}
+          {stage.authorRunId && <p>{t('test.authoringTask', { authorRunId: stage.authorRunId })}</p>}
+          {stage.validationRunId && <p>{t('test.validationTask', { validationRunId: stage.validationRunId })}</p>}
+          {budget && <p>{t('test.budgetLimitModelToolSeconds', { maxModelRequests: budget.maxModelRequests, maxToolCalls: budget.maxToolCalls, value: budget.maxDurationMs / 1000 })}
+            {budget.maxOutputTokens != null && t('test.outputTokens', { maxOutputTokens: budget.maxOutputTokens })}</p>}
         </div>;
       })}
     </>}
     {run?.error && <p>{diagnostic(run.error)}</p>}
-    {run && <p>任務編號 {run.id}{run.versionId && ` · 版本 ${run.versionId}`}</p>}
+    {run && <p>{t('test.taskId2', { id: run.id })}{run.versionId && t('test.version', { versionId: run.versionId })}</p>}
     {children}
   </details>;
 }

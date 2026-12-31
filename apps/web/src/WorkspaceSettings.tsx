@@ -1,8 +1,10 @@
+import { t } from './i18n';
+import { formatNumber } from './time';
 import { capabilityReason } from './capabilities';
 import type { WorkspaceCapability, WorkspaceConfig, WorkspaceDetail, WorkspaceSiteReadiness, WorkspaceTarget, WorkspaceTestScope } from './types';
 
 const scopeLabels: Record<WorkspaceTestScope, string> = {
-  unknown: '待釐清', guest: '只測訪客', authenticated: '只測登入後', both: '訪客與登入後都測',
+  get unknown() { return t('settings.needsClarification'); }, get guest() { return t('settings.guestOnly'); }, get authenticated() { return t('settings.signedInOnly'); }, get both() { return t('settings.guestAndSignedIn'); },
 };
 const interviewScopes = ['guest', 'authenticated', 'both'] as const;
 
@@ -19,24 +21,24 @@ export function workspaceTargetProgress(targets: WorkspaceTarget[], siteReadines
 }
 
 function targetProgressMessage({ testScope, ready }: TargetProgress) {
-  if (testScope === 'unknown') return '請在訪談中為此站選擇要測的流程。';
-  if (testScope === 'guest') return ready ? '本站已就緒。' : '請重新載入設定對話，取得本站狀態。';
-  return ready ? '本站登入驗證已通過。' : '本站需要至少一組帳號通過登入驗證。';
+  if (testScope === 'unknown') return t('settings.chooseTheFlowsToTestFor');
+  if (testScope === 'guest') return ready ? t('settings.thisSiteIsReady') : t('settings.reloadTheSetupConversationToGet2');
+  return ready ? t('settings.signInVerificationPassedForThis') : t('settings.atLeastOneAccountMustPass');
 }
 
 export function CapabilityStatus({ label, capability }: { label: string; capability: WorkspaceCapability | undefined }) {
-  return <p className="capability-state"><strong>{label}：{capability ? capability.available ? '可用' : '尚未就緒' : '未知'}</strong><span className="inline-hint">{capabilityReason(capability)}</span></p>;
+  return <p className="capability-state"><strong>{t('settings.labelValueFormat', { label, value: capability ? capability.available ? t('common.available') : t('settings.notReady') : t('common.unknown') })}</strong><span className="inline-hint">{capabilityReason(capability)}</span></p>;
 }
 
 export function WorkspaceAvailability({ workspace, heading: Heading = 'h3' }: { workspace: WorkspaceDetail; heading?: 'h2' | 'h3' }) {
-  return <section className="workspace-capability" aria-label="工作區能力狀態">
-    <Heading>工作區能力</Heading>
-    <CapabilityStatus label="AI 探索" capability={workspace.capabilities?.aiExploration} />
-    <CapabilityStatus label="AI 腳本執行" capability={workspace.capabilities?.aiExecution} />
-    <CapabilityStatus label="工程師腳本執行" capability={workspace.capabilities?.manualExecution} />
-    <CapabilityStatus label="角色登入" capability={workspace.capabilities?.credentialLogin} />
-    <p className="inline-hint">能力由 Server 回報，各次任務仍須核對來源、快照與角色。訪談與離線改稿不需要 AI 探索可用。</p>
-    {workspace.scopeStatus === 'revoking' ? <p className="blocked-hint">許可正在撤回，尚未確認所有既有任務已停止。</p> : null}
+  return <section className="workspace-capability" aria-label={t('settings.workspaceCapabilityStatus')}>
+    <Heading>{t('settings.workspaceCapabilities')}</Heading>
+    <CapabilityStatus label={t('settings.aiExploration')} capability={workspace.capabilities?.aiExploration} />
+    <CapabilityStatus label={t('settings.aiScriptRuns')} capability={workspace.capabilities?.aiExecution} />
+    <CapabilityStatus label={t('settings.manualScriptRuns')} capability={workspace.capabilities?.manualExecution} />
+    <CapabilityStatus label={t('settings.roleSignIn')} capability={workspace.capabilities?.credentialLogin} />
+    <p className="inline-hint">{t('settings.theServerReportsTheseCapabilitiesEach')}</p>
+    {workspace.scopeStatus === 'revoking' ? <p className="blocked-hint">{t('settings.permissionIsBeingWithdrawnExistingTasks')}</p> : null}
   </section>;
 }
 
@@ -45,29 +47,29 @@ export function WorkspaceConfigView({ config, targets, interview }: {
   interview?: { disabled: boolean; onChoose: (origin: string, answer: string) => void };
 }) {
   return <div className="workspace-config-view">
-    <dl className="ds-facts workspace-snapshot-meta"><dt>名稱</dt><dd>{config.name}</dd><dt>驗測目的</dt><dd>{config.purpose || '尚未提供'}</dd><dt>非機密背景</dt><dd>{config.backgroundSummary || '尚未提供'}</dd></dl>
-    <h4>目標網站</h4>
+    <dl className="ds-facts workspace-snapshot-meta"><dt>{t('common.name')}</dt><dd>{config.name}</dd><dt>{t('settings.testGoals')}</dt><dd>{config.purpose || t('settings.notProvidedYet')}</dd><dt>{t('settings.nonConfidentialBackground')}</dt><dd>{config.backgroundSummary || t('settings.notProvidedYet')}</dd></dl>
+    <h4>{t('settings.targetSites')}</h4>
     {targets.length ? <ul className="workspace-snapshot-sites">{targets.map((site) => <li key={site.origin}>
-      <strong>{site.name}</strong><p>{site.origin}</p><p>用途：{site.purpose || '尚未提供'}</p>
-      <p>測試範圍 · <strong>{scopeLabels[site.testScope]}</strong></p>
+      <strong>{site.name}</strong><p>{site.origin}</p><p>{t('settings.purpose', { value: site.purpose || t('settings.notProvidedYet') })}</p>
+      <p>{t('settings.testScope')}<strong>{scopeLabels[site.testScope]}</strong></p>
       <p className={site.ready ? 'inline-hint' : 'blocked-hint'}>{targetProgressMessage(site)}</p>
-      {interview && site.testScope === 'unknown' ? <div className="action-row" role="group" aria-label={`${site.name} 的訪談回覆`}>
+      {interview && site.testScope === 'unknown' ? <div className="action-row" role="group" aria-label={t('settings.interviewAnswerFor', { name: site.name })}>
         {interviewScopes.map((scope) => <button key={scope} type="button" className="button secondary compact" disabled={interview.disabled}
           onClick={() => interview.onChoose(site.origin, scopeLabels[scope])}>{scopeLabels[scope]}</button>)}
       </div> : null}
-    </li>)}</ul> : <p className="muted">尚無目標網站。</p>}
-    <h4>必要相依服務</h4>{config.dependencies.length ? <ul className="workspace-snapshot-sites">{config.dependencies.map((site) => <li key={site.origin}><strong>{site.name}</strong><p>{site.origin}</p><p>用途：{({ login: '登入', api: 'API', cdn: 'CDN' })[site.purpose]}</p></li>)}</ul> : <p className="muted">未列相依服務。</p>}
-    <h4>排除範圍</h4><p className="summary-content">{config.excludedOrigins.length ? config.excludedOrigins.join('\n') : '未列排除 origin。'}</p><p className="summary-content">{config.exclusions || '未提供其他排除說明。'}</p><p className="inline-hint">文字排除事項提供背景，不代表能以自然語言強制隔離。</p>
-    <h4>登入角色定義</h4>{config.loginRoles.length ? <ul className="workspace-snapshot-sites">{config.loginRoles.map((role, index) => <li key={role.roleId ?? index}><strong>{role.name}</strong><p>表單登入 · {role.loginOrigin}</p><p className="inline-hint">角色：{role.roleId ?? '待 Server 分配'}</p></li>)}</ul> : <p className="muted">未列登入角色。</p>}
-    <dl className="ds-facts workspace-snapshot-meta"><dt>預設 URL</dt><dd>{config.defaultTestUrl || '未設定'}</dd><dt>執行逾時</dt><dd>{config.timeoutMs.toLocaleString('zh-TW')} 毫秒</dd></dl>
+    </li>)}</ul> : <p className="muted">{t('settings.noTargetSitesYet')}</p>}
+    <h4>{t('settings.requiredServices')}</h4>{config.dependencies.length ? <ul className="workspace-snapshot-sites">{config.dependencies.map((site) => <li key={site.origin}><strong>{site.name}</strong><p>{site.origin}</p><p>{t('settings.purpose', { value: ({ login: t('settings.signIn'), api: 'API', cdn: 'CDN' })[site.purpose] })}</p></li>)}</ul> : <p className="muted">{t('settings.noRequiredServicesListed')}</p>}
+    <h4>{t('settings.excluded')}</h4><p className="summary-content">{config.excludedOrigins.length ? config.excludedOrigins.join('\n') : t('settings.noExcludedOriginsListed')}</p><p className="summary-content">{config.exclusions || t('settings.noOtherExclusionsDescribed')}</p><p className="inline-hint">{t('settings.writtenExclusionsGiveBackgroundOnlyNatural')}</p>
+    <h4>{t('settings.signInRoles')}</h4>{config.loginRoles.length ? <ul className="workspace-snapshot-sites">{config.loginRoles.map((role, index) => <li key={role.roleId ?? index}><strong>{role.name}</strong><p>{t('settings.formSignIn', { loginOrigin: role.loginOrigin })}</p><p className="inline-hint">{t('settings.role2', { value: role.roleId ?? t('settings.waitingForTheServerToAssign') })}</p></li>)}</ul> : <p className="muted">{t('settings.noSignInRolesListed')}</p>}
+    <dl className="ds-facts workspace-snapshot-meta"><dt>{t('settings.defaultUrl')}</dt><dd>{config.defaultTestUrl || t('common.notSet')}</dd><dt>{t('settings.runTimeout')}</dt><dd>{t('settings.ms', { value: formatNumber(config.timeoutMs) })}</dd></dl>
   </div>;
 }
 
 export function WorkspaceSettings({ workspace }: { workspace: WorkspaceDetail }) {
   return <section className="workspace-snapshot" aria-labelledby="workspace-snapshot-title">
-    <h3 id="workspace-snapshot-title">目前正式設定（唯讀）</h3>
-    <p className="settings-meta">{workspace.name} · revision {workspace.revision} · {({ draft: '建立中', active: '已啟用' })[workspace.lifecycle]}</p>
-    {workspace.settings ? <WorkspaceConfigView config={workspace.settings} targets={workspaceTargetProgress(workspace.settings.targets, workspace.siteReadiness)} /> : <p className="inline-hint">尚無已確認設定。</p>}
-    <p className="settings-impact">網站範圍與背景的修改經設定提案與明確確認；AI 接單模式與 Worker runtime 由下方分別設定，只影響後續新任務。</p>
+    <h3 id="workspace-snapshot-title">{t('settings.activeSettingsReadOnly')}</h3>
+    <p className="settings-meta">{workspace.name} · revision {workspace.revision} · {({ draft: t('settings.creating2'), active: t('settings.active') })[workspace.lifecycle]}</p>
+    {workspace.settings ? <WorkspaceConfigView config={workspace.settings} targets={workspaceTargetProgress(workspace.settings.targets, workspace.siteReadiness)} /> : <p className="inline-hint">{t('settings.noConfirmedSettingsYet')}</p>}
+    <p className="settings-impact">{t('settings.changesToTheSiteScopeAnd')}</p>
   </section>;
 }

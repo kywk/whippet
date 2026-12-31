@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import type { ManagerStatus } from '../managerTypes';
 import { AGENT_ROLES } from '../agentTypes';
 import type { AgentInstance, AgentInstanceWork, AgentPairing } from '../agentBridgeTypes';
@@ -193,16 +194,16 @@ function parseAiPage<T>(value: unknown, parse: (item: unknown) => T): { items: T
 
 function parseAgentToken(value: unknown, workspaceId: string): AgentToken {
   const data = record(value);
-  if (Object.hasOwn(data, 'token') || Object.hasOwn(data, 'digest') || Object.hasOwn(data, 'hash') || Object.hasOwn(data, 'prefix')) throw new ApiError('Agent Token 清單含不應回傳的機密欄位。', 'INVALID_RESPONSE');
+  if (Object.hasOwn(data, 'token') || Object.hasOwn(data, 'digest') || Object.hasOwn(data, 'hash') || Object.hasOwn(data, 'prefix')) throw new ApiError(t('api.theAgentTokenListContainsSecret'), 'INVALID_RESPONSE');
   const result = { id: string(data.id), workspaceId: string(data.workspaceId), name: string(data.name), createdAt: string(data.createdAt), revokedAt: nullableString(data.revokedAt), lastUsedAt: nullableString(data.lastUsedAt) };
-  if (result.workspaceId !== workspaceId) throw new ApiError('Agent Token 所屬工作區不符。', 'WORKSPACE_CONFLICT');
+  if (result.workspaceId !== workspaceId) throw new ApiError(t('api.theAgentTokenBelongsToA'), 'WORKSPACE_CONFLICT');
   return result;
 }
 
 function parseAgentToolAudit(value: unknown, workspaceId: string): AgentToolAudit {
   const data = record(value);
   const result = { id: string(data.id), tokenId: string(data.tokenId), workspaceId: string(data.workspaceId), toolName: string(data.toolName), decision: choice(data.decision, ['allowed', 'denied', 'rate_limited', 'failed'] as const), occurredAt: string(data.occurredAt) };
-  if (result.workspaceId !== workspaceId) throw new ApiError('稽核紀錄所屬工作區不符。', 'WORKSPACE_CONFLICT');
+  if (result.workspaceId !== workspaceId) throw new ApiError(t('api.theAuditEntryBelongsToA'), 'WORKSPACE_CONFLICT');
   return result;
 }
 
@@ -313,7 +314,7 @@ export function createAgentsApi(request: Request): AgentsApi {
       async changeResource(managerId, change, signal) {
         const { action, ...body } = change;
         const manager = parseManager(await request(`/admin/managers/${id(managerId)}/actions/${action}`, 'POST', signal, body, 'ai', [200, 202]));
-        if (manager.id !== managerId) throw new ApiError('Manager 識別碼不符。', 'INVALID_RESPONSE');
+        if (manager.id !== managerId) throw new ApiError(t('api.theManagerIdDoesNotMatch'), 'INVALID_RESPONSE');
         return manager;
       },
     },

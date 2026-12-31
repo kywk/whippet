@@ -1,6 +1,7 @@
 // Exercise the assembled homepage and its real, synthetic-data Demo iframe.
 import { checkDemoRail } from './check-rail.mjs';
 import { checkDemoTheme } from './check-theme.mjs';
+import { checkDemoLanguage } from './check-language.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
@@ -26,7 +27,7 @@ try {
     preview: { host: '127.0.0.1', port: 0 } });
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
   await checkDemoRail(browser, 'http://127.0.0.1:' + server.httpServer.address().port);
-  await checkDemoTheme(browser, 'http://127.0.0.1:' + server.httpServer.address().port);
+  await Promise.all([checkDemoTheme, checkDemoLanguage].map(check => check(browser, 'http://127.0.0.1:' + server.httpServer.address().port)));
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   page.setDefaultTimeout(8000);
   const errors = [];
@@ -51,15 +52,18 @@ try {
       assert.equal(await page.locator('.feature-tabs [aria-selected=true]').innerText(), label);
       assert.equal(await iframe.getAttribute('title'), label);
       assert.ok(await documentHandle.evaluate(el => el === document.documentElement));
+      // The embedded Demo follows the page language in place.
+      assert.equal(await demo.locator('html').getAttribute('lang'), lang);
+      await demo.getByRole('button', { name: lang === 'en' ? 'More' : '更多功能', exact: true }).waitFor();
       await check();
     }
     await documentHandle.dispose();
   }
 
-  const publishTab = demo.getByRole('tab', { name: '驗證與發佈' });
+  const publishTab = demo.getByRole('tab', { name: /^(驗證與發佈|Validate and publish)/ });
   await publishTab.click();
-  const signOff = demo.getByRole('checkbox', { name: /我已檢視驗證報告/ });
-  const publish = demo.getByRole('button', { name: '確認發佈 revision 3' });
+  const signOff = demo.getByRole('checkbox', { name: /我已檢視驗證報告|I reviewed the validation report/ });
+  const publish = demo.getByRole('button', { name: /^(確認發佈|Publish) revision 3$/ });
   await signOff.check();
   await roundTrip('Test editor', '測試編輯器', async () => {
     assert.equal(await publishTab.getAttribute('aria-selected'), 'true');
@@ -67,11 +71,11 @@ try {
     assert.ok(await publish.isEnabled());
   });
   await publish.click();
-  const version = demo.getByText('版本 2', { exact: true });
+  const version = demo.getByText(/^(版本|Version) 2$/);
   await version.waitFor();
   await roundTrip('Test editor', '測試編輯器', async () => {
     assert.equal(await version.count(), 1);
-    assert.ok(await demo.getByText('第 2 版', { exact: true }).isVisible());
+    assert.ok(await demo.getByText(/^(第 2 版|v2)$/).isVisible());
   });
 
   await page.locator('#feature-workspace').click();
@@ -84,7 +88,7 @@ try {
   assert.ok(runDates.length > 1);
   assert.deepEqual(runDates, [...runDates].sort().reverse(), 'recent runs are newest first');
   await page.locator('#feature-catalog').click();
-  const search = demo.getByPlaceholder('名稱、slug 或類型');
+  const search = demo.getByPlaceholder(/^(名稱、slug 或類型|Name, slug or type)$/);
   await search.fill('member');
   const result = demo.getByText('@lib/member-login').first();
   await result.waitFor();

@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, errorMessage } from './api';
 import { Notice } from './components';
@@ -50,7 +51,7 @@ export function ScriptNotesDialog({ version, metadataRevision, onSave, onClose }
       if (controller.signal.aborted) return;
       if (cause instanceof ApiError && cause.status === 409) {
         setStale(true);
-        setError('測試資訊已更新。請保留你輸入的文字，關閉後重新開啟編輯。');
+        setError(t('test.theTestInformationWasUpdatedKeep'));
       } else {
         setError(errorMessage(cause));
       }
@@ -62,23 +63,23 @@ export function ScriptNotesDialog({ version, metadataRevision, onSave, onClose }
 
   return <dialog ref={dialog} className="script-edit-dialog script-notes-dialog" aria-labelledby="script-notes-title"
     onCancel={(event) => { event.preventDefault(); if (!saving) close(); }}>
-    <h2 id="script-notes-title">編輯說明與背景</h2>
+    <h2 id="script-notes-title">{t('test.editNotesAndBackground')}</h2>
     <form className="script-notes-form" onSubmit={(event) => { event.preventDefault(); void save(); }}>
       {error ? <Notice message={error} /> : null}
-      <label className="field-label">腳本說明（Markdown）
+      <label className="field-label">{t('test.scriptNotesMarkdown')}
         <textarea className="text-input" value={description} rows={8} disabled={saving} aria-invalid={longDescription}
           aria-describedby={longDescription ? 'script-description-limit' : undefined} onChange={(event) => setDescription(event.target.value)} />
       </label>
-      {longDescription ? <p id="script-description-limit" className="blocked-hint">腳本說明最多 16 KiB。</p> : null}
-      <label className="field-label">腳本背景
+      {longDescription ? <p id="script-description-limit" className="blocked-hint">{t('test.scriptNotesAreLimitedTo16')}</p> : null}
+      <label className="field-label">{t('test.scriptBackground')}
         <textarea className="text-input" value={backgroundSummary} rows={4} disabled={saving} aria-invalid={longBackground}
           aria-describedby={longBackground ? 'script-background-limit' : undefined} onChange={(event) => setBackgroundSummary(event.target.value)} />
       </label>
-      {longBackground ? <p id="script-background-limit" className="blocked-hint">腳本背景最多 8 KiB。</p> : null}
+      {longBackground ? <p id="script-background-limit" className="blocked-hint">{t('test.scriptBackgroundIsLimitedTo8')}</p> : null}
       <div className="action-row">
-        <button type="button" className="button secondary" disabled={saving} onClick={close}>取消</button>
+        <button type="button" className="button secondary" disabled={saving} onClick={close}>{t('common.cancel')}</button>
         <button type="submit" className="button primary" disabled={saving || !changed || stale || longDescription || longBackground}>
-          {saving ? '儲存中…' : '儲存'}
+          {saving ? t('common.saving') : t('test.save')}
         </button>
       </div>
     </form>

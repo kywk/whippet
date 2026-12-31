@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { errorMessage } from './api';
 import { useResource } from './hooks';
@@ -183,7 +184,7 @@ export function useRunHistory(api: WhippetApi, testId: string, editingSessionId?
       discover = active.status === 'rejected' || statuses.status === 'rejected';
       discovered.current = discover ? undefined : { testId, revision };
       const failure = statuses.status === 'rejected' ? statuses : active.status === 'rejected' ? active : undefined;
-      setPollError(failure ? `狀態更新暫時失敗，將自動重試。${errorMessage(failure.reason)}` : undefined);
+      setPollError(failure ? t('test.couldNotUpdateTheStatusRetrying', { errorMessage: errorMessage(failure.reason) }) : undefined);
       schedule();
     }
 

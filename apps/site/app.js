@@ -30,7 +30,7 @@ const I18N = {
     'cv.s3Title': 'Rerun before the next release',
     'cv.s3Desc': 'Once published, the test runs on a Worker without AI. The team can compare each new run against the same expected results.',
     'wb.title': 'Explore Whippet',
-    'wb.intro': 'In the test editor, expand “查看腳本差異” to see the checks added for WELCOME10. The demo uses synthetic data and a Traditional Chinese interface.',
+    'wb.intro': 'In the test editor, expand “View script changes” to see the checks added for WELCOME10. The demo uses synthetic data in Traditional Chinese.',
     'wb.features': 'Preview features',
     'wb.editor': 'Test editor',
     'wb.workspace': 'Workspace',
@@ -193,10 +193,26 @@ function initNavbar() {
   }
 }
 
+// The embedded Demo follows the page language without reloading.
+const previewLocale = () => (document.documentElement.lang === 'en' ? 'en' : 'zh-TW');
+let previewLoaded = false;
+
+function syncPreviewLocale() {
+  const frame = document.querySelector('.product-preview');
+  const demo = frame.contentWindow?.dogstackLocale;
+  if (demo) demo.set(previewLocale());
+  else if (!previewLoaded) {
+    const src = frame.getAttribute('src').replace(/([?&]lang=)[^&]*/, `$1${previewLocale()}`);
+    if (src !== frame.getAttribute('src')) frame.setAttribute('src', src);
+  }
+}
+
 function initPreview() {
   const tabs = [...document.querySelectorAll('.feature-tabs [role="tab"]')];
   const panel = document.getElementById('product-panel');
   const frame = panel.querySelector('iframe');
+  // A language change while the frame was loading is applied here.
+  frame.addEventListener('load', () => { previewLoaded = true; syncPreviewLocale(); });
   const routes = { editor: '&test=test-checkout', workspace: '', catalog: '&view=catalog' };
 
   function select(active) {
@@ -207,7 +223,7 @@ function initPreview() {
     }
     panel.setAttribute('aria-labelledby', active.id);
     frame.title = active.textContent;
-    frame.contentWindow.location.replace('./demo/?preview&theme=light&workspace=ws-shop' + routes[active.dataset.feature]);
+    frame.contentWindow.location.replace('./demo/?preview&theme=light&lang=' + previewLocale() + '&workspace=ws-shop' + routes[active.dataset.feature]);
   }
 
   tabs.forEach((tab, index) => {
@@ -269,6 +285,7 @@ function getInitialLocale() {
 function applyLocale(locale) {
   const dict = I18N[locale] || I18N.en;
   document.documentElement.lang = locale === 'zh-TW' ? 'zh-Hant-TW' : 'en';
+  syncPreviewLocale();
   document.title = dict['meta.title'];
 
   document.querySelector('meta[property="og:title"]').content = dict['meta.title'];

@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import {
   WORKSPACE_ARCHIVE_MODES, WORKSPACE_MANAGEMENT_STATES, WORKSPACE_MEMBER_ROLES, WORKSPACE_TEST_SCOPES,
   WORKSPACE_VERIFICATION_REASONS,
@@ -67,7 +68,7 @@ function parseWorkspaceSiteReadiness(value: unknown): WorkspaceSiteReadiness[] {
 function parseWorkspaceConfig(value: unknown): WorkspaceConfig {
   const data = record(value);
   const timeoutMs = revision(data.timeoutMs);
-  if (timeoutMs < 1 || timeoutMs > 3_600_000) throw new ApiError('工作區逾時格式不符。', 'INVALID_RESPONSE');
+  if (timeoutMs < 1 || timeoutMs > 3_600_000) throw new ApiError(t('api.theWorkspaceTimeoutHasAnInvalid'), 'INVALID_RESPONSE');
   return {
     name: string(data.name), purpose: string(data.purpose), backgroundSummary: string(data.backgroundSummary),
     targets: array(data.targets, (value) => {
@@ -91,7 +92,7 @@ function parseWorkspaceConfig(value: unknown): WorkspaceConfig {
 function parseWorkspaceRole(value: unknown): WorkspaceRoleRef {
   const data = record(value);
   const role = { roleId: string(data.roleId), secretRef: nullableString(data.secretRef), secretVersion: data.secretVersion === null ? null : revision(data.secretVersion), configured: bool(data.configured) };
-  if (role.configured && (!role.secretRef || !role.secretVersion)) throw new ApiError('已設定角色缺少有效機密參照。', 'INVALID_RESPONSE');
+  if (role.configured && (!role.secretRef || !role.secretVersion)) throw new ApiError(t('api.aConfiguredRoleIsMissingA'), 'INVALID_RESPONSE');
   return role;
 }
 
@@ -99,7 +100,7 @@ function parseWorkspaceAccountCredentials(value: unknown): WorkspaceAccountCrede
   const data = record(value);
   const secretVersion = data.secretVersion === null ? null : positiveRevision(data.secretVersion);
   const configured = bool(data.configured);
-  if (configured && secretVersion === null) throw new ApiError('已設定的帳號缺少憑證版本。', 'INVALID_RESPONSE');
+  if (configured && secretVersion === null) throw new ApiError(t('api.aConfiguredAccountIsMissingIts'), 'INVALID_RESPONSE');
   return { accountId: string(data.accountId), configured, secretVersion };
 }
 
@@ -128,7 +129,7 @@ function parseWorkspacePermissions(value: unknown): WorkspacePermissions {
 function parseWorkspaceManagement(value: unknown): WorkspaceManagement {
   const data = record(value);
   const managementRevision = revision(data.revision);
-  if (managementRevision < 1) throw new ApiError('工作區管理版本格式不符。', 'INVALID_RESPONSE');
+  if (managementRevision < 1) throw new ApiError(t('api.theWorkspaceManagementVersionHasAn'), 'INVALID_RESPONSE');
   return {
     state: choice(data.state, WORKSPACE_MANAGEMENT_STATES), revision: managementRevision,
     archiveMode: data.archiveMode === null ? null : choice(data.archiveMode, WORKSPACE_ARCHIVE_MODES),
@@ -147,7 +148,7 @@ function parseWorkspaceSummary(value: unknown): WorkspaceSummary {
 function parseManagedWorkspace(value: unknown, workspaceId: string): ManagedWorkspace {
   const data = record(value);
   const workspace = parseWorkspaceSummary(data.workspace);
-  if (workspace.id !== workspaceId) throw new ApiError('工作區回應不符。', 'WORKSPACE_CONFLICT');
+  if (workspace.id !== workspaceId) throw new ApiError(t('api.theWorkspaceResponseDoesNotMatch'), 'WORKSPACE_CONFLICT');
   const impact = record(data.impact);
   return { workspace, impact: {
     queuedRuns: revision(impact.queuedRuns), activeRuns: revision(impact.activeRuns), externalClaims: revision(impact.externalClaims),
@@ -168,7 +169,7 @@ function parseWorkspaceDetail(value: unknown): WorkspaceDetail {
     capabilities: parseCapabilities(data.capabilities),
     permissions: parseWorkspacePermissions(data.permissions),
   };
-  if (result.currentProposal && result.currentProposal.workspaceId !== result.id) throw new ApiError('提案所屬工作區不符。', 'WORKSPACE_CONFLICT');
+  if (result.currentProposal && result.currentProposal.workspaceId !== result.id) throw new ApiError(t('api.theProposalBelongsToADifferent'), 'WORKSPACE_CONFLICT');
   return result;
 }
 
@@ -198,7 +199,7 @@ function parseBrowserSession(value: unknown): BrowserSession {
   const data = record(value);
   const sessionId = string(data.sessionId);
   const leaseId = string(data.leaseId);
-  if (!browserSessionId.test(sessionId) || !browserSessionId.test(leaseId)) throw new ApiError('瀏覽器 session 識別格式不符。', 'INVALID_RESPONSE');
+  if (!browserSessionId.test(sessionId) || !browserSessionId.test(leaseId)) throw new ApiError(t('api.theBrowserSessionIdHasAn'), 'INVALID_RESPONSE');
   return {
     sessionId, leaseId, state: choice(data.state, ['opening', 'ready'] as const),
     createdAt: string(data.createdAt), deadlineAt: string(data.deadlineAt),
@@ -221,16 +222,16 @@ export function createWorkspaceApi(request: Request, base: string, messages: Mes
   const proposalPath = (workspaceId: string, proposalId: string) => `/workspaces/${id(workspaceId)}/proposals/${id(proposalId)}`;
   async function mutateProposalCredentials(workspaceId: string, proposalId: string, accountId: string, method: 'PUT' | 'DELETE',
     input: WorkspaceProposalCredentialInput | (WorkspaceProposalCredentialVersion & { confirmed: true }), signal?: AbortSignal) {
-    if (!isProtectedCredentialTransport(base, window.location.href)) throw new ApiError('需 HTTPS 或明確的 loopback 本機連線才能管理登入資料。', 'INSECURE_TRANSPORT');
-    if (!Number.isSafeInteger(input.expectedSecretVersion) || input.expectedSecretVersion < 0) throw new ApiError('需提供有效的登入資料版本。', 'INVALID_CREDENTIAL_VERSION');
+    if (!isProtectedCredentialTransport(base, window.location.href)) throw new ApiError(t('api.managingSignInDetailsRequiresHttps'), 'INSECURE_TRANSPORT');
+    if (!Number.isSafeInteger(input.expectedSecretVersion) || input.expectedSecretVersion < 0) throw new ApiError(t('api.aValidSignInDetailsVersion'), 'INVALID_CREDENTIAL_VERSION');
     const data = await request(`${proposalPath(workspaceId, proposalId)}/test-accounts/${id(accountId)}/credentials`, method, signal, input, true, 200);
     const result = parseWorkspaceAccountCredentials(data);
-    if (result.accountId !== accountId || result.configured !== (method === 'PUT')) throw new ApiError('帳號憑證回應不符。', 'INVALID_RESPONSE');
+    if (result.accountId !== accountId || result.configured !== (method === 'PUT')) throw new ApiError(t('api.theAccountCredentialResponseDoesNot'), 'INVALID_RESPONSE');
     return result;
   }
   function ownedProposal(value: unknown, workspaceId: string, proposalId: string) {
     const proposal = parseWorkspaceProposal(value);
-    if (proposal.workspaceId !== workspaceId || proposal.id !== proposalId) throw new ApiError('提案識別碼或所屬工作區不符。', 'WORKSPACE_CONFLICT');
+    if (proposal.workspaceId !== workspaceId || proposal.id !== proposalId) throw new ApiError(t('api.theProposalIdOrItsWorkspace'), 'WORKSPACE_CONFLICT');
     return proposal;
   }
   return {
@@ -246,19 +247,19 @@ export function createWorkspaceApi(request: Request, base: string, messages: Mes
       },
       async rename(workspaceId, revision, name, signal) {
         const updated = parseManagedWorkspace(await request(adminWorkspacePath(workspaceId), 'PATCH', signal, { revision, name }, false, 200), workspaceId);
-        if (updated.workspace.name !== name) throw new ApiError('工作區更新名稱回應不符。', 'INVALID_RESPONSE');
+        if (updated.workspace.name !== name) throw new ApiError(t('api.theResponseForRenamingTheWorkspace'), 'INVALID_RESPONSE');
         return updated;
       },
       async archive(workspaceId, revision, mode, signal) {
         const updated = parseManagedWorkspace(await request(`${adminWorkspacePath(workspaceId)}/archive`, 'POST', signal, { revision, mode }, false, [200, 202]), workspaceId);
         if (updated.workspace.management.state === 'active' || updated.workspace.management.archiveMode !== mode) {
-          throw new ApiError('工作區封存狀態回應不符。', 'INVALID_RESPONSE');
+          throw new ApiError(t('api.theWorkspaceArchiveStatusResponseDoes'), 'INVALID_RESPONSE');
         }
         return updated;
       },
       async restore(workspaceId, revision, signal) {
         const updated = parseManagedWorkspace(await request(`${adminWorkspacePath(workspaceId)}/restore`, 'POST', signal, { revision }, false, 200), workspaceId);
-        if (updated.workspace.management.state !== 'active') throw new ApiError('工作區還原狀態回應不符。', 'INVALID_RESPONSE');
+        if (updated.workspace.management.state !== 'active') throw new ApiError(t('api.theWorkspaceRestoreStatusResponseDoes'), 'INVALID_RESPONSE');
         return updated;
       },
     },
@@ -270,7 +271,7 @@ export function createWorkspaceApi(request: Request, base: string, messages: Mes
     },
     async updateMember(workspaceId, userId, role, signal) {
       const member = parseMember(record(await request(`/workspaces/${id(workspaceId)}/members/${id(userId)}`, 'PUT', signal, { role }, false, 200)).member);
-      if (member.id !== userId || member.role !== role) throw new ApiError('工作區成員儲存回應不符。', 'INVALID_RESPONSE');
+      if (member.id !== userId || member.role !== role) throw new ApiError(t('api.theResponseForSavingTheWorkspace'), 'INVALID_RESPONSE');
       return member;
     },
     async listWorkspaces(signal) {
@@ -278,14 +279,14 @@ export function createWorkspaceApi(request: Request, base: string, messages: Mes
     },
     async getWorkspace(workspaceId, signal) {
       const workspace = parseWorkspaceDetail(await request(`/workspaces/${id(workspaceId)}`, 'GET', signal));
-      if (workspace.id !== workspaceId) throw new ApiError('工作區回應不符。', 'WORKSPACE_CONFLICT');
+      if (workspace.id !== workspaceId) throw new ApiError(t('api.theWorkspaceResponseDoesNotMatch'), 'WORKSPACE_CONFLICT');
       return workspace;
     },
     async updateWorkspaceTestAccount(workspaceId, accountId, { revision, name, role, purpose }, signal) {
       const workspace = parseWorkspaceDetail(await request(`/workspaces/${id(workspaceId)}/test-accounts/${id(accountId)}`, 'PATCH', signal,
         { revision, name, role, purpose }, false, 200));
       if (workspace.id !== workspaceId || !workspace.settings?.testAccounts.some((account) => account.accountId === accountId)) {
-        throw new ApiError('測試帳號或所屬工作區不符。', 'WORKSPACE_CONFLICT');
+        throw new ApiError(t('api.theTestAccountOrItsWorkspace'), 'WORKSPACE_CONFLICT');
       }
       return workspace;
     },
@@ -293,7 +294,7 @@ export function createWorkspaceApi(request: Request, base: string, messages: Mes
     async getWorkspaceConversation(workspaceId, signal) {
       const raw = record(await request(`/workspaces/${id(workspaceId)}/conversation`, 'GET', signal));
       const conversation = parseWorkspaceConversation(raw);
-      if (conversation.workspaceId !== workspaceId) throw new ApiError('設定對話所屬工作區不符。', 'WORKSPACE_CONFLICT');
+      if (conversation.workspaceId !== workspaceId) throw new ApiError(t('api.theSetupConversationBelongsToA'), 'WORKSPACE_CONFLICT');
       if (!signal?.aborted) recover(workspaceId, workspaceId, raw.messageRequest);
       return conversation;
     },
@@ -303,7 +304,7 @@ export function createWorkspaceApi(request: Request, base: string, messages: Mes
       });
       if (data.state !== 'dispatched') throw resultError(data);
       const run = await getRun(string(data.runId), signal, workspaceId);
-      if (run.id !== data.runId || run.workspaceId !== workspaceId || run.testId !== null || run.authorMode !== 'workspace') throw new ApiError('設定任務所屬工作區不符。', 'WORKSPACE_CONFLICT');
+      if (run.id !== data.runId || run.workspaceId !== workspaceId || run.testId !== null || run.authorMode !== 'workspace') throw new ApiError(t('api.theSetupTaskBelongsToA'), 'WORKSPACE_CONFLICT');
       return { run, conversationId: string(data.conversationId) };
     },
     async getWorkspaceProposal(workspaceId, proposalId, signal) { return ownedProposal(await request(proposalPath(workspaceId, proposalId), 'GET', signal), workspaceId, proposalId); },
@@ -311,14 +312,14 @@ export function createWorkspaceApi(request: Request, base: string, messages: Mes
     async confirmWorkspaceProposal(workspaceId, proposalId, baseRevision, signal) {
       const data = record(await request(`${proposalPath(workspaceId, proposalId)}/confirm`, 'POST', signal, { baseRevision, confirmed: true }));
       const workspace = parseWorkspaceDetail(data.workspace);
-      if (workspace.id !== workspaceId) throw new ApiError('工作區回應不符。', 'WORKSPACE_CONFLICT');
+      if (workspace.id !== workspaceId) throw new ApiError(t('api.theWorkspaceResponseDoesNotMatch'), 'WORKSPACE_CONFLICT');
       return { workspace, proposal: ownedProposal(data.proposal, workspaceId, proposalId) };
     },
     async cancelWorkspaceProposal(workspaceId, proposalId, baseRevision, signal) { return ownedProposal(await request(`${proposalPath(workspaceId, proposalId)}/cancel`, 'POST', signal, { baseRevision, confirmed: true }), workspaceId, proposalId); },
     async saveWorkspaceProposalCredentials(workspaceId, proposalId, accountId, { baseRevision, expectedSecretVersion, username, password }, signal) {
       const encoder = new TextEncoder();
       if (!username || !password || encoder.encode(username).length > 4096 || encoder.encode(password).length > 4096) {
-        throw new ApiError('登入帳號與密碼皆為必填，各限 4096 位元組。', 'INVALID_CREDENTIAL_LENGTH');
+        throw new ApiError(t('api.usernameAndPasswordAreRequiredUp'), 'INVALID_CREDENTIAL_LENGTH');
       }
       return mutateProposalCredentials(workspaceId, proposalId, accountId, 'PUT', { baseRevision, expectedSecretVersion, username, password }, signal);
     },
@@ -330,21 +331,21 @@ export function createWorkspaceApi(request: Request, base: string, messages: Mes
         { baseRevision, requestId, accountId, targetOrigin }, false, 202));
       const run = parseRun(data.run);
       if (run.workspaceId !== workspaceId || run.testId !== null || run.kind !== 'workspace_login_verification') {
-        throw new ApiError('登入驗證任務與此工作區不符。', 'WORKSPACE_CONFLICT');
+        throw new ApiError(t('api.theSignInVerificationTaskDoes'), 'WORKSPACE_CONFLICT');
       }
       return run;
     },
     async saveWorkspaceCredentials(workspaceId, roleId, input, signal) {
-      if (!isProtectedCredentialTransport(base, window.location.href)) throw new ApiError('需 HTTPS 或明確的 loopback 本機連線才能保存登入資料。', 'INSECURE_TRANSPORT');
-      if (!Number.isSafeInteger(input.expectedSecretVersion) || input.expectedSecretVersion < 0) throw new ApiError('需提供有效的登入資料版本。', 'INVALID_CREDENTIAL_VERSION');
+      if (!isProtectedCredentialTransport(base, window.location.href)) throw new ApiError(t('api.savingSignInDetailsRequiresHttps'), 'INSECURE_TRANSPORT');
+      if (!Number.isSafeInteger(input.expectedSecretVersion) || input.expectedSecretVersion < 0) throw new ApiError(t('api.aValidSignInDetailsVersion'), 'INVALID_CREDENTIAL_VERSION');
       const role = parseWorkspaceRole(await request(`/workspaces/${id(workspaceId)}/roles/${id(roleId)}/credentials`, 'PUT', signal, { expectedSecretVersion: input.expectedSecretVersion, username: input.username, password: input.password }, true));
-      if (role.roleId !== roleId || !role.configured) throw new ApiError('角色回應不符。', 'INVALID_RESPONSE');
+      if (role.roleId !== roleId || !role.configured) throw new ApiError(t('api.theRoleResponseDoesNotMatch'), 'INVALID_RESPONSE');
       return role;
     },
     async revokeWorkspaceCredentials(workspaceId, roleId, expectedSecretVersion, signal) {
-      if (!Number.isSafeInteger(expectedSecretVersion) || expectedSecretVersion < 0) throw new ApiError('需提供有效的登入資料版本。', 'INVALID_CREDENTIAL_VERSION');
+      if (!Number.isSafeInteger(expectedSecretVersion) || expectedSecretVersion < 0) throw new ApiError(t('api.aValidSignInDetailsVersion'), 'INVALID_CREDENTIAL_VERSION');
       const data = record(await request(`/workspaces/${id(workspaceId)}/roles/${id(roleId)}/credentials`, 'DELETE', signal, { expectedSecretVersion, confirmed: true }, true));
-      if (string(data.roleId) !== roleId || bool(data.configured)) throw new ApiError('角色撤銷回應不符。', 'INVALID_RESPONSE');
+      if (string(data.roleId) !== roleId || bool(data.configured)) throw new ApiError(t('api.theRoleRevocationResponseDoesNot'), 'INVALID_RESPONSE');
       return { roleId, secretRef: nullableString(data.secretRef), configured: false };
     },
     async getWorkspaceSettings(workspaceId, signal) {

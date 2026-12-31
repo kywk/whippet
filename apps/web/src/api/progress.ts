@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { ApiError } from './errors';
 import type { Request } from './transport';
 
@@ -8,7 +9,7 @@ export async function progressEvent(request: Request, path: string, type: 'recei
   if (!data || typeof data !== 'object' || !('type' in data) || data.type !== type ||
       !('id' in data) || data.id !== id || !('sequence' in data) || typeof data.sequence !== 'number' ||
       !Number.isSafeInteger(data.sequence) || data.sequence <= after) {
-    throw new ApiError('進度事件不符。', 'INVALID_RESPONSE');
+    throw new ApiError(t('api.theProgressEventDoesNotMatch'), 'INVALID_RESPONSE');
   }
   return data.sequence;
 }
@@ -66,7 +67,7 @@ export async function trackProgress(options: {
           if (active.aborted || done()) continue;
           if ((cursor() ?? -1) < target) {
             // A shared GET may have started before the event committed.
-            if (!catchUp) throw new Error('等待進度同步');
+            if (!catchUp) throw new Error(t('api.waitingForProgressToSync'));
             catchUp = false;
             continue;
           }

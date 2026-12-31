@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { EditingSession, Version } from './types';
 import type { MessageProgress } from './api';
@@ -24,7 +25,7 @@ export function useConversationInput(key: string) {
 
 // Recovery can be querying a stored key before a cancellable receipt exists.
 export function receiptPending(progress?: MessageProgress) {
-  return Boolean(progress?.cancel || progress?.text === '正在查詢訊息是否已受理…');
+  return Boolean(progress?.cancel || progress?.pending);
 }
 
 // The API exposes only the latest receipt. Keep completed notices for this
@@ -38,7 +39,7 @@ export function ReceiptHistory({ progress }: { progress?: MessageProgress }) {
   }, [progress]);
   const previous = notices.filter(text => text !== progress?.text);
   return previous.length ? <details className="artifact artifact-body">
-    <summary>先前的澄清與收據（{previous.length}）</summary>
+    <summary>{t('editor.earlierClarificationsAndReceipts', { count: previous.length })}</summary>
     {previous.map(text => <p key={text}>{text}</p>)}
   </details> : null;
 }
@@ -54,7 +55,7 @@ export function MessageReceipt({ progress, sending }: { progress?: MessageProgre
     finally { lock.current = false; setBusy(false); }
   }
   return <div role="status" className="message-receipt">
-    {progress?.text || (sending ? '正在確認是否收到…' : '')}
-    {progress?.cancel && <button className="button secondary compact" type="button" disabled={busy} onClick={cancel}>{busy ? '取消中…' : '取消訊息'}</button>}
+    {progress?.text || (sending ? t('editor.checkingWhetherItWasReceived') : '')}
+    {progress?.cancel && <button className="button secondary compact" type="button" disabled={busy} onClick={cancel}>{busy ? t('editor.canceling') : t('editor.cancelMessage')}</button>}
   </div>;
 }

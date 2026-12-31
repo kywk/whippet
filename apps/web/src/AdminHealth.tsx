@@ -1,14 +1,15 @@
+import { t } from './i18n';
 import { useEffect, useState } from 'react';
 import { formatDate } from './time';
 
 const labels = {
-  server: 'Server', db: '資料庫', flyway: 'Flyway 基線', storage: '報告儲存', vault: '保管庫',
-  manager: 'Manager 連線', capacity: '執行席位', worker: 'Worker', site: '測試站連線',
+  server: 'Server', get db() { return t('admin.database'); }, get flyway() { return t('admin.flywayBaseline'); }, get storage() { return t('admin.reportStorage'); }, get vault() { return t('admin.vault'); },
+  get manager() { return t('admin.managerConnection'); }, get capacity() { return t('admin.runSlots'); }, worker: 'Worker', get site() { return t('admin.testSiteConnection'); },
 };
-const statuses = { healthy: '正常', warning: '警告', blocked: '阻塞', unknown: '未知' };
+const statuses = { get healthy() { return t('admin.healthy'); }, get warning() { return t('admin.warning'); }, get blocked() { return t('admin.blocked'); }, get unknown() { return t('common.unknown'); } };
 const reasons: Record<string, string> = {
-  ok: '', busy: '忙碌', offline: '離線', expired: '已到期', expiring: '14 天內到期',
-  stale: '證據已過期', no_evidence: '缺少證據', timeout: '查詢逾時', unavailable: '無法使用',
+  ok: '', get busy() { return t('admin.busy'); }, get offline() { return t('admin.offline'); }, get expired() { return t('admin.expired'); }, get expiring() { return t('admin.expiresWithin14Days'); },
+  get stale() { return t('admin.evidenceExpired'); }, get no_evidence() { return t('admin.evidenceMissing'); }, get timeout() { return t('admin.queryTimedOut'); }, get unavailable() { return t('admin.unavailable'); },
 };
 
 export type AdminHealthItem = {
@@ -60,13 +61,13 @@ export function AdminHealth({ apiBase, load = readHealth }: {
     return () => { controller.abort(); window.clearInterval(poll); window.clearInterval(clock); };
   }, [load, apiBase]);
   return <section className="access-view" aria-labelledby="health-title"><div className="ds-panel">
-    <div className="ds-panel-head"><h2 id="health-title">系統健康狀態</h2></div>
-    <p className="muted">每 30 秒更新。模型服務中斷時，符合條件的正式腳本仍可執行。</p>
-    {failed ? <p role="alert">無法取得狀態，請確認管理權限與服務連線。</p> :
-      items.length === 0 ? <p role="status">正在讀取檢查結果…</p> :
+    <div className="ds-panel-head"><h2 id="health-title">{t('admin.systemHealth')}</h2></div>
+    <p className="muted">{t('admin.updatesEvery30SecondsPublishedScripts')}</p>
+    {failed ? <p role="alert">{t('admin.couldNotLoadTheStatusCheck')}</p> :
+      items.length === 0 ? <p role="status">{t('admin.loadingCheckResults')}</p> :
       <div style={{ overflowX: 'auto', marginTop: 12 }} tabIndex={0} role="region" aria-labelledby="health-title">
         <table>
-          <thead><tr>{['元件', '狀態', '檢查時間', '受影響功能', '建議操作'].map(title =>
+          <thead><tr>{[t('admin.component'), t('admin.status'), t('admin.checked'), t('admin.affectedFeatures'), t('admin.suggestedAction')].map(title =>
             <th key={title} scope="col">{title}</th>)}</tr></thead>
           <tbody>{items.map(item => {
             const stale = now - Date.parse(item.checkedAt) > 90000;
@@ -75,8 +76,8 @@ export function AdminHealth({ apiBase, load = readHealth }: {
               <th scope="row">{labels[item.component]}</th>
               <td>{statuses[stale ? 'unknown' : item.status]}{reason && ' · ' + reason}</td>
               <td><time dateTime={item.checkedAt}>{formatDate(item.checkedAt)}</time></td>
-              <td>{stale ? '待確認' : item.affectedCapabilities.join('、') || '—'}</td>
-              <td>{stale ? '確認證據來源是否持續更新' : item.action}</td>
+              <td>{stale ? t('common.toBeConfirmed') : item.affectedCapabilities.join(t('common.format')) || '—'}</td>
+              <td>{stale ? t('admin.checkThatTheEvidenceSourceIs') : item.action}</td>
             </tr>;
           })}</tbody>
         </table>

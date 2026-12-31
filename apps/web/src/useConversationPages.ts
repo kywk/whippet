@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, errorMessage } from './api';
 import type { ConversationPage, ConversationPageMessage, SimilarTestSuggestion, WhippetApi } from './types';
@@ -75,7 +76,7 @@ export function useConversationPages(api: WhippetApi, testId: string, sessionId:
         messages.push(...page.messages);
       }
       signal.throwIfAborted();
-      if (page.id !== conversationId) throw new ApiError('對話識別已變更，請重新開啟編輯週期。', 'INVALID_RESPONSE');
+      if (page.id !== conversationId) throw new ApiError(t('editor.theConversationChangedOpenTheEditing'), 'INVALID_RESPONSE');
       const { ids, lastRunId } = relatedRunIds(messages);
       if (lastRunId) ids.add(lastRunId);
       if (page.activeRunId) ids.add(page.activeRunId);
@@ -105,7 +106,7 @@ export function useConversationPages(api: WhippetApi, testId: string, sessionId:
     try {
       const page = await api.getConversationPage(testId, sessionId, { direction: 'before', sequence: previous.before }, signal);
       signal.throwIfAborted();
-      if (page.id !== previous.id) throw new ApiError('較早的訊息不屬於目前對話。', 'INVALID_RESPONSE');
+      if (page.id !== previous.id) throw new ApiError(t('editor.theEarlierMessagesBelongToA'), 'INVALID_RESPONSE');
       const { ids } = relatedRunIds(page.messages);
       if (ids.size) await loadRelatedRuns([...ids], signal);
       const current = snapshot.current;

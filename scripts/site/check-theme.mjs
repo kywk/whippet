@@ -1,6 +1,7 @@
 // Theme choice, persistence, system preference and dark contrast on the synthetic Demo.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { visitDemo } from './demo-scenes.mjs';
 
 const axeSource = await readFile(new URL('../../apps/web/node_modules/axe-core/axe.min.js', import.meta.url), 'utf8');
 
@@ -76,58 +77,10 @@ export async function checkDemoTheme(browser, origin) {
   await page.reload();
   assert.equal(await ground(), dark, 'the choice survives a reload');
 
-  for (const width of [1440, 390]) {
-    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
-    await page.goto(origin + '/demo/');
-    if (width === 1440) await page.locator('.login-button').waitFor();
-    if (await page.locator('.login-button').count()) {
-      await audit('login');
-      await page.locator('#dev-identity').selectOption('dev-admin');
-      await page.locator('.login-button').click();
-    }
-    await page.locator('#workspace-overview-title').waitFor();
-    await audit('home');
-    if (width === 390) await option('測試列表').click();
-    await page.locator('.rail-tools-trigger').click();
-    assert.equal(await page.locator('#rail-tools').getByRole('button', { name: '深色' }).getAttribute('aria-pressed'), 'true');
-    await audit('menu');
-    await page.keyboard.press('Escape');
-
-    await page.goto(origin + '/demo/?workspace=ws-shop&test=test-checkout');
-    const edit = page.getByRole('tab', { name: /調整測試/ });
-    await page.locator('.versions-section .version-list').waitFor();
-    await audit('test');
-    await option('檢視版本 1').click();
-    await page.locator('.version-details-meta').first().waitFor();
-    await audit('version');
-    await page.keyboard.press('Escape');
-    await edit.click();
-    await option('繼續調整').waitFor();
-    await audit('dialog');
-    await option('繼續調整').click();
-    await page.locator('#author-message').waitFor();
-    await page.locator('summary', { hasText: '查看腳本差異' }).first().click();
-    await page.locator('.script-change[aria-label]').first().getByText('正在載入腳本差異').waitFor({ state: 'hidden' });
-    await page.locator('.diff, .code-comparison').first().scrollIntoViewIfNeeded();
-    await audit('conversation');
-    if (width === 390) await page.locator('.side-toggle').click();
-    for (const name of ['腳本', '驗證與發佈', '紀錄與畫面', '背景']) {
-      await page.getByRole('tab', { name }).click();
-      await audit('panel-' + name);
-    }
-    for (const view of ['settings', 'catalog', 'members', 'archive']) {
-      await page.goto(origin + '/demo/?workspace=ws-shop&view=' + view);
-      await page.locator('main h1').first().waitFor();
-      await page.locator('.loading-state').waitFor({ state: 'hidden' });
-      await audit(view);
-    }
-    for (const view of ['workspaces', 'roles', 'managers', 'agents']) {
-      await page.goto(origin + '/demo/?admin=' + view);
-      await page.locator('main h1').first().waitFor();
-      await page.locator('.loading-state').first().waitFor({ state: 'hidden' });
-      await audit('admin-' + view);
-    }
-  }
+  await visitDemo(page, origin, 'zh-TW', async scene => {
+    if (scene === 'menu') assert.equal(await page.locator('#rail-tools').getByRole('button', { name: '深色' }).getAttribute('aria-pressed'), 'true');
+    await audit(scene);
+  });
 
   // A pinned page ignores the stored choice and does not change it.
   await page.goto(origin + '/demo/?theme=light');

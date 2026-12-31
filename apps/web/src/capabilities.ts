@@ -1,7 +1,8 @@
+import { t } from './i18n';
 import type { ScriptOrigin, WorkspaceCapabilities, WorkspaceCapability } from './types';
 
 export function scriptOriginLabel(origin: ScriptOrigin): string {
-  return origin === 'manual' ? '工程師手動修改' : 'AI 修改';
+  return origin === 'manual' ? t('common.editScriptManually') : t('common.aiEditing');
 }
 
 export function executionCapabilityForScript(capabilities: WorkspaceCapabilities | undefined, origin: ScriptOrigin | undefined): WorkspaceCapability | undefined {
@@ -11,14 +12,14 @@ export function executionCapabilityForScript(capabilities: WorkspaceCapabilities
 }
 
 export function capabilityReason(capability: WorkspaceCapability | undefined): string {
-  if (!capability) return 'API 尚未提供能力狀態';
-  if (capability.available) return '仍由 Server 逐次核對任務快照與許可';
+  if (!capability) return t('common.theApiHasNotProvidedA');
+  if (capability.available) return t('common.theServerStillChecksEachTasks');
   const reasons: Record<string, string> = {
-    security_unavailable: '相關執行或工具能力尚未就緒',
-    scope_confirmation_required: '需先確認工作區網站範圍',
-    protected_transport_required: '需受保護的傳輸入口',
-    secrets_unavailable: '機密服務尚未就緒',
-    credentials_required: '需設定可用的角色登入資料',
+    security_unavailable: t('common.theRequiredRunOrToolCapability'),
+    scope_confirmation_required: t('common.confirmTheWorkspacesSiteScopeFirst'),
+    protected_transport_required: t('common.aSecureConnectionIsRequired'),
+    secrets_unavailable: t('common.theSecretServiceIsNotReady'),
+    credentials_required: t('common.setUpUsableRoleSignIn'),
   };
-  return capability.reason ? reasons[capability.reason] ?? capability.reason : 'Server 尚未提供原因';
+  return capability.reason ? reasons[capability.reason] ?? capability.reason : t('common.theServerHasNotGivenA');
 }

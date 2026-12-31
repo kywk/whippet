@@ -1,8 +1,8 @@
 ---
 name: Whippet
-design-version: 1.5.0
+design-version: 1.6.0
 navigation-pattern: sidebar
-description: QA 團隊以對話建立、驗證並發佈 Playwright 測試的繁體中文工作台。
+description: QA 團隊以對話建立、驗證並發佈 Playwright 測試的工作台，介面提供繁體中文與英文。
 colors:
   primary: "#3654ad"
   primary-hover: "#29438f"
@@ -117,8 +117,18 @@ breakpoints:
 - 側欄保留靛藍，壓得比面板更暗，右側加 1px 分隔線。
 - 使用者訊息泡泡在深色改用主色淡底，整段文字不放在亮色塊上。程式碼與差異檢視用 `--code-ground`，新增與刪除列分別用深綠、深紅底。
 - 三聯單上緣色、即時監看畫面、頭像、登入插畫與外部測試報告保留原色。登入插畫已去背，直接放在中明度品牌灰底上。
-- 主題選項放在側欄「更多功能」與登入頁右上角「顯示設定」，兩處共用 `DisplayPreferences.tsx`。日後的語言選項加在同一元件的下一列。
+- 主題選項放在側欄「更多功能」與登入頁右上角「顯示設定」，兩處共用 `DisplayPreferences.tsx`。語言選項是同一元件的下一列。
 - 官網維持淺色，內嵌 Demo 以 `?theme=light` 固定。`scripts/site/check-theme.mjs` 檢查切換、記住選擇、跟隨系統與深色對比。
+
+### 介面語言
+
+- 語言狀態只讀寫 `window.dogstackLocale`，預設繁體中文。切換後立即重繪，選單保持開啟，不重新載入，也不清除輸入。
+- 介面文字放在 `apps/web/src/i18n/zh/` 與 `en/`，依功能分檔，兩邊的鍵與參數相同。元件以 `t('區段.名稱')` 取用，不在模組載入時存成常數。英文檔在需要時才載入。
+- 測試名稱與步驟、對話、AI 回覆、報告、腳本、日誌與代號維持原文。譯文不可當成值、判斷條件或送往後端的內容。
+- 後端錯誤依代碼對應英文，對照在 `i18n/serverErrors.ts`。沒有對應的代碼顯示後端原文。
+- 英文用句首大寫，按鈕以動詞開頭，產品用語依 [GLOSSARY.md](GLOSSARY.md) 的英文名稱。側欄狀態篩選用 Running，避免窄欄折行。
+- 日期、數字與單複數依介面語言顯示，時間一律 24 小時制。語音輸入的辨識語言跟隨介面語言。
+- `scripts/site/check-language.mjs` 逐頁檢查英文模式的殘留中文、截斷與溢位，`check-units.mjs` 檢查兩份對照表一致。
 
 ## 字體
 
@@ -272,8 +282,8 @@ Use native rasterization and the shared frame.css typography across all seven si
 
 ### 1. 雙語範圍與語系切換 / Bilingual Scope & Language Switching
 - **預設語系 / Default Locale**：官網預設以英文（`<html lang="en">`）載入；所有頁面章節、導覽列、功能分頁與頁尾均支援透過頂列 `EN` / `繁中` 分段切換器即時切換為繁體中文（`zh-TW` / `<html lang="zh-Hant-TW">`）。
-- **預覽狀態 / Preview State**：切換或重選語系只更新官網文案與預覽標題，保留目前分頁，不重新載入 Demo。案例、對話、未送出草稿、簽收、發佈結果與搜尋條件均保留。 / Switching or reselecting a language keeps the active tab and live Demo state intact.
-- **適用範圍 / Scope**：本雙語規範與設計對齊僅涵蓋官網（`apps/site/`）與 `DESIGN.md`；嵌入的 Demo 與核心產品維持既有繁體中文介面。
+- **預覽狀態 / Preview State**：切換或重選語系只更新官網文案與預覽標題，保留目前分頁，內嵌 Demo 同步換成相同語言，不重新載入。案例、對話、未送出草稿、簽收、發佈結果與搜尋條件均保留。 / Switching or reselecting a language updates the embedded Demo language and keeps the active tab and live Demo state intact.
+- **適用範圍 / Scope**：本節規範官網（`apps/site/`）。產品與 Demo 的語言規則見「介面語言」；Demo 的合成資料維持中文。
 
 ### 2. 頂部導覽列契約 / Top Navigation Bar Contract
 比照 Bloodhound 頂列與 Pointer 語言切換器規範：
@@ -293,7 +303,7 @@ Initial HTML matches the English dictionary. Changing language preserves open di
 | --- | --- | --- |
 | `#top` | 短標題說明可重跑的 Playwright 測試，一句交代如何產生與實測。保留品牌插畫，主按鈕開啟 Demo，次按鈕前往預覽。 | Lead with reusable Playwright tests and one sentence on drafting and verification. Keep the brand illustration, primary Demo link and secondary preview link. |
 | `#core-value` | 以折扣碼結帳為例，最多三點說明預期金額、核對結果與重跑。 | Use up to three points to show the expected checkout total, review and reruns. |
-| `#workbench` | 以分頁直接開啟繁中 Demo 的測試編輯器、工作區與共用步驟庫，保留完整 Demo 入口。標明合成資料。 | Tabs open the interactive Traditional Chinese test, workspace and module library views with synthetic data. Keep the full Demo link. |
+| `#workbench` | 以分頁直接開啟 Demo 的測試編輯器、工作區與共用步驟庫，保留完整 Demo 入口。標明合成資料。 | Tabs open the interactive test, workspace and module library views with synthetic data. Keep the full Demo link. |
 | `#workflow` | 三聯單、發佈條件（`#principles`）與自架架構（`#architecture`）用原生 `details`，預設收合。 | Use closed native disclosures for the three slips, publication requirements and self-hosted architecture. |
 | `#quickstart` | 提供可複製的 Docker Compose 指令、登入與範例執行步驟。部署指南只放在此區。 | Provide copyable Docker Compose commands, sign-in and sample run instructions, and a single deployment guide link here. |
 
@@ -313,6 +323,7 @@ Initial HTML matches the English dictionary. Changing language preserves open di
 
 ### 版本紀錄
 
+- **1.6.0**：新增英文介面，登入頁與側欄選單提供語言切換，官網內嵌 Demo 跟隨官網語言。側欄選單的高度上限由 520px 改為 610px，以容納語言列。中文文案不變。
 - **1.5.0**：新增深色主題，可跟隨系統或自行選擇，登入頁與側欄選單提供切換。淺色外觀不變。
 - **1.4.0**：改用 DogStack 1.1.0。測試標題、分頁、面板、狀態與下拉選單換成共用元件，字級與圓角收斂，移除彩色膠囊、左側色條、有色陰影與卡片套卡片。
 - **1.3.5**：介面統一使用「工作區」與「共用步驟」，共用步驟可連到引用的測試，修正桌面並排卡片內距、標題焦點框與搜尋提示截斷。

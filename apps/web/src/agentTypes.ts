@@ -1,10 +1,11 @@
+import { t } from './i18n';
 import type { AgentExecutionApi } from './agentExecutionTypes';
 // Agent 來源管理（AA-03）。引擎＝模型迴圈 profile；來源＝誰提供模型／Agent；執行位置＝managed 或 delegated。
 export const AGENT_ROLES = ['workspace-setup', 'qa-author'] as const;
 export type AgentRole = typeof AGENT_ROLES[number];
-export const AGENT_ROLE_LABELS: Record<AgentRole, string> = { 'workspace-setup': '工作區設定', 'qa-author': 'QA 撰寫' };
+export const AGENT_ROLE_LABELS: Record<AgentRole, string> = { get 'workspace-setup'() { return t('common.workspaceSettings'); }, get 'qa-author'() { return t('common.qaAuthoring'); } };
 export type AgentKind = 'direct' | 'external' | 'corgi';
-export const AGENT_KIND_LABELS: Record<AgentKind, string> = { direct: '直連模型', external: '外部 Agent', corgi: 'Corgi' };
+export const AGENT_KIND_LABELS: Record<AgentKind, string> = { get direct() { return t('common.directModel'); }, get external() { return t('common.externalAgent'); }, corgi: 'Corgi' };
 export type AgentHealth = 'unchecked' | 'ok' | 'failed';
 export type AgentProtocol = 'responses' | 'chat_completions';
 

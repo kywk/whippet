@@ -1,3 +1,5 @@
+import { t } from './i18n';
+import { formatNumber } from './time';
 import { useCallback, useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { ApiError, resolveCustomReportPreviewUrl } from './api';
@@ -18,34 +20,34 @@ export function VersionDetails({ api, apiBase, summary, renderRunControls }: { a
   const previous = useResource(loadPrevious);
 
   return <>
-    {loading ? <Loading text="正在載入版本明細…" /> : null}
-    {error ? <Notice message={error} retry={retry} retryLabel="重新載入版本明細" /> : null}
+    {loading ? <Loading text={t('test.loadingVersionDetails')} /> : null}
+    {error ? <Notice message={error} retry={retry} retryLabel={t('test.reloadVersionDetails')} /> : null}
     {version ? <>
       <div className="version-details-meta">
         <p><time dateTime={version.createdAt}>{formatDate(version.createdAt)}</time> · {scriptOriginLabel(version.scriptOrigin)}</p>
         <p className="version-id identifier">{version.id}</p>
-        {version.workspaceSettings ? <p>版本固定設定 {version.workspaceSettings.revision} · 執行逾時 {version.workspaceSettings.timeoutMs.toLocaleString('zh-TW')} 毫秒</p> : null}
-        {version.hasCustomReport ? <p>含客製報告設定</p> : null}
+        {version.workspaceSettings ? <p>{t('test.versionSettingsRunTimeoutMs', { revision: version.workspaceSettings.revision, value: formatNumber(version.workspaceSettings.timeoutMs) })}</p> : null}
+        {version.hasCustomReport ? <p>{t('test.includesCustomReportSettings')}</p> : null}
       </div>
       {version.customReportPreviewId ? <VersionCustomReport api={api.draftCustomReport}
         apiBase={apiBase} testId={version.testId} sessionId={version.editingSessionId} previewId={version.customReportPreviewId} revision={version.revision} /> : null}
       {renderRunControls?.(version)}
       {version.scriptOrigin === 'ai' ? <VersionConversation api={api} testId={version.testId} versionId={version.id} /> : null}
-      <h3>與上一個發佈版本比較</h3>
-      {previousVersionId === null ? <p className="muted">這是第一個已發佈版本。</p> : <>
-        {previous.loading ? <Loading text="正在載入前一版…" /> : null}
-        {previous.error ? <Notice message={previous.error} retry={previous.retry} retryLabel="重新載入前一版" /> : null}
+      <h3>{t('test.comparedWithThePreviousPublishedVersion')}</h3>
+      {previousVersionId === null ? <p className="muted">{t('test.thisIsTheFirstPublishedVersion')}</p> : <>
+        {previous.loading ? <Loading text={t('test.loadingPreviousVersion')} /> : null}
+        {previous.error ? <Notice message={previous.error} retry={previous.retry} retryLabel={t('test.reloadPreviousVersion')} /> : null}
         {previous.data ? <VersionChanges previous={previous.data} version={version} /> : null}
       </>}
-      <h3>版本說明</h3>
+      <h3>{t('test.versionNotes')}</h3>
       <VersionMarkdown text={version.description} />
       <details className="version-background">
-        <summary>查看版本背景摘要</summary>
+        <summary>{t('test.viewVersionBackgroundSummary')}</summary>
         <p className="summary-content">{version.backgroundSummary}</p>
       </details>
       <details className="version-background">
-        <summary>檢視完整腳本</summary>
-        <pre className="code-view" tabIndex={0} aria-label={`revision ${version.revision} 腳本（唯讀）`}>{version.script || '（空腳本）'}</pre>
+        <summary>{t('test.viewFullScript')}</summary>
+        <pre className="code-view" tabIndex={0} aria-label={t('test.revisionScriptReadOnly', { revision: version.revision })}>{version.script || t('test.emptyScript')}</pre>
       </details>
     </> : null}
   </>;
@@ -56,15 +58,15 @@ function VersionCustomReport({ api, apiBase, testId, sessionId, previewId, revis
 }) {
   const load = useCallback(async (signal: AbortSignal) => {
     const preview = await api.getPreview(testId, sessionId, previewId, signal);
-    if (preview.draftRevision !== revision) throw new ApiError('採用時的預覽與此版本不符。', 'INVALID_RESPONSE');
+    if (preview.draftRevision !== revision) throw new ApiError(t('test.thePreviewUsedAtPublishingDoes'), 'INVALID_RESPONSE');
     return preview;
   }, [api, testId, sessionId, previewId, revision]);
   const { data, loading, error, retry } = useResource(load);
-  if (loading) return <Loading text="正在載入此版本採用的預覽…" />;
-  if (error) return <Notice message={error} retry={retry} retryLabel="重新載入採用的預覽" />;
+  if (loading) return <Loading text={t('test.loadingThePreviewUsedForThis')} />;
+  if (error) return <Notice message={error} retry={retry} retryLabel={t('test.reloadPreviewUsed')} />;
   const href = data && resolveCustomReportPreviewUrl(data, apiBase, window.location.href);
-  return href ? <ReportLink reportUrl={href} apiBase={apiBase} label="查看此版本採用的客製報告預覽" />
-    : <p className="muted">此版本採用的預覽目前無法開啟。</p>;
+  return href ? <ReportLink reportUrl={href} apiBase={apiBase} label={t('test.viewTheCustomReportPreviewUsed')} />
+    : <p className="muted">{t('test.thePreviewUsedForThisVersion')}</p>;
 }
 
 function VersionChanges({ version, previous }: { version: Version; previous: Version }) {
@@ -76,16 +78,16 @@ function VersionChanges({ version, previous }: { version: Version; previous: Ver
 
   return <div className="version-changes">
     <div className="version-change-meta">
-      <p className="muted">revision {previous.revision} → revision {version.revision}{previous.workspaceSettings?.revision !== version.workspaceSettings?.revision ? ' · 設定有變更' : ''}</p>
-      {diff ? <span className="artifact-meta"><span className="add">新增 {diff.stats.added} 行</span><span className="del">移除 {diff.stats.removed} 行</span></span> : null}
+      <p className="muted">revision {previous.revision} → revision {version.revision}{previous.workspaceSettings?.revision !== version.workspaceSettings?.revision ? t('test.settingsChanged') : ''}</p>
+      {diff ? <span className="artifact-meta"><span className="add">{t('test.added', { added: diff.stats.added })}</span><span className="del">{t('test.removed', { removed: diff.stats.removed })}</span></span> : null}
     </div>
-    {same ? <p>兩版腳本相同。</p> : diff ? <pre className="diff" tabIndex={0} aria-label="腳本逐行差異">
+    {same ? <p>{t('test.theScriptsInBothVersionsAre')}</p> : diff ? <pre className="diff" tabIndex={0} aria-label={t('test.lineByLineScriptChanges')}>
       {diff.lines.map((line, index) => line.kind === 'skip'
-        ? <span key={index} className="diff-line muted">略過 {line.count} 行未變更內容{'\n'}</span>
+        ? <span key={index} className="diff-line muted">{t('test.unchangedSkipped', { count: line.count, value: '\n' })}</span>
         : <span key={index} className={`diff-line ${line.kind}`}><i>{line.after ?? line.before}</i><b>{line.kind === 'add' ? '+' : line.kind === 'del' ? '−' : ' '}</b>{line.text || ' '}{'\n'}</span>)}
     </pre> : <div className="code-comparison">
-      <div><h4>變更前 · revision {previous.revision}</h4><pre tabIndex={0}>{previous.script || '（空腳本）'}</pre></div>
-      <div><h4>變更後 · revision {version.revision}</h4><pre tabIndex={0}>{version.script || '（空腳本）'}</pre></div>
+      <div><h4>{t('test.beforeRevision', { revision: previous.revision })}</h4><pre tabIndex={0}>{previous.script || t('test.emptyScript')}</pre></div>
+      <div><h4>{t('test.afterRevision', { revision: version.revision })}</h4><pre tabIndex={0}>{version.script || t('test.emptyScript')}</pre></div>
     </div>}
   </div>;
 }

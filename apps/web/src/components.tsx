@@ -1,13 +1,20 @@
+import { t } from './i18n';
 import { Component, Suspense, useEffect } from 'react';
-import type { ReactNode } from 'react';
-import { Loading, Notice } from '@agent-gateway/ui';
+import type { ComponentProps, ReactNode } from 'react';
+import { Loading, Notice as BaseNotice } from '@agent-gateway/ui';
 import type { BackgroundCompletion } from './activity';
 import { resolveReportUrl } from './api';
 import { BellIcon } from './icons';
 import { corgiStopLabel, isCustomReportPreviewRun, STATUS_LABELS } from './types';
 import type { Run, RunActivity, RunStatus } from './types';
 
-export { Loading, Notice };
+export { Loading };
+
+/** 補上依介面語言顯示的預設重試文字。 */
+export function Notice({ retryLabel = t('common.retry'), ...props }: ComponentProps<typeof BaseNotice>) {
+  return <BaseNotice {...props} retryLabel={retryLabel} />;
+}
+
 export { formatDate } from './time';
 
 interface SurfaceBoundaryProps {
@@ -23,7 +30,7 @@ export class SurfaceBoundary extends Component<SurfaceBoundaryProps, { failed: b
 
   render() {
     const { children, confirmReload, loadingText } = this.props;
-    if (this.state.failed) return <Notice message="無法開啟此頁面。請重新整理後再試。" retryLabel="重新整理頁面"
+    if (this.state.failed) return <Notice message={t('common.thisPageCannotBeOpenedRefresh')} retryLabel={t('common.refreshPage')}
       retry={() => { if (!confirmReload || confirmReload()) window.location.reload(); }} />;
     return <Suspense fallback={<Loading text={loadingText} />}>{children}</Suspense>;
   }
@@ -56,8 +63,8 @@ function BackgroundNotice({ completion, onExpire }: { completion: BackgroundComp
 export function SuggestedTags({ tags }: { tags?: string[] }) {
   if (!tags?.length) return null;
   return <div className="summary-tags">
-    <h5>AI 建議標籤</h5>
-    <ul className="tag-list" aria-label="AI 建議標籤">{tags.map((tag) => <li key={tag} className="tag-pill">#{tag}</li>)}</ul>
+    <h5>{t('common.tagsSuggestedByAi')}</h5>
+    <ul className="tag-list" aria-label={t('common.tagsSuggestedByAi')}>{tags.map((tag) => <li key={tag} className="tag-pill">#{tag}</li>)}</ul>
   </div>;
 }
 
@@ -72,51 +79,51 @@ export function RunStatusBadge({ run }: { run: RunActivity }) {
   const stop = corgiStopLabel(run);
   if (stop) return <span className="ds-status" data-tone="warning">{stop}</span>;
   const partialReason = run.authorPartial?.reason ?? run.authorPartialReason;
-  if (run.kind === 'author' && partialReason) return <span className="ds-status" data-tone="warning">部分完成 · {partialReason === 'checkpoint_saved' ? '已保存候選' : '預算耗盡'}</span>;
+  if (run.kind === 'author' && partialReason) return <span className="ds-status" data-tone="warning">{t('common.partiallyComplete', { value: partialReason === 'checkpoint_saved' ? t('common.candidateSaved') : t('common.budgetUsedUp') })}</span>;
   return run.kind === 'author' && run.status === 'succeeded'
-    ? <span className="ds-status" data-tone="success">{run.authorMode === 'workspace' ? '訪談完成' : run.authorMode === 'summary' ? '摘要完成' : '撰寫完成'}</span>
+    ? <span className="ds-status" data-tone="success">{run.authorMode === 'workspace' ? t('common.interviewDone') : run.authorMode === 'summary' ? t('common.summaryDone') : t('common.authoringDone')}</span>
     : <StatusBadge status={run.status} />;
 }
 
 export function runKindLabel(run: Run): string {
-  if (run.kind === 'author') return run.authorMode === 'workspace' ? '工作區訪談' : run.authorMode === 'summary' ? '驗收摘要' : 'AI 撰寫';
-  if (run.kind === 'validation') return `${isCustomReportPreviewRun(run) ? '客製報告試跑' : '草稿驗證'} · 版本 ${run.draftRevision ?? '—'}`;
-  return '正式執行';
+  if (run.kind === 'author') return run.authorMode === 'workspace' ? t('common.workspaceInterview') : run.authorMode === 'summary' ? t('common.acceptanceSummary') : t('common.aiAuthoring');
+  if (run.kind === 'validation') return t('common.version', { value: isCustomReportPreviewRun(run) ? t('common.customReportTrial') : t('common.draftValidation'), value2: run.draftRevision ?? '—' });
+  return t('common.publishedRun');
 }
 
 export function RunProblem({ run }: { run: Pick<Run, 'id' | 'status' | 'kind' | 'authorMode' | 'reportUrl' | 'customReportEnabled'> }) {
-  const outcome = run.status === 'failed' ? '未完成'
-    : run.status === 'timed_out' ? '逾時'
-      : run.status === 'interrupted' ? '中斷'
-        : run.status === 'cancelled' ? '已取消' : undefined;
+  const outcome = run.status === 'failed' ? t('common.notCompleted')
+    : run.status === 'timed_out' ? t('common.timedOut')
+      : run.status === 'interrupted' ? t('common.interrupted')
+        : run.status === 'cancelled' ? t('common.canceled') : undefined;
   if (!outcome) return null;
 
-  let task = isCustomReportPreviewRun(run) ? '客製報告試跑' : run.kind === 'validation' ? '草稿驗證' : '測試執行';
+  let task = isCustomReportPreviewRun(run) ? t('common.customReportTrial') : run.kind === 'validation' ? t('common.draftValidation') : t('common.testRun');
   let next = run.reportUrl
-    ? '請查看報告，確認哪個步驟出了問題。'
-    : '請確認測試網站可開啟，再試一次。';
+    ? t('common.checkTheReportToSeeWhich')
+    : t('common.makeSureTheTestSiteOpens');
   if (run.kind === 'author') {
     if (run.authorMode === 'summary') {
-      task = '驗收摘要';
-      next = '可使用「重試驗收摘要」。已通過的驗證與報告會保留。';
+      task = t('common.acceptanceSummary');
+      next = t('common.youCanUseRetryAcceptanceSummary');
     } else if (run.authorMode === 'workspace') {
-      task = '設定對話';
-      next = '已儲存的對話仍在。可以重送訊息，或補充網站網址和要測的範圍後再送出。';
+      task = t('common.setupConversation');
+      next = t('common.theSavedConversationIsStillThere');
     } else {
-      task = 'AI 回覆';
-      next = '已儲存的對話與草稿仍在。可以重送訊息，或補充操作步驟與預期結果後再送出。';
+      task = t('common.aiReply');
+      next = t('common.theSavedConversationAndDraftAre');
     }
   }
   return <div className="notice run-problem">
     <strong>{task}{outcome}</strong>
     <p>{next}</p>
-    {run.status !== 'cancelled' ? <p>若問題持續，請聯絡工作區管理員。</p> : null}
+    {run.status !== 'cancelled' ? <p>{t('common.ifTheProblemContinuesContactA')}</p> : null}
   </div>;
 }
 
-export function ReportLink({ reportUrl, label = '開啟報告', apiBase }: { reportUrl?: string; label?: string; apiBase: string }) {
+export function ReportLink({ reportUrl, label = t('common.openReport'), apiBase }: { reportUrl?: string; label?: string; apiBase: string }) {
   const href = resolveReportUrl(reportUrl, apiBase, window.location.href);
-  return href ? <a className="report-link" href={href} target="_blank" rel="noopener noreferrer" aria-label={`${label}（新分頁）`}>{label}
+  return href ? <a className="report-link" href={href} target="_blank" rel="noopener noreferrer" aria-label={t('common.newTab', { label })}>{label}
     <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M11 4h5v5m0-5-8 8M8 4H4v12h12v-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
-  </a> : <span className="muted">{reportUrl ? '報告連結無效' : '尚無報告'}</span>;
+  </a> : <span className="muted">{reportUrl ? t('common.invalidReportLink') : t('common.noReportYet')}</span>;
 }

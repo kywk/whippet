@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { diagnostic } from './AdvancedInfo';
 import { useEffect, useState } from 'react';
 import { formatDate, ReportLink } from './components';
@@ -39,19 +40,19 @@ export function PlanRecovery({ plan, controls, api, apiBase, workspace, disabled
   const partial = run?.authorPartial;
   function checkReceipt(next: Plan) {
     if (next.testId !== plan.testId || next.editingSessionId !== plan.editingSessionId || next.id !== plan.id)
-      throw new Error('回應與目前計畫不符。');
+      throw new Error(t('plan.theResponseDoesNotMatchThe'));
   }
   return <>
     {w && controls.known && <p className="inline-hint">
-      {stage && <>目前步驟「{stage.title}」 · </>}上次更新時間 <time dateTime={w.lastProgressAt}>{formatDate(w.lastProgressAt)}</time>
+      {stage && <>{t('plan.currentStep', { title: stage.title })}</>}{t('plan.lastUpdated')}<time dateTime={w.lastProgressAt}>{formatDate(w.lastProgressAt)}</time>
     </p>}
     {message && <p className="blocked-hint">{message}</p>}
-    {unavailable && <p>無法核對原步驟紀錄，請重新查詢或聯絡工作區管理員。</p>}
+    {unavailable && <p>{t('plan.theOriginalStepRecordCannotBe')}</p>}
     {difference && <details>
-      <summary>查看差異</summary>
-      <p>{diagnostic(evidence?.error || stage?.error) || '未提供逐項結果'}</p>
-      <p>已保留原始紀錄，不會修改預期或自動重跑。</p>
-      {evidence?.reportUrl && <ReportLink apiBase={apiBase} reportUrl={evidence.reportUrl} label="查看原始報告" />}
+      <summary>{t('plan.viewDifferences')}</summary>
+      <p>{diagnostic(evidence?.error || stage?.error) || t('plan.noItemizedResults')}</p>
+      <p>{t('plan.theOriginalRecordIsKeptExpected')}</p>
+      {evidence?.reportUrl && <ReportLink apiBase={apiBase} reportUrl={evidence.reportUrl} label={t('plan.viewOriginalReport')} />}
     </details>}
     {run?.kind === 'validation' && <>
       {!difference && <><p>{diagnostic(run.error)}</p><ReportLink apiBase={apiBase} reportUrl={run.reportUrl} /></>}
@@ -59,19 +60,19 @@ export function PlanRecovery({ plan, controls, api, apiBase, workspace, disabled
     </>}
     {resume && stage && run?.status === 'succeeded' && partial?.reason === 'checkpoint_saved' &&
       partial.appliedRevision && partial.appliedRevision === stage.draftRevision ? <section>
-      <p>已保存候選，僅使用剩餘額度，不重跑前段。{partial.nextStep}</p>
+      <p>{t('plan.theCandidateIsSavedOnlyThe', { nextStep: partial.nextStep })}</p>
       <button className="button primary" disabled={disabled} onClick={() => void submit(async signal => {
         checkReceipt(await api.continuePlanStage(plan.id, stage.id, { planRevision: plan.revision, sourceRunId: run.id,
           moduleRevision: stage.draftRevision!, confirmed: true }, signal));
-        return '已受理續接，正在查詢進度。';
-      })}>繼續未完成工作</button>
+        return t('plan.continuationAcceptedCheckingProgress');
+      })}>{t('plan.continueUnfinishedWork')}</button>
     </section> : null}
     {retry && stage && <StageRetryForm key={JSON.stringify([plan.id, plan.revision, stage.id, w?.runId])}
       api={api} planId={plan.id} stage={stage} planRevision={plan.revision}
       blocked={disabled || (!!stage.validationRunId && run?.status !== 'failed' && run?.status !== 'timed_out')}
       onSubmit={(id, input) => submit(async signal => {
         checkReceipt(await api.retryStage(plan.id, id, input, signal));
-        return '已受理修正，正在查詢進度。';
+        return t('plan.fixAcceptedCheckingProgress');
       })} />}
   </>;
 }

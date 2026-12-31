@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { usePlanReview } from './InteractiveReview';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AdvancedInfo, diagnostic } from './AdvancedInfo';
@@ -25,7 +26,7 @@ interface Snapshot {
 async function readPlan(api: WhippetApi, test: string, session: string, workspace: string, signal: AbortSignal): Promise<Snapshot | null> {
   const plan = await api.getPlan(test, session, signal);
   if (!plan) return null;
-  if (plan.testId !== test || plan.editingSessionId !== session) throw new ApiError('計畫不屬於目前草稿。', 'INVALID_RESPONSE');
+  if (plan.testId !== test || plan.editingSessionId !== session) throw new ApiError(t('plan.thePlanDoesNotBelongTo'), 'INVALID_RESPONSE');
   const snapshot: Snapshot = { plan };
   if (!plan.validationRunId) return snapshot;
   const [run, summary] = await Promise.allSettled([
@@ -38,9 +39,9 @@ async function readPlan(api: WhippetApi, test: string, session: string, workspac
   if (run.status === 'fulfilled' && run.value.kind === 'validation' && run.value.id === plan.validationRunId &&
     run.value.workspaceId === workspace && run.value.testId === test && run.value.editingSessionId === session && run.value.draftRevision === plan.baseRevision) {
     snapshot.validation = run.value;
-  } else snapshot.problem = '尚未核對這次草稿的驗證紀錄。';
+  } else snapshot.problem = t('plan.theValidationRecordForThisDraft');
   if (summary.status === 'fulfilled') snapshot.summary = summary.value;
-  else snapshot.problem = '整批摘要暫時無法讀取，請重新整理。';
+  else snapshot.problem = t('plan.theBatchSummaryCannotBeLoaded');
   return snapshot;
 }
 
@@ -91,7 +92,7 @@ export function ConversationPlan({ workflowSequence, api, apiBase, draft, name, 
         const next = await readPlan(api, testId, id, workspaceId, signal);
         if (signal.aborted || mutation.current) return;
         const old = last.current;
-        if (olderWorkflow(old?.plan, next?.plan ?? null)) throw new Error('收到較舊進度，請重新查詢。');
+        if (olderWorkflow(old?.plan, next?.plan ?? null)) throw new Error(t('plan.receivedOlderProgressCheckAgain'));
         if (old && (old.plan.id !== next?.plan.id || old.plan.revision !== next.plan.revision ||
           (old.validation && old.validation.id !== next.plan.validationRunId))) {
           setPrevious(items => [...items.filter(item => item.plan.id !== old.plan.id ||
@@ -114,7 +115,7 @@ export function ConversationPlan({ workflowSequence, api, apiBase, draft, name, 
           return;
         }
         setProblem(cause instanceof ApiError && cause.code === 'INVALID_RESPONSE'
-          ? '無法辨識進度，已停用操作。請重新載入。' : '重新連線中，已保留上次進度。');
+          ? t('plan.unrecognizedProgressSoActionsAreDisabled') : t('plan.reconnectingTheLastKnownProgressIs'));
         setFresh(false);
         setChecked('');
       }
@@ -132,7 +133,7 @@ export function ConversationPlan({ workflowSequence, api, apiBase, draft, name, 
     setFailure(undefined);
     setChecked('');
     setFresh(false);
-    setProblem('無權讀取計畫，請聯絡工作區管理員。');
+    setProblem(t('plan.youDoNotHaveAccessTo'));
   }
 
   const plan = snapshot?.plan;
@@ -180,27 +181,27 @@ export function ConversationPlan({ workflowSequence, api, apiBase, draft, name, 
         const modules = new Map(result.moduleVersions.map(item => [item.id, item.testId]));
         if (version.testId !== testId || version.editingSessionId !== id || version.validationRunId !== plan.validationRunId ||
           version.summaryRunId !== summary.runId || modules.size !== summary.candidates.length || modules.size !== result.moduleVersions.length ||
-          summary.candidates.some(item => modules.get(item.versionId) !== item.testId)) throw new Error('發佈回應與確認的批次不符。');
+          summary.candidates.some(item => modules.get(item.versionId) !== item.testId)) throw new Error(t('plan.thePublishResponseDoesNotMatch'));
         published(version);
         return;
       }
       if (action === 'summary' && verified && plan.validationRunId) {
         const run = await api.requestPlanSummary(plan.id, plan.revision, plan.validationRunId, signal);
-        if (run.testId !== testId || run.editingSessionId !== id || run.authorMode !== 'summary') throw new Error('摘要所屬週期不符。');
+        if (run.testId !== testId || run.editingSessionId !== id || run.authorMode !== 'summary') throw new Error(t('plan.theSummaryBelongsToADifferent'));
       } else if (action === 'cancel' || action === 'start' || action === 'step') {
         const stage = plan.stages.find(item => item.status === 'pending');
         if (action === 'step' && !stage) return;
         const next = action === 'cancel' ? await api.cancelPlan(plan.id, plan.revision, signal)
           : await api.confirmPlan(plan.id, plan.revision, signal, action === 'step' ? stage?.id : undefined);
         if (signal.aborted) return;
-        if (next.testId !== testId || next.editingSessionId !== id) throw new Error('計畫所屬週期不符。');
-        const decision = action === 'cancel' ? '取消計畫' : action === 'step' ? `只執行下一步「${stage?.title}」` : '開始製作測試';
-        setDecisions(items => [...items, `測試計畫 ${plan.revision} · ${decision}`]);
+        if (next.testId !== testId || next.editingSessionId !== id) throw new Error(t('plan.thePlanBelongsToADifferent'));
+        const decision = action === 'cancel' ? t('plan.cancelPlan') : action === 'step' ? t('plan.runOnlyTheNextStep', { title: stage?.title }) : t('plan.startBuildingTheTest');
+        setDecisions(items => [...items, t('plan.testPlan', { revision: plan.revision, decision })]);
       }
     } catch (cause) {
       if (signal.aborted) return;
       if (cause instanceof ApiError && [401, 403].includes(cause.status)) clearRestricted();
-      else setFailure(`${errorMessage(cause)} 正在查詢目前狀態，請重新核對。不會自動重送。`);
+      else setFailure(t('plan.checkingTheCurrentStatusReviewIt', { errorMessage: errorMessage(cause) }));
     } finally {
       if (!signal.aborted) {
         mutation.current = null;
@@ -211,91 +212,91 @@ export function ConversationPlan({ workflowSequence, api, apiBase, draft, name, 
 
   if (!visible) return null;
   const queryButton = <button className="button secondary" disabled={!!pending || offline}
-    onClick={() => { setFailure(undefined); setFresh(false); setQuery(n => n + 1); onRefresh(); }}>查詢進度</button>;
+    onClick={() => { setFailure(undefined); setFresh(false); setQuery(n => n + 1); onRefresh(); }}>{t('plan.checkProgress')}</button>;
   if (!plan || !controls) return problem ? <div><Notice message={problem} />{queryButton}</div>
     : external.content && <div>{external.content}{queryButton}</div>;
   const completed = plan.stages.filter(stage => stage.status === 'ready').length;
-  const title = pending === 'publish' ? '發佈中' : pending === 'cancel' ? '取消中' : pending ? '正在確認進度'
-    : !controls.known || problem || offline ? '等待確認進度'
-    : plan.workflow?.phase === 'reconciling' ? plan.workflow.reasonCode === 'user_cancelled' ? '取消中' : '正在取得結果'
+  const title = pending === 'publish' ? t('plan.publishing') : pending === 'cancel' ? t('common.canceling') : pending ? t('plan.checkingProgress')
+    : !controls.known || problem || offline ? t('plan.waitingForProgress')
+    : plan.workflow?.phase === 'reconciling' ? plan.workflow.reasonCode === 'user_cancelled' ? t('common.canceling') : t('plan.gettingTheResult')
     : external.waitingLabel ? external.waitingLabel
-    : plan.workflow?.phase === 'preparing' && plan.status !== 'composed' ? '正在準備測試'
-    : controls.active && plan.status === 'composed' && verified ? '正在整理摘要'
-    : controls.active && controls.stage?.status === 'validating' ? '驗證中'
-    : controls.resume ? '已停止，可接續' : controls.retrySummary ? '摘要尚未完成'
-    : review ? plan.status === 'confirmed' ? '請確認剩餘步驟' : '請確認測試內容'
-    : plan.workflow?.phase === 'blocked' ? '已停止'
-    : plan.status === 'running' ? '正在製作測試' : plan.status === 'done' ? '已發佈'
-    : plan.status === 'stopped' ? '已停止' : ready ? '驗證通過，請確認發佈'
-    : summary && !isActiveRun(summary) && verified ? '請核對摘要與發佈資格'
-    : validation?.status === 'failed' ? '驗證未通過' : validation && isActiveRun(validation) ? '驗證中'
-    : summary && isActiveRun(summary) ? '正在整理摘要' : '正在核對驗證結果';
-  return <section className="conversation-plan" aria-label="測試計畫">
-    <header><span className="plan-progress">{ready ? <CheckIcon /> : running ? <ClockIcon /> : <ReportIcon />}測試計畫 {plan.revision} · 已完成 {completed} / {plan.stages.length} 步</span>
+    : plan.workflow?.phase === 'preparing' && plan.status !== 'composed' ? t('plan.preparingTheTest')
+    : controls.active && plan.status === 'composed' && verified ? t('plan.preparingTheSummary')
+    : controls.active && controls.stage?.status === 'validating' ? t('plan.validating')
+    : controls.resume ? t('plan.stoppedCanContinue') : controls.retrySummary ? t('plan.summaryNotFinished')
+    : review ? plan.status === 'confirmed' ? t('plan.confirmTheRemainingSteps') : t('plan.confirmTheTestContent')
+    : plan.workflow?.phase === 'blocked' ? t('plan.stopped')
+    : plan.status === 'running' ? t('plan.buildingTheTest') : plan.status === 'done' ? t('common.published')
+    : plan.status === 'stopped' ? t('plan.stopped') : ready ? t('plan.validationPassedConfirmThePublish')
+    : summary && !isActiveRun(summary) && verified ? t('plan.reviewTheSummaryAndPublishingRequirements')
+    : validation?.status === 'failed' ? t('common.validationFailed') : validation && isActiveRun(validation) ? t('plan.validating')
+    : summary && isActiveRun(summary) ? t('plan.preparingTheSummary') : t('plan.checkingValidationResults');
+  return <section className="conversation-plan" aria-label={t('plan.testPlan2')}>
+    <header><span className="plan-progress">{ready ? <CheckIcon /> : running ? <ClockIcon /> : <ReportIcon />}{t('plan.testPlanOfDone', { revision: plan.revision, completed, count: plan.stages.length })}</span>
       <h2 tabIndex={-1} ref={heading} aria-live="polite">{title}</h2>
     </header>
-    {offline && <p>重新連線中，已保留上次進度。</p>}
+    {offline && <p>{t('plan.reconnectingTheLastKnownProgressIs')}</p>}
     {problem && <Notice message={problem} />}
     {failure && <Notice message={failure} />}
-    {session.reclaimPending && !running && <p>正在等待回收，請稍後查詢進度。</p>}
+    {session.reclaimPending && !running && <p>{t('plan.waitingForResourcesToBeReleased')}</p>}
     {snapshot?.problem && <Notice message={snapshot.problem} />}
-    <p>{draft.workspaceSettings?.defaultTestUrl || name || '目前測試案例'} · 目前草稿版本 {draft.revision}</p>
+    <p>{t('plan.currentDraftVersion', { value: draft.workspaceSettings?.defaultTestUrl || name || t('plan.currentTestCase'), revision: draft.revision })}</p>
 
     {external.content}
     <details key={String(review)} open>
-      <summary>測試步驟與資料</summary>
+      <summary>{t('plan.testStepsAndData')}</summary>
       <Steps plan={plan} />
-      <p className="inline-hint">請核對使用身分、寫入資料與每步預期。若有遺漏，請在對話補充。</p>
+      <p className="inline-hint">{t('plan.checkTheAccountUsedTheData')}</p>
     </details>
-    {plan.throughStageId && <p>分步模式 · 本次只做到「{plan.stages.find(stage => stage.id === plan.throughStageId)?.title}」</p>}
+    {plan.throughStageId && <p>{t('plan.stepByStepModeThisRun', { title: plan.stages.find(stage => stage.id === plan.throughStageId)?.title })}</p>}
     <PlanRecovery api={api} apiBase={apiBase} plan={plan} controls={controls} disabled={disabled}
       workspace={workspaceId} validation={validation} submit={request => act('recovery', request)} />
-    {!matching && <p className="blocked-hint">草稿或需求已變更，請重新核對最新計畫。</p>}
-    {editing && !running && <p className="inline-hint">有尚未送出的修改，請先送出或清空輸入。</p>}
+    {!matching && <p className="blocked-hint">{t('plan.theDraftOrRequestChangedReview')}</p>}
+    {editing && !running && <p className="inline-hint">{t('plan.youHaveAnUnsentChangeSend')}</p>}
     {review && <div className="action-row">
-      <button className="button primary" disabled={disabled || !matching} onClick={() => act('start')}>{plan.status === 'confirmed' ? '繼續製作測試' : '開始製作測試'}</button>
-      <button className="button secondary" disabled={disabled || !matching || !plan.stages.some(stage => stage.status === 'pending')} onClick={() => act('step')}>只執行下一步</button>
+      <button className="button primary" disabled={disabled || !matching} onClick={() => act('start')}>{plan.status === 'confirmed' ? t('plan.continueBuildingTheTest') : t('plan.startBuildingTheTest')}</button>
+      <button className="button secondary" disabled={disabled || !matching || !plan.stages.some(stage => stage.status === 'pending')} onClick={() => act('step')}>{t('plan.runOnlyTheNextStep2')}</button>
     </div>}
     {validation && <div className="plan-result">
       <RunStatusBadge run={validation} />
-      {!isActiveRun(validation) && <p>未提供逐項結果</p>}
+      {!isActiveRun(validation) && <p>{t('plan.noItemizedResults')}</p>}
       {validation.error && <p className="blocked-hint">{diagnostic(validation.error)}</p>}
       <RunArtifacts key={validation.id} api={api} apiBase={apiBase} run={validation} />
       <DelegatedEvidence key={`ev-${validation.id}`} api={api} runId={validation.id} />
     </div>}
-    {summary && validation?.status === 'succeeded' && (!related ? <p>摘要已過期。</p> : <>
-      <h3>一起發佈的案例與共用步驟</h3>
-      <p>{summary.name || name || '目前測試案例'} · 草稿版本 {plan.baseRevision}</p>
-      {summary.candidates.map(item => <p key={item.versionId}>{item.name} · 草稿版本 {item.revision}</p>)}
-      {!summary.candidates.length && <p>沒有需要一起發佈的共用步驟。</p>}
+    {summary && validation?.status === 'succeeded' && (!related ? <p>{t('plan.theSummaryIsOutOfDate')}</p> : <>
+      <h3>{t('plan.testCaseAndSharedStepsTo')}</h3>
+      <p>{t('plan.draftVersion', { value: summary.name || name || t('plan.currentTestCase'), baseRevision: plan.baseRevision })}</p>
+      {summary.candidates.map(item => <p key={item.versionId}>{t('plan.draftVersion2', { name: item.name, revision: item.revision })}</p>)}
+      {!summary.candidates.length && <p>{t('plan.noSharedStepsNeedToBe')}</p>}
       <p className="summary-content">{summary.description}</p>
       {summary.message && <p>{summary.message}</p>}
-      <details><summary>背景與涵蓋範圍</summary>{summary.backgroundSummary || '未提供背景摘要。'}<p>未另列未涵蓋項目。</p></details>
+      <details><summary>{t('plan.backgroundAndCoverage')}</summary>{summary.backgroundSummary || t('plan.noBackgroundSummary')}<p>{t('plan.noUncoveredItemsListed')}</p></details>
     </>)}
-    {summary && !ready && !isActiveRun(summary) && <p className="blocked-hint">尚未取得這一批的發佈資格。</p>}
+    {summary && !ready && !isActiveRun(summary) && <p className="blocked-hint">{t('plan.publishingRequirementsForThisBatchAre')}</p>}
     {ready && <>
-      <label><input type="checkbox" disabled={disabled} checked={confirmed} onChange={event => setChecked(event.target.checked ? confirmation : '')} /> 我已核對版本、報告與整批變更</label>
-      <button className="button primary" disabled={disabled || !confirmed} onClick={() => act('publish')}>確認發佈</button>
+      <label><input type="checkbox" disabled={disabled} checked={confirmed} onChange={event => setChecked(event.target.checked ? confirmation : '')} />{t('plan.iReviewedTheVersionsReportAnd')}</label>
+      <button className="button primary" disabled={disabled || !confirmed} onClick={() => act('publish')}>{t('plan.publish')}</button>
     </>}
     {validation && !isActiveRun(validation) && <Report key={validation.id} apiBase={apiBase} run={validation} />}
     {maySummarize && <>
-      <p>已保留驗證結果，只重新整理摘要，不會重跑測試。</p>
-      <button className="button primary" disabled={disabled} onClick={() => act('summary')}>重新產生摘要</button>
+      <p>{t('plan.validationResultsAreKeptOnlyThe')}</p>
+      <button className="button primary" disabled={disabled} onClick={() => act('summary')}>{t('plan.generateSummaryAgain')}</button>
     </>}
     <div className="action-row">
       {queryButton}
-      {controls.edit && <button className="button quiet" disabled={disabled} onClick={onEdit}>修改需求</button>}
-      {controls.cancel && <button className="button quiet" disabled={locked} onClick={() => act('cancel')}>取消計畫</button>}
+      {controls.edit && <button className="button quiet" disabled={disabled} onClick={onEdit}>{t('plan.changeTheRequest')}</button>}
+      {controls.cancel && <button className="button quiet" disabled={locked} onClick={() => act('cancel')}>{t('plan.cancelPlan')}</button>}
     </div>
     <AdvancedInfo key={`${plan.id}:${plan.revision}:${validation?.id}`} plan={plan} run={validation}>
       {release && <VersionComparison api={api} apiBase={apiBase} version={release} draft={draft} workspace={workspaceId} />}
     </AdvancedInfo>
     {decisions.length > 0 && <details>
-      <summary>本次操作紀錄</summary>
+      <summary>{t('plan.activityForThisRun')}</summary>
       {decisions.map((decision, index) => <p key={index}>{decision}</p>)}
     </details>}
     {previous.map(({ plan: old, validation: result }) => <details key={`${old.id}:${old.revision}:${result?.id}`}>
-      <summary>歷史計畫 {old.revision} · 草稿版本 {old.baseRevision}</summary>
+      <summary>{t('plan.pastPlanDraftVersion', { revision: old.revision, baseRevision: old.baseRevision })}</summary>
       <Steps plan={old} />
       {result?.error && <p>{diagnostic(result.error)}</p>}
       {result && <><RunStatusBadge run={result} /><ReportLink apiBase={apiBase} reportUrl={result.reportUrl} /></>}
@@ -303,31 +304,31 @@ export function ConversationPlan({ workflowSequence, api, apiBase, draft, name, 
   </section>;
 }
 
-const actions = { reuse: '沿用', create: '新增', modify: '修改' };
-const states = { pending: '等待中', authoring: '製作中', validating: '驗證中', ready: '完成', failed: '失敗' };
+const actions = { get reuse() { return t('plan.reused'); }, get create() { return t('plan.new'); }, get modify() { return t('plan.changed'); } };
+const states = { get pending() { return t('plan.waiting'); }, get authoring() { return t('plan.inProgress'); }, get validating() { return t('plan.validating'); }, get ready() { return t('plan.done'); }, get failed() { return t('common.failed2'); } };
 function Steps({ plan }: { plan: Plan }) {
   return <ol>{plan.stages.map(stage => <li key={stage.id}>
     <strong>{stage.title}</strong>
-    <p>{actions[stage.action]}共用步驟 · {states[stage.status]}</p>
+    <p>{actions[stage.action]}{t('plan.sharedStep', { value: states[stage.status] })}</p>
     {stage.module?.description && <p>{stage.module.description}</p>}
-    {Object.entries(stage.args).map(([field, value]) => <p key={field}>{field}　{value.kind === 'literal'
-      ? JSON.stringify(value.value) : [`步驟「${plan.stages.find(source => source.id === value.stageId)?.title ?? '未提供'}」`, ...value.path].join(' → ')}</p>)}
+    {Object.entries(stage.args).map(([field, value]) => <p key={field}>{t('plan.fieldValueFormat', { field, value: value.kind === 'literal'
+      ? JSON.stringify(value.value) : [t('plan.step', { value: plan.stages.find(source => source.id === value.stageId)?.title ?? t('plan.notProvided') }), ...value.path].join(' → ') })}</p>)}
     {stage.error && <p className="blocked-hint">{diagnostic(stage.error)}</p>}
   </li>)}</ol>;
 }
 
 function Report({ apiBase, run }: { apiBase: string; run: Run }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  if (!run.reportUrl) return <p>尚未取得報告，無法發佈。</p>;
+  if (!run.reportUrl) return <p>{t('plan.theReportIsNotAvailableYet')}</p>;
   return <>
-    <button className="button secondary" onClick={() => dialog.current?.showModal()}>查看驗證報告</button>
-    <dialog ref={dialog} aria-label="驗證報告">
-      <h2>草稿版本 {run.draftRevision} · 驗證報告</h2>
+    <button className="button secondary" onClick={() => dialog.current?.showModal()}>{t('plan.viewValidationReport')}</button>
+    <dialog ref={dialog} aria-label={t('plan.validationReport')}>
+      <h2>{t('plan.draftVersionValidationReport', { draftRevision: run.draftRevision })}</h2>
       <RunStatusBadge run={run} />
-      <p>未提供逐項結果</p>
+      <p>{t('plan.noItemizedResults')}</p>
       <p>{diagnostic(run.error)}</p>
-      <ReportLink apiBase={apiBase} reportUrl={run.reportUrl} label="開啟完整報告" />
-      <form method="dialog"><button className="button secondary">關閉</button></form>
+      <ReportLink apiBase={apiBase} reportUrl={run.reportUrl} label={t('plan.openFullReport')} />
+      <form method="dialog"><button className="button secondary">{t('plan.close')}</button></form>
     </dialog>
   </>;
 }
@@ -339,11 +340,11 @@ function VersionComparison({ api, apiBase, version, draft, workspace }: { worksp
     data.editingSessionId === version.editingSessionId ? data : undefined;
   const lines = useMemo(() => diffLines(version.script, draft.script), [version.script, draft.script]);
   return <details>
-    <summary>正式版本 {version.revision} 與目前草稿版本 {draft.revision} 的差異</summary>
+    <summary>{t('plan.changesBetweenPublishedVersionAndDraft', { revision: version.revision, revision2: draft.revision })}</summary>
     <p>{version.description}</p>
-    {error ? <Notice message={error} /> : <ReportLink apiBase={apiBase} reportUrl={run?.reportUrl} label="正式版本驗證報告" />}
-    {version.script === draft.script ? <p>腳本沒有變更。</p> : lines ? <pre className="diff" tabIndex={0}>{collapseDiff(lines).map((line, index) =>
-      line.kind === 'skip' ? `… 略過 ${line.count} 行\n` : <span key={index} className={`diff-line ${line.kind}`}>{line.kind === 'add' ? '+' : line.kind === 'del' ? '−' : ' '}{line.text}{'\n'}</span>)}</pre>
-      : <><h4>正式版本</h4><pre>{version.script}</pre><h4>目前草稿</h4><pre>{draft.script}</pre></>}
+    {error ? <Notice message={error} /> : <ReportLink apiBase={apiBase} reportUrl={run?.reportUrl} label={t('plan.publishedVersionsValidationReport')} />}
+    {version.script === draft.script ? <p>{t('plan.theScriptDidNotChange')}</p> : lines ? <pre className="diff" tabIndex={0}>{collapseDiff(lines).map((line, index) =>
+      line.kind === 'skip' ? t('plan.skipped', { count: line.count }) : <span key={index} className={`diff-line ${line.kind}`}>{line.kind === 'add' ? '+' : line.kind === 'del' ? '−' : ' '}{line.text}{'\n'}</span>)}</pre>
+      : <><h4>{t('plan.publishedVersion')}</h4><pre>{version.script}</pre><h4>{t('plan.currentDraft')}</h4><pre>{draft.script}</pre></>}
   </details>;
 }

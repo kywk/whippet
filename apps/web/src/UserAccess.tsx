@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { siteRoleNames, workspaceMemberRoleNames } from './access';
 import { ApiError, errorMessage } from './api';
@@ -17,14 +18,14 @@ export function SiteUsers({ api, user, onAccessChanged }: { api: WhippetApi; use
     if (!signal.aborted && id === user.id) onAccessChanged(updated);
     return updated;
   }
-  return <RoleDirectory title="全站角色管理" scope="全站角色" roleNames={siteRoleNames} roles={SITE_ROLES} currentUserId={user.id}
+  return <RoleDirectory title={t('admin.siteRoles2')} scope={t('admin.siteRole')} roleNames={siteRoleNames} roles={SITE_ROLES} currentUserId={user.id}
     load={api.listUsers} save={save} onAccessChanged={onAccessChanged} />;
 }
 
 export function WorkspaceMembers({ api, workspace, userId, onAccessChanged }: { api: WhippetApi; workspace: Pick<WorkspaceDetail, 'id' | 'name' | 'permissions'>; userId: string; onAccessChanged: () => void }) {
   const load = useCallback((signal: AbortSignal) => api.listMembers(workspace.id, signal), [api, workspace.id]);
   const roles = workspace.permissions.manageWorkspaceAdmins ? WORKSPACE_MEMBER_ROLES : WORKSPACE_MEMBER_ROLES.filter((role) => role !== 'workspace_admin');
-  return <RoleDirectory title="工作區成員管理" subtitle={workspace.name} scope="工作區角色" roleNames={workspaceMemberRoleNames} roles={roles}
+  return <RoleDirectory title={t('admin.workspaceMembers')} subtitle={workspace.name} scope={t('admin.workspaceRole')} roleNames={workspaceMemberRoleNames} roles={roles}
     currentUserId={userId} load={load} save={(id, role, signal) => api.updateMember(workspace.id, id, role, signal)} onAccessChanged={onAccessChanged} />;
 }
 
@@ -56,7 +57,7 @@ function RoleDirectory<Role extends string>({ title, subtitle, scope, roleNames,
   function handleSave(entry: RoleEntry<Role>) {
     directory.updateData((current) => current?.map((row) => row.id === entry.id ? entry : row));
     directory.retry();
-    setNote(`已儲存 ${entry.name} 的角色（${roleNames[entry.role]}）。`);
+    setNote(t('admin.savedTheRoleFor', { name: entry.name, value: roleNames[entry.role] }));
     onAccessChanged();
   }
 
@@ -64,37 +65,37 @@ function RoleDirectory<Role extends string>({ title, subtitle, scope, roleNames,
     <header className="ds-head">
       <div><h1 id="access-title" className="ds-title" ref={heading} tabIndex={-1}>{title}</h1>{subtitle ? <p className="ds-lead">{subtitle}</p> : null}</div>
       <button type="button" className="button secondary compact" disabled={directory.loading} onClick={() => { setNote(''); directory.retry(); }}>
-        <RefreshIcon />重新載入
+        <RefreshIcon />{t('common.reload')}
       </button>
     </header>
     {directory.error ? <Notice message={directory.error} retry={directory.retry} /> : null}
-    {directory.loading && !directory.data ? <Loading text="正在載入角色…" /> : null}
+    {directory.loading && !directory.data ? <Loading text={t('admin.loadingRoles')} /> : null}
     {entries ? <>
       <div className="directory-tools">
         <div className="settings-field access-search">
-          <label htmlFor={searchId}>搜尋帳號</label>
-          <input id={searchId} type="search" className="text-input" placeholder="輸入名稱或帳號" value={search} onChange={(event) => setSearch(event.target.value)} />
+          <label htmlFor={searchId}>{t('admin.searchAccounts')}</label>
+          <input id={searchId} type="search" className="text-input" placeholder={t('admin.enterANameOrAccount')} value={search} onChange={(event) => setSearch(event.target.value)} />
         </div>
-        <label className="settings-field">篩選角色
+        <label className="settings-field">{t('admin.filterByRole')}
           <select className="text-input" value={filterRole} onChange={(event) => setFilterRole(event.target.value)}>
-            <option value="">全部角色</option>
+            <option value="">{t('admin.allRoles')}</option>
             {(Object.keys(roleNames) as Role[]).map((role) => <option key={role} value={role}>{roleNames[role]}</option>)}
           </select>
         </label>
-        <span role="status" className="directory-count">{entries.length} 個帳號</span>
+        <span role="status" className="directory-count">{t('admin.countCountFormat', { count: entries.length })}</span>
       </div>
       {entries.length ? <ul className="access-list">
         {entries.map((entry) => <li key={entry.id}>
           <div className="access-person">
             <span className="directory-avatar" aria-hidden="true">{Array.from(entry.name.trim() || entry.id)[0]}</span>
             <div className="access-person-label"><strong>{entry.name}</strong><span className="identifier muted">{entry.id}</span></div>
-            <span className="ds-status"><span className="sr-only">目前角色 </span>{roleNames[entry.role]}</span>
-            {entry.id === currentUserId ? <span className="ds-status">目前登入</span> : null}
+            <span className="ds-status"><span className="sr-only">{t('admin.currentRole')}</span>{roleNames[entry.role]}</span>
+            {entry.id === currentUserId ? <span className="ds-status">{t('admin.you')}</span> : null}
           </div>
           {roles.includes(entry.role) ? <RoleForm entry={entry} scope={scope} roleNames={roleNames} roles={roles} save={save}
             onSaving={() => setNote('')} onSaved={handleSave} onPermissionChanged={onAccessChanged} /> : null}
         </li>)}
-      </ul> : <p className="muted" role="status">{query || filterRole ? '找不到符合的帳號，請調整搜尋條件或角色。' : '目前沒有可管理的帳號。'}</p>}
+      </ul> : <p className="muted" role="status">{query || filterRole ? t('admin.noMatchingAccountsChangeTheSearch') : t('admin.noAccountsToManage')}</p>}
     </> : null}
     <p className="access-note" role="status">{note}</p>
   </section>;
@@ -133,7 +134,7 @@ function RoleForm<Role extends string>({ entry, scope, roleNames, roles, save, o
       }
     } catch (cause) {
       if (!controller.signal.aborted) {
-        setError(cause instanceof ApiError && cause.code === 'last_super_admin' ? '至少需要保留一位 Super Admin。' : errorMessage(cause));
+        setError(cause instanceof ApiError && cause.code === 'last_super_admin' ? t('admin.atLeastOneSuperAdminIs') : errorMessage(cause));
         if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) onPermissionChanged();
       }
     } finally {
@@ -143,12 +144,12 @@ function RoleForm<Role extends string>({ entry, scope, roleNames, roles, save, o
   }
 
   return <form className="access-form" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-    <label htmlFor={labelId} className="settings-field">{scope}<span className="sr-only">（{entry.name}）</span></label>
+    <label htmlFor={labelId} className="settings-field">{scope}<span className="sr-only">{t('admin.nameFormat2', { name: entry.name })}</span></label>
     <select id={labelId} className="text-input" value={selectedRole} disabled={busy} onChange={(event) => setSelection({ current: entry.role, next: event.target.value as Role })}>
       {roles.map((role) => <option key={role} value={role}>{roleNames[role]}</option>)}
     </select>
-    <button type="submit" className={`button ${selectedRole === entry.role ? 'secondary' : 'primary'} compact`} disabled={busy || selectedRole === entry.role} aria-label={busy ? `正在儲存 ${entry.name} 的角色` : `儲存 ${entry.name} 的角色`}>
-      {busy ? '儲存中…' : '儲存'}
+    <button type="submit" className={`button ${selectedRole === entry.role ? 'secondary' : 'primary'} compact`} disabled={busy || selectedRole === entry.role} aria-label={busy ? t('admin.savingTheRoleFor', { name: entry.name }) : t('admin.saveTheRoleFor', { name: entry.name })}>
+      {busy ? t('common.saving') : t('admin.save')}
     </button>
     {error ? <Notice message={error} /> : null}
   </form>;

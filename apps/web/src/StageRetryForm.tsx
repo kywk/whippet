@@ -1,13 +1,14 @@
+import { t } from './i18n';
 import { useEffect, useRef, useState } from 'react';
 import { errorMessage } from './api';
 import { PLAN_ACTIVE_POLL_MS, PLAN_IDLE_POLL_MS, validRepairContent } from './plan';
 import type { PlanStage, StageRetry, StageRetryInput, WhippetApi } from './types';
 
 const reasons: Record<NonNullable<StageRetry['reason']>, string> = {
-  split_budget_reserved: '拆分子 Stage 的額度已固定，不能用重試補回額度',
-  plan_not_stopped: 'Plan 尚未停止', stage_not_retryable: '此 Stage 不適用人工重試', cancelled: '此工作已取消',
-  source_unavailable: '無法確認原始執行來源', session_closed: '原 Module 編輯週期已關閉', reclaim_pending: '原工作尚未完成回收',
-  snapshot_mismatch: '來源快照與目前版本不一致', prior_stage_invalid: '前序 Stage 資格已失效', scope_unavailable: '執行範圍尚未就緒',
+  get split_budget_reserved() { return t('plan.theBudgetForSplitSubStages'); },
+  get plan_not_stopped() { return t('plan.thePlanHasNotStoppedYet'); }, get stage_not_retryable() { return t('plan.thisStageCannotBeRetriedManually'); }, get cancelled() { return t('plan.thisWorkWasCanceled'); },
+  get source_unavailable() { return t('plan.theOriginalRunSourceCannotBe'); }, get session_closed() { return t('plan.theOriginalModulesEditingSessionIs'); }, get reclaim_pending() { return t('plan.resourcesFromTheOriginalWorkAre'); },
+  get snapshot_mismatch() { return t('plan.theSourceSnapshotDoesNotMatch'); }, get prior_stage_invalid() { return t('plan.anEarlierStageNoLongerQualifies'); }, get scope_unavailable() { return t('plan.theRunScopeIsNotReady'); },
 };
 interface Props {
   api: WhippetApi; planId: string; stage: PlanStage; planRevision: number; blocked: boolean;
@@ -43,7 +44,7 @@ export function StageRetryForm({ api, planId, stage, planRevision, blocked, onSu
         if (snapshotKey.current !== nextKey) setConfirmation('');
         snapshotKey.current = nextKey; setSnapshot(next);
       } catch (cause) {
-        if (!controller.signal.aborted) { setSnapshot(undefined); setConfirmation(''); setError(`重試資格尚未確認：${errorMessage(cause)}`); }
+        if (!controller.signal.aborted) { setSnapshot(undefined); setConfirmation(''); setError(t('plan.retryEligibilityIsNotConfirmed', { errorMessage: errorMessage(cause) })); }
       } finally {
         if (!controller.signal.aborted) {
           setLoading(false);
@@ -66,23 +67,23 @@ export function StageRetryForm({ api, planId, stage, planRevision, blocked, onSu
     try {
       await onSubmit(stageId, { planRevision: snapshot!.planRevision, moduleRevision: source.moduleRevision, moduleContextRevision: source.moduleContextRevision, confirmed: true, content });
       setLocked(true);
-    } catch (cause) { setLocked(true); setError(`${errorMessage(cause)} 請重新載入現況並重新人工確認；不會自動重送或替換 CAS。`); }
+    } catch (cause) { setLocked(true); setError(t('plan.reloadAndConfirmAgainNothingIs', { errorMessage: errorMessage(cause) })); }
     finally { sending.current = false; setPending(false); }
   }
-  return <section aria-label="失敗 Stage 人工修復" className="platform-card">
-    <button className="button secondary" disabled={pending || blocked && !open} onClick={() => { setConfirmation(''); setOpen(!open); }}>{open ? '收合修復表單' : '請 AI 修正'}</button>
+  return <section aria-label={t('plan.repairFailedStage')} className="platform-card">
+    <button className="button secondary" disabled={pending || blocked && !open} onClick={() => { setConfirmation(''); setOpen(!open); }}>{open ? t('plan.hideRepairForm') : t('plan.askAiToFix')}</button>
     {open ? <>
-      <p>只修正草稿，保留原預期、步驟與失敗證據。修正後仍須重新驗證及人工發佈。</p>
-      {source ? <><p className="identifier">Module {source.moduleTestId}<br />編輯週期 {source.editingSessionId}<br />Author {source.authorRunId} · {source.authorStatus}<br />Validation {source.validationRunId ?? '無'} · {source.validationStatus ?? '無'}<br />Plan r{snapshot!.planRevision} / Module r{source.moduleRevision} / 背景 r{source.moduleContextRevision}</p><p>{source.reclaimed ? 'Server 資格快照：原工作已回收；送出時仍會重新核對。' : '原工作尚未回收，不可重試。'}</p></> : <p>尚無完整來源與回收證據，不可重試。</p>}
-      {snapshot?.eligible && !eligible && <p>修正來源與目前步驟不符，請重新查詢計畫。</p>}
-      {snapshot?.reason ? <p className="blocked-hint">{reasons[snapshot.reason]}（{snapshot.reason}）</p> : null}
-      {snapshot && snapshot.planRevision !== planRevision ? <p className="blocked-hint">Plan 版本已變，請重新檢視現況。</p> : null}
+      <p>{t('plan.onlyTheDraftIsFixedExpected')}</p>
+      {source ? <><p className="identifier">Module {source.moduleTestId}<br />{t('plan.editingSession', { editingSessionId: source.editingSessionId })}<br />Author {source.authorRunId} · {source.authorStatus}<br />Validation {source.validationRunId ?? t('plan.none')} · {source.validationStatus ?? t('plan.none')}<br />{t('plan.planRModuleRBackgroundR', { planRevision: snapshot!.planRevision, moduleRevision: source.moduleRevision, moduleContextRevision: source.moduleContextRevision })}</p><p>{source.reclaimed ? t('plan.serverEligibilitySnapshotResourcesFromThe') : t('plan.resourcesFromTheOriginalWorkAre2')}</p></> : <p>{t('plan.sourceAndReleaseEvidenceIsIncomplete')}</p>}
+      {snapshot?.eligible && !eligible && <p>{t('plan.theFixSourceDoesNotMatch')}</p>}
+      {snapshot?.reason ? <p className="blocked-hint">{t('plan.valueReasonFormat', { value: reasons[snapshot.reason], reason: snapshot.reason })}</p> : null}
+      {snapshot && snapshot.planRevision !== planRevision ? <p className="blocked-hint">{t('plan.thePlanVersionChangedReviewThe')}</p> : null}
       {error ? <p role="alert">{error}</p> : null}
-      <button className="button quiet" disabled={pending || blocked} onClick={() => { setLocked(false); setError(undefined); setConfirmation(''); setSnapshot(undefined); setRefresh(value => value + 1); }}>重新載入重試資格</button>
-      <label className="platform-field">人工修復指示<textarea className="text-input" rows={4} value={content} disabled={pending} onChange={event => { setContent(event.target.value); setConfirmation(''); }} /></label>
-      <p className="inline-hint">{Array.from(content).length} / 16000 字元；必填，不接受空白、NUL 或無效 Unicode。原文會送出。</p>
-      <label className="checkbox-label"><input type="checkbox" checked={confirmation === key} disabled={disabled || !validRepairContent(content)} onChange={event => setConfirmation(event.target.checked ? key : '')} />我已檢視原 Stage、來源與回收狀態，確認依上述指示重新產稿及驗證。</label>
-      <button className="button primary" disabled={disabled || !validRepairContent(content) || confirmation !== key} onClick={() => { void submit(); }}>確認修復並重試</button>
+      <button className="button quiet" disabled={pending || blocked} onClick={() => { setLocked(false); setError(undefined); setConfirmation(''); setSnapshot(undefined); setRefresh(value => value + 1); }}>{t('plan.reloadRetryEligibility')}</button>
+      <label className="platform-field">{t('plan.repairInstructions')}<textarea className="text-input" rows={4} value={content} disabled={pending} onChange={event => { setContent(event.target.value); setConfirmation(''); }} /></label>
+      <p className="inline-hint">{Array.from(content).length}{t('plan.n16000CharactersRequiredBlankTextNul')}</p>
+      <label className="checkbox-label"><input type="checkbox" checked={confirmation === key} disabled={disabled || !validRepairContent(content)} onChange={event => setConfirmation(event.target.checked ? key : '')} />{t('plan.iReviewedTheOriginalStageIts')}</label>
+      <button className="button primary" disabled={disabled || !validRepairContent(content) || confirmation !== key} onClick={() => { void submit(); }}>{t('plan.repairAndRetry')}</button>
     </> : null}
   </section>;
 }

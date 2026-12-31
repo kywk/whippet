@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { useEffect, useRef, useState } from 'react';
 import { errorMessage } from './api';
 import { Notice } from './components';
@@ -15,10 +16,10 @@ export function ManualRunControls({ label, hasCustomReport, disabled, busy, reas
   }
   return <div className="manual-run-controls">
     {hasCustomReport ? <label className="checkbox-label manual-report-checkbox">
-      <input type="checkbox" checked={customReport} disabled={disabled || busy} onChange={(event) => setCustomReport(event.target.checked)} />產出客製報告
+      <input type="checkbox" checked={customReport} disabled={disabled || busy} onChange={(event) => setCustomReport(event.target.checked)} />{t('test.createCustomReport')}
     </label> : null}
     <button type="button" className="button primary" disabled={disabled || busy} aria-describedby={reasonId} onClick={() => { void submit(); }}>
-      <PlayIcon />{busy ? '送出中…' : label}
+      <PlayIcon />{busy ? t('common.sending') : label}
     </button>
   </div>;
 }
@@ -37,9 +38,9 @@ export function CancelRunButton({ api, run, onUpdated }: { api: WhippetApi; run:
     try {
       const updated = await api.cancelRun(run.id, request.signal);
       if (!request.signal.aborted) onUpdated(updated);
-    } catch (cause) { if (!request.signal.aborted) setError(`${errorMessage(cause)} 請重新整理紀錄確認取消狀態。`); }
+    } catch (cause) { if (!request.signal.aborted) setError(t('test.refreshTheHistoryToCheckWhether', { errorMessage: errorMessage(cause) })); }
     finally { if (!request.signal.aborted) setBusy(false); lock.current = false; }
   }
-  return <><button className="button secondary compact" disabled={busy || run.status === 'cancelling'} onClick={cancel} aria-label={`取消執行任務 ${run.id}`}>{busy || run.status === 'cancelling' ? '取消中…' : '取消執行'}</button>
+  return <><button className="button secondary compact" disabled={busy || run.status === 'cancelling'} onClick={cancel} aria-label={t('test.cancelTask', { id: run.id })}>{busy || run.status === 'cancelling' ? t('test.canceling') : t('test.cancelRun')}</button>
     {error ? <Notice message={error} /> : null}</>;
 }

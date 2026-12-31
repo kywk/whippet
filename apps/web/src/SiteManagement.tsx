@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 import { siteManagementHref, siteRoleNames } from './access';
@@ -46,20 +47,20 @@ export function SiteManagement({ rail, api, apiBase, user, route, workspaces, on
   let content: ReactNode;
 
   if (!allowed) {
-    content = <section className="access-view"><ManagementHeading>無法開啟管理頁面</ManagementHeading>
-      <Notice message={(route.page === 'managers') ? '受管 Manager 由 Super Admin 管理。' : route.page === 'roles' ? '全站角色由 Super Admin 管理。'
-        : route.page === 'create' && workspaceAccess ? '目前登入的身分無法建立工作區。' : '目前登入的身分沒有全站工作區管理權限。'} />
+    content = <section className="access-view"><ManagementHeading>{t('admin.couldNotOpenTheAdminPage')}</ManagementHeading>
+      <Notice message={(route.page === 'managers') ? t('admin.managedManagersAreHandledByA') : route.page === 'roles' ? t('admin.siteRolesAreManagedByA')
+        : route.page === 'create' && workspaceAccess ? t('admin.yourAccountCannotCreateWorkspaces') : t('admin.yourAccountDoesNotHaveSite')} />
     </section>;
   } else if (route.page === 'managers') {
-    content = api.managers ? <><ManagerList api={api.managers} workspaces={workspaces.data ?? []} onAccessChanged={onAccessChanged} /><AdminHealth apiBase={apiBase} /></> : <Notice message="無法載入受管 Manager。" />;
+    content = api.managers ? <><ManagerList api={api.managers} workspaces={workspaces.data ?? []} onAccessChanged={onAccessChanged} /><AdminHealth apiBase={apiBase} /></> : <Notice message={t('admin.couldNotLoadManagedManagers')} />;
   } else if (route.page === 'agents') {
-    content = api.agents ? <SiteAgentSources api={api.agents} workspaces={workspaces.data ?? []} canManage={aiAccess} /> : <Notice message="無法載入 Agent 來源。" />;
+    content = api.agents ? <SiteAgentSources api={api.agents} workspaces={workspaces.data ?? []} canManage={aiAccess} /> : <Notice message={t('admin.couldNotLoadAgentSources')} />;
   } else if (route.page === 'roles') {
     content = <SiteUsers api={api} user={user} onAccessChanged={onAccessChanged} />;
   } else if (route.page === 'create') {
     content = <section className="access-view">
-      <ManagementHeading>建立工作區</ManagementHeading>
-      <p>建立後可指派成員，再到工作區設定確認驗測範圍。</p>
+      <ManagementHeading>{t('common.createWorkspace')}</ManagementHeading>
+      <p>{t('admin.afterCreatingItAssignMembersThen')}</p>
       <WorkspaceNameForm action="create" onCancel={() => onNavigate(workspaceListRoute)} onAccessChanged={onAccessChanged} onSave={async (name, signal) => {
         const created = await api.createWorkspace(name, signal);
         if (signal.aborted) return;
@@ -71,8 +72,8 @@ export function SiteManagement({ rail, api, apiBase, user, route, workspaces, on
     const { workspaceId } = route;
     content = workspaceId ? <SiteWorkspaceDetail key={workspaceId} api={adminApi} workspaceId={workspaceId}
       onMembers={() => onNavigate({ page: 'members', workspaceId })} onOpenWorkspace={() => onOpenWorkspace(workspaceId)}
-      onAccessChanged={onAccessChanged} /> : <section className="access-view"><ManagementHeading>工作區詳情</ManagementHeading>
-      <Notice message="找不到此工作區。" />
+      onAccessChanged={onAccessChanged} /> : <section className="access-view"><ManagementHeading>{t('admin.workspaceDetails')}</ManagementHeading>
+      <Notice message={t('admin.workspaceNotFound')} />
     </section>;
   } else if (route.page === 'members') {
     const { workspaceId } = route;
@@ -83,28 +84,28 @@ export function SiteManagement({ rail, api, apiBase, user, route, workspaces, on
   }
 
   const workspaceSection = route.page !== 'roles' && route.page !== 'managers' && route.page !== 'agents';
-  const sectionLabel = workspaceSection ? '工作區管理' : route.page === 'roles' ? '全站角色' : route.page === 'agents' ? 'Agent 來源' : '受管 Manager';
+  const sectionLabel = workspaceSection ? t('admin.workspaces') : route.page === 'roles' ? t('admin.siteRoles') : route.page === 'agents' ? t('admin.agentSources') : t('admin.managedManagers');
   return <div className={rail.shell + ' admin-shell'}>
     {rail.open && <div className="rail-backdrop" aria-hidden="true" onClick={rail.close} />}
     <aside id="app-rail" className="rail" onKeyDown={rail.onKeyDown}>
       <RailHead rail={rail} name="Whippet" onHome={() => { rail.close(); onNavigate(); }} />
-      <nav aria-label="全站管理導覽" className="admin-nav">
-        {workspaceAccess && <a aria-label="工作區管理" href={siteManagementHref(workspaceListRoute)} aria-current={workspaceSection ? route.page === 'workspaces' ? 'page' : 'location' : undefined}
-          onClick={(event) => followLink(event, () => { rail.close(); onNavigate(workspaceListRoute); })}><PanelIcon /><span>工作區管理</span></a>}
-        {rolesAccess && <a aria-label="全站角色" href={siteManagementHref(rolesRoute)} aria-current={route.page === 'roles' ? 'page' : undefined}
-          onClick={(event) => followLink(event, () => { rail.close(); onNavigate(rolesRoute); })}><UsersIcon /><span>全站角色</span></a>}
-        {workspaceAccess && <a aria-label="Agent 來源" href={siteManagementHref(agentsRoute)} aria-current={route.page === 'agents' ? 'page' : undefined}
-          onClick={(event) => followLink(event, () => { rail.close(); onNavigate(agentsRoute); })}><GearIcon /><span>Agent 來源</span></a>}
-        {aiAccess && <a aria-label="受管 Manager" href={siteManagementHref(aiRoute)} aria-current={(route.page === 'managers') ? 'location' : undefined}
-          onClick={(event) => followLink(event, () => { rail.close(); onNavigate(aiRoute); })}><GearIcon /><span>受管 Manager</span></a>}
+      <nav aria-label={t('admin.siteAdminNavigation')} className="admin-nav">
+        {workspaceAccess && <a aria-label={t('admin.workspaces')} href={siteManagementHref(workspaceListRoute)} aria-current={workspaceSection ? route.page === 'workspaces' ? 'page' : 'location' : undefined}
+          onClick={(event) => followLink(event, () => { rail.close(); onNavigate(workspaceListRoute); })}><PanelIcon /><span>{t('admin.workspaces')}</span></a>}
+        {rolesAccess && <a aria-label={t('admin.siteRoles')} href={siteManagementHref(rolesRoute)} aria-current={route.page === 'roles' ? 'page' : undefined}
+          onClick={(event) => followLink(event, () => { rail.close(); onNavigate(rolesRoute); })}><UsersIcon /><span>{t('admin.siteRoles')}</span></a>}
+        {workspaceAccess && <a aria-label={t('admin.agentSources')} href={siteManagementHref(agentsRoute)} aria-current={route.page === 'agents' ? 'page' : undefined}
+          onClick={(event) => followLink(event, () => { rail.close(); onNavigate(agentsRoute); })}><GearIcon /><span>{t('admin.agentSources')}</span></a>}
+        {aiAccess && <a aria-label={t('admin.managedManagers')} href={siteManagementHref(aiRoute)} aria-current={(route.page === 'managers') ? 'location' : undefined}
+          onClick={(event) => followLink(event, () => { rail.close(); onNavigate(aiRoute); })}><GearIcon /><span>{t('admin.managedManagers')}</span></a>}
       </nav>
-      <a aria-label="返回測試工作台" className="admin-return" href={siteManagementHref()} onClick={(event) => followLink(event, () => { rail.close(); onNavigate(); })}><ExternalIcon /><span>返回測試工作台</span></a>
+      <a aria-label={t('admin.backToWorkbench')} className="admin-return" href={siteManagementHref()} onClick={(event) => followLink(event, () => { rail.close(); onNavigate(); })}><ExternalIcon /><span>{t('admin.backToWorkbench')}</span></a>
       <div className="rail-foot"><RailTools user={user} onLogout={onLogout} panel={rail.tools} /></div>
     </aside>
     <div className="admin-canvas" inert={rail.open}>
-      <RailBar rail={rail} name={'全站管理 ／ ' + sectionLabel}>
+      <RailBar rail={rail} name={t('admin.siteAdmin') + sectionLabel}>
         <div className="admin-identity"><span>{user.name}{user.name !== siteRoleNames[user.role] && <small>{siteRoleNames[user.role]}</small>}</span>
-          <button type="button" onClick={onLogout}><LogOutIcon />登出</button></div>
+          <button type="button" onClick={onLogout}><LogOutIcon />{t('admin.signOut')}</button></div>
       </RailBar>
       {content}
     </div>
@@ -117,7 +118,7 @@ function ManagementHeading({ children }: { children: ReactNode }) {
   return <h1 className="ds-title" ref={heading} tabIndex={-1}>{children}</h1>;
 }
 
-const stateLabels = { all: '所有狀態', active: '使用中', archiving: '封存中', archived: '已封存' } satisfies Record<'all' | WorkspaceManagementState, string>;
+const stateLabels = { get all() { return t('admin.allStatuses'); }, get active() { return t('admin.active'); }, get archiving() { return t('admin.archiving'); }, get archived() { return t('common.archived'); } } satisfies Record<'all' | WorkspaceManagementState, string>;
 
 function SiteWorkspaceList({ api, canCreate, onNavigate }: Pick<Props, 'onNavigate'> & {
   api: ManagedWorkspaceApi;
@@ -138,20 +139,20 @@ function SiteWorkspaceList({ api, canCreate, onNavigate }: Pick<Props, 'onNaviga
 
   return <section className="access-view">
     <header className="ds-head">
-      <div><ManagementHeading>工作區管理</ManagementHeading><p className="ds-lead">查看工作區狀態、指派成員與管理封存。</p></div>
+      <div><ManagementHeading>{t('admin.workspaces')}</ManagementHeading><p className="ds-lead">{t('admin.checkWorkspaceStatusAssignMembersAnd')}</p></div>
       <div className="ds-actions">
-        <button type="button" className="button secondary" disabled={loading} onClick={retry}><RefreshIcon />重新載入</button>
-        {canCreate ? <a className="button primary" href={siteManagementHref(createRoute)} onClick={(event) => followLink(event, () => onNavigate(createRoute))}><PlusIcon />建立工作區</a> : null}
+        <button type="button" className="button secondary" disabled={loading} onClick={retry}><RefreshIcon />{t('common.reload')}</button>
+        {canCreate ? <a className="button primary" href={siteManagementHref(createRoute)} onClick={(event) => followLink(event, () => onNavigate(createRoute))}><PlusIcon />{t('common.createWorkspace')}</a> : null}
       </div>
     </header>
     <div className="admin-directory">
       <div className="admin-directory-tools">
         <div>
-          <h2>工作區清單</h2>
-          <span className="muted" role="status">{list ? `本頁 ${list.length} 個工作區` : null}</span>
+          <h2>{t('admin.workspaceList')}</h2>
+          <span className="muted" role="status">{list ? t('admin.onThisPage', { count: list.length }) : null}</span>
         </div>
         <div className="settings-field access-search">
-          <label htmlFor={stateFilterId}>工作區狀態</label>
+          <label htmlFor={stateFilterId}>{t('admin.workspaceStatus')}</label>
           <select id={stateFilterId} className="text-input" value={filter} onChange={(event) => {
             setFilter(event.target.value as keyof typeof stateLabels);
             setCursors([null]);
@@ -161,7 +162,7 @@ function SiteWorkspaceList({ api, canCreate, onNavigate }: Pick<Props, 'onNaviga
         </div>
       </div>
       {error ? <Notice message={error} retry={retry} /> : null}
-      {loading && !list ? <Loading text="正在載入工作區…" /> : null}
+      {loading && !list ? <Loading text={t('admin.loadingWorkspaces')} /> : null}
       {list?.length ? <ul className="access-list">
         {list.map((workspace) => {
           const workspaceRoute = { page: 'workspace', workspaceId: workspace.id } as const;
@@ -173,23 +174,23 @@ function SiteWorkspaceList({ api, canCreate, onNavigate }: Pick<Props, 'onNaviga
               <span className="ds-status" data-tone={state === 'archiving' ? 'warning' : state === 'archived' ? undefined : 'success'}>
                 {stateLabels[state]}
               </span>
-              {state === 'active' && workspace.lifecycle !== 'active' ? <span className="muted">{workspace.lifecycle === 'draft' ? '尚待設定' : '待確認'}</span> : null}
+              {state === 'active' && workspace.lifecycle !== 'active' ? <span className="muted">{workspace.lifecycle === 'draft' ? t('admin.notSetUpYet') : t('common.toBeConfirmed')}</span> : null}
             </div>
             <div className="action-row site-workspace-actions">
               <a className="button secondary" href={siteManagementHref(workspaceRoute)}
-                aria-label={`查看詳情（${workspace.name}）`} onClick={(event) => followLink(event, () => onNavigate(workspaceRoute))}>查看詳情</a>
+                aria-label={t('admin.viewDetails', { name: workspace.name })} onClick={(event) => followLink(event, () => onNavigate(workspaceRoute))}>{t('admin.viewDetails2')}</a>
               {workspace.permissions.manageMembers ? <a className="button secondary" href={siteManagementHref(membersRoute)}
-                aria-label={`管理成員（${workspace.name}）`} onClick={(event) => followLink(event, () => onNavigate(membersRoute))}>管理成員</a> : null}
+                aria-label={t('admin.manageMembers', { name: workspace.name })} onClick={(event) => followLink(event, () => onNavigate(membersRoute))}>{t('admin.manageMembers2')}</a> : null}
             </div>
           </li>;
         })}
-      </ul> : list ? <p className="muted" role="status">{filter === 'all' ? '尚無工作區。' : '沒有符合目前狀態的工作區。'}</p> : null}
+      </ul> : list ? <p className="muted" role="status">{filter === 'all' ? t('admin.noWorkspacesYet') : t('admin.noWorkspacesWithThisStatus')}</p> : null}
       {cursors.length > 1 || nextAfter ? <div className="action-row site-workspace-actions site-workspace-pagination">
-        <button type="button" className="button secondary" disabled={loading || cursors.length === 1} onClick={() => setCursors((current) => current.slice(0, -1))}>上一頁</button>
-        <span className="muted" role="status">第 {cursors.length} 頁</span>
+        <button type="button" className="button secondary" disabled={loading || cursors.length === 1} onClick={() => setCursors((current) => current.slice(0, -1))}>{t('admin.previous')}</button>
+        <span className="muted" role="status">{t('admin.page', { count: cursors.length })}</span>
         <button type="button" className="button secondary" disabled={loading || !nextAfter} onClick={() => {
           if (nextAfter && nextAfter !== after) setCursors((current) => [...current, nextAfter]);
-        }}>下一頁</button>
+        }}>{t('admin.next')}</button>
       </div> : null}
     </div>
   </section>;
@@ -206,11 +207,11 @@ function SiteWorkspaceMembers({ api, adminApi, workspaceId, userId, onNavigate, 
   const detailRoute = { page: 'workspace', workspaceId } as const;
 
   return workspace?.permissions.manageMembers ? <>
-    <div className="site-management-breadcrumb"><a href={siteManagementHref(detailRoute)} onClick={(event) => followLink(event, () => onNavigate(detailRoute))}>返回工作區詳情</a></div>
+    <div className="site-management-breadcrumb"><a href={siteManagementHref(detailRoute)} onClick={(event) => followLink(event, () => onNavigate(detailRoute))}>{t('admin.backToWorkspaceDetails')}</a></div>
     <WorkspaceMembers api={api} workspace={workspace} userId={userId} onAccessChanged={onAccessChanged} />
-  </> : <section className="access-view"><ManagementHeading>工作區成員管理</ManagementHeading>
+  </> : <section className="access-view"><ManagementHeading>{t('admin.workspaceMembers')}</ManagementHeading>
     {error ? <Notice message={error} retry={retry} />
-      : loading ? <Loading text="正在載入工作區…" />
-      : <Notice message="找不到此工作區，或目前登入的身分沒有成員管理權限。" />}
+      : loading ? <Loading text={t('admin.loadingWorkspaces')} />
+      : <Notice message={t('admin.workspaceNotFoundOrYourAccount')} />}
   </section>;
 }

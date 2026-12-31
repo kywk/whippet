@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorMessage, resolveReportUrl } from './api';
 import { Notice, RunProblem, RunStatusBadge, StatusBadge, SuggestedTags } from './components';
@@ -42,7 +43,7 @@ export function AcceptanceSummaryCard({ api, apiBase, testId, session, draft, ru
       setRequested(next); onRun(next); await onRefresh();
     } catch (cause) {
       if (!requestController.signal.aborted) {
-        setError(`${errorMessage(cause)} 摘要不會自動重送；請確認目前狀態後明確重試。成功驗證不會因此重跑。`);
+        setError(t('editor.theSummaryIsNotResubmittedAutomatically', { errorMessage: errorMessage(cause) }));
         void onRefresh().catch(() => undefined);
       }
     } finally { if (!requestController.signal.aborted) setPending(false); lock.current = false; }
@@ -55,20 +56,20 @@ export function AcceptanceSummaryCard({ api, apiBase, testId, session, draft, ru
   }, [ready, blocked, pending, running, failed, valid, error, key, request]);
 
   return <section className="acceptance-summary" aria-labelledby="acceptance-summary-title">
-    <div className="section-heading"><h4 id="acceptance-summary-title">驗收摘要</h4>{run ? <RunStatusBadge run={run} /> : summary ? <StatusBadge status={summary.status} /> : <span className="muted">尚未產生</span>}</div>
-    <p className="inline-hint">摘要完成仍須符合目前驗證與報告資格，並由你確認發佈。</p>
-    {!valid && !failed ? <p className="inline-hint">目前 revision 驗證成功且報告就緒後，建立一次摘要任務。</p> : null}
+    <div className="section-heading"><h4 id="acceptance-summary-title">{t('editor.acceptanceSummary')}</h4>{run ? <RunStatusBadge run={run} /> : summary ? <StatusBadge status={summary.status} /> : <span className="muted">{t('editor.notGeneratedYet')}</span>}</div>
+    <p className="inline-hint">{t('editor.aCompletedSummaryStillHasTo')}</p>
+    {!valid && !failed ? <p className="inline-hint">{t('editor.onceTheCurrentRevisionPassesValidation')}</p> : null}
     {error ? <Notice message={error} /> : null}
     {run ? <RunProblem run={run} /> : failed ? <RunProblem run={{ id: summary.runId, status: summary.status, kind: 'author', authorMode: 'summary' }} /> : null}
     {summary?.status === 'succeeded' ? <>
-      {!valid ? <p className="blocked-hint">此摘要已過期或內容不完整，不能用於目前草稿的發佈。</p> : <p className="action-message">驗收摘要已就緒，請檢視內容與驗證報告後確認發佈。</p>}
-      {summary.name ? <p className="summary-name">候選名稱：{summary.name}</p> : null}
-      <h5>版本說明</h5><VersionMarkdown text={summary.description || '尚未提供版本說明。'} />
-      <details><summary>查看背景摘要</summary><p className="summary-content">{summary.backgroundSummary || '尚未提供背景摘要。'}</p></details>
+      {!valid ? <p className="blocked-hint">{t('editor.thisSummaryIsOutOfDate')}</p> : <p className="action-message">{t('editor.theAcceptanceSummaryIsReadyReview')}</p>}
+      {summary.name ? <p className="summary-name">{t('editor.proposedName', { name: summary.name })}</p> : null}
+      <h5>{t('editor.versionNotes')}</h5><VersionMarkdown text={summary.description || t('editor.noVersionNotesYet')} />
+      <details><summary>{t('editor.viewBackgroundSummary')}</summary><p className="summary-content">{summary.backgroundSummary || t('editor.noBackgroundSummaryYet')}</p></details>
       {valid ? <SuggestedTags tags={summary.suggestedTags} /> : null}
     </> : null}
-    {!ready ? <p className="muted">等待目前草稿驗證通過且報告就緒。</p> : null}
-    {(!valid || (run && isActiveRun(run))) ? <div className="action-row">{!valid ? <button className="button secondary" disabled={!ready || blocked || pending || running} onClick={() => { void request(); }}>{pending ? '摘要送出中…' : failed || error ? '重試驗收摘要' : running ? '摘要進行中' : '產生驗收摘要'}</button> : null}
+    {!ready ? <p className="muted">{t('editor.waitingForTheCurrentDraftTo')}</p> : null}
+    {(!valid || (run && isActiveRun(run))) ? <div className="action-row">{!valid ? <button className="button secondary" disabled={!ready || blocked || pending || running} onClick={() => { void request(); }}>{pending ? t('editor.submittingSummary') : failed || error ? t('editor.retryAcceptanceSummary') : running ? t('editor.summaryInProgress') : t('editor.generateAcceptanceSummary')}</button> : null}
       {run ? <CancelRunButton api={api} run={run} onUpdated={onRun} /> : null}</div> : null}
   </section>;
 }

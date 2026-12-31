@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { useEffect, useState } from 'react';
 import { ApiError } from './api';
 import { formatDate } from './components';
@@ -29,7 +30,7 @@ export function WorkspaceBrowserSessions({ api, apiBase, workspaceId, active }: 
       } catch (cause) {
         if (controller.signal.aborted) return;
         setItems([]); setSelected(undefined);
-        setError(cause instanceof ApiError && cause.status === 401 ? '管理 session 已失效，請重新登入。' : '無法取得瀏覽器 session 清單，請稍後重新載入。');
+        setError(cause instanceof ApiError && cause.status === 401 ? t('live.theAdminSessionHasExpiredSign') : t('live.couldNotLoadTheBrowserSessions'));
       } finally {
         if (!controller.signal.aborted) {
           setLoading(false);
@@ -43,14 +44,14 @@ export function WorkspaceBrowserSessions({ api, apiBase, workspaceId, active }: 
 
   const viewed = items.find((item) => item.sessionId === selected && item.state === 'ready');
   return <section className="workspace-browser-sessions" aria-labelledby="browser-sessions-title">
-    <div className="section-heading"><h3 id="browser-sessions-title">瀏覽器 session</h3><button className="button quiet compact" disabled={!active || loading} onClick={() => setRefresh((value) => value + 1)}>重新載入</button></div>
+    <div className="section-heading"><h3 id="browser-sessions-title">{t('live.browserSessions')}</h3><button className="button quiet compact" disabled={!active || loading} onClick={() => setRefresh((value) => value + 1)}>{t('common.reload')}</button></div>
     {error ? <p className="blocked-hint" role="alert">{error}</p> : null}
-    {active && !error && !loading && items.length === 0 ? <p className="inline-hint">目前沒有可列出的瀏覽器 session。</p> : null}
+    {active && !error && !loading && items.length === 0 ? <p className="inline-hint">{t('live.noBrowserSessionsToList')}</p> : null}
     {items.length ? <ul className="browser-session-list">{items.map((item) => <li key={item.sessionId}>
-      <div><strong>Session <span className="identifier">{item.sessionId.slice(0, 8)}</span></strong><p className="settings-meta">{item.state === 'ready' ? '可監看' : '啟動中'} · 建立 {formatDate(item.createdAt)} · 截止 {formatDate(item.deadlineAt)}</p></div>
-      {item.state === 'ready' ? <button className="button secondary compact" disabled={!active || selected === item.sessionId} onClick={() => setSelected(item.sessionId)}>開始監看</button> : null}
+      <div><strong>Session <span className="identifier">{item.sessionId.slice(0, 8)}</span></strong><p className="settings-meta">{t('live.createdEnds', { value: item.state === 'ready' ? t('live.canBeWatched') : t('live.starting'), date: formatDate(item.createdAt), date2: formatDate(item.deadlineAt) })}</p></div>
+      {item.state === 'ready' ? <button className="button secondary compact" disabled={!active || selected === item.sessionId} onClick={() => setSelected(item.sessionId)}>{t('common.watchLive')}</button> : null}
     </li>)}</ul> : null}
     {active && viewed ? <SessionLiveView key={`${viewed.sessionId}:${viewed.leaseId}`} sessionId={viewed.sessionId} leaseId={viewed.leaseId} apiBase={apiBase} onClose={() => setSelected(undefined)} /> : null}
-    <p className="inline-hint">只顯示目前可列出的租約。離開此頁或關閉監看只會停止畫面，不會關閉瀏覽器租約。</p>
+    <p className="inline-hint">{t('live.onlyLeasesThatCanBeListed')}</p>
   </section>;
 }

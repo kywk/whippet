@@ -92,3 +92,26 @@ Whippet 保存的母專案、工作區外部代號與正式子專案 ID 的關�
 
 **平台帳號**
 操作者登入 Whippet 的身分，與測試腳本登入受測網站所用的帳號分開。
+
+## 英文名稱
+
+英文介面使用下列名稱，不另創同義詞。
+
+| 中文 | English |
+| --- | --- |
+| 工作區 | Workspace |
+| 共用步驟 | Shared step |
+| 草稿 | Draft |
+| 候選 | Candidate |
+| 試跑 | Trial run |
+| 正式驗證 | Formal validation |
+| 受管複驗 | Managed re-check |
+| 驗收摘要 | Acceptance summary |
+| 發佈 | Publish |
+| 正式執行 | Published run |
+| 監看 | Live view |
+| 全站管理 | Site admin |
+| Agent 來源 | Agent source |
+| 個體 | Instance |
+| 配對碼 | Pairing code |
+| 母專案／子專案 | Parent project / Subproject |

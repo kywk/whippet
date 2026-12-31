@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode, RefObject } from 'react';
 import { siteRoleNames } from './access';
@@ -68,20 +69,20 @@ export function useRailDrawer() {
 }
 
 export function RailBar({ rail, name, unread, onHome, children }: { rail: Rail; children?: ReactNode; name: string; unread?: number; onHome?: () => void }) {
-  const label = rail.collapsed ? '展開左側欄' : '收合左側欄';
+  const label = rail.collapsed ? t('shell.expandSidebar') : t('shell.collapseSidebar');
   return <header className="rail-bar">
     <button type="button" className="rail-icon-button light rail-toggle" aria-label={label} title={label}
       aria-expanded={!rail.collapsed} aria-controls="app-rail" onClick={rail.toggle}><SidebarIcon collapsed={rail.collapsed} /></button>
     <button type="button" ref={rail.trigger} className="button quiet compact drawer-trigger" aria-expanded={rail.open}
-      aria-controls="app-rail" onClick={rail.show}><MenuIcon />{onHome ? '測試列表' : '選單'}</button>
-    {onHome ? <button type="button" className="workspace-link" aria-label={name + ' · 工作區首頁'} title={name} onClick={onHome}>{name}</button> : <span>{name}</span>}
-    {unread ? <span className="unread-light inline" aria-label={unread + ' 項新結果'} /> : null}
+      aria-controls="app-rail" onClick={rail.show}><MenuIcon />{onHome ? t('shell.tests') : t('shell.menu')}</button>
+    {onHome ? <button type="button" className="workspace-link" aria-label={name + t('shell.workspaceHome')} title={name} onClick={onHome}>{name}</button> : <span>{name}</span>}
+    {unread ? <span className="unread-light inline" aria-label={unread + t('shell.new')} /> : null}
     {children}
   </header>;
 }
 
-export function RailHead({ name, rail, onHome, current, closeLabel = '關閉選單' }: { name: string; current?: boolean; closeLabel?: string; rail: Rail; onHome: () => void }) {
-  const homeLabel = name === 'Whippet' ? 'Whippet · 工作區首頁' : `Whippet · ${name} · 工作區首頁`;
+export function RailHead({ name, rail, onHome, current, closeLabel = t('shell.closeMenu') }: { name: string; current?: boolean; closeLabel?: string; rail: Rail; onHome: () => void }) {
+  const homeLabel = name === 'Whippet' ? t('shell.whippetWorkspaceHome') : t('shell.whippetWorkspaceHome2', { name });
   // Explicit tabIndex keeps home and the collapsed shortcuts in WebKit’s Tab order on macOS.
   return <div className="rail-head">
     <button type="button" className="rail-home" tabIndex={0} aria-current={current ? 'page' : undefined} aria-label={homeLabel} title={homeLabel} onClick={onHome}>
@@ -95,8 +96,8 @@ export function RailHead({ name, rail, onHome, current, closeLabel = '關閉選�
 export function RailTools({ user, onLogout, panel, children }: { user: DevUser; onLogout: () => void; panel: RefObject<HTMLDivElement | null>; children?: ReactNode }) {
   const trigger = useRef<HTMLButtonElement>(null);
   return <>
-    <button type="button" className="rail-link rail-tools-trigger" ref={trigger} aria-label="更多功能" popoverTarget="rail-tools"><ChevronDownIcon /><span>更多功能</span></button>
-    <div id="rail-tools" className="rail-tools-panel" role="group" aria-label="更多功能" popover="auto" ref={panel}
+    <button type="button" className="rail-link rail-tools-trigger" ref={trigger} aria-label={t('shell.more')} popoverTarget="rail-tools"><ChevronDownIcon /><span>{t('shell.more')}</span></button>
+    <div id="rail-tools" className="rail-tools-panel" role="group" aria-label={t('shell.more')} popover="auto" ref={panel}
       onToggle={event => {
         if (event.newState === 'open') {
           event.currentTarget.querySelector('button')?.focus();
@@ -105,10 +106,10 @@ export function RailTools({ user, onLogout, panel, children }: { user: DevUser; 
         }
       }}>
       {children}
-      <div className="rail-tools-section" role="group" aria-label="顯示設定"><DisplayPreferences /></div>
-      <div className="rail-tools-section rail-tools-account" role="group" aria-label="個人帳號">
-        <p className="rail-identity"><span className="sr-only">登入身分 </span>{user.name}{user.role !== 'none' && siteRoleNames[user.role] !== user.name ? ` · ${siteRoleNames[user.role]}` : ''}</p>
-        <button type="button" className="rail-link" onClick={onLogout}><LogOutIcon />登出</button>
+      <div className="rail-tools-section" role="group" aria-label={t('shell.display')}><DisplayPreferences /></div>
+      <div className="rail-tools-section rail-tools-account" role="group" aria-label={t('shell.account')}>
+        <p className="rail-identity"><span className="sr-only">{t('shell.signedInAs')}</span>{user.name}{user.role !== 'none' && siteRoleNames[user.role] !== user.name ? ` · ${siteRoleNames[user.role]}` : ''}</p>
+        <button type="button" className="rail-link" onClick={onLogout}><LogOutIcon />{t('shell.signOut')}</button>
       </div>
     </div>
   </>;

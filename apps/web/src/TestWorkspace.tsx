@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { RunApprovals } from './ExternalApproval';
 import { trackProgress } from './api/progress';
 import { EditorContext } from './ConversationState';
@@ -149,7 +150,7 @@ export function TestWorkspace({ testId, api, apiBase, initialEditing, resumeSess
       if (controller.signal.aborted || sequence !== sessionSequence.current) return undefined;
       if (next.testId !== testId || next.id !== sessionId ||
           (sessionRef.current?.id === sessionId && sessionRef.current.workspaceId !== next.workspaceId)) {
-        throw new ApiError('測試或編輯狀態不符。', 'SESSION_CONFLICT');
+        throw new ApiError(t('test.theTestOrEditingStatusDoes'), 'SESSION_CONFLICT');
       }
       const previous = sessionRef.current;
       if (previous?.id === sessionId && previous.workflowSequence !== undefined &&
@@ -186,7 +187,7 @@ export function TestWorkspace({ testId, api, apiBase, initialEditing, resumeSess
       ++sessionSequence.current; setSessionRefreshing(false);
       setSession(next); setEditorMounted(true); setMode('editing'); setLiveSelection(undefined);
       test.retry();
-    } catch (cause) { if (!controller.signal.aborted) { setSessionError(`${errorMessage(cause)} 尚未確認草稿狀態，請重新載入狀態後再試。`); test.retry(); } }
+    } catch (cause) { if (!controller.signal.aborted) { setSessionError(t('test.theDraftStatusIsNotConfirmed', { errorMessage: errorMessage(cause) })); test.retry(); } }
     finally { sessionControllers.current.delete(controller); sessionLock.current = false; if (!controller.signal.aborted) setSessionBusy(false); }
   }, [api, testId, test.retry]);
   useEffect(() => {
@@ -226,7 +227,7 @@ export function TestWorkspace({ testId, api, apiBase, initialEditing, resumeSess
     const controller = new AbortController();
     const ids = [session.draft?.validationRunId, session.summary?.runId, ...session.pendingRunIds].filter((id): id is string => Boolean(id));
     void history.loadRelated(ids, controller.signal).catch((cause: unknown) => {
-      if (!controller.signal.aborted) setSessionError(`無法載入草稿執行紀錄。${errorMessage(cause)}`);
+      if (!controller.signal.aborted) setSessionError(t('test.couldNotLoadTheDraftsRuns', { errorMessage: errorMessage(cause) }));
     });
     return () => controller.abort();
   }, [session, history.loadRelated]);
@@ -267,7 +268,7 @@ export function TestWorkspace({ testId, api, apiBase, initialEditing, resumeSess
       try {
         const next = await readSession(sessionId);
         if (!stopped && next?.status === 'discarding') timer = setTimeout(sync, 2_000);
-      } catch (cause) { if (!stopped) { setSessionError(`無法同步編輯狀態，請重新載入。${errorMessage(cause)}`); if (session?.status === 'discarding') timer = setTimeout(sync, 2_000); } }
+      } catch (cause) { if (!stopped) { setSessionError(t('test.couldNotSyncTheEditingStatus', { errorMessage: errorMessage(cause) })); if (session?.status === 'discarding') timer = setTimeout(sync, 2_000); } }
     }
     void sync();
     return () => { stopped = true; clearTimeout(timer); };
@@ -316,7 +317,7 @@ export function TestWorkspace({ testId, api, apiBase, initialEditing, resumeSess
       const next = await readSession(activeInfo.id, true);
       if (next?.status !== 'active') return;
       if (recommendation && next.draft?.revision !== recommendation.revision) {
-        setSessionError('草稿已更新，請重新整理對話後再決定是否另開測試。');
+        setSessionError(t('test.theDraftWasUpdatedRefreshThe'));
         return;
       }
       setDiscardTarget({ session: next, replyId: recommendation?.id });
@@ -349,10 +350,10 @@ export function TestWorkspace({ testId, api, apiBase, initialEditing, resumeSess
       if (controller.signal.aborted) return;
       if (replyId) {
         setDiscardError(cause instanceof ApiError && cause.status === 409
-          ? '草稿或對話已更新。請關閉視窗並重新整理對話。'
-          : `${errorMessage(cause)} 可以重試並接續同一個新測試。`);
+          ? t('test.theDraftOrConversationWasUpdated')
+          : t('test.youCanRetryAndContinueWith', { errorMessage: errorMessage(cause) }));
       } else {
-        setDiscardError(`${errorMessage(cause)} 草稿未被視為已刪除；若請求已送達，請重新載入以確認回收進度。`);
+        setDiscardError(t('test.theDraftIsNotConsideredDeleted', { errorMessage: errorMessage(cause) }));
       }
       void refreshSession().catch(() => undefined);
     }
@@ -377,12 +378,12 @@ export function TestWorkspace({ testId, api, apiBase, initialEditing, resumeSess
       const run = await api.createRun(testId, controller.signal, { versionId: version.id, customReport });
       if (controller.signal.aborted) return false;
       if (run.testId !== testId || (run.versionId !== undefined && run.versionId !== version.id)) {
-        throw new ApiError('執行回應與選定的測試版本不符。', 'INVALID_RESPONSE');
+        throw new ApiError(t('test.theRunResponseDoesNotMatch'), 'INVALID_RESPONSE');
       }
       history.addRun(run);
       return true;
     } catch (cause) {
-      if (!controller.signal.aborted) setSubmitError({ versionId: version.id, message: `${errorMessage(cause)} 若結果不明，請先重新整理正式執行紀錄，確認是否已建立任務再重試。` });
+      if (!controller.signal.aborted) setSubmitError({ versionId: version.id, message: t('test.ifYouAreNotSureOf', { errorMessage: errorMessage(cause) }) });
       return false;
     }
     finally { if (!controller.signal.aborted) setSubmitting(false); submitLock.current = false; }
@@ -391,14 +392,14 @@ export function TestWorkspace({ testId, api, apiBase, initialEditing, resumeSess
   function renderVersionRun(version: Version, onSubmitted: () => void) {
     const capability = executionCapabilityForScript(capabilities, version.scriptOrigin);
     return <>
-      <ManualRunControls label="執行此版本" hasCustomReport={version.hasCustomReport} disabled={capability?.available !== true || test.data?.archived === true}
+      <ManualRunControls label={t('test.runThisVersion')} hasCustomReport={version.hasCustomReport} disabled={capability?.available !== true || test.data?.archived === true}
         busy={submitting} reasonId={capability?.available === true ? undefined : 'version-execution-reason'} onRun={async (option) => {
           const submitted = await runTest(version, option);
           if (submitted) onSubmitted();
           return submitted;
         }} />
       {capability?.available !== true ? <p id="version-execution-reason" className="blocked-hint">{capabilityReason(capability)}</p> : null}
-      {submitError?.versionId === version.id ? <Notice message={submitError.message} retry={history.formal.refresh} retryLabel="重新整理正式執行紀錄" /> : null}
+      {submitError?.versionId === version.id ? <Notice message={submitError.message} retry={history.formal.refresh} retryLabel={t('test.refreshPublishedRuns')} /> : null}
     </>;
   }
   function published(version: Version) {
@@ -428,47 +429,47 @@ export function TestWorkspace({ testId, api, apiBase, initialEditing, resumeSess
   });
 
   const statusChips = <>
-    <span className="ds-status" data-tone={publishedId ? 'success' : undefined}>{publishedId ? '已發佈' : test.loading ? '載入中' : !test.data ? '狀態尚未確認' : '尚未發佈'}</span>
-    {activeInfo ? <span className="ds-status" data-tone="warning">{activeInfo.status === 'discarding' ? (deletesUnpublishedTest ? '正在刪除測試' : '正在放棄草稿') : `目前草稿 · 版本 ${knownDraft?.revision ?? activeInfo.draftRevision}`}</span> : null}
+    <span className="ds-status" data-tone={publishedId ? 'success' : undefined}>{publishedId ? t('common.published') : test.loading ? t('test.loading3') : !test.data ? t('test.statusNotConfirmed') : t('test.notPublished')}</span>
+    {activeInfo ? <span className="ds-status" data-tone="warning">{activeInfo.status === 'discarding' ? (deletesUnpublishedTest ? t('test.deletingTest') : t('test.discardingDraft')) : t('test.currentDraftVersion', { value: knownDraft?.revision ?? activeInfo.draftRevision })}</span> : null}
     {mode === 'editing' ? tags.map((tag) => <span key={tag} className="tag-pill">#{tag}</span>) : null}
   </>;
   const tabBusy = sessionBusy && !session;
 
   return <div className="test-view">
-    {test.loading ? <Loading text="正在載入測試詳情…" /> : null}
+    {test.loading ? <Loading text={t('test.loadingTestDetails')} /> : null}
     {test.error ? <Notice message={test.error} retry={test.retry} /> : null}
-    {sessionError ? <Notice message={sessionError} retry={() => { test.retry(); void refreshSession().catch((cause: unknown) => setSessionError(errorMessage(cause))); }} retryLabel="重新載入編輯狀態" /> : null}
+    {sessionError ? <Notice message={sessionError} retry={() => { test.retry(); void refreshSession().catch((cause: unknown) => setSessionError(errorMessage(cause))); }} retryLabel={t('test.reloadEditingStatus')} /> : null}
     <div className="test-head">
       <header className="ds-head">
         <div className="test-title">
-          <h1 className="ds-title">{test.data?.name ?? '測試詳情'}</h1>
+          <h1 className="ds-title">{test.data?.name ?? t('test.testDetails')}</h1>
           <div className="test-chips">{statusChips}</div>
         </div>
         <div className="ds-actions test-actions">
-          {mode === 'editing' && test.data?.kind === 'usecase' ? null : <ManualRunControls key={publishedId} label={test.data?.kind === 'usecase' ? '執行測試' : '執行正式版本'} hasCustomReport={publishedVersion?.hasCustomReport}
+          {mode === 'editing' && test.data?.kind === 'usecase' ? null : <ManualRunControls key={publishedId} label={test.data?.kind === 'usecase' ? t('test.runTest') : t('test.runPublishedVersion')} hasCustomReport={publishedVersion?.hasCustomReport}
             disabled={!test.data?.publishedVersionId || !publishedVersion || !executionAvailable} busy={submitting}
             reasonId={publishedVersion && !executionAvailable ? 'formal-execution-reason' : undefined}
             onRun={(option) => publishedVersion ? runTest(publishedVersion, option) : Promise.resolve(false)} />}
           {mode === 'general' && test.data && !test.data.archived ? <button type="button" className="button secondary test-archive-button" aria-haspopup="dialog" disabled={submitting || sessionBusy}
-            onClick={() => setArchiveTarget(test.data)}>封存測試</button> : null}
+            onClick={() => setArchiveTarget(test.data)}>{t('test.archiveTest2')}</button> : null}
         </div>
       </header>
-      <div className="ds-tabs" role="tablist" aria-label="檢視" onKeyDown={(event) => moveTab(event, false)}>
-        <button type="button" id="test-tab-general" role="tab" className="ds-tab" aria-selected={mode === 'general'} aria-controls="test-panel-general" tabIndex={mode === 'general' ? 0 : -1} onClick={() => changeMode('general')}><ReportIcon />概覽</button>
+      <div className="ds-tabs" role="tablist" aria-label={t('test.view2')} onKeyDown={(event) => moveTab(event, false)}>
+        <button type="button" id="test-tab-general" role="tab" className="ds-tab" aria-selected={mode === 'general'} aria-controls="test-panel-general" tabIndex={mode === 'general' ? 0 : -1} onClick={() => changeMode('general')}><ReportIcon />{t('test.overview')}</button>
         <button type="button" id="test-tab-editing" role="tab" aria-selected={mode === 'editing'} aria-controls={editorMounted ? 'test-panel-editing' : undefined} tabIndex={mode === 'editing' ? 0 : -1} aria-haspopup={publishedId && mode === 'general' && activeInfo?.status !== 'discarding' ? 'dialog' : undefined} className="ds-tab" disabled={sessionBusy || !test.data} onClick={requestEdit}>
-          <ScriptIcon />{tabBusy ? '處理中…' : publishedId ? '調整測試' : '對話編輯'}
-          {mode === 'general' && unreadAuthor ? <span className="case-result-bell" role="img" aria-label={`${unreadAuthor}，尚未查看`} title={unreadAuthor}><BellIcon /></span>
-            : activeInfo && mode !== 'editing' ? <span className="tab-dot" role="img" aria-label="有進行中的草稿" /> : null}
+          <ScriptIcon />{tabBusy ? t('common.working') : publishedId ? t('test.editTest') : t('test.editInConversation')}
+          {mode === 'general' && unreadAuthor ? <span className="case-result-bell" role="img" aria-label={t('test.notViewedYet', { unreadAuthor })} title={unreadAuthor}><BellIcon /></span>
+            : activeInfo && mode !== 'editing' ? <span className="tab-dot" role="img" aria-label={t('test.draftInProgress')} /> : null}
         </button>
       </div>
     </div>
-    <div id="test-panel-general" className="test-mode general-mode overview" hidden={mode !== 'general'} role="tabpanel" aria-label="測試概覽" data-mode="general">
+    <div id="test-panel-general" className="test-mode general-mode overview" hidden={mode !== 'general'} role="tabpanel" aria-label={t('test.testOverview')} data-mode="general">
       <TestOverview test={test.data} version={publishedVersion} loading={test.loading || release.loading} versionError={release.error} executionCapability={formalCapability} onRefreshVersion={release.retry} tags={tags} workspaceTags={workspaceTags} onSaveMetadata={saveMetadata}
         runHistory={<>
           {mode === 'general' && test.data && !test.data.archived && test.data.kind !== 'module' && publishedVersion &&
             <RunApprovals key={publishedVersion.id} api={api} workspaceId={test.data.workspaceId} testId={testId}
               versionId={publishedVersion.id} disabled={!executionAvailable || submitting || sessionBusy} />}
-          {submitError ? <Notice message={submitError.message} retry={history.formal.refresh} retryLabel="重新整理正式執行紀錄" /> : null}
+          {submitError ? <Notice message={submitError.message} retry={history.formal.refresh} retryLabel={t('test.refreshPublishedRuns')} /> : null}
           <RunHistory {...runHistoryProps(history.formal)} group="formal" showReportChoice={loadedTest.current?.kind === 'test'} liveView={mode === 'general' ? liveView : null} />
         </>}
         versionHistory={<VersionHistory api={api} apiBase={apiBase} versions={versions.items} runs={history.allRuns} publishedVersionId={publishedId}
@@ -477,12 +478,12 @@ export function TestWorkspace({ testId, api, apiBase, initialEditing, resumeSess
           renderRunControls={loadedTest.current?.kind === 'test' ? renderVersionRun : undefined} />}
       />
     </div>
-    {editorMounted ? <div id="test-panel-editing" className="test-mode editing-mode" hidden={mode !== 'editing'} role="tabpanel" aria-label="測試編輯模式" data-mode="editing">
-      {session ? (session.status === 'discarding' ? <section className="editing-session-status" aria-label="編輯狀態"><p role="status">{deletesUnpublishedTest ? '正在刪除測試' : '正在放棄草稿'}，等待任務停止與資源回收。</p>
-        <p className="inline-hint">{session.reclaimPending ? '等待執行節點確認回收，尚未完成放棄。' : '正在確認本次編輯所有任務已終止。'}待確認任務：{session.pendingRunIds.length}；正式執行不受影響。</p>
-        <div className="action-row"><button className="button quiet compact" disabled={sessionRefreshing} onClick={() => { void refreshSession().catch((cause: unknown) => setSessionError(errorMessage(cause))); }}>重新載入狀態</button></div></section> : null)
-        : sessionBusy ? <Loading text="正在開啟草稿…" /> : <div className="mode-empty"><p>尚未載入草稿，請再試一次。</p><button className="button secondary" onClick={requestEdit}>開始或接續修改</button></div>}
-      {session && session.draft && (session.status === 'active' || session.status === 'discarding') ? <SurfaceBoundary key={session.id} loadingText="正在開啟草稿編輯器…" confirmReload={confirmReload}>
+    {editorMounted ? <div id="test-panel-editing" className="test-mode editing-mode" hidden={mode !== 'editing'} role="tabpanel" aria-label={t('test.testEditing')} data-mode="editing">
+      {session ? (session.status === 'discarding' ? <section className="editing-session-status" aria-label={t('test.editingStatus')}><p role="status">{t('test.waitingForTasksToStopAnd', { value: deletesUnpublishedTest ? t('test.deletingTest') : t('test.discardingDraft') })}</p>
+        <p className="inline-hint">{t('test.tasksToConfirmPublishedRunsAre', { value: session.reclaimPending ? t('test.waitingForTheRunNodeTo') : t('test.checkingThatAllTasksFromThis'), count: session.pendingRunIds.length })}</p>
+        <div className="action-row"><button className="button quiet compact" disabled={sessionRefreshing} onClick={() => { void refreshSession().catch((cause: unknown) => setSessionError(errorMessage(cause))); }}>{t('test.reloadStatus')}</button></div></section> : null)
+        : sessionBusy ? <Loading text={t('test.openingDraft')} /> : <div className="mode-empty"><p>{t('test.theDraftIsNotLoadedYet')}</p><button className="button secondary" onClick={requestEdit}>{t('test.startOrContinueEditing')}</button></div>}
+      {session && session.draft && (session.status === 'active' || session.status === 'discarding') ? <SurfaceBoundary key={session.id} loadingText={t('test.openingDraftEditor')} confirmReload={confirmReload}>
         <EditorContext.Provider value={{ session, release: publishedVersion, published }}>
           <DraftEditor api={api} apiBase={apiBase} testId={testId} capabilities={capabilities} session={session} sessionRefreshing={sessionRefreshing} onRefreshSession={refreshSession} runs={editingRuns} onRun={history.addRun} onPublished={published} onDirtyChange={handleEditorGuard} onRefreshRuns={history.editing.refresh} loadRelatedRuns={history.loadRelated} settingsRefresh={settingsRefresh} onDraftChange={setKnownDraft} onDiscard={session.status === 'active' ? () => { void askDiscard(); } : undefined} discardBusy={sessionBusy} onReloadSession={() => { void refreshSession().catch((cause: unknown) => setSessionError(errorMessage(cause))); }} testName={loadedTest.current?.name} testKind={loadedTest.current?.kind} testSlug={loadedTest.current?.slug}
           onReplaceDraft={session.status === 'active' ? (id, revision) => { void askDiscard({ id, revision }); } : undefined} deletesTest={deletesUnpublishedTest}

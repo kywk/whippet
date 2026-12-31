@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { formatDate, Notice } from './components';
 import { useResource } from './hooks';
@@ -19,11 +20,11 @@ export function ApprovalDelivery({ approvalId, approvalExpiresAt }: ExternalAppr
     document.addEventListener('visibilitychange', hide);
     return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', hide); };
   }, [shown]);
-  if (expired || !(expires > Date.now())) return <p>核准已失效，請重新查詢。</p>;
+  if (expired || !(expires > Date.now())) return <p>{t('review.theApprovalIsNoLongerValid')}</p>;
   return <>
-    <p>核准有效至 {formatDate(approvalExpiresAt)}。請只交給本人原入口，勿貼入網址或公開對話。</p>
-    <button className="button secondary" onClick={() => setShown(!shown)}>{shown ? '隱藏' : '顯示'}核准 ID</button>
-    {shown && <p><code>{approvalId}</code>（30 秒後隱藏）</p>}
+    <p>{t('review.approvedUntilShareItOnlyWith', { date: formatDate(approvalExpiresAt) })}</p>
+    <button className="button secondary" onClick={() => setShown(!shown)}>{t('review.approvalId', { value: shown ? t('review.hide') : t('review.show') })}</button>
+    {shown && <p><code>{approvalId}</code>{t('review.hidesAfter30Seconds')}</p>}
   </>;
 }
 
@@ -62,20 +63,20 @@ export function RunApprovals({ api, workspaceId, testId, versionId, disabled }: 
   }
   if (!data?.runProfiles.length && !items.length && !problem) return null;
   return <details className="plan-review" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>外部 AI 執行核准與待辦</summary>
-    <p>案例 <code>{testId}</code> · 正式版本 <code>{versionId}</code></p>
-    <p>只授權所選入口在 15 分鐘內執行此版本一次。測試可能寫入目標網站並產生額外費用。核准後仍須由原入口送出執行請求。</p>
-    {problem || error ? <Notice message="尚未確認核准結果，請先查詢待辦。系統不會自動重送。" /> : null}
+    <summary>{t('review.externalAiRunApprovalsAndTo')}</summary>
+    <p>{t('review.test')}<code>{testId}</code>{t('review.publishedVersion')}<code>{versionId}</code></p>
+    <p>{t('review.thisAllowsTheSelectedClientTo')}</p>
+    {problem || error ? <Notice message={t('review.theApprovalResultIsNotConfirmed')} /> : null}
     {!!data?.runProfiles.length && <div className="action-row">
-      <select className="text-input" aria-label="外部 AI 入口" value={profileId} disabled={pending} onChange={event => select(event.target.value)}>
-        <option value="">選擇外部 AI 入口</option>
+      <select className="text-input" aria-label={t('review.externalAiClient')} value={profileId} disabled={pending} onChange={event => select(event.target.value)}>
+        <option value="">{t('review.chooseAnExternalAiClient')}</option>
         {data.runProfiles.map(id => <option key={id} value={id}>{id}</option>)}
       </select>
-      <button className="button secondary" disabled={disabled || !allowed || pending || loading || problem} onClick={approve}>核准單次執行</button>
+      <button className="button secondary" disabled={disabled || !allowed || pending || loading || problem} onClick={approve}>{t('review.approveOneRun')}</button>
     </div>}
-    <button className="button quiet" disabled={loading || pending} onClick={() => { setProblem(false); retry(); }}>查看待辦</button>
+    <button className="button quiet" disabled={loading || pending} onClick={() => { setProblem(false); retry(); }}>{t('review.viewToDos')}</button>
     {open && !loading && items.map(item => <div key={item.approvalId}>
-      <p>待執行 · {item.profileId}</p>
+      <p>{t('review.waitingToRun', { profileId: item.profileId })}</p>
       <ApprovalDelivery {...item} />
     </div>)}
   </details>;

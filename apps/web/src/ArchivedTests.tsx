@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { useCallback, useEffect, useRef } from 'react';
 import { Loading, Notice } from './components';
 import { useResource } from './hooks';
@@ -9,7 +10,7 @@ import { usePublishedVersion, useRunHistory, useVersionHistory } from './useTest
 import type { Test, WhippetApi, WorkspaceDetail } from './types';
 import './access.css';
 
-const kindNames = { test: '一般測試', usecase: 'Use Case', module: '共用步驟' };
+const kindNames = { get test() { return t('shell.test'); }, usecase: 'Use Case', get module() { return t('shell.sharedStep'); } };
 
 export function ArchivedTests({ api, workspace, onOpenTest }: { api: WhippetApi; workspace: WorkspaceDetail; onOpenTest: (test: Test) => void }) {
   const title = useRef<HTMLHeadingElement>(null);
@@ -18,12 +19,12 @@ export function ArchivedTests({ api, workspace, onOpenTest }: { api: WhippetApi;
   useEffect(() => { title.current?.focus(); }, []);
   return <section className="access-view" aria-labelledby="archive-title">
     <header className="ds-head">
-      <div><p className="muted">{workspace.name}</p><h1 id="archive-title" className="ds-title" ref={title} tabIndex={-1}>已封存測試</h1></div>
-      <button type="button" className="button secondary compact" disabled={tests.loading} onClick={tests.retry}><RefreshIcon />重新載入</button>
+      <div><p className="muted">{workspace.name}</p><h1 id="archive-title" className="ds-title" ref={title} tabIndex={-1}>{t('shell.archivedTests')}</h1></div>
+      <button type="button" className="button secondary compact" disabled={tests.loading} onClick={tests.retry}><RefreshIcon />{t('common.reload')}</button>
     </header>
-    {tests.loading ? <Loading text="正在載入已封存測試…" /> : null}
+    {tests.loading ? <Loading text={t('shell.loadingArchivedTests')} /> : null}
     {tests.error ? <Notice message={tests.error} retry={tests.retry} /> : null}
-    {tests.data?.length === 0 ? <p className="muted">目前沒有已封存的測試。</p> : null}
+    {tests.data?.length === 0 ? <p className="muted">{t('shell.noArchivedTests')}</p> : null}
     {tests.data?.length ? <ul className="access-list archive-list">
       {tests.data.map((test) => <li key={test.id}>
         <button type="button" onClick={() => onOpenTest(test)}>
@@ -55,9 +56,9 @@ export function ArchivedTestDetail({ api, apiBase, archivedTest, onReturn }: { a
     <header className="test-head"><div className="ds-head">
       <div className="test-title">
         <h1 className="ds-title" ref={title} tabIndex={-1}>{item.name}</h1>
-        <div className="test-chips"><span className="ds-status">已封存</span></div>
+        <div className="test-chips"><span className="ds-status">{t('common.archived')}</span></div>
       </div>
-      <button type="button" className="button secondary compact" onClick={onReturn}>返回已封存測試</button>
+      <button type="button" className="button secondary compact" onClick={onReturn}>{t('shell.backToArchivedTests')}</button>
     </div></header>
     <div className="test-mode general-mode overview">
       {test.error ? <Notice message={test.error} retry={test.retry} /> : <TestOverview

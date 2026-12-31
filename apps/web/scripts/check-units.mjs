@@ -1,5 +1,6 @@
 // Pure Web helpers. No browser or Server is needed.
 import assert from 'node:assert/strict';
+import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 import { loadModule } from './load-module.mjs';
 
@@ -35,4 +36,22 @@ test('all timestamps use one 24-hour clock, including midnight', () => {
   assert.equal(formatDate('not a date'), '時間未知');
   assert.equal(formatMinute(''), '時間未知');
   assert.equal(formatClock(), '');
+});
+
+test('both languages have the same messages and parameters', async () => {
+  const [zh, en] = await Promise.all(['zh', 'en'].map(language => loadModule(`../src/i18n/${language}/index.ts`)));
+  const parameters = text => [...new Set([...text.matchAll(/\{(\w+)(?:\|[^}]*)?\}/g)].map(match => match[1]))].sort();
+  const root = new URL('../src/', import.meta.url);
+  const sources = (await Promise.all((await readdir(root, { recursive: true })).filter(name => /\.tsx?$/.test(name) && !name.startsWith('i18n'))
+    .map(name => readFile(new URL(name, root), 'utf8')))).join('\n');
+  assert.deepEqual(Object.keys(en), Object.keys(zh));
+  for (const section of Object.keys(zh)) {
+    assert.deepEqual(Object.keys(en[section]).sort(), Object.keys(zh[section]).sort());
+    for (const [key, text] of Object.entries(zh[section])) {
+      assert.ok(en[section][key], `${section}.${key} has no English text`);
+      assert.deepEqual(parameters(en[section][key]), parameters(text), `${section}.${key}`);
+      assert.doesNotMatch(en[section][key], /[\u3000-\u9fff\uff00-\uffef]/, `${section}.${key}`);
+      assert.ok(sources.includes(`'${section}.${key}'`), `${section}.${key} is unused`);
+    }
+  }
 });

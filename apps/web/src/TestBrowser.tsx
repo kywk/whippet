@@ -1,3 +1,4 @@
+import { t, useLocale } from './i18n';
 import { lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { AppFrame } from '@agent-gateway/ui';
@@ -24,7 +25,7 @@ const ArchivedTestDetail = lazy(() => import('./ArchivedTests').then(({ Archived
 export type Surface = 'overview' | 'tests' | 'settings' | 'catalog' | 'members' | 'archive';
 export type NavigationSurface = Exclude<Surface, 'tests' | 'settings'>;
 
-const surfaceTitles = { settings: '工作區設定', catalog: '共用步驟庫', members: '工作區成員管理', archive: '已封存測試' } as const;
+const surfaceTitles = { get settings() { return t('shell.workspaceSettings'); }, get catalog() { return t('shell.sharedSteps'); }, get members() { return t('shell.workspaceMembers'); }, get archive() { return t('shell.archivedTests'); } } as const;
 
 interface BrowserProps extends Pick<AppProps, 'api' | 'apiBase'>, EditingGuard {
   user: DevUser; onLogout: () => void; workspace: WorkspaceDetail; workspaces: WorkspaceDetail[];
@@ -154,11 +155,12 @@ export function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase
   const { activity, running, unread, initializing, permission, enableNotifications, runsByTest, error: activityError, formalRevision } = useActivity(
     api, workspace.id, allTests, { testId: viewedTestId, authorTestId: viewedAuthorTestId }, user.id, manageTests, activityCheckpoints, onBackgroundCompletion,
   );
+  const language = useLocale();
   const pageTitle = surface === 'tests' ? selected?.name : surface === 'overview' ? undefined : surfaceTitles[surface];
   useEffect(() => {
     document.title = `${running ? '● ' : ''}${unread ? `(${unread}) ` : ''}${pageTitle ? `${pageTitle} · ` : ''}${workspace.name} · Whippet`;
-    return () => { document.title = 'Whippet · 測試工作台'; };
-  }, [running, unread, pageTitle, workspace.name]);
+    return () => { document.title = t('shell.whippetTestingWorkbench'); };
+  }, [running, unread, pageTitle, workspace.name, language]);
   const reportConversationVisibility = useCallback((visible: boolean) => {
     if (visible) setResumeSessionId(undefined);
     setVisibleConversationTestId(visible ? selectedTestId : undefined);
@@ -180,7 +182,7 @@ export function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase
 
   function openSimilarTest(test: Test, content: string) {
     const session = test.activeEditingSession;
-    if (!session || test.workspaceId !== workspace.id) throw new ApiError('相似測試不在目前的工作區或編輯週期。', 'INVALID_RESPONSE');
+    if (!session || test.workspaceId !== workspace.id) throw new ApiError(t('shell.theSimilarTestIsNotIn'), 'INVALID_RESPONSE');
     openCreatedTest(test);
     setSimilarEdit({ testId: test.id, sessionId: session.id, content });
   }
@@ -193,7 +195,7 @@ export function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase
       const test = await api.createTest(workspace.id, kind === 'module' ? { kind, ...moduleInput } : { kind }, controller.signal);
       if (controller.signal.aborted) return;
       openCreatedTest(test);
-    } catch (cause) { if (!controller.signal.aborted) setCreateError(`${errorMessage(cause)} 若結果不明，請先重新載入列表確認是否已建立，避免重複新增。`); }
+    } catch (cause) { if (!controller.signal.aborted) setCreateError(t('shell.ifYouAreNotSureOf', { errorMessage: errorMessage(cause) })); }
     finally { if (!controller.signal.aborted) setCreating(false); createLock.current = false; }
   }
   function pick(test: Test) {
@@ -234,13 +236,13 @@ export function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase
   return (
     <AppFrame className={rail.shell}>
       {rail.open ? <div className="rail-backdrop" aria-hidden="true" onClick={rail.close} /> : null}
-      <nav id="app-rail" className="rail" aria-label="工作區與測試" onKeyDown={rail.onKeyDown}>
-        <RailHead rail={rail} current={showOverview} closeLabel="關閉測試選單" name={workspace.name} onHome={() => openRailSurface('overview')} />
+      <nav id="app-rail" className="rail" aria-label={t('shell.workspacesAndTests')} onKeyDown={rail.onKeyDown}>
+        <RailHead rail={rail} current={showOverview} closeLabel={t('shell.closeTestMenu')} name={workspace.name} onHome={() => openRailSurface('overview')} />
         {manageTests && <div className="rail-shortcuts">
-          <button tabIndex={0} className="rail-link" aria-label="測試案例" aria-current={surface === 'tests' && !showOverview ? 'page' : undefined}
-            onClick={showCases}><ReportIcon /><span>測試案例</span></button>
-          <button tabIndex={0} className="rail-link" aria-label="共用步驟庫" aria-current={surface === 'catalog' ? 'page' : undefined} onClick={() => openRailSurface('catalog')}><BookIcon /><span>共用步驟庫</span></button>
-          <button tabIndex={0} className="rail-link" aria-label="已封存測試" aria-current={surface === 'archive' ? 'page' : undefined} onClick={() => openRailSurface('archive')}><ArchiveIcon /><span>已封存測試</span></button>
+          <button tabIndex={0} className="rail-link" aria-label={t('shell.tests2')} aria-current={surface === 'tests' && !showOverview ? 'page' : undefined}
+            onClick={showCases}><ReportIcon /><span>{t('shell.tests2')}</span></button>
+          <button tabIndex={0} className="rail-link" aria-label={t('shell.sharedSteps')} aria-current={surface === 'catalog' ? 'page' : undefined} onClick={() => openRailSurface('catalog')}><BookIcon /><span>{t('shell.sharedSteps')}</span></button>
+          <button tabIndex={0} className="rail-link" aria-label={t('shell.archivedTests')} aria-current={surface === 'archive' ? 'page' : undefined} onClick={() => openRailSurface('archive')}><ArchiveIcon /><span>{t('shell.archivedTests')}</span></button>
         </div>}
         {manageTests ? <TestRail key={railRevision} field={searchField} tests={allTests} tags={workspaceTags} activity={activity} initializing={initializing} activityError={activityError}
           selectedId={viewedTestId} creating={creating} loading={tests.loading} error={tests.error}
@@ -249,44 +251,44 @@ export function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase
         </TestRail> : null}
         <div className="rail-foot">
           <RailTools user={user} onLogout={onLogout} panel={rail.tools}>
-            <div className="rail-tools-section rail-workspace-switch" role="group" aria-label="切換工作區">
-              <p>切換工作區</p>
+            <div className="rail-tools-section rail-workspace-switch" role="group" aria-label={t('shell.switchWorkspace')}>
+              <p>{t('shell.switchWorkspace')}</p>
               <ul>{workspaces.map((item) => <li key={item.id}>
                 <button type="button" className="rail-link wide rail-workspace-option" aria-current={item.id === workspace.id ? 'true' : undefined} title={item.name} onClick={() => switchWorkspace(item.id)}>
                   <span>{item.name}</span>{item.id === workspace.id ? <CheckIcon /> : null}
                 </button>
               </li>)}</ul>
             </div>
-            {manageTests ? <div className="rail-tools-section" role="group" aria-label="測試資產">
-              <p>測試資產</p>
-              <button type="button" className="rail-link wide" aria-current={surface === 'catalog' ? 'page' : undefined} onClick={() => openRailSurface('catalog')}><BookIcon />共用步驟庫</button>
-              <button type="button" className="rail-link wide" aria-current={surface === 'archive' ? 'page' : undefined} onClick={() => openRailSurface('archive')}><ArchiveIcon />已封存測試</button>
+            {manageTests ? <div className="rail-tools-section" role="group" aria-label={t('shell.testAssets')}>
+              <p>{t('shell.testAssets')}</p>
+              <button type="button" className="rail-link wide" aria-current={surface === 'catalog' ? 'page' : undefined} onClick={() => openRailSurface('catalog')}><BookIcon />{t('shell.sharedSteps')}</button>
+              <button type="button" className="rail-link wide" aria-current={surface === 'archive' ? 'page' : undefined} onClick={() => openRailSurface('archive')}><ArchiveIcon />{t('shell.archivedTests')}</button>
             </div> : null}
-            {manageSettings || manageMembers || onOpenSiteManagement || user.permissions.createWorkspace ? <div className="rail-tools-section" role="group" aria-label="管理">
-              <p>管理</p>
-              {manageSettings ? <button type="button" className="rail-link wide" aria-current={surface === 'settings' && setupTarget !== 'create' ? 'page' : undefined} onClick={() => { openSetup(); rail.close(); }}><GearIcon />工作區設定</button> : null}
-              {manageMembers ? <button type="button" className="rail-link wide" aria-current={surface === 'members' ? 'page' : undefined} onClick={() => openRailSurface('members')}><UsersIcon />工作區成員管理</button> : null}
-              {onOpenSiteManagement ? <button type="button" className="rail-link wide" onClick={onOpenSiteManagement}><UsersIcon />全站管理</button> : null}
-              {user.permissions.createWorkspace ? <button type="button" className="rail-link wide" onClick={() => { openSetup(true); rail.close(); }}><PlusIcon /><span>建立工作區</span></button> : null}
+            {manageSettings || manageMembers || onOpenSiteManagement || user.permissions.createWorkspace ? <div className="rail-tools-section" role="group" aria-label={t('shell.manage')}>
+              <p>{t('shell.manage')}</p>
+              {manageSettings ? <button type="button" className="rail-link wide" aria-current={surface === 'settings' && setupTarget !== 'create' ? 'page' : undefined} onClick={() => { openSetup(); rail.close(); }}><GearIcon />{t('shell.workspaceSettings')}</button> : null}
+              {manageMembers ? <button type="button" className="rail-link wide" aria-current={surface === 'members' ? 'page' : undefined} onClick={() => openRailSurface('members')}><UsersIcon />{t('shell.workspaceMembers')}</button> : null}
+              {onOpenSiteManagement ? <button type="button" className="rail-link wide" onClick={onOpenSiteManagement}><UsersIcon />{t('shell.siteAdmin')}</button> : null}
+              {user.permissions.createWorkspace ? <button type="button" className="rail-link wide" onClick={() => { openSetup(true); rail.close(); }}><PlusIcon /><span>{t('common.createWorkspace')}</span></button> : null}
             </div> : null}
             {permission === 'default' || permission === 'granted' ? <div className="rail-tools-section">
-              <p>個人</p>
-              {permission === 'default' ? <button type="button" className="rail-link wide" onClick={() => { void enableNotifications(); }}><BellIcon />啟用瀏覽器通知</button>
-                : <p className="rail-note"><BellIcon />瀏覽器通知已開啟</p>}
+              <p>{t('shell.personal')}</p>
+              {permission === 'default' ? <button type="button" className="rail-link wide" onClick={() => { void enableNotifications(); }}><BellIcon />{t('shell.turnOnBrowserNotifications')}</button>
+                : <p className="rail-note"><BellIcon />{t('shell.browserNotificationsOn')}</p>}
             </div> : null}
           </RailTools>
           <p className="rail-activity" aria-live="polite">
-            {running ? <span>{running} 項進行中</span> : null}
-            {unread ? <span className="rail-new-results">{unread} 項新結果</span> : null}
+            {running ? <span>{t('shell.inProgress', { running })}</span> : null}
+            {unread ? <span className="rail-new-results">{t('shell.new2', { unread })}</span> : null}
           </p>
-          {manageTests ? <button type="button" className="button rail-primary" aria-label={creating ? '建立中…' : '新增測試'} disabled={creating} onClick={() => { void createTest(); }}><PlusIcon /><span>{creating ? '建立中…' : '新增測試'}</span></button> : null}
+          {manageTests ? <button type="button" className="button rail-primary" aria-label={creating ? t('shell.creating') : t('shell.addTest')} disabled={creating} onClick={() => { void createTest(); }}><PlusIcon /><span>{creating ? t('shell.creating') : t('shell.addTest')}</span></button> : null}
         </div>
       </nav>
       <main id="main" className="main-pane" tabIndex={-1} inert={rail.open}>
         <RailBar rail={rail} name={workspace.name} unread={unread} onHome={() => openRailSurface('overview')} />
         {workspaceNotice}
         {administration}
-        {missingTest ? <Notice message="找不到這項測試。它可能已封存、刪除，或不在這個工作區。請從測試列表重新選擇。" /> : null}
+        {missingTest ? <Notice message={t('shell.testNotFoundItMayBe')} /> : null}
         {showOverview ? <WorkspaceOverview
           workspace={workspace}
           titleRef={overviewTitle}
@@ -304,29 +306,29 @@ export function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase
           onSettings={manageSettings ? () => openSetup() : undefined}
           onOpenTest={pick}
         /> : null}
-        {manageTests && surface === 'catalog' ? <SurfaceBoundary loadingText="正在開啟共用步驟庫…" confirmReload={confirmReload}>
+        {manageTests && surface === 'catalog' ? <SurfaceBoundary loadingText={t('shell.openingSharedSteps')} confirmReload={confirmReload}>
           <ModuleCatalog api={api} workspaceId={workspace.id} testsById={testsById} onOpenTest={pick}
-            action={<button className="button secondary" disabled={creating} aria-expanded={moduleForm} onClick={() => setModuleForm(value => !value)}>手動建立共用步驟</button>}>
+            action={<button className="button secondary" disabled={creating} aria-expanded={moduleForm} onClick={() => setModuleForm(value => !value)}>{t('shell.createSharedStepManually')}</button>}>
             {moduleForm ? <form className="module-create" onSubmit={event => { event.preventDefault(); void createTest('module'); }}>
-              <p>建立共用步驟草稿，尚未驗證或發佈。</p>
-              <label htmlFor="new-module-slug">slug（不可修改）</label>
+              <p>{t('shell.createsASharedStepDraftIt')}</p>
+              <label htmlFor="new-module-slug">{t('shell.slugCannotBeChanged')}</label>
               <input id="new-module-slug" required pattern="[a-z][a-z0-9\-]{0,63}" maxLength={64} value={moduleInput.slug} disabled={creating} onChange={event => setModuleInput({ ...moduleInput, slug: event.target.value })} />
-              <label htmlFor="new-module-name">名稱</label>
+              <label htmlFor="new-module-name">{t('common.name')}</label>
               <input id="new-module-name" required value={moduleInput.name} disabled={creating} onChange={event => setModuleInput({ ...moduleInput, name: event.target.value })} />
-              <label htmlFor="new-module-description">說明</label>
+              <label htmlFor="new-module-description">{t('shell.description')}</label>
               <textarea id="new-module-description" value={moduleInput.description} disabled={creating} onChange={event => setModuleInput({ ...moduleInput, description: event.target.value })} />
-              <p>slug 使用小寫英文字母開頭，可含數字與連字號，工作區內不可重複。</p>
-              <button className="button secondary" disabled={creating || !moduleInput.name.trim()} type="submit">{creating ? '建立中…' : '建立共用步驟草稿'}</button>
-              <button className="button secondary" disabled={creating} type="button" onClick={() => setModuleForm(false)}>取消</button>
+              <p>{t('shell.startTheSlugWithALowercase')}</p>
+              <button className="button secondary" disabled={creating || !moduleInput.name.trim()} type="submit">{creating ? t('shell.creating') : t('shell.createSharedStepDraft')}</button>
+              <button className="button secondary" disabled={creating} type="button" onClick={() => setModuleForm(false)}>{t('common.cancel')}</button>
             </form> : null}
             {createError ? <Notice message={createError} /> : null}
           </ModuleCatalog>
         </SurfaceBoundary> : null}
-        {manageTests && surface === 'archive' ? <SurfaceBoundary key={archivedTest?.id} loadingText="正在開啟已封存測試…" confirmReload={confirmReload}>
+        {manageTests && surface === 'archive' ? <SurfaceBoundary key={archivedTest?.id} loadingText={t('shell.openingArchivedTests')} confirmReload={confirmReload}>
           {archivedTest ? <ArchivedTestDetail api={api} apiBase={apiBase} archivedTest={archivedTest} onReturn={() => setArchivedTest(undefined)} />
             : <ArchivedTests api={api} workspace={workspace} onOpenTest={setArchivedTest} />}
         </SurfaceBoundary> : null}
-        {manageTests && surface === 'tests' && selected ? <SurfaceBoundary key={selected.id} loadingText="正在開啟測試…" confirmReload={confirmReload}>
+        {manageTests && surface === 'tests' && selected ? <SurfaceBoundary key={selected.id} loadingText={t('shell.openingTest')} confirmReload={confirmReload}>
             <TestWorkspace
               testId={selected.id}
               api={api}

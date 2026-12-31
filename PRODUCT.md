@@ -35,7 +35,7 @@ Whippet 是 self-hosted 的 Playwright 測試工作台：QA 透過對話建立�
 
 ## Brand Commitments
 
-名稱為 Whippet，視覺與品牌素材依 DESIGN.md。語言為繁體中文（台灣用語）。
+名稱為 Whippet，視覺與品牌素材依 DESIGN.md。介面提供繁體中文（台灣用語）與英文，預設繁體中文。
 
 ## Evidence on Hand
 
@@ -51,4 +51,4 @@ Whippet 是 self-hosted 的 Playwright 測試工作台：QA 透過對話建立�
 
 ## Accessibility & Inclusion
 
-桌面優先，仍須可用鍵盤操作、有可見焦點、足夠對比；狀態不只靠顏色；尊重 reduced motion。介面為繁體中文，須可容納長中文與長英文 identifier 換行。
+桌面優先，仍須可用鍵盤操作、有可見焦點、足夠對比；狀態不只靠顏色；尊重 reduced motion。介面提供繁體中文與英文，須可容納長中文與長英文 identifier 換行。

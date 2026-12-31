@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { progressEvent, trackProgress } from './progress';
 import type { WhippetApi } from '../types';
 import { ApiError, errorMessage } from './errors';
@@ -8,6 +9,8 @@ export interface MessageProgress {
   text: string;
   cancel?: () => Promise<void>;
   refresh?: boolean;
+  /** 收據尚未查到，仍可能已受理。 */
+  pending?: boolean;
 }
 
 declare module '../types' {
@@ -46,7 +49,7 @@ export function createMessages(request: Request) {
     let current: Record<string, unknown> | undefined;
     const merge = (value: unknown) => {
       const data = record(value);
-      if (data.requestId !== key || !Number.isSafeInteger(data.sequence) || Number(data.sequence) < 1) throw new ApiError('訊息收據不符。', 'INVALID_RESPONSE');
+      if (data.requestId !== key || !Number.isSafeInteger(data.sequence) || Number(data.sequence) < 1) throw new ApiError(t('api.theMessageReceiptDoesNotMatch'), 'INVALID_RESPONSE');
       if (Number(data.sequence) > sequence) { sequence = Number(data.sequence); current = data; }
     };
     const cancel = async () => {
@@ -72,8 +75,8 @@ export function createMessages(request: Request) {
       const done = () => !!current && !['accepted', 'classifying'].includes(string(current.state));
       function show() {
         if (done()) return;
-        if (current) notify({ text: current.state === 'classifying' ? '正在判斷測試需求…' : '已受理，等待分類…', cancel });
-        else notify({ text: '正在查詢訊息是否已受理…' });
+        if (current) notify({ text: current.state === 'classifying' ? t('api.workingOutTheTestRequest') : t('api.acceptedWaitingToBeSorted'), cancel });
+        else notify({ text: t('api.checkingWhetherTheMessageWasAccepted'), pending: true });
       }
       lifetime.throwIfAborted();
       show();
@@ -112,7 +115,7 @@ export function createMessages(request: Request) {
   }
 
   function resultError(data: Record<string, unknown>) {
-    return new ApiError(`${data.message ?? '訊息已取消。'}（追蹤碼 ${data.requestId}）`, String(data.reasonCode ?? data.state));
+    return new ApiError(t('api.traceId', { string: String(data.message ?? t('api.messageCanceled')), string2: String(data.requestId) }), String(data.reasonCode ?? data.state));
   }
 
   function recover(target: string, workspace: string, raw: unknown) {
@@ -128,10 +131,10 @@ export function createMessages(request: Request) {
     }
     const { signal } = listener.controller;
     void follow(target, workspace, key, signal, undefined, pending ? receipt : undefined).then(data => {
-      if (!signal.aborted) listener.notify({ text: data.message ? resultError(data).message : data.state === 'cancelled' ? '已取消訊息。' : '', refresh: true });
+      if (!signal.aborted) listener.notify({ text: data.message ? resultError(data).message : data.state === 'cancelled' ? t('api.messageCanceled2') : '', refresh: true });
     }).catch(error => {
       if (!signal.aborted) listener.notify({ text: error instanceof ApiError && error.status === 404
-        ? '查無收據且未保留原文，請先人工確認對話與執行紀錄再送出。' : errorMessage(error) });
+        ? t('api.noReceiptWasFoundAndThe') : errorMessage(error) });
     });
   }
 

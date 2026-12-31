@@ -1,4 +1,5 @@
 import { useId, useSyncExternalStore } from 'react';
+import { t, useLocale } from './i18n';
 
 type ThemeChoice = 'system' | 'light' | 'dark';
 
@@ -9,22 +10,32 @@ declare global {
   }
 }
 
-const themes: [ThemeChoice, string][] = [['system', '系統'], ['light', '淺色'], ['dark', '深色']];
-
 function subscribe(onChange: () => void) {
   window.addEventListener('dogstack:theme', onChange);
   return () => window.removeEventListener('dogstack:theme', onChange);
 }
 
-/** 顯示偏好，每列一項。側欄選單與登入頁共用。 */
-export function DisplayPreferences() {
+function Preference<Value extends string>({ label, options, value, onSelect }: {
+  label: string; options: [Value, string, lang?: string][]; value: Value; onSelect: (value: Value) => void;
+}) {
   const labelId = useId();
-  const theme = useSyncExternalStore(subscribe, () => window.dogstackTheme?.choice ?? 'system');
   return <div className="ds-pref">
-    <span id={labelId}>主題</span>
+    <span id={labelId}>{label}</span>
     <div className="ds-switch" role="group" aria-labelledby={labelId}>
-      {themes.map(([value, label]) => <button key={value} type="button" className="ds-option" aria-pressed={theme === value}
-        onClick={() => window.dogstackTheme?.set(value)}>{label}</button>)}
+      {options.map(([option, text, lang]) => <button key={option} type="button" className="ds-option" lang={lang} aria-pressed={value === option}
+        onClick={() => onSelect(option)}>{text}</button>)}
     </div>
   </div>;
+}
+
+/** 顯示偏好，每列一項。側欄選單與登入頁共用。 */
+export function DisplayPreferences() {
+  const language = useLocale();
+  const theme = useSyncExternalStore(subscribe, () => window.dogstackTheme?.choice ?? 'system');
+  return <>
+    <Preference label={t('common.theme')} value={theme} onSelect={value => window.dogstackTheme?.set(value)}
+      options={[['system', t('common.system')], ['light', t('common.light')], ['dark', t('common.dark')]]} />
+    <Preference label={t('common.language')} value={language} onSelect={value => window.dogstackLocale?.set(value)}
+      options={[['zh-TW', '繁體中文', 'zh-Hant'], ['en', 'English', 'en']]} />
+  </>;
 }

@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import type { TestActivity } from './activity';
@@ -9,10 +10,9 @@ import type { Test } from './types';
 
 const pageSize = 40;
 const searchShortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K';
-const filters = [
-  ['all', '全部'], ['running', '進行中'], ['bad', '未通過'], ['unread', '未讀'],
-] as const;
-type Filter = typeof filters[number][0];
+const filters = ['all', 'running', 'bad', 'unread'] as const;
+type Filter = typeof filters[number];
+const filterLabels: Record<Filter, string> = { get all() { return t('shell.all'); }, get running() { return t('shell.inProgress2'); }, get bad() { return t('common.failed'); }, get unread() { return t('shell.unread'); } };
 
 interface Props {
   field: RefObject<HTMLInputElement | null>;
@@ -78,10 +78,10 @@ export function TestRail({ field, tests, tags, activity, selectedId, creating, l
 
   return <>
     <div className="rail-test-controls">
-      <h2 id="rail-test-title" className="sr-only">測試案例</h2>
+      <h2 id="rail-test-title" className="sr-only">{t('shell.tests2')}</h2>
       <div className="rail-filters">
-        <label className="search-label"><span className="sr-only">搜尋測試</span>
-          <SearchIcon /><input ref={field} type="search" value={search} placeholder="搜尋" aria-keyshortcuts="Meta+K Control+K"
+        <label className="search-label"><span className="sr-only">{t('shell.searchTests')}</span>
+          <SearchIcon /><input ref={field} type="search" value={search} placeholder={t('shell.search')} aria-keyshortcuts="Meta+K Control+K"
             onChange={event => { setSearch(event.target.value); setPage(0); }}
             onKeyDown={event => {
               // 組字中的 Enter 是選字，不是開啟結果。
@@ -91,34 +91,34 @@ export function TestRail({ field, tests, tags, activity, selectedId, creating, l
             }} />
           <kbd aria-hidden="true">{searchShortcut}</kbd>
         </label>
-        {tags.length > 0 && <label className={`rail-tag-select${activeTag ? ' active' : ''}`} title={activeTag ? `#${activeTag}` : '依標籤篩選'}>
-          <span className="sr-only">依標籤篩選測試</span>
+        {tags.length > 0 && <label className={`rail-tag-select${activeTag ? ' active' : ''}`} title={activeTag ? `#${activeTag}` : t('shell.filterByTag')}>
+          <span className="sr-only">{t('shell.filterTestsByTag')}</span>
           <FilterIcon />
           <select className="ds-native" value={activeTag} onChange={event => { setTag(event.target.value); setPage(0); }}>
-            <option value="">全部標籤</option>
+            <option value="">{t('shell.allTags')}</option>
             {tags.map(value => <option key={value} value={value}>#{value}</option>)}
           </select>
         </label>}
-        <button type="button" className="rail-link rail-refresh" aria-label="重整測試列表" title="重整測試列表" disabled={loading || creating} onClick={onRefresh}><RefreshIcon /></button>
+        <button type="button" className="rail-link rail-refresh" aria-label={t('shell.refreshTestList')} title={t('shell.refreshTestList')} disabled={loading || creating} onClick={onRefresh}><RefreshIcon /></button>
       </div>
-      {tests.length > 0 && <div className="rail-states" role="group" aria-label="依測試狀態篩選">
-        {filters.map(([key, label]) => <button key={key} type="button" aria-pressed={filter === key}
-          onClick={() => { setFilter(key); setPage(0); }}>{label}</button>)}
+      {tests.length > 0 && <div className="rail-states" role="group" aria-label={t('shell.filterByTestStatus')}>
+        {filters.map((key) => <button key={key} type="button" aria-pressed={filter === key}
+          onClick={() => { setFilter(key); setPage(0); }}>{filterLabels[key]}</button>)}
       </div>}
       {narrowed && <div className="rail-filter-summary">
         {activeTag && <span className="active-tag" title={activeTag}>#{activeTag}</span>}
-        <span role="status">{matches.length}／{tests.length} 筆</span>
-        <button type="button" className="rail-link" onClick={clearFilters}><CloseIcon />清除篩選</button>
+        <span role="status">{t('shell.of', { count: matches.length, count2: tests.length })}</span>
+        <button type="button" className="rail-link" onClick={clearFilters}><CloseIcon />{t('shell.clearFilters')}</button>
       </div>}
     </div>
     <div className="rail-scroll" ref={scroller}>
       {children}
-      {loading && !tests.length && <Loading text="正在載入測試…" />}
+      {loading && !tests.length && <Loading text={t('shell.loadingTests')} />}
       {error && <Notice message={error} retry={onRefresh} />}
-      {!loading && !error && !tests.length && <p className="rail-empty">還沒有測試。按「新增測試」，用一句話開始。</p>}
+      {!loading && !error && !tests.length && <p className="rail-empty">{t('shell.noTestsYetSelectAddTest')}</p>}
       {filter !== 'all' && (initializing || activityError)
-        ? <p role="status" className="rail-empty">{activityError ? '活動更新失敗，將自動重試。' : '正在更新測試狀態…'}</p>
-        : tests.length > 0 && !matches.length && <p className="rail-empty">找不到符合的測試。請調整關鍵字或清除篩選。</p>}
+        ? <p role="status" className="rail-empty">{activityError ? t('shell.couldNotUpdateActivityRetryingAutomatically') : t('shell.updatingTestStatus')}</p>
+        : tests.length > 0 && !matches.length && <p className="rail-empty">{t('shell.noMatchingTestsChangeTheKeyword')}</p>}
       <ul className="test-list" aria-labelledby="rail-test-title">
         {visible.map((test, i) => {
           const info = activity[test.id];
@@ -128,12 +128,12 @@ export function TestRail({ field, tests, tags, activity, selectedId, creating, l
             <button type="button" className={`test-item${selected ? ' selected' : ''}${info.running ? ' running' : ''}${info.unread ? ' unread' : ''}`}
               disabled={creating} aria-current={selected ? 'true' : undefined} onClick={() => onPick(test)}>
               <span className="test-name"><span title={test.name}>{test.name}</span>
-                {info.unreadAuthor ? <span className="case-result-bell" role="img" aria-label={`${info.unreadAuthor}，尚未查看`} title={`${info.unreadAuthor}，尚未查看`}><BellIcon /></span>
-                  : info.unread ? <span className="unread-light" role="img" aria-label="有新的結果" /> : null}
+                {info.unreadAuthor ? <span className="case-result-bell" role="img" aria-label={t('shell.notViewedYet', { unreadAuthor: info.unreadAuthor })} title={t('shell.notViewedYet', { unreadAuthor: info.unreadAuthor })}><BellIcon /></span>
+                  : info.unread ? <span className="unread-light" role="img" aria-label={t('shell.newResults')} /> : null}
               </span>
               <span className="test-meta">
                 <span className={`test-state${info.bad ? ' bad' : ''}`}>{info.label}</span>
-                {Number.isFinite(timestamp) && <time dateTime={info.formalAt} title="最近一次正式執行時間">{formatShortDate(info.formalAt)}</time>}
+                {Number.isFinite(timestamp) && <time dateTime={info.formalAt} title={t('shell.latestPublishedRun')}>{formatShortDate(info.formalAt)}</time>}
                 {info.stages.length > 0 && <MiniTrail stages={info.stages} bad={info.bad} />}
               </span>
             </button>
@@ -141,10 +141,10 @@ export function TestRail({ field, tests, tags, activity, selectedId, creating, l
         })}
       </ul>
     </div>
-    {lastPage > 0 && <div className="rail-pages" role="group" aria-label="測試列表分頁">
-      <button className="rail-link" aria-label="上一頁測試" type="button" disabled={!current} onClick={() => setPage(current - 1)}><ChevronRightIcon /></button>
-      <span role="status">{start + 1}–{start + visible.length} ／ {matches.length} 筆</span>
-      <button className="rail-link" aria-label="下一頁測試" type="button" disabled={current === lastPage} onClick={() => setPage(current + 1)}><ChevronRightIcon /></button>
+    {lastPage > 0 && <div className="rail-pages" role="group" aria-label={t('shell.testListPages')}>
+      <button className="rail-link" aria-label={t('shell.previousPageOfTests')} type="button" disabled={!current} onClick={() => setPage(current - 1)}><ChevronRightIcon /></button>
+      <span role="status">{t('shell.of2', { value: start + 1, value2: start + visible.length, count: matches.length })}</span>
+      <button className="rail-link" aria-label={t('shell.nextPageOfTests')} type="button" disabled={current === lastPage} onClick={() => setPage(current + 1)}><ChevronRightIcon /></button>
     </div>}
   </>;
 }

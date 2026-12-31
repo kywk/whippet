@@ -1,16 +1,17 @@
+import { t } from '../i18n';
 import { RUN_STATUSES } from '../types';
 import type { VersionConversationMessage, AuthorEngine, Message, RunStatus, WorkspaceSettingsSnapshot } from '../types';
 import { ApiError } from './errors';
 
 export function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    throw new ApiError('API 回應格式不符，請確認 Server 與前端使用相同契約。', 'INVALID_RESPONSE');
+    throw new ApiError(t('api.theApiResponseHasAnUnexpected'), 'INVALID_RESPONSE');
   }
   return value as Record<string, unknown>;
 }
 
 export function string(value: unknown): string {
-  if (typeof value !== 'string') throw new ApiError('API 缺少必要欄位。', 'INVALID_RESPONSE');
+  if (typeof value !== 'string') throw new ApiError(t('api.theApiResponseIsMissingA'), 'INVALID_RESPONSE');
   return value;
 }
 
@@ -20,7 +21,7 @@ export function optionalString(value: unknown): string | undefined {
 
 export function revision(value: unknown): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
-    throw new ApiError('API revision 格式不符。', 'INVALID_RESPONSE');
+    throw new ApiError(t('api.theApiRevisionHasAnInvalid'), 'INVALID_RESPONSE');
   }
   return value;
 }
@@ -28,7 +29,7 @@ export function revision(value: unknown): number {
 export function parseStatus(value: unknown): RunStatus {
   const status = string(value);
   if (!RUN_STATUSES.some((item) => item === status)) {
-    throw new ApiError(`無法辨識執行狀態：${status}`, 'INVALID_RESPONSE');
+    throw new ApiError(t('api.unrecognizedRunStatus', { status }), 'INVALID_RESPONSE');
   }
   return status as RunStatus;
 }
@@ -41,7 +42,7 @@ export function parseWorkspaceSnapshot(value: unknown): WorkspaceSettingsSnapsho
   const data = record(value);
   const settingsRevision = revision(data.revision);
   if (settingsRevision < 1 || !Array.isArray(data.sites) || typeof data.timeoutMs !== 'number' || !Number.isSafeInteger(data.timeoutMs) || data.timeoutMs < 1 || data.timeoutMs > 3_600_000) {
-    throw new ApiError('工作區設定格式不符。', 'INVALID_RESPONSE');
+    throw new ApiError(t('api.theWorkspaceSettingsHaveAnInvalid'), 'INVALID_RESPONSE');
   }
   return {
     revision: settingsRevision,
@@ -51,33 +52,33 @@ export function parseWorkspaceSnapshot(value: unknown): WorkspaceSettingsSnapsho
 }
 
 export function bool(value: unknown): boolean {
-  if (typeof value !== 'boolean') throw new ApiError('API 布林欄位格式不符。', 'INVALID_RESPONSE');
+  if (typeof value !== 'boolean') throw new ApiError(t('api.anApiTrueFalseFieldHas'), 'INVALID_RESPONSE');
   return value;
 }
 
 export function nullableString(value: unknown): string | null { return value === null ? null : string(value); }
 export function array<T>(value: unknown, parse: (item: unknown) => T): T[] {
-  if (!Array.isArray(value)) throw new ApiError('API 清單欄位格式不符。', 'INVALID_RESPONSE');
+  if (!Array.isArray(value)) throw new ApiError(t('api.anApiListFieldHasAn'), 'INVALID_RESPONSE');
   return value.map(parse);
 }
 export function choice<T extends string>(value: unknown, choices: readonly T[]): T {
-  if (typeof value !== 'string' || !choices.includes(value as T)) throw new ApiError('API 狀態欄位格式不符。', 'INVALID_RESPONSE');
+  if (typeof value !== 'string' || !choices.includes(value as T)) throw new ApiError(t('api.anApiStatusFieldHasAn'), 'INVALID_RESPONSE');
   return value as T;
 }
 
 export function optionalNumber(value: unknown): number | undefined {
   if (value == null) return undefined;
-  if (typeof value !== 'number' || !Number.isFinite(value)) throw new ApiError('API 數字欄位格式不符。', 'INVALID_RESPONSE');
+  if (typeof value !== 'number' || !Number.isFinite(value)) throw new ApiError(t('api.anApiNumberFieldHasAn'), 'INVALID_RESPONSE');
   return value;
 }
 export function positiveRevision(value: unknown): number {
   const result = revision(value);
-  if (result < 1) throw new ApiError('AI 管理版本格式不符。', 'INVALID_RESPONSE');
+  if (result < 1) throw new ApiError(t('api.theAiManagementVersionHasAn'), 'INVALID_RESPONSE');
   return result;
 }
 
 export function parseMessageText(data: Record<string, unknown>): VersionConversationMessage {
-  if (data.role !== 'user' && data.role !== 'assistant') throw new ApiError('對話角色格式不符。', 'INVALID_RESPONSE');
+  if (data.role !== 'user' && data.role !== 'assistant') throw new ApiError(t('api.theConversationRoleHasAnInvalid'), 'INVALID_RESPONSE');
   return { id: string(data.id), role: data.role, content: string(data.content), createdAt: string(data.createdAt) };
 }
 
@@ -98,6 +99,6 @@ export function parseMessage(value: unknown): Message {
 
 export function items<T>(value: unknown, parse: (item: unknown) => T): T[] {
   const data = record(value);
-  if (!Array.isArray(data.items)) throw new ApiError('API 列表格式不符。', 'INVALID_RESPONSE');
+  if (!Array.isArray(data.items)) throw new ApiError(t('api.theApiListHasAnInvalid'), 'INVALID_RESPONSE');
   return data.items.map(parse);
 }

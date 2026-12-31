@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import type { SiteRole, WorkspaceMemberRole } from './types';
 
 export const DEV_IDENTITIES: readonly { id: string; name: string }[] = [
@@ -11,13 +12,13 @@ export const DEFAULT_DEV_USER = 'dev-qa';
 export const siteRoleNames: Record<SiteRole, string> = {
   superadmin: 'Super Admin',
   site_admin: 'Site Manager',
-  none: '無全站角色',
+  get none() { return t('common.noSiteRole'); },
 };
 
 export const workspaceMemberRoleNames: Record<WorkspaceMemberRole, string> = {
   workspace_admin: 'Workspace Admin',
   qa: 'Workspace User',
-  none: '未加入',
+  get none() { return t('common.notAMember'); },
 };
 
 export type SiteManagementRoute = { page: 'workspaces' | 'create' | 'roles' | 'managers' | 'agents' }

@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { ApiError, errorMessage, resolveCustomReportPreviewUrl } from './api';
 import { Notice, ReportLink, StatusBadge } from './components';
@@ -23,10 +24,10 @@ interface Props {
 }
 
 const PREVIEW_STATUS: Record<CustomReportPreview['status'], string> = {
-  pending: '正在試跑並準備預覽…',
-  ready: '預覽已就緒。',
-  partial: '部分取證缺漏，請開啟預覽查看已保存內容及原因。',
-  unavailable: '客製報告未能產生。',
+  get pending() { return t('editor.runningATrialAndPreparingThe'); },
+  get ready() { return t('editor.thePreviewIsReady'); },
+  get partial() { return t('editor.someEvidenceIsMissingOpenThe'); },
+  get unavailable() { return t('editor.theCustomReportCouldNotBe'); },
 };
 
 function sameEvidence(candidate: CustomReportSettings, preview: CustomReportSettings) {
@@ -131,9 +132,9 @@ export function CustomReportConversation({ api, apiBase, testId, sessionId, draf
         const code = cause instanceof ApiError ? cause.code : undefined;
         const conflict = code === 'conflict' || code === 'custom_report_preview_stale' || code === 'custom_report_preview_incomplete';
         const unknownOutcome = !(cause instanceof ApiError) || cause.status === 0 || cause.status >= 500;
-        const message = code === 'custom_report_preview_stale' ? '這份預覽已過期。請依目前草稿與設定重新製作預覽。'
-          : code === 'custom_report_preview_incomplete' ? '這份預覽的測試或必要取證尚未完成。請檢視結果後重新試跑。'
-          : conflict ? `請檢視重新載入的草稿與取證狀態，再決定是否重試。${errorMessage(cause)}` : errorMessage(cause);
+        const message = code === 'custom_report_preview_stale' ? t('editor.thisPreviewIsOutOfDate')
+          : code === 'custom_report_preview_incomplete' ? t('editor.theTestOrRequiredEvidenceFor')
+          : conflict ? t('editor.reviewTheReloadedDraftAndEvidence', { errorMessage: errorMessage(cause) }) : errorMessage(cause);
         setWriteError({
           message,
           previousPreviewId: action === 'preview' && unknownOutcome ? state.latestPreviewId ?? null : undefined,
@@ -150,70 +151,70 @@ export function CustomReportConversation({ api, apiBase, testId, sessionId, draf
   }
 
   if (!visible) return null;
-  if (stateResult.error) return <Notice message={stateResult.error} retry={stateResult.retry} retryLabel="重新載入客製報告設定" />;
-  if (!state && stateResult.data) return <Notice message={writeError?.message ?? '其他頁面已更新草稿，請重新載入目前的 revision。'} retry={onRefreshEditor} retryLabel="重新載入草稿" />;
-  if (!state?.validationReady) return writeError ? <Notice message={writeError.message} retry={onRefreshEditor} retryLabel="重新載入草稿" /> : null;
+  if (stateResult.error) return <Notice message={stateResult.error} retry={stateResult.retry} retryLabel={t('editor.reloadCustomReportSettings')} />;
+  if (!state && stateResult.data) return <Notice message={writeError?.message ?? t('editor.theDraftWasUpdatedOnAnother')} retry={onRefreshEditor} retryLabel={t('editor.reloadDraft')} />;
+  if (!state?.validationReady) return writeError ? <Notice message={writeError.message} retry={onRefreshEditor} retryLabel={t('editor.reloadDraft')} /> : null;
 
   const showWriteError = writeError && (writeError.previousPreviewId === undefined || writeError.previousPreviewId === (state.latestPreviewId ?? null)) &&
     (writeError.adoptingPreviewId === undefined || writeError.adoptingPreviewId !== state.adoptedPreviewId);
   return <section className="artifact validation" aria-labelledby={titleId}>
     <div className="artifact-body">
-      <h3 id={titleId} ref={title} tabIndex={-1}>{state.behaviorConfirmed ? '客製報告' : '確認腳本行為'}</h3>
+      <h3 id={titleId} ref={title} tabIndex={-1}>{state.behaviorConfirmed ? t('editor.customReport') : t('editor.confirmScriptBehavior')}</h3>
       {showWriteError ? <Notice message={writeError.message} /> : null}
       {!state.behaviorConfirmed ? <>
-        <p>請檢視 revision {draftRevision} 的驗證結果，確認腳本行為符合預期。</p>
+        <p>{t('editor.reviewTheValidationResultForRevision', { draftRevision })}</p>
         <div className="action-row">
-          <ReportLink reportUrl={validationReportUrl} apiBase={apiBase} label="查看草稿驗證報告" />
-          <button type="button" className="button secondary compact" disabled={busy} onClick={() => { void write('confirm_behavior'); }}>確認腳本行為正確</button>
+          <ReportLink reportUrl={validationReportUrl} apiBase={apiBase} label={t('editor.viewDraftValidationReport')} />
+          <button type="button" className="button secondary compact" disabled={busy} onClick={() => { void write('confirm_behavior'); }}>{t('editor.scriptBehaviorIsCorrect')}</button>
         </div>
       </> : state.decision === 'undecided' ? <>
-        <p role="status">要為這份測試設定客製報告嗎？</p>
+        <p role="status">{t('editor.setUpACustomReportFor')}</p>
         <div className="action-row">
-          <button type="button" className="button primary compact" disabled={busy} onClick={() => { void write('configure'); }}>設定報告</button>
-          <button type="button" className="button secondary compact" disabled={busy} onClick={() => { void write('skip'); }}>略過</button>
+          <button type="button" className="button primary compact" disabled={busy} onClick={() => { void write('configure'); }}>{t('editor.setUpReport')}</button>
+          <button type="button" className="button secondary compact" disabled={busy} onClick={() => { void write('skip'); }}>{t('editor.skip')}</button>
         </div>
       </> : state.decision === 'skip' ? <>
-        <p role="status">已略過客製報告。可照常檢視發佈資格。</p>
-        <div className="action-row"><button type="button" className="button quiet compact" disabled={busy} onClick={() => { void write('configure'); }}>改為設定客製報告</button></div>
+        <p role="status">{t('editor.customReportSkippedYouCanStill')}</p>
+        <div className="action-row"><button type="button" className="button quiet compact" disabled={busy} onClick={() => { void write('configure'); }}>{t('editor.setUpACustomReportInstead')}</button></div>
       </> : <>
         {candidate ? <EvidenceItems settings={candidate} />
-          : <p>在下方與 AI 確認取證步驟、前後時機、畫面範圍、框選目標和呈現順序。也可以只保留摘要。</p>}
-        {previewId && previewLoading && !preview ? <p role="status">正在載入預覽…</p> : null}
-        {previewId && previewError ? <Notice message={previewError} retry={retryPreview} retryLabel="重新載入預覽" /> : null}
+          : <p>{t('editor.workOutTheEvidenceStepsTiming')}</p>}
+        {previewId && previewLoading && !preview ? <p role="status">{t('editor.loadingPreview')}</p> : null}
+        {previewId && previewError ? <Notice message={previewError} retry={retryPreview} retryLabel={t('editor.reloadPreview')} /> : null}
         {currentPreview ? <>
           <div className="validation-summary">
-            <span>測試結果</span><StatusBadge status={currentPreview.runStatus} />
-            <span role="status">{running ? PREVIEW_STATUS.pending : currentPreview.status === 'partial' && !href ? '部分取證缺漏，目前沒有可開啟的預覽。' : PREVIEW_STATUS[currentPreview.status]}</span>
+            <span>{t('editor.testResult')}</span><StatusBadge status={currentPreview.runStatus} />
+            <span role="status">{running ? PREVIEW_STATUS.pending : currentPreview.status === 'partial' && !href ? t('editor.someEvidenceIsMissingSoThere') : PREVIEW_STATUS[currentPreview.status]}</span>
           </div>
-          {href ? <div className="action-row"><ReportLink reportUrl={href} apiBase={apiBase} label="開啟客製報告預覽" />
-            {currentPreview.sourcePreviewId ? <span className="muted">沿用先前的試跑證據</span> : null}</div> : null}
-          {!running && currentPreview.reportUrl && !href ? <p role="status">預覽連結無法開啟。</p> : null}
+          {href ? <div className="action-row"><ReportLink reportUrl={href} apiBase={apiBase} label={t('editor.openCustomReportPreview')} />
+            {currentPreview.sourcePreviewId ? <span className="muted">{t('editor.usesEvidenceFromAnEarlierTrial')}</span> : null}</div> : null}
+          {!running && currentPreview.reportUrl && !href ? <p role="status">{t('editor.thePreviewLinkCannotBeOpened')}</p> : null}
         </> : null}
-        {candidate && !currentPreview ? <p>{sourcePreviewId ? '可用同一次試跑的證據更新預覽。' : running ? '上一份預覽仍在試跑。' : '試跑會實際重跑此 revision 的測試，並依上述設定取證。'}</p> : null}
-        {adopted ? <p role="status">已採用這份預覽。請檢視驗證與摘要後確認發佈。</p>
-          : currentPreview && !running && !adoptable ? <p className="inline-hint">測試通過且必要證據齊全時，才可採用預覽。</p> : null}
+        {candidate && !currentPreview ? <p>{sourcePreviewId ? t('editor.youCanUpdateThePreviewWith') : running ? t('editor.thePreviousPreviewIsStillRunning') : t('editor.aTrialRunExecutesThisRevisions')}</p> : null}
+        {adopted ? <p role="status">{t('editor.thisPreviewIsInUseReview')}</p>
+          : currentPreview && !running && !adoptable ? <p className="inline-hint">{t('editor.aPreviewCanBeUsedOnly')}</p> : null}
         <div className="action-row">
-          {adopted ? <button type="button" className="button primary compact" disabled={busy} onClick={onShowPublish}>檢視發佈條件</button>
-            : currentPreview && !running ? <button type="button" className="button primary compact" disabled={busy || !adoptable} onClick={() => { void write('adopt'); }}>採用此預覽</button> : null}
-          {candidate && currentPreview?.status !== 'ready' ? <button type="button" className={`button ${currentPreview && !running ? 'secondary' : 'primary'} compact`} disabled={previewDisabled} onClick={() => { void write('preview'); }}>{sourcePreviewId ? '更新預覽' : currentPreview && !running ? '重新試跑' : '試跑預覽'}</button> : null}
-          {candidate ? <button type="button" className="button secondary compact" disabled={busy} onClick={onDiscuss}>在對話中調整</button> : null}
-          <button type="button" className="button quiet compact" disabled={busy} onClick={() => { void write('discard'); }}>放棄客製報告</button>
+          {adopted ? <button type="button" className="button primary compact" disabled={busy} onClick={onShowPublish}>{t('editor.checkPublishingRequirements')}</button>
+            : currentPreview && !running ? <button type="button" className="button primary compact" disabled={busy || !adoptable} onClick={() => { void write('adopt'); }}>{t('editor.useThisPreview')}</button> : null}
+          {candidate && currentPreview?.status !== 'ready' ? <button type="button" className={`button ${currentPreview && !running ? 'secondary' : 'primary'} compact`} disabled={previewDisabled} onClick={() => { void write('preview'); }}>{sourcePreviewId ? t('editor.updatePreview') : currentPreview && !running ? t('editor.runTrialAgain') : t('editor.runTrialPreview')}</button> : null}
+          {candidate ? <button type="button" className="button secondary compact" disabled={busy} onClick={onDiscuss}>{t('editor.adjustInConversation')}</button> : null}
+          <button type="button" className="button quiet compact" disabled={busy} onClick={() => { void write('discard'); }}>{t('editor.discardCustomReport')}</button>
         </div>
       </>}
-      {writing ? <p className="inline-hint" role="status">正在儲存報告操作…</p> : null}
+      {writing ? <p className="inline-hint" role="status">{t('editor.savingReportChange')}</p> : null}
     </div>
   </section>;
 }
 
 function EvidenceItems({ settings }: { settings: CustomReportSettings }) {
-  if (settings.items.length === 0) return <p>此報告只呈現測試摘要。</p>;
-  return <ol className="report-evidence-list" aria-label="取證清單">
+  if (settings.items.length === 0) return <p>{t('editor.thisReportShowsOnlyTheTest')}</p>;
+  return <ol className="report-evidence-list" aria-label={t('editor.evidenceList')}>
     {settings.items.map((item) => <li key={item.id}>
       <strong>{item.title}</strong>
-      <p className="muted"><code>{item.stepId}</code> · {item.timing === 'before' ? '步驟前' : '步驟後'} · {item.capture === 'element' ? '元素截圖' : item.capture === 'page' ? '頁面截圖' : '摘要'}</p>
+      <p className="muted"><code>{item.stepId}</code> · {item.timing === 'before' ? t('editor.beforeStep') : t('editor.afterStep')} · {item.capture === 'element' ? t('editor.elementScreenshot') : item.capture === 'page' ? t('editor.pageScreenshot') : t('editor.summary')}</p>
       {item.description ? <p>{item.description}</p> : null}
-      {item.target ? <p>畫面範圍 <code>{item.target}</code></p> : null}
-      {item.highlight ? <p>框選 <code>{item.highlight}</code></p> : null}
+      {item.target ? <p>{t('editor.screenArea')}<code>{item.target}</code></p> : null}
+      {item.highlight ? <p>{t('editor.highlight')}<code>{item.highlight}</code></p> : null}
     </li>)}
   </ol>;
 }

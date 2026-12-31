@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ApiError, errorMessage } from './api';
@@ -7,11 +8,11 @@ import type { AgentToken, AgentToolAudit, WhippetApi } from './types';
 type Availability = 'loading' | 'ready' | 'disabled' | 'unavailable';
 
 const decisionLabel: Record<AgentToolAudit['decision'], string> = {
-  allowed: '允許', denied: '拒絕', rate_limited: '限流', failed: '失敗',
+  get allowed() { return t('agents.allowed'); }, get denied() { return t('agents.denied'); }, get rate_limited() { return t('agents.rateLimited'); }, get failed() { return t('common.failed2'); },
 };
 
 function accessError(error: unknown): string {
-  if (error instanceof ApiError && error.status === 401) return '管理 session 已失效，請登出後重新輸入管理 key。';
+  if (error instanceof ApiError && error.status === 401) return t('agents.theAdminSessionHasExpiredSign');
   return errorMessage(error);
 }
 
@@ -69,7 +70,7 @@ export function WorkspaceAgentAccess({ api, workspaceId, active }: { api: Whippe
     event.preventDefault();
     if (createLock.current || !activeRef.current) return;
     const trimmed = name.trim();
-    if (!trimmed || Array.from(trimmed).length > 100) { setError('名稱需為 1 至 100 個字元。'); return; }
+    if (!trimmed || Array.from(trimmed).length > 100) { setError(t('agents.theNameMustBe1To')); return; }
     const controller = new AbortController();
     const turn = ++createGeneration.current;
     createRequest.current = controller;
@@ -82,7 +83,7 @@ export function WorkspaceAgentAccess({ api, workspaceId, active }: { api: Whippe
       setTokens((previous) => [created.agentToken, ...previous.filter((item) => item.id !== created.agentToken.id)]);
       setName('');
     } catch (cause) {
-      if (!controller.signal.aborted && turn === createGeneration.current && activeRef.current) setError(`${accessError(cause)} 若結果不明，請先重新載入清單確認，避免重複建立。`);
+      if (!controller.signal.aborted && turn === createGeneration.current && activeRef.current) setError(t('agents.ifYouAreNotSureOf', { accessError: accessError(cause) }));
     } finally {
       if (turn === createGeneration.current) {
         createRequest.current = null;
@@ -93,7 +94,7 @@ export function WorkspaceAgentAccess({ api, workspaceId, active }: { api: Whippe
   }
 
   async function revoke(tokenId: string) {
-    if (busy || !window.confirm('撤銷後這個 Agent Token 會立即失效。確定撤銷？')) return;
+    if (busy || !window.confirm(t('agents.thisAgentTokenStopsWorkingAs'))) return;
     setBusy(true); setError(undefined); setPlainToken('');
     try {
       await api.revokeAgentToken(workspaceId, tokenId);
@@ -101,7 +102,7 @@ export function WorkspaceAgentAccess({ api, workspaceId, active }: { api: Whippe
       // 以 Server 清單確認撤銷狀態，不在前端猜測 revokedAt。
       const next = await api.listAgentTokens(workspaceId);
       setTokens(next);
-    } catch (cause) { if (activeRef.current) setError(`${accessError(cause)} 請重新載入清單確認撤銷狀態。`); }
+    } catch (cause) { if (activeRef.current) setError(t('agents.reloadTheListToCheckWhether', { accessError: accessError(cause) })); }
     finally { setBusy(false); }
   }
 
@@ -118,33 +119,33 @@ export function WorkspaceAgentAccess({ api, workspaceId, active }: { api: Whippe
   }
 
   return <section className="workspace-agent-access" aria-labelledby="agent-access-title">
-    <h3 id="agent-access-title">外部 Agent 存取</h3>
-    <p className="inline-hint">管理 key 用來登入 Web 管理介面；下列 Agent Token 專供外部 Agent 連接 MCP，兩者不能互用。</p>
-    {availability === 'loading' ? <p role="status">正在讀取 Agent Token 與工具稽核…</p> : null}
-    {availability === 'disabled' ? <p className="settings-impact">管理 gate 尚未設定，MCP 與 Agent Token 管理未啟用；既有 Web 流程可照常使用。</p> : null}
-    {availability === 'unavailable' ? <>{error ? <Notice message={error} /> : <p className="inline-hint">此介面目前無法使用。</p>}<button className="button secondary compact" onClick={() => { void reload(); }}>重新載入</button></> : null}
+    <h3 id="agent-access-title">{t('agents.externalAgentAccess')}</h3>
+    <p className="inline-hint">{t('agents.theAdminKeySignsYouIn')}</p>
+    {availability === 'loading' ? <p role="status">{t('agents.loadingAgentTokensAndTheTool')}</p> : null}
+    {availability === 'disabled' ? <p className="settings-impact">{t('agents.theAdminGateIsNotSet')}</p> : null}
+    {availability === 'unavailable' ? <>{error ? <Notice message={error} /> : <p className="inline-hint">{t('agents.thisAreaIsUnavailableRightNow')}</p>}<button className="button secondary compact" onClick={() => { void reload(); }}>{t('common.reload')}</button></> : null}
     {availability === 'ready' ? <>
       <form className="agent-token-form" onSubmit={(event) => { void create(event); }}>
-        <label className="settings-field">Token 名稱
+        <label className="settings-field">{t('agents.tokenName')}
           <input className="text-input" value={name} onChange={(event) => setName(event.target.value)} autoComplete="off" maxLength={200} disabled={busy} required />
         </label>
-        <button className="button primary compact" type="submit" disabled={busy || !name.trim()}>{busy ? '處理中…' : '建立 Agent Token'}</button>
+        <button className="button primary compact" type="submit" disabled={busy || !name.trim()}>{busy ? t('common.working') : t('agents.createAgentToken')}</button>
       </form>
       {plainToken ? <div className="agent-token-once" role="status">
-        <strong>請現在保存 Token；離開此頁或清除後無法再查看明文。</strong>
-        <label className="settings-field">新建 Agent Token（僅顯示一次）<input className="text-input mono" type="text" value={plainToken} readOnly spellCheck={false} autoComplete="off" onFocus={(event) => event.currentTarget.select()} /></label>
-        <button className="button secondary compact" type="button" onClick={() => setPlainToken('')}>清除明文</button>
+        <strong>{t('agents.saveTheTokenNowYouCannot')}</strong>
+        <label className="settings-field">{t('agents.newAgentTokenShownOnlyOnce')}<input className="text-input mono" type="text" value={plainToken} readOnly spellCheck={false} autoComplete="off" onFocus={(event) => event.currentTarget.select()} /></label>
+        <button className="button secondary compact" type="button" onClick={() => setPlainToken('')}>{t('agents.clearToken')}</button>
       </div> : null}
       {error ? <Notice message={error} /> : null}
-      <div className="agent-access-heading"><h4>Agent Token</h4><button className="button quiet compact" disabled={busy} onClick={() => { setPlainToken(''); void reload(); }}>重新載入</button></div>
+      <div className="agent-access-heading"><h4>Agent Token</h4><button className="button quiet compact" disabled={busy} onClick={() => { setPlainToken(''); void reload(); }}>{t('common.reload')}</button></div>
       {tokens.length ? <ul className="agent-token-list">{tokens.map((token) => <li key={token.id}>
-        <div><strong>{token.name}</strong><p className="settings-meta">建立：{formatDate(token.createdAt)} · 最後使用：{token.lastUsedAt ? formatDate(token.lastUsedAt) : '尚未使用'}</p><p className="settings-meta">{token.revokedAt ? `已撤銷：${formatDate(token.revokedAt)}` : '有效'}</p></div>
-        {!token.revokedAt ? <button className="button secondary compact" disabled={busy} onClick={() => { void revoke(token.id); }}>撤銷</button> : null}
-      </li>)}</ul> : <p className="inline-hint">尚未建立 Agent Token。</p>}
-      <h4>工具稽核</h4>
-      {audit.length ? <ul className="agent-audit-list">{audit.map((item) => <li key={item.id}><strong>{item.toolName}</strong><span>{decisionLabel[item.decision]}</span><time dateTime={item.occurredAt}>{formatDate(item.occurredAt)}</time><small>Token ID：{item.tokenId}</small></li>)}</ul> : <p className="inline-hint">目前沒有工具呼叫紀錄。</p>}
+        <div><strong>{token.name}</strong><p className="settings-meta">{t('agents.createdLastUsed', { date: formatDate(token.createdAt), value: token.lastUsedAt ? formatDate(token.lastUsedAt) : t('agents.neverUsed') })}</p><p className="settings-meta">{token.revokedAt ? t('agents.revoked2', { date: formatDate(token.revokedAt) }) : t('agents.active')}</p></div>
+        {!token.revokedAt ? <button className="button secondary compact" disabled={busy} onClick={() => { void revoke(token.id); }}>{t('agents.revoke')}</button> : null}
+      </li>)}</ul> : <p className="inline-hint">{t('agents.noAgentTokensYet')}</p>}
+      <h4>{t('agents.toolAuditLog')}</h4>
+      {audit.length ? <ul className="agent-audit-list">{audit.map((item) => <li key={item.id}><strong>{item.toolName}</strong><span>{decisionLabel[item.decision]}</span><time dateTime={item.occurredAt}>{formatDate(item.occurredAt)}</time><small>{t('agents.tokenId', { tokenId: item.tokenId })}</small></li>)}</ul> : <p className="inline-hint">{t('agents.noToolCallsYet')}</p>}
       {auditError ? <Notice message={auditError} /> : null}
-      {cursor ? <button className="button secondary compact" disabled={auditBusy} onClick={() => { void moreAudit(); }}>{auditBusy ? '載入中…' : '載入更多稽核'}</button> : null}
+      {cursor ? <button className="button secondary compact" disabled={auditBusy} onClick={() => { void moreAudit(); }}>{auditBusy ? t('agents.loading') : t('agents.loadMoreAuditEntries')}</button> : null}
     </> : null}
   </section>;
 }

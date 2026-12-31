@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { useCallback, useEffect, useId, useState } from 'react';
 import { ApiError, errorMessage } from './api';
 import { EXEC_STAGES, EXEC_STAGE_LABELS } from './agentExecutionTypes';
@@ -8,7 +9,7 @@ import { useResource } from './hooks';
 
 interface Props { api: AgentExecutionApi; workspaceId: string; instanceId: string; instanceName: string; canManage: boolean }
 
-const PROBE_STATUS: Record<ExecProbe['status'], string> = { pending: '等待個體執行', passed: '已通過', failed: '未通過', expired: '已作廢或逾期' };
+const PROBE_STATUS: Record<ExecProbe['status'], string> = { get pending() { return t('agents.waitingForTheInstanceToRun'); }, get passed() { return t('agents.passed'); }, get failed() { return t('common.failed'); }, get expired() { return t('agents.voidedOrExpired'); } };
 
 /** 「執行環境」：政策、逐階段資格、最近一次檢查結果。檢查只會看到事實，不顯示目錄清單或頁面內容。 */
 export function AgentExecution({ api, workspaceId, instanceId, instanceName, canManage }: Props) {
@@ -26,59 +27,59 @@ export function AgentExecution({ api, workspaceId, instanceId, instanceName, can
 
   async function recheck() {
     setBusy(true); setNotice(undefined);
-    try { await api.startProbe(workspaceId, instanceId); setNotice('已發出檢查挑戰（5 分鐘內有效）。個體會在下次報到（約 30 秒內）實際啟動 Chromium、驗證目錄並逐站開啟。'); retry(); }
-    catch (cause) { setNotice(cause instanceof ApiError && cause.code === 'not_configured' ? '請先儲存執行政策，且個體需至少報到一次。' : errorMessage(cause)); }
+    try { await api.startProbe(workspaceId, instanceId); setNotice(t('agents.checkIssuedValidFor5Minutes')); retry(); }
+    catch (cause) { setNotice(cause instanceof ApiError && cause.code === 'not_configured' ? t('agents.saveTheRunPolicyFirstThe') : errorMessage(cause)); }
     finally { setBusy(false); }
   }
 
-  return <section className="agent-exec" aria-label={`${instanceName} 的執行環境`}>
-    <h5>執行環境</h5>
-    <p className="hint">委派資格 ＝ 指派 ∩ 階段政策 ∩ 能力 ∩ 有效檢查。目錄、站台、環境或配對變更會讓舊檢查結果作廢。檢查只回報事實，不會顯示目錄清單或頁面內容。</p>
+  return <section className="agent-exec" aria-label={t('agents.runEnvironmentFor', { instanceName })}>
+    <h5>{t('agents.runEnvironment')}</h5>
+    <p className="hint">{t('agents.delegationRequiresAllOfAssignmentStage')}</p>
     <div role="status" aria-live="polite">
       {notice ? <Notice message={notice} /> : null}
       {error ? <Notice message={error} retry={retry} /> : null}
-      {loading && !data ? <span className="muted">正在載入執行環境…</span> : null}
+      {loading && !data ? <span className="muted">{t('agents.loadingRunEnvironment')}</span> : null}
     </div>
     {data ? <>
       <Eligibility view={data} />
       <ProbeResult probe={data.latestProbe} />
       {canManage ? <div className="action-row">
         <button type="button" className="button secondary" disabled={busy || !data.configured || dirty || pending} onClick={() => void recheck()}
-          aria-label={`重新檢查執行環境（${instanceName}）`}>{busy ? '發出中…' : pending ? '等待個體回報…' : '重新檢查'}</button>
-        {!data.configured ? <span className="muted">先儲存政策後才能檢查。</span> : dirty ? <span className="muted">政策有未儲存的變更。</span> : null}
+          aria-label={t('agents.checkRunEnvironmentAgain', { instanceName })}>{busy ? t('agents.issuing') : pending ? t('agents.waitingForTheInstanceToReport') : t('agents.checkAgain')}</button>
+        {!data.configured ? <span className="muted">{t('agents.saveThePolicyBeforeRunningA')}</span> : dirty ? <span className="muted">{t('agents.thePolicyHasUnsavedChanges')}</span> : null}
       </div> : null}
       {canManage ? <PolicyForm key={data.policy.revision} api={api} workspaceId={workspaceId} instanceId={instanceId} view={data} onDirty={setDirty}
-        onSaved={(scopeChanged) => { setNotice(scopeChanged ? '政策已儲存；目錄或站台範圍已變更，舊檢查結果已作廢，請重新檢查。' : '政策已儲存。'); retry(); }} /> : <p className="hint">只有具管理權的人可修改政策或發起檢查。</p>}
+        onSaved={(scopeChanged) => { setNotice(scopeChanged ? t('agents.policySavedTheDirectoryOrSite') : t('agents.policySaved')); retry(); }} /> : <p className="hint">{t('agents.onlyPeopleWithAdminAccessCan')}</p>}
     </> : null}
   </section>;
 }
 
 function Eligibility({ view }: { view: ExecutionView }) {
   return <div className="agent-grid-scroll"><table className="agent-grid">
-    <caption className="muted">各階段委派資格</caption>
-    <thead><tr><th scope="col">階段</th><th scope="col">資格</th><th scope="col">說明</th></tr></thead>
+    <caption className="muted">{t('agents.delegationEligibilityByStage')}</caption>
+    <thead><tr><th scope="col">{t('agents.stage')}</th><th scope="col">{t('agents.eligibility')}</th><th scope="col">{t('agents.description')}</th></tr></thead>
     <tbody>{EXEC_STAGES.map((stage) => {
       const e = view.eligibility.find((x) => x.stage === stage);
       const ok = e?.eligible === true;
       return <tr key={stage}>
         <th scope="row">{EXEC_STAGE_LABELS[stage]}</th>
-        <td><span className="ds-status" data-tone={ok ? 'success' : 'warning'}>{ok ? '可委派' : '不可委派'}</span></td>
-        <td>{ok ? (e!.requireManagedRecheck ? '可委派；結果須經受管複驗才可作發佈證據。' : '資格符合。')
-          : <>{(e?.reasons ?? ['probe_missing']).map((r) => reasonText(r)).join('；')}
-            <span className="hint agent-work-note">{e?.managedAlternative.available ? '可改用受管執行，但需你明確選擇；系統不會自動切換。' : ''}</span></>}</td>
+        <td><span className="ds-status" data-tone={ok ? 'success' : 'warning'}>{ok ? t('agents.canBeDelegated') : t('agents.cannotBeDelegated')}</span></td>
+        <td>{ok ? (e!.requireManagedRecheck ? t('agents.canBeDelegatedResultsNeedA') : t('agents.eligible'))
+          : <>{(e?.reasons ?? ['probe_missing']).map((r) => reasonText(r)).join(t('agents.format'))}
+            <span className="hint agent-work-note">{e?.managedAlternative.available ? t('agents.youCanSwitchToAManaged') : ''}</span></>}</td>
       </tr>;
     })}</tbody>
   </table></div>;
 }
 
 function ProbeResult({ probe }: { probe?: ExecProbe }) {
-  if (!probe) return <p className="muted">尚未做過環境檢查。</p>;
+  if (!probe) return <p className="muted">{t('agents.noEnvironmentCheckYet')}</p>;
   return <div className="agent-probe-result">
-    <strong>最近一次檢查</strong>{' '}
+    <strong>{t('agents.latestCheck')}</strong>{' '}
     <span className="ds-status" data-tone={probe.status === 'passed' ? 'success' : probe.status === 'pending' ? undefined : 'warning'}>{PROBE_STATUS[probe.status]}</span>
-    <span className="muted"> {probe.completedAt ? formatDate(probe.completedAt) : `挑戰到期 ${formatDate(probe.expiresAt)}`}{probe.browser ? ` · ${probe.browser}` : ''}</span>
+    <span className="muted"> {probe.completedAt ? formatDate(probe.completedAt) : t('agents.checkExpires', { date: formatDate(probe.expiresAt) })}{probe.browser ? ` · ${probe.browser}` : ''}</span>
     {probe.items.length ? <ul className="agent-probe">{probe.items.map((i, n) => <li key={n}>
-      {CHECK_TEXT[i.check] ?? i.check}{i.target ? `（${i.target}）` : ''}：<strong>{i.status === 'ok' ? '通過' : '未通過'}</strong>{i.reason ? ` — ${reasonText(i.reason)}` : ''}
+      {t('agents.valueValue2Format', { value: CHECK_TEXT[i.check] ?? i.check, value2: i.target ? t('agents.targetFormat', { target: i.target }) : '' })}<strong>{i.status === 'ok' ? t('common.passed') : t('common.failed')}</strong>{i.reason ? ` — ${reasonText(i.reason)}` : ''}
     </li>)}</ul> : null}
   </div>;
 }
@@ -108,40 +109,40 @@ function PolicyForm({ api, workspaceId, instanceId, view, onSaved, onDirty }: { 
       });
       onDirty(false); onSaved(saved.scopeRevision !== p.scopeRevision);
     } catch (cause) {
-      setError(cause instanceof ApiError && cause.code === 'revision_conflict' ? '政策已被其他人更新，已重新載入最新內容，請重新確認後再儲存。' : errorMessage(cause));
+      setError(cause instanceof ApiError && cause.code === 'revision_conflict' ? t('agents.someoneElseUpdatedThePolicyThe') : errorMessage(cause));
       if (cause instanceof ApiError && cause.code === 'revision_conflict') onSaved(false);
     } finally { setBusy(false); }
   }
 
   return <details className="agent-exec-policy" open={!view.configured}>
-    <summary>執行政策{view.configured ? `（版本 ${p.revision}）` : '（尚未設定）'}</summary>
+    <summary>{t('agents.runPolicy', { value: view.configured ? t('agents.version', { revision: p.revision }) : t('agents.notSet') })}</summary>
     <form className="agent-form" onSubmit={(e) => { e.preventDefault(); if (valid && !busy) void save(); }}>
-      <fieldset><legend>目錄</legend>
-        <label className="agent-check"><input type="radio" name={`${uid}-mode`} checked={dir.mode === 'existing'} onChange={() => touch(setDir)({ mode: 'existing', rootId: dir.rootId, relativePath: dir.relativePath, access: 'read' })} />既有目錄（依個體登記的根目錄）</label>
-        <label className="agent-check"><input type="radio" name={`${uid}-mode`} checked={dir.mode === 'isolated'} onChange={() => touch(setDir)({ mode: 'isolated', access: 'read_write' })} />隔離目錄（每次嘗試的臨時目錄，回收時清理）</label>
+      <fieldset><legend>{t('agents.directory')}</legend>
+        <label className="agent-check"><input type="radio" name={`${uid}-mode`} checked={dir.mode === 'existing'} onChange={() => touch(setDir)({ mode: 'existing', rootId: dir.rootId, relativePath: dir.relativePath, access: 'read' })} />{t('agents.existingDirectoryUnderARootThe')}</label>
+        <label className="agent-check"><input type="radio" name={`${uid}-mode`} checked={dir.mode === 'isolated'} onChange={() => touch(setDir)({ mode: 'isolated', access: 'read_write' })} />{t('agents.isolatedDirectoryTemporaryForEachAttempt')}</label>
       </fieldset>
       {dir.mode === 'existing' ? <div className="row">
-        <label className="settings-field">根目錄代號（rootId）<input className="text-input" value={dir.rootId ?? ''} maxLength={32} onChange={(e) => touch(setDir)({ ...dir, rootId: e.target.value.trim() })} /></label>
-        <label className="settings-field">相對路徑<input className="text-input" value={dir.relativePath ?? ''} placeholder="例如 shop" onChange={(e) => touch(setDir)({ ...dir, relativePath: e.target.value.trim() })} /></label>
-        <label className="settings-field">存取<select className="text-input" value={dir.access} onChange={(e) => touch(setDir)({ ...dir, access: e.target.value as ExecDirectory['access'] })}><option value="read">唯讀（檢查不會寫入）</option><option value="read_write">可寫（檢查只建立並回收專用測試檔）</option></select></label>
+        <label className="settings-field">{t('agents.rootDirectoryCodeRootid')}<input className="text-input" value={dir.rootId ?? ''} maxLength={32} onChange={(e) => touch(setDir)({ ...dir, rootId: e.target.value.trim() })} /></label>
+        <label className="settings-field">{t('agents.relativePath')}<input className="text-input" value={dir.relativePath ?? ''} placeholder={t('agents.eGShop')} onChange={(e) => touch(setDir)({ ...dir, relativePath: e.target.value.trim() })} /></label>
+        <label className="settings-field">{t('agents.access')}<select className="text-input" value={dir.access} onChange={(e) => touch(setDir)({ ...dir, access: e.target.value as ExecDirectory['access'] })}><option value="read">{t('agents.readOnlyChecksDoNotWrite')}</option><option value="read_write">{t('agents.writableChecksOnlyCreateAndRemove')}</option></select></label>
       </div> : null}
-      <p className="hint">只接受個體安裝時登記的根目錄代號；相對路徑不可為絕對路徑或含「..」，連結超出根目錄會被個體拒絕。</p>
-      <label className="settings-field">核准的站台（每行一個 origin）
+      <p className="hint">{t('agents.onlyRootDirectoryCodesRegisteredWhen')}</p>
+      <label className="settings-field">{t('agents.approvedSitesOneOriginPerLine')}
         <textarea className="text-input" rows={3} value={origins} placeholder="https://shop.example.test" onChange={(e) => touch(setOrigins)(e.target.value)} /></label>
-      {originList.length ? <fieldset><legend>檢查頁面（選填：預設開啟「/」）</legend>
+      {originList.length ? <fieldset><legend>{t('agents.pageToCheckOptionalOpensBy')}</legend>
         {originList.map((o) => <div className="row" key={o}>
           <span className="agent-instance-id">{o}</span>
-          <label className="settings-field">無副作用頁面路徑<input className="text-input" value={checks[o]?.path ?? ''} placeholder="/health" onChange={(e) => { setChecks({ ...checks, [o]: { path: e.target.value.trim(), marker: checks[o]?.marker ?? '' } }); onDirty(true); }} /></label>
-          <label className="settings-field">預期頁面標記<input className="text-input" value={checks[o]?.marker ?? ''} maxLength={128} onChange={(e) => { setChecks({ ...checks, [o]: { path: checks[o]?.path ?? '', marker: e.target.value } }); onDirty(true); }} /></label>
+          <label className="settings-field">{t('agents.pathOfAPageWithoutSide')}<input className="text-input" value={checks[o]?.path ?? ''} placeholder="/health" onChange={(e) => { setChecks({ ...checks, [o]: { path: e.target.value.trim(), marker: checks[o]?.marker ?? '' } }); onDirty(true); }} /></label>
+          <label className="settings-field">{t('agents.expectedPageMarker')}<input className="text-input" value={checks[o]?.marker ?? ''} maxLength={128} onChange={(e) => { setChecks({ ...checks, [o]: { path: checks[o]?.path ?? '', marker: e.target.value } }); onDirty(true); }} /></label>
         </div>)}
       </fieldset> : null}
-      <fieldset><legend>委派階段（未勾選者不會委派）</legend>
+      <fieldset><legend>{t('agents.delegatedStagesUnselectedStagesAreNot')}</legend>
         {EXEC_STAGES.map((s) => <label key={s} className="agent-check"><input type="checkbox" checked={stages.includes(s)} onChange={() => toggle(s)} />{EXEC_STAGE_LABELS[s]}</label>)}
       </fieldset>
-      <label className="agent-check"><input type="checkbox" checked={recheck} onChange={(e) => touch(setRecheck)(e.target.checked)} />正式驗證須強制受管複驗</label>
+      <label className="agent-check"><input type="checkbox" checked={recheck} onChange={(e) => touch(setRecheck)(e.target.checked)} />{t('agents.requireAManagedReCheckFor')}</label>
       {error ? <div role="alert"><Notice message={error} /></div> : null}
-      <div className="action-row"><button type="submit" className="button primary" disabled={!valid || busy}>{busy ? '儲存中…' : '儲存政策'}</button>
-        {!valid ? <span className="muted">請選至少一個階段並填寫根目錄代號。</span> : null}</div>
+      <div className="action-row"><button type="submit" className="button primary" disabled={!valid || busy}>{busy ? t('common.saving') : t('agents.savePolicy')}</button>
+        {!valid ? <span className="muted">{t('agents.selectAtLeastOneStageAnd')}</span> : null}</div>
     </form>
   </details>;
 }

@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { lazy, useId, useLayoutEffect, useRef } from 'react';
 import { SurfaceBoundary } from './components';
 import type { LiveTarget } from './LiveViewer';
@@ -24,8 +25,8 @@ function LivePanel({ target, apiBase, onClose, revealInChat }: { target: LiveTar
   }, [revealInChat]);
 
   return <section ref={panel} className="live-panel" aria-labelledby={titleId} tabIndex={revealInChat ? -1 : undefined}>
-    <div className="section-heading"><h3 id={titleId}>唯讀監看</h3><button className="button quiet compact" onClick={onClose}>關閉監看面板</button></div>
-    <SurfaceBoundary loadingText="正在開啟監看…">
+    <div className="section-heading"><h3 id={titleId}>{t('live.liveViewReadOnly')}</h3><button className="button quiet compact" onClick={onClose}>{t('live.closeLiveView')}</button></div>
+    <SurfaceBoundary loadingText={t('live.openingLiveView')}>
       <LiveViewer target={target} apiBase={apiBase} />
     </SurfaceBoundary>
   </section>;

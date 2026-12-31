@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { useEffect, useRef } from 'react';
 import { ScriptIcon } from './icons';
 
@@ -24,15 +25,15 @@ export function ConfirmScriptEditDialog({ hasDraft, onCancel, onConfirm }: {
     onCancel={(event) => { event.preventDefault(); close(onCancel); }}>
     <div className="script-edit-heading">
       <span className="script-edit-icon"><ScriptIcon /></span>
-      <h2 id="script-edit-title">調整已發佈的測試腳本？</h2>
+      <h2 id="script-edit-title">{t('test.editThePublishedTestScript')}</h2>
     </div>
     <p id="script-edit-description">{hasDraft
-      ? '會接續現有草稿，你可以在對話中說明要調整的步驟與預期結果。'
-      : '會從目前正式版本建立草稿。請在對話中說明要調整的步驟與預期結果。'}</p>
-    <p>草稿通過驗證並由你確認發佈後，才會成為新的正式版本。</p>
+      ? t('test.thisContinuesTheExistingDraftDescribe')
+      : t('test.thisCreatesADraftFromThe')}</p>
+    <p>{t('test.theDraftBecomesThePublishedVersion')}</p>
     <div className="action-row">
-      <button ref={cancel} type="button" className="button secondary" onClick={() => close(onCancel)}>取消</button>
-      <button type="button" className="button primary" onClick={() => close(onConfirm)}>{hasDraft ? '繼續調整' : '開始調整'}</button>
+      <button ref={cancel} type="button" className="button secondary" onClick={() => close(onCancel)}>{t('common.cancel')}</button>
+      <button type="button" className="button primary" onClick={() => close(onConfirm)}>{hasDraft ? t('test.continueEditing') : t('test.startEditing')}</button>
     </div>
   </dialog>;
 }

@@ -1,3 +1,5 @@
+import { formatNumber } from './time';
+import { t, useLocale } from './i18n';
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent, ReactNode } from 'react';
 import type { AssistantAvatar } from './assistantAvatar';
@@ -6,7 +8,7 @@ import { ChevronDownIcon, SendIcon } from './icons';
 import { VoiceInputButton } from './VoiceInputButton';
 import type { Message } from './types';
 
-export function TypingDots({ label = 'AI 處理中' }: { label?: string }) {
+export function TypingDots({ label = t('common.aiIsWorking') }: { label?: string }) {
   return <span className="typing" role="status" aria-label={label}><i /><i /><i /></span>;
 }
 
@@ -34,17 +36,18 @@ export function ChatScroll({ children, watch, label }: { children: ReactNode; wa
       onScroll={(event) => { const el = event.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 96; setAway(!stick.current); }}>
       <div className="chat-column">{children}</div>
     </div>
-    {away ? <button className="jump-latest" onClick={() => { stick.current = true; setAway(false); toBottom(true); }}><ChevronDownIcon />跳到最新</button> : null}
+    {away ? <button className="jump-latest" onClick={() => { stick.current = true; setAway(false); toBottom(true); }}><ChevronDownIcon />{t('common.jumpToLatest')}</button> : null}
   </div>;
 }
 
 export const UserTurn = memo(function UserTurn({ message }: { message: Message }) {
+  useLocale();
   return <li className="turn user"><div className="bubble"><p className="message-content">{message.content}</p></div><time className="turn-time" dateTime={message.createdAt}>{formatDate(message.createdAt)}</time></li>;
 });
 
 export function AssistantTurn({ name = 'Whippet', time, children, pending = false, avatar }: { name?: string; time?: string; children: ReactNode; pending?: boolean; avatar?: AssistantAvatar }) {
   return <li className={`turn assistant${pending ? ' pending' : ''}`}>
-    {avatar ? <img className="avatar" src={avatar.src} width={32} height={32} loading="lazy" decoding="async" alt={avatar.name} title={`${avatar.name}｜${avatar.description}`} /> : null}
+    {avatar ? <img className="avatar" src={avatar.src} width={32} height={32} loading="lazy" decoding="async" alt={avatar.name} title={t('common.nameDescriptionFormat', { name: avatar.name, description: avatar.description })} /> : null}
     <div className="turn-body">
       <div className="turn-name"><strong>{name}</strong>{time ? <time dateTime={time}>{formatDate(time)}</time> : null}</div>
       {children}
@@ -82,8 +85,8 @@ export function Composer({ id, value, onChange, onSubmit, placeholder, sending, 
       <textarea id={id} ref={field} rows={1} value={value} placeholder={placeholder} disabled={sending} onChange={(event) => onChange(event.target.value)} onKeyDown={key} aria-invalid={over} aria-describedby={[`${id}-help`, reason && `${id}-reason`, ariaDescribedBy].filter(Boolean).join(' ')} />
       <div className="composer-row">
         <div className="composer-tools">{showVoice ? <VoiceInputButton disabled={sending} onTranscript={(text) => onChange(value.trim() ? `${value.trimEnd()} ${text}` : text)} /> : null}{extraActions}</div>
-        <span id={`${id}-help`} className={`composer-help${over || count > maxLength - 2000 ? ' warn' : ''}`}>{count > maxLength - 2000 ? `${count.toLocaleString('zh-TW')} / ${maxLength.toLocaleString('zh-TW')} 字元` : helper ?? 'Enter 送出 · Shift+Enter 換行'}</span>
-        <button className="send-button" type="submit" disabled={!canSend || !value.trim() || over} aria-label={sending ? '送出中' : '送出訊息'} title={sending ? '送出中…' : '送出訊息（Enter）'}><SendIcon /></button>
+        <span id={`${id}-help`} className={`composer-help${over || count > maxLength - 2000 ? ' warn' : ''}`}>{count > maxLength - 2000 ? t('common.characters', { value: formatNumber(count), value2: formatNumber(maxLength) }) : helper ?? t('common.enterToSendShiftEnterFor')}</span>
+        <button className="send-button" type="submit" disabled={!canSend || !value.trim() || over} aria-label={sending ? t('common.sending2') : t('common.sendMessage')} title={sending ? t('common.sending') : t('common.sendMessageEnter')}><SendIcon /></button>
       </div>
     </div>
   </form>;

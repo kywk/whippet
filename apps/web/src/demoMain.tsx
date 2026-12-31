@@ -3,6 +3,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { createDemoApi } from './demoApi';
+import { localeReady } from './i18n';
 import './styles.css';
 import './dogstack.css';
 
@@ -55,8 +56,8 @@ if (preview && params.get('test') === 'test-checkout') {
 }
 const api = createDemoApi(preview);
 
-createRoot(root).render(
+void localeReady.then(() => createRoot(root).render(
   <StrictMode>
     <App api={api} apiBase="/api" />
   </StrictMode>,
-);
+));

@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { lazy, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { errorMessage } from './api';
@@ -40,46 +41,46 @@ export function VersionHistory({ api, apiBase, versions, runs, publishedVersionI
 
   return <section className="ds-panel versions-section" aria-labelledby="versions-title">
     <div className="ds-panel-head">
-      <h2 id="versions-title">{showVersions ? <>版本歷史 <span className="count">{loading && versions.length === 0 ? '—' : versions.length}</span></> : '目前草稿'}</h2>
-      {showVersions ? <button className="button secondary compact" disabled={loading} onClick={onRefresh}>重新整理版本</button> : null}
+      <h2 id="versions-title">{showVersions ? <>{t('test.versionHistory')}<span className="count">{loading && versions.length === 0 ? '—' : versions.length}</span></> : t('test.currentDraft')}</h2>
+      {showVersions ? <button className="button secondary compact" disabled={loading} onClick={onRefresh}>{t('test.refreshVersions')}</button> : null}
     </div>
     {showDraftControls && activeEditingSession ? <div className="draft-version-entry">
       <div className="version-heading">
-        <strong>草稿{activeEditingSession.status === 'discarding' ? ' · 正在放棄' : ''}</strong>
+        <strong>{t('test.draft', { value: activeEditingSession.status === 'discarding' ? t('test.discarding') : '' })}</strong>
         <div className="action-row">
-          <button className="button secondary compact" disabled={sessionBusy} onClick={onEditDraft}>{activeEditingSession.status === 'discarding' ? '查看放棄進度' : '繼續修改'}</button>
-          <button className="button quiet compact" disabled={sessionBusy || activeEditingSession.status === 'discarding'} onClick={onDiscardDraft}>{deletesTest ? '刪除測試…' : '刪除草稿'}</button>
+          <button className="button secondary compact" disabled={sessionBusy} onClick={onEditDraft}>{activeEditingSession.status === 'discarding' ? t('test.viewDiscardProgress') : t('test.continueEditing2')}</button>
+          <button className="button quiet compact" disabled={sessionBusy || activeEditingSession.status === 'discarding'} onClick={onDiscardDraft}>{deletesTest ? t('test.deleteTest2') : t('test.deleteDraft')}</button>
         </div>
       </div>
-      <p className="muted">{activeEditingSession.status === 'discarding' ? '等待本週期任務終止及資源回收。' : editorGuarded ? '切回編輯模式可接續未儲存的內容或進行中的操作。' : `草稿版本 ${knownDraft?.revision ?? activeEditingSession.draftRevision}，尚未發佈。`}</p>
-    </div> : showDraftControls && activeEditingSession === undefined ? <p className="mode-empty">草稿狀態尚未確認，請重新載入編輯狀態。</p> : null}
-    {showVersions && loading ? <Loading text="正在載入版本歷史…" /> : null}
+      <p className="muted">{activeEditingSession.status === 'discarding' ? t('test.waitingForThisSessionsTasksTo') : editorGuarded ? t('test.goBackToEditingToContinue') : t('test.draftVersionNotPublished', { value: knownDraft?.revision ?? activeEditingSession.draftRevision })}</p>
+    </div> : showDraftControls && activeEditingSession === undefined ? <p className="mode-empty">{t('test.theDraftStatusIsNotConfirmed2')}</p> : null}
+    {showVersions && loading ? <Loading text={t('test.loadingVersionHistory')} /> : null}
     {error ? <Notice message={error} retry={onRetry} /> : null}
-    {!hasPublishedVersions && !loading && !error && !showDraftControls ? <p className="muted">尚無已發佈版本。</p> : null}
-    {!hasPublishedVersions && showDraftControls && activeEditingSession === null ? <p className="muted">開啟對話編輯來建立草稿。</p> : null}
-    {versions.length ? <ol className="version-list" aria-label="已發佈版本">
+    {!hasPublishedVersions && !loading && !error && !showDraftControls ? <p className="muted">{t('test.noPublishedVersionsYet')}</p> : null}
+    {!hasPublishedVersions && showDraftControls && activeEditingSession === null ? <p className="muted">{t('test.openTheConversationEditorToCreate')}</p> : null}
+    {versions.length ? <ol className="version-list" aria-label={t('test.publishedVersions')}>
       {versions.map((version) => {
         const previous = version.previousVersionId === null ? undefined : versionsById.get(version.previousVersionId);
         const current = version.id === publishedVersionId;
         const firstLine = version.description?.trim().split('\n', 1)[0]?.replace(/^#{1,6}\s+|^目的[：:]\s*/, '').replace(/^\*\*(.+)\*\*$/, '$1').trim();
         return <li key={version.id} className={current ? 'current-version' : undefined} data-version-id={version.id}>
           <div className="version-heading">
-            <strong>版本 {version.revision}</strong>
-            {current ? <span className="ds-status" data-tone="success">目前版本</span> : null}
-            {version.hasCustomReport ? <span className="ds-status">含客製報告設定</span> : null}
+            <strong>{t('test.version2', { revision: version.revision })}</strong>
+            {current ? <span className="ds-status" data-tone="success">{t('test.currentVersion')}</span> : null}
+            {version.hasCustomReport ? <span className="ds-status">{t('test.includesCustomReportSettings')}</span> : null}
             <time className="muted" dateTime={version.createdAt}>{formatDate(version.createdAt)}</time>
           </div>
-          <p className="version-log-title">{firstLine || (version.previousVersionId === null ? '首次發佈' : '發佈測試版本')}</p>
-          {previous ? <p className="version-log-meta">前一版 · 版本 {previous.revision}</p>
-            : version.previousVersionId === null && firstLine && firstLine !== '首次發佈' ? <p className="version-log-meta">首次發佈</p> : null}
+          <p className="version-log-title">{firstLine || (version.previousVersionId === null ? t('test.firstPublish') : t('test.publishedATestVersion'))}</p>
+          {previous ? <p className="version-log-meta">{t('test.previousVersionVersion', { revision: previous.revision })}</p>
+            : version.previousVersionId === null && firstLine && firstLine !== t('test.firstPublish') ? <p className="version-log-meta">{t('test.firstPublish')}</p> : null}
           <div className="version-row-actions">
-            <button className="button secondary compact" aria-label={`檢視版本 ${version.revision}`} aria-haspopup="dialog" onClick={() => setViewing(version)}>檢視版本</button>
+            <button className="button secondary compact" aria-label={t('test.viewVersion', { revision: version.revision })} aria-haspopup="dialog" onClick={() => setViewing(version)}>{t('test.viewVersion2')}</button>
             <VersionReport api={api} apiBase={apiBase} runId={version.validationRunId} run={runsById.get(version.validationRunId)} />
           </div>
         </li>;
       })}
     </ol> : null}
-    {hasMore ? <div className="history-pagination"><button className="button secondary compact" disabled={loading || loadingMore} onClick={onLoadMore}>{loadingMore ? '載入中…' : '載入更多版本'}</button></div> : null}
+    {hasMore ? <div className="history-pagination"><button className="button secondary compact" disabled={loading || loadingMore} onClick={onLoadMore}>{loadingMore ? t('test.loading2') : t('test.loadMoreVersions')}</button></div> : null}
     {viewing ? <VersionDetailsDialog key={viewing.id} api={api} apiBase={apiBase} summary={viewing} current={viewing.id === publishedVersionId} renderRunControls={renderRunControls} onClose={() => setViewing(undefined)} /> : null}
   </section>;
 }
@@ -101,12 +102,12 @@ function VersionDetailsDialog({ api, apiBase, summary, current, renderRunControl
 
   return <dialog ref={ref} className="version-details-dialog" aria-labelledby="version-details-title" onCancel={(event) => { event.preventDefault(); close(); }}>
     <div className="section-heading version-details-header">
-      <h2 id="version-details-title">版本詳情 · 版本 {summary.revision}</h2>
-      {current ? <span className="ds-status" data-tone="success">目前版本</span> : null}
-      <button className="button secondary compact" onClick={close}>關閉</button>
+      <h2 id="version-details-title">{t('test.versionDetailsVersion', { revision: summary.revision })}</h2>
+      {current ? <span className="ds-status" data-tone="success">{t('test.currentVersion')}</span> : null}
+      <button className="button secondary compact" onClick={close}>{t('test.close')}</button>
     </div>
     <div className="version-details-body">
-      <SurfaceBoundary loadingText="正在載入版本明細…">
+      <SurfaceBoundary loadingText={t('test.loadingVersionDetails')}>
         <VersionDetails api={api} apiBase={apiBase} summary={summary} renderRunControls={renderRunControls ? (version) => renderRunControls(version, close) : undefined} />
       </SurfaceBoundary>
     </div>
@@ -128,6 +129,6 @@ function VersionReport({ api, apiBase, runId, run }: { api: WhippetApi; apiBase:
     catch (cause) { if (!request.signal.aborted) setError(errorMessage(cause)); }
     finally { if (!request.signal.aborted) setBusy(false); }
   }
-  return result?.reportUrl ? <ReportLink reportUrl={result.reportUrl} apiBase={apiBase} label="查看版本驗證報告" />
-    : <div><button className="button quiet compact" disabled={busy} onClick={loadReport}>{busy ? '載入中…' : result ? '重新載入驗證報告' : '載入驗證報告'}</button>{error ? <Notice message={error} /> : null}</div>;
+  return result?.reportUrl ? <ReportLink reportUrl={result.reportUrl} apiBase={apiBase} label={t('test.viewVersionValidationReport')} />
+    : <div><button className="button quiet compact" disabled={busy} onClick={loadReport}>{busy ? t('test.loading2') : result ? t('test.reloadValidationReport') : t('test.loadValidationReport')}</button>{error ? <Notice message={error} /> : null}</div>;
 }

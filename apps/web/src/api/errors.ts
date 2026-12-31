@@ -1,3 +1,5 @@
+import { t } from '../i18n';
+
 export class ApiError extends Error {
   readonly code: string;
   readonly status: number;
@@ -12,6 +14,6 @@ export class ApiError extends Error {
 }
 
 export function errorMessage(error: unknown): string {
-  if (error instanceof ApiError) return `${error.message}（${error.code}）`;
-  return error instanceof Error ? error.message : '發生未知錯誤，請稍後重試。';
+  if (error instanceof ApiError) return t('api.messageCodeFormat', { message: error.message, code: error.code });
+  return error instanceof Error ? error.message : t('api.anUnknownErrorOccurredTryAgain');
 }

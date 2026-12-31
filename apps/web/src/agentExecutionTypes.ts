@@ -1,9 +1,11 @@
+import { t } from './i18n';
+
 // 執行環境與站台探測（AA-08）。依 contracts/agent-access-v1.md §1 執行政策與 §2 執行資格。
 export const EXEC_STAGES = ['explore', 'login_check', 'script_trial', 'module_trial', 'usecase_integration', 'repair', 'validate', 'release_run'] as const;
 export type ExecStage = typeof EXEC_STAGES[number];
 export const EXEC_STAGE_LABELS: Record<ExecStage, string> = {
-  explore: '網站探索', login_check: '帳號登入驗證', script_trial: '腳本撰寫與試跑', module_trial: 'Module 試跑',
-  usecase_integration: 'Use Case 整合', repair: '診斷修復', validate: '正式版本驗證', release_run: '已發佈版本 Run',
+  get explore() { return t('agents.siteExploration'); }, get login_check() { return t('agents.accountSignInVerification'); }, get script_trial() { return t('agents.scriptAuthoringAndTrialRuns'); }, get module_trial() { return t('agents.moduleTrialRun'); },
+  get usecase_integration() { return t('agents.useCaseIntegration'); }, get repair() { return t('agents.diagnosisAndRepair'); }, get validate() { return t('agents.publishedVersionValidation'); }, get release_run() { return t('agents.publishedVersionRun'); },
 };
 export type ExecCredentialMode = 'managed' | 'agent_tool' | 'agent_direct';
 export interface ExecDirectory { mode: 'existing' | 'isolated'; rootId?: string; relativePath?: string; access: 'read' | 'read_write' }

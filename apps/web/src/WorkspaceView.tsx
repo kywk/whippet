@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { AppFrame, EmptyState } from '@agent-gateway/ui';
 import { readSiteManagementRoute, siteManagementHref } from './access';
@@ -93,7 +94,7 @@ export function WorkspaceView({ api, apiBase, user, onLogout, onUserUpdated, onS
     if (session.current.id !== user.id) return [];
     if ('error' in list) {
       if (session.current.role !== user.role) {
-        throw new ApiError('全站角色已變更，請重新載入工作區權限。', 'WORKSPACE_ACCESS_CHANGED');
+        throw new ApiError(t('shell.yourSiteRoleChangedReloadYour'), 'WORKSPACE_ACCESS_CHANGED');
       }
       throw list.error;
     }
@@ -139,7 +140,7 @@ export function WorkspaceView({ api, apiBase, user, onLogout, onUserUpdated, onS
   const allWorkspaces = workspaces.data ?? [];
   const workspace = allWorkspaces.find((item) => item.id === selectedId) ?? allWorkspaces[0];
   const workspaceNotice = workspaces.error ? <Notice retry={workspaces.retry}
-    message={workspace ? `工作區清單更新暫時失敗，將自動重試。${workspaces.error}` : workspaces.error} /> : null;
+    message={workspace ? t('shell.couldNotUpdateTheWorkspaceList', { error: workspaces.error }) : workspaces.error} /> : null;
   const setupWorkspace = allWorkspaces.find((item) => item.id === setupTarget);
   const canShowSetup = setupTarget === 'create' ? user.permissions.createWorkspace : setupWorkspace?.permissions.manageSettings;
   const canOpenSiteManagement = user.permissions.manageSiteWorkspaces || user.permissions.manageSiteRoles || user.permissions.manageExecutionNodes;
@@ -237,7 +238,7 @@ export function WorkspaceView({ api, apiBase, user, onLogout, onUserUpdated, onS
     if (visibleSurface !== 'settings' && !confirmTestNavigation()) return;
     const target = create ? 'create' : workspace?.id;
     const same = target === setupTarget;
-    if (!same && setupDirty.current && !window.confirm('切換設定對話會放棄尚未送出的工作區帳密內容，確定繼續？')) return;
+    if (!same && setupDirty.current && !window.confirm(t('shell.switchingSetupConversationsDiscardsWorkspaceCredentials'))) return;
     if (!same) setSetupTarget(target);
     if (visibleSurface !== 'settings') setupReturnSurface.current = visibleSurface;
     setSurface('settings');
@@ -271,7 +272,7 @@ export function WorkspaceView({ api, apiBase, user, onLogout, onUserUpdated, onS
   }
 
   if (siteRoute) return <main id="main" className="site-management" tabIndex={-1}>
-    <SurfaceBoundary loadingText="正在開啟全站管理…" confirmReload={confirmNavigation}>
+    <SurfaceBoundary loadingText={t('shell.openingSiteAdmin')} confirmReload={confirmNavigation}>
       <SiteManagement rail={rail} api={api} apiBase={apiBase} user={user} route={siteRoute} workspaces={workspaces}
         onNavigate={navigateSiteManagement} onLogout={onLogout} onCreated={addWorkspace} onAccessChanged={refreshAccess}
         onOpenWorkspace={(id) => { setSelectedId(id); setSelectedTestId(undefined); setSurface('overview'); navigateSiteManagement(); }} />
@@ -279,12 +280,12 @@ export function WorkspaceView({ api, apiBase, user, onLogout, onUserUpdated, onS
   </main>;
 
   const setupView = canShowSetup ? <div className="workspace-setup-view" hidden={visibleSurface !== 'settings'} data-surface="workspace">
-    <SurfaceBoundary key={setupTarget} loadingText="正在開啟工作區設定…" confirmReload={confirmNavigation}>
+    <SurfaceBoundary key={setupTarget} loadingText={t('shell.openingWorkspaceSettings')} confirmReload={confirmNavigation}>
       <WorkspaceConversation api={api} apiBase={apiBase} active={visibleSurface === 'settings'} workspace={setupWorkspace}
         onReturn={() => setSurface(setupReturnSurface.current)} onDirtyChange={reportSetupGuard} onCreated={createdWorkspace} onWorkspaceUpdated={updateWorkspace} onRefreshList={workspaces.retry} />
     </SurfaceBoundary>
   </div> : null;
-  const membersView = visibleSurface === 'members' && workspace ? <SurfaceBoundary key={workspace.id} loadingText="正在開啟工作區成員管理…" confirmReload={confirmNavigation}>
+  const membersView = visibleSurface === 'members' && workspace ? <SurfaceBoundary key={workspace.id} loadingText={t('shell.openingWorkspaceMembers')} confirmReload={confirmNavigation}>
     <WorkspaceMembers api={api} workspace={workspace} userId={user.id} onAccessChanged={workspaces.retry} />
   </SurfaceBoundary> : null;
 
@@ -306,25 +307,25 @@ export function WorkspaceView({ api, apiBase, user, onLogout, onUserUpdated, onS
   if (!workspace) {
     return <AppFrame className={rail.shell}>
       {rail.open ? <div className="rail-backdrop" aria-hidden="true" onClick={rail.close} /> : null}
-      <nav id="app-rail" className="rail" aria-label="導覽" onKeyDown={rail.onKeyDown}>
-        <RailHead rail={rail} name="工作區" onHome={() => { openSurface('overview'); rail.close(); }} />
-        {user.permissions.createWorkspace ? <button type="button" className="button rail-primary" aria-label="建立工作區" onClick={() => { openSetup(true); rail.close(); }}><PlusIcon /><span>建立工作區</span></button> : null}
+      <nav id="app-rail" className="rail" aria-label={t('shell.navigation')} onKeyDown={rail.onKeyDown}>
+        <RailHead rail={rail} name={t('shell.workspace')} onHome={() => { openSurface('overview'); rail.close(); }} />
+        {user.permissions.createWorkspace ? <button type="button" className="button rail-primary" aria-label={t('common.createWorkspace')} onClick={() => { openSetup(true); rail.close(); }}><PlusIcon /><span>{t('common.createWorkspace')}</span></button> : null}
         <div className="rail-foot">
           <RailTools user={user} onLogout={onLogout} panel={rail.tools}>
             {canOpenSiteManagement ? <div className="rail-tools-section">
-              <button type="button" className="rail-link wide" onClick={openSiteManagement}><UsersIcon />全站管理</button>
+              <button type="button" className="rail-link wide" onClick={openSiteManagement}><UsersIcon />{t('shell.siteAdmin')}</button>
             </div> : null}
           </RailTools>
         </div>
       </nav>
       <main id="main" className="main-pane" tabIndex={-1} inert={rail.open}>
         <RailBar rail={rail} name={user.name} />
-        {workspaces.loading ? <Loading text="正在載入工作區…" /> : null}
+        {workspaces.loading ? <Loading text={t('shell.loadingWorkspaces')} /> : null}
         {workspaceNotice}
         {setupView}
-        {visibleSurface === 'overview' && !workspaces.loading && !workspaces.error ? <EmptyState title="尚無可使用的工作區"
-          text={user.permissions.createWorkspace ? '建立工作區後，指定驗測目的與網站範圍。' : '請聯絡工作區管理員協助加入。'}
-          action={user.permissions.createWorkspace ? <button className="button primary" onClick={() => openSetup(true)}>建立工作區</button> : undefined} /> : null}
+        {visibleSurface === 'overview' && !workspaces.loading && !workspaces.error ? <EmptyState title={t('shell.noWorkspacesAvailable')}
+          text={user.permissions.createWorkspace ? t('shell.createAWorkspaceThenSetIts') : t('shell.askAWorkspaceAdminToAdd')}
+          action={user.permissions.createWorkspace ? <button className="button primary" onClick={() => openSetup(true)}>{t('common.createWorkspace')}</button> : undefined} /> : null}
       </main>
     </AppFrame>;
   }
