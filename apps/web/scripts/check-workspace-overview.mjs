@@ -76,10 +76,10 @@ try {
     primary: '--blue', 'primary-hover': '--blue-hover', 'primary-active': '--blue-active', 'rail-background': '--rail', 'rail-hover': '--rail-2',
     'rail-selected': '--rail-3', 'rail-foreground': '--rail-ink', 'rail-muted': '--rail-muted', ground: '--ground', surface: '--surface',
     subtle: '--subtle', line: '--line', ink: '--ink', muted: '--muted', 'slip-yellow': '--copy-yellow', 'slip-blue': '--copy-blue', 'slip-pink': '--copy-pink',
-    ok: '--ok', 'ok-bg': '--ok-bg', run: '--run', 'run-bg': '--run-bg', bad: '--bad', 'bad-bg': '--bad-bg',
+    'field-border': '--field-border', focus: '--focus', ok: '--ok', 'ok-bg': '--ok-bg', run: '--run', 'run-bg': '--run-bg', bad: '--bad', 'bad-bg': '--bad-bg',
     sm: '--radius-sm', md: '--radius-md', lg: '--radius-lg', sidebar: '--sidebar-width', 'sidebar-collapsed': '--sidebar-collapsed-width', header: '--header-height',
   };
-  const rendered = await page.evaluate(entries => {
+  const renderedTokens = () => page.evaluate(entries => {
     const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
     const host = document.querySelector('.rail');
     return Object.fromEntries(entries.map(([name, token]) => {
@@ -93,7 +93,12 @@ try {
       return [name, '#' + [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3).map(part => part.toString(16).padStart(2, '0')).join('')];
     }));
   }, Object.entries(tokens));
-  assert.deepEqual(rendered, Object.fromEntries(Object.keys(tokens).map(name => [name, documented[name]])));
+  const expected = Object.fromEntries(Object.keys(tokens).map(name => [name, documented[name]]));
+  assert.deepEqual(await renderedTokens(), expected);
+  // The dark values are documented as dark-<name>. Tokens without one keep their light value.
+  await page.emulateMedia({ colorScheme: 'dark' });
+  assert.deepEqual(await renderedTokens(), Object.fromEntries(Object.keys(tokens).map(name => [name, documented[`dark-${name}`] ?? documented[name]])));
+  await page.emulateMedia({ colorScheme: 'light' });
   await button('未通過').click();
   await page.getByText('100／1000 筆').waitFor();
   assert.deepEqual(snapshots, Array.from({ length: 10 }, (_, i) => i * 100));

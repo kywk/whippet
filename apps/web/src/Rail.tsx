@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode, RefObject } from 'react';
 import { siteRoleNames } from './access';
+import { DisplayPreferences } from './DisplayPreferences';
 import { ChevronDownIcon, CloseIcon, LogOutIcon, MenuIcon, SidebarIcon } from './icons';
 import whippetIcon from './assets/brand/mark.svg';
 import type { DevUser } from './types';
@@ -104,6 +105,7 @@ export function RailTools({ user, onLogout, panel, children }: { user: DevUser; 
         }
       }}>
       {children}
+      <div className="rail-tools-section" role="group" aria-label="顯示設定"><DisplayPreferences /></div>
       <div className="rail-tools-section rail-tools-account" role="group" aria-label="個人帳號">
         <p className="rail-identity"><span className="sr-only">登入身分 </span>{user.name}{user.role !== 'none' && siteRoleNames[user.role] !== user.name ? ` · ${siteRoleNames[user.role]}` : ''}</p>
         <button type="button" className="rail-link" onClick={onLogout}><LogOutIcon />登出</button>

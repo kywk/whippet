@@ -1,5 +1,6 @@
 // Exercise the assembled homepage and its real, synthetic-data Demo iframe.
 import { checkDemoRail } from './check-rail.mjs';
+import { checkDemoTheme } from './check-theme.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
@@ -25,6 +26,7 @@ try {
     preview: { host: '127.0.0.1', port: 0 } });
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
   await checkDemoRail(browser, 'http://127.0.0.1:' + server.httpServer.address().port);
+  await checkDemoTheme(browser, 'http://127.0.0.1:' + server.httpServer.address().port);
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   page.setDefaultTimeout(8000);
   const errors = [];
@@ -35,6 +37,8 @@ try {
   const editor = demo.locator('#root:not([inert]) #author-message');
   await editor.waitFor();
   assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+  // The homepage stays light, so its embedded preview is pinned to light.
+  assert.equal(await demo.locator('html').getAttribute('data-theme'), 'light');
 
   async function roundTrip(english, chinese, check) {
     const documentHandle = await demo.locator('html').elementHandle();

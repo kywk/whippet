@@ -27,6 +27,7 @@ export const PlayIcon = () => <Icon><path d="M6 4.5v11l9-5.5z" /></Icon>;
 export const MicIcon = () => <Icon><rect x="7.5" y="2.5" width="5" height="9" rx="2.5" /><path d="M4.5 9a5.5 5.5 0 0 0 11 0M10 14.5V18" /></Icon>;
 export const BellIcon = () => <Icon><path d="M5 14V9a5 5 0 0 1 10 0v5l1.5 1.5h-13zM8.5 17.5h3" /></Icon>;
 export const GearIcon = () => <Icon><circle cx="10" cy="10" r="2.5" /><path d="M10 2.5v2m0 11v2M2.5 10h2m11 0h2M4.7 4.7l1.4 1.4m7.8 7.8 1.4 1.4m0-10.6-1.4 1.4M6.1 13.9l-1.4 1.4" /></Icon>;
+export const SlidersIcon = () => <Icon><path d="M3 6.5h7.5m4 0H17M3 13.5h2.5m4 0H17" /><circle cx="12.5" cy="6.5" r="2" /><circle cx="7.5" cy="13.5" r="2" /></Icon>;
 export const AlertIcon = () => <Icon><path d="M10 3 2.5 16.5h15z" /><path d="M10 8v4m0 2.5v.01" /></Icon>;
 export const LockIcon = () => <Icon><rect x="4.5" y="9" width="11" height="8" rx="1.5" /><path d="M7 9V6.5a3 3 0 0 1 6 0V9" /></Icon>;
 export const UsersIcon = () => <Icon><circle cx="7.5" cy="6.5" r="2.5" /><path d="M2.5 16v-1a3.5 3.5 0 0 1 3.5-3.5h3a3.5 3.5 0 0 1 3.5 3.5v1m.5-11.9a2.5 2.5 0 0 1 0 4.8m1.5 2.6a3.5 3.5 0 0 1 3 3.5v1" /></Icon>;

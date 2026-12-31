@@ -30,9 +30,9 @@
 .conversation-plan pre { overflow: auto; max-height: 300px; }
 .conversation-plan .button { min-height: 44px; }
 .conversation-plan input { accent-color: var(--blue); height: 18px; width: 18px; vertical-align: middle; }
-.conversation-plan dialog { max-width: min(480px, 92vw); color: var(--ink); border: 0; border-radius: var(--radius); }
+.conversation-plan dialog { max-width: min(480px, 92vw); color: var(--ink); background: var(--surface); border: 0; border-radius: var(--radius); }
 .conversation-plan dialog > * { margin: 10px 0; }
-.conversation-plan dialog::backdrop { background: #10204366; }
+.conversation-plan dialog::backdrop { background: light-dark(#10204366, rgb(0 0 0 / .6)); }
 .qa-body:has(.conversation-plan) { overflow: auto; }
 .qa-body:has(.conversation-plan) .chat-scroll-wrap { flex: none; max-height: 46vh; }
 .qa-body .conversation-plan { margin: 0 12px 12px; }

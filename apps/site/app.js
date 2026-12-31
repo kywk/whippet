@@ -207,7 +207,7 @@ function initPreview() {
     }
     panel.setAttribute('aria-labelledby', active.id);
     frame.title = active.textContent;
-    frame.contentWindow.location.replace('./demo/?preview&workspace=ws-shop' + routes[active.dataset.feature]);
+    frame.contentWindow.location.replace('./demo/?preview&theme=light&workspace=ws-shop' + routes[active.dataset.feature]);
   }
 
   tabs.forEach((tab, index) => {

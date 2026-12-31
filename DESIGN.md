@@ -1,6 +1,6 @@
 ---
 name: Whippet
-design-version: 1.4.0
+design-version: 1.5.0
 navigation-pattern: sidebar
 description: QA 團隊以對話建立、驗證並發佈 Playwright 測試的繁體中文工作台。
 colors:
@@ -29,6 +29,26 @@ colors:
   run-bg: "#fff4d6"
   bad: "#b3261e"
   bad-bg: "#fdecea"
+  dark-primary: "#a3b5f3"
+  dark-primary-hover: "#bfcbf7"
+  dark-primary-active: "#d1daf9"
+  dark-rail-background: "#111a2e"
+  dark-rail-hover: "#1b2947"
+  dark-rail-selected: "#2a3a5c"
+  dark-ground: "#11161b"
+  dark-surface: "#1a2128"
+  dark-subtle: "#303948"
+  dark-line: "#2d3741"
+  dark-ink: "#e4eaf0"
+  dark-muted: "#a4b1be"
+  dark-field-border: "#6c7c8c"
+  dark-focus: "#7db4f5"
+  dark-ok: "#74d3a9"
+  dark-ok-bg: "#17342a"
+  dark-run: "#efbb70"
+  dark-run-bg: "#3b2e19"
+  dark-bad: "#f5a5b2"
+  dark-bad-bg: "#43242c"
 typography:
   sans: "Inter, Noto Sans TC, PingFang TC, Microsoft JhengHei, system-ui, sans-serif"
   mono: "JetBrains Mono, SFMono-Regular, Menlo, Consolas, ui-monospace, monospace"
@@ -63,7 +83,7 @@ breakpoints:
 
 > **共用設計以 [DogStack](https://github.com/kywk/DogStack) 為準。** 任何介面、版型或樣式工作開始前，必須先讀 DogStack 的 [DESIGN.md](https://github.com/kywk/DogStack/blob/main/DESIGN.md)（本機位於 `~/workspace/DogStack`）。嚴格共用層與本檔衝突時，以 DogStack 為準。本專案的 `apps/web/src/dogstack.css` 由 DogStack 同步，禁止直接修改；共用元件的異動先改 DogStack，再同步回來。主色由本專案的 `--color-brand-*` 覆寫。
 
-本檔只寫 Whippet 自己的規則與保留差異。實作在 `apps/web/src/styles.css` 的 `:root`，兩者必須同步；`check-workspace-overview.mjs` 會比對上方色票、圓角與版面尺寸。`.impeccable/` 是早期設計工具的紀錄，數值與本檔不同時以本檔為準。產品目的與原則見 [PRODUCT.md](PRODUCT.md)，用語見 [GLOSSARY.md](GLOSSARY.md)。
+本檔只寫 Whippet 自己的規則與保留差異。實作在 `apps/web/src/styles.css` 的 `:root`，兩者必須同步；`check-workspace-overview.mjs` 會比對上方淺色與深色（`dark-*`）色票、圓角與版面尺寸。`.impeccable/` 是早期設計工具的紀錄，數值與本檔不同時以本檔為準。產品目的與原則見 [PRODUCT.md](PRODUCT.md)，用語見 [GLOSSARY.md](GLOSSARY.md)。
 
 ## 設計主張
 
@@ -74,7 +94,7 @@ breakpoints:
 - **證據勝過文字。** 「已通過」必須能連到真實 Run。發佈是最後一個明確的人工動作。
 - **工程師入口存在但不搶主流程。** 腳本編輯收在進階入口。
 
-不採用：深色 IDE 外觀、仿紙材質、裝飾漸層、導覽時的阻擋式警告、清單列的彩色側邊條。
+不採用：在淺色主題中使用深色 IDE 外觀、仿紙材質、裝飾漸層、導覽時的阻擋式警告、清單列的彩色側邊條。
 
 ## 色彩
 
@@ -89,6 +109,16 @@ breakpoints:
 
 - 三聯單色只標示單據類型，不作裝飾，也不放在左右側。
 - 一般文字對比至少 4.5:1，控制項邊界至少 3:1。輸入框用 `field-border`，不用較淡的 `line`。
+
+### 深色主題
+
+- 載入、切換與深色底盤依 DogStack。顏色一律在 `:root` 以 `light-dark()` 寫一次，不另建深色樣式檔，元件內不判斷主題。
+- 深色主色是 `dark-primary`，實心按鈕上的文字用 `--ds-on-accent`。底色、文字與分隔線引用 `--ds-dark-*`。
+- 側欄保留靛藍，壓得比面板更暗，右側加 1px 分隔線。
+- 使用者訊息泡泡在深色改用主色淡底，整段文字不放在亮色塊上。程式碼與差異檢視用 `--code-ground`，新增與刪除列分別用深綠、深紅底。
+- 三聯單上緣色、即時監看畫面、頭像、登入插畫與外部測試報告保留原色。登入插畫已去背，直接放在中明度品牌灰底上。
+- 主題選項放在側欄「更多功能」與登入頁右上角「顯示設定」，兩處共用 `DisplayPreferences.tsx`。日後的語言選項加在同一元件的下一列。
+- 官網維持淺色，內嵌 Demo 以 `?theme=light` 固定。`scripts/site/check-theme.mjs` 檢查切換、記住選擇、跟隨系統與深色對比。
 
 ## 字體
 
@@ -283,6 +313,7 @@ Initial HTML matches the English dictionary. Changing language preserves open di
 
 ### 版本紀錄
 
+- **1.5.0**：新增深色主題，可跟隨系統或自行選擇，登入頁與側欄選單提供切換。淺色外觀不變。
 - **1.4.0**：改用 DogStack 1.1.0。測試標題、分頁、面板、狀態與下拉選單換成共用元件，字級與圓角收斂，移除彩色膠囊、左側色條、有色陰影與卡片套卡片。
 - **1.3.5**：介面統一使用「工作區」與「共用步驟」，共用步驟可連到引用的測試，修正桌面並排卡片內距、標題焦點框與搜尋提示截斷。
 - **1.3.4**：產品與 Demo 的側欄開關恢復 Pointer 雙態箭頭，保留原有按鈕尺寸與位置。

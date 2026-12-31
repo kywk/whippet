@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { DEFAULT_DEV_USER, DEV_IDENTITIES } from './access';
 import { ApiError, errorMessage } from './api';
 import { Loading, Notice } from './components';
-import { ArrowRightIcon } from './icons';
+import { DisplayPreferences } from './DisplayPreferences';
+import { ArrowRightIcon, SlidersIcon } from './icons';
 import { workspaceHref } from './navigation';
 import { WorkspaceView } from './WorkspaceView';
 import whippetIllustration from './assets/brand/login-art.webp';
@@ -95,7 +96,9 @@ export function App({ api, apiBase }: AppProps) {
       <a className="skip-link" href="#main">跳至主要內容</a>
       {user === undefined ? <main id="main" tabIndex={-1}><Loading text="正在確認登入狀態…" /></main> : !user ? (
         <main id="main" className="login-layout">
-          <section className="login-brand" aria-hidden="true">
+          <button type="button" className="ds-prefs-button" popoverTarget="login-preferences"><SlidersIcon />顯示設定</button>
+          <div id="login-preferences" className="ds-prefs" role="group" aria-label="顯示設定" popover="auto"><DisplayPreferences /></div>
+          <section className="login-brand ds-art" aria-hidden="true">
             <img className="login-illustration" src={whippetIllustration} width={640} height={640} alt="" />
             <strong>Whippet</strong>
             <span>自動化測試工作台</span>

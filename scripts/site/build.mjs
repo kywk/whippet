@@ -68,6 +68,7 @@ const required = [
   'assets/brand/mark.svg',
   'assets/brand/login-art.webp',
   'demo/index.html',
+  'demo/theme.js',
 ];
 
 for (const rel of required) {

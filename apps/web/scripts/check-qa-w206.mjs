@@ -126,7 +126,7 @@ async function fixture(context, identity, log) {
     const req = route.request(), url = new URL(req.url()), path = url.pathname, q = url.searchParams;
     assert.equal(url.origin, origin);
     if (path === '/') return route.fulfill({ body: index, contentType: 'text/html' });
-    if (/^\/assets\/[\w.-]+$/.test(path)) return route.fulfill({ path: dist + path });
+    if (/^\/(?:assets\/[\w.-]+|theme\.js)$/.test(path)) return route.fulfill({ path: dist + path });
     const report = s.runs.find(r => r.reportUrl === path);
     if (report) return route.fulfill({ body: reportHTML(report), contentType: 'text/html' });
     assert.ok(path.startsWith('/api/'), path);
