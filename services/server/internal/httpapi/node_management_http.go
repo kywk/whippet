@@ -12,6 +12,7 @@ import (
 
 	"github.com/whippet/whippet/services/server/internal/core"
 	"github.com/whippet/whippet/services/server/internal/node"
+	"github.com/whippet/whippet/services/server/internal/notice"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
 
@@ -54,28 +55,28 @@ func writeManagementError(w http.ResponseWriter, err error) bool {
 		return false
 	}
 	status := http.StatusConflict
-	message := "資源狀態已改變，請重新載入。"
+	message := notice.ResourceStale
 	switch code {
 	case errManagementUnsupported:
-		status, message = http.StatusUnprocessableEntity, "執行端不支援這組設定。"
+		status, message = http.StatusUnprocessableEntity, notice.SettingsUnsupported
 	case errManagementTransport:
-		status, message = http.StatusBadRequest, "憑證操作需要 HTTPS 或直接 loopback 連線。"
+		status, message = http.StatusBadRequest, notice.CredentialTransportRequired
 	case errManagementDisabled:
-		status, message = http.StatusServiceUnavailable, "MCP 尚未啟用。"
+		status, message = http.StatusServiceUnavailable, notice.MCPDisabled
 	case workspacedomain.ErrManagementArchiving:
-		message = "工作區封存中，暫停接受新工作。"
+		message = notice.WorkspaceArchiving
 	case workspacedomain.ErrManagementArchived:
-		message = "工作區已封存。"
+		message = notice.WorkspaceArchived
 	case core.ErrManagementNotReady:
-		message = "所選 Agent 尚未就緒。"
+		message = notice.AgentNotReady
 	case node.ErrManagementBusy:
-		message = "請等候既有工作完成並確認資源回收。"
+		message = notice.ResourceBusy
 	case errManagementIdempotency:
-		message = "相同請求識別已用於另一組輸入。"
+		message = notice.RequestIDReused
 	case node.ErrManagementAction:
-		message = "此資源不支援該操作。"
+		message = notice.ActionUnavailable
 	}
-	writeError(w, status, string(code), message)
+	writeNotice(w, status, string(code), message.Text())
 	return true
 }
 

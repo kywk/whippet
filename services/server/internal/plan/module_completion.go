@@ -7,6 +7,7 @@ import (
 
 	"github.com/whippet/whippet/services/server/internal/author"
 	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/notice"
 	rundomain "github.com/whippet/whippet/services/server/internal/run"
 	"github.com/whippet/whippet/services/server/internal/testcase"
 	"github.com/whippet/whippet/services/server/internal/toolregistry"
@@ -68,7 +69,7 @@ func (p *Service) completeModule(ctx context.Context, tx *sql.Tx, run, attempt s
 		return err
 	}
 	if out.Partial != nil {
-		partial := author.AuthorPartial{AuthorPartialOutput: *out.Partial, AppliedRevision: &next}
+		partial := author.AuthorPartial{AuthorPartialOutput: *out.Partial, AppliedRevision: &next, Notices: notice.FromWorker(out.Partial.NextStep)}
 		err = p.authors.SavePlanPartial(ctx, tx, run, core.JSONText(partial), session.ContextRevision+1)
 		return err // No formal validation or Plan candidate from an unfinished Module.
 	}

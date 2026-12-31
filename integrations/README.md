@@ -190,7 +190,7 @@ execute 和 propose 寫入權，停用受影響 profile，撤套件與路由，�
 ## A2 驗收與撤回
 
 - **合成**。執行 `node --test integrations/clients.test.mjs` 驗證固定工具、模擬傳輸、
-  分頁與拒絕。在已依序套用 V1～V3 的隔離 PostgreSQL，從 services/server 執行
+  分頁與拒絕。在已依序套用全部版本的隔離 PostgreSQL，從 services/server 執行
   `go test -tags integration ./internal/server/assembly -run TestXA02 -count=1 -v`。
   已通過雙 issuer 的 HTTP 初始化、工具清單與兩區結果比對。縮限 enterprise 後只見一區，
   停用其身分後原 token 收到 403，copilot 仍可讀兩區。這項測試由 Go 驅動 HTTP。

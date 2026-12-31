@@ -43,6 +43,10 @@ import type {
   WorkspaceRunActivity,
   WorkspaceSettingsResponse,
 } from './types';
+import { sentence } from './notices';
+
+/** 與正式 API 相同，錯誤附代碼供介面翻譯。 */
+const demoError = (message: string, code: string, status: number, reason = code.toLowerCase()) => new ApiError(sentence(message, reason), code, status);
 
 const DEMO_USER_STORAGE_KEY = 'whippet.demo.userId';
 
@@ -757,7 +761,7 @@ export function createDemoApi(preview = false): WhippetApi {
   function requireUser(): DevUser {
     const found = USERS.find((u) => u.id === currentUserId);
     if (!found) {
-      throw new ApiError('尚未登入或登入已失效，請選擇示範身分。', 'UNAUTHORIZED', 401);
+      throw demoError('尚未登入或登入已失效，請選擇示範身分。', 'UNAUTHORIZED', 401);
     }
     return found;
   }
@@ -775,7 +779,7 @@ export function createDemoApi(preview = false): WhippetApi {
     async login(userId: string) {
       const found = USERS.find((u) => u.id === userId);
       if (!found) {
-        throw new ApiError('找不到指定的示範身分。', 'INVALID_USER', 400);
+        throw demoError('找不到指定的示範身分。', 'INVALID_USER', 400, 'not_found');
       }
       currentUserId = found.id;
       try {
@@ -804,7 +808,7 @@ export function createDemoApi(preview = false): WhippetApi {
     async updateUserRole(userId: string, role: SiteRole) {
       requireUser();
       const target = USERS.find((u) => u.id === userId);
-      if (!target) throw new ApiError('找不到使用者。', 'NOT_FOUND', 404);
+      if (!target) throw demoError('找不到使用者。', 'NOT_FOUND', 404);
       target.role = role;
       return { ...target, permissions: { ...target.permissions } };
     },
@@ -815,7 +819,7 @@ export function createDemoApi(preview = false): WhippetApi {
     async getWorkspace(workspaceId: string) {
       const user = requireUser();
       const ws = workspaces.find((item) => item.id === workspaceId);
-      if (!ws) throw new ApiError('找不到工作區。', 'NOT_FOUND', 404);
+      if (!ws) throw demoError('找不到工作區。', 'NOT_FOUND', 404);
       return workspaceForUser(ws, user);
     },
     async createWorkspace(name?: string) {
@@ -854,13 +858,13 @@ export function createDemoApi(preview = false): WhippetApi {
     async getWorkspaceSettings(workspaceId: string): Promise<WorkspaceSettingsResponse> {
       requireUser();
       const ws = workspaces.find((w) => w.id === workspaceId);
-      if (!ws) throw new ApiError('找不到工作區。', 'NOT_FOUND', 404);
+      if (!ws) throw demoError('找不到工作區。', 'NOT_FOUND', 404);
       return { id: ws.id, name: ws.name, revision: ws.revision, sites: ws.sites, defaultTestUrl: ws.defaultTestUrl, timeoutMs: ws.timeoutMs };
     },
     async updateWorkspaceSettings(workspaceId: string, input) {
       requireUser();
       const ws = workspaces.find((w) => w.id === workspaceId);
-      if (!ws) throw new ApiError('找不到工作區。', 'NOT_FOUND', 404);
+      if (!ws) throw demoError('找不到工作區。', 'NOT_FOUND', 404);
       ws.revision += 1;
       if (input.sites) ws.sites = input.sites;
       if (input.defaultTestUrl) ws.defaultTestUrl = input.defaultTestUrl;
@@ -870,7 +874,7 @@ export function createDemoApi(preview = false): WhippetApi {
     async updateWorkspaceTestAccount(workspaceId: string, accountId: string, input) {
       const user = requireUser();
       const ws = workspaces.find((w) => w.id === workspaceId);
-      if (!ws || !ws.settings) throw new ApiError('找不到工作區設定。', 'NOT_FOUND', 404);
+      if (!ws || !ws.settings) throw demoError('找不到工作區設定。', 'NOT_FOUND', 404);
       const account = ws.settings.testAccounts.find((a) => a.accountId === accountId);
       if (account) {
         account.name = input.name;
@@ -917,16 +921,16 @@ export function createDemoApi(preview = false): WhippetApi {
       return { run, conversationId: workspaces.find((w) => w.id === workspaceId)?.conversationId ?? `wsconv-${workspaceId}`, ...(input.content ? {} : {}) };
     },
     async getWorkspaceProposal(_workspaceId: string, proposalId: string): Promise<WorkspaceProposal> {
-      throw new ApiError(`找不到提案 ${proposalId}`, 'NOT_FOUND', 404);
+      throw demoError(`找不到提案 ${proposalId}`, 'NOT_FOUND', 404);
     },
     async confirmWorkspaceScope(_workspaceId: string, proposalId: string) {
-      throw new ApiError(`找不到提案 ${proposalId}`, 'NOT_FOUND', 404);
+      throw demoError(`找不到提案 ${proposalId}`, 'NOT_FOUND', 404);
     },
     async confirmWorkspaceProposal(_workspaceId: string, proposalId: string) {
-      throw new ApiError(`找不到提案 ${proposalId}`, 'NOT_FOUND', 404);
+      throw demoError(`找不到提案 ${proposalId}`, 'NOT_FOUND', 404);
     },
     async cancelWorkspaceProposal(_workspaceId: string, proposalId: string) {
-      throw new ApiError(`找不到提案 ${proposalId}`, 'NOT_FOUND', 404);
+      throw demoError(`找不到提案 ${proposalId}`, 'NOT_FOUND', 404);
     },
     async saveWorkspaceProposalCredentials() {
       return { accountId: 'acc-member', configured: true, secretVersion: 1 };
@@ -985,7 +989,7 @@ export function createDemoApi(preview = false): WhippetApi {
       async get(workspaceId: string) {
         const user = requireUser();
         const ws = workspaces.find((w) => w.id === workspaceId);
-        if (!ws) throw new ApiError('找不到工作區。', 'NOT_FOUND', 404);
+        if (!ws) throw demoError('找不到工作區。', 'NOT_FOUND', 404);
         const detail = workspaceForUser(ws, user);
         return {
           workspace: { id: detail.id, name: detail.name, lifecycle: detail.lifecycle, management: detail.management, permissions: detail.permissions },
@@ -995,7 +999,7 @@ export function createDemoApi(preview = false): WhippetApi {
       async rename(workspaceId: string, _revision: number, name: string) {
         const user = requireUser();
         const ws = workspaces.find((w) => w.id === workspaceId);
-        if (!ws) throw new ApiError('找不到工作區。', 'NOT_FOUND', 404);
+        if (!ws) throw demoError('找不到工作區。', 'NOT_FOUND', 404);
         ws.name = name;
         ws.management.revision += 1;
         const detail = workspaceForUser(ws, user);
@@ -1007,7 +1011,7 @@ export function createDemoApi(preview = false): WhippetApi {
       async archive(workspaceId: string, _revision: number, mode) {
         const user = requireUser();
         const ws = workspaces.find((w) => w.id === workspaceId);
-        if (!ws) throw new ApiError('找不到工作區。', 'NOT_FOUND', 404);
+        if (!ws) throw demoError('找不到工作區。', 'NOT_FOUND', 404);
         ws.management.state = 'archived';
         ws.management.archiveMode = mode;
         ws.management.archivedAt = nowIso();
@@ -1021,7 +1025,7 @@ export function createDemoApi(preview = false): WhippetApi {
       async restore(workspaceId: string) {
         const user = requireUser();
         const ws = workspaces.find((w) => w.id === workspaceId);
-        if (!ws) throw new ApiError('找不到工作區。', 'NOT_FOUND', 404);
+        if (!ws) throw demoError('找不到工作區。', 'NOT_FOUND', 404);
         ws.management.state = 'active';
         ws.management.archiveMode = null;
         ws.management.archivedAt = null;
@@ -1041,7 +1045,7 @@ export function createDemoApi(preview = false): WhippetApi {
       async changeResource(id: string, change) {
         requireUser();
         const target = managers.find((m) => m.id === id);
-        if (!target) throw new ApiError('找不到 Manager。', 'NOT_FOUND', 404);
+        if (!target) throw demoError('找不到 Manager。', 'NOT_FOUND', 404);
         target.revision += 1;
         if (change.action === 'assign') target.workspaceIds = change.workspaceIds;
         if (change.action === 'pause_dispatch') target.control = 'paused';
@@ -1077,7 +1081,7 @@ export function createDemoApi(preview = false): WhippetApi {
       async updateSource(_ws, id, _expectedRevision, patch) {
         requireUser();
         const src = agentSources.find((s) => s.id === id);
-        if (!src) throw new ApiError('找不到 Agent 來源。', 'NOT_FOUND', 404);
+        if (!src) throw demoError('找不到 Agent 來源。', 'NOT_FOUND', 404);
         if (patch.name !== undefined) src.name = patch.name;
         if (patch.enabled !== undefined) src.enabled = patch.enabled;
         if (patch.roles !== undefined) src.roles = patch.roles;
@@ -1244,7 +1248,7 @@ export function createDemoApi(preview = false): WhippetApi {
     async getTest(testId: string) {
       requireUser();
       const t = tests.find((item) => item.id === testId);
-      if (!t) throw new ApiError('找不到測試案例。', 'NOT_FOUND', 404);
+      if (!t) throw demoError('找不到測試案例。', 'NOT_FOUND', 404);
       return { ...t };
     },
     async createTest(workspaceId: string, input) {
@@ -1296,7 +1300,7 @@ export function createDemoApi(preview = false): WhippetApi {
     async updateTestMetadata(testId: string, patch) {
       requireUser();
       const t = tests.find((item) => item.id === testId);
-      if (!t) throw new ApiError('找不到測試案例。', 'NOT_FOUND', 404);
+      if (!t) throw demoError('找不到測試案例。', 'NOT_FOUND', 404);
       if (patch.description !== undefined) t.description = patch.description;
       if (patch.tags !== undefined) t.tags = [...patch.tags];
       t.metadataRevision = (t.metadataRevision ?? 1) + 1;
@@ -1305,7 +1309,7 @@ export function createDemoApi(preview = false): WhippetApi {
     async createRun(testId: string, _signal, options) {
       requireUser();
       const t = tests.find((item) => item.id === testId);
-      if (!t) throw new ApiError('找不到測試案例。', 'NOT_FOUND', 404);
+      if (!t) throw demoError('找不到測試案例。', 'NOT_FOUND', 404);
       const run: Run = {
         id: uid('run'),
         testId,
@@ -1396,7 +1400,7 @@ export function createDemoApi(preview = false): WhippetApi {
     },
     async getRun(runId: string) {
       const found = runs.find((r) => r.id === runId);
-      if (!found) throw new ApiError('找不到執行紀錄。', 'NOT_FOUND', 404);
+      if (!found) throw demoError('找不到執行紀錄。', 'NOT_FOUND', 404);
       return { ...found };
     },
     async getRunArtifacts(): Promise<RunArtifact[]> {
@@ -1405,14 +1409,14 @@ export function createDemoApi(preview = false): WhippetApi {
     async getDraft(testId: string, editingSessionId: string): Promise<Draft> {
       const sess = sessionsByTest.get(testId);
       if (!sess || sess.id !== editingSessionId || !sess.draft) {
-        throw new ApiError('找不到草稿。', 'NOT_FOUND', 404);
+        throw demoError('找不到草稿。', 'NOT_FOUND', 404);
       }
       return { ...sess.draft };
     },
     async saveDraft(testId: string, editingSessionId: string, _revision: number, script: string, _signal, module) {
       const sess = sessionsByTest.get(testId);
       if (!sess || sess.id !== editingSessionId || !sess.draft) {
-        throw new ApiError('找不到草稿。', 'NOT_FOUND', 404);
+        throw demoError('找不到草稿。', 'NOT_FOUND', 404);
       }
       sess.draft = {
         ...sess.draft,
@@ -1459,7 +1463,7 @@ export function createDemoApi(preview = false): WhippetApi {
       const t = tests.find((item) => item.id === testId);
       const sess = sessionsByTest.get(testId);
       if (!t || !sess || sess.id !== editingSessionId || !sess.draft) {
-        throw new ApiError('無法發佈測試版本。', 'BAD_REQUEST', 400);
+        throw demoError('無法發佈測試版本。', 'BAD_REQUEST', 400, 'resource_state_changed');
       }
       const existing = versionsByTest.get(testId) ?? [];
       const version: Version = {
@@ -1505,7 +1509,7 @@ export function createDemoApi(preview = false): WhippetApi {
     },
     async getVersion(testId: string, versionId: string) {
       const found = (versionsByTest.get(testId) ?? []).find((v) => v.id === versionId);
-      if (!found) throw new ApiError('找不到版本。', 'NOT_FOUND', 404);
+      if (!found) throw demoError('找不到版本。', 'NOT_FOUND', 404);
       return { ...found };
     },
     async getVersionConversation(): Promise<VersionConversationPage> {
@@ -1513,7 +1517,7 @@ export function createDemoApi(preview = false): WhippetApi {
     },
     async cancelRun(runId: string) {
       const found = runs.find((r) => r.id === runId);
-      if (!found) throw new ApiError('找不到任務。', 'NOT_FOUND', 404);
+      if (!found) throw demoError('找不到任務。', 'NOT_FOUND', 404);
       found.status = 'cancelled';
       return { ...found };
     },
@@ -1613,7 +1617,7 @@ export function createDemoApi(preview = false): WhippetApi {
       const existing = sessionsByTest.get(testId);
       if (existing && existing.status === 'active') return { ...existing };
       const t = tests.find((item) => item.id === testId);
-      if (!t) throw new ApiError('找不到測試案例。', 'NOT_FOUND', 404);
+      if (!t) throw demoError('找不到測試案例。', 'NOT_FOUND', 404);
       const sessId = uid('sess');
       const latestVer = (versionsByTest.get(testId) ?? [])[0];
       const created: EditingSession = {
@@ -1655,12 +1659,12 @@ export function createDemoApi(preview = false): WhippetApi {
     },
     async getEditingSession(testId: string, sessionId: string) {
       const found = sessionsByTest.get(testId);
-      if (!found || found.id !== sessionId) throw new ApiError('找不到編輯週期。', 'NOT_FOUND', 404);
+      if (!found || found.id !== sessionId) throw demoError('找不到編輯週期。', 'NOT_FOUND', 404);
       return { ...found };
     },
     async discardEditingSession(testId: string, sessionId: string) {
       const found = sessionsByTest.get(testId);
-      if (!found || found.id !== sessionId) throw new ApiError('找不到編輯週期。', 'NOT_FOUND', 404);
+      if (!found || found.id !== sessionId) throw demoError('找不到編輯週期。', 'NOT_FOUND', 404);
       found.status = 'discarded';
       found.closedAt = nowIso();
       const t = tests.find((item) => item.id === testId);
@@ -1780,28 +1784,28 @@ export function createDemoApi(preview = false): WhippetApi {
       return { eligible: false, reason: 'plan_not_stopped', planRevision: 1, source: null };
     },
     async continuePlanStage(planId: string): Promise<Plan> {
-      throw new ApiError(`Demo plan ${planId} unavailable`, 'NOT_FOUND', 404);
+      throw demoError(`Demo plan ${planId} unavailable`, 'NOT_FOUND', 404);
     },
     async retryStage(planId: string): Promise<Plan> {
-      throw new ApiError(`Demo plan ${planId} unavailable`, 'NOT_FOUND', 404);
+      throw demoError(`Demo plan ${planId} unavailable`, 'NOT_FOUND', 404);
     },
     async splitPlanStage(planId: string): Promise<Plan> {
-      throw new ApiError(`Demo plan ${planId} unavailable`, 'NOT_FOUND', 404);
+      throw demoError(`Demo plan ${planId} unavailable`, 'NOT_FOUND', 404);
     },
     async confirmPlan(planId: string): Promise<Plan> {
-      throw new ApiError(`Demo plan ${planId} unavailable`, 'NOT_FOUND', 404);
+      throw demoError(`Demo plan ${planId} unavailable`, 'NOT_FOUND', 404);
     },
     async cancelPlan(planId: string): Promise<Plan> {
-      throw new ApiError(`Demo plan ${planId} unavailable`, 'NOT_FOUND', 404);
+      throw demoError(`Demo plan ${planId} unavailable`, 'NOT_FOUND', 404);
     },
     async getPlanSummary(): Promise<PlanSummary | null> {
       return null;
     },
     async requestPlanSummary(): Promise<Run> {
-      throw new ApiError('Demo plan summary unavailable', 'NOT_FOUND', 404);
+      throw demoError('Demo plan summary unavailable', 'NOT_FOUND', 404);
     },
     async publishPlan() {
-      throw new ApiError('Demo plan publish unavailable', 'NOT_FOUND', 404);
+      throw demoError('Demo plan publish unavailable', 'NOT_FOUND', 404);
     },
     async continueAuthor(runId: string, editingSessionId: string, revision: number) {
       const run: Run = {

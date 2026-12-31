@@ -1,9 +1,8 @@
 package access
 
 import (
-	"fmt"
-
 	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/notice"
 )
 
 const (
@@ -12,7 +11,7 @@ const (
 	DevelopmentQA             = "dev-qa"
 )
 
-var ErrLastSuper = fmt.Errorf("%w: 至少需要保留一位 Super Admin", core.ErrConflict)
+var ErrLastSuper = notice.Wrap(core.ErrConflict, notice.LastSuperAdminConflict)
 
 type MemberRole string
 

@@ -1,0 +1,8 @@
+{
+  "source": "en",
+  "default": "en",
+  "locales": [
+    { "tag": "en", "name": "English", "short": "EN" },
+    { "tag": "zh-TW", "name": "繁體中文", "short": "繁中" }
+  ]
+}

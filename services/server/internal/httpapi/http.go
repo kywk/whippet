@@ -19,6 +19,7 @@ import (
 	"github.com/whippet/whippet/services/server/internal/customreport"
 	"github.com/whippet/whippet/services/server/internal/interactive"
 	"github.com/whippet/whippet/services/server/internal/node"
+	"github.com/whippet/whippet/services/server/internal/notice"
 	"github.com/whippet/whippet/services/server/internal/run"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
@@ -555,35 +556,35 @@ func (a *API) fail(w http.ResponseWriter, err error) {
 	var loginRequirement workspacedomain.LoginPrecondition
 	switch {
 	case errors.Is(err, core.ErrAgentUnavailable):
-		writeError(w, 503, "gateway_unavailable", "Agent Gateway 暫時無法執行這項工作。")
+		writeNotice(w, 503, "gateway_unavailable", notice.GatewayUnavailable.Text())
 	case errors.As(err, &loginRequirement):
-		writeError(w, 409, string(loginRequirement), "請先補齊該站的登入驗證資料。")
+		writeNotice(w, 409, string(loginRequirement), notice.LoginVerificationIncomplete.Text())
 	case errors.Is(err, author.ErrContinuationBudget):
-		writeError(w, 409, "continuation_budget_exhausted", "此續接鏈已達總嘗試上限，或剩餘模型、工具及執行時間額度不足，無法再繼續；已保存的草稿與證據仍保留。")
+		writeNotice(w, 409, "continuation_budget_exhausted", notice.ContinuationBudgetExhausted.Text())
 	case errors.Is(err, author.ErrContinuationUsage):
-		writeError(w, 409, "continuation_usage_unavailable", "此任務缺少可信的續接總額或用量紀錄，無法安全續接；請先檢視已保存的草稿與證據。")
+		writeNotice(w, 409, "continuation_usage_unavailable", notice.ContinuationUsageUnavailable.Text())
 	case errors.Is(err, author.ErrSkillUnavailable):
 		writeError(w, 503, "skill_unavailable", "The configured skill package is unavailable or incompatible")
 	case errors.Is(err, author.ErrHistoryUnavailable):
 		writeError(w, 409, "history_unavailable", "Conversation history is unavailable for this attempt")
 	case errors.Is(err, workspacedomain.ErrScopeConfirmation):
-		writeError(w, 409, "scope_confirmation_required", "請先確認 Workspace 的網站範圍。")
+		writeNotice(w, 409, "scope_confirmation_required", notice.ScopeConfirmationRequired.Text())
 	case errors.Is(err, workspacedomain.ErrWorkspaceSetupIncomplete):
-		writeError(w, 409, "workspace_setup_incomplete", "請補齊逐站驗證。")
+		writeNotice(w, 409, "workspace_setup_incomplete", notice.WorkspaceSetupIncomplete.Text())
 	case errors.Is(err, run.ErrCustomReportNotConfigured):
-		writeError(w, http.StatusConflict, "custom_report_not_configured", "這個版本尚未設定客製報告。請關閉客製報告後再執行。")
+		writeNotice(w, http.StatusConflict, "custom_report_not_configured", notice.CustomReportNotConfigured.Text())
 	case errors.Is(err, customreport.ErrPreviewStale):
-		writeError(w, http.StatusConflict, "custom_report_preview_stale", "草稿或客製報告設定已變更。請重新預覽後再採用。")
+		writeNotice(w, http.StatusConflict, "custom_report_preview_stale", notice.CustomReportPreviewStale.Text())
 	case errors.Is(err, customreport.ErrPreviewIncomplete):
-		writeError(w, http.StatusConflict, "custom_report_preview_incomplete", "請先確認試跑成功，且必要取證皆已保存。")
+		writeNotice(w, http.StatusConflict, "custom_report_preview_incomplete", notice.CustomReportPreviewIncomplete.Text())
 	case errors.Is(err, author.ErrAuthorOffTopic):
-		writeError(w, 422, "author_off_topic", "這裡只處理 Playwright 測試、執行結果與測試相關的 Workspace 設定。請描述你要驗證的行為。")
+		writeNotice(w, 422, "author_off_topic", notice.AuthorOffTopic.Text())
 	case errors.Is(err, author.ErrAuthorClarification):
-		writeError(w, 422, "author_clarification_required", "請補充要測試的頁面、操作或預期結果，或說明你想釐清的測試問題。")
+		writeNotice(w, 422, "author_clarification_required", notice.AuthorClarificationRequired.Text())
 	case errors.Is(err, author.ErrAuthorPolicy):
-		writeError(w, 503, "author_policy_unavailable", "測試對話的意圖檢查暫時無法使用，請稍後再試。")
+		writeNotice(w, 503, "author_policy_unavailable", notice.AuthorPolicyUnavailable.Text())
 	case errors.Is(err, author.ErrSimilarTestDecision):
-		writeError(w, 409, "similar_test_decision_required", "請先確認要調整既有腳本，或繼續新增。")
+		writeNotice(w, 409, "similar_test_decision_required", notice.SimilarTestDecisionRequired.Text())
 	case errors.Is(err, workspacedomain.ErrCredentialUnavailable):
 		writeError(w, 409, "credential_unavailable", "The current attempt or confirmed role is no longer available")
 	case errors.Is(err, workspacedomain.ErrSecretsUnavailable):
@@ -594,25 +595,53 @@ func (a *API) fail(w http.ResponseWriter, err error) {
 		w.Header().Set("Allow", "GET")
 		writeError(w, 405, "proposal_required", "Workspace changes require a confirmed proposal")
 	case errors.Is(err, core.ErrForbidden):
-		writeError(w, 403, "forbidden", err.Error())
+		writeClassified(w, 403, "forbidden", err)
 	case errors.Is(err, access.ErrLastSuper):
-		writeError(w, 409, "last_super_admin", "至少需要保留一位 Super Admin。")
+		writeNotice(w, 409, "last_super_admin", notice.LastSuperAdmin.Text())
 	case errors.Is(err, workspacedomain.ErrManagementRevision):
-		writeError(w, 409, "stale_revision", "工作區管理資料已更新，請重新載入。")
+		writeNotice(w, 409, "stale_revision", notice.ManagementRevisionStale.Text())
 	case errors.Is(err, workspacedomain.ErrArchiving):
-		writeError(w, 409, "workspace_archiving", "工作區封存中，暫停接受新工作。")
+		writeNotice(w, 409, "workspace_archiving", notice.WorkspaceArchiving.Text())
 	case errors.Is(err, workspacedomain.ErrArchived):
-		writeError(w, 409, "workspace_archived", "工作區已封存。")
+		writeNotice(w, 409, "workspace_archived", notice.WorkspaceArchived.Text())
 	case errors.Is(err, core.ErrNotFound):
 		writeError(w, 404, "not_found", "resource not found")
 	case errors.Is(err, core.ErrConflict):
-		writeError(w, 409, "conflict", err.Error())
+		writeClassified(w, 409, "conflict", err)
 	case errors.Is(err, core.ErrInvalid):
-		writeError(w, 400, "invalid_request", err.Error())
+		writeClassified(w, 400, "invalid_request", err)
 	default:
 		a.log.Error("API request failed", "error", err)
 		writeError(w, 500, "internal_error", "request failed")
 	}
+}
+
+// addReason names the sentence in message. Clients translate by reason and fall
+// back to message, so code stays unchanged for existing consumers.
+func addReason(body map[string]any, text notice.Text) {
+	if text.Code == "" {
+		return
+	}
+	body["reason"] = text.Code
+	if len(text.Params) > 0 {
+		body["params"] = text.Params
+	}
+}
+
+func writeNotice(w http.ResponseWriter, status int, code string, text notice.Text) {
+	body := map[string]any{"code": code, "message": text.Message}
+	addReason(body, text)
+	writeJSON(w, status, map[string]any{"error": body})
+}
+
+// writeClassified keeps the full error text and names its cause when known.
+func writeClassified(w http.ResponseWriter, status int, code string, err error) {
+	body := map[string]any{"code": code, "message": err.Error()}
+	var cause *notice.Error
+	if errors.As(err, &cause) && cause.Error() == err.Error() {
+		addReason(body, cause.Text)
+	}
+	writeJSON(w, status, map[string]any{"error": body})
 }
 
 func writeError(w http.ResponseWriter, status int, code, message string) {

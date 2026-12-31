@@ -1,4 +1,4 @@
-import { t, useLocale } from './i18n';
+import { defaultName, t, useLocale } from './i18n';
 import { lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { AppFrame } from '@agent-gateway/ui';
@@ -192,7 +192,7 @@ export function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase
     createLock.current = true; setCreating(true); setCreateError(undefined);
     const controller = new AbortController(); createController.current = controller;
     try {
-      const test = await api.createTest(workspace.id, kind === 'module' ? { kind, ...moduleInput } : { kind }, controller.signal);
+      const test = await api.createTest(workspace.id, { name: defaultName(t('shell.untitledTest')), kind, ...(kind === 'module' ? moduleInput : {}) }, controller.signal);
       if (controller.signal.aborted) return;
       openCreatedTest(test);
     } catch (cause) { if (!controller.signal.aborted) setCreateError(t('shell.ifYouAreNotSureOf', { errorMessage: errorMessage(cause) })); }
@@ -279,7 +279,7 @@ export function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase
           </RailTools>
           <p className="rail-activity" aria-live="polite">
             {running ? <span>{t('shell.inProgress', { running })}</span> : null}
-            {unread ? <span className="rail-new-results">{t('shell.new2', { unread })}</span> : null}
+            {unread ? <span className="rail-new-results">{t('shell.new2', { count: unread })}</span> : null}
           </p>
           {manageTests ? <button type="button" className="button rail-primary" aria-label={creating ? t('shell.creating') : t('shell.addTest')} disabled={creating} onClick={() => { void createTest(); }}><PlusIcon /><span>{creating ? t('shell.creating') : t('shell.addTest')}</span></button> : null}
         </div>

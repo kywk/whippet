@@ -36,7 +36,7 @@ func (p *Service[R]) Conversation(ctx context.Context, testID, sessionID string)
 	for rows.Next() {
 		var m workspacedomain.Message
 		if err := rows.Scan(&m.ID, &m.Role, &m.Content, &m.CreatedAt, &m.RunID, &m.BaseRevision,
-			&m.AppliedRevision, &m.ProposedScript, &m.ValidationRunID, &m.NewTestNeeded, &m.BaseScript); err != nil {
+			&m.AppliedRevision, &m.ProposedScript, &m.ValidationRunID, &m.NewTestNeeded, &m.BaseScript, &m.Notices); err != nil {
 			rows.Close()
 			return Conversation{}, err
 		}
@@ -102,7 +102,7 @@ func (p *Service[R]) VersionConversation(ctx context.Context, testID, versionID 
 			break
 		}
 		var message VersionConversationMessage
-		if err := rows.Scan(&lastSequence, &message.ID, &message.Role, &message.Content, &message.CreatedAt); err != nil {
+		if err := rows.Scan(&lastSequence, &message.ID, &message.Role, &message.Content, &message.CreatedAt, &message.Notices); err != nil {
 			return page, err
 		}
 		message.CreatedAt = message.CreatedAt.UTC()
@@ -327,7 +327,7 @@ func (p *Service[R]) createAuthorInTxForRuntime(ctx context.Context, tx *sql.Tx,
 		return AuthorSubmission[R]{}, err
 	}
 	runID := run.AuthorRunID()
-	if _, err := appendUserRequest(ctx, tx, core.NewID(), conversationID, content, runID, revision); err != nil {
+	if _, err := appendUserRequest(ctx, tx, core.NewID(), conversationID, content, runID, revision, nil); err != nil {
 		return AuthorSubmission[R]{}, err
 	}
 	if _, err := advanceEditingContext(ctx, tx, sessionID); err != nil {

@@ -38,20 +38,60 @@ test('all timestamps use one 24-hour clock, including midnight', () => {
   assert.equal(formatClock(), '');
 });
 
-test('both languages have the same messages and parameters', async () => {
-  const [zh, en] = await Promise.all(['zh', 'en'].map(language => loadModule(`../src/i18n/${language}/index.ts`)));
-  const parameters = text => [...new Set([...text.matchAll(/\{(\w+)(?:\|[^}]*)?\}/g)].map(match => match[1]))].sort();
+test('language packs match the code and hold no leftover Chinese', async () => {
+  const locales = new URL('../src/locales/', import.meta.url);
+  const pack = async tag => Object.fromEntries(await Promise.all((await readdir(new URL(`${tag}/`, locales)))
+    .map(async file => [file.slice(0, -5), JSON.parse(await readFile(new URL(`${tag}/${file}`, locales), 'utf8'))])));
+  const manifest = JSON.parse(await readFile(new URL('manifest.json', locales), 'utf8'));
+  const { i18n } = await loadModule('../src/i18n/index.ts');
   const root = new URL('../src/', import.meta.url);
   const sources = (await Promise.all((await readdir(root, { recursive: true })).filter(name => /\.tsx?$/.test(name) && !name.startsWith('i18n'))
     .map(name => readFile(new URL(name, root), 'utf8')))).join('\n');
-  assert.deepEqual(Object.keys(en), Object.keys(zh));
-  for (const section of Object.keys(zh)) {
-    assert.deepEqual(Object.keys(en[section]).sort(), Object.keys(zh[section]).sort());
-    for (const [key, text] of Object.entries(zh[section])) {
-      assert.ok(en[section][key], `${section}.${key} has no English text`);
-      assert.deepEqual(parameters(en[section][key]), parameters(text), `${section}.${key}`);
-      assert.doesNotMatch(en[section][key], /[\u3000-\u9fff\uff00-\uffef]/, `${section}.${key}`);
-      assert.ok(sources.includes(`'${section}.${key}'`), `${section}.${key} is unused`);
-    }
+  // The default language is in the main bundle: every file of it, readable without a download.
+  assert.equal(i18n.locale, manifest.default);
+  const source = await pack(manifest.source);
+  for (const [section, entries] of Object.entries(source)) for (const key of Object.keys(entries)) {
+    assert.ok(i18n.has(`${section}.${key}`), `${section}.${key} is not in the main bundle`);
+    assert.ok(sources.includes(`'${section}.${key}'`), `${section}.${key} is unused`);
   }
+  for (const [section, entries] of Object.entries(await pack('en'))) for (const [key, message] of Object.entries(entries)) {
+    assert.doesNotMatch(JSON.stringify(message), /[\u3000-\u9fff\uff00-\uffef]/, `${section}.${key}`);
+  }
+});
+
+test('server sentences follow the interface language and fall back to the original', async () => {
+  const { i18n, sentence, noticed, defaultName } = await loadModule('./notices-fixture.ts');
+  const saved = '編輯背景已變更，建議未自動套用或驗證；請先檢視差異。';
+  const reply = `已調整。\n\n${saved}`;
+  const notices = [{ code: 'editing_context_changed', message: saved }];
+  const worker = [
+    { code: 'worker_model_requests_used', params: { used: 3, limit: 20 }, message: '本輪模型請求 3/20。' },
+    { code: 'worker_budget_reached', message: '已達預算上限，' },
+    { code: 'worker_remaining_work', message: '剩餘工作：' },
+  ];
+  const partial = '本輪模型請求 3/20。已達預算上限，剩餘工作：檢查「已達預算上限，」頁面';
+  assert.equal(noticed(reply, notices), reply);
+  assert.equal(noticed(partial, worker), partial);
+  assert.equal(defaultName('x'), undefined);
+  const files = new URL('../src/locales/en/', import.meta.url);
+  const fetched = globalThis.fetch;
+  globalThis.fetch = async url => ({ ok: true, json: async () => JSON.parse(await readFile(new URL(String(url).match(/([a-z]+)[^/]*\.json/)?.[0].replace(/-[^.]*\./, '.') ?? 'server.json', files), 'utf8')) });
+  try { await i18n.set('en'); } finally { globalThis.fetch = fetched; }
+  assert.equal(noticed(reply, notices), '已調整。\n\nThe editing background changed, so the suggestion was not applied or validated automatically. Review the differences first.');
+  assert.equal(noticed(partial, worker), 'This round used 3 of 20 model requests. The budget limit was reached. Remaining work: 檢查「已達預算上限，」頁面');
+  // Rows from before the codes, unknown codes and sentences that no longer match.
+  assert.equal(noticed(reply), reply);
+  assert.equal(sentence('新的原因', 'from_a_newer_server'), '新的原因');
+  assert.equal(noticed('改寫過的內文', notices), '改寫過的內文');
+  assert.equal(defaultName('Untitled test'), 'Untitled test');
+});
+
+test('repair prompts are the ones the Server and Worker classify', async () => {
+  const shared = JSON.parse(await readFile(new URL('../../../contracts/testdata/repair-prompts.json', import.meta.url), 'utf8'));
+  const { locales } = JSON.parse(await readFile(new URL('../src/locales/manifest.json', import.meta.url), 'utf8'));
+  const prompts = Object.fromEntries(await Promise.all(locales.map(async ({ tag }) => {
+    const pack = JSON.parse(await readFile(new URL(`../src/locales/${tag}/editor.json`, import.meta.url), 'utf8'));
+    return [tag, { validation: pack.investigateValidationFailurePrompt, plan: pack.suggestPlanChangesPrompt }];
+  })));
+  assert.deepEqual(prompts, shared);
 });

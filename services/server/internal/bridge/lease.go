@@ -12,6 +12,7 @@ import (
 
 	"github.com/whippet/whippet/services/server/internal/agentaccess"
 	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/notice"
 )
 
 // Lease is the claim response header. leaseId, generation and attemptId form
@@ -79,11 +80,11 @@ func scanAttempt(row *sql.Row) (attempt, error) {
 // lockAttempt locks one attempt owned by inst. Foreign or unknown ids look the same.
 func lockAttempt(ctx context.Context, tx *sql.Tx, inst Instance, id string) (attempt, error) {
 	if !core.ValidID(id) {
-		return attempt{}, bErr(http.StatusNotFound, "not_found", "attempt")
+		return attempt{}, notFound("attempt")
 	}
 	a, err := scanAttempt(tx.QueryRowContext(ctx, attemptSelect+`WHERE a.attempt_id=$1 AND a.instance_id=$2 FOR UPDATE OF a`, id, inst.ID))
 	if errors.Is(err, sql.ErrNoRows) {
-		return a, bErr(http.StatusNotFound, "not_found", "attempt")
+		return a, notFound("attempt")
 	}
 	return a, err
 }
@@ -212,11 +213,11 @@ type CheckInResult struct {
 
 func (s *Service) CheckIn(ctx context.Context, in Instance, req CheckInRequest) (CheckInResult, error) {
 	if req.InstanceID != in.ID {
-		return CheckInResult{}, bErr(http.StatusForbidden, "forbidden", "instanceId 與憑證不符")
+		return CheckInResult{}, bErr(http.StatusForbidden, "forbidden", notice.InstanceMismatch.Text())
 	}
 	caps := Capabilities{Skills: req.Skills, Playwright: req.Playwright, Browsers: req.Browsers}
 	if !validText(req.Version, 64) || len(req.EnvironmentHash) > 100 || !validCapabilities(caps) || req.Capacity < 1 || req.Capacity > 64 || len(req.ActiveAttempts) > 64 {
-		return CheckInResult{}, errInvalid("報到內容無效")
+		return CheckInResult{}, errInvalid(notice.CheckInInvalid.Text())
 	}
 	if caps.Skills == nil {
 		caps.Skills = []string{}
@@ -288,7 +289,7 @@ func (s *Service) CheckIn(ctx context.Context, in Instance, req CheckInRequest) 
 	}
 	for _, id := range req.ActiveAttempts {
 		if !core.ValidID(id) {
-			return CheckInResult{}, errInvalid("activeAttempts 含無效 id")
+			return CheckInResult{}, errInvalid(notice.ActiveAttemptsInvalid.Text())
 		}
 		var state string
 		err := tx.QueryRowContext(ctx, `SELECT state FROM dispatch_attempts WHERE attempt_id=$1 AND instance_id=$2`, id, in.ID).Scan(&state)
@@ -318,10 +319,10 @@ type ClaimRequest struct {
 // last guard against a second active attempt per Run.
 func (s *Service) Claim(ctx context.Context, in Instance, req ClaimRequest) (ClaimResult, error) {
 	if !validRequestID(req.RequestID) || req.AvailableSlots < 1 || req.AvailableSlots > 64 {
-		return ClaimResult{}, errInvalid("requestId 或 availableSlots 無效")
+		return ClaimResult{}, errInvalid(notice.ClaimRequestInvalid.Text())
 	}
 	if s.Tasks == nil {
-		return ClaimResult{}, bErr(http.StatusConflict, "not_configured", "任務快照尚未接線")
+		return ClaimResult{}, bErr(http.StatusConflict, "not_configured", notice.SnapshotMissing.Text())
 	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -354,7 +355,7 @@ func (s *Service) Claim(ctx context.Context, in Instance, req ClaimRequest) (Cla
 		return ClaimResult{}, err
 	}
 	if busy >= int(capacity.Int64) {
-		e := bErr(http.StatusTooManyRequests, "capacity_busy", "席位已滿")
+		e := bErr(http.StatusTooManyRequests, "capacity_busy", notice.CapacityBusy.Text())
 		e.Retryable = true
 		return ClaimResult{}, &RetryAfterError{Err: e, After: s.HeartbeatEvery}
 	}
@@ -498,7 +499,7 @@ type HeartbeatResult struct {
 // answers cancelRequested without extending anything.
 func (s *Service) Heartbeat(ctx context.Context, in Instance, attemptID string, req HeartbeatRequest) (HeartbeatResult, error) {
 	if len(req.Progress) > 8<<10 || len(req.CompletedSteps) > 256 || len(req.RemoteTaskID) > 256 {
-		return HeartbeatResult{}, errInvalid("心跳內容過大")
+		return HeartbeatResult{}, errInvalid(notice.HeartbeatTooLarge.Text())
 	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -567,7 +568,7 @@ type ReleaseResult struct {
 // cancelled; anything else as failed. A closed attempt replays its outcome.
 func (s *Service) Release(ctx context.Context, in Instance, attemptID string, req ReleaseRequest) (ReleaseResult, error) {
 	if req.Cleanup != "clean" && req.Cleanup != "partial" && req.Cleanup != "failed" {
-		return ReleaseResult{}, errInvalid("cleanup 須為 clean、partial 或 failed")
+		return ReleaseResult{}, errInvalid(notice.CleanupInvalid.Text())
 	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -585,7 +586,7 @@ func (s *Service) Release(ctx context.Context, in Instance, attemptID string, re
 		return ReleaseResult{AttemptID: a.ID, State: "closed", Outcome: a.Outcome.String}, nil
 	}
 	if !req.Stopped {
-		return ReleaseResult{}, errInvalid("尚未停止的工作不能釋放")
+		return ReleaseResult{}, errInvalid(notice.WorkNotStopped.Text())
 	}
 	outcome, runStatus := "failed", "failed"
 	if a.State == "cancelling" {
@@ -662,7 +663,7 @@ type ReconcileResult struct {
 // hands out new work and never touches another identity's history.
 func (s *Service) Reconcile(ctx context.Context, in Instance, req ReconcileRequest) (ReconcileResult, error) {
 	if len(req.Attempts) == 0 || len(req.Attempts) > 64 {
-		return ReconcileResult{}, errInvalid("attempts 數量須為 1 到 64")
+		return ReconcileResult{}, errInvalid(notice.AttemptsCountInvalid.Text())
 	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -779,10 +780,10 @@ func (s *Service) sweepTx(ctx context.Context, tx *sql.Tx, instance string) erro
 	// Unclaimed external work (Bridge-bound or MCP-pulled) fails after the wait
 	// limit or its own budget, whichever is shorter, with a user-readable reason.
 	_, err = tx.ExecContext(ctx, `UPDATE runs r SET status='timed_out',finished_at=now(),cancellation_reason='agent_unclaimed',
- error='外部 Agent 未在時限內領取這項工作，已自動結束；可稍後重試或檢查 Agent 是否在線。'
+ error=$3
  FROM agent_dispatches d WHERE d.run_id=r.id AND d.source_kind='external' AND r.status='queued'
  AND r.created_at<=now()-make_interval(secs=>LEAST($1::float8, COALESCE((r.author_payload#>>'{budget,maxDurationMS}')::float8/1000.0, $1::float8)))
- AND ($2::uuid IS NULL OR d.instance_id=$2::uuid)`, s.ClaimWait.Seconds(), scope)
+ AND ($2::uuid IS NULL OR d.instance_id=$2::uuid)`, s.ClaimWait.Seconds(), scope, notice.AgentUnclaimed.Text().Message)
 	if err != nil {
 		return err
 	}

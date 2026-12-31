@@ -1,4 +1,5 @@
 import { t } from './i18n';
+import { noticed } from './notices';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorMessage } from './api';
 import { AssistantTurn, UserTurn } from './chat';
@@ -50,7 +51,7 @@ function ConversationPages({ api, testId, versionId }: Props) {
     {messages.length ? <ol className="turns" role="list" aria-label={t('test.versionConversation')}>
       {messages.map((message) => message.role === 'user'
         ? <UserTurn key={message.id} message={message} />
-        : <AssistantTurn key={message.id} time={message.createdAt}><p className="message-content">{message.content}</p></AssistantTurn>)}
+        : <AssistantTurn key={message.id} time={message.createdAt}><p className="message-content">{noticed(message.content, message.notices)}</p></AssistantTurn>)}
     </ol> : !loading && !error ? <p className="muted">{t('test.theEditingSessionBehindThisVersion')}</p> : null}
     {loading ? <Loading text={t('test.loadingConversation')} /> : null}
     {error ? <Notice message={error} retry={() => { void load(nextCursor); }} /> : null}

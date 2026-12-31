@@ -10,6 +10,7 @@ import (
 	"github.com/whippet/whippet/services/server/internal/agentaccess"
 	"github.com/whippet/whippet/services/server/internal/core"
 	"github.com/whippet/whippet/services/server/internal/corgi"
+	"github.com/whippet/whippet/services/server/internal/notice"
 )
 
 // CorgiAdmin is what the Corgi v2 management routes need from the subproject
@@ -98,7 +99,7 @@ func (a *API) corgiReconcile(w http.ResponseWriter, r *http.Request) {
 	err = a.replay(w, r, wsID, "corgi-reconcile", "", body.RequestID, raw, func() (int, any, error) {
 		l, err := a.corgiAdmin.Reconcile(r.Context(), wsID)
 		if errors.Is(err, core.ErrNotFound) {
-			return 0, nil, &agentaccess.Error{Code: "not_found", Status: http.StatusNotFound, Reason: "此工作區沒有 Corgi 建立意圖"}
+			return 0, nil, agentaccess.Noticed(http.StatusNotFound, "not_found", notice.CorgiIntentMissing.Text())
 		}
 		if err != nil {
 			return 0, nil, err
@@ -140,7 +141,7 @@ func (a *API) corgiDiagnose(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if src.Kind != agentaccess.KindCorgi {
-		a.failAgent(w, &agentaccess.Error{Code: "invalid_request", Status: http.StatusBadRequest, Reason: "僅 Corgi 母案可診斷"})
+		a.failAgent(w, agentaccess.Noticed(http.StatusBadRequest, "invalid_request", notice.CorgiParentOnly.Text()))
 		return
 	}
 	s, err := a.corgiAdmin.Settings(r.Context(), src.ID)
@@ -169,7 +170,7 @@ func (a *API) corgiSourceChangeGuard(ctx context.Context, old agentaccess.Source
 	if err != nil || len(ids) == 0 {
 		return err
 	}
-	return &agentaccess.Error{Code: "corgi_mapping_impact", Status: http.StatusConflict, Reason: "此變更會影響既有工作區映射，請先處理：" + joinIDs(ids)}
+	return agentaccess.Noticed(http.StatusConflict, "corgi_mapping_impact", notice.CorgiMappingImpact.Text("workspaces", joinIDs(ids)))
 }
 
 func joinIDs(ids []string) string {

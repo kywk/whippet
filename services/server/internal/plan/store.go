@@ -8,6 +8,7 @@ import (
 	"github.com/lib/pq"
 	"github.com/whippet/whippet/services/server/internal/author"
 	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/notice"
 )
 
 const planColumns = `id,test_id,editing_session_id,revision,base_revision,context_revision,status,stages,validation_run_id,error,through_stage_id`
@@ -22,7 +23,16 @@ func scanPlan(row core.Scanner) (*Plan, error) {
 	if err != nil {
 		return nil, core.DBError(err)
 	}
+	p.setError(p.Error)
 	return &p, nil
+}
+
+// setError keeps the code in step with the sentence.
+func (p *Plan) setError(message *string) {
+	p.Error, p.ErrorCode = message, ""
+	if core.StringValue(message) == StageCheckpointPause {
+		p.ErrorCode = notice.StageCheckpointSaved
+	}
 }
 
 func readByID(ctx context.Context, q core.QueryDB, id string) (*Plan, error) {

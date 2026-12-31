@@ -1,4 +1,4 @@
-import { t } from './i18n';
+import { defaultName, t } from './i18n';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 import { siteManagementHref, siteRoleNames } from './access';
@@ -62,7 +62,7 @@ export function SiteManagement({ rail, api, apiBase, user, route, workspaces, on
       <ManagementHeading>{t('common.createWorkspace')}</ManagementHeading>
       <p>{t('admin.afterCreatingItAssignMembersThen')}</p>
       <WorkspaceNameForm action="create" onCancel={() => onNavigate(workspaceListRoute)} onAccessChanged={onAccessChanged} onSave={async (name, signal) => {
-        const created = await api.createWorkspace(name, signal);
+        const created = await api.createWorkspace(name || defaultName(t('common.untitledWorkspace')), signal);
         if (signal.aborted) return;
         onCreated(created);
         onNavigate({ page: 'members', workspaceId: created.id });

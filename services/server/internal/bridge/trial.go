@@ -9,6 +9,7 @@ import (
 	"regexp"
 
 	"github.com/whippet/whippet/services/server/internal/agentaccess"
+	"github.com/whippet/whippet/services/server/internal/notice"
 )
 
 // TrialApplier handles results of delegated trial stages. A trial is a trial:
@@ -62,7 +63,7 @@ var (
 	bannedTrials = []string{"validated", "proof", "selfTest", "selfTestPassed", "evidence", "publishable", "publish", "evidenceId"}
 )
 
-func trialInvalid(reason string) error {
+func trialInvalid(reason notice.Text) error {
 	return bErr(http.StatusUnprocessableEntity, "evidence_invalid", reason)
 }
 
@@ -72,11 +73,11 @@ func (a TrialApplier) Apply(ctx context.Context, tx *sql.Tx, l Lease, submitID s
 	}
 	var top map[string]json.RawMessage
 	if json.Unmarshal(output, &top) != nil {
-		return nil, trialInvalid("output 須為 JSON 物件")
+		return nil, trialInvalid(notice.OutputNotObject.Text())
 	}
 	for _, k := range bannedTrials {
 		if _, bad := top[k]; bad {
-			return nil, trialInvalid("試跑結果不得含 " + k)
+			return nil, trialInvalid(notice.TrialFieldForbidden.Text("field", k))
 		}
 	}
 	raw, ok := top["trial"]
@@ -92,7 +93,7 @@ func (a TrialApplier) Apply(ctx context.Context, tx *sql.Tx, l Lease, submitID s
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if dec.Decode(&r) != nil {
-		return nil, trialInvalid("試跑報告格式無效")
+		return nil, trialInvalid(notice.TrialReportInvalid.Text())
 	}
 	if err := a.check(ctx, tx, l, r); err != nil {
 		return nil, err
@@ -112,11 +113,11 @@ func (a TrialApplier) Apply(ctx context.Context, tx *sql.Tx, l Lease, submitID s
 
 func (a TrialApplier) check(ctx context.Context, tx *sql.Tx, l Lease, r trialReport) error {
 	if r.Schema != 1 || !r.Trial || r.Publishable || r.Stage != l.Stage || (r.Status != "passed" && r.Status != "failed" && r.Status != "aborted") {
-		return trialInvalid("試跑報告須標記 trial 且不可發佈，階段須與租約相同")
+		return trialInvalid(notice.TrialReportMismatch.Text())
 	}
 	if r.Counters.LocalActions < 0 || r.Counters.PlanBatches < 0 || r.Counters.PlatformBrowserToolCalls < 0 || r.Counters.BlockedRequests < 0 ||
 		r.Counters.PlanBatches > r.Counters.LocalActions || len(r.Steps) > 1000 || len(r.Assertions) > 500 {
-		return trialInvalid("試跑計數無效")
+		return trialInvalid(notice.TrialCountsInvalid.Text())
 	}
 	// Scope may not have changed under the run: a result for an older scope is stale.
 	var scope, policy int64
@@ -124,31 +125,31 @@ func (a TrialApplier) check(ctx context.Context, tx *sql.Tx, l Lease, r trialRep
 		return errStale()
 	}
 	if r.ScopeRevision != scope || r.PolicyRevision != policy {
-		return bErr(http.StatusConflict, "lease_stale", "範圍或政策版本已變更，試跑結果作廢")
+		return bErr(http.StatusConflict, "lease_stale", notice.TrialPolicyChanged.Text())
 	}
 	seen := map[string]string{}
 	for _, x := range r.Assertions {
 		if !assertionID.MatchString(x.ID) || !fingerHex.MatchString(x.Fingerprint) || (x.Status != "passed" && x.Status != "failed") || seen[x.ID] != "" {
-			return trialInvalid("斷言紀錄無效")
+			return trialInvalid(notice.AssertionsInvalid.Text())
 		}
 		seen[x.ID] = x.Fingerprint
 	}
 	if l.Stage != "repair" {
 		if r.Repair != nil {
-			return trialInvalid("只有修復階段可附 repair")
+			return trialInvalid(notice.RepairStageInvalid.Text())
 		}
 		return nil
 	}
 	base, err := RepairBaseline(ctx, tx, l.RunID)
 	if err != nil || len(base) == 0 {
-		return trialInvalid("修復缺少基準斷言")
+		return trialInvalid(notice.RepairBaselineMissing.Text())
 	}
 	if r.Repair == nil || r.Repair.Lowered || r.Repair.BaselineDigest != BaselineDigest(base) || r.Repair.After < r.Repair.Before || r.Repair.Before != len(base) {
-		return trialInvalid("修復不得降低斷言")
+		return trialInvalid(notice.RepairAssertionsReduced.Text())
 	}
 	for _, b := range base {
 		if seen[b.ID] != b.Fingerprint {
-			return trialInvalid("修復不得移除或放寬基準斷言")
+			return trialInvalid(notice.RepairAssertionsRelaxed.Text())
 		}
 	}
 	return nil

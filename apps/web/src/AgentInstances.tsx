@@ -1,4 +1,5 @@
 import { t } from './i18n';
+import { sentence } from './notices';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { ApiError, errorMessage } from './api';
 import { AGENT_ROLE_LABELS } from './agentTypes';
@@ -9,6 +10,8 @@ import { Notice, formatDate } from './components';
 import { useResource } from './hooks';
 import { AgentExecution } from './AgentExecution';
 import { AgentAccountModes } from './AgentAccountModes';
+
+const instanceTitle = (instance: AgentInstance) => instance.name ? sentence(instance.name, instance.nameCode) : instance.id;
 
 const REFRESH_MS = 15_000;
 
@@ -51,7 +54,7 @@ export function AgentInstances({ api, source, workspaceId, workspaces, canManage
     setRevokeBusy(true); setRevokeError(undefined);
     try {
       await api.revokeInstance(workspaceId, source.id, revoking.id);
-      setNotice(t('agents.revokedItCanNoLongerClaim', { value: revoking.name ?? revoking.id }));
+      setNotice(t('agents.revokedItCanNoLongerClaim', { value: instanceTitle(revoking) }));
       setRevoking(undefined); retry();
     } catch (cause) { setRevokeError(cause instanceof ApiError && cause.status === 404 ? t('agents.instanceNotFoundItMayHave') : errorMessage(cause)); }
     finally { setRevokeBusy(false); }
@@ -85,7 +88,7 @@ export function AgentInstances({ api, source, workspaceId, workspaces, canManage
 function InstanceCard({ api, workspaceId, instance, now, canManage, onRevoke }: { api: AgentBridgeApi; workspaceId?: string; instance: AgentInstance; now: number; canManage: boolean; onRevoke: () => void }) {
   const status = instanceStatus(instance, now);
   const text = statusText[status];
-  const title = instance.name ?? instance.id;
+  const title = instanceTitle(instance);
   return <li className="agent-instance">
     <div className="agent-source-head">
       <strong>{title}</strong>
@@ -129,9 +132,9 @@ function RevokeDialog({ instance, busy, error, onCancel, onConfirm }: { instance
   useEffect(() => { const el = dialog.current; el?.showModal(); cancelButton.current?.focus(); return () => el?.close(); }, []);
   const active = instance.work.filter((w) => w.phase !== 'closed').length;
   return <dialog ref={dialog} className="discard-dialog" aria-labelledby="revoke-title" onCancel={(e) => { if (busy) e.preventDefault(); else onCancel(); }}>
-    <h2 id="revoke-title">{t('agents.revoke2', { value: instance.name ?? instance.id })}</h2>
+    <h2 id="revoke-title">{t('agents.revoke2', { value: instanceTitle(instance) })}</h2>
     <p>{t('agents.theInstanceImmediatelyStopsClaimingWork')}</p>
-    <p>{active > 0 ? t('agents.inProgressAndWillMoveTo', { active }) : t('agents.noWorkInProgress')}</p>
+    <p>{active > 0 ? t('agents.inProgressAndWillMoveTo', { count: active }) : t('agents.noWorkInProgress')}</p>
     {error ? <div role="alert"><Notice message={error} /></div> : null}
     <div className="action-row">
       <button type="button" className="button danger-button" disabled={busy} onClick={onConfirm}>{busy ? t('agents.revoking') : t('agents.revokeInstance2')}</button>
@@ -189,7 +192,7 @@ function PairingPanel({ api, source, workspaceId, workspaces, onIssued }: Pairin
         <input className="text-input agent-code" readOnly value={pairing.code} onFocus={(e) => e.currentTarget.select()} autoComplete="off" /></label>
       <label className="settings-field">{t('agents.installCommand')}
         <textarea className="text-input agent-code" readOnly rows={3} value={pairing.installCommand} onFocus={(e) => e.currentTarget.select()} /></label>
-      {pairing.installSteps.length ? <ol className="agent-steps">{pairing.installSteps.map((s, i) => <li key={i}>{s}</li>)}</ol> : null}
+      {pairing.installSteps.length ? <ol className="agent-steps">{pairing.installSteps.map((s, i) => <li key={i}>{sentence(s, pairing.installStepCodes?.[i])}</li>)}</ol> : null}
       <div className="action-row">
         <button type="button" className="button secondary" onClick={() => void copy(t('agents.oneTimeCode'), pairing.code)}>{t('agents.copyCode')}</button>
         <button type="button" className="button secondary" onClick={() => void copy(t('agents.installCommand'), pairing.installCommand)}>{t('agents.copyInstallCommand')}</button>

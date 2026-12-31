@@ -1,4 +1,5 @@
 import { t } from './i18n';
+import { sentence } from './notices';
 import { useEffect, useState } from 'react';
 import { formatDate } from './time';
 
@@ -18,6 +19,7 @@ export type AdminHealthItem = {
   checkedAt: string;
   reasonCode: string;
   action: string;
+  actionCode?: string;
   affectedCapabilities: string[];
 };
 
@@ -77,7 +79,7 @@ export function AdminHealth({ apiBase, load = readHealth }: {
               <td>{statuses[stale ? 'unknown' : item.status]}{reason && ' · ' + reason}</td>
               <td><time dateTime={item.checkedAt}>{formatDate(item.checkedAt)}</time></td>
               <td>{stale ? t('common.toBeConfirmed') : item.affectedCapabilities.join(t('common.format')) || '—'}</td>
-              <td>{stale ? t('admin.checkThatTheEvidenceSourceIs') : item.action}</td>
+              <td>{stale ? t('admin.checkThatTheEvidenceSourceIs') : sentence(item.action, item.actionCode)}</td>
             </tr>;
           })}</tbody>
         </table>

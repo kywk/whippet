@@ -2,9 +2,24 @@
 
 > 本檔記錄現行介面。新版 Agent 與正式證據另見[目標契約](agent-access-v1.md)。全部路由與存取條件見[路由索引](http-routes.md)。
 
-HTTP 使用 /api，MCP 使用 Streamable HTTP /mcp，Manager WSS 使用 protocolVersion 1。JSON 欄位採 camelCase，識別碼為字串，時間採 RFC 3339。HTTP 錯誤格式為 `{error:{code,message}}`。每次操作重新核對角色、Workspace 及資源歸屬。
+HTTP 使用 /api，MCP 使用 Streamable HTTP /mcp，Manager WSS 使用 protocolVersion 1。JSON 欄位採 camelCase，識別碼為字串，時間採 RFC 3339。HTTP 錯誤格式為 `{error:{code,message,reason?,params?}}`。平台固定句的代碼見「訊息代碼」。每次操作重新核對角色、Workspace 及資源歸屬。
 
 另有預設關閉的 [MCP 使用者委派入口](external-ai-v1.md) `/mcp/interactive/v1`。其工具、憑證與原有 Agent Token 分開管理。
+
+## 訊息代碼
+
+平台固定句同時提供中文原文與穩定代碼，用戶端可依代碼翻譯。原有欄位、HTTP 狀態與 `code` 不變，新欄位均為選填。清單在 [server-codes.json](server-codes.json)，由 Server 的 `internal/notice` 產生。代碼發佈後不改義、不重用。
+
+| 位置 | 欄位 |
+| --- | --- |
+| HTTP 錯誤 | `reason` 為句子代碼，`params` 為句中已出現的值。沒有 `reason` 時可用 `code` |
+| 對話訊息、部分完成 | `notices:[{code,params?,message}]`，依 `content` 或 `nextStep` 內的順序。`message` 與內文逐字相同 |
+| Run、Plan | `errorCode` 對應 `error` |
+| 訊息收據 | `messageCode` 對應 `message` |
+| 系統狀態 | `actionCode` 對應 `action` |
+| 配對與個體 | `installStepCodes` 與 `installSteps` 同序，`nameCode` 對應 `name` |
+
+沒有代碼表示內容來自使用者、AI、外部系統或舊資料，照原文顯示。`messages.notices` 自 V4 起寫入，既有資料為 `null`。流程不得比對句子。
 
 ## 開發登入
 
@@ -59,7 +74,7 @@ POST /tests/:id/runs 回 202 {id,testId,status,createdAt}；GET /tests/:id/runs 
 | POST /api/tests/:id/editing-session，body {} | 無活躍週期：201 `{session:EditingSession}`；已有 active：200 同一 session（即 resume），不建立 revision／Run；discarding：409。一個 endpoint 合併 start/resume。 |
 | GET /api/tests/:id/editing-session | 200 `{session:EditingSession|null,workflow:Workflow|null}`，未知 Test 404。純讀取。 |
 | GET /api/tests/:id/editing-sessions/:sessionId | 200 `{session:EditingSession,workflow:Workflow}`，供放棄進度／已結束週期查詢；不存在或不屬於 Test 回 404，純讀取。 |
-| GET /api/tests/:id/versions/:versionId/conversation，選填 `after` | 200 `{testId,versionId,messages:[{id,role,content,createdAt}],nextCursor}`。限發佈時來源為 `ai` 且綁定封存對話的版本，依訊息順序每頁至多 40 則。`after` 使用上一頁傳回的 `nextCursor`，末頁為 `null`。未綁定或跨 Test 版本回 404。 |
+| GET /api/tests/:id/versions/:versionId/conversation，選填 `after` | 200 `{testId,versionId,messages:[{id,role,content,notices?,createdAt}],nextCursor}`。限發佈時來源為 `ai` 且綁定封存對話的版本，依訊息順序每頁至多 40 則。`after` 使用上一頁傳回的 `nextCursor`，末頁為 `null`。未綁定或跨 Test 版本回 404。 |
 | POST /api/tests/:id/editing-sessions/:sessionId/discard，body {revision,confirmed:true} | active 須核對 revision；若可立即結束回 200，等待取消／回收回 202。重複 discarding／discarded 請求冪等；不得放棄 published session。 |
 
 EditingSession 包含所屬 Test、來源版本、對話、狀態及目前 revision。
@@ -77,7 +92,7 @@ EditingSession 包含所屬 Test、來源版本、對話、狀態及目前 revis
 
 ## 對話、提案與背景
 
-- Message {id,role:"user"|"assistant",content,createdAt,runId?,baseRevision?,baseScript?,appliedRevision?,proposedScript?,validationRunId?}。
+- Message {id,role:"user"|"assistant",content,notices?,createdAt,runId?,baseRevision?,baseScript?,appliedRevision?,proposedScript?,validationRunId?}。
 ### 非同步訊息
 
 兩種 POST 都必須帶一個 UUID 格式的 `Idempotency-Key`。例如

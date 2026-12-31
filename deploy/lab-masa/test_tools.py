@@ -80,7 +80,7 @@ class Commands(unittest.TestCase):
 
     def test_migration_bundle(self):
         source = bundle.ROOT/"services/server/db/migration"
-        for count in (1, 2, 3):
+        for count in (1, 2, 3, 4):
             folder = self.root/str(count)
             folder.mkdir()
             for name in bundle.MIGRATIONS[:count]:
@@ -99,7 +99,7 @@ class Commands(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     bundle.verified_manifest(folder, trusted)
                 path.write_bytes(original)
-            extra = bundle.MIGRATIONS[count] if count < 3 else "V4__unknown.sql"
+            extra = bundle.MIGRATIONS[count] if count < 4 else "V5__unknown.sql"
             (target/extra).touch()
             with self.assertRaises(ValueError):
                 bundle.verified_manifest(folder, trusted)
@@ -110,6 +110,7 @@ class Commands(unittest.TestCase):
         v1 = ["1", "SQL", "V1__schema.sql", True, -1803812396]
         v2 = ["2", "SQL", "V2__interactive_mcp.sql", True, -507970979]
         v3 = ["3", "SQL", "V3__interactive_execution.sql", True, 278282409]
+        v4 = ["4", "SQL", "V4__message_notices.sql", True, -338473092]
         db.empty = True
         db.baseline(files)
         db.empty = False
@@ -123,12 +124,16 @@ class Commands(unittest.TestCase):
             db.baseline(files[:2], complete=True)
             db.baseline(files)
             query.return_value = json.dumps([v1, v2, v3])
+            db.baseline(files[:3], complete=True)
+            db.baseline(files)
+            query.return_value = json.dumps([v1, v2, v3, v4])
             db.baseline(files, complete=True)
             with self.assertRaises(ValueError):
                 db.baseline(files[:2])
             for rows in ([], [v2], [v1, v1], [v2, v1], [v1, ["3", *v2[1:]]],
                          [v1, [*v2[:3], False, v2[-1]]], [[*v1[:-1], 0], v2],
-                         [v1, [*v2[:-1], 0]], [v1, v2, [*v3[:-1], 0]], [v1, v2, v3, v3]):
+                         [v1, [*v2[:-1], 0]], [v1, v2, [*v3[:-1], 0]], [v1, v2, v3, v3],
+                         [v1, v2, v4], [v1, v2, v3, [*v4[:-1], 0]]):
                 query.return_value = json.dumps(rows)
                 with self.subTest(rows=rows), self.assertRaises(ValueError):
                     db.baseline(files)

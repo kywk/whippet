@@ -1,0 +1,12 @@
+{
+  "title": "用 Docker Compose 快速開始",
+  "cmdTitle": "啟動本機環境",
+  "copyBtn": "複製指令",
+  "copiedBtn": "已複製",
+  "copyFailBtn": "請手動複製",
+  "copyAria": "已複製啟動指令到剪貼簿",
+  "stepsTitle": "執行範例測試",
+  "st1Desc": "開啟 http://localhost:18080，以 QA User 登入。",
+  "st2Desc": "執行「固定頁面：成功範例」，查看 Playwright 報告。",
+  "linkDeploy": "正式部署指南"
+}

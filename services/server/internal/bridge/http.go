@@ -15,6 +15,7 @@ import (
 
 	"github.com/whippet/whippet/services/server/internal/agentaccess"
 	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/notice"
 )
 
 const bodyLimit = 2 << 20
@@ -58,7 +59,7 @@ func (s *Service) Handler() http.Handler {
 	s.registerCredentialRoutes(mux, auth)
 	s.registerEvidenceRoutes(mux, auth)
 	mux.HandleFunc("/api/agent/v1/", func(w http.ResponseWriter, _ *http.Request) {
-		writeErr(w, bErr(http.StatusNotFound, "not_found", "route not found"))
+		writeErr(w, notFound("route not found"))
 	})
 	return mux
 }
@@ -78,12 +79,12 @@ func bearer(r *http.Request) (string, bool) {
 func readJSON(w http.ResponseWriter, r *http.Request, dst any) error {
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, bodyLimit))
 	if err != nil || core.StrictJSONNoDuplicates(raw) != nil {
-		return errInvalid("內容不是有效 JSON")
+		return errInvalid(notice.BodyNotJSON.Text())
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
 	if d.Decode(dst) != nil {
-		return errInvalid("內容含未知欄位或型別錯誤")
+		return errInvalid(notice.BodyFieldsInvalid.Text())
 	}
 	return nil
 }
@@ -93,7 +94,9 @@ type errBody struct {
 	Message   string `json:"message"`
 	TraceID   string `json:"traceId"`
 	Retryable bool   `json:"retryable"`
-	Reason    string `json:"reason,omitempty"`
+	// Reason is the code of the sentence in Message.
+	Reason notice.Code    `json:"reason,omitempty"`
+	Params map[string]any `json:"params,omitempty"`
 }
 
 func writeErr(w http.ResponseWriter, err error) {
@@ -107,11 +110,11 @@ func writeErr(w http.ResponseWriter, err error) {
 		w.Header().Set("Retry-After", strconv.Itoa(secs))
 	}
 	var ae *agentaccess.Error
-	body, status := errBody{Code: "internal", Message: "伺服器暫時無法處理", TraceID: trace, Retryable: true}, http.StatusInternalServerError
+	body, status := errBody{Code: "internal", Message: notice.BridgeInternal.Text().Message, Reason: notice.BridgeInternal, TraceID: trace, Retryable: true}, http.StatusInternalServerError
 	if errors.As(err, &ae) {
-		body, status = errBody{Code: ae.Code, Message: ae.Reason, TraceID: trace, Retryable: ae.Retryable}, ae.Status
+		body, status = errBody{Code: ae.Code, Message: ae.Reason, Reason: ae.Notice.Code, Params: ae.Notice.Params, TraceID: trace, Retryable: ae.Retryable}, ae.Status
 	} else if errors.Is(err, core.ErrInvalid) {
-		body, status = errBody{Code: "invalid_request", Message: "請求無效", TraceID: trace}, http.StatusBadRequest
+		body, status = errBody{Code: "invalid_request", Message: notice.BridgeRequestInvalid.Text().Message, Reason: notice.BridgeRequestInvalid, TraceID: trace}, http.StatusBadRequest
 	} else {
 		slog.Error("bridge request failed", "traceId", trace, "error", err.Error())
 	}

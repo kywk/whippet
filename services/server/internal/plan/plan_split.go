@@ -209,7 +209,7 @@ func (p *Service) SplitPlanStage(ctx context.Context, id, stageID string, reques
 	plan.Revision++
 	plan.ContextRevision++
 	plan.ThroughStageID = nil
-	plan.Error = nil
+	plan.setError(nil)
 	if err = p.tests.AdvancePlanContext(ctx, tx, s.ID); err != nil {
 		return nil, err
 	}

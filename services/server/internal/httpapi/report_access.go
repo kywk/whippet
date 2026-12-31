@@ -7,6 +7,7 @@ import (
 
 	"github.com/whippet/whippet/services/server/internal/core"
 	"github.com/whippet/whippet/services/server/internal/customreport"
+	"github.com/whippet/whippet/services/server/internal/notice"
 	rundomain "github.com/whippet/whippet/services/server/internal/run"
 )
 
@@ -20,7 +21,7 @@ func (a *API) redirectReport(w http.ResponseWriter, r *http.Request, runID, name
 	}
 	proof, ok := a.adminSessions.ReportGrant(cookie, runID, time.Now())
 	if !ok {
-		writeError(w, http.StatusUnauthorized, "unauthorized", "請先登入 Whippet。")
+		writeNotice(w, http.StatusUnauthorized, "unauthorized", notice.SignInRequired.Text())
 		return true
 	}
 	w.Header().Set("Referrer-Policy", "no-referrer")
@@ -68,7 +69,7 @@ func (a *API) reportViewAttachment(w http.ResponseWriter, r *http.Request) {
 	session, originHash, valid := a.adminSessions.ReadReportGrant(r.PathValue("reportGrant"), id, time.Now())
 	cookie, presented := adminCookie(r)
 	if !valid || (presented && sha256.Sum256([]byte(cookie)) != originHash) {
-		writeError(w, http.StatusUnauthorized, "unauthorized", "報告附件連結已失效。")
+		writeNotice(w, http.StatusUnauthorized, "unauthorized", notice.ReportLinkExpired.Text())
 		return
 	}
 	users := a.services.Users

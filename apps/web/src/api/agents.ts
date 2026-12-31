@@ -105,6 +105,7 @@ function parseAgentPairing(value: unknown): AgentPairing {
   return {
     code: string(data.code), expiresAt: string(data.expiresAt), installCommand: string(data.installCommand),
     installSteps: data.installSteps == null ? [] : array(data.installSteps, string),
+    installStepCodes: data.installStepCodes == null ? undefined : array(data.installStepCodes, string),
   };
 }
 function parseAgentWork(value: unknown): AgentInstanceWork {
@@ -119,7 +120,7 @@ function parseAgentInstance(value: unknown): AgentInstance {
   const data = record(value);
   const caps = data.capabilities == null ? {} : record(data.capabilities);
   return {
-    id: string(data.id), name: optionalString(data.name), state: choice(data.state, ['pending', 'connected', 'revoked'] as const),
+    id: string(data.id), name: optionalString(data.name), nameCode: optionalString(data.nameCode), state: choice(data.state, ['pending', 'connected', 'revoked'] as const),
     version: optionalString(data.version), skills: caps.skills == null ? [] : array(caps.skills, string), playwright: optionalString(caps.playwright),
     browsers: caps.browsers == null ? [] : array(caps.browsers, string), capacity: optionalNumber(data.capacity) ?? 0,
     activeAttempts: optionalNumber(data.activeAttempts) ?? 0, generation: optionalNumber(data.generation), heartbeatSeconds: optionalNumber(data.heartbeatSeconds),

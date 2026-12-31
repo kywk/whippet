@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/notice"
 	"github.com/whippet/whippet/services/server/internal/testcase"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
@@ -169,7 +170,7 @@ func (p *Service[R]) completeAuthoring(ctx context.Context, tx *sql.Tx, c *autho
 		plan.changed = false
 		plan.requestValidation = false
 		if c.draft.Revision == c.baseRevision {
-			plan.message += "\n\n編輯背景已變更，建議未自動套用或驗證；請先檢視差異。"
+			plan.note(notice.ContextChanged.Text())
 		}
 	}
 	var appliedRevision *int
@@ -191,7 +192,7 @@ func (p *Service[R]) completeAuthoring(ctx context.Context, tx *sql.Tx, c *autho
 	}
 	newTestNeeded := output.NewTestNeeded && snapshotMatches && (strings.TrimSpace(c.draft.Script) != "" || c.session.SourceVersionID != nil)
 	if _, err = appendAssistantReply(ctx, tx, core.NewID(), c.session.ConversationID, plan.message, c.runID, c.baseRevision,
-		appliedRevision, plan.proposedScript, validationID, newTestNeeded); err != nil {
+		appliedRevision, plan.proposedScript, validationID, newTestNeeded, plan.notices); err != nil {
 		return CompletionResult{}, err
 	}
 	var recap *string
@@ -239,7 +240,7 @@ func (p *Service[R]) readAuthorOutput(ctx context.Context, tx *sql.Tx, c *author
 // savePartial records unfinished work. Only a matching snapshot can be
 // continued, and only a checkpoint names the revision it was applied to.
 func savePartial(ctx context.Context, tx *sql.Tx, c *authorCompletion, output AuthorPartialOutput, snapshotMatches bool) error {
-	partial := AuthorPartial{AuthorPartialOutput: output}
+	partial := AuthorPartial{AuthorPartialOutput: output, Notices: notice.FromWorker(output.NextStep)}
 	var continuationContext *int64
 	if snapshotMatches {
 		next := c.session.ContextRevision + 1
@@ -265,17 +266,17 @@ func (p *Service[R]) enqueueRequestedValidation(ctx context.Context, tx *sql.Tx,
 	}
 	switch {
 	case errors.Is(err, workspacedomain.ErrArchiving):
-		plan.message += "\n\nworkspace_archiving：工作區封存中，草稿已保留。還原後可另行驗證。"
+		plan.note(notice.ValidationArchiving.Text())
 		return nil, p.runs.RecordArchiveProgress(ctx, tx, c.runID)
 	case errors.Is(err, workspacedomain.ErrScopeConfirmation):
-		plan.message += "\n\nscope_confirmation_required：AI 套用後的草稿尚無有效確認範圍，未排驗證；草稿已保存。"
+		plan.note(notice.ValidationScopeMissing.Text())
 		return nil, nil
 	case err != nil:
 		return nil, err
 	}
 	validation, err := p.runs.EnqueueValidation(ctx, tx, c.draft, c.runID)
 	if errors.Is(err, core.ErrAgentUnavailable) || errors.Is(err, core.ErrForbidden) {
-		plan.message += "\n\n未排入瀏覽器驗證，請由具權限的使用者在工作區恢復派工後執行。"
+		plan.note(notice.ValidationNotQueued.Text())
 		return nil, nil
 	}
 	if err != nil {

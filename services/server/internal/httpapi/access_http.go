@@ -14,6 +14,7 @@ import (
 
 	"github.com/whippet/whippet/services/server/internal/access"
 	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/notice"
 )
 
 const requestTimeout = 30 * time.Second
@@ -118,14 +119,14 @@ func browserWrite(method string) bool {
 func (a *API) authenticatePlatform(w http.ResponseWriter, r *http.Request, viewer bool) (core.Actor, access.Session, bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	if len(r.Header.Values("Authorization")) != 0 {
-		writeError(w, http.StatusForbidden, "forbidden", "此 API 使用平台登入身分。")
+		writeNotice(w, http.StatusForbidden, "forbidden", notice.PlatformSignInOnly.Text())
 		return core.Actor{}, access.Session{}, false
 	}
 	cookie, presented := adminCookie(r)
 	bootstrap := !presented && a.adminHeaderValid(r)
 	session, valid := a.adminSessions.Lookup(cookie, time.Now())
 	if !valid && !bootstrap {
-		writeError(w, http.StatusUnauthorized, "unauthorized", "請先登入 Whippet。")
+		writeNotice(w, http.StatusUnauthorized, "unauthorized", notice.SignInRequired.Text())
 		return core.Actor{}, access.Session{}, false
 	}
 	if !a.platformOriginAllowed(r, viewer || !bootstrap && browserWrite(r.Method)) {
@@ -138,13 +139,13 @@ func (a *API) authenticatePlatform(w http.ResponseWriter, r *http.Request, viewe
 	}
 	users := a.services.Users
 	if users == nil {
-		writeError(w, http.StatusServiceUnavailable, "users_unavailable", "使用者資料暫時無法使用。")
+		writeNotice(w, http.StatusServiceUnavailable, "users_unavailable", notice.UsersUnavailable.Text())
 		return core.Actor{}, access.Session{}, false
 	}
 	user, err := users.PlatformUser(r.Context(), session.UserID)
 	if err != nil {
 		if errors.Is(err, core.ErrNotFound) {
-			writeError(w, http.StatusUnauthorized, "unauthorized", "請先登入 Whippet。")
+			writeNotice(w, http.StatusUnauthorized, "unauthorized", notice.SignInRequired.Text())
 		} else {
 			a.fail(w, err)
 		}
@@ -298,7 +299,7 @@ func (a *API) devLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.adminToken != "" && !a.adminHeaderValid(r) {
-		writeError(w, http.StatusUnauthorized, "unauthorized", "請輸入管理 key。")
+		writeNotice(w, http.StatusUnauthorized, "unauthorized", notice.AdminKeyRequired.Text())
 		return
 	}
 	var body struct {
@@ -318,7 +319,7 @@ func (a *API) devLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	users := a.services.Users
 	if users == nil {
-		writeError(w, http.StatusServiceUnavailable, "users_unavailable", "使用者資料暫時無法使用。")
+		writeNotice(w, http.StatusServiceUnavailable, "users_unavailable", notice.UsersUnavailable.Text())
 		return
 	}
 	user, err := users.PlatformUser(r.Context(), body.UserID)
@@ -329,7 +330,7 @@ func (a *API) devLogin(w http.ResponseWriter, r *http.Request) {
 	cookie, _ := adminCookie(r)
 	value, ok := a.adminSessions.Issue(user.ID, cookie)
 	if !ok {
-		writeError(w, http.StatusServiceUnavailable, "session_capacity", "登入工作階段已滿，請稍後再試。")
+		writeNotice(w, http.StatusServiceUnavailable, "session_capacity", notice.SessionCapacity.Text())
 		return
 	}
 	a.setAdminCookie(w, r, value, int(access.AdminSessionLifetime.Seconds()))

@@ -46,8 +46,10 @@ try {
     for (const lang of ['en', 'zh-TW', 'zh-TW', 'en']) {
       const button = page.locator('[data-locale="' + lang + '"]');
       await button.click();
+      // The language changes once its pack has loaded.
+      await page.locator('html[lang="' + lang + '"]').waitFor();
       const label = lang === 'en' ? english : chinese;
-      assert.equal(await page.locator('html').getAttribute('lang'), lang === 'en' ? 'en' : 'zh-Hant-TW');
+      assert.equal(await page.locator('html').getAttribute('lang'), lang);
       assert.equal(await button.getAttribute('aria-pressed'), 'true');
       assert.equal(await page.locator('.feature-tabs [aria-selected=true]').innerText(), label);
       assert.equal(await iframe.getAttribute('title'), label);

@@ -3,7 +3,7 @@ import type { AgentRole } from './agentTypes';
 
 export interface AgentPairingRequest { roles: AgentRole[]; workspaceIds: string[] }
 /** 一次性碼只在簽發回應出現；Web 不持久化，重新整理即消失。 */
-export interface AgentPairing { code: string; expiresAt: string; installCommand: string; installSteps: string[] }
+export interface AgentPairing { code: string; expiresAt: string; installCommand: string; installSteps: string[]; installStepCodes?: string[] }
 
 export type AgentWorkPhase = 'leased' | 'running' | 'cancelling' | 'reconciling' | 'collecting' | 'closed';
 export interface AgentInstanceWork {
@@ -20,6 +20,7 @@ export type AgentInstanceState = 'pending' | 'connected' | 'revoked';
 export interface AgentInstance {
   id: string;
   name?: string;
+  nameCode?: string;
   state: AgentInstanceState;
   version?: string;
   skills: string[];

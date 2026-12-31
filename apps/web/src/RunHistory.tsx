@@ -57,7 +57,7 @@ export function RunHistory({ api, apiBase, runs, group, showReportChoice, loadin
           <FeedbackReportLink url={latest.feedbackReportUrl} />
         </div>
         <RunProblem run={latest} />
-        {latest.kind !== 'author' && latest.error ? <details className="error-details"><summary>{t('test.viewTechnicalDetails')}</summary><pre className="run-error">{diagnostic(latest.error)}</pre></details> : null}
+        {latest.kind !== 'author' && latest.error ? <details className="error-details"><summary>{t('test.viewTechnicalDetails')}</summary><pre className="run-error">{diagnostic(latest.error, latest.errorCode)}</pre></details> : null}
         {isActiveRun(latest) && (onWatch || onRun) ? <div className="action-row">
           {onWatch && canWatchRun(latest) ? <button className="button secondary compact" onClick={() => onWatch(latest)}>{t('common.watchLive')}</button> : null}
           {onRun ? <CancelRunButton api={api} run={latest} onUpdated={onRun} /> : null}

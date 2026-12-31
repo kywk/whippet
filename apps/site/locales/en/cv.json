@@ -1,0 +1,9 @@
+{
+  "title": "Testing a checkout discount",
+  "s1Title": "Set the expected total",
+  "s1Desc": "“In the cart, enter WELCOME10 and click Apply. Check that the NT$100 discount brings the total from NT$1,000 to NT$900.”",
+  "s2Title": "Check the result",
+  "s2Desc": "The original script checked only the total. Review the updated script and its run report to check both the discount and the final total.",
+  "s3Title": "Rerun before the next release",
+  "s3Desc": "Once published, the test runs on a Worker without AI. The team can compare each new run against the same expected results."
+}

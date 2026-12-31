@@ -1,4 +1,5 @@
 import { t, useLocale } from './i18n';
+import { noticed } from './notices';
 import { diagnostic } from './AdvancedInfo';
 import { ConversationPlan } from './ConversationPlan';
 import { MessageReceipt, ReceiptHistory, receiptPending, useConversationInput } from './ConversationState';
@@ -372,9 +373,8 @@ export function ConversationPanel({ workflowSequence, api, apiBase, testId, edit
     ?? (aiExploration?.available && trackedRun && canWatchRun(trackedRun) ? trackedRun : undefined);
   const watchAction = watchRun ? <button className="button secondary compact" onClick={() => onWatch(watchRun)}>{t('common.watchLive')}</button> : null;
   const scrollWatch = `${lastMessage?.sequence ?? ''}:${similarTest?.id ?? ''}:${pendingTurn}:${trackedRun?.progressEvents?.length ?? 0}:${trail.step}:${trail.running}:${failedRun?.id ?? ''}:${loading}`;
-  const repairPrompt = planMode
-    ? '請根據目前 Plan 與失敗原因提出修訂建議。'
-    : '請根據最新驗證失敗原因排查問題，提出修正候選並要求獨立正式驗證。';
+  // 隨介面語言送出。Server 與 Worker 以關鍵字分類意圖，兩種句子都有分類測試（stage.test.ts、notice_test.go）。
+  const repairPrompt = planMode ? t('editor.suggestPlanChangesPrompt') : t('editor.investigateValidationFailurePrompt');
 
   const trailFooter = <>
     <span className="foot-note">{trail.running ? t('editor.youCanLeaveTheTaskContinues') : trail.awaitingPublish ? t('editor.theSummaryIsDoneCheckWhether') : null}</span>
@@ -456,7 +456,7 @@ export function ConversationPanel({ workflowSequence, api, apiBase, testId, edit
         <h3>{t('editor.partiallyComplete', { value: partialRun.authorPartial!.reason === 'checkpoint_saved' ? t('editor.candidateSaved') : t('editor.budgetUsedUp') })}</h3>
         <details className="advanced-info"><summary>{t('common.moreDetails')}</summary>{t('editor.taskId', { id: partialRun.id })}</details>
         <p>{t('editor.expectedDraftVersion', { value: expectedRevision ?? t('common.unknown') })}</p>
-        <p className="summary-content">{t('editor.nextStep', { nextStep: partialRun.authorPartial!.nextStep })}</p>
+        <p className="summary-content">{t('editor.nextStep', { nextStep: noticed(partialRun.authorPartial!.nextStep, partialRun.authorPartial!.notices) })}</p>
         <p>{partialRun.authorPartial!.checkpoint?.moduleHash ? t('editor.theSharedStepsAndRelatedSettings') : partialRun.authorPartial!.checkpoint ? t('editor.theLastCandidateThatPassedA') : t('editor.noTrialRunPassedSoNo')}</p>
         <p className="inline-hint">{t('editor.theDraftBackgroundAndRunResources')}</p>
         {!partialMatches ? <p className="blocked-hint">{t('editor.cannotContinueTheOriginalTaskDoes')}</p> : null}
@@ -559,12 +559,12 @@ const ConversationMessage = memo(function ConversationMessage({ avatar, message,
   const hasScript = message.hasProposedScript || message.appliedRevision !== undefined;
   const validationFailed = validation?.status === 'failed';
   return <AssistantTurn avatar={avatar} time={message.createdAt}>
-    {message.content ? <p className="message-content">{message.content}</p> : null}
+    {message.content ? <p className="message-content">{noticed(message.content, message.notices)}</p> : null}
     {actions}
     {hasScript ? <ScriptChange message={message} loadScript={loadScript} candidateDisabled={candidateDisabled} run={run} onUseCandidate={onUseCandidate} /> : null}
     {message.validationRunId ? <section className="artifact validation" aria-label={t('editor.continuationValidation')}>
       <header className="artifact-head"><strong>{t('editor.continuationValidation')}</strong>{validation ? <RunStatusBadge run={validation} /> : null}</header>
-      <div className="artifact-body">{validation ? <><ReportLink reportUrl={validation.reportUrl} apiBase={apiBase} label={t('editor.viewContinuationValidationReport')} /><RunProblem run={validation} />{validation.error ? <details className="error-details"><summary>{t('editor.viewTechnicalDetails')}</summary><pre className="run-error">{diagnostic(validation.error)}</pre></details> : null}</> : <button className="button quiet compact" onClick={onRefreshRuns}>{t('editor.refreshValidationRuns')}</button>}</div>
+      <div className="artifact-body">{validation ? <><ReportLink reportUrl={validation.reportUrl} apiBase={apiBase} label={t('editor.viewContinuationValidationReport')} /><RunProblem run={validation} />{validation.error ? <details className="error-details"><summary>{t('editor.viewTechnicalDetails')}</summary><pre className="run-error">{diagnostic(validation.error, validation.errorCode)}</pre></details> : null}</> : <button className="button quiet compact" onClick={onRefreshRuns}>{t('editor.refreshValidationRuns')}</button>}</div>
       {validationFailed && latest ? <footer className="artifact-foot">
         <span className="foot-note">{t('editor.validationFailedAskAiToInvestigate')}</span>
         <span className="foot-actions"><button className="button secondary compact" disabled={candidateDisabled} onClick={onRequestRepair}>{t('editor.askAiToInvestigateAndFix')}</button></span>

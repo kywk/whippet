@@ -3,11 +3,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { DEFAULT_DEV_USER, DEV_IDENTITIES } from './access';
 import { ApiError, errorMessage } from './api';
 import { Loading, Notice } from './components';
-import { DisplayPreferences } from './DisplayPreferences';
+import { DisplayPreferences, LocaleNotice } from './DisplayPreferences';
 import { ArrowRightIcon, SlidersIcon } from './icons';
 import { workspaceHref } from './navigation';
 import { WorkspaceView } from './WorkspaceView';
-import whippetIllustration from './assets/brand/login-art.webp';
+import whippetIllustration from './assets/brand/hero.webp';
 import type { DevUser, WhippetApi } from './types';
 
 export interface AppProps {
@@ -96,12 +96,13 @@ export function App({ api, apiBase }: AppProps) {
   return (
     <>
       <a className="skip-link" href="#main">{t('shell.skipToMainContent')}</a>
+      <LocaleNotice />
       {user === undefined ? <main id="main" tabIndex={-1}><Loading text={t('shell.checkingSignIn')} /></main> : !user ? (
         <main id="main" className="login-layout">
           <button type="button" className="ds-prefs-button" popoverTarget="login-preferences"><SlidersIcon />{t('shell.display')}</button>
           <div id="login-preferences" className="ds-prefs" role="group" aria-label={t('shell.display')} popover="auto"><DisplayPreferences /></div>
           <section className="login-brand ds-art" aria-hidden="true">
-            <img className="login-illustration" src={whippetIllustration} width={640} height={640} alt="" />
+            <img className="login-illustration" src={whippetIllustration} width={1280} height={720} alt="" />
             <strong>Whippet</strong>
             <span>{t('shell.automatedTestingWorkbench')}</span>
           </section>

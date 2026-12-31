@@ -97,9 +97,9 @@ export function WorkspaceOverview({ workspace, titleRef, tests, testsLoading, te
       {testsError ? <Notice message={t('shell.couldNotLoadTheTestList', { testsError })} retry={onRefreshTests} /> : null}
       {!canReadRuns && <p role="status">{t('shell.youDoNotHaveAccessTo')}</p>}
       {canReadRuns && <dl className="workspace-metrics" aria-label={t('shell.workspaceStatistics')} aria-busy={canReadRuns && formalRuns.loading && !runsReady}>
-        <Metric label={t('shell.tests2')} icon={<ReportIcon />} value={testsReady ? formatNumber(cases) : '—'} detail={testsReady ? t('shell.published', { format: formatNumber(publishedCases) }) : t('shell.allTests')} />
-        <Metric label={t('shell.publishedSharedSteps')} icon={<BookIcon />} value={testsReady ? formatNumber(publishedModules) : '—'} detail={testsReady ? t('shell.sharedInTotal', { format: formatNumber(modules) }) : t('shell.sharedSteps')} />
-        <Metric label={t('shell.publishedRunsLast7Days')} icon={<PlayIcon />} value={runsReady ? formatNumber(weeklyRuns) : '—'} detail={runsReady ? t('shell.counted', { format: formatNumber(completed) }) : t('shell.byCreationTime')} />
+        <Metric label={t('shell.tests2')} icon={<ReportIcon />} value={testsReady ? formatNumber(cases) : '—'} detail={testsReady ? t('shell.published', { format: publishedCases }) : t('shell.allTests')} />
+        <Metric label={t('shell.publishedSharedSteps')} icon={<BookIcon />} value={testsReady ? formatNumber(publishedModules) : '—'} detail={testsReady ? t('shell.sharedInTotal', { count: modules }) : t('shell.sharedSteps')} />
+        <Metric label={t('shell.publishedRunsLast7Days')} icon={<PlayIcon />} value={runsReady ? formatNumber(weeklyRuns) : '—'} detail={runsReady ? t('shell.counted', { count: completed }) : t('shell.byCreationTime')} />
         <div className="workspace-metric workspace-outcome">
           <dt>{t('shell.passRateLast7Days')}</dt>
           <dd className="workspace-metric-value">
@@ -108,8 +108,8 @@ export function WorkspaceOverview({ workspace, titleRef, tests, testsLoading, te
           </dd>
           <dd className="workspace-metric-detail">
             {passRate === undefined ? runsReady ? t('shell.noResultsToCalculateYet') : t('shell.excludesCanceledAndRunning') : <>
-              <span className="outcome-ok">{t('shell.passed', { format: formatNumber(passed) })}</span>
-              <span className={unsuccessful ? 'outcome-bad' : undefined}>{t('shell.failed', { format: formatNumber(unsuccessful) })}</span>
+              <span className="outcome-ok">{t('shell.passed', { format: passed })}</span>
+              <span className={unsuccessful ? 'outcome-bad' : undefined}>{t('shell.failed', { format: unsuccessful })}</span>
             </>}
           </dd>
         </div>
@@ -122,7 +122,7 @@ export function WorkspaceOverview({ workspace, titleRef, tests, testsLoading, te
             <div className="workspace-run-tools">
               {currentPage > 1 || page?.nextAfter ? <nav className="workspace-run-pages" aria-label={t('shell.recentPublishedRunPages')}>
                 <button type="button" className="button quiet compact" aria-label={t('shell.previous')} title={t('shell.previous')} disabled={currentPage === 1} onClick={() => setPageAfters(pageAfters.slice(0, -1))}><ChevronRightIcon /></button>
-                <span role="status">{t('shell.page', { format: formatNumber(currentPage) })}</span>
+                <span role="status">{t('shell.page', { format: currentPage })}</span>
                 <button type="button" className="button quiet compact" aria-label={t('shell.next')} title={t('shell.next')} disabled={!page?.nextAfter} onClick={() => {
                   if (page?.nextAfter) setPageAfters([...pageAfters, page.nextAfter]);
                 }}><ChevronRightIcon /></button>
@@ -192,11 +192,11 @@ function WorkspaceScope({ workspace }: { workspace: WorkspaceDetail }) {
       </div> : null}
       <dl className="workspace-scope-meta">
         <div className="workspace-scope-url"><dt>{t('shell.defaultTestUrl')}</dt><dd>{workspace.defaultTestUrl || t('shell.notSet')}</dd></div>
-        <div><dt>{t('shell.runTimeout')}</dt><dd>{t('shell.formatFormatFormat', { format: formatNumber(workspace.timeoutMs / 1000) })}</dd></div>
+        <div><dt>{t('shell.runTimeout')}</dt><dd>{t('shell.formatFormatFormat', { count: workspace.timeoutMs / 1000 })}</dd></div>
         {config ? <>
-          <div><dt>{t('shell.requiredServices')}</dt><dd>{t('shell.formatFormat', { format: formatNumber(config.dependencies.length) })}</dd></div>
-          {config.testAccounts.length ? <div><dt>{t('shell.testAccount')}</dt><dd>{t('shell.formatFormat2', { format: formatNumber(config.testAccounts.length) })}</dd></div>
-            : <div><dt>{t('shell.signInRole')}</dt><dd>{t('shell.formatFormat', { format: formatNumber(config.loginRoles.length) })}</dd></div>}
+          <div><dt>{t('shell.requiredServices')}</dt><dd>{t('shell.formatFormat', { format: config.dependencies.length })}</dd></div>
+          {config.testAccounts.length ? <div><dt>{t('shell.testAccount')}</dt><dd>{t('shell.formatFormat2', { format: config.testAccounts.length })}</dd></div>
+            : <div><dt>{t('shell.signInRole')}</dt><dd>{t('shell.formatFormat', { format: config.loginRoles.length })}</dd></div>}
         </> : null}
       </dl>
     </div>

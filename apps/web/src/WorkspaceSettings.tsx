@@ -1,5 +1,4 @@
 import { t } from './i18n';
-import { formatNumber } from './time';
 import { capabilityReason } from './capabilities';
 import type { WorkspaceCapability, WorkspaceConfig, WorkspaceDetail, WorkspaceSiteReadiness, WorkspaceTarget, WorkspaceTestScope } from './types';
 
@@ -61,7 +60,7 @@ export function WorkspaceConfigView({ config, targets, interview }: {
     <h4>{t('settings.requiredServices')}</h4>{config.dependencies.length ? <ul className="workspace-snapshot-sites">{config.dependencies.map((site) => <li key={site.origin}><strong>{site.name}</strong><p>{site.origin}</p><p>{t('settings.purpose', { value: ({ login: t('settings.signIn'), api: 'API', cdn: 'CDN' })[site.purpose] })}</p></li>)}</ul> : <p className="muted">{t('settings.noRequiredServicesListed')}</p>}
     <h4>{t('settings.excluded')}</h4><p className="summary-content">{config.excludedOrigins.length ? config.excludedOrigins.join('\n') : t('settings.noExcludedOriginsListed')}</p><p className="summary-content">{config.exclusions || t('settings.noOtherExclusionsDescribed')}</p><p className="inline-hint">{t('settings.writtenExclusionsGiveBackgroundOnlyNatural')}</p>
     <h4>{t('settings.signInRoles')}</h4>{config.loginRoles.length ? <ul className="workspace-snapshot-sites">{config.loginRoles.map((role, index) => <li key={role.roleId ?? index}><strong>{role.name}</strong><p>{t('settings.formSignIn', { loginOrigin: role.loginOrigin })}</p><p className="inline-hint">{t('settings.role2', { value: role.roleId ?? t('settings.waitingForTheServerToAssign') })}</p></li>)}</ul> : <p className="muted">{t('settings.noSignInRolesListed')}</p>}
-    <dl className="ds-facts workspace-snapshot-meta"><dt>{t('settings.defaultUrl')}</dt><dd>{config.defaultTestUrl || t('common.notSet')}</dd><dt>{t('settings.runTimeout')}</dt><dd>{t('settings.ms', { value: formatNumber(config.timeoutMs) })}</dd></dl>
+    <dl className="ds-facts workspace-snapshot-meta"><dt>{t('settings.defaultUrl')}</dt><dd>{config.defaultTestUrl || t('common.notSet')}</dd><dt>{t('settings.runTimeout')}</dt><dd>{t('settings.ms', { value: config.timeoutMs })}</dd></dl>
   </div>;
 }
 

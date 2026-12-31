@@ -269,6 +269,10 @@ func TestBridgeFlowUnclaimedTimesOut(t *testing.T) {
 	if st != "timed_out" || msg == "" {
 		t.Fatalf("%s %q", st, msg)
 	}
+	view, err := f.p.RunService.Run(f.ctx, run)
+	if err != nil || msg != "外部 Agent 未在時限內領取這項工作，已自動結束；可稍後重試或檢查 Agent 是否在線。" || view.Error != msg || view.ErrorCode != "agent_unclaimed" {
+		t.Fatalf("%q %q %v", view.Error, view.ErrorCode, err)
+	}
 }
 
 type seatFlow struct {

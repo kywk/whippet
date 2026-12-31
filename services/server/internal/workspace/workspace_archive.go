@@ -4,13 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
 	"github.com/whippet/whippet/services/server/internal/access"
 	"github.com/whippet/whippet/services/server/internal/access/audit"
 	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/notice"
 )
 
 type ArchiveStatus string
@@ -22,9 +22,9 @@ const (
 )
 
 var (
-	ErrArchiving          = fmt.Errorf("%w: 工作區封存中，暫停接受新工作。", core.ErrConflict)
-	ErrArchived           = fmt.Errorf("%w: 工作區已封存。", core.ErrConflict)
-	ErrManagementRevision = fmt.Errorf("%w: 工作區管理資料已更新，請重新載入。", core.ErrConflict)
+	ErrArchiving          = notice.Wrap(core.ErrConflict, notice.WorkspaceArchiving)
+	ErrArchived           = notice.Wrap(core.ErrConflict, notice.WorkspaceArchived)
+	ErrManagementRevision = notice.Wrap(core.ErrConflict, notice.ManagementRevisionStale)
 )
 
 func (s ArchiveStatus) WorkError() error {

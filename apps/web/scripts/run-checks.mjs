@@ -13,6 +13,7 @@ const checks = [
   // Longest first, so parallel slots finish together.
   ['chat-workspace', 'check-chat-plan.mjs', '--workspace'], ['retry', 'check-stage-retry.mjs'], ['qa-flow', 'check-qa-w206.mjs'],
   ['publish', 'check-publish-settle.mjs'], ['report', 'check-custom-report-ui.mjs'], ['history', 'check-test-history.mjs'],
+  ['added-language', 'check-added-language.mjs'],
   ['navigation', 'check-navigation.mjs'], ['site-locale', '../../../scripts/site/check-locale.mjs'], ['overview', 'check-workspace-overview.mjs'], ['chat', 'check-chat-plan.mjs'],
 ];
 const filter = process.argv.slice(2);

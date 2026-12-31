@@ -3,6 +3,7 @@ package workspace
 import (
 	"context"
 	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/notice"
 )
 
 func markProposalStale(ctx context.Context, q core.Execer, proposalID, reason string) error {
@@ -57,7 +58,7 @@ func stalePendingProposals(ctx context.Context, q core.Execer, workspaceID strin
 }
 
 func appendInterviewReply(ctx context.Context, q core.Execer, conversationID, message, runID string) error {
-	_, err := q.ExecContext(ctx, `INSERT INTO messages(id,conversation_id,role,content,run_id) VALUES($1,$2,'assistant',$3,$4)`, core.NewID(), conversationID, message, runID)
+	_, err := q.ExecContext(ctx, `INSERT INTO messages(id,conversation_id,role,content,run_id,notices) VALUES($1,$2,'assistant',$3,$4,$5)`, core.NewID(), conversationID, message, runID, notice.Encode(notice.FromWorker(message)))
 	return err
 }
 
@@ -96,14 +97,14 @@ func ReadConversation(ctx context.Context, q core.QueryDB, id string) (Workspace
 	if err != nil {
 		return c, core.DBError(err)
 	}
-	rows, err := q.QueryContext(ctx, `SELECT id,role,content,created_at,run_id FROM messages WHERE conversation_id=$1 ORDER BY sequence`, c.ID)
+	rows, err := q.QueryContext(ctx, `SELECT id,role,content,created_at,run_id,notices FROM messages WHERE conversation_id=$1 ORDER BY sequence`, c.ID)
 	if err != nil {
 		return c, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var m Message
-		if err := rows.Scan(&m.ID, &m.Role, &m.Content, &m.CreatedAt, &m.RunID); err != nil {
+		if err := rows.Scan(&m.ID, &m.Role, &m.Content, &m.CreatedAt, &m.RunID, &m.Notices); err != nil {
 			return c, err
 		}
 		m.CreatedAt = m.CreatedAt.UTC()

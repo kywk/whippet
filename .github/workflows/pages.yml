@@ -8,6 +8,7 @@ on:
       - "apps/site/**"
       - "apps/web/**"
       - "scripts/site/**"
+      - "scripts/dogstack-i18n-check.mjs"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 

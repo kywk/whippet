@@ -1,4 +1,5 @@
 import { t } from './i18n';
+import { noticed } from './notices';
 import { diagnostic } from './AdvancedInfo';
 import { useEffect, useState } from 'react';
 import { formatDate, ReportLink } from './components';
@@ -50,17 +51,17 @@ export function PlanRecovery({ plan, controls, api, apiBase, workspace, disabled
     {unavailable && <p>{t('plan.theOriginalStepRecordCannotBe')}</p>}
     {difference && <details>
       <summary>{t('plan.viewDifferences')}</summary>
-      <p>{diagnostic(evidence?.error || stage?.error) || t('plan.noItemizedResults')}</p>
+      <p>{diagnostic(evidence?.error || stage?.error, evidence?.error ? evidence.errorCode : undefined) || t('plan.noItemizedResults')}</p>
       <p>{t('plan.theOriginalRecordIsKeptExpected')}</p>
       {evidence?.reportUrl && <ReportLink apiBase={apiBase} reportUrl={evidence.reportUrl} label={t('plan.viewOriginalReport')} />}
     </details>}
     {run?.kind === 'validation' && <>
-      {!difference && <><p>{diagnostic(run.error)}</p><ReportLink apiBase={apiBase} reportUrl={run.reportUrl} /></>}
+      {!difference && <><p>{diagnostic(run.error, run.errorCode)}</p><ReportLink apiBase={apiBase} reportUrl={run.reportUrl} /></>}
       <RunArtifacts api={api} apiBase={apiBase} run={run} />
     </>}
     {resume && stage && run?.status === 'succeeded' && partial?.reason === 'checkpoint_saved' &&
       partial.appliedRevision && partial.appliedRevision === stage.draftRevision ? <section>
-      <p>{t('plan.theCandidateIsSavedOnlyThe', { nextStep: partial.nextStep })}</p>
+      <p>{t('plan.theCandidateIsSavedOnlyThe', { nextStep: noticed(partial.nextStep, partial.notices) })}</p>
       <button className="button primary" disabled={disabled} onClick={() => void submit(async signal => {
         checkReceipt(await api.continuePlanStage(plan.id, stage.id, { planRevision: plan.revision, sourceRunId: run.id,
           moduleRevision: stage.draftRevision!, confirmed: true }, signal));

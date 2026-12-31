@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/notice"
 	"github.com/whippet/whippet/services/server/internal/testcase"
 )
 
@@ -26,11 +27,14 @@ type MessageReceipt struct {
 	RunID          *string                `json:"runId"`
 	Reason         *string                `json:"reasonCode"`
 	Message        string                 `json:"message,omitempty"`
+	MessageCode    notice.Code            `json:"messageCode,omitempty"`
 	Actions        []string               `json:"actions"`
 	SimilarTest    *SimilarTestSuggestion `json:"similarTest,omitempty"`
 }
 
 func (r MessageReceipt) Pending() bool { return r.State == "accepted" || r.State == "classifying" }
+
+func (r *MessageReceipt) say(code notice.Code) { r.Message, r.MessageCode = code.Text().Message, code }
 
 func (r *MessageReceipt) present() {
 	r.Actions = []string{}
@@ -42,16 +46,16 @@ func (r *MessageReceipt) present() {
 			r.Actions = []string{"edit", "continue"}
 		}
 	case "needs_input":
-		r.Message = "請補充頁面、操作或預期結果。"
+		r.say(notice.MessageNeedsInput)
 		r.Actions = []string{"reply"}
 	case "rejected":
-		r.Message = "請描述要驗證的測試行為。"
+		r.say(notice.MessageRejected)
 		r.Actions = []string{"reply"}
 	case "failed":
-		r.Message = "無法確認分類結果，請檢查後再送出。"
+		r.say(notice.MessageFailed)
 		r.Actions = []string{"review"}
 		if core.StringValue(r.Reason) == "target_changed" {
-			r.Message = "權限、路由或對話版本已變更，請重新載入。"
+			r.say(notice.MessageTargetChanged)
 		}
 	}
 }

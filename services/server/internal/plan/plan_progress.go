@@ -74,7 +74,7 @@ func (a *planAdvance) stop(ctx context.Context, message string) error {
 		}
 	}
 	a.plan.Status = "stopped"
-	a.plan.Error = &message
+	a.plan.setError(&message)
 	a.plan.Revision++
 	return stopPlan(ctx, a.tx, a.plan.ID, message, a.plan.Revision, a.plan.Stages)
 }

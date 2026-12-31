@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/notice"
 )
 
 // Error carries the contracts/agent-access-v1.md §4 code. It unwraps to the
@@ -15,7 +16,9 @@ type Error struct {
 	Reason    string
 	Status    int
 	Retryable bool
-	base      error
+	// Notice names the sentence in Reason. It is empty for plain diagnostics.
+	Notice notice.Text
+	base   error
 }
 
 func (e *Error) Error() string {
@@ -28,6 +31,11 @@ func (e *Error) Unwrap() error { return e.base }
 
 func newErr(code string, status int, base error, format string, args ...any) *Error {
 	return &Error{Code: code, Status: status, base: base, Reason: fmt.Sprintf(format, args...)}
+}
+
+// Noticed builds an error whose reason is a coded sentence.
+func Noticed(status int, code string, text notice.Text) *Error {
+	return &Error{Code: code, Status: status, Reason: text.Message, Notice: text}
 }
 
 func errInvalid(format string, args ...any) error {

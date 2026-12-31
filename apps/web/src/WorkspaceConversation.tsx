@@ -1,4 +1,5 @@
-import { t } from './i18n';
+import { defaultName, t } from './i18n';
+import { noticed } from './notices';
 import { MessageReceipt, ReceiptHistory, receiptPending, useConversationInput } from './ConversationState';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
@@ -49,7 +50,7 @@ function CreateWorkspace({ api, onReturn, onCreated, onDirtyChange, onRefreshLis
     if (new TextEncoder().encode(name.trim()).length > 200) { setError(t('settings.workspaceNamesAreLimitedTo200')); return; }
     lock.current = true; setBusy(true); setError(undefined);
     const request = new AbortController(); controller.current = request;
-    try { const workspace = await api.createWorkspace(name.trim() || undefined, request.signal); if (!request.signal.aborted) onCreated(workspace); }
+    try { const workspace = await api.createWorkspace(name.trim() || defaultName(t('common.untitledWorkspace')), request.signal); if (!request.signal.aborted) onCreated(workspace); }
     catch (cause) { if (!request.signal.aborted) setError(t('settings.ifYouAreNotSureOf', { errorMessage: errorMessage(cause) })); }
     finally { lock.current = false; if (!request.signal.aborted) setBusy(false); }
   }
@@ -278,7 +279,7 @@ function WorkspaceInterview({ api, apiBase, workspace, active, onReturn, onDirty
           <ol className="turns" aria-label={t('settings.savedWorkspaceMessages')}>
             {messages.map((message) => message.role === 'user'
               ? <UserTurn key={message.id} message={message} />
-              : <AssistantTurn key={message.id} avatar={avatar} name={t('settings.workspaceAssistant')} time={message.createdAt}><p className="message-content">{message.content}</p></AssistantTurn>)}
+              : <AssistantTurn key={message.id} avatar={avatar} name={t('settings.workspaceAssistant')} time={message.createdAt}><p className="message-content">{noticed(message.content, message.notices)}</p></AssistantTurn>)}
             {pendingTurn ? <AssistantTurn avatar={avatar} name={t('settings.workspaceAssistant')} pending><AuthorLiveStatus run={run} mode="workspace" /></AssistantTurn> : null}
           </ol>
           <ReceiptHistory progress={progress} />

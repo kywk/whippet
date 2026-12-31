@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/notice"
 )
 
 const (
@@ -66,11 +67,11 @@ func toolAction(attemptID string) string { return "tool@" + attemptID }
 // request for that callId reports as unknown_result and never re-executes.
 func (s *Service) Tool(ctx context.Context, in Instance, attemptID string, req ToolRequest) (ToolResult, error) {
 	if !validRequestID(req.CallID) || !validText(req.Tool, 96) {
-		return ToolResult{}, errInvalid("callId 或 tool 無效")
+		return ToolResult{}, errInvalid(notice.ToolCallInvalid.Text())
 	}
 	args, err := canonicalJSON(req.Arguments)
 	if err != nil {
-		return ToolResult{}, errInvalid("arguments 不是有效 JSON")
+		return ToolResult{}, errInvalid(notice.ToolArgumentsInvalid.Text())
 	}
 	sum := sha256.Sum256(append(append([]byte(req.Tool), 0), args...))
 	tx, err := s.DB.BeginTx(ctx, nil)
@@ -120,10 +121,10 @@ func (s *Service) Tool(ctx context.Context, in Instance, attemptID string, req T
 		allowed = allowed || t == req.Tool
 	}
 	if !allowed {
-		return ToolResult{}, bErr(http.StatusForbidden, "forbidden", "工具不在本次任務的允許清單")
+		return ToolResult{}, bErr(http.StatusForbidden, "forbidden", notice.ToolNotAllowed.Text())
 	}
 	if s.Tools == nil {
-		return ToolResult{}, bErr(http.StatusConflict, "not_configured", "工具執行器尚未接線")
+		return ToolResult{}, bErr(http.StatusConflict, "not_configured", notice.ToolExecutorMissing.Text())
 	}
 	if a.MaxTools.Valid {
 		var used int
@@ -131,7 +132,7 @@ func (s *Service) Tool(ctx context.Context, in Instance, attemptID string, req T
 			return ToolResult{}, err
 		}
 		if int64(used) >= a.MaxTools.Int64 {
-			return ToolResult{}, bErr(http.StatusTooManyRequests, "budget_exceeded", "本次任務的工具次數已用盡")
+			return ToolResult{}, bErr(http.StatusTooManyRequests, "budget_exceeded", notice.ToolBudgetExceeded.Text())
 		}
 	}
 	rid = core.NewID()
@@ -223,37 +224,37 @@ var forbiddenCandidateKeys = []string{"validated", "proof", "selfTest", "selfTes
 // expired is kept only as an audit row and never reaches the Run.
 func (s *Service) Submit(ctx context.Context, in Instance, attemptID string, req SubmitRequest) (SubmitResult, error) {
 	if !validRequestID(req.SubmitID) {
-		return SubmitResult{}, errInvalid("submitId 無效")
+		return SubmitResult{}, errInvalid(notice.SubmitIDInvalid.Text())
 	}
 	var body []byte
 	switch req.Kind {
 	case "candidate":
 		if len(req.Evidence) > 0 {
-			return SubmitResult{}, errInvalid("candidate 不得帶 evidence")
+			return SubmitResult{}, errInvalid(notice.CandidateWithEvidence.Text())
 		}
 		c, err := canonicalJSON(req.Output)
 		if err != nil || len(c) < 2 || c[0] != '{' {
-			return SubmitResult{}, errInvalid("output 須為 JSON 物件")
+			return SubmitResult{}, errInvalid(notice.OutputNotObject.Text())
 		}
 		var m map[string]json.RawMessage
 		_ = json.Unmarshal(c, &m)
 		for _, k := range forbiddenCandidateKeys {
 			if _, bad := m[k]; bad {
-				return SubmitResult{}, errInvalid("候選稿不得含 " + k)
+				return SubmitResult{}, errInvalid(notice.CandidateFieldForbidden.Text("field", k))
 			}
 		}
 		body = c
 	case "evidence":
 		if len(req.Output) > 0 {
-			return SubmitResult{}, errInvalid("evidence 不得帶 output")
+			return SubmitResult{}, errInvalid(notice.EvidenceWithOutput.Text())
 		}
 		c, err := canonicalJSON(req.Evidence)
 		if err != nil || len(c) < 2 || c[0] != '{' {
-			return SubmitResult{}, errInvalid("evidence 須為 JSON 物件")
+			return SubmitResult{}, errInvalid(notice.EvidenceNotObject.Text())
 		}
 		body = c
 	default:
-		return SubmitResult{}, errInvalid("kind 須為 candidate 或 evidence")
+		return SubmitResult{}, errInvalid(notice.SubmitKindInvalid.Text())
 	}
 	sum := sha256.Sum256(append([]byte(req.Kind+"\x00"), body...))
 	tx, err := s.DB.BeginTx(ctx, nil)
@@ -295,18 +296,18 @@ func (s *Service) Submit(ctx context.Context, in Instance, attemptID string, req
 	switch {
 	case req.Kind == "evidence":
 		if !agentaccess.FormalStage(agentaccess.Stage(a.Stage)) {
-			return SubmitResult{}, trialInvalid("只有正式驗證階段可提交 evidence")
+			return SubmitResult{}, trialInvalid(notice.EvidenceStageInvalid.Text())
 		}
 		if s.Evidence == nil {
-			return SubmitResult{}, bErr(http.StatusConflict, "not_configured", "正式證據收件尚未啟用")
+			return SubmitResult{}, bErr(http.StatusConflict, "not_configured", notice.EvidenceSinkMissing.Text())
 		}
 		if verdict, err = s.Evidence.Accept(ctx, tx, a.lease(), req.SubmitID, body); err != nil {
 			return SubmitResult{}, err
 		}
 	case agentaccess.FormalStage(agentaccess.Stage(a.Stage)):
-		return SubmitResult{}, trialInvalid("正式驗證階段只接受 evidence，候選稿與文字回覆無效")
+		return SubmitResult{}, trialInvalid(notice.EvidenceRequired.Text())
 	case s.Applier == nil:
-		return SubmitResult{}, bErr(http.StatusConflict, "not_configured", "結果套用器尚未接線")
+		return SubmitResult{}, bErr(http.StatusConflict, "not_configured", notice.ResultApplierMissing.Text())
 	default:
 		if _, err = s.Applier.Apply(ctx, tx, a.lease(), req.SubmitID, body); err != nil {
 			return SubmitResult{}, err
@@ -368,11 +369,11 @@ func hexOf(b []byte) string {
 func toolFailure(code string) error {
 	switch code {
 	case "busy":
-		return bErr(http.StatusServiceUnavailable, code, "受管瀏覽器席位忙碌，請稍後以新的 callId 重試")
+		return bErr(http.StatusServiceUnavailable, code, notice.BrowserSeatsBusy.Text())
 	case "browser_unavailable":
-		return bErr(http.StatusServiceUnavailable, code, "目前沒有可用的受管瀏覽器（無在線 Manager 或無空席位）")
+		return bErr(http.StatusServiceUnavailable, code, notice.BrowserUnavailable.Text())
 	case "tool_unavailable":
-		return bErr(http.StatusUnprocessableEntity, code, "工具目前不可用（範圍、授權或工作區狀態不允許）")
+		return bErr(http.StatusUnprocessableEntity, code, notice.ToolUnavailable.Text())
 	}
-	return bErr(http.StatusUnprocessableEntity, code, "工具執行失敗")
+	return bErr(http.StatusUnprocessableEntity, code, notice.ToolFailed.Text())
 }

@@ -1,4 +1,4 @@
-import { locale, t } from './i18n';
+import { i18n, t } from './i18n';
 import { useEffect, useRef, useState } from 'react';
 import { MicIcon } from './icons';
 
@@ -61,7 +61,8 @@ export function VoiceInputButton({ disabled, onTranscript }: { disabled: boolean
     const Constructor = browserSpeechRecognition();
     if (!Constructor) { wantsListening.current = false; setListening(false); setSupported(false); return; }
     const next = new Constructor();
-    next.lang = locale() === 'en' ? 'en-US' : 'zh-TW';
+    const { language, region } = new Intl.Locale(i18n.locale).maximize();
+    next.lang = `${language}-${region}`;
     next.continuous = true;
     next.interimResults = false;
     next.onresult = (event) => {

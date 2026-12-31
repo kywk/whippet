@@ -1,5 +1,4 @@
 import { t } from './i18n';
-import { formatNumber } from './time';
 import { useCallback, useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { ApiError, resolveCustomReportPreviewUrl } from './api';
@@ -26,7 +25,7 @@ export function VersionDetails({ api, apiBase, summary, renderRunControls }: { a
       <div className="version-details-meta">
         <p><time dateTime={version.createdAt}>{formatDate(version.createdAt)}</time> · {scriptOriginLabel(version.scriptOrigin)}</p>
         <p className="version-id identifier">{version.id}</p>
-        {version.workspaceSettings ? <p>{t('test.versionSettingsRunTimeoutMs', { revision: version.workspaceSettings.revision, value: formatNumber(version.workspaceSettings.timeoutMs) })}</p> : null}
+        {version.workspaceSettings ? <p>{t('test.versionSettingsRunTimeoutMs', { revision: version.workspaceSettings.revision, value: version.workspaceSettings.timeoutMs })}</p> : null}
         {version.hasCustomReport ? <p>{t('test.includesCustomReportSettings')}</p> : null}
       </div>
       {version.customReportPreviewId ? <VersionCustomReport api={api.draftCustomReport}
@@ -79,7 +78,7 @@ function VersionChanges({ version, previous }: { version: Version; previous: Ver
   return <div className="version-changes">
     <div className="version-change-meta">
       <p className="muted">revision {previous.revision} → revision {version.revision}{previous.workspaceSettings?.revision !== version.workspaceSettings?.revision ? t('test.settingsChanged') : ''}</p>
-      {diff ? <span className="artifact-meta"><span className="add">{t('test.added', { added: diff.stats.added })}</span><span className="del">{t('test.removed', { removed: diff.stats.removed })}</span></span> : null}
+      {diff ? <span className="artifact-meta"><span className="add">{t('test.added', { count: diff.stats.added })}</span><span className="del">{t('test.removed', { count: diff.stats.removed })}</span></span> : null}
     </div>
     {same ? <p>{t('test.theScriptsInBothVersionsAre')}</p> : diff ? <pre className="diff" tabIndex={0} aria-label={t('test.lineByLineScriptChanges')}>
       {diff.lines.map((line, index) => line.kind === 'skip'

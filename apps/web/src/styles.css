@@ -81,6 +81,9 @@ p { line-height: 1.7; }
 .skip-link { position: fixed; top: 8px; left: 16px; z-index: 60; padding: 10px 14px; background: var(--surface); border: 1px solid var(--blue); border-radius: var(--radius); transform: translateY(-160%); }
 .skip-link:focus { transform: translateY(0); }
 
+.locale-notice { position: fixed; right: 16px; bottom: 16px; z-index: 60; width: min(400px, 100% - 32px); }
+.locale-notice .notice { margin: 0; }
+
 /* Scrollbars */
 .rail-scroll, .chat-scroll, .side-panel, .code-view, .diff, .test-mode.general-mode {
   scrollbar-width: thin;
@@ -94,13 +97,10 @@ p { line-height: 1.7; }
 }
 .login-brand {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
-  --ds-art-ground: light-dark(#eff1f8, var(--ds-dark-art)); padding: 32px; font-size: var(--ds-text-section);
+  --ds-art-ground: #eff1f8; padding: 32px; font-size: var(--ds-text-section);
 }
-.login-illustration { width: min(100%, 50svh, 464px); height: auto; object-fit: contain; }
-/* 插畫已去背，不需要共用層的去白底混合，兩種主題都保留原色。 */
-.login-brand.ds-art img { mix-blend-mode: normal; }
-.login-brand.ds-art { color: light-dark(#58677a, #11161b); }
-.login-brand strong { margin-top: 16px; font-size: 40px; letter-spacing: -.04em; color: light-dark(#1c293b, #11161b); }
+.login-brand img { max-height: 60svh; object-fit: contain; }
+.login-brand strong { margin-top: 16px; font-size: 40px; letter-spacing: -.04em; }
 .login-panel { align-self: center; width: min(400px, 100% - 48px); margin: 32px auto; overflow-wrap: anywhere; }
 .login-panel h1 { font-size: 28px; margin-bottom: 12px; }
 .login-panel > p { color: var(--muted); }
@@ -114,7 +114,8 @@ p { line-height: 1.7; }
   .login-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .login-brand { padding: 20px; font-size: 15px; }
   .login-brand strong { font-size: 26px; margin-top: 4px; }
-  .login-illustration { width: min(42vw, 21svh); }
+  /* 兩側留給右上角的顯示設定按鈕 */
+  .login-brand img { max-width: calc(100% - 96px); max-height: 24svh; }
 }
 @media (max-height: 680px) and (max-width: 800px) {
   .login-brand { display: none; }

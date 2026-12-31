@@ -13,6 +13,7 @@ import (
 	"strconv"
 
 	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/notice"
 )
 
 // Attachments of a formal validation attempt: PUT B/attempts/{id}/artifacts/{artifactId}.
@@ -57,18 +58,18 @@ func (s *Service) hArtifact(w http.ResponseWriter, r *http.Request, in Instance)
 	q := r.URL.Query()
 	gen, err := strconv.Atoi(q.Get("generation"))
 	if err != nil {
-		writeErr(w, errInvalid("generation 無效"))
+		writeErr(w, errInvalid(notice.GenerationInvalid.Text()))
 		return
 	}
 	ctype := r.Header.Get("Content-Type")
 	kind, ok := kindOfType[ctype]
 	if !ok {
-		writeErr(w, trialInvalid("附件類型或 Content-Type 不被允許"))
+		writeErr(w, trialInvalid(notice.ArtifactTypeInvalid.Text()))
 		return
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, artifactLimit+1))
 	if err != nil || len(body) == 0 || len(body) > artifactLimit {
-		writeErr(w, errInvalid("附件大小無效"))
+		writeErr(w, errInvalid(notice.ArtifactSizeInvalid.Text()))
 		return
 	}
 	rec, err := s.PutArtifact(r.Context(), in, r.PathValue("id"), r.PathValue("artifactId"), ArtifactMeta{
@@ -95,24 +96,24 @@ type ArtifactMeta struct {
 // for an id already stored is refused (the id and digest are the fixed key).
 func (s *Service) PutArtifact(ctx context.Context, in Instance, attemptID, artifactID string, m ArtifactMeta, body []byte) (ArtifactReceipt, error) {
 	if !artifactIDPattern.MatchString(artifactID) {
-		return ArtifactReceipt{}, errInvalid("artifactId 無效")
+		return ArtifactReceipt{}, errInvalid(notice.ArtifactIDInvalid.Text())
 	}
 	want, ok := artifactTypes[m.Kind]
 	if !ok || m.ContentType != want {
-		return ArtifactReceipt{}, trialInvalid("附件類型或 Content-Type 不被允許")
+		return ArtifactReceipt{}, trialInvalid(notice.ArtifactTypeInvalid.Text())
 	}
 	sum := sha256.Sum256(body)
 	digest := "sha256:" + hex.EncodeToString(sum[:])
 	if m.SHA256 != digest {
-		return ArtifactReceipt{}, trialInvalid("附件摘要與實際位元組不符")
+		return ArtifactReceipt{}, trialInvalid(notice.ArtifactDigestMismatch.Text())
 	}
 	if !magicOK(m.Kind, body) {
-		return ArtifactReceipt{}, trialInvalid("附件內容與宣告類型不符")
+		return ArtifactReceipt{}, trialInvalid(notice.ArtifactContentMismatch.Text())
 	}
 	if m.Kind == "report" || m.Kind == "screenshot" {
 		for _, re := range secretShapes {
 			if re.Match(body) {
-				return ArtifactReceipt{}, trialInvalid("附件含疑似機密，無法確認安全")
+				return ArtifactReceipt{}, trialInvalid(notice.ArtifactSensitive.Text())
 			}
 		}
 	}
@@ -126,7 +127,7 @@ func (s *Service) PutArtifact(ctx context.Context, in Instance, attemptID, artif
 		return ArtifactReceipt{}, err
 	}
 	if !agentaccess.FormalStage(agentaccess.Stage(a.Stage)) {
-		return ArtifactReceipt{}, trialInvalid("只有正式驗證階段可上傳證據附件")
+		return ArtifactReceipt{}, trialInvalid(notice.ArtifactStageInvalid.Text())
 	}
 	if err = requireLive(ctx, tx, a, m.LeaseID, m.Generation); err != nil {
 		return ArtifactReceipt{}, err
@@ -149,7 +150,7 @@ func (s *Service) PutArtifact(ctx context.Context, in Instance, attemptID, artif
 		return ArtifactReceipt{}, err
 	}
 	if count >= artifactCountLimit || total+int64(len(body)) > artifactTotalLimit {
-		return ArtifactReceipt{}, bErr(http.StatusRequestEntityTooLarge, "artifact_quota", "附件數量或總量超出上限")
+		return ArtifactReceipt{}, bErr(http.StatusRequestEntityTooLarge, "artifact_quota", notice.ArtifactQuota.Text())
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO evidence_artifacts(attempt_id,artifact_id,run_id,workspace_id,kind,content_type,sha256,size_bytes,content) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
 		a.ID, artifactID, a.RunID, a.WorkspaceID, m.Kind, m.ContentType, digest, len(body), body); err != nil {

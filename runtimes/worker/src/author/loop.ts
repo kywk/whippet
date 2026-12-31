@@ -28,6 +28,7 @@ import { ModuleCandidateStore } from "./module-candidate.js";
 import { containsModelKey } from "./model-key.js";
 import { withCompanyAgentGuidance } from "./company-agent.js";
 import { CUSTOM_REPORT_TOOLS, isCustomReportTool, validAuthorCustomReport } from "./custom-report.js";
+import { workerNotice } from "./notices.js";
 
 export const AUTHOR_INSTRUCTIONS = [
   "You are Whippet's task agent. Follow the selected packaged skill; shared Playwright examples are reference, not permission to act.",
@@ -248,17 +249,17 @@ export async function runAuthor(
         if (!["commit_module_candidate","edit_module_candidate"].includes(String(call.name)) || !moduleCheckpoint || !result || typeof result !== "object") return undefined;
         const verified = result as { candidate?: unknown; selfTestPassed?: unknown };
         return verified.candidate === true && verified.selfTestPassed === true
-          ? JSON.stringify({ message: moduleNextStep ? "Module 候選稿已保存；仍有剩餘工作，尚未排正式驗證。" : "Module 候選稿已通過自我試跑；仍須正式驗證。" }) : undefined;
+          ? JSON.stringify({ message: moduleNextStep ? workerNotice("worker_module_saved_partial") : workerNotice("worker_module_trial_passed") }) : undefined;
       } } : planner ? { completeAfterTool: (call: Item, result: unknown) => {
         if (call.name !== "propose_plan" || !planRef || !result || typeof result !== "object") return undefined;
         const proposal = result as { candidate?: unknown; candidateRef?: unknown };
         return proposal.candidate === true && proposal.candidateRef === planRef
-          ? JSON.stringify({ message: `Plan 提案已保存；本輪模型請求 ${modelRequests}/${input.author.budget!.maxModelRequests}。Stage 尚未執行或發佈；下一步請確認 Stage，再執行與正式驗證，最後確認整批發佈。` }) : undefined;
+          ? JSON.stringify({ message: workerNotice("worker_plan_saved", { used: modelRequests, limit: input.author.budget!.maxModelRequests }) }) : undefined;
       } } : capability && !summary && !workspace ? { completeAfterTool: (call: Item, result: unknown) => {
         if (call.name !== "update_draft" || candidateNextStep || !checkpoint || !result || typeof result !== "object") return undefined;
         const candidate = result as { candidateSaved?: unknown; selfTestStatus?: unknown };
         return candidate.candidateSaved === true && candidate.selfTestStatus === "passed"
-          ? JSON.stringify({ message: candidateMessage ?? "候選稿已通過自我試跑，接續正式驗證。" }) : undefined;
+          ? JSON.stringify({ message: candidateMessage ?? workerNotice("worker_candidate_trial_passed") }) : undefined;
       } } : {}),
       checkpoint: () => checkpoint === undefined ? undefined : { script: checkpoint.script },
       pendingWork: () => candidateNextStep,
@@ -524,7 +525,7 @@ export async function runAuthor(
       if (!moduleCheckpoint) throw new AuthorError("limit");
       noSecret(moduleCheckpoint,config);
       if (containsSensitiveData(moduleCheckpoint)) throw new AuthorError("sensitive_output");
-      const output: AuthorOutput = { message: "已保留完整且通過自我試跑的 Module 候選；仍有剩餘工作，尚未排正式驗證或發佈。",
+      const output: AuthorOutput = { message: workerNotice("worker_module_checkpoint_saved"),
         ...structuredClone(moduleCheckpoint), requestValidation: false,
         partial: { reason: "checkpoint_saved", nextStep: moduleNextStep,
           checkpoint: { scriptHash: sha256(moduleCheckpoint.script), moduleHash: moduleCheckpointHash(moduleCheckpoint.module), selfTestPassed: true },
@@ -542,7 +543,7 @@ export async function runAuthor(
       const { reason, nextStep } = engineResult.partial;
       if (!["model_budget", "tool_budget", "context_capacity", "output_truncated"].includes(reason) || !boundedText(nextStep, 8192, true)) throw new AuthorError("invalid_response");
       const savedNextStep = checkpoint && candidateNextStep
-        ? reason === "context_capacity" || reason === "output_truncated" ? `${nextStep}\n剩餘工作：${candidateNextStep}` : candidateNextStep
+        ? reason === "context_capacity" || reason === "output_truncated" ? `${nextStep}\n${workerNotice("worker_remaining_work")}${candidateNextStep}` : candidateNextStep
         : nextStep;
       const partial: EnginePartial = { reason, nextStep: options.secrets ? options.secrets.redact(savedNextStep) : savedNextStep };
       if (!boundedText(partial.nextStep, 8192, true)) throw new AuthorError("invalid_response");
@@ -555,7 +556,7 @@ export async function runAuthor(
       const savedCheckpoint = partial.checkpoint && checkpoint && allowedTools.some(tool => tool.name === "update_draft") &&
         (!options.secrets || options.secrets.redact(checkpoint.script) === checkpoint.script) ? checkpoint : undefined;
       const output: AuthorOutput = {
-        message: `本輪模型請求 ${modelRequests}/${capability.budget.maxModelRequests}。` + (reason === "context_capacity" ? "輸入已達容量保護界限。" : reason === "output_truncated" ? "模型輸出達固定上限而截斷。" : "已達預算上限，") + (savedCheckpoint ? "已保留最後通過自我試跑的候選稿；剩餘工作尚未完成，仍須正式驗證。" : "尚無可保留的已驗證候選稿。請縮小剩餘工作後繼續。"),
+        message: workerNotice("worker_model_requests_used", { used: modelRequests, limit: capability.budget.maxModelRequests }) + (reason === "context_capacity" ? workerNotice("worker_input_capacity") : reason === "output_truncated" ? workerNotice("worker_output_truncated") : workerNotice("worker_budget_reached")) + (savedCheckpoint ? workerNotice("worker_checkpoint_saved") : workerNotice("worker_no_checkpoint")),
         requestValidation: false,
         partial: { reason: "budget_exhausted", nextStep: partial.nextStep, usage: {
           modelRequests: chargedModelRequests, toolCalls: chargedToolCalls,

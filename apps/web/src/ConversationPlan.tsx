@@ -260,7 +260,7 @@ export function ConversationPlan({ workflowSequence, api, apiBase, draft, name, 
     {validation && <div className="plan-result">
       <RunStatusBadge run={validation} />
       {!isActiveRun(validation) && <p>{t('plan.noItemizedResults')}</p>}
-      {validation.error && <p className="blocked-hint">{diagnostic(validation.error)}</p>}
+      {validation.error && <p className="blocked-hint">{diagnostic(validation.error, validation.errorCode)}</p>}
       <RunArtifacts key={validation.id} api={api} apiBase={apiBase} run={validation} />
       <DelegatedEvidence key={`ev-${validation.id}`} api={api} runId={validation.id} />
     </div>}
@@ -298,7 +298,7 @@ export function ConversationPlan({ workflowSequence, api, apiBase, draft, name, 
     {previous.map(({ plan: old, validation: result }) => <details key={`${old.id}:${old.revision}:${result?.id}`}>
       <summary>{t('plan.pastPlanDraftVersion', { revision: old.revision, baseRevision: old.baseRevision })}</summary>
       <Steps plan={old} />
-      {result?.error && <p>{diagnostic(result.error)}</p>}
+      {result?.error && <p>{diagnostic(result.error, result.errorCode)}</p>}
       {result && <><RunStatusBadge run={result} /><ReportLink apiBase={apiBase} reportUrl={result.reportUrl} /></>}
     </details>)}
   </section>;
@@ -326,7 +326,7 @@ function Report({ apiBase, run }: { apiBase: string; run: Run }) {
       <h2>{t('plan.draftVersionValidationReport', { draftRevision: run.draftRevision })}</h2>
       <RunStatusBadge run={run} />
       <p>{t('plan.noItemizedResults')}</p>
-      <p>{diagnostic(run.error)}</p>
+      <p>{diagnostic(run.error, run.errorCode)}</p>
       <ReportLink apiBase={apiBase} reportUrl={run.reportUrl} label={t('plan.openFullReport')} />
       <form method="dialog"><button className="button secondary">{t('plan.close')}</button></form>
     </dialog>

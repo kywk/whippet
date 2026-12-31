@@ -1,6 +1,6 @@
 ---
 name: Whippet
-design-version: 1.6.0
+design-version: 1.7.0
 navigation-pattern: sidebar
 description: QA 團隊以對話建立、驗證並發佈 Playwright 測試的工作台，介面提供繁體中文與英文。
 colors:
@@ -116,19 +116,24 @@ breakpoints:
 - 深色主色是 `dark-primary`，實心按鈕上的文字用 `--ds-on-accent`。底色、文字與分隔線引用 `--ds-dark-*`。
 - 側欄保留靛藍，壓得比面板更暗，右側加 1px 分隔線。
 - 使用者訊息泡泡在深色改用主色淡底，整段文字不放在亮色塊上。程式碼與差異檢視用 `--code-ground`，新增與刪除列分別用深綠、深紅底。
-- 三聯單上緣色、即時監看畫面、頭像、登入插畫與外部測試報告保留原色。登入插畫已去背，直接放在中明度品牌灰底上。
+- 三聯單上緣色、即時監看畫面、頭像、登入插畫與外部測試報告保留原色。登入插畫在兩種主題都放在同一塊淺底，搭配深色文字，不使用混色。
 - 主題選項放在側欄「更多功能」與登入頁右上角「顯示設定」，兩處共用 `DisplayPreferences.tsx`。語言選項是同一元件的下一列。
 - 官網維持淺色，內嵌 Demo 以 `?theme=light` 固定。`scripts/site/check-theme.mjs` 檢查切換、記住選擇、跟隨系統與深色對比。
 
 ### 介面語言
 
 - 語言狀態只讀寫 `window.dogstackLocale`，預設繁體中文。切換後立即重繪，選單保持開啟，不重新載入，也不清除輸入。
-- 介面文字放在 `apps/web/src/i18n/zh/` 與 `en/`，依功能分檔，兩邊的鍵與參數相同。元件以 `t('區段.名稱')` 取用，不在模組載入時存成常數。英文檔在需要時才載入。
-- 測試名稱與步驟、對話、AI 回覆、報告、腳本、日誌與代號維持原文。譯文不可當成值、判斷條件或送往後端的內容。
-- 後端錯誤依代碼對應英文，對照在 `i18n/serverErrors.ts`。沒有對應的代碼顯示後端原文。
+- 介面文字放在 `apps/web/src/locales/<語言標籤>/<功能>.json`，`manifest.json` 登記語言、預設語言與 Server 語言。各語言的檔案、鍵與參數相同。元件以 `t('功能.名稱')` 取用，不在模組載入時存成常數。
+- 預設語言隨主程式載入，其他語言選用時才下載。下載失敗時畫面留在原語言，提示並可重試。
+- 新增語言：複製一個語言資料夾並翻譯，補上 `server.json`，在 `manifest.json` 登記，更新 `index.html` 與 `demo.html` 的 `data-locales`，並在 `contracts/testdata/repair-prompts.json` 加入該語言的修正提示。程式不得判斷特定語言。語言超過三種時選單改為下拉。
+- `dogstack-i18n.js`、`dogstack-i18n.d.ts` 與 `scripts/dogstack-i18n-check.mjs` 由 DogStack 同步，不在本專案修改。
+- 測試名稱與步驟、對話、AI 回覆、報告、腳本、日誌與代號維持原文。譯文不可當成值或判斷條件。
+- Server 句子附代碼與參數，清單在 [`contracts/server-codes.json`](contracts/server-codes.json)，譯文在各語言的 `server.json`。中文介面顯示 Server 原文，其他語言依代碼顯示。舊資料、未知代碼與外部系統訊息顯示原文。
+- 對話內文以 `noticed()` 逐句替換平台句子，AI 回覆與使用者內容逐字保留。流程以代碼判斷，不比對句子。
+- 「請 AI 排查並修正」依介面語言送出，各語言的句子須與中文得到相同分類。未填名稱時，中文由 Server 命名，其他語言由畫面送出該語言的預設名稱。
 - 英文用句首大寫，按鈕以動詞開頭，產品用語依 [GLOSSARY.md](GLOSSARY.md) 的英文名稱。側欄狀態篩選用 Running，避免窄欄折行。
 - 日期、數字與單複數依介面語言顯示，時間一律 24 小時制。語音輸入的辨識語言跟隨介面語言。
-- `scripts/site/check-language.mjs` 逐頁檢查英文模式的殘留中文、截斷與溢位，`check-units.mjs` 檢查兩份對照表一致。
+- `scripts/site/check-language.mjs` 逐頁檢查英文模式的殘留中文、截斷與溢位，`npm run check:locales` 檢查各語言完整並涵蓋全部 Server 代碼，`check-added-language.mjs` 以臨時語言驗證新增流程。
 
 ## 字體
 
@@ -250,7 +255,7 @@ breakpoints:
 
 ## 品牌素材
 
-`apps/web/src/assets/brand/` 內的 `login-art.webp` 用於登入插畫，`mark.svg` 用於側欄與 favicon。不可變形或裁切。
+`apps/web/src/assets/brand/` 內的 `hero.webp` 用於登入插畫，由 README 的 HERO 圖縮製並把近白底清成純白，`mark.svg` 用於側欄與 favicon。不可變形或裁切。
 
 ## 官網設計規範 / Website Design Specification
 
@@ -281,8 +286,9 @@ Use native rasterization and the shared frame.css typography across all seven si
 - 功能分頁 / Feature tabs: horizontal scrolling, 0.35rem gap, 44px minimum height, 0.55rem 0.95rem padding, 0.9rem/600, 3px brand underline on selection. Arrow keys, Home/End and visible focus. Synthetic data only.
 
 ### 1. 雙語範圍與語系切換 / Bilingual Scope & Language Switching
-- **預設語系 / Default Locale**：官網預設以英文（`<html lang="en">`）載入；所有頁面章節、導覽列、功能分頁與頁尾均支援透過頂列 `EN` / `繁中` 分段切換器即時切換為繁體中文（`zh-TW` / `<html lang="zh-Hant-TW">`）。
+- **預設語系 / Default Locale**：官網預設以英文（`<html lang="en">`）載入；所有頁面章節、導覽列、功能分頁與頁尾均支援透過頂列 `EN` / `繁中` 分段切換器即時切換為繁體中文（`zh-TW` / `<html lang="zh-TW">`）。
 - **預覽狀態 / Preview State**：切換或重選語系只更新官網文案與預覽標題，保留目前分頁，內嵌 Demo 同步換成相同語言，不重新載入。案例、對話、未送出草稿、簽收、發佈結果與搜尋條件均保留。 / Switching or reselecting a language updates the embedded Demo language and keeps the active tab and live Demo state intact.
+- **語言包 / Language packs**：文案在 `apps/site/locales/`，格式與產品相同，切換鈕由 `manifest.json` 產生。載入失敗時留在原語言並提示重試。 / Copy lives in `apps/site/locales/` in the same format as the product. The switcher is built from `manifest.json`.
 - **適用範圍 / Scope**：本節規範官網（`apps/site/`）。產品與 Demo 的語言規則見「介面語言」；Demo 的合成資料維持中文。
 
 ### 2. 頂部導覽列契約 / Top Navigation Bar Contract
@@ -323,6 +329,7 @@ Initial HTML matches the English dictionary. Changing language preserves open di
 
 ### 版本紀錄
 
+- **1.7.0**：介面文字改為 JSON 語言包，新增語言不需改程式。Server 句子附代碼，英文介面顯示譯文。登入插畫改用 README 的 HERO 圖，兩種主題同為淺底深字。中文文案不變。
 - **1.6.0**：新增英文介面，登入頁與側欄選單提供語言切換，官網內嵌 Demo 跟隨官網語言。側欄選單的高度上限由 520px 改為 610px，以容納語言列。中文文案不變。
 - **1.5.0**：新增深色主題，可跟隨系統或自行選擇，登入頁與側欄選單提供切換。淺色外觀不變。
 - **1.4.0**：改用 DogStack 1.1.0。測試標題、分頁、面板、狀態與下拉選單換成共用元件，字級與圓角收斂，移除彩色膠囊、左側色條、有色陰影與卡片套卡片。

@@ -9,7 +9,8 @@
     "build": "npm run typecheck && vite build",
     "build:demo": "vite build --config vite.demo.config.ts",
     "preview": "vite preview --host 0.0.0.0",
-    "test": "npm run build && node scripts/run-checks.mjs"
+    "check:locales": "node ../../scripts/dogstack-i18n-check.mjs src/locales --html index.html --html demo.html --codes ../../contracts/server-codes.json",
+    "test": "npm run check:locales && npm run build && node scripts/run-checks.mjs"
   },
   "engines": {
     "node": ">=22.12.0"

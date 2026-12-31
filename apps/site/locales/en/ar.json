@@ -1,0 +1,4 @@
+{
+  "title": "Self-hosted architecture",
+  "desc": "The server stores versions and run records in PostgreSQL. The manager starts isolated workers to run Playwright and generate reports."
+}

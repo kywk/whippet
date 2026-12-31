@@ -601,6 +601,9 @@ func TestHTTPWire(t *testing.T) {
 	if resp.StatusCode != 201 || m["credential"] == nil || m["heartbeatSeconds"].(float64) != 30 || m["leaseSeconds"].(float64) != 90 {
 		t.Fatalf("%d %v", resp.StatusCode, m)
 	}
+	if len(p.InstallSteps) != 3 || p.InstallSteps[0] != "在 Bridge 主機執行安裝指令" || len(p.InstallStepCodes) != 3 || p.InstallStepCodes[0] != "pairing_step_install" {
+		t.Fatalf("install steps: %v %v", p.InstallSteps, p.InstallStepCodes)
+	}
 	cred := m["credential"].(string)
 	resp, m = do("pair", "", `{"code":"`+p.Code+`","installationId":"http-2","version":"0.1.0","capabilities":{"skills":[],"browsers":[]},"capacity":1}`)
 	if resp.StatusCode != 401 || m["error"].(map[string]any)["code"] != "invalid_identity" {
@@ -613,6 +616,9 @@ func TestHTTPWire(t *testing.T) {
 	resp, m = do("claim", cred, `{"requestId":"http-claim-1","availableSlots":1,"extra":1}`)
 	if resp.StatusCode != 400 {
 		t.Fatalf("unknown field must be rejected: %d %v", resp.StatusCode, m)
+	}
+	if body := m["error"].(map[string]any); body["code"] != "invalid_request" || body["message"] != "內容含未知欄位或型別錯誤" || body["reason"] != "body_fields_invalid" {
+		t.Fatalf("coded sentence: %v", body)
 	}
 	resp, _ = do("claim", cred, `{"requestId":"http-claim-1","availableSlots":1}`)
 	if resp.StatusCode != 204 || resp.Header.Get("Retry-After") == "" {

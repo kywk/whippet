@@ -1,0 +1,13 @@
+{
+  "brandAria": "Whippet Home",
+  "menuAria": "Toggle navigation menu",
+  "primaryAria": "Primary navigation",
+  "localeAria": "Language switcher",
+  "menu": "Menu",
+  "coreValue": "Core Value",
+  "workbench": "UI Preview",
+  "workflow": "Workflow",
+  "quickstart": "Quick Start",
+  "demo": "Live Demo",
+  "localeFailed": "{name} could not be loaded. Select it again to retry."
+}

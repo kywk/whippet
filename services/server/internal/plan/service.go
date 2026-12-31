@@ -6,6 +6,7 @@ import (
 
 	"github.com/whippet/whippet/services/server/internal/author"
 	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/notice"
 	"github.com/whippet/whippet/services/server/internal/run"
 	"github.com/whippet/whippet/services/server/internal/testcase"
 	"github.com/whippet/whippet/services/server/internal/workspace"
@@ -84,7 +85,7 @@ type Authoring interface {
 	AdvancePlanRecap(context.Context, core.Execer, string, *string) error
 	SavePlanPartial(ctx context.Context, q core.Execer, run, partial string, contextRevision int64) error
 	LockPlanContinuationSource(ctx context.Context, q *sql.Tx, run, workspace string) (source author.PlanContinuationSource, err error)
-	AppendPlanRequest(ctx context.Context, q core.Execer, id, conversation, message, run string, revision int) error
+	AppendPlanRequest(ctx context.Context, q core.Execer, id, conversation, message, run string, revision int, notices ...notice.Text) error
 	RecordPlanContinuation(ctx context.Context, q core.Execer, source, run, session string, revision int) error
 	CreatePlanConversation(ctx context.Context, q core.Execer, conversation, test, session, workspace string) error
 }

@@ -1,5 +1,4 @@
 import { t } from './i18n';
-import { formatNumber } from './time';
 import { diagnostic } from './AdvancedInfo';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
@@ -357,7 +356,7 @@ function DraftForm({ api, apiBase, testId, visible: editorVisible, initial, runs
           <dt>{t('editor.draftVersion3')}</dt><dd><span className="mono">{draft.revision}</span> · {dirty ? t('editor.unsavedChanges') : t('editor.saved')}</dd>
           <dt>{t('editor.updated')}</dt><dd>{formatDate(draft.updatedAt)}</dd>
           <dt>{t('editor.writtenBy')}</dt><dd>{scriptOriginLabel(draft.scriptOrigin)}</dd>
-          {draft.workspaceSettings ? <><dt>{t('editor.settings')}</dt><dd>{t('editor.versionTimeoutMs', { revision: draft.workspaceSettings.revision, value: formatNumber(draft.workspaceSettings.timeoutMs) })}</dd></> : null}
+          {draft.workspaceSettings ? <><dt>{t('editor.settings')}</dt><dd>{t('editor.versionTimeoutMs', { revision: draft.workspaceSettings.revision, value: draft.workspaceSettings.timeoutMs })}</dd></> : null}
         </dl>
         {settingsSyncing ? <p className="inline-hint" role="status">{t('editor.syncingWorkspaceSettingsAndTheDraft')}</p> : null}
         {dirty ? <p className="inline-hint" role="status">{t('editor.localChangeNotSavedYetSo', { value: localAction === 'candidate' ? t('editor.loadedAiCandidateScript') : t('editor.editScriptManually') })}</p> : null}
@@ -394,7 +393,7 @@ function DraftForm({ api, apiBase, testId, visible: editorVisible, initial, runs
             {validation ? <StatusBadge status={validation.status} /> : draft.validationStatus ? <StatusBadge status={draft.validationStatus} /> : <span className="muted">{t('editor.currentRevisionNotValidatedYet')}</span>}
             <ReportLink reportUrl={draft.reportUrl} apiBase={apiBase} label={t('editor.viewDraftValidationReport')} />
           </div>
-          {validation?.error ? <details className="error-details"><summary>{t('editor.viewValidationError')}</summary><pre className="run-error">{diagnostic(validation.error)}</pre></details> : null}
+          {validation?.error ? <details className="error-details"><summary>{t('editor.viewValidationError')}</summary><pre className="run-error">{diagnostic(validation.error, validation.errorCode)}</pre></details> : null}
           {!executionAvailable ? <p className="blocked-hint">{t('editor.theSourceOrRunCapabilityFor')}</p> : null}
           <div className="action-row"><button className="button secondary" disabled={Boolean(moduleError) || !executionAvailable || readOnly || Boolean(busy) || settingsSyncing || settingsPending || dirty || conflict || validating || !script.trim()} onClick={() => perform('validate')}>{busy === 'validate' ? t('common.sending') : validating ? t('editor.validationInProgress') : t('editor.validateThisRevision')}</button></div>
           {dirty ? <p className="inline-hint">{t('editor.youHaveUnsavedChangesSaveThem')}</p> : null}

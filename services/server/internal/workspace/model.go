@@ -1,8 +1,11 @@
 package workspace
 
-import "github.com/whippet/whippet/services/server/internal/core"
+import (
+	"time"
 
-import "time"
+	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/notice"
+)
 
 type Workspace struct {
 	loginState      workspaceLoginState
@@ -38,4 +41,6 @@ type Message struct {
 	ProposedScript  *string   `json:"proposedScript,omitempty"`
 	ValidationRunID *string   `json:"validationRunId,omitempty"`
 	NewTestNeeded   bool      `json:"newTestNeeded,omitempty"`
+	// Notices are the platform sentences inside Content, in order.
+	Notices notice.List `json:"notices,omitempty"`
 }

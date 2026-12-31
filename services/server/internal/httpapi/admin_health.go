@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/whippet/whippet/services/server/internal/notice"
 )
 
 // HealthProbe reads existing evidence only. Zero time means no observation.
@@ -20,22 +22,25 @@ type healthItem struct {
 	CheckedAt time.Time `json:"checkedAt"`
 	Reason    string    `json:"reasonCode"`
 	Action    string    `json:"action"`
-	Affected  []string  `json:"affectedCapabilities"`
+	// ActionCode names the sentence in Action.
+	ActionCode notice.Code `json:"actionCode"`
+	Affected   []string    `json:"affectedCapabilities"`
 }
 
 var healthCatalog = []struct {
-	name, action string
+	name         string
+	action       notice.Code
 	capabilities []string
 }{
-	{"server", "檢查服務程序與 HTTPS 入口", []string{"AI", "Run"}},
-	{"db", "確認資料庫連線與權限", []string{"AI", "Run"}},
-	{"flyway", "核對基線版本與 checksum", []string{"AI", "Run"}},
-	{"storage", "核對報告掛載與可讀性", []string{"Report"}},
-	{"vault", "核對保管庫與主金鑰版本", []string{"Secrets"}},
-	{"manager", "確認 Manager 連線與指派", []string{"AI", "Run"}},
-	{"capacity", "核對可用席位與回收狀態", []string{"AI", "Run"}},
-	{"worker", "核對 Worker 映像與啟動紀錄", []string{"AI", "Run"}},
-	{"site", "查看 Worker 最近一次測試站連線證據", []string{"Run"}},
+	{"server", notice.HealthServer, []string{"AI", "Run"}},
+	{"db", notice.HealthDB, []string{"AI", "Run"}},
+	{"flyway", notice.HealthFlyway, []string{"AI", "Run"}},
+	{"storage", notice.HealthStorage, []string{"Report"}},
+	{"vault", notice.HealthVault, []string{"Secrets"}},
+	{"manager", notice.HealthManager, []string{"AI", "Run"}},
+	{"capacity", notice.HealthCapacity, []string{"AI", "Run"}},
+	{"worker", notice.HealthWorker, []string{"AI", "Run"}},
+	{"site", notice.HealthSite, []string{"Run"}},
 }
 
 func classifyHealth(index int, obs HealthObservation, now time.Time) healthItem {
@@ -46,15 +51,14 @@ func classifyHealth(index int, obs HealthObservation, now time.Time) healthItem 
 	} else if now.Sub(obs.CheckedAt) > 90*time.Second {
 		status, obs.Code = "unknown", "stale"
 	}
-	item := healthItem{spec.name, status, obs.CheckedAt, obs.Code, spec.action, spec.capabilities}
+	action, affected := spec.action, spec.capabilities
 	if status == "healthy" {
-		item.Action = "無需處理"
-		item.Affected = []string{}
+		action, affected = notice.HealthNoAction, []string{}
 	}
 	if obs.Code == "busy" {
-		item.Action = "席位使用中，等待回收"
+		action = notice.HealthWaitCapacity
 	}
-	return item
+	return healthItem{spec.name, status, obs.CheckedAt, obs.Code, action.Text().Message, action, affected}
 }
 
 // RegisterAdminHealth binds a fixed Lab scope. No request field selects a tenant.

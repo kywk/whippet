@@ -5,6 +5,7 @@ import (
 	"database/sql"
 
 	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/notice"
 )
 
 func readConversationScript(ctx context.Context, q core.QueryDB, conversation string, message string, test string) *sql.Row {
@@ -19,7 +20,7 @@ func readConversationScript(ctx context.Context, q core.QueryDB, conversation st
 func listConversationMessages(ctx context.Context, q core.QueryDB, conversation string, test string) (*sql.Rows, error) {
 	return q.QueryContext(ctx, `SELECT m.id,m.role,m.content,m.created_at,m.run_id,m.base_revision,
         m.applied_revision,m.proposed_script,m.validation_run_id,m.new_test_needed,
-        CASE WHEN m.role='assistant' THEN dr.script ELSE NULL END
+        CASE WHEN m.role='assistant' THEN dr.script ELSE NULL END,m.notices
         FROM messages m LEFT JOIN draft_revisions dr ON dr.test_id=$2 AND dr.revision=m.base_revision
         WHERE m.conversation_id=$1 ORDER BY m.sequence`, conversation, test)
 }
@@ -39,7 +40,7 @@ func readVersionConversation(ctx context.Context, q core.QueryDB, test string, v
 }
 
 func listVersionMessages(ctx context.Context, q core.QueryDB, conversation string, after int64, limit int) (*sql.Rows, error) {
-	return q.QueryContext(ctx, `SELECT sequence,id,role,content,created_at FROM messages
+	return q.QueryContext(ctx, `SELECT sequence,id,role,content,created_at,notices FROM messages
  WHERE conversation_id=$1 AND sequence>$2 ORDER BY sequence LIMIT $3`, conversation, after, limit)
 }
 
@@ -61,9 +62,15 @@ func readValidationStatus(ctx context.Context, q core.QueryDB, run string, test 
             WHERE id=$1 AND test_id=$2 AND kind='validation'`, run, test)
 }
 
-func appendUserRequest(ctx context.Context, q core.Execer, message string, conversation string, content string, run string, revision int) (sql.Result, error) {
-	return q.ExecContext(ctx, `INSERT INTO messages(id,conversation_id,role,content,run_id,base_revision)
-        VALUES($1,$2,'user',$3,$4,$5)`, message, conversation, content, run, revision)
+func appendUserRequest(ctx context.Context, q core.Execer, message string, conversation string, content string, run string, revision int, notices []notice.Text) (sql.Result, error) {
+	return q.ExecContext(ctx, `INSERT INTO messages(id,conversation_id,role,content,run_id,base_revision,notices)
+        VALUES($1,$2,'user',$3,$4,$5,$6)`, message, conversation, content, run, revision, notice.Encode(notices))
+}
+
+// noteRequest records the platform sentences that open a continuation request.
+func noteRequest(ctx context.Context, q core.Execer, run string, notices []notice.Text) error {
+	_, err := q.ExecContext(ctx, `UPDATE messages SET notices=$2 WHERE run_id=$1 AND role='user'`, run, notice.Encode(notices))
+	return err
 }
 
 func advanceEditingContext(ctx context.Context, q core.Execer, session string) (sql.Result, error) {
@@ -95,6 +102,6 @@ func queryConversationPage(ctx context.Context, q core.QueryDB, id string, query
 		args = append(args, query.Cursor)
 	}
 	return q.QueryContext(ctx, `SELECT sequence,id,role,content,created_at,run_id,base_revision,
- applied_revision,proposed_script IS NOT NULL,validation_run_id,new_test_needed
+ applied_revision,proposed_script IS NOT NULL,validation_run_id,new_test_needed,notices
  FROM messages WHERE conversation_id=$1`+filter+` ORDER BY sequence `+order+` LIMIT $2`, args...)
 }

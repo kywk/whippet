@@ -3,7 +3,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { createDemoApi } from './demoApi';
-import { localeReady } from './i18n';
+import { i18n } from './i18n';
 import './styles.css';
 import './dogstack.css';
 
@@ -20,6 +20,7 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
       checkedAt: now,
       reasonCode: 'ok',
       action: '正常運作（合成展示環境）',
+      actionCode: 'health_no_action',
       affectedCapabilities: [],
     }));
     return new Response(JSON.stringify({ items }), {
@@ -56,7 +57,7 @@ if (preview && params.get('test') === 'test-checkout') {
 }
 const api = createDemoApi(preview);
 
-void localeReady.then(() => createRoot(root).render(
+void i18n.start().then(() => createRoot(root).render(
   <StrictMode>
     <App api={api} apiBase="/api" />
   </StrictMode>,

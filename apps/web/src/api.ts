@@ -111,7 +111,7 @@ function parsePlan(value: unknown): Plan {
   return { workflow, id: string(data.id), testId: string(data.testId), editingSessionId: string(data.editingSessionId),
     revision: revision(data.revision), baseRevision: revision(data.baseRevision), contextRevision: revision(data.contextRevision),
     status: choice(data.status, ['draft', 'confirmed', 'running', 'composed', 'done', 'stopped'] as const), stages, throughStageId: optionalString(data.throughStageId),
-    validationRunId: optionalString(data.validationRunId), error: optionalString(data.error) };
+    validationRunId: optionalString(data.validationRunId), error: optionalString(data.error), errorCode: optionalString(data.errorCode) };
 }
 function hash(value: unknown): string {
   const result = string(value);

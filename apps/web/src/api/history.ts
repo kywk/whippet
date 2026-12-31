@@ -7,7 +7,7 @@ import type {
 import { ApiError } from './errors';
 import {
   record, string, optionalString, revision, parseStatus, parseAuthorEngine, parseWorkspaceSnapshot,
-  bool, nullableString, array, choice, parseMessageText, items,
+  bool, nullableString, array, choice, parseMessageText, parseNotices, items,
 } from './parse';
 import type { Request } from './transport';
 
@@ -30,7 +30,7 @@ function parseAuthorPartial(value: unknown): AuthorPartial {
   }
   const reason = choice(data.reason, ['budget_exhausted', 'checkpoint_saved'] as const);
   if (reason === 'checkpoint_saved' && !checkpoint?.moduleHash) throw new ApiError(t('api.theModuleCheckpointIsMissingCandidate'), 'INVALID_RESPONSE');
-  return { reason, nextStep, checkpoint,
+  return { reason, nextStep, notices: parseNotices(data.notices), checkpoint,
     appliedRevision: data.appliedRevision == null ? undefined : revision(data.appliedRevision) };
 }
 
@@ -40,7 +40,7 @@ function parseRunActivityFields(data: Record<string, unknown>): Omit<RunActivity
   }
   if (data.authorMode != null && data.authorMode !== 'edit' && data.authorMode !== 'summary' && data.authorMode !== 'workspace') throw new ApiError(t('api.authormodeHasAnInvalidFormat'), 'INVALID_RESPONSE');
   return {
-    id: string(data.id), status: parseStatus(data.status), error: optionalString(data.error),
+    id: string(data.id), status: parseStatus(data.status), error: optionalString(data.error), errorCode: optionalString(data.errorCode),
     createdAt: string(data.createdAt), startedAt: optionalString(data.startedAt),
     finishedAt: optionalString(data.finishedAt),
     reportUrl: optionalString(data.reportUrl),
@@ -64,7 +64,7 @@ function parseWorkspaceRunActivity(value: unknown): WorkspaceRunActivity {
     authorPartial: partial && { reason: choice(partial.reason, ['budget_exhausted', 'checkpoint_saved'] as const) },
   };
   // Workspace projections only expose known stop states, never a Run diagnostic.
-  if (!corgiStopLabel(run)) delete run.error;
+  if (!corgiStopLabel(run)) { delete run.error; delete run.errorCode; }
   return run;
 }
 

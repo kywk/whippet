@@ -1,4 +1,5 @@
 import { t } from './i18n';
+import type { ServerNotice } from './notices';
 import type { AgentAdminApi } from './agentTypes';
 import type { ManagerApi } from './managerTypes';
 import type { DelegatedEvidenceApi } from './delegatedEvidenceTypes';
@@ -348,6 +349,7 @@ export interface AuthorPartial {
   nextStep: string;
   checkpoint?: { scriptHash: string; moduleHash?: string; selfTestPassed: true };
   appliedRevision?: number;
+  notices?: ServerNotice[];
 }
 
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
@@ -388,6 +390,7 @@ export interface Plan {
   stages: PlanStage[];
   validationRunId?: string;
   error?: string;
+  errorCode?: string;
 }
 export interface StageRetry {
   eligible: boolean;
@@ -433,6 +436,7 @@ export function corgiStopLabel(run?: RunActivity) {
 
 export interface RunActivity {
   error?: string;
+  errorCode?: string;
   id: string;
   testId: string | null;
   status: RunStatus;
@@ -583,6 +587,7 @@ export interface Message {
   id: string;
   role: 'user' | 'assistant';
   content: string;
+  notices?: ServerNotice[];
   createdAt: string;
   runId?: string;
   baseRevision?: number;
@@ -593,7 +598,7 @@ export interface Message {
   newTestNeeded?: boolean;
 }
 
-export type VersionConversationMessage = Pick<Message, 'id' | 'role' | 'content' | 'createdAt'>;
+export type VersionConversationMessage = Pick<Message, 'id' | 'role' | 'content' | 'notices' | 'createdAt'>;
 
 export interface VersionConversationPage {
   messages: VersionConversationMessage[];

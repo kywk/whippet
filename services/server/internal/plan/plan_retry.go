@@ -371,7 +371,7 @@ func (p *Service) RetryPlanStage(ctx context.Context, id, stageID string, reques
 	plan.Status = "running"
 	plan.ValidationRunID = nil
 	plan.Revision++
-	plan.Error = nil
+	plan.setError(nil)
 	if err = restartPlan(ctx, tx, id, plan.Revision, plan.Stages); err != nil {
 		return nil, err
 	}

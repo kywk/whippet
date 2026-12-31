@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/notice"
 	"github.com/whippet/whippet/services/server/internal/testcase"
 	workspacedomain "github.com/whippet/whippet/services/server/internal/workspace"
 )
@@ -31,6 +32,8 @@ type VersionConversationMessage struct {
 	Role      string    `json:"role"`
 	Content   string    `json:"content"`
 	CreatedAt time.Time `json:"createdAt"`
+	// Notices are the platform sentences inside Content, in order.
+	Notices notice.List `json:"notices,omitempty"`
 }
 
 type AuthorInput struct {

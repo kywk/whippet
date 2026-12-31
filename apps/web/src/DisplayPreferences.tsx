@@ -1,5 +1,6 @@
 import { useId, useSyncExternalStore } from 'react';
-import { t, useLocale } from './i18n';
+import { Notice } from './components';
+import { i18n, setLocale, t, useFailedLocale, useLocale } from './i18n';
 
 type ThemeChoice = 'system' | 'light' | 'dark';
 
@@ -28,14 +29,28 @@ function Preference<Value extends string>({ label, options, value, onSelect }: {
   </div>;
 }
 
+/** 語言包載入失敗時留在原語言，由使用者決定是否重試。 */
+export function LocaleNotice() {
+  const tag = useFailedLocale();
+  if (!tag) return null;
+  const name = i18n.locales.find(item => item.tag === tag)?.name ?? tag;
+  return <div className="locale-notice"><Notice message={t('common.languageNotLoaded', { name })} retry={() => { void setLocale(tag); }} /></div>;
+}
+
 /** 顯示偏好，每列一項。側欄選單與登入頁共用。 */
 export function DisplayPreferences() {
   const language = useLocale();
+  const languageId = useId();
   const theme = useSyncExternalStore(subscribe, () => window.dogstackTheme?.choice ?? 'system');
   return <>
     <Preference label={t('common.theme')} value={theme} onSelect={value => window.dogstackTheme?.set(value)}
       options={[['system', t('common.system')], ['light', t('common.light')], ['dark', t('common.dark')]]} />
-    <Preference label={t('common.language')} value={language} onSelect={value => window.dogstackLocale?.set(value)}
-      options={[['zh-TW', '繁體中文', 'zh-Hant'], ['en', 'English', 'en']]} />
+    {i18n.locales.length > 3 ? <div className="ds-pref">
+      <label htmlFor={languageId}>{t('common.language')}</label>
+      <select id={languageId} value={language} onChange={event => { void setLocale(event.target.value); }}>
+        {i18n.locales.map(({ tag, name }) => <option key={tag} value={tag} lang={tag}>{name}</option>)}
+      </select>
+    </div> : <Preference label={t('common.language')} value={language} onSelect={value => { void setLocale(value); }}
+      options={i18n.locales.map(({ tag, name }) => [tag, name, tag])} />}
   </>;
 }

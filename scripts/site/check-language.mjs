@@ -17,7 +17,7 @@ async function auditEnglish(page, scene) {
   const { texts, clipped, overflow } = await page.evaluate(() => {
     const texts = [document.title], clipped = [];
     for (const el of document.querySelectorAll('body *')) {
-      if (el.closest('script, style, [lang="zh-Hant"]')) continue;
+      if (el.closest('script, style, .ds-option[lang]')) continue;
       for (const name of ['aria-label', 'title', 'placeholder', 'alt']) if (el.hasAttribute(name)) texts.push(el.getAttribute(name));
       for (const node of el.childNodes) if (node.nodeType === Node.TEXT_NODE && node.data.trim()) texts.push(node.data.trim());
       if (!el.matches('button, .ds-tab, .ds-badge, .badge, th, label, .rail-tools-panel *') || !el.checkVisibility()) continue;
@@ -28,6 +28,7 @@ async function auditEnglish(page, scene) {
   });
   const where = `${scene} at ${page.viewportSize().width}px`;
   assert.deepEqual([...new Set(leftovers(texts))], [], `leftover Chinese in ${where}`);
+  assert.deepEqual(texts.filter(text => /\{\w+(, number)?\}/.test(text)), [], `unfilled parameters in ${where}`);
   assert.deepEqual(clipped, [], `clipped labels in ${where}`);
   assert.ok(overflow <= 0, `horizontal overflow in ${where}`);
 }

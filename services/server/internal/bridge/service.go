@@ -23,6 +23,7 @@ import (
 
 	"github.com/whippet/whippet/services/server/internal/agentaccess"
 	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/notice"
 )
 
 const (
@@ -134,22 +135,27 @@ func New(cfg Config) *Service {
 
 // ---- errors ----
 
-func bErr(status int, code, reason string) *agentaccess.Error {
-	return &agentaccess.Error{Code: code, Reason: reason, Status: status}
+func bErr(status int, code string, reason notice.Text) *agentaccess.Error {
+	return agentaccess.Noticed(status, code, reason)
+}
+
+// notFound names the missing resource for diagnostics only.
+func notFound(what string) *agentaccess.Error {
+	return &agentaccess.Error{Code: "not_found", Reason: what, Status: http.StatusNotFound}
 }
 
 var (
 	errIdentity = func() error {
-		return bErr(http.StatusUnauthorized, "invalid_identity", "憑證無效或個體已撤銷")
+		return bErr(http.StatusUnauthorized, "invalid_identity", notice.IdentityInvalid.Text())
 	}
 	errStale = func() error {
-		return bErr(http.StatusConflict, "lease_stale", "租約已逾期、被取代或已撤銷")
+		return bErr(http.StatusConflict, "lease_stale", notice.LeaseStale.Text())
 	}
-	errRevoked = func() error { return bErr(http.StatusForbidden, "grant_revoked", "個體或來源授權已撤銷") }
-	errInvalid = func(r string) error { return bErr(http.StatusBadRequest, "invalid_request", r) }
-	errIdem    = func() error { return bErr(http.StatusConflict, "idempotency_conflict", "同一鍵但內容不同") }
+	errRevoked = func() error { return bErr(http.StatusForbidden, "grant_revoked", notice.GrantRevoked.Text()) }
+	errInvalid = func(r notice.Text) error { return bErr(http.StatusBadRequest, "invalid_request", r) }
+	errIdem    = func() error { return bErr(http.StatusConflict, "idempotency_conflict", notice.KeyReused.Text()) }
 	errUnknown = func() error {
-		return bErr(http.StatusConflict, "unknown_result", "結果不明，請先對帳，勿盲重送")
+		return bErr(http.StatusConflict, "unknown_result", notice.ResultUnknown.Text())
 	}
 )
 
@@ -312,13 +318,13 @@ func validCapabilities(c Capabilities) bool {
 // every unknown, expired or used code answer the same invalid_identity.
 func (s *Service) Pair(ctx context.Context, remote string, req PairRequest) (PairResult, error) {
 	if ok, wait := s.limit.allow(remote, time.Now()); !ok {
-		e := bErr(http.StatusTooManyRequests, "rate_limited", "配對嘗試過於頻繁")
+		e := bErr(http.StatusTooManyRequests, "rate_limited", notice.PairingRateLimited.Text())
 		e.Retryable = true
 		return PairResult{}, &RetryAfterError{Err: e, After: wait}
 	}
 	if len(normalizeCode(req.Code)) < 16 || len(req.Code) > 64 || !validText(req.InstallationID, 128) || !validText(req.Version, 64) ||
 		len(req.EnvironmentHash) > 100 || !validCapabilities(req.Capabilities) || req.Capacity < 1 || req.Capacity > 64 {
-		return PairResult{}, errInvalid("配對內容不完整或超出範圍")
+		return PairResult{}, errInvalid(notice.PairingContentInvalid.Text())
 	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -350,7 +356,7 @@ VALUES($1,$2,$3,$4,$5,$6::uuid[],$7,NULLIF($8,''),$9,$10,now())`, id, sourceID, 
 	if err != nil {
 		var pe *pq.Error
 		if errors.As(err, &pe) && pe.Code == "23505" {
-			return PairResult{}, bErr(http.StatusConflict, "idempotency_conflict", "此安裝已有未撤銷的個體；請先撤銷再重新配對")
+			return PairResult{}, bErr(http.StatusConflict, "idempotency_conflict", notice.InstallationPaired.Text())
 		}
 		return PairResult{}, err
 	}
@@ -386,7 +392,7 @@ type RotateResult struct {
 // Rotate replaces the secret; the previous credential stops authenticating at once.
 func (s *Service) Rotate(ctx context.Context, in Instance, requestID string) (RotateResult, error) {
 	if !validRequestID(requestID) {
-		return RotateResult{}, errInvalid("requestId 無效")
+		return RotateResult{}, errInvalid(notice.RequestIDInvalid.Text())
 	}
 	secret := newSecret()
 	tx, err := s.DB.BeginTx(ctx, nil)

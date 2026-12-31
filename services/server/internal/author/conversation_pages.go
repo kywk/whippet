@@ -87,7 +87,7 @@ func readConversationPage(ctx context.Context, tx *sql.Tx, id string, query Conv
 		var m ConversationPageMessage
 		var sequence int64
 		if err := rows.Scan(&sequence, &m.ID, &m.Role, &m.Content, &m.CreatedAt, &m.RunID, &m.BaseRevision,
-			&m.AppliedRevision, &m.HasProposedScript, &m.ValidationRunID, &m.NewTestNeeded); err != nil {
+			&m.AppliedRevision, &m.HasProposedScript, &m.ValidationRunID, &m.NewTestNeeded, &m.Notices); err != nil {
 			return nil, nil, err
 		}
 		m.Sequence = strconv.FormatInt(sequence, 10)

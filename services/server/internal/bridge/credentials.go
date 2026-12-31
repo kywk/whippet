@@ -9,6 +9,7 @@ import (
 
 	"github.com/whippet/whippet/services/server/internal/agentaccess"
 	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/notice"
 )
 
 // ErrCredentialUnavailable is what a CredentialVault returns when the account
@@ -96,10 +97,10 @@ func (r credentialGrantRequest) valid() bool {
 func (s *Service) bindCredential(ctx context.Context, tx *sql.Tx, in Instance, attemptID string, r credentialGrantRequest) (credentialBinding, error) {
 	var b credentialBinding
 	if !r.valid() {
-		return b, errInvalid("憑證請求欄位無效")
+		return b, errInvalid(notice.CredentialRequestInvalid.Text())
 	}
 	if s.Vault == nil || s.Tasks == nil {
-		return b, bErr(http.StatusConflict, "not_configured", "帳密交付尚未接線")
+		return b, bErr(http.StatusConflict, "not_configured", notice.CredentialDeliveryMissing.Text())
 	}
 	a, err := lockAttempt(ctx, tx, in, attemptID)
 	if err != nil {
@@ -153,7 +154,7 @@ func (s *Service) bindCredential(ctx context.Context, tx *sql.Tx, in Instance, a
 }
 
 func credentialDenied(reason string) error {
-	return bErr(http.StatusForbidden, "credential_denied", reason)
+	return &agentaccess.Error{Code: "credential_denied", Reason: reason, Status: http.StatusForbidden}
 }
 
 // auditDenied records a refusal outside the failed transaction. It stores

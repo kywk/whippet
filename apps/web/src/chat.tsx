@@ -1,5 +1,5 @@
-import { formatNumber } from './time';
 import { t, useLocale } from './i18n';
+import { noticed } from './notices';
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent, ReactNode } from 'react';
 import type { AssistantAvatar } from './assistantAvatar';
@@ -42,7 +42,7 @@ export function ChatScroll({ children, watch, label }: { children: ReactNode; wa
 
 export const UserTurn = memo(function UserTurn({ message }: { message: Message }) {
   useLocale();
-  return <li className="turn user"><div className="bubble"><p className="message-content">{message.content}</p></div><time className="turn-time" dateTime={message.createdAt}>{formatDate(message.createdAt)}</time></li>;
+  return <li className="turn user"><div className="bubble"><p className="message-content">{noticed(message.content, message.notices)}</p></div><time className="turn-time" dateTime={message.createdAt}>{formatDate(message.createdAt)}</time></li>;
 });
 
 export function AssistantTurn({ name = 'Whippet', time, children, pending = false, avatar }: { name?: string; time?: string; children: ReactNode; pending?: boolean; avatar?: AssistantAvatar }) {
@@ -85,7 +85,7 @@ export function Composer({ id, value, onChange, onSubmit, placeholder, sending, 
       <textarea id={id} ref={field} rows={1} value={value} placeholder={placeholder} disabled={sending} onChange={(event) => onChange(event.target.value)} onKeyDown={key} aria-invalid={over} aria-describedby={[`${id}-help`, reason && `${id}-reason`, ariaDescribedBy].filter(Boolean).join(' ')} />
       <div className="composer-row">
         <div className="composer-tools">{showVoice ? <VoiceInputButton disabled={sending} onTranscript={(text) => onChange(value.trim() ? `${value.trimEnd()} ${text}` : text)} /> : null}{extraActions}</div>
-        <span id={`${id}-help`} className={`composer-help${over || count > maxLength - 2000 ? ' warn' : ''}`}>{count > maxLength - 2000 ? t('common.characters', { value: formatNumber(count), value2: formatNumber(maxLength) }) : helper ?? t('common.enterToSendShiftEnterFor')}</span>
+        <span id={`${id}-help`} className={`composer-help${over || count > maxLength - 2000 ? ' warn' : ''}`}>{count > maxLength - 2000 ? t('common.characters', { value: count, value2: maxLength }) : helper ?? t('common.enterToSendShiftEnterFor')}</span>
         <button className="send-button" type="submit" disabled={!canSend || !value.trim() || over} aria-label={sending ? t('common.sending2') : t('common.sendMessage')} title={sending ? t('common.sending') : t('common.sendMessageEnter')}><SendIcon /></button>
       </div>
     </div>

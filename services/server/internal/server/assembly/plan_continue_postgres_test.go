@@ -88,6 +88,9 @@ func stageCheckpointFixture(t *testing.T, engine string, reads int, real bool) (
 	if err != nil || plan.Status != "stopped" || core.StringValue(plan.Error) != plandomain.StageCheckpointPause || plan.Stages[1].Status != "authoring" {
 		t.Fatal("Stage not paused", err, plan)
 	}
+	if *plan.Error != "Module 候選已保存，等待人工續接" || plan.ErrorCode != "stage_checkpoint_saved" {
+		t.Fatal("pause sentence or code", *plan.Error, plan.ErrorCode)
+	}
 	return f, item, s, plan, plandomain.StageContinueRequest{PlanRevision: plan.Revision, SourceRunID: a.ID, ModuleRevision: *r.AuthorPartial.AppliedRevision, Confirmed: true}
 }
 
@@ -116,6 +119,9 @@ func TestPlanCheckpointPostgresSplitOneSlotContinuation(t *testing.T) {
 				t.Fatal("duplicate Stage continuation", failures)
 			}
 			child := children[0]
+			if child.Error != nil || child.ErrorCode != "" {
+				t.Fatal("continued Plan kept the pause code")
+			}
 			if core.JSONText(child.Stages[0]) != prefix || core.JSONText(child.Stages[2:]) != suffix || child.ThroughStageID == nil || *child.ThroughStageID != "work-a" {
 				t.Fatal("prefix/parent/boundary changed")
 			}

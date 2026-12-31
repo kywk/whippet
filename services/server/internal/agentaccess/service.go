@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"net/url"
 	"strings"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/lib/pq"
 
 	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/notice"
 )
 
 type Service struct{ db *sql.DB }
@@ -769,7 +771,8 @@ func checkCorgiHold(ctx context.Context, tx *sql.Tx, ws string, role Role, sourc
 		return err
 	}
 	if held {
-		return errInstance("corgi_reconciliation_required", "Corgi 派工尚未對帳，請洽管理員")
+		return &Error{Code: "corgi_reconciliation_required", Status: http.StatusConflict, base: core.ErrConflict,
+			Reason: notice.CorgiReconciliationRequired.Text().Message, Notice: notice.CorgiReconciliationRequired.Text()}
 	}
 	return nil
 }

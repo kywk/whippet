@@ -1,0 +1,13 @@
+{
+  "brandAria": "Whippet 首頁",
+  "menuAria": "開啟主導覽",
+  "primaryAria": "主導覽",
+  "localeAria": "語言切換",
+  "menu": "選單",
+  "coreValue": "核心價值",
+  "workbench": "介面預覽",
+  "workflow": "三聯單流程",
+  "quickstart": "快速開始",
+  "demo": "線上展示",
+  "localeFailed": "無法載入{name}，請再選一次重試。"
+}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 
 	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/notice"
 	"github.com/whippet/whippet/services/server/internal/workspace"
 )
 
@@ -36,7 +37,7 @@ const runSummaryColumns = `r.id,r.test_id,r.status,r.created_at,r.started_at,r.f
     r.script_origin,CASE WHEN EXISTS(SELECT FROM agent_dispatches ad WHERE ad.run_id=r.id AND ad.source_kind IN ('external','corgi')) THEN 'external' ELSE 'builtin' END,` + runAuthorRepliedOnly + `,COALESCE((SELECT l.report_url FROM inspection_report_links l WHERE l.run_id=r.id AND l.attempt_id=r.attempt_id),''),
     r.custom_report IS NOT NULL,
     r.custom_report IS NOT NULL AND EXISTS(SELECT FROM artifacts a WHERE a.run_id=r.id AND a.attempt_id=r.attempt_id AND a.name='` + CustomReportHTML + `'),
-	` + customReportIndexStatusSQL + ``
+	` + customReportIndexStatusSQL + `,CASE WHEN r.cancellation_reason='` + string(notice.AgentUnclaimed) + `' THEN r.cancellation_reason ELSE '' END`
 
 const runColumns = runSummaryColumns + `,r.workspace_settings,r.workspace_context,r.authorization_revision,r.scope_proposal_id,
     CASE WHEN r.attempt_id IS NOT NULL THEN ` + runProgressEvents + ` ELSE '[]'::jsonb END,
@@ -48,7 +49,7 @@ func scanRunFields(row core.Scanner, r *Run, extra ...any) error {
 	fields := []any{&r.ID, &r.TestID, &r.Status, &r.CreatedAt, &r.StartedAt, &r.FinishedAt, &r.Error, &r.ReportURL,
 		&r.Kind, &r.DraftRevision, &r.VersionID, &r.EditingSessionID, &r.WorkspaceID, &r.AuthorMode,
 		&r.ScriptOrigin, &r.AuthorEngine, &r.AuthorRepliedOnly, &r.FeedbackReportURL,
-		&r.CustomReportEnabled, &reportHTML, &reportIndex}
+		&r.CustomReportEnabled, &reportHTML, &reportIndex, &r.ErrorCode}
 	if err := row.Scan(append(fields, extra...)...); err != nil {
 		return core.DBError(err)
 	}

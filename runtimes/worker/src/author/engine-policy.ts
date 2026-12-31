@@ -1,6 +1,7 @@
 import type { EngineItem, EngineResult, EngineRun, EnginePartial } from "./engine.js";
 import { AuthorError } from "./types.js";
 import type { ModelRequestFailureStage } from "./module-diagnostics.js";
+import { workerNotice } from "./notices.js";
 
 // Only structural values enter diagnostics, never provider text. A truncation
 // classification alone does not authorize recovery (error/checkpoint still gate it).
@@ -63,14 +64,14 @@ export function requestSettings(input: EngineRun, request: number, count: number
 export function partialResult(input: EngineRun, reason: EnginePartial["reason"]): EngineResult {
   const checkpoint = input.checkpoint();
   const nextStep = reason === "context_capacity"
-    ? "輸入已達模型容量保護界限。保留原始目標、限制與已驗候選，將目前 Stage 縮小後再繼續；不要提高模型或工具預算。"
+    ? workerNotice("worker_next_reduce_input")
     : reason === "output_truncated"
-      ? "模型輸出達固定上限而截斷；已停止且未執行半份工具參數。請從最後通過自試的候選縮小剩餘工作後繼續，不自動重試或提高上限。"
+      ? workerNotice("worker_next_reduce_output")
       : input.pendingWork?.() ?? (checkpoint
-        ? "繼續目前任務，先檢查最後通過自我試跑的候選稿，再完成剩餘驗證。"
+        ? workerNotice("worker_next_check_candidate")
         : input.tools.some(tool => tool.name === "update_draft")
-          ? "目前沒有通過自我試跑的候選稿。若已有足夠的目標與頁面證據，請保留原有斷言並優先呼叫 update_draft 自試；不足時再做必要探索或請使用者確認。"
-          : "目前沒有通過自我試跑的候選稿。請依已提供的目標完成必要工作；資訊不足時向使用者確認。");
+          ? workerNotice("worker_next_try_candidate")
+          : workerNotice("worker_next_no_candidate"));
   return { finalText: "", partial: { reason, nextStep, ...(checkpoint ? { checkpoint } : {}) } };
 }
 

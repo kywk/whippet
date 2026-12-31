@@ -13,6 +13,7 @@ import (
 	"github.com/whippet/whippet/services/server/internal/agentaccess"
 	"github.com/whippet/whippet/services/server/internal/core"
 	"github.com/whippet/whippet/services/server/internal/corgi"
+	"github.com/whippet/whippet/services/server/internal/notice"
 )
 
 // agentAdminBodyLimit bounds every agent management body.
@@ -99,9 +100,9 @@ func (a *API) registerAgentAdminRoutes(mux *http.ServeMux) {
 func (a *API) failAgent(w http.ResponseWriter, err error) {
 	var ae *agentaccess.Error
 	if errors.As(err, &ae) {
-		writeJSON(w, ae.Status, map[string]any{"error": map[string]any{
-			"code": ae.Code, "message": ae.Reason, "retryable": ae.Retryable,
-		}})
+		body := map[string]any{"code": ae.Code, "message": ae.Reason, "retryable": ae.Retryable}
+		addReason(body, ae.Notice)
+		writeJSON(w, ae.Status, map[string]any{"error": body})
 		return
 	}
 	a.fail(w, err)
@@ -168,7 +169,7 @@ func (a *API) replay(w http.ResponseWriter, r *http.Request, workspace, action, 
 		Body   json.RawMessage `json:"body"`
 	}
 	if err := json.Unmarshal(rc.Result, &stored); err != nil || stored.Status == 0 {
-		return &agentaccess.Error{Code: "unknown_result", Status: http.StatusConflict, Reason: "收據內容無法重播"}
+		return agentaccess.Noticed(http.StatusConflict, "unknown_result", notice.ReceiptNotReplayable.Text())
 	}
 	if rc.Replayed {
 		w.Header().Set("Idempotent-Replay", "true")
@@ -305,7 +306,7 @@ func (s *agentAdminState) buildConfig(in agentConfigIn, previousRef string, crea
 	}
 	if plaintext != "" {
 		if s.Secrets == nil || !s.Secrets.AgentSecretsAvailable() {
-			return cfg, "", "", &agentaccess.Error{Code: "not_configured", Status: http.StatusServiceUnavailable, Reason: "秘密儲存尚未啟用"}
+			return cfg, "", "", agentaccess.Noticed(http.StatusServiceUnavailable, "not_configured", notice.SecretStorageDisabled.Text())
 		}
 		ref = s.Secrets.NewAgentSecretRef()
 		cfg.CredentialRef = ref
@@ -411,7 +412,7 @@ func (a *API) agentCreateSource(site bool) http.HandlerFunc {
 		case agentaccess.KindDirect, agentaccess.KindExternal:
 		case agentaccess.KindCorgi:
 			if !site {
-				a.failAgent(w, &agentaccess.Error{Code: "forbidden", Status: http.StatusForbidden, Reason: "工作區不可建立 Corgi 來源"})
+				a.failAgent(w, agentaccess.Noticed(http.StatusForbidden, "forbidden", notice.CorgiSourceForbidden.Text()))
 				return
 			}
 		default:
@@ -545,7 +546,9 @@ func (a *API) agentProbe(site bool) http.HandlerFunc {
 			return
 		}
 		if a.agentAdmin.Prober == nil {
-			a.failAgent(w, &agentaccess.Error{Code: "provider_unavailable", Status: http.StatusServiceUnavailable, Reason: "測試功能尚未啟用", Retryable: true})
+			disabled := agentaccess.Noticed(http.StatusServiceUnavailable, "provider_unavailable", notice.ProbeDisabled.Text())
+			disabled.Retryable = true
+			a.failAgent(w, disabled)
 			return
 		}
 		checks := body.Checks

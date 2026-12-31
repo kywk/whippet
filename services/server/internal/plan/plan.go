@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/notice"
 	"github.com/whippet/whippet/services/server/internal/testcase"
 	"github.com/whippet/whippet/services/server/internal/toolregistry"
 )
@@ -52,6 +53,8 @@ type Plan struct {
 	Stages           []PlanStage `json:"stages"`
 	ValidationRunID  *string     `json:"validationRunId,omitempty"`
 	Error            *string     `json:"error,omitempty"`
+	// ErrorCode is set when Error is a platform sentence.
+	ErrorCode notice.Code `json:"errorCode,omitempty"`
 }
 
 func (p *Service) requireUseCase(ctx context.Context, q core.QueryDB, test string) error {

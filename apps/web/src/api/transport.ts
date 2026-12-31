@@ -1,6 +1,11 @@
-import { t } from '../i18n';
-import { serverMessage } from '../i18n/serverErrors';
+import { i18n, t, type Params } from '../i18n';
 import { ApiError } from './errors';
+
+/** Server 錯誤的介面文字。`reason` 比 `code` 明確，優先使用；沒有譯文時顯示原文。 */
+function serverText(details: Record<string, unknown>, message: string): string {
+  const params = details.params && typeof details.params === 'object' ? details.params as Params : undefined;
+  return i18n.server(typeof details.reason === 'string' ? details.reason : typeof details.code === 'string' ? details.code : null, params, message);
+}
 
 const aiErrors: Record<string, string> = {
   get invalid_request() { return t('api.checkTheInputFields'); }, get protected_transport_required() { return t('api.theServerHasNotConfirmedThat'); },
@@ -59,7 +64,7 @@ export function createTransport(apiBase: string) {
           throw new ApiError(response.status === 409 ? t('api.theSignInDetailsVersionChanged') : response.status === 503 ? t('api.theSecretStorageServiceIsUnavailable') : t('api.theSignInDetailsActionFailed'), 'CREDENTIALS_ERROR', response.status);
         }
         const failure = new ApiError(
-          typeof details.message === 'string' ? serverMessage(details.code, details.message) : t('api.theApiRequestFailedHttp', { status: response.status }),
+          typeof details.message === 'string' ? serverText(details, details.message) : t('api.theApiRequestFailedHttp', { status: response.status }),
           typeof details.code === 'string' ? details.code : `HTTP_${response.status}`,
           response.status,
         );

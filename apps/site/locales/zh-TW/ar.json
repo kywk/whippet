@@ -1,0 +1,4 @@
+{
+  "title": "自架架構",
+  "desc": "Server 將版本與執行紀錄存入 PostgreSQL。Manager 啟動隔離的 Worker 執行 Playwright 並產出報告。"
+}

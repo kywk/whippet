@@ -1,0 +1,10 @@
+{
+  "zh-TW": {
+    "validation": "請根據最新驗證失敗原因排查問題，提出修正候選並要求獨立正式驗證。",
+    "plan": "請根據目前 Plan 與失敗原因提出修訂建議。"
+  },
+  "en": {
+    "validation": "Investigate why the latest validation failed, propose a fix candidate and ask for an independent formal validation.",
+    "plan": "Suggest changes based on the current plan and the reason it failed."
+  }
+}

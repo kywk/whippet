@@ -20,6 +20,8 @@ export default defineConfig({
   build: {
     outDir: 'dist/demo',
     emptyOutDir: true,
+    // 語言包維持獨立檔案，只下載選用的語言。
+    assetsInlineLimit: (file) => file.includes('/locales/') ? false : undefined,
     rollupOptions: {
       input: resolve(__dirname, 'demo.html'),
       output: {

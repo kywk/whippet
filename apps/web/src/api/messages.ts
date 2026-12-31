@@ -1,8 +1,9 @@
 import { t } from '../i18n';
+import { sentence } from '../notices';
 import { progressEvent, trackProgress } from './progress';
 import type { WhippetApi } from '../types';
 import { ApiError, errorMessage } from './errors';
-import { record, string } from './parse';
+import { optionalString, record, string } from './parse';
 import type { Request } from './transport';
 
 export interface MessageProgress {
@@ -115,7 +116,7 @@ export function createMessages(request: Request) {
   }
 
   function resultError(data: Record<string, unknown>) {
-    return new ApiError(t('api.traceId', { string: String(data.message ?? t('api.messageCanceled')), string2: String(data.requestId) }), String(data.reasonCode ?? data.state));
+    return new ApiError(t('api.traceId', { string: data.message == null ? t('api.messageCanceled') : sentence(String(data.message), optionalString(data.messageCode)), string2: String(data.requestId) }), String(data.reasonCode ?? data.state));
   }
 
   function recover(target: string, workspace: string, raw: unknown) {

@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/notice"
 	"github.com/whippet/whippet/services/server/internal/testcase"
 )
 
@@ -69,12 +70,20 @@ type authorPlan struct {
 	proposedScript    *string
 	changed           bool
 	requestValidation bool
+	// notices are the platform sentences inside message, in order.
+	notices []notice.Text
+}
+
+// note appends a platform sentence to the reply.
+func (p *authorPlan) note(text notice.Text) {
+	p.message += "\n\n" + text.Message
+	p.notices = append(p.notices, text)
 }
 
 func planAuthorResult(current testcase.Draft, baseRevision int, output AuthorOutput) (authorPlan, error) {
-	plan := authorPlan{message: *output.Message, script: current.Script, proposedScript: output.Script}
+	plan := authorPlan{message: *output.Message, script: current.Script, proposedScript: output.Script, notices: notice.FromWorker(*output.Message)}
 	if current.Revision != baseRevision {
-		plan.message += "\n\n草稿已在此回合後修改，建議未自動套用或驗證；請先檢視差異。"
+		plan.note(notice.DraftChangedAfterTurn.Text())
 		return plan, nil
 	}
 	if output.Script != nil {

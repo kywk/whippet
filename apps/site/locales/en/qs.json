@@ -1,0 +1,12 @@
+{
+  "title": "Quick start with Docker Compose",
+  "cmdTitle": "Start Whippet locally",
+  "copyBtn": "Copy command",
+  "copiedBtn": "Copied",
+  "copyFailBtn": "Select to copy",
+  "copyAria": "Copied startup command to clipboard",
+  "stepsTitle": "Run a sample test",
+  "st1Desc": "Open http://localhost:18080 and sign in as QA User.",
+  "st2Desc": "Run the passing fixture (固定頁面：成功範例) and open its Playwright report.",
+  "linkDeploy": "Deployment Guide"
+}

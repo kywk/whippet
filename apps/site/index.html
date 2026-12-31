@@ -18,6 +18,18 @@
     <link rel="stylesheet" href="./styles.css" />
     <link rel="stylesheet" href="./frame.css" />
     <title>Whippet · Self-hosted Playwright testing</title>
+    <!-- locales: manifest -->
+    <script>
+      // Hide the default text until another saved language is ready, at most three seconds.
+      try {
+        const { default: initial } = JSON.parse(document.getElementById('locales').textContent);
+        const root = document.documentElement;
+        if ((localStorage.getItem('whippet.site.locale') ?? initial) !== initial) {
+          root.setAttribute('data-locale-pending', '');
+          setTimeout(() => root.removeAttribute('data-locale-pending'), 3000);
+        }
+      } catch { /* Storage is unavailable, so the default language is shown. */ }
+    </script>
   </head>
   <body>
     <a class="skip-link" href="#main-content" data-i18n="a11y.skip">Skip to main content</a>
@@ -70,8 +82,7 @@
 
         <div id="site-actions" class="frame-actions">
           <div class="locale-switch" role="group" aria-label="Language switcher" data-i18n-aria-label="nav.localeAria">
-            <button type="button" class="locale-btn" data-locale="en" aria-pressed="true">EN</button>
-            <button type="button" class="locale-btn" data-locale="zh-TW" aria-pressed="false">繁中</button>
+            <!-- locales: buttons -->
           </div>
           <a class="nav-demo-link" href="./demo/" data-nav-demo="true">
             <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -289,6 +300,7 @@ docker compose --env-file deploy/.env -f deploy/compose.runner.yml \
       </div>
     </footer>
 
+    <p id="locale-error" class="locale-error" role="alert" hidden></p>
     <script type="module" src="./app.js"></script>
   </body>
 </html>

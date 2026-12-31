@@ -126,7 +126,7 @@ B 代表 `/api/agent/v1`，只接受外部端主動 HTTPS。初次 POST B/pair �
 
 ## 4. 錯誤處置
 
-沿用 error.code、error.message，增加 traceId、retryable 與可公開的 reason，429 加 Retry-After。下表為 Whippet 端分類，Corgi 原碼另存去識別診斷。
+沿用 error.code、error.message，增加 traceId、retryable 與可公開的 reason、params，429 加 Retry-After。`reason` 為[訊息代碼](whippet-v1.md#訊息代碼)。下表為 Whippet 端分類，Corgi 原碼另存去識別診斷。
 
 | HTTP | 代表代碼 | 處置 |
 | --- | --- | --- |

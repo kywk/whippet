@@ -5,6 +5,7 @@ import (
 	"database/sql"
 
 	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/notice"
 )
 
 // PlanStore provides transaction-scoped operations used by Plan orchestration.
@@ -27,8 +28,8 @@ func (PlanStore) LockPlanContinuationSource(ctx context.Context, q *sql.Tx, run,
 	return
 }
 
-func (PlanStore) AppendPlanRequest(ctx context.Context, q core.Execer, id, conversation, message, run string, revision int) error {
-	_, err := appendUserRequest(ctx, q, id, conversation, message, run, revision)
+func (PlanStore) AppendPlanRequest(ctx context.Context, q core.Execer, id, conversation, message, run string, revision int, notices ...notice.Text) error {
+	_, err := appendUserRequest(ctx, q, id, conversation, message, run, revision, notices)
 	return err
 }
 
@@ -43,7 +44,7 @@ func (PlanStore) CreatePlanConversation(ctx context.Context, q core.Execer, conv
 }
 
 func (PlanStore) AppendPlanReply(ctx context.Context, tx core.Execer, conversation, message, run string, revision int, applied *int) error {
-	_, err := appendAssistantReply(ctx, tx, core.NewID(), conversation, message, run, revision, applied, nil, nil, false)
+	_, err := appendAssistantReply(ctx, tx, core.NewID(), conversation, message, run, revision, applied, nil, nil, false, notice.FromWorker(message))
 	return err
 }
 

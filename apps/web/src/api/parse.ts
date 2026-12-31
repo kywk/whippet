@@ -1,4 +1,5 @@
 import { t } from '../i18n';
+import type { ServerNotice } from '../notices';
 import { RUN_STATUSES } from '../types';
 import type { VersionConversationMessage, AuthorEngine, Message, RunStatus, WorkspaceSettingsSnapshot } from '../types';
 import { ApiError } from './errors';
@@ -77,9 +78,17 @@ export function positiveRevision(value: unknown): number {
   return result;
 }
 
+export function parseNotices(value: unknown): ServerNotice[] | undefined {
+  if (value == null) return undefined;
+  return array(value, (item) => {
+    const data = record(item);
+    return { code: string(data.code), message: string(data.message), params: data.params == null ? undefined : record(data.params) as ServerNotice['params'] };
+  });
+}
+
 export function parseMessageText(data: Record<string, unknown>): VersionConversationMessage {
   if (data.role !== 'user' && data.role !== 'assistant') throw new ApiError(t('api.theConversationRoleHasAnInvalid'), 'INVALID_RESPONSE');
-  return { id: string(data.id), role: data.role, content: string(data.content), createdAt: string(data.createdAt) };
+  return { id: string(data.id), role: data.role, content: string(data.content), notices: parseNotices(data.notices), createdAt: string(data.createdAt) };
 }
 
 export function parseMessageMetadata(data: Record<string, unknown>): Omit<Message, 'baseScript' | 'proposedScript'> {

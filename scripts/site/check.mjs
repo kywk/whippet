@@ -15,6 +15,7 @@ const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
 
 async function checkTypography(page, locale) {
   await page.locator(`[data-locale="${locale}"]`).click();
+  await page.locator(`html[lang="${locale}"]`).waitFor();
   await page.mouse.move(0, 100);
   const colors = await page.locator('.frame-links a span').evaluateAll(labels =>
     labels.map(label => getComputedStyle(label).color));
@@ -118,22 +119,23 @@ try {
     await page.locator('#feature-editor').press('ArrowRight');
     await frame.locator('#workspace-overview-title').waitFor();
     await page.keyboard.press('ArrowRight');
-    await frame.getByPlaceholder('名稱、slug 或類型').fill('member');
+    await frame.getByPlaceholder(/^(名稱、slug 或類型|Name, slug or type)$/).fill('member');
     await frame.getByText('@lib/member-login').first().waitFor();
     const menu = page.locator('#nav-toggle');
     if (await menu.isVisible()) await menu.click();
     await page.locator('[data-locale="zh-TW"]').click();
+    await page.locator('html[lang="zh-TW"]').waitFor();
     if (await menu.isVisible()) await page.keyboard.press('Escape');
     assert.equal(await page.locator('.feature-tabs [aria-selected=true]').innerText(), '共用步驟庫');
     assert.equal(await page.locator('.feature-tabs [role=tab]').count(), 3);
     await page.locator('#feature-catalog').press('Home');
     await frame.locator('#root:not([inert]) #author-message').waitFor();
     await page.keyboard.press('ArrowLeft');
-    await frame.getByPlaceholder('名稱、slug 或類型').waitFor();
+    await frame.getByPlaceholder(/^(名稱、slug 或類型|Name, slug or type)$/).waitFor();
     await page.locator('#feature-workspace').click();
     await frame.locator('#workspace-overview-title').waitFor();
     await page.locator('#feature-workspace').press('End');
-    await frame.getByPlaceholder('名稱、slug 或類型').waitFor();
+    await frame.getByPlaceholder(/^(名稱、slug 或類型|Name, slug or type)$/).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
     assert.equal(await page.evaluate(() => sessionStorage.getItem('whippet.demo.userId')), null);
     assert.deepEqual(errors, []);

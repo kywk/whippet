@@ -6,6 +6,8 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react()],
     build: {
+      // 語言包維持獨立檔案，只下載選用的語言。
+      assetsInlineLimit: (file) => file.includes('/locales/') ? false : undefined,
       rollupOptions: {
         // React changes far less often than the app; keep it cached across releases.
         output: { manualChunks: (id) => /node_modules\/(react|react-dom|scheduler)\//.test(id) ? 'react' : undefined },

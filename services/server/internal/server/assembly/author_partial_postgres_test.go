@@ -136,6 +136,16 @@ func TestM10PostgresPartialPersistenceAndContinueCAS(t *testing.T) {
 			if errs[0] != nil || errs[1] != nil || results[0].Run.ID != results[1].Run.ID {
 				t.Fatalf("duplicate continuation: %v %v", errs[0], errs[1])
 			}
+			// The request opens with a platform sentence and stores its code.
+			convo, err := f.p.AuthorService.Conversation(f.ctx, *run.TestID, f.sessionID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			turn := convo.Messages[len(convo.Messages)-1]
+			opening := "繼續上一輪未完成的任務。以下是上一輪保存的下一步資料，仍須遵守目前工具與網站範圍限制："
+			if turn.Content != opening+"\n"+run.AuthorPartial.NextStep || len(turn.Notices) != 1+len(run.AuthorPartial.Notices) || turn.Notices[0].Code != "continue_authoring" || turn.Notices[0].Message != opening {
+				t.Fatalf("continuation request: %+v", turn)
+			}
 			var childPayload []byte
 			if err = f.p.DB.QueryRowContext(f.ctx, `SELECT author_payload FROM runs WHERE id=$1`, results[0].Run.ID).Scan(&childPayload); err != nil {
 				t.Fatal(err)

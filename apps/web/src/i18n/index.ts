@@ -1,61 +1,69 @@
 import { useSyncExternalStore } from 'react';
-import * as zh from './zh';
-
-export type Locale = 'zh-TW' | 'en';
+import admin from '../locales/zh-TW/admin.json';
+import agents from '../locales/zh-TW/agents.json';
+import api from '../locales/zh-TW/api.json';
+import common from '../locales/zh-TW/common.json';
+import editor from '../locales/zh-TW/editor.json';
+import live from '../locales/zh-TW/live.json';
+import plan from '../locales/zh-TW/plan.json';
+import review from '../locales/zh-TW/review.json';
+import settings from '../locales/zh-TW/settings.json';
+import shell from '../locales/zh-TW/shell.json';
+import test from '../locales/zh-TW/test.json';
+import manifest from '../locales/manifest.json';
+import { createI18n, type KeysOf, type Pack } from './dogstack-i18n.js';
 
 declare global {
   interface Window {
     /** 由 public/theme.js 在畫面出現前建立，是介面語言的唯一來源。 */
-    dogstackLocale?: { readonly value: Locale; set(value: Locale): void };
+    dogstackLocale?: { readonly value: string; readonly locales: string[]; set(value: string): void };
   }
 }
 
-type Catalog = typeof zh;
-type Section = keyof Catalog;
-export type MessageKey = { [S in Section]: `${S}.${keyof Catalog[S] & string}` }[Section];
-type Params = Record<string, string | number | null | undefined>;
+// 預設語言隨主程式載入，其他語言在選用時才下載。以 fetch 取得，失敗後可重試。
+const bundled = { admin, agents, api, common, editor, live, plan, review, settings, shell, test };
+export type { Params } from './dogstack-i18n.js';
+export type MessageKey = KeysOf<typeof bundled>;
+const files = import.meta.glob<string>(['../locales/*/*.json', '!../locales/zh-TW/*.json'], { eager: true, query: '?url', import: 'default' });
 
-// 繁體中文隨主程式載入，英文在需要時才載入。
-let english: Record<Section, Record<string, string>> | undefined;
-let current: Locale = 'zh-TW';
-const listeners = new Set<() => void>();
-const plural = new Intl.PluralRules('en');
-
-async function follow() {
-  const next = window.dogstackLocale?.value ?? 'zh-TW';
-  if (next === 'en') english ??= await import('./en');
-  // 載入期間可能又切換過，以最新選擇為準。
-  if (next !== (window.dogstackLocale?.value ?? 'zh-TW') || next === current) return;
-  current = next;
-  listeners.forEach(notify => notify());
+async function load(tag: string): Promise<Pack> {
+  const prefix = `../locales/${tag}/`;
+  return Object.fromEntries(await Promise.all(Object.entries(files).filter(([path]) => path.startsWith(prefix)).map(async ([path, url]) => {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return [path.slice(prefix.length, -'.json'.length), await response.json()] as const;
+  })));
 }
 
-/** 首次畫面前等待，避免先閃過另一種語言。載入失敗時沿用繁體中文。 */
-export const localeReady: Promise<void> = typeof document === 'undefined' ? Promise.resolve() : follow().catch(() => undefined);
-if (typeof document !== 'undefined') window.addEventListener('dogstack:locale', () => { void follow().catch(() => undefined); });
+export const i18n = createI18n<MessageKey>({ manifest, load, initial: { tag: manifest.default, pack: bundled } });
 
-/** 目前畫面實際使用的語言。 */
-export const locale = (): Locale => current;
+/** 只在畫面或事件執行時呼叫，不可在模組載入時存成常數。 */
+export const t = i18n.t;
 
-function subscribe(notify: () => void) {
-  listeners.add(notify);
-  return () => { listeners.delete(notify); };
-}
+/** Server 會自動命名的項目：Server 語言交給它處理，其他語言由畫面送出該語言的預設名稱。 */
+export const defaultName = (name: string): string | undefined => i18n.locale === manifest.source ? undefined : name;
 
 /** App 根層訂閱後整棵重繪；以 memo 隔開的元件與依賴譯文的 useMemo 需自行訂閱。 */
-export const useLocale = (): Locale => useSyncExternalStore(subscribe, locale);
+export const useLocale = (): string => useSyncExternalStore(i18n.subscribe, () => i18n.locale);
 
-/**
- * 取得介面文字。`{name}` 代入參數，`{count|item|items}` 依數量選英文單複數。
- * 只在畫面或事件執行時呼叫，不可在模組載入時存成常數。
- */
-export function t(key: MessageKey, params?: Params): string {
-  const [section, name] = key.split('.') as [Section, string];
-  const source = zh[section] as Record<string, string>;
-  const text = (current === 'en' ? english?.[section][name] : undefined) ?? source[name];
-  return params ? text.replace(/\{(\w+)(?:\|([^|}]*)\|([^}]*))?\}/g, (_, param: string, one?: string, other?: string) => {
-    const value = params[param];
-    if (one === undefined) return String(value ?? '');
-    return (plural.select(Number(String(value).replaceAll(',', ''))) === 'one' ? one : other) ?? '';
-  }) : text;
+// 載入失敗的語言。畫面留在原語言，由 LocaleNotice 提示並重試。
+let failed: string | undefined;
+const watchers = new Set<() => void>();
+function setFailed(tag: string | undefined) {
+  failed = tag;
+  watchers.forEach(notify => notify());
 }
+i18n.onError = () => {
+  setFailed(window.dogstackLocale?.value);
+  document.documentElement.lang = i18n.locale;
+};
+
+export async function setLocale(tag: string): Promise<void> {
+  try {
+    await i18n.set(tag);
+    setFailed(undefined);
+  } catch { setFailed(tag); }
+}
+
+export const useFailedLocale = (): string | undefined => useSyncExternalStore(
+  notify => { watchers.add(notify); return () => { watchers.delete(notify); }; }, () => failed);

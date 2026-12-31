@@ -1,0 +1,9 @@
+{
+  "title": "探索 Whippet",
+  "intro": "在測試編輯器的對話中展開「查看腳本差異」，找出新版腳本如何檢查 WELCOME10 的折抵金額。展示使用合成資料，介面為繁體中文。",
+  "features": "預覽功能",
+  "editor": "測試編輯器",
+  "workspace": "工作區",
+  "catalog": "共用步驟庫",
+  "openDemo": "完整展示"
+}

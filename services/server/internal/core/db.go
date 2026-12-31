@@ -4,13 +4,15 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+
+	"github.com/whippet/whippet/services/server/internal/notice"
 )
 
 var (
 	ErrNotFound         = errors.New("resource not found")
 	ErrConflict         = errors.New("state conflict")
 	ErrInvalid          = errors.New("invalid input")
-	ErrForbidden        = errors.New("權限不足")
+	ErrForbidden        = notice.Wrap(nil, notice.PermissionDenied)
 	ErrSkillUnavailable = errors.New("skill_unavailable")
 	// ErrAgentUnavailable: no Agent route can take the work now (wire code gateway_unavailable).
 	ErrAgentUnavailable   = errors.New("agent unavailable")

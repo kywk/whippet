@@ -8,6 +8,7 @@ import (
 	"errors"
 
 	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/notice"
 	"github.com/whippet/whippet/services/server/internal/testcase"
 )
 
@@ -25,6 +26,8 @@ type AuthorPartialOutput struct {
 type AuthorPartial struct {
 	AuthorPartialOutput
 	AppliedRevision *int `json:"appliedRevision,omitempty"`
+	// Notices are the platform sentences inside NextStep, in order.
+	Notices []notice.Text `json:"notices,omitempty"`
 }
 
 func validateAuthorPartial(out AuthorOutput, raw []byte) error {
@@ -151,9 +154,13 @@ func (p *Service[R]) ContinueAuthor(ctx context.Context, sourceID, sessionID str
 		return AuthorSubmission[R]{}, err
 	}
 	// nextStep is continuation data, not a new grant of tools/sites/model access.
-	content := "繼續上一輪未完成的任務。以下是上一輪保存的下一步資料，仍須遵守目前工具與網站範圍限制：\n" + partial.NextStep
+	opening := notice.ContinueAuthoring.Text()
+	content := opening.Message + "\n" + partial.NextStep
 	submission, err := p.createAuthorInTxForRuntime(ctx, tx, d, session, content, sourceEngine, input.Runtime, next, nil, input.AllowedTools)
 	if err != nil {
+		return AuthorSubmission[R]{}, err
+	}
+	if err = noteRequest(ctx, tx, submission.Run.AuthorRunID(), append([]notice.Text{opening}, partial.Notices...)); err != nil {
 		return AuthorSubmission[R]{}, err
 	}
 	if StandaloneModule(input) {

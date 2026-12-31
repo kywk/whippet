@@ -12,6 +12,7 @@ import (
 
 	"github.com/whippet/whippet/services/server/internal/agentaccess"
 	"github.com/whippet/whippet/services/server/internal/core"
+	"github.com/whippet/whippet/services/server/internal/notice"
 )
 
 type PairingRequest struct {
@@ -26,6 +27,8 @@ type Pairing struct {
 	ExpiresAt    time.Time `json:"expiresAt"`
 	InstallCmd   string    `json:"installCommand"`
 	InstallSteps []string  `json:"installSteps"`
+	// InstallStepCodes names each entry of InstallSteps.
+	InstallStepCodes []notice.Code `json:"installStepCodes"`
 }
 
 type sourceRow struct {
@@ -42,17 +45,17 @@ func scopedSource(ctx context.Context, q interface {
 }, id, workspace string) (sourceRow, error) {
 	var r sourceRow
 	if !core.ValidID(id) {
-		return r, bErr(http.StatusNotFound, "not_found", "source")
+		return r, notFound("source")
 	}
 	err := q.QueryRowContext(ctx, `SELECT scope,kind,owner_workspace_id,enabled,roles FROM agent_sources WHERE id=$1`, id).Scan(&r.scope, &r.kind, &r.owner, &r.enabled, pq.Array(&r.roles))
 	if errors.Is(err, sql.ErrNoRows) {
-		return r, bErr(http.StatusNotFound, "not_found", "source")
+		return r, notFound("source")
 	}
 	if err != nil {
 		return r, err
 	}
 	if workspace == "" && r.scope != "site" || workspace != "" && (r.scope != "workspace" || r.owner.String != workspace) {
-		return r, bErr(http.StatusNotFound, "not_found", "source")
+		return r, notFound("source")
 	}
 	return r, nil
 }
@@ -60,12 +63,12 @@ func scopedSource(ctx context.Context, q interface {
 func checkAdmin(a agentaccess.Actor, workspace string) error {
 	if workspace == "" {
 		if a.Site != core.SuperAdmin {
-			return bErr(http.StatusForbidden, "forbidden", "全站來源的憑證與節點限 Superadmin")
+			return bErr(http.StatusForbidden, "forbidden", notice.AgentSiteSourceForbidden.Text())
 		}
 		return nil
 	}
 	if !a.WorkspaceAdmin && a.Site != core.SuperAdmin && a.Site != core.SiteAdmin {
-		return bErr(http.StatusForbidden, "forbidden", "需要工作區管理權")
+		return bErr(http.StatusForbidden, "forbidden", notice.AgentWorkspaceForbidden.Text())
 	}
 	return nil
 }
@@ -79,7 +82,7 @@ func (s *Service) CreatePairing(ctx context.Context, actor agentaccess.Actor, so
 		return Pairing{}, err
 	}
 	if !validRequestID(req.RequestID) || len(req.Roles) == 0 || len(req.Roles) > 2 {
-		return Pairing{}, errInvalid("requestId 或 roles 無效")
+		return Pairing{}, errInvalid(notice.PairingRequestInvalid.Text())
 	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -91,12 +94,12 @@ func (s *Service) CreatePairing(ctx context.Context, actor agentaccess.Actor, so
 		return Pairing{}, err
 	}
 	if src.kind != "external" || !src.enabled {
-		return Pairing{}, errInvalid("只有啟用中的外部 Agent 來源可配對")
+		return Pairing{}, errInvalid(notice.PairingSourceInvalid.Text())
 	}
 	seen := map[string]bool{}
 	for _, r := range req.Roles {
 		if !agentaccess.Role(r).Valid() || seen[r] || !contains(src.roles, r) {
-			return Pairing{}, errInvalid("角色無效或來源未提供")
+			return Pairing{}, errInvalid(notice.PairingRoleInvalid.Text())
 		}
 		seen[r] = true
 	}
@@ -106,22 +109,22 @@ func (s *Service) CreatePairing(ctx context.Context, actor agentaccess.Actor, so
 			workspaces = []string{workspace}
 		}
 		if len(workspaces) != 1 || workspaces[0] != workspace {
-			return Pairing{}, bErr(http.StatusForbidden, "forbidden", "工作區來源只能配對本工作區")
+			return Pairing{}, bErr(http.StatusForbidden, "forbidden", notice.PairingWorkspaceForbidden.Text())
 		}
 	} else {
 		if len(workspaces) == 0 || len(workspaces) > 64 {
-			return Pairing{}, errInvalid("須指定工作區")
+			return Pairing{}, errInvalid(notice.PairingWorkspaceRequired.Text())
 		}
 		for _, w := range workspaces {
 			if !core.ValidID(w) {
-				return Pairing{}, errInvalid("工作區 id 無效")
+				return Pairing{}, errInvalid(notice.PairingWorkspaceInvalid.Text())
 			}
 			var n int
 			if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM source_grants WHERE source_id=$1 AND workspace_id=$2 AND role=ANY($3)`, sourceID, w, pq.Array(req.Roles)).Scan(&n); err != nil {
 				return Pairing{}, err
 			}
 			if n != len(req.Roles) {
-				return Pairing{}, bErr(http.StatusForbidden, "forbidden", "工作區尚未獲得此來源的授權")
+				return Pairing{}, bErr(http.StatusForbidden, "forbidden", notice.PairingWorkspaceNotGranted.Text())
 			}
 		}
 	}
@@ -132,7 +135,7 @@ VALUES($1,$2,$3,$4,$5::uuid[],now()+make_interval(secs=>$6),$7,$8)`, id, sourceI
 	if err != nil {
 		var pe *pq.Error
 		if errors.As(err, &pe) && pe.Code == "23505" {
-			return Pairing{}, bErr(http.StatusConflict, "idempotency_conflict", "此 requestId 已簽發過一次性碼，不會重播；請以新的 requestId 重新簽發")
+			return Pairing{}, bErr(http.StatusConflict, "idempotency_conflict", notice.PairingCodeIssued.Text())
 		}
 		return Pairing{}, err
 	}
@@ -146,7 +149,17 @@ VALUES($1,$2,$3,$4,$5::uuid[],now()+make_interval(secs=>$6),$7,$8)`, id, sourceI
 		return Pairing{}, err
 	}
 	return Pairing{ID: id, Code: code, ExpiresAt: expires.UTC(), InstallCmd: "whippet-bridge pair --server " + origin,
-		InstallSteps: []string{"在 Bridge 主機執行安裝指令", "依提示貼上一次性碼（不要放進命令列）", "碼 10 分鐘內有效且只能兌換一次"}}, nil
+		InstallSteps: installSteps(), InstallStepCodes: pairingSteps}, nil
+}
+
+var pairingSteps = []notice.Code{notice.PairingStepInstall, notice.PairingStepPaste, notice.PairingStepExpiry}
+
+func installSteps() []string {
+	steps := make([]string, len(pairingSteps))
+	for i, code := range pairingSteps {
+		steps[i] = code.Text().Message
+	}
+	return steps
 }
 
 func contains(xs []string, v string) bool {
@@ -169,8 +182,10 @@ type WorkView struct {
 }
 
 type InstanceView struct {
-	ID               string       `json:"id"`
-	Name             string       `json:"name"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// NameCode is set only when Name is a platform sentence.
+	NameCode         notice.Code  `json:"nameCode,omitempty"`
 	State            string       `json:"state"`
 	Version          string       `json:"version,omitempty"`
 	Capabilities     Capabilities `json:"capabilities"`
@@ -253,7 +268,7 @@ WHERE a.instance_id=$1 AND a.state<>'closed' ORDER BY a.created_at`, out[i].ID)
 	}
 	defer pr.Close()
 	for pr.Next() {
-		v := InstanceView{Name: "等待配對", State: "pending", Capabilities: Capabilities{Skills: []string{}, Browsers: []string{}}, Work: []WorkView{}}
+		v := InstanceView{Name: notice.InstancePending.Text().Message, NameCode: notice.InstancePending, State: "pending", Capabilities: Capabilities{Skills: []string{}, Browsers: []string{}}, Work: []WorkView{}}
 		if err = pr.Scan(&v.ID); err != nil {
 			return nil, err
 		}
@@ -278,7 +293,7 @@ func (s *Service) Revoke(ctx context.Context, actor agentaccess.Actor, sourceID,
 		return RevokeResult{}, err
 	}
 	if !validRequestID(requestID) || !core.ValidID(id) {
-		return RevokeResult{}, errInvalid("requestId 或 id 無效")
+		return RevokeResult{}, errInvalid(notice.InstanceRequestInvalid.Text())
 	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -301,7 +316,7 @@ func (s *Service) Revoke(ctx context.Context, actor agentaccess.Actor, sourceID,
 	var revoked sql.NullTime
 	err = tx.QueryRowContext(ctx, `SELECT revoked_at FROM agent_instances WHERE id=$1 AND source_id=$2 FOR UPDATE`, id, sourceID).Scan(&revoked)
 	if errors.Is(err, sql.ErrNoRows) {
-		return RevokeResult{}, bErr(http.StatusNotFound, "not_found", "instance")
+		return RevokeResult{}, notFound("instance")
 	}
 	if err != nil {
 		return RevokeResult{}, err
