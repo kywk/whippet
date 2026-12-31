@@ -399,7 +399,7 @@ export function ConversationPanel({ workflowSequence, api, apiBase, testId, edit
 
   return <div className={planMode ? 'chat qa-chat' : 'chat'}>
     <div className="chat-bar">
-      <span className={`chip ${aiExploration?.available === true ? 'ok' : 'neutral'}`} title={capabilityReason(aiExploration)}>AI 探索：{aiExploration ? aiExploration.available ? '可用' : '尚未就緒' : '未知'}</span>
+      <span className="ds-status" data-tone={aiExploration?.available === true ? 'success' : undefined} title={capabilityReason(aiExploration)}>AI 探索：{aiExploration ? aiExploration.available ? '可用' : '尚未就緒' : '未知'}</span>
       <span className="chat-bar-spacer" />
       {!planMode ? <button className="button quiet compact" disabled={draftBusy || submitting || synchronizing} onClick={onOpenManual}><ScriptIcon />工程師手動修改</button> : null}
       <button className="rail-icon-button light small" aria-label="重新整理對話" title="重新整理對話" disabled={refreshing || composerGuarded} onClick={refreshConversation}><RefreshIcon /></button>
@@ -509,7 +509,7 @@ function ScriptChange({ message, loadScript, candidateDisabled, run, onUseCandid
   const title = `腳本變更 · ${message.baseRevision != null ? `草稿版本 ${message.baseRevision} → ` : ''}${isCandidate ? '候選（未套用）' : `草稿版本 ${message.appliedRevision}`}`;
   return <section className="artifact script-change" aria-label={title}>
     <header className="artifact-head"><strong>{title}</strong>
-      <span className={`chip ${isCandidate ? 'warm' : 'ok'}`}>{isCandidate ? '尚未套用' : '已套用至草稿'}</span></header>
+      <span className="ds-status" data-tone={isCandidate ? 'warning' : 'success'}>{isCandidate ? '尚未套用' : '已套用至草稿'}</span></header>
     <details onToggle={(event) => { if (event.currentTarget.open) setRequested(true); }}>
       <summary className="artifact-note">查看腳本差異</summary>
       {requested ? <ScriptComparison messageId={message.id} loadScript={loadScript} isCandidate={isCandidate} candidateDisabled={candidateDisabled} run={run} onUseCandidate={onUseCandidate} /> : null}

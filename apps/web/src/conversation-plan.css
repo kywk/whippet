@@ -19,7 +19,9 @@
   border: 1px solid var(--line);
   border-radius: var(--radius);
 }
-.conversation-plan header span, .conversation-plan li p { color: var(--muted); font-size: .85rem; }
+.plan-progress { display: inline-flex; align-items: center; gap: 6px; }
+.plan-progress .icon { width: 16px; height: 16px; }
+.conversation-plan header span, .conversation-plan li p { color: var(--muted); font-size: var(--ds-text-body); }
 .conversation-plan h2 { margin-top: 4px; }
 .conversation-plan summary { cursor: pointer; font-weight: 600; }
 .conversation-plan ol { padding-left: 24px; margin-bottom: 0; }

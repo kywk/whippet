@@ -1,6 +1,6 @@
 import { Component, Suspense, useEffect } from 'react';
 import type { ReactNode } from 'react';
-import { Loading, Notice, StatusBadge as SharedStatusBadge } from '@agent-gateway/ui';
+import { Loading, Notice } from '@agent-gateway/ui';
 import type { BackgroundCompletion } from './activity';
 import { resolveReportUrl } from './api';
 import { BellIcon } from './icons';
@@ -64,17 +64,17 @@ export function SuggestedTags({ tags }: { tags?: string[] }) {
 export function StatusBadge({ status }: { status: RunStatus }) {
   const tone = status === 'succeeded' ? 'success'
     : ['failed', 'timed_out', 'interrupted'].includes(status) ? 'danger'
-      : ['queued', 'dispatched', 'running', 'collecting', 'cancelling'].includes(status) ? 'active' : 'neutral';
-  return <SharedStatusBadge tone={tone}>{STATUS_LABELS[status]}</SharedStatusBadge>;
+      : ['queued', 'dispatched', 'running', 'collecting', 'cancelling'].includes(status) ? 'warning' : undefined;
+  return <span className="ds-status" data-tone={tone}>{STATUS_LABELS[status]}</span>;
 }
 
 export function RunStatusBadge({ run }: { run: RunActivity }) {
   const stop = corgiStopLabel(run);
-  if (stop) return <SharedStatusBadge tone="active" dot={false}>{stop}</SharedStatusBadge>;
+  if (stop) return <span className="ds-status" data-tone="warning">{stop}</span>;
   const partialReason = run.authorPartial?.reason ?? run.authorPartialReason;
-  if (run.kind === 'author' && partialReason) return <SharedStatusBadge tone="active" dot={false}>部分完成 · {partialReason === 'checkpoint_saved' ? '已保存候選' : '預算耗盡'}</SharedStatusBadge>;
+  if (run.kind === 'author' && partialReason) return <span className="ds-status" data-tone="warning">部分完成 · {partialReason === 'checkpoint_saved' ? '已保存候選' : '預算耗盡'}</span>;
   return run.kind === 'author' && run.status === 'succeeded'
-    ? <SharedStatusBadge tone="success">{run.authorMode === 'workspace' ? '訪談完成' : run.authorMode === 'summary' ? '摘要完成' : '撰寫完成'}</SharedStatusBadge>
+    ? <span className="ds-status" data-tone="success">{run.authorMode === 'workspace' ? '訪談完成' : run.authorMode === 'summary' ? '摘要完成' : '撰寫完成'}</span>
     : <StatusBadge status={run.status} />;
 }
 

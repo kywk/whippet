@@ -38,8 +38,8 @@ export function VersionHistory({ api, apiBase, versions, runs, publishedVersionI
   const showDraftControls = Boolean(onEditDraft && onDiscardDraft);
   const showVersions = hasPublishedVersions || !showDraftControls;
 
-  return <section className="versions-section" aria-labelledby="versions-title">
-    <div className="section-heading">
+  return <section className="ds-panel versions-section" aria-labelledby="versions-title">
+    <div className="ds-panel-head">
       <h2 id="versions-title">{showVersions ? <>版本歷史 <span className="count">{loading && versions.length === 0 ? '—' : versions.length}</span></> : '目前草稿'}</h2>
       {showVersions ? <button className="button secondary compact" disabled={loading} onClick={onRefresh}>重新整理版本</button> : null}
     </div>
@@ -65,8 +65,8 @@ export function VersionHistory({ api, apiBase, versions, runs, publishedVersionI
         return <li key={version.id} className={current ? 'current-version' : undefined} data-version-id={version.id}>
           <div className="version-heading">
             <strong>版本 {version.revision}</strong>
-            {current ? <span className="chip ok">目前版本</span> : null}
-            {version.hasCustomReport ? <span className="chip neutral">含客製報告設定</span> : null}
+            {current ? <span className="ds-status" data-tone="success">目前版本</span> : null}
+            {version.hasCustomReport ? <span className="ds-status">含客製報告設定</span> : null}
             <time className="muted" dateTime={version.createdAt}>{formatDate(version.createdAt)}</time>
           </div>
           <p className="version-log-title">{firstLine || (version.previousVersionId === null ? '首次發佈' : '發佈測試版本')}</p>
@@ -102,7 +102,7 @@ function VersionDetailsDialog({ api, apiBase, summary, current, renderRunControl
   return <dialog ref={ref} className="version-details-dialog" aria-labelledby="version-details-title" onCancel={(event) => { event.preventDefault(); close(); }}>
     <div className="section-heading version-details-header">
       <h2 id="version-details-title">版本詳情 · 版本 {summary.revision}</h2>
-      {current ? <span className="chip ok">目前版本</span> : null}
+      {current ? <span className="ds-status" data-tone="success">目前版本</span> : null}
       <button className="button secondary compact" onClick={close}>關閉</button>
     </div>
     <div className="version-details-body">

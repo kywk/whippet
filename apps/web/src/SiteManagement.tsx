@@ -114,7 +114,7 @@ export function SiteManagement({ rail, api, apiBase, user, route, workspaces, on
 function ManagementHeading({ children }: { children: ReactNode }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { heading.current?.focus(); }, [children]);
-  return <h1 ref={heading} tabIndex={-1}>{children}</h1>;
+  return <h1 className="ds-title" ref={heading} tabIndex={-1}>{children}</h1>;
 }
 
 const stateLabels = { all: '所有狀態', active: '使用中', archiving: '封存中', archived: '已封存' } satisfies Record<'all' | WorkspaceManagementState, string>;
@@ -137,9 +137,9 @@ function SiteWorkspaceList({ api, canCreate, onNavigate }: Pick<Props, 'onNaviga
   const nextAfter = page?.nextAfter;
 
   return <section className="access-view">
-    <header className="access-view-header">
-      <div><ManagementHeading>工作區管理</ManagementHeading><p className="muted">查看工作區狀態、指派成員與管理封存。</p></div>
-      <div className="action-row site-workspace-actions">
+    <header className="ds-head">
+      <div><ManagementHeading>工作區管理</ManagementHeading><p className="ds-lead">查看工作區狀態、指派成員與管理封存。</p></div>
+      <div className="ds-actions">
         <button type="button" className="button secondary" disabled={loading} onClick={retry}><RefreshIcon />重新載入</button>
         {canCreate ? <a className="button primary" href={siteManagementHref(createRoute)} onClick={(event) => followLink(event, () => onNavigate(createRoute))}><PlusIcon />建立工作區</a> : null}
       </div>
@@ -170,7 +170,7 @@ function SiteWorkspaceList({ api, canCreate, onNavigate }: Pick<Props, 'onNaviga
           return <li key={workspace.id}>
             <div className="access-person">
               <span className="admin-workspace-icon"><PanelIcon /></span><div className="access-person-label"><strong>{workspace.name}</strong><span className="identifier muted">{workspace.id}</span></div>
-              <span className={`chip ${state === 'archiving' ? 'warm' : state === 'archived' ? 'neutral' : 'ok'}`}>
+              <span className="ds-status" data-tone={state === 'archiving' ? 'warning' : state === 'archived' ? undefined : 'success'}>
                 {stateLabels[state]}
               </span>
               {state === 'active' && workspace.lifecycle !== 'active' ? <span className="muted">{workspace.lifecycle === 'draft' ? '尚待設定' : '待確認'}</span> : null}

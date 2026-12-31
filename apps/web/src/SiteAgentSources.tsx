@@ -82,10 +82,10 @@ export function SiteAgentSources({ api, workspaces, canManage }: Props) {
   if (!data || !policyDraft) return <section className="access-view"><h1>Agent 來源</h1><Loading text="正在載入 Agent 來源…" /></section>;
 
   return <section className="access-view">
-    <header className="access-view-header">
-      <div><h1 tabIndex={-1}>Agent 來源</h1>
-        <p className="muted">來源決定誰提供模型或 Agent；引擎是模型迴圈設定；執行位置是 Whippet 代管或外部端委派。三者分開設定。{canManage ? '' : '（唯讀：全站來源與憑證由 Super Admin 管理。）'}</p></div>
-      {canManage ? <div className="action-row"><button type="button" className="button primary" disabled={creating || Boolean(busy)} onClick={() => { setCreating(true); setFormError(undefined); }}>新增來源</button></div> : null}
+    <header className="ds-head">
+      <div><h1 className="ds-title" tabIndex={-1}>Agent 來源</h1>
+        <p className="ds-lead">來源決定誰提供模型或 Agent；引擎是模型迴圈設定；執行位置是 Whippet 代管或外部端委派。三者分開設定。{canManage ? '' : '（唯讀：全站來源與憑證由 Super Admin 管理。）'}</p></div>
+      {canManage ? <div className="ds-actions"><button type="button" className="button primary" disabled={creating || Boolean(busy)} onClick={() => { setCreating(true); setFormError(undefined); }}>新增來源</button></div> : null}
     </header>
     <div role="status" aria-live="polite">{notice ? <Notice message={notice} /> : null}{error ? <Notice message={error} retry={retry} /> : null}{loading ? <span className="muted">更新中…</span> : null}</div>
 

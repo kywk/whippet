@@ -65,7 +65,7 @@ export function WorkspaceProposalCard({ api, workspace, proposal, contextRevisio
     } finally { lock.current = false; if (!request.signal.aborted) setBusy(undefined); }
   }
   return <section className="workspace-proposal" aria-labelledby="workspace-proposal-title" data-proposal-id={proposal.id}>
-    <div className="section-heading"><h3 id="workspace-proposal-title">設定提案（待審內容）</h3><span className="status-badge">{({ pending: '待確認', applied: '已套用', cancelled: '已取消', stale: '已過期', superseded: '已被取代' })[proposal.status]}</span></div>
+    <div className="section-heading"><h3 id="workspace-proposal-title">設定提案（待審內容）</h3><span className="ds-status">{({ pending: '待確認', applied: '已套用', cancelled: '已取消', stale: '已過期', superseded: '已被取代' })[proposal.status]}</span></div>
     <p className="inline-hint">基於設定 revision {proposal.baseRevision} · 對話版本 {proposal.contextRevision}</p>
     <p className="identifier version-id">{proposal.id}</p>
     <p className="summary-content">範圍確認：{proposal.scopeConfirmed ? 'Server 已確認此提案範圍' : '尚未確認'}。確認範圍不代表已完成探索。</p>

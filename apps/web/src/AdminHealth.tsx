@@ -59,12 +59,12 @@ export function AdminHealth({ apiBase, load = readHealth }: {
     const clock = window.setInterval(() => setNow(Date.now()), 1000);
     return () => { controller.abort(); window.clearInterval(poll); window.clearInterval(clock); };
   }, [load, apiBase]);
-  return <section aria-labelledby="health-title">
-    <h2 id="health-title">系統健康狀態</h2>
-    <p>每 30 秒更新。模型服務中斷時，符合條件的正式腳本仍可執行。</p>
+  return <section className="access-view" aria-labelledby="health-title"><div className="ds-panel">
+    <div className="ds-panel-head"><h2 id="health-title">系統健康狀態</h2></div>
+    <p className="muted">每 30 秒更新。模型服務中斷時，符合條件的正式腳本仍可執行。</p>
     {failed ? <p role="alert">無法取得狀態，請確認管理權限與服務連線。</p> :
       items.length === 0 ? <p role="status">正在讀取檢查結果…</p> :
-      <div style={{ overflowX: 'auto' }}>
+      <div style={{ overflowX: 'auto', marginTop: 12 }} tabIndex={0} role="region" aria-labelledby="health-title">
         <table>
           <thead><tr>{['元件', '狀態', '檢查時間', '受影響功能', '建議操作'].map(title =>
             <th key={title} scope="col">{title}</th>)}</tr></thead>
@@ -81,5 +81,5 @@ export function AdminHealth({ apiBase, load = readHealth }: {
           })}</tbody>
         </table>
       </div>}
-  </section>;
+  </div></section>;
 }

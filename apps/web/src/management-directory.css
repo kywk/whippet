@@ -9,40 +9,26 @@
   border-radius: var(--radius-lg);
 }
 .directory-tools .access-search { flex: 1 1 240px; width: auto; }
-.directory-tools .text-input { min-height: 44px; }
+.directory-tools select.text-input { width: 160px; }
 .directory-count {
   align-self: center;
   color: var(--muted);
-  font-size: .875rem;
+  font-size: var(--ds-text-body);
   font-variant-numeric: tabular-nums;
 }
-.directory-avatar {
-  width: 38px;
-  height: 38px;
-  display: grid;
-  place-items: center;
-  border-radius: 10px;
-  background: var(--subtle);
-  color: var(--ink);
-  font-weight: 700;
-}
+.directory-avatar { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; background: var(--subtle); color: var(--ink); font-size: var(--ds-text-small); font-weight: 600; }
 .role-directory .access-note:empty, .workspace-detail .access-note:empty { margin: 0; height: 0; position: absolute; }
 .role-directory .access-person { flex: 1 1 230px; }
 .role-directory .access-form { flex: 0 1 310px; }
-.workspace-detail .workspace-management-panel { padding: clamp(16px, 2.5vw, 26px); }
+.workspace-detail .workspace-management-panel { padding: clamp(16px, 2.5vw, 20px); }
 .workspace-detail .workspace-impact-counts {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   border: 0;
   padding: 0;
   gap: 8px;
 }
-.workspace-detail .workspace-impact-counts > div {
-  padding: 10px 14px;
-  border-radius: var(--radius);
-  background: var(--subtle);
-}
-.workspace-detail .workspace-impact-counts dd { font-size: 1.35rem; }
-.workspace-detail .workspace-impact-counts .has-impact { border-inline-start: 3px solid var(--blue); }
+.workspace-detail .workspace-impact-counts dd { font-size: var(--ds-text-section); }
+.workspace-detail .workspace-impact-counts > div:not(.has-impact) dd { color: var(--muted); font-weight: 400; }
 @media (max-width: 600px) {
   .directory-tools { padding: 14px; }
   .directory-tools .access-search { flex-basis: 100%; }

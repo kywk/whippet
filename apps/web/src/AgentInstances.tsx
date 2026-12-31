@@ -26,6 +26,8 @@ function useNow(ms: number) {
   return now;
 }
 
+const statusTones = { ok: 'success', warm: 'warning', bad: 'danger', neutral: undefined } as const;
+
 export function AgentInstances({ api, source, workspaceId, workspaces, canManage }: Props) {
   const load = useCallback((signal: AbortSignal) => api.listInstances(workspaceId, source.id, signal), [api, workspaceId, source.id]);
   const { data, error, loading, retry } = useResource(load, true);
@@ -86,7 +88,7 @@ function InstanceCard({ api, workspaceId, instance, now, canManage, onRevoke }: 
   return <li className="agent-instance">
     <div className="agent-source-head">
       <strong>{title}</strong>
-      <span className={`chip ${text.tone === 'bad' ? 'warm' : text.tone}`}>{text.label}</span>
+      <span className="ds-status" data-tone={statusTones[text.tone]}>{text.label}</span>
       {instance.name ? <span className="muted agent-instance-id">{instance.id}</span> : null}
     </div>
     <p className={`hint${status === 'offline' ? ' agent-status-bad' : ''}`}>{text.hint}</p>
@@ -105,7 +107,7 @@ function InstanceCard({ api, workspaceId, instance, now, canManage, onRevoke }: 
       <strong className="agent-work-title">當前工作</strong>
       {instance.work.length === 0 ? <p className="muted">目前沒有工作。</p> : <ul className="agent-work">
         {instance.work.map((w) => <li key={w.attemptId}>
-          <span className={`chip ${w.phase === 'reconciling' ? 'warm' : 'neutral'}`}>{phaseText[w.phase]}</span>
+          <span className="ds-status" data-tone={w.phase === 'reconciling' ? 'warning' : undefined}>{phaseText[w.phase]}</span>
           {' '}嘗試 {w.attemptId}{w.runId ? ` · 執行 ${w.runId}` : ''}{w.stage ? ` · 階段 ${w.stage}` : ''}
           {w.leaseExpiresAt && w.phase !== 'closed' ? ` · 租約至 ${formatDate(w.leaseExpiresAt)}` : ''}
           <span className="hint agent-work-note">{w.phase === 'reconciling' ? '對帳中，不會自動改派、切模型或換執行位置。' : ''}{redispatchText(w.phase, w.reclaimed)}</span>

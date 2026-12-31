@@ -10,12 +10,16 @@
 - **Git**：可安裝依賴、建置映像與階段性提交。提交前載入 `smart-commit`，依[提交格式](.agent-rules/commit-message.md)。推送與改寫歷史需使用者明確指示。
 - **隔離**：測試環境、測資、報告與暫存放 `~/workspace/tests/whippet/<任務>/`，worktree 放 `~/workspace/worktrees/whippet/<名稱>`。私人實驗放 `local/`，不提交。
 
+## 共用設計
+
+> **共用設計以 [DogStack](https://github.com/kywk/DogStack) 為準。** 任何介面、版型或樣式工作開始前，必須先讀 DogStack 的 [DESIGN.md](https://github.com/kywk/DogStack/blob/main/DESIGN.md)（本機位於 `~/workspace/DogStack`）。嚴格共用層與本檔衝突時，以 DogStack 為準。本專案的 `apps/web/src/dogstack.css` 由 DogStack 同步，禁止直接修改；共用元件的異動先改 DogStack，再同步回來。主色由本專案的 `--color-brand-*` 覆寫。
+
 ## 動手前先讀
 
 | 要做的事 | 讀 |
 | --- | --- |
 | 改產品行為、權限、狀態或驗收 | [SPEC.md](SPEC.md)，行為改變時同步更新 |
-| 改 Web 介面 | [DESIGN.md](DESIGN.md)，依其版本規則升版 |
+| 改 Web 介面 | 先讀 DogStack 的 [DESIGN.md](https://github.com/kywk/DogStack/blob/main/DESIGN.md)，再讀本 repo 的 [DESIGN.md](DESIGN.md)，依其版本規則升版 |
 | 改資料、API、Worker 或通訊 | [架構](docs/architecture/design.md)、[平台契約](contracts/whippet-v1.md)、[路由索引](contracts/http-routes.md) |
 | 改 Use Case、Module、MCP、Agent 或 adapter | [共用 Harness](docs/requirements/usecase-agent-platform.md#agent-harness)。規則變更涵蓋內建、MCP 互動與接單、所有 adapter |
 | 選環境或加依賴 | [技術決策](.agent-rules/tech-stack.md) |

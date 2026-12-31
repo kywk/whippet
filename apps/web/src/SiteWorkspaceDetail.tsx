@@ -74,12 +74,12 @@ export function SiteWorkspaceDetail({ api, workspaceId, onMembers, onOpenWorkspa
   }
 
   return <section className="access-view workspace-detail" aria-labelledby="workspace-management-title">
-    <header className="access-view-header">
+    <header className="ds-head">
       <div>
-        <h1 id="workspace-management-title" ref={heading} tabIndex={-1}>{workspace?.name ?? '工作區詳情'}</h1>
+        <h1 id="workspace-management-title" className="ds-title" ref={heading} tabIndex={-1}>{workspace?.name ?? '工作區詳情'}</h1>
         {workspace ? <p className="access-subtitle identifier muted">{workspace.id}</p> : null}
       </div>
-      <div className="action-row site-workspace-actions">
+      <div className="ds-actions">
         <button type="button" className="button secondary" disabled={loading || renaming || Boolean(action)} onClick={retry}><RefreshIcon />重新載入</button>
         {workspace?.permissions.manageMembers ? <button type="button" className="button secondary" onClick={onMembers}><UsersIcon />管理成員</button> : null}
         {workspace?.permissions.manageTests && state !== 'archived' ? <button type="button" className="button quiet" onClick={onOpenWorkspace}>開啟工作台</button> : null}
@@ -101,7 +101,7 @@ export function SiteWorkspaceDetail({ api, workspaceId, onMembers, onOpenWorkspa
       </section>
       <section className="workspace-management-panel archive-panel" aria-labelledby="workspace-archive-title">
         <header><h2 id="workspace-archive-title">工作區封存</h2>
-          <span className={`chip ${state === 'archiving' ? 'warm' : state === 'archived' ? 'neutral' : 'ok'}`}>{stateLabels[management.state]}</span>
+          <span className="ds-status" data-tone={state === 'archiving' ? 'warning' : state === 'archived' ? undefined : 'success'}>{stateLabels[management.state]}</span>
         </header>
         {management.archivedAt ? <p className="muted">封存完成於 {formatDate(management.archivedAt)}</p> : management.archiveStartedAt
           ? <p className="muted">封存開始於 {formatDate(management.archiveStartedAt)} · {management.archiveMode === 'drain' ? '等候工作結束' : '取消工作並等待回收'}</p> : null}

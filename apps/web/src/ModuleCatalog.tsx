@@ -8,11 +8,11 @@ const kindNames: Record<string, string> = { setup: '前置準備', step: '操作
 
 interface CatalogProps {
   api: WhippetApi; workspaceId: string; testsById: ReadonlyMap<string, Test>;
-  onOpenTest: (test: Test) => void; children?: ReactNode;
+  onOpenTest: (test: Test) => void; action?: ReactNode; children?: ReactNode;
 }
 
-/** 已發佈共用步驟的唯讀清單與詳情。children 為建立表單。 */
-export function ModuleCatalog({ api, workspaceId, testsById, onOpenTest, children }: CatalogProps) {
+/** 已發佈共用步驟的唯讀清單與詳情。action 為頁首的建立按鈕，children 為建立表單。 */
+export function ModuleCatalog({ api, workspaceId, testsById, onOpenTest, action, children }: CatalogProps) {
   const load = useCallback((signal: AbortSignal) => api.listCatalog(workspaceId, signal), [api, workspaceId]);
   const catalog = useResource(load);
   const [selectedId, setSelectedId] = useState('');
@@ -22,29 +22,29 @@ export function ModuleCatalog({ api, workspaceId, testsById, onOpenTest, childre
     `${name} ${module.slug} ${module.moduleKind} ${kindNames[module.moduleKind] ?? ''}`.toLowerCase().includes(term));
   const selected = filtered.find((item) => item.versionId === selectedId) ?? filtered[0];
   return <div className="platform-preview" aria-label="共用步驟庫">
-    <header className="platform-heading">
-      <div><h1>共用步驟庫</h1><p className="muted">此工作區已發佈、可在測試中重用的步驟。</p></div>
-      <button className="button secondary" disabled={catalog.loading} onClick={catalog.retry}>重新載入</button>
+    <header className="ds-head">
+      <div><h1 className="ds-title">共用步驟庫</h1><p className="ds-lead">此工作區已發佈、可在測試中重用的步驟。</p></div>
+      <div className="ds-actions">{action}<button className="button secondary" disabled={catalog.loading} onClick={catalog.retry}>重新載入</button></div>
     </header>
     {children}
     {catalog.loading ? <Loading text="正在載入共用步驟…" /> : null}
     {catalog.error ? <Notice message={`無法載入共用步驟，暫時不能確認是否可用。${catalog.error}`} retry={catalog.retry} /> : null}
     {catalog.data ? <>
       <label className="platform-field">搜尋共用步驟
-        <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="名稱、slug 或類型" />
+        <input type="search" className="text-input" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="名稱、slug 或類型" />
       </label>
       {filtered.length === 0 ? <p role="status">{catalog.data.length ? '沒有符合的共用步驟。' : '此工作區尚無已發佈的共用步驟。'}</p> : null}
       {selected ? <div className="platform-catalog">
-        <section className="platform-card"><h2>已發佈共用步驟</h2>
+        <section className="ds-panel"><div className="ds-panel-head"><h2>已發佈共用步驟</h2></div>
           <ul className="platform-modules">{filtered.map((item) => <li key={item.versionId}>
             <button aria-pressed={item.versionId === selected.versionId} onClick={() => setSelectedId(item.versionId)}>
               <strong>{item.name}</strong><span>{kindNames[item.module.moduleKind] ?? item.module.moduleKind}</span><code>@lib/{item.module.slug}</code>
             </button>
           </li>)}</ul>
         </section>
-        <section className="platform-card"><h2>{selected.name}</h2>
+        <section className="ds-panel"><div className="ds-panel-head"><h2>{selected.name}</h2></div>
           <p>{selected.description || '未提供說明。'}</p>
-          <dl className="platform-facts">
+          <dl className="ds-facts">
             <dt>輸入</dt><dd>{selected.module.inputs || '未提供'}</dd>
             <dt>回傳</dt><dd>{selected.module.returns || '未提供'}</dd>
             <dt>前置狀態</dt><dd>{selected.module.preconditions || '未提供'}</dd>

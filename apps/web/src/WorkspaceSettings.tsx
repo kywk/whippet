@@ -45,7 +45,7 @@ export function WorkspaceConfigView({ config, targets, interview }: {
   interview?: { disabled: boolean; onChoose: (origin: string, answer: string) => void };
 }) {
   return <div className="workspace-config-view">
-    <dl className="workspace-snapshot-meta"><div><dt>名稱</dt><dd>{config.name}</dd></div><div><dt>驗測目的</dt><dd>{config.purpose || '尚未提供'}</dd></div><div><dt>非機密背景</dt><dd>{config.backgroundSummary || '尚未提供'}</dd></div></dl>
+    <dl className="ds-facts workspace-snapshot-meta"><dt>名稱</dt><dd>{config.name}</dd><dt>驗測目的</dt><dd>{config.purpose || '尚未提供'}</dd><dt>非機密背景</dt><dd>{config.backgroundSummary || '尚未提供'}</dd></dl>
     <h4>目標網站</h4>
     {targets.length ? <ul className="workspace-snapshot-sites">{targets.map((site) => <li key={site.origin}>
       <strong>{site.name}</strong><p>{site.origin}</p><p>用途：{site.purpose || '尚未提供'}</p>
@@ -59,7 +59,7 @@ export function WorkspaceConfigView({ config, targets, interview }: {
     <h4>必要相依服務</h4>{config.dependencies.length ? <ul className="workspace-snapshot-sites">{config.dependencies.map((site) => <li key={site.origin}><strong>{site.name}</strong><p>{site.origin}</p><p>用途：{({ login: '登入', api: 'API', cdn: 'CDN' })[site.purpose]}</p></li>)}</ul> : <p className="muted">未列相依服務。</p>}
     <h4>排除範圍</h4><p className="summary-content">{config.excludedOrigins.length ? config.excludedOrigins.join('\n') : '未列排除 origin。'}</p><p className="summary-content">{config.exclusions || '未提供其他排除說明。'}</p><p className="inline-hint">文字排除事項提供背景，不代表能以自然語言強制隔離。</p>
     <h4>登入角色定義</h4>{config.loginRoles.length ? <ul className="workspace-snapshot-sites">{config.loginRoles.map((role, index) => <li key={role.roleId ?? index}><strong>{role.name}</strong><p>表單登入 · {role.loginOrigin}</p><p className="inline-hint">角色：{role.roleId ?? '待 Server 分配'}</p></li>)}</ul> : <p className="muted">未列登入角色。</p>}
-    <dl className="workspace-snapshot-meta"><div><dt>預設 URL</dt><dd>{config.defaultTestUrl || '未設定'}</dd></div><div><dt>執行逾時</dt><dd>{config.timeoutMs.toLocaleString('zh-TW')} 毫秒</dd></div></dl>
+    <dl className="ds-facts workspace-snapshot-meta"><dt>預設 URL</dt><dd>{config.defaultTestUrl || '未設定'}</dd><dt>執行逾時</dt><dd>{config.timeoutMs.toLocaleString('zh-TW')} 毫秒</dd></dl>
   </div>;
 }
 

@@ -80,18 +80,16 @@ export function WorkspaceOverview({ workspace, titleRef, tests, testsLoading, te
 
   return <section className="workspace-overview" aria-labelledby="workspace-overview-title">
     <div className="workspace-overview-frame">
-      <header className="workspace-masthead">
-        <div className="workspace-masthead-identity">
-          <div className="workspace-title">
-            <h1 id="workspace-overview-title" ref={titleRef} tabIndex={-1}>{workspace.name}</h1>
-            <span className={`chip ${setupNeeded ? 'warm' : 'ok'}`}>{scopeLabels[workspace.scopeStatus]}</span>
-          </div>
-          <p>{workspace.settings?.purpose.trim() || '尚未設定驗測目的。'}</p>
+      <header className="ds-head">
+        <div className="test-title">
+          <h1 id="workspace-overview-title" className="ds-title" ref={titleRef} tabIndex={-1}>{workspace.name}</h1>
+          <span className="ds-status" data-tone={setupNeeded ? 'warning' : 'success'}>{scopeLabels[workspace.scopeStatus]}</span>
         </div>
-        {onCreate || onSettings ? <div className="workspace-masthead-actions">
+        {onCreate || onSettings ? <div className="ds-actions">
           {onCreate ? <Button variant={setupNeeded && onSettings ? 'secondary' : 'primary'} disabled={creating} onClick={onCreate}><PlusIcon />{creating ? '正在建立…' : '新增測試'}</Button> : null}
           {onSettings ? <Button variant={setupNeeded ? 'primary' : 'secondary'} onClick={onSettings}><GearIcon />管理工作區</Button> : null}
         </div> : null}
+        <p className="ds-lead workspace-purpose">{workspace.settings?.purpose.trim() || '尚未設定驗測目的。'}</p>
       </header>
 
       {createError ? <Notice message={createError} /> : null}

@@ -305,8 +305,8 @@ export function TestBrowser({ workspace, workspaces, overviewTitle, api, apiBase
           onOpenTest={pick}
         /> : null}
         {manageTests && surface === 'catalog' ? <SurfaceBoundary loadingText="正在開啟共用步驟庫…" confirmReload={confirmReload}>
-          <ModuleCatalog api={api} workspaceId={workspace.id} testsById={testsById} onOpenTest={pick}>
-            <button className="button secondary" disabled={creating} aria-expanded={moduleForm} onClick={() => setModuleForm(value => !value)}>手動建立共用步驟</button>
+          <ModuleCatalog api={api} workspaceId={workspace.id} testsById={testsById} onOpenTest={pick}
+            action={<button className="button secondary" disabled={creating} aria-expanded={moduleForm} onClick={() => setModuleForm(value => !value)}>手動建立共用步驟</button>}>
             {moduleForm ? <form className="module-create" onSubmit={event => { event.preventDefault(); void createTest('module'); }}>
               <p>建立共用步驟草稿，尚未驗證或發佈。</p>
               <label htmlFor="new-module-slug">slug（不可修改）</label>

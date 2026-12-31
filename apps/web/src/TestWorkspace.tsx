@@ -10,7 +10,8 @@ import { ConfirmScriptEditDialog } from './ConfirmScriptEditDialog';
 import { LiveView } from './LiveView';
 import { RunHistory } from './RunHistory';
 import { DiscardSessionDialog } from './DiscardSessionDialog';
-import { BellIcon, ScriptIcon } from './icons';
+import { BellIcon, ReportIcon, ScriptIcon } from './icons';
+import { moveTab } from './tabKeys';
 import { ManualRunControls } from './TestActions';
 import { TestOverview } from './TestOverview';
 import { VersionHistory } from './VersionHistory';
@@ -427,9 +428,9 @@ export function TestWorkspace({ testId, api, apiBase, initialEditing, resumeSess
   });
 
   const statusChips = <>
-    <span className={`chip ${publishedId ? 'ok' : 'neutral'}`}>{publishedId ? '已發佈' : test.loading ? '載入中' : !test.data ? '狀態尚未確認' : '尚未發佈'}</span>
-    {activeInfo ? <span className="chip warm">{activeInfo.status === 'discarding' ? (deletesUnpublishedTest ? '正在刪除測試' : '正在放棄草稿') : `目前草稿 · 版本 ${knownDraft?.revision ?? activeInfo.draftRevision}`}</span> : null}
-    {mode === 'editing' ? tags.map((tag) => <span key={tag} className="chip tag-chip">#{tag}</span>) : null}
+    <span className="ds-status" data-tone={publishedId ? 'success' : undefined}>{publishedId ? '已發佈' : test.loading ? '載入中' : !test.data ? '狀態尚未確認' : '尚未發佈'}</span>
+    {activeInfo ? <span className="ds-status" data-tone="warning">{activeInfo.status === 'discarding' ? (deletesUnpublishedTest ? '正在刪除測試' : '正在放棄草稿') : `目前草稿 · 版本 ${knownDraft?.revision ?? activeInfo.draftRevision}`}</span> : null}
+    {mode === 'editing' ? tags.map((tag) => <span key={tag} className="tag-pill">#{tag}</span>) : null}
   </>;
   const tabBusy = sessionBusy && !session;
 
@@ -437,29 +438,31 @@ export function TestWorkspace({ testId, api, apiBase, initialEditing, resumeSess
     {test.loading ? <Loading text="正在載入測試詳情…" /> : null}
     {test.error ? <Notice message={test.error} retry={test.retry} /> : null}
     {sessionError ? <Notice message={sessionError} retry={() => { test.retry(); void refreshSession().catch((cause: unknown) => setSessionError(errorMessage(cause))); }} retryLabel="重新載入編輯狀態" /> : null}
-    <header className="test-head">
-      <div className="test-title">
-        <h1>{test.data?.name ?? '測試詳情'}</h1>
-        <div className="test-chips">{statusChips}</div>
-      </div>
-      <div className="mode-tabs" role="tablist" aria-label="檢視">
-        <button role="tab" aria-selected={mode === 'general'} className={mode === 'general' ? 'on' : ''} onClick={() => changeMode('general')}>概覽</button>
-        <button role="tab" aria-selected={mode === 'editing'} aria-haspopup={publishedId && mode === 'general' && activeInfo?.status !== 'discarding' ? 'dialog' : undefined} className={mode === 'editing' ? 'on' : ''} disabled={sessionBusy || !test.data} onClick={requestEdit}>
+    <div className="test-head">
+      <header className="ds-head">
+        <div className="test-title">
+          <h1 className="ds-title">{test.data?.name ?? '測試詳情'}</h1>
+          <div className="test-chips">{statusChips}</div>
+        </div>
+        <div className="ds-actions test-actions">
+          {mode === 'editing' && test.data?.kind === 'usecase' ? null : <ManualRunControls key={publishedId} label={test.data?.kind === 'usecase' ? '執行測試' : '執行正式版本'} hasCustomReport={publishedVersion?.hasCustomReport}
+            disabled={!test.data?.publishedVersionId || !publishedVersion || !executionAvailable} busy={submitting}
+            reasonId={publishedVersion && !executionAvailable ? 'formal-execution-reason' : undefined}
+            onRun={(option) => publishedVersion ? runTest(publishedVersion, option) : Promise.resolve(false)} />}
+          {mode === 'general' && test.data && !test.data.archived ? <button type="button" className="button secondary test-archive-button" aria-haspopup="dialog" disabled={submitting || sessionBusy}
+            onClick={() => setArchiveTarget(test.data)}>封存測試</button> : null}
+        </div>
+      </header>
+      <div className="ds-tabs" role="tablist" aria-label="檢視" onKeyDown={(event) => moveTab(event, false)}>
+        <button type="button" id="test-tab-general" role="tab" className="ds-tab" aria-selected={mode === 'general'} aria-controls="test-panel-general" tabIndex={mode === 'general' ? 0 : -1} onClick={() => changeMode('general')}><ReportIcon />概覽</button>
+        <button type="button" id="test-tab-editing" role="tab" aria-selected={mode === 'editing'} aria-controls={editorMounted ? 'test-panel-editing' : undefined} tabIndex={mode === 'editing' ? 0 : -1} aria-haspopup={publishedId && mode === 'general' && activeInfo?.status !== 'discarding' ? 'dialog' : undefined} className="ds-tab" disabled={sessionBusy || !test.data} onClick={requestEdit}>
           <ScriptIcon />{tabBusy ? '處理中…' : publishedId ? '調整測試' : '對話編輯'}
           {mode === 'general' && unreadAuthor ? <span className="case-result-bell" role="img" aria-label={`${unreadAuthor}，尚未查看`} title={unreadAuthor}><BellIcon /></span>
             : activeInfo && mode !== 'editing' ? <span className="tab-dot" role="img" aria-label="有進行中的草稿" /> : null}
         </button>
       </div>
-      <div className="test-actions">
-        {mode === 'editing' && test.data?.kind === 'usecase' ? null : <ManualRunControls key={publishedId} label={test.data?.kind === 'usecase' ? '執行測試' : '執行正式版本'} hasCustomReport={publishedVersion?.hasCustomReport}
-          disabled={!test.data?.publishedVersionId || !publishedVersion || !executionAvailable} busy={submitting}
-          reasonId={publishedVersion && !executionAvailable ? 'formal-execution-reason' : undefined}
-          onRun={(option) => publishedVersion ? runTest(publishedVersion, option) : Promise.resolve(false)} />}
-        {mode === 'general' && test.data && !test.data.archived ? <button type="button" className="button secondary test-archive-button" aria-haspopup="dialog" disabled={submitting || sessionBusy}
-          onClick={() => setArchiveTarget(test.data)}>封存測試</button> : null}
-      </div>
-    </header>
-    <div className="test-mode general-mode overview" hidden={mode !== 'general'} role="tabpanel" aria-label="測試概覽" data-mode="general">
+    </div>
+    <div id="test-panel-general" className="test-mode general-mode overview" hidden={mode !== 'general'} role="tabpanel" aria-label="測試概覽" data-mode="general">
       <TestOverview test={test.data} version={publishedVersion} loading={test.loading || release.loading} versionError={release.error} executionCapability={formalCapability} onRefreshVersion={release.retry} tags={tags} workspaceTags={workspaceTags} onSaveMetadata={saveMetadata}
         runHistory={<>
           {mode === 'general' && test.data && !test.data.archived && test.data.kind !== 'module' && publishedVersion &&
@@ -474,7 +477,7 @@ export function TestWorkspace({ testId, api, apiBase, initialEditing, resumeSess
           renderRunControls={loadedTest.current?.kind === 'test' ? renderVersionRun : undefined} />}
       />
     </div>
-    {editorMounted ? <div className="test-mode editing-mode" hidden={mode !== 'editing'} role="tabpanel" aria-label="測試編輯模式" data-mode="editing">
+    {editorMounted ? <div id="test-panel-editing" className="test-mode editing-mode" hidden={mode !== 'editing'} role="tabpanel" aria-label="測試編輯模式" data-mode="editing">
       {session ? (session.status === 'discarding' ? <section className="editing-session-status" aria-label="編輯狀態"><p role="status">{deletesUnpublishedTest ? '正在刪除測試' : '正在放棄草稿'}，等待任務停止與資源回收。</p>
         <p className="inline-hint">{session.reclaimPending ? '等待執行節點確認回收，尚未完成放棄。' : '正在確認本次編輯所有任務已終止。'}待確認任務：{session.pendingRunIds.length}；正式執行不受影響。</p>
         <div className="action-row"><button className="button quiet compact" disabled={sessionRefreshing} onClick={() => { void refreshSession().catch((cause: unknown) => setSessionError(errorMessage(cause))); }}>重新載入狀態</button></div></section> : null)

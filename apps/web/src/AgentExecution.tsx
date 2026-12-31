@@ -62,7 +62,7 @@ function Eligibility({ view }: { view: ExecutionView }) {
       const ok = e?.eligible === true;
       return <tr key={stage}>
         <th scope="row">{EXEC_STAGE_LABELS[stage]}</th>
-        <td><span className={`chip ${ok ? 'ok' : 'warm'}`}>{ok ? '可委派' : '不可委派'}</span></td>
+        <td><span className="ds-status" data-tone={ok ? 'success' : 'warning'}>{ok ? '可委派' : '不可委派'}</span></td>
         <td>{ok ? (e!.requireManagedRecheck ? '可委派；結果須經受管複驗才可作發佈證據。' : '資格符合。')
           : <>{(e?.reasons ?? ['probe_missing']).map((r) => reasonText(r)).join('；')}
             <span className="hint agent-work-note">{e?.managedAlternative.available ? '可改用受管執行，但需你明確選擇；系統不會自動切換。' : ''}</span></>}</td>
@@ -75,7 +75,7 @@ function ProbeResult({ probe }: { probe?: ExecProbe }) {
   if (!probe) return <p className="muted">尚未做過環境檢查。</p>;
   return <div className="agent-probe-result">
     <strong>最近一次檢查</strong>{' '}
-    <span className={`chip ${probe.status === 'passed' ? 'ok' : probe.status === 'pending' ? 'neutral' : 'warm'}`}>{PROBE_STATUS[probe.status]}</span>
+    <span className="ds-status" data-tone={probe.status === 'passed' ? 'success' : probe.status === 'pending' ? undefined : 'warning'}>{PROBE_STATUS[probe.status]}</span>
     <span className="muted"> {probe.completedAt ? formatDate(probe.completedAt) : `挑戰到期 ${formatDate(probe.expiresAt)}`}{probe.browser ? ` · ${probe.browser}` : ''}</span>
     {probe.items.length ? <ul className="agent-probe">{probe.items.map((i, n) => <li key={n}>
       {CHECK_TEXT[i.check] ?? i.check}{i.target ? `（${i.target}）` : ''}：<strong>{i.status === 'ok' ? '通過' : '未通過'}</strong>{i.reason ? ` — ${reasonText(i.reason)}` : ''}

@@ -61,8 +61,8 @@ function RoleDirectory<Role extends string>({ title, subtitle, scope, roleNames,
   }
 
   return <section className="access-view role-directory" aria-labelledby="access-title">
-    <header className="access-view-header">
-      <div><h1 id="access-title" ref={heading} tabIndex={-1}>{title}</h1>{subtitle ? <p className="access-subtitle muted">{subtitle}</p> : null}</div>
+    <header className="ds-head">
+      <div><h1 id="access-title" className="ds-title" ref={heading} tabIndex={-1}>{title}</h1>{subtitle ? <p className="ds-lead">{subtitle}</p> : null}</div>
       <button type="button" className="button secondary compact" disabled={directory.loading} onClick={() => { setNote(''); directory.retry(); }}>
         <RefreshIcon />重新載入
       </button>
@@ -88,8 +88,8 @@ function RoleDirectory<Role extends string>({ title, subtitle, scope, roleNames,
           <div className="access-person">
             <span className="directory-avatar" aria-hidden="true">{Array.from(entry.name.trim() || entry.id)[0]}</span>
             <div className="access-person-label"><strong>{entry.name}</strong><span className="identifier muted">{entry.id}</span></div>
-            <span className="chip neutral"><span className="sr-only">目前角色 </span>{roleNames[entry.role]}</span>
-            {entry.id === currentUserId ? <span className="chip neutral">目前登入</span> : null}
+            <span className="ds-status"><span className="sr-only">目前角色 </span>{roleNames[entry.role]}</span>
+            {entry.id === currentUserId ? <span className="ds-status">目前登入</span> : null}
           </div>
           {roles.includes(entry.role) ? <RoleForm entry={entry} scope={scope} roleNames={roleNames} roles={roles} save={save}
             onSaving={() => setNote('')} onSaved={handleSave} onPermissionChanged={onAccessChanged} /> : null}

@@ -67,7 +67,7 @@ export function RunApprovals({ api, workspaceId, testId, versionId, disabled }: 
     <p>只授權所選入口在 15 分鐘內執行此版本一次。測試可能寫入目標網站並產生額外費用。核准後仍須由原入口送出執行請求。</p>
     {problem || error ? <Notice message="尚未確認核准結果，請先查詢待辦。系統不會自動重送。" /> : null}
     {!!data?.runProfiles.length && <div className="action-row">
-      <select aria-label="外部 AI 入口" value={profileId} disabled={pending} onChange={event => select(event.target.value)}>
+      <select className="text-input" aria-label="外部 AI 入口" value={profileId} disabled={pending} onChange={event => select(event.target.value)}>
         <option value="">選擇外部 AI 入口</option>
         {data.runProfiles.map(id => <option key={id} value={id}>{id}</option>)}
       </select>

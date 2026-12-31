@@ -13,6 +13,7 @@ export const ChevronRightIcon = () => <Icon><path d="m8 5 5 5-5 5" /></Icon>;
 export const ArrowRightIcon = () => <Icon><path d="M4 10h12m-5-5 5 5-5 5" /></Icon>;
 export const SendIcon = () => <Icon><path d="M10 16V4m-5 5 5-5 5 5" /></Icon>;
 export const CheckIcon = () => <Icon><path d="m4.5 10.5 3.5 3.5 7.5-8" /></Icon>;
+export const ClockIcon = () => <Icon><circle cx="10" cy="10" r="6.5" /><path d="M10 6v4l2.5 1.5" /></Icon>;
 export const CloseIcon = () => <Icon><path d="m5 5 10 10M15 5 5 15" /></Icon>;
 export const ScriptIcon = () => <Icon><path d="m7 6-4 4 4 4m6-8 4 4-4 4M11 4 9 16" /></Icon>;
 export const ReportIcon = () => <Icon><path d="M5 3h7l3 3v11H5z" /><path d="M12 3v3h3M8 10h4M8 13h4" /></Icon>;

@@ -68,13 +68,13 @@ export function TestOverview({ test, version, loading, versionError, executionCa
     void saveTags([...new Set([...tags, ...added])], clearInput);
   }
 
-  return <div className="overview-frame">
+  return <div className="ds-detail overview-frame">
     <div className="overview-main">
-      <section className="overview-summary" aria-labelledby="version-description-title">
-        <div className="overview-summary-heading">
+      <section className="ds-panel overview-summary" aria-labelledby="version-description-title">
+        <div className="ds-panel-head">
           <h2 id="version-description-title">測試步驟與說明</h2>
           {version ? <div className="overview-summary-actions">
-            <div className="overview-release"><span>目前正式版本</span><strong className="overview-revision">第 {version.revision} 版</strong></div>
+            <div className="overview-release"><span>目前正式版本</span><strong>第 {version.revision} 版</strong></div>
             {onSaveMetadata && !loading && metadataRevision ? <button type="button" className="button quiet compact" aria-haspopup="dialog" disabled={savingTags}
               onClick={() => setNotes({ version, metadataRevision })}>編輯說明與背景</button> : null}
           </div> : null}
@@ -95,8 +95,8 @@ export function TestOverview({ test, version, loading, versionError, executionCa
     </div>
 
     <aside className="overview-side" aria-label="標籤、腳本與版本">
-      <section className="test-tags-section" aria-labelledby="test-tags-title">
-        <div className="section-heading"><h2 id="test-tags-title">標籤</h2></div>
+      <section className="ds-panel test-tags-section" aria-labelledby="test-tags-title">
+        <div className="ds-panel-head"><h2 id="test-tags-title">標籤</h2></div>
         <div className="tag-editor">
           {tags.length ? <div className="tag-list" aria-label="已設定的標籤">
             {tags.map((tag) => <span key={tag} className="tag-pill">
@@ -115,11 +115,11 @@ export function TestOverview({ test, version, loading, versionError, executionCa
           {aiTags.length ? <div className="tag-suggestions" role="group" aria-label="AI 建議標籤">
             <span className="muted">AI 建議</span>
             {aiTags.map((tag) => <button key={tag} type="button" className="tag-suggestion" disabled={!canEditTags || atLimit}
-              aria-label={`採用 AI 建議標籤 ${tag}`} onClick={() => addTags([tag])}>+ #{tag}</button>)}
+              aria-label={`採用 AI 建議標籤 ${tag}`} onClick={() => addTags([tag])}><PlusIcon />#{tag}</button>)}
           </div> : null}
           {suggestions.length ? <div className="tag-suggestions" role="group" aria-label="工作區常用標籤">
             {suggestions.map((tag) => <button key={tag} type="button" className="tag-suggestion" disabled={!canEditTags || atLimit}
-              onClick={() => addTags([tag])}>+ #{tag}</button>)}
+              onClick={() => addTags([tag])}><PlusIcon />#{tag}</button>)}
           </div> : null}
           {savingTags ? <p className="inline-hint" role="status">正在儲存標籤…</p> : null}
           {tagError ? <><Notice message={tagError} /><a href="#test-tag-input">檢查標籤</a></> : null}

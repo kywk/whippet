@@ -94,7 +94,7 @@ export function TestRail({ field, tests, tags, activity, selectedId, creating, l
         {tags.length > 0 && <label className={`rail-tag-select${activeTag ? ' active' : ''}`} title={activeTag ? `#${activeTag}` : '依標籤篩選'}>
           <span className="sr-only">依標籤篩選測試</span>
           <FilterIcon />
-          <select value={activeTag} onChange={event => { setTag(event.target.value); setPage(0); }}>
+          <select className="ds-native" value={activeTag} onChange={event => { setTag(event.target.value); setPage(0); }}>
             <option value="">全部標籤</option>
             {tags.map(value => <option key={value} value={value}>#{value}</option>)}
           </select>

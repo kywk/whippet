@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { createDemoApi } from './demoApi';
 import './styles.css';
+import './dogstack.css';
 
 // Intercept direct demo fetches (e.g. AdminHealth / synthetic report HTML) so there are zero 404 console errors.
 const originalFetch = window.fetch.bind(window);

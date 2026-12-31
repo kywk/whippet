@@ -234,7 +234,7 @@ export function TrailCard({ trail, title = '這一輪的進度', footer, compact
   return <section className={`artifact trail-card ${trail.running ? 'is-running' : ''} ${trail.failed ? 'is-failed' : ''}`} aria-label={title}>
     <header className="artifact-head">
       <strong>{title}</strong>
-      <span aria-live="polite" className={`trail-pill ${trail.failed ? 'failed' : trail.running ? 'running' : trail.awaitingPublish ? 'waiting' : 'idle'}`}>{trail.headline} · 第 {trail.step}／4 站</span>
+      <span aria-live="polite" className="ds-status" data-tone={trail.failed ? 'danger' : trail.running ? 'warning' : trail.awaitingPublish ? 'success' : undefined}>{trail.headline} · 第 {trail.step}／4 站</span>
     </header>
     {compact ? <details className="trail-collapse"><summary>展開各站</summary>{body}</details> : body}
     {footer ? <footer className="artifact-foot">{footer}</footer> : null}

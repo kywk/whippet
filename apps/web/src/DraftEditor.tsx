@@ -1,6 +1,6 @@
 import { diagnostic } from './AdvancedInfo';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { KeyboardEvent, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { ApiError, errorMessage, resolveReportUrl } from './api';
 import { executionCapabilityForScript, scriptOriginLabel } from './capabilities';
 import { formatDate, Loading, Notice, ReportLink, StatusBadge } from './components';
@@ -13,6 +13,7 @@ import { VersionMarkdown } from './VersionMarkdown';
 import { CapabilityStatus } from './WorkspaceSettings';
 import { isActiveRun } from './types';
 import { CheckIcon, CloseIcon, CollapseIcon, ExpandIcon, RefreshIcon, TrashIcon } from './icons';
+import { moveTab } from './tabKeys';
 import type { Draft, EditingSession, Run, Test, Version, WhippetApi, WorkspaceCapabilities } from './types';
 
 interface Props {
@@ -317,12 +318,6 @@ function DraftForm({ api, apiBase, testId, visible: editorVisible, initial, runs
     background: null,
   };
   const tabs: [SideTab, string][] = [['script', '腳本'], ['publish', '驗證與發佈'], ['runs', '紀錄與畫面'], ['background', '背景']];
-  const focusTab = (event: KeyboardEvent<HTMLButtonElement>) => {
-    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
-    const index = tabs.findIndex(([id]) => id === tab);
-    const next = tabs[(index + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length][0];
-    setTab(next); document.getElementById(`side-tab-${next}`)?.focus();
-  };
 
   const showSideTab = useCallback((next: SideTab) => {
     setTab(next);
@@ -341,8 +336,10 @@ function DraftForm({ api, apiBase, testId, visible: editorVisible, initial, runs
         visible={visible} loadRelatedRuns={loadRelatedRuns} onReplaceDraft={onReplaceDraft} onEditSimilarTest={onEditSimilarTest} handoffContent={handoffContent} replacementBusy={discardBusy || sessionRefreshing} />
     </section>
     <aside className="studio-side" aria-label="腳本、驗證與發佈" hidden={!sideOpen}>
-      <div className="side-tabs" role="tablist" aria-label="進階資訊">
-        {tabs.map(([id, label]) => <button key={id} id={`side-tab-${id}`} role="tab" aria-selected={tab === id} aria-controls={`side-panel-${id}`} tabIndex={tab === id ? 0 : -1} className={tab === id ? 'on' : ''} onClick={() => setTab(id)} onKeyDown={focusTab}>{label}{sideBadge[id]}</button>)}
+      <div className="side-head">
+        <div className="ds-tabs" role="tablist" aria-label="進階資訊" onKeyDown={moveTab}>
+        {tabs.map(([id, label]) => <button key={id} id={`side-tab-${id}`} role="tab" aria-selected={tab === id} aria-controls={`side-panel-${id}`} tabIndex={tab === id ? 0 : -1} className="ds-tab" onClick={() => setTab(id)}>{label}{sideBadge[id]}</button>)}
+        </div>
         <div className="side-tab-actions">
           <button type="button" className="rail-icon-button light small side-icon-btn" aria-label={sideExpanded ? '恢復右側欄預設寬度' : '放大右側欄（方便檢視歷程）'} title={sideExpanded ? '恢復預設寬度' : '放大右側欄（方便檢視歷程）'} aria-pressed={sideExpanded} onClick={() => setSideExpanded((value) => !value)}>
             {sideExpanded ? <CollapseIcon /> : <ExpandIcon />}
@@ -354,11 +351,11 @@ function DraftForm({ api, apiBase, testId, visible: editorVisible, initial, runs
       </div>
 
       <div id="side-panel-script" role="tabpanel" aria-labelledby="side-tab-script" className="side-panel" hidden={tab !== 'script'}>
-        <dl className="meta-list">
-          <div><dt>草稿版本</dt><dd><span className="mono">{draft.revision}</span> · {dirty ? '有未儲存變更' : '已儲存'}</dd></div>
-          <div><dt>更新</dt><dd>{formatDate(draft.updatedAt)}</dd></div>
-          <div><dt>編寫方式</dt><dd>{scriptOriginLabel(draft.scriptOrigin)}</dd></div>
-          {draft.workspaceSettings ? <div><dt>設定</dt><dd>版本 {draft.workspaceSettings.revision} · 逾時 {draft.workspaceSettings.timeoutMs.toLocaleString('zh-TW')} 毫秒</dd></div> : null}
+        <dl className="ds-facts">
+          <dt>草稿版本</dt><dd><span className="mono">{draft.revision}</span> · {dirty ? '有未儲存變更' : '已儲存'}</dd>
+          <dt>更新</dt><dd>{formatDate(draft.updatedAt)}</dd>
+          <dt>編寫方式</dt><dd>{scriptOriginLabel(draft.scriptOrigin)}</dd>
+          {draft.workspaceSettings ? <><dt>設定</dt><dd>版本 {draft.workspaceSettings.revision} · 逾時 {draft.workspaceSettings.timeoutMs.toLocaleString('zh-TW')} 毫秒</dd></> : null}
         </dl>
         {settingsSyncing ? <p className="inline-hint" role="status">正在同步工作區設定與草稿，暫時不可驗證或發佈。</p> : null}
         {dirty ? <p className="inline-hint" role="status">本機操作：{localAction === 'candidate' ? '帶入 AI 候選腳本' : '工程師手動修改'}，尚未儲存，尚未改變 Server 來源。</p> : null}

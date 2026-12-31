@@ -13,7 +13,7 @@ export function ModuleFields({ value, disabled, onChange }: { value: ModuleMetad
     <legend>Module metadata 與 Harness</legend>
     <p className="inline-hint">slug：<code>{value.slug || '尚未取得'}</code>（建立後不可修改）。本體儲存於 lib/{value.slug}.ts；Harness 為 tests/test.spec.ts。修改後須重新驗證。</p>
     <label className="field-label" htmlFor="module-kind">模組類型</label>
-    <select id="module-kind" value={value.moduleKind} onChange={event => onChange({ ...value, moduleKind: event.target.value as ModuleMetadata['moduleKind'] })}>
+    <select id="module-kind" className="text-input" value={value.moduleKind} onChange={event => onChange({ ...value, moduleKind: event.target.value as ModuleMetadata['moduleKind'] })}>
       <option value="setup">setup</option><option value="step">step</option><option value="page">page</option>
     </select>
     {fields.map(([key, label]) => <div key={key}>

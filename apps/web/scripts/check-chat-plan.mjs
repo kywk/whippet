@@ -275,7 +275,13 @@ try {
   await panel.getByRole('button', { name: '修訂 Stage', exact: true }).click();
   const editor = panel.getByRole('textbox', { name: 'Stage JSON（未儲存）' });
   await editor.fill('保留尚未儲存的編輯');
-  await scriptTab.click();
+  await publishTab.press('End');
+  assert.equal(await page.getByRole('tab', { name: '背景', exact: true }).getAttribute('aria-selected'), 'true');
+  await page.keyboard.press('ArrowRight');
+  assert.ok(await scriptTab.evaluate(tab => tab === document.activeElement && tab.ariaSelected === 'true'));
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Home');
+  assert.equal(await scriptTab.getAttribute('aria-selected'), 'true');
   plan = { ...plan, revision: 3, status: 'running' };
   await assertQuiet('a Plan on a hidden side tab should not poll');
   await publishTab.click();
@@ -714,6 +720,10 @@ async function checkWorkspace(instance, engine, width) {
     if (width === 1280) await page.locator('.test-item').filter({ hasText: useCase.name }).click();
     await button('執行測試').waitFor();
     const edit = page.getByRole('tab', { name: '調整測試' });
+    // Arrow keys only move focus here, because opening the editor asks for confirmation.
+    await page.getByRole('tab', { name: '概覽' }).press('ArrowRight');
+    assert.ok(await edit.evaluate(tab => tab === document.activeElement && tab.ariaSelected === 'false'));
+    assert.equal(await page.getByRole('dialog').count(), 0);
     await edit.press('Enter');
     await page.getByRole('dialog').waitFor();
     await page.keyboard.press('Escape');

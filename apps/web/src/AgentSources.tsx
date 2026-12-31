@@ -139,10 +139,10 @@ export function AgentSourceList({ sources, canManage, kindsFor, busyId, onEdit, 
       return <li key={source.id}>
         <div className="agent-source-head">
           <strong>{source.name}</strong>
-          <span className="chip neutral">{AGENT_KIND_LABELS[source.kind]}</span>
-          {scopeLabel ? <span className="chip neutral">{scopeLabel(source)}</span> : null}
-          <span className={`chip ${source.enabled ? 'ok' : 'neutral'}`}>{source.enabled ? '啟用' : '停用'}</span>
-          <span className={`chip ${source.configured ? 'ok' : 'warm'}`}>{source.configured ? '已設定' : '待設定'}</span>
+          <span className="ds-status">{AGENT_KIND_LABELS[source.kind]}</span>
+          {scopeLabel ? <span className="ds-status">{scopeLabel(source)}</span> : null}
+          <span className="ds-status" data-tone={source.enabled ? 'success' : undefined}>{source.enabled ? '啟用' : '停用'}</span>
+          <span className="ds-status" data-tone={source.configured ? 'success' : 'warning'}>{source.configured ? '已設定' : '待設定'}</span>
         </div>
         <dl className="agent-facts">
           <div><dt>模型</dt><dd>{source.config.model ?? '—'}{source.config.protocol ? `（${source.config.protocol}）` : ''}</dd></div>

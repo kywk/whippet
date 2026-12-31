@@ -17,8 +17,8 @@ export function ArchivedTests({ api, workspace, onOpenTest }: { api: WhippetApi;
   const tests = useResource(load);
   useEffect(() => { title.current?.focus(); }, []);
   return <section className="access-view" aria-labelledby="archive-title">
-    <header className="access-view-header">
-      <div><p className="muted">{workspace.name}</p><h1 id="archive-title" ref={title} tabIndex={-1}>已封存測試</h1></div>
+    <header className="ds-head">
+      <div><p className="muted">{workspace.name}</p><h1 id="archive-title" className="ds-title" ref={title} tabIndex={-1}>已封存測試</h1></div>
       <button type="button" className="button secondary compact" disabled={tests.loading} onClick={tests.retry}><RefreshIcon />重新載入</button>
     </header>
     {tests.loading ? <Loading text="正在載入已封存測試…" /> : null}
@@ -52,13 +52,13 @@ export function ArchivedTestDetail({ api, apiBase, archivedTest, onReturn }: { a
   });
 
   return <div className="test-view">
-    <header className="test-head">
+    <header className="test-head"><div className="ds-head">
       <div className="test-title">
-        <h1 ref={title} tabIndex={-1}>{item.name}</h1>
-        <div className="test-chips"><span className="chip neutral">已封存</span></div>
+        <h1 className="ds-title" ref={title} tabIndex={-1}>{item.name}</h1>
+        <div className="test-chips"><span className="ds-status">已封存</span></div>
       </div>
       <button type="button" className="button secondary compact" onClick={onReturn}>返回已封存測試</button>
-    </header>
+    </div></header>
     <div className="test-mode general-mode overview">
       {test.error ? <Notice message={test.error} retry={test.retry} /> : <TestOverview
         test={item} version={release.data} loading={test.loading || release.loading} versionError={release.error} onRefreshVersion={release.retry}

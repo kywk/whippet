@@ -4,6 +4,7 @@ import { AdvancedInfo, diagnostic } from './AdvancedInfo';
 import { ApiError, errorMessage, resolveReportUrl } from './api';
 import { EditorContext } from './ConversationState';
 import { Notice, ReportLink, RunStatusBadge } from './components';
+import { CheckIcon, ClockIcon, ReportIcon } from './icons';
 import { collapseDiff, diffLines } from './diff';
 import { useResource } from './hooks';
 import { PlanRecovery, type Recovery } from './PlanRecovery';
@@ -230,7 +231,7 @@ export function ConversationPlan({ workflowSequence, api, apiBase, draft, name, 
     : validation?.status === 'failed' ? '驗證未通過' : validation && isActiveRun(validation) ? '驗證中'
     : summary && isActiveRun(summary) ? '正在整理摘要' : '正在核對驗證結果';
   return <section className="conversation-plan" aria-label="測試計畫">
-    <header><span aria-hidden="true">{ready ? '✓ ' : running ? '◷ ' : '◇ '}</span><span>測試計畫 {plan.revision} · 已完成 {completed} / {plan.stages.length} 步</span>
+    <header><span className="plan-progress">{ready ? <CheckIcon /> : running ? <ClockIcon /> : <ReportIcon />}測試計畫 {plan.revision} · 已完成 {completed} / {plan.stages.length} 步</span>
       <h2 tabIndex={-1} ref={heading} aria-live="polite">{title}</h2>
     </header>
     {offline && <p>重新連線中，已保留上次進度。</p>}

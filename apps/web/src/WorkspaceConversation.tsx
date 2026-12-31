@@ -1,6 +1,6 @@
 import { MessageReceipt, ReceiptHistory, receiptPending, useConversationInput } from './ConversationState';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { FormEvent, KeyboardEvent, ReactNode } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import { ApiError, errorMessage, type MessageProgress } from './api';
 import { Loading, Notice, RunProblem, RunStatusBadge } from './components';
 import { AssistantTurn, ChatScroll, Composer, UserTurn } from './chat';
@@ -17,6 +17,7 @@ import { WorkspaceAgentSources } from './WorkspaceAgentSources';
 import { WorkspaceBrowserSessions } from './WorkspaceBrowserSessions';
 import { isActiveRun } from './types';
 import { ArrowRightIcon, CloseIcon, EyeIcon, PanelIcon, RefreshIcon } from './icons';
+import { moveTab } from './tabKeys';
 import type { Run, WhippetApi, WorkspaceConversationData, WorkspaceDetail, WorkspaceProposal } from './types';
 
 interface Props {
@@ -242,26 +243,20 @@ function WorkspaceInterview({ api, apiBase, workspace, active, onReturn, onDirty
     credentials: credentialGuard.dirty ? <span className="tab-dot warm" role="img" aria-label="有未保存帳密" /> : null,
     settings: current.scopeStatus === 'revoking' ? <span className="tab-dot run" role="img" aria-label="許可撤回中" /> : null,
   };
-  const focusTab = (event: KeyboardEvent<HTMLButtonElement>) => {
-    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
-    const index = tabs.findIndex(([id]) => id === sideTab);
-    const next = tabs[(index + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length][0];
-    setSideTab(next); document.getElementById(`ws-tab-${next}`)?.focus();
-  };
 
   return <section id="workspace-conversation" className="test-view workspace-view" aria-labelledby="workspace-conversation-title">
-    <header className="test-head">
+    <header className="test-head"><div className="ds-head">
       <div className="test-title">
-        <h1 id="workspace-conversation-title">Workspace：{current.name}</h1>
+        <h1 id="workspace-conversation-title" className="ds-title">Workspace：{current.name}</h1>
         <div className="test-chips">
-          <span className={`chip ${current.lifecycle === 'active' ? 'ok' : 'warm'}`}>{lifecycleLabel}</span>
-          <span className="chip neutral">設定版本 <span className="mono">{current.revision}</span></span>
+          <span className="ds-status" data-tone={current.lifecycle === 'active' ? 'success' : 'warning'}>{lifecycleLabel}</span>
+          <span className="ds-status">設定版本 <span className="mono">{current.revision}</span></span>
         </div>
       </div>
-      <div className="test-actions">
+      <div className="ds-actions test-actions">
         <button className="button secondary compact" disabled={mutating} onClick={returnToTests}>返回測試工作台</button>
       </div>
-    </header>
+    </div></header>
     <div className={`studio${sideOpen ? ' side-open' : ''}`}>
       {sideOpen ? <div className="side-backdrop" aria-hidden="true" onClick={() => { setSideOpen(false); setSideTab('proposal'); }} /> : null}
       <section className="studio-chat" aria-labelledby="workspace-chat-title">
@@ -313,8 +308,10 @@ function WorkspaceInterview({ api, apiBase, workspace, active, onReturn, onDirty
         </div>
       </section>
       <aside className="studio-side" aria-label="工作區設定與提案">
-        <div className="side-tabs" role="tablist" aria-label="工作區面板">
-          {tabs.map(([id, label]) => <button key={id} id={`ws-tab-${id}`} role="tab" aria-selected={sideTab === id} aria-controls={`ws-panel-${id}`} tabIndex={sideTab === id ? 0 : -1} className={sideTab === id ? 'on' : ''} onClick={() => setSideTab(id)} onKeyDown={focusTab}>{label}{sideBadge[id]}</button>)}
+        <div className="side-head">
+        <div className="ds-tabs" role="tablist" aria-label="工作區面板" onKeyDown={moveTab}>
+          {tabs.map(([id, label]) => <button key={id} id={`ws-tab-${id}`} role="tab" aria-selected={sideTab === id} aria-controls={`ws-panel-${id}`} tabIndex={sideTab === id ? 0 : -1} className="ds-tab" onClick={() => setSideTab(id)}>{label}{sideBadge[id]}</button>)}
+        </div>
           <button className="rail-icon-button light small side-close" aria-label="關閉右側面板" onClick={() => setSideOpen(false)}><CloseIcon /></button>
         </div>
         <div id="ws-panel-proposal" role="tabpanel" aria-labelledby="ws-tab-proposal" className="side-panel" hidden={sideTab !== 'proposal'}>
